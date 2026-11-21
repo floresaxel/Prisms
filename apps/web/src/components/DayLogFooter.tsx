@@ -35,12 +35,15 @@ export function DayLogFooter({
   timezone,
   date,
   dayResetHour = DEFAULT_DAY_RESET_HOUR,
+  visionHex,
 }: {
   entries: DayLogEntries | null;
   timezone: string;
   /** The journal day shown — the Clocked bar spans it. Falls back to the first session's day. */
   date?: string;
   dayResetHour?: number;
+  /** A vision's colour by id: the Clocked list's pentagons wear it (see `useVisionHex`). */
+  visionHex?: (visionId: string | null | undefined) => string | null;
 }) {  if (!entries || isDayLogEmpty(entries)) return null;
   const { scheduled, clocked, completed, truncated } = entries;
   const breaks = entries.breaks ?? [];
@@ -107,6 +110,7 @@ export function DayLogFooter({
           dayResetHour={resetHour}
           timezone={timezone}
           timezoneChanges={entries.timezone_changes ?? []}
+          visionHex={visionHex}
         />
       )}
       {breaks.length > 0 && (

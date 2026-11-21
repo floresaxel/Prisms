@@ -37,6 +37,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
   return {
     ...actual,
+    useNodeTree: () => ({ byId: new Map(), childrenByParent: new Map() }), // the day log colours its pentagons from the tree
     useCommands: () => commands,
     useJournalDay: () => ({ entry: state.entry, isLoading: false, isSettled: true }),
     useDayLog: () => (state.journalDayLog ? state.dayLog : null),
