@@ -15,9 +15,15 @@ import { useScrollFade } from './useScrollFade';
  * compact layout's two-line rows). Fewer rows than the limit: the card is just as
  * tall as its rows.
  *
+ * What counts as a row is an `li.px-trow`. A steps panel opened under a task
+ * (`li.px-sub-wrap`) belongs to the row above it: it is measured with that row and
+ * never counts against the limit, so opening a task's steps costs no visible task.
+ * (Nor does a row that is mid-exit — `.px-row-ghost`, see row-exit.ts.)
+ *
  * `testId` goes on the `<ul>`, where the rows are — the same element the tests
  * and the `li` locators have always used.
  */
+const isRow = (el: Element) => el.classList.contains('px-trow') && !el.classList.contains('px-row-ghost');
 export function ScrollRows({ testId, maxRows, children }: { testId: string; maxRows: number; children: ReactNode }) {
   // the fade lengths live on the card: its list masks itself by them and its two
   // blur strips (CSS ::before / ::after) are as tall as them
@@ -28,13 +34,17 @@ export function ScrollRows({ testId, maxRows, children }: { testId: string; maxR
   const measure = () => {
     const ul = ref.current;
     if (!ul) return;
-    const rows = ul.children;
+    const rows = Array.from(ul.children).filter(isRow) as HTMLElement[];
     if (rows.length <= maxRows) {
       setHeight(null);
       return;
     }
-    const first = rows[0] as HTMLElement;
-    const last = rows[maxRows - 1] as HTMLElement;
+    const first = ul.firstElementChild as HTMLElement;
+    // the limit's last row, and the steps panel open under it, if any
+    let last = rows[maxRows - 1] as HTMLElement;
+    for (let next = last.nextElementSibling; next?.classList.contains('px-sub-wrap'); next = next.nextElementSibling) {
+      last = next as HTMLElement;
+    }
     const h = last.offsetTop + last.offsetHeight - first.offsetTop;
     // 0 = nothing laid out to measure (jsdom, a hidden tab): do not clamp to nothing
     setHeight(h > 0 ? h : null);
