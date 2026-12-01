@@ -1,5 +1,5 @@
 /**
- * How many rows the height-limited lists show: 12 in a maximised window, fewer in
+ * How many rows the height-limited lists show: 10 in a maximised window, fewer in
  * proportion as it shrinks, never under 3 (apps/web/src/visible-rows.ts).
  */
 import { describe, expect, it } from 'vitest';
@@ -17,9 +17,9 @@ describe('visibleRows', () => {
   });
 
   it('shrinks in proportion with the window', () => {
-    expect(visibleRows(MAXIMISED / 2, SCREEN)).toBe(6);
-    expect(visibleRows(MAXIMISED * 0.75, SCREEN)).toBe(9);
-    expect(visibleRows(MAXIMISED / 3, SCREEN)).toBe(4);
+    expect(visibleRows(MAXIMISED / 2, SCREEN)).toBe(5);
+    expect(visibleRows(MAXIMISED * 0.75, SCREEN)).toBe(8); // 7.5 rounds up
+    expect(visibleRows(MAXIMISED / 3, SCREEN)).toBe(3);
   });
 
   it('never goes under the minimum, however short the window', () => {
@@ -41,7 +41,7 @@ describe('visibleRows', () => {
 
   it('is the same on a bigger screen when the window is maximised there too', () => {
     expect(visibleRows(1440 * MAXIMISED_VIEWPORT, 1440)).toBe(MAX_ROWS);
-    expect(visibleRows((1440 * MAXIMISED_VIEWPORT) / 2, 1440)).toBe(6);
+    expect(visibleRows((1440 * MAXIMISED_VIEWPORT) / 2, 1440)).toBe(5);
   });
 
   it('shows the most when there is no screen to compare against (jsdom, a headless shell)', () => {

@@ -99,7 +99,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const doneToday = useDoneToday(now);
   // the Inbox capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
-  // The Unassigned lists show this many rows and scroll for the rest: 12 in a
+  // The Unassigned lists show this many rows and scroll for the rest: 10 in a
   // maximised window, proportionally fewer as it shrinks, never under 3.
   const inboxRows = useVisibleRows();
 

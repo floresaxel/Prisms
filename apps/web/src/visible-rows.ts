@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
  * Both numbers are CSS pixels, so browser zoom scales them together and the answer
  * does not move.
  */
-export const MAX_ROWS = 12;
+export const MAX_ROWS = 10;
 export const MIN_ROWS = 3;
 export const MAXIMISED_VIEWPORT = 0.9;
 

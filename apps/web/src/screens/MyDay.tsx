@@ -254,7 +254,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // The screen's own width (not the window's — the sidebar rail changes it too)
   // decides whether the right rail sits beside the list or under it.
   const [viewRef, viewWidth] = useMeasuredWidth();
-  // "Available now" shows this many rows and scrolls for the rest: 12 in a
+  // "Available now" shows this many rows and scrolls for the rest: 10 in a
   // maximised window, proportionally fewer as it shrinks, never under 3.
   const availableRows = useVisibleRows();
   // Two clocks: `now` (1 s, shared with the topbar timer so both counters tick

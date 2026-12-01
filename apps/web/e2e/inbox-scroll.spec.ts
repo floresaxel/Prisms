@@ -1,5 +1,5 @@
 /**
- * Tasks › Unassigned is a height-limited list: it shows 12 rows in a maximised
+ * Tasks › Unassigned is a height-limited list: it shows 10 rows in a maximised
  * window and proportionally fewer as the window shrinks (never under 3), scrolls
  * the rest with NO scroll bar, and fades the edge that has more behind it —
  * inside the card, which keeps its own border.
@@ -106,7 +106,7 @@ const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
     scrollTo,
   );
 
-test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
+test('Unassigned shows 10 rows maximised, fewer as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
   await register(page);
   const v = randomUUID();
   const items = Array.from({ length: 15 }, (_, i) => `Item ${String(i + 1).padStart(2, '0')}`);
@@ -124,8 +124,8 @@ test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fa
   await goto(page, 'tasks');
   await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(15);
 
-  // ── maximised: 12 whole rows, the rest scrolled, no bar, a fade below only ──
-  await expect.poll(async () => (await listState(page)).whole).toBe(12);
+  // ── maximised: 10 whole rows, the rest scrolled, no bar, a fade below only ──
+  await expect.poll(async () => (await listState(page)).whole).toBe(10);
   let s = await listState(page);
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
@@ -164,7 +164,7 @@ test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fa
 
   // ── half the height: half the rows ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page)).whole).toBe(6);
+  await expect.poll(async () => (await listState(page)).whole).toBe(5);
   expect((await listState(page)).barWidth).toBe(0);
 
   // ── a very short window: never fewer than 3 ──
@@ -173,7 +173,7 @@ test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fa
 
   // ── and back to maximised ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page)).whole).toBe(12);
+  await expect.poll(async () => (await listState(page)).whole).toBe(10);
 });
 
 test('a short Unassigned list is not clamped and has no fade', async ({ page }) => {
@@ -217,8 +217,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await goto(page, 'myday');
   await expect.poll(async () => (await listState(page, 'worklist')).rows, { timeout: 30_000 }).toBe(15);
 
-  // ── maximised: 12 whole rows, no bar, a fade and blur below only ──
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(12);
+  // ── maximised: 10 whole rows, no bar, a fade and blur below only ──
+  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(10);
   let s = await listState(page, 'worklist');
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
@@ -234,19 +234,19 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   const before = s.client;
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
-  await expect.poll(async () => (await listState(page, 'worklist')).client).toBeGreaterThan(before); // the window grew to keep 12
+  await expect.poll(async () => (await listState(page, 'worklist')).client).toBeGreaterThan(before); // the window grew to keep 10
   s = await listState(page, 'worklist');
-  expect(s.whole).toBe(12);
+  expect(s.whole).toBe(10);
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(before);
 
   // ── half the height: half the rows; a very short window: never under 3 ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(6);
+  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(5);
   await page.setViewportSize({ width: 1280, height: 200 });
   await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(3);
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(12);
+  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(10);
 
   // ── scrolled to the end: the fade eases from the bottom to the top ──
   await page.getByTestId('worklist').evaluate((ul) => { ul.scrollTop = ul.scrollHeight; });
