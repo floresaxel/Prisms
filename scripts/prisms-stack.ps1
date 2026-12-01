@@ -1214,8 +1214,14 @@ function Start-StackWorker {
 # window. An .ico may carry PNG frames as they are, so each size is just the
 # PNG re-drawn.
 function Get-StackIcon {
-  $src = Join-Path $script:RepoRoot 'docs\brand\app-icon-light-512.png'
-  if (-not (Test-Path -LiteralPath $src)) { return $null }
+  # From the tree this copy of the script sits in (the build tree, for the
+  # desktop shortcut), so the artwork always comes from the same commit as the
+  # script that asks for it. The main checkout may be on an older main that has
+  # neither this file nor this line.
+  $src = @($script:Checkout, $script:RepoRoot) |
+    ForEach-Object { Join-Path $_ 'docs\brand\app-icon-light-512.png' } |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (-not $src) { return $null }
   # Named after a hash of the artwork it is cut from. The cache is reused while
   # its file exists (and Windows caches an icon by path), so a changed mark has
   # to get a new name, or the shortcut keeps showing the old one for good.
