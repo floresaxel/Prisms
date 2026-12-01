@@ -631,7 +631,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-trow.px-ag-row { gap: 10px; padding: 8px 12px 8px 14px; cursor: grab; user-select: none; }
 .px-trow.px-ag-row:hover { background: var(--px-surface-2); }
 .px-ag-row:active { cursor: grabbing; }
-.px-ag-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+/* min-height = a title line + the project line under it, so a row with no project
+   line (a project's own list, which does not repeat its name) is as tall as the rest */
+.px-ag-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: calc(13px * 1.4 + 1px + 11px * 1.35); }
 .px-ag-row-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-ag-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.4; color: var(--px-text); }
 .px-ag-row-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.35; color: var(--px-faint); }
@@ -656,7 +658,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    only for the swap) while ScrollRows grows the card to its new height.
    LIST_OUT_MS / LIST_IN_MS / LIST_STAGGER_MS in AgendaTaskList.tsx. */
 .px-ag-list--out { opacity: 0; filter: blur(2px); transition: opacity 120ms ease-in, filter 120ms ease-in; pointer-events: none; }
-@keyframes px-ag-row-in { from { opacity: 0; transform: translateY(4px); filter: blur(2px); } }
+/* (no translate on the rows: a transform counts as scrollable overflow, so a short
+   list would look scrollable — fade and blur — while its rows slid in) */
+@keyframes px-ag-row-in { from { opacity: 0; filter: blur(2px); } }
 .px-ag-list--in > .px-ag-row,
 .px-ag-list--in > .px-ag-empty { animation: px-ag-row-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 24ms); }
 @media (prefers-reduced-motion: reduce) {
@@ -1243,6 +1247,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   transition: --px-edge-top 240ms ease, --px-edge-bot 240ms ease;
 }
 @media (prefers-reduced-motion: reduce) { .px-rows--scroll { transition: none; } }
+/* a list with nothing to scroll (useScrollFade): no fade, no blur — and at once, not eased */
+.px-rows--scroll[data-fade='off'] { transition: none; }
+.px-rows--scroll[data-fade='off'] > .px-rows-scroll { -webkit-mask-image: none; mask-image: none; }
+.px-rows--scroll[data-fade='off']::before,
+.px-rows--scroll[data-fade='off']::after { display: none; }
 .px-rows-scroll {
   list-style: none; margin: 0; padding: 0;
   overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none;

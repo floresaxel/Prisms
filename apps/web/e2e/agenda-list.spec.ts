@@ -61,6 +61,14 @@ const listState = (page: Page) =>
       subs: rows.map((r) => r.querySelector('.px-ag-row-sub')?.textContent ?? ''),
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
       wantBot: card.style.getPropertyValue('--px-edge-bot'),
+      // fade + blur as drawn right now: the amounts, the blur strips, the list's mask
+      fadeOff: card.getAttribute('data-fade') === 'off',
+      edgeTop: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-top')),
+      edgeBot: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')),
+      stripTop: getComputedStyle(card, '::before').display,
+      stripBot: getComputedStyle(card, '::after').display,
+      listMask: getComputedStyle(ul).maskImage,
+      rowHeights: rows.map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10),
       cardHeight: card.getBoundingClientRect().height,
     };
   });
@@ -70,6 +78,9 @@ interface Frame {
   listOpacity: number;
   rowOpacity: number;
   first: string;
+  edgeTop: number;
+  edgeBot: number;
+  strip: string;
 }
 
 /** Pick list `key` from the title's dropdown, sampling the card every frame for ~1s. */
@@ -89,6 +100,9 @@ async function pickAndSample(page: Page, key: string): Promise<Frame[]> {
         listOpacity: Number(getComputedStyle(ul).opacity),
         rowOpacity: first ? Number(getComputedStyle(first).opacity) : 1,
         first: first?.querySelector('.px-ag-row-title')?.textContent ?? '',
+        edgeTop: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-top')),
+        edgeBot: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')),
+        strip: getComputedStyle(card, '::after').display,
       });
       if (performance.now() - t0 < 1000) requestAnimationFrame(tick);
     };
@@ -136,6 +150,12 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   let s = await listState(page);
   expect(s.barWidth).toBe(0);
   expect(s.wantBot).toBe('1');
+  expect(s.fadeOff).toBe(false); // there is more to scroll: the fade and blur are live
+  expect(s.stripBot).not.toBe('none');
+  expect(s.listMask).toContain('linear-gradient');
+  const rowH = s.rowHeights[0]!;
+  expect(rowH).toBeGreaterThan(30);
+  expect(Math.max(...s.rowHeights) - Math.min(...s.rowHeights)).toBeLessThanOrEqual(1); // every row the same height (the last has no rule under it)
   // each row says which project it sits under; the capture says it has none
   expect(s.subs[s.titles.indexOf('Alpha 01')]).toBe('Alpha project');
   await page.getByTestId('todo-list').evaluate((ul) => { ul.scrollTop = ul.scrollHeight; });
@@ -159,6 +179,17 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(s.subs).toEqual(['', '']); // the project's own list doesn't repeat its name
   expect(s.whole).toBe(2);
   expect(s.wantBot).toBe('0');
+  // a project's rows have no project line, yet sit at the same height as every other list's
+  for (const h of s.rowHeights) expect(Math.abs(h - rowH)).toBeLessThanOrEqual(1);
+  // too short to scroll: no fade and no blur at all — not even a trace
+  expect(s.fadeOff).toBe(true);
+  expect([s.edgeTop, s.edgeBot]).toEqual([0, 0]);
+  expect([s.stripTop, s.stripBot]).toEqual(['none', 'none']);
+  expect(s.listMask).toBe('none');
+  // …and from the moment the new rows are in: the old list's fade does not linger on them
+  const arrived = down.filter((f) => f.first === 'Beta one');
+  expect(arrived.length).toBeGreaterThan(3);
+  expect(arrived.every((f) => f.edgeBot === 0 && f.edgeTop === 0 && f.strip === 'none')).toBe(true);
   await expect(page.getByTestId('todo-count')).toHaveText('2');
   const short = s.cardHeight;
   expect(short).toBeLessThan(tall - 100);
@@ -174,6 +205,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   s = await listState(page);
   expect(s.rows).toBe(17);
   expect(s.whole).toBe(10);
+  expect(s.fadeOff).toBe(false); // scrollable again: the fade is back
   expect(up.some((f) => between(f.h, short, s.cardHeight))).toBe(true);
   const growing = up.filter((f) => f.first === s.titles[0]).map((f) => f.h);
   expect(growing.every((h, i) => i === 0 || h >= growing[i - 1]! - 0.5)).toBe(true);
