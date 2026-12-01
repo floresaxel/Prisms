@@ -1209,10 +1209,12 @@ function Start-StackWorker {
   @{ PowerShell = $ps; Handle = $ps.BeginInvoke() }
 }
 
-# The web app's own icon, as a .ico for the shortcut and the window. An .ico
-# may carry PNG frames as they are, so each size is just the PNG re-drawn.
+# The app mark on a white tile (docs/brand/app-icon-light-512.png, drawn by
+# apps/web/scripts/render-brand.mjs), as a .ico for the shortcut and the
+# window. An .ico may carry PNG frames as they are, so each size is just the
+# PNG re-drawn.
 function Get-StackIcon {
-  $src = Join-Path $script:RepoRoot 'apps\web\public\icon-mark-512.png'
+  $src = Join-Path $script:RepoRoot 'docs\brand\app-icon-light-512.png'
   if (-not (Test-Path -LiteralPath $src)) { return $null }
   # Named after a hash of the artwork it is cut from. The cache is reused while
   # its file exists (and Windows caches an icon by path), so a changed mark has
@@ -1557,15 +1559,12 @@ function Show-StackWindow {
   $script:Ui.Link.Add_LinkClicked({ Start-Process $sync.Url })
   $script:Ui.Open.Add_Click({ Start-Process $sync.Url })
   $script:Ui.Logs.Add_Click({ Start-Process explorer.exe $sync.LogDir })
+  # Update starts at once, no confirmation: it only ever moves forward to
+  # origin/main, and it declines on its own (saying why) rather than touch
+  # uncommitted work or an unmerged branch.
   $script:Ui.Update.Add_Click({
       if ($sync.Phase -in 'starting', 'refreshing', 'stopping', 'updating') { return }
-      if ($sync.Integrate) {
-        $text = "Get the newest main from GitHub?`n`nThe site is then rebuilt from it with every active local branch on top, as usual. No checkout is touched: branches you are working on stay where they are."
-      } else {
-        $text = "Update Prisms to the newest version on GitHub?`n`nThis gets the latest main, reinstalls packages if they changed, rebuilds the app and restarts it. The site is down for a minute or two.`n`nUncommitted changes, or a branch that isn't merged yet, are left alone: the update says so and does nothing."
-      }
-      $answer = [Windows.Forms.MessageBox]::Show($script:Ui.Form, $text, 'Update Prisms', 'OKCancel', 'Question')
-      if ($answer -eq 'OK') { $sync.Queue.Enqueue('update') }
+      $sync.Queue.Enqueue('update')
     })
   $script:Ui.Toggle.Add_Click({
       switch ($sync.Phase) {

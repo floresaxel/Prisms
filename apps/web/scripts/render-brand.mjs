@@ -6,7 +6,8 @@
  *   docs/brand/lockups/*.{svg,png}    mark + wordmark, horizontal and stacked, three tones
  *   apps/web/public/favicon.svg       the compact form, ink or white by scheme
  *   apps/landing/favicon.svg          the same file
- *   apps/web/public/icon-mark-*.png   PWA, home-screen and launcher icons
+ *   apps/web/public/icon-mark-*.png   PWA and home-screen icons
+ *   docs/brand/app-icon-light-*.png   the desktop launcher's icon (white tile)
  *   apps/mobile/assets/brand/*.png    Expo icon, adaptive icon, splash, sign-in lockup
  *
  * The geometry repeats packages/ui/src/components/Mark.tsx (`doorAt`, `FORMS`,
@@ -119,6 +120,16 @@ const appIcon = svg(
   '0 0 512 512',
   `<rect width="512" height="512" rx="${TILE.radius}" fill="${INK}"/>` + placed(512, TILE.scale, reversed('simple')),
 );
+// The desktop launcher's icon (Prisms.lnk + its status window): the same tile
+// in white, so the mark takes the light-ground tone (ink frames, Blue 500
+// door). A Floor-coloured edge, drawn just inside the tile, keeps it from
+// melting into a white desktop or a light taskbar.
+const FLOOR = '#d5dae3';
+const appIconLight = svg(
+  '0 0 512 512',
+  `<rect x="5" y="5" width="502" height="502" rx="${TILE.radius - 5}" fill="${WHITE}" stroke="${FLOOR}" stroke-width="10"/>` +
+    placed(512, TILE.scale, doors('simple', { line: INK, door: DOOR, w: TILE.w })),
+);
 // Maskable: full bleed; the launcher crops it to its own shape, keeping the
 // centre 80 % circle, which the mark sits inside.
 const appIconMaskable = svg(
@@ -154,6 +165,7 @@ for (const [path, body] of Object.entries({
   [join(dirs.brand, 'mark-compact.svg')]: svg(VIEWBOX, doors('compact', { line: INK, door: DOOR, ...COMPACT })),
   [join(dirs.brand, 'app-icon.svg')]: appIcon,
   [join(dirs.brand, 'app-icon-maskable.svg')]: appIconMaskable,
+  [join(dirs.brand, 'app-icon-light.svg')]: appIconLight,
   [join(dirs.web, 'favicon.svg')]: favicon,
   [join(dirs.landing, 'favicon.svg')]: favicon,
 })) {
@@ -202,6 +214,7 @@ const pngs = [
   [join(dirs.web, 'icon-mark-512.png'), appIcon, 512, 512],
   [join(dirs.web, 'icon-mark-maskable-512.png'), appIconMaskable, 512, 512],
   [join(dirs.brand, 'app-icon-1024.png'), appIcon, 1024, 1024],
+  [join(dirs.brand, 'app-icon-light-512.png'), appIconLight, 512, 512],
   [join(dirs.mobile, 'icon.png'), mobileIcon, 1024, 1024],
   [join(dirs.mobile, 'adaptive-foreground.png'), mobileForeground, 1024, 1024],
   [join(dirs.mobile, 'adaptive-monochrome.png'), mobileMonochrome, 1024, 1024],
