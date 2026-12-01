@@ -609,37 +609,95 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   .px-agenda-journal .px-journal--ready,
   .px-jn-editor .px-journal--ready { animation: none; }
 }
-/* Both task lists read as ONE list rather than a stack of cards: rows sit flush
-   against each other with a hairline between them, and the list bleeds out to
-   the panel's own padding so the rule — and the hover — spans the full width.
-   The row keeps its 14px of inset as padding, so the text stays where it was. */
-.px-todo-list { display: flex; flex-direction: column; margin: 0 -14px; }
-.px-todo-item { display: flex; align-items: center; gap: 8px; padding: 4px 14px; font-size: 12.5px; line-height: 1.55; cursor: grab; user-select: none; }
-.px-todo-item + .px-todo-item { border-top: 1px solid var(--px-border); }
-.px-todo-item:hover { background: var(--px-surface-2); }
-/* "All tasks" — every live task, scheduled ones included. Bled like the rows, so
-   the section rule and the row rules line up on the same edges.
-   Deliberately NOT its own scroller: a nested overflow box swallows the wheel
-   while the pointer is over it, so the rows moved on their own schedule and the
-   page seemed to lag behind them. The list just grows, and the whole panel —
-   like the note card and the calendar — scrolls with the page, in `.px-content`. */
-.px-ag-all { margin: 16px -14px 0; border-top: 1px solid var(--px-border); padding: 10px 14px 0; }
-/* Already on the week: dimmed, not shaded — a per-row background in a list this
-   dense reads as accidental zebra striping. The row's own "scheduled ·" says it. */
-.px-todo-item--placed { color: var(--px-text-dim); }
-/* Inbox items (captured, not yet promoted): listed and draggable, but flagged —
-   they sit under no project, so a block on one renders "No vision". A rail down
-   the row's leading edge, now that there is no card border left to dash. */
-.px-todo-item--inbox { box-shadow: inset 2px 0 0 var(--px-border-2); }
-.px-todo-flag { margin-right: 6px; font-size: 10px; padding: 1px 5px; }
-.px-todo-sub { font-size: 11px; color: var(--px-faint); white-space: nowrap; }
-.px-todo-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Three dots at the far edge: with the card gone, this is what says the row is a
-   thing you pick up. Purely a handle — the whole row is the drag surface, so it
-   is not a control and carries no accessible name of its own (`Ic` without a
-   `title` is aria-hidden). It darkens with the row on hover. */
-.px-todo-grip { flex: none; display: flex; color: var(--px-faint); }
-.px-todo-item:hover .px-todo-grip { color: var(--px-text-dim); }
+/* The task list (AgendaTaskList.tsx): a title that is a dropdown of which list,
+   its count, then ONE limited, scrolling list (ScrollRows) bled out to the
+   panel's edges — a hairline above it, the panel's own rounded bottom below — so
+   the rows, their rules and their hover span the full width. */
+.px-agenda-todo { padding-bottom: 0; }
+.px-ag-list-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; min-width: 0; }
+.px-ag-list-head h2 { margin: 0; min-width: 0; display: flex; flex: 0 1 auto; }
+.px-ag-list-count {
+  margin-left: auto; flex: none; min-width: 22px; padding: 1px 7px; border-radius: 999px;
+  background: var(--px-surface-2); color: var(--px-text-dim);
+  font-size: 11px; font-weight: 560; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+  transition: opacity 120ms ease;
+}
+.px-ag-list-count--out { opacity: 0; }
+/* no border or shadow of its own — the panel is the card */
+.px-rows.px-rows--flush { margin: 0 -14px; border: none; border-top: 1px solid var(--px-border); border-radius: 0 0 9px 9px; box-shadow: none; background: transparent; }
+
+/* a row: title (and the project it sits under) on the left; on the right its
+   length, a calendar mark when it is on the week already, and the grip */
+.px-trow.px-ag-row { gap: 10px; padding: 8px 12px 8px 14px; cursor: grab; user-select: none; }
+.px-trow.px-ag-row:hover { background: var(--px-surface-2); }
+.px-ag-row:active { cursor: grabbing; }
+.px-ag-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.px-ag-row-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.px-ag-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.4; color: var(--px-text); }
+.px-ag-row-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.35; color: var(--px-faint); }
+/* an Unassigned item sits under no project, so a block on it renders "No vision" */
+.px-ag-row-sub--inbox { font-style: italic; }
+.px-ag-row-meta { flex: none; display: flex; align-items: center; gap: 5px; color: var(--px-faint); }
+.px-ag-row-est { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.px-ag-row-placed { width: 12px; height: 12px; color: var(--px-faint); }
+/* already on the week: dimmed, not shaded — the calendar mark says why */
+.px-ag-row--placed .px-ag-row-title { color: var(--px-text-dim); }
+.px-trow.px-ag-empty { font-size: 12.5px; padding: 14px; }
+.px-trow.px-ag-skel { display: block; padding: 10px 14px; }
+/* Three dots at the far edge: what says the row is a thing you pick up. Purely a
+   handle — the whole row is the drag surface, so it is not a control and carries
+   no accessible name of its own (`Ic` without a `title` is aria-hidden). Quiet
+   until the row is hovered. */
+.px-todo-grip { flex: none; display: flex; color: var(--px-border-2); transition: color 120ms ease; }
+.px-ag-row:hover .px-todo-grip { color: var(--px-text-dim); }
+
+/* Another list picked: the old rows fade (and blur a touch) out together, then the
+   new ones fade in one after another from the top (--i = the row's place, set
+   only for the swap) while ScrollRows grows the card to its new height.
+   LIST_OUT_MS / LIST_IN_MS / LIST_STAGGER_MS in AgendaTaskList.tsx. */
+.px-ag-list--out { opacity: 0; filter: blur(2px); transition: opacity 120ms ease-in, filter 120ms ease-in; pointer-events: none; }
+@keyframes px-ag-row-in { from { opacity: 0; transform: translateY(4px); filter: blur(2px); } }
+.px-ag-list--in > .px-ag-row,
+.px-ag-list--in > .px-ag-empty { animation: px-ag-row-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 24ms); }
+@media (prefers-reduced-motion: reduce) {
+  .px-ag-list--out { transition: none; }
+  .px-ag-list--in > .px-ag-row, .px-ag-list--in > .px-ag-empty { animation: none; }
+}
+
+/* the title's dropdown (ListPicker.tsx): reads as the heading, with a chevron */
+.px-lpick {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0;
+  margin: -4px -6px; padding: 4px 6px; border: none; border-radius: 7px; background: none;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--px-text); cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.px-lpick:hover, .px-lpick--open { background: var(--px-surface-2); }
+.px-lpick:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-lpick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-lpick svg { flex: none; width: 14px; height: 14px; color: var(--px-faint); transition: transform 160ms ease; }
+.px-lpick--open svg { transform: rotate(180deg); }
+@keyframes px-lpick-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.px-lpick-pop {
+  position: fixed; z-index: 70; overflow-y: auto; padding: 4px;
+  background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow-pop);
+  transform-origin: top left; animation: px-lpick-in 140ms ease-out;
+}
+/* opened upward (the title sits low in the window): it rises from under the title instead */
+@keyframes px-lpick-in-up { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+.px-lpick-pop--up { transform-origin: bottom left; animation-name: px-lpick-in-up; }
+@media (prefers-reduced-motion: reduce) { .px-lpick-pop { animation: none; } }
+.px-lpick-sep { height: 1px; background: var(--px-border); margin: 4px 2px; }
+.px-lpick-head { padding: 6px 9px 4px 31px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--px-faint); }
+.px-lpick-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: none; border-radius: 6px; background: none;
+  font: inherit; font-size: 12.5px; text-align: left; color: var(--px-text); cursor: pointer;
+}
+.px-lpick-opt:hover, .px-lpick-opt:focus-visible { background: var(--px-surface-2); outline: none; }
+.px-lpick-opt--on { font-weight: 560; }
+.px-lpick-tick { flex: none; display: flex; width: 14px; color: var(--px-blue); }
+.px-lpick-tick svg { width: 14px; height: 14px; }
+.px-lpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-lpick-count { flex: none; font-size: 11px; color: var(--px-faint); font-variant-numeric: tabular-nums; }
 
 /* the grabbed item, riding the cursor until it is dropped on a slot.
    `pointer-events: none` keeps it from swallowing the drop's mouseup. */
@@ -655,7 +713,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-drag-ghost-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .px-drag-ghost-dur { color: var(--px-text-dim); font-variant-numeric: tabular-nums; flex: none; }
 /* the row it came from stays put but reads as lifted */
-.px-todo-item--dragging { opacity: 0.4; }
+.px-ag-row--dragging { opacity: 0.4; }
 
 /* the column template is set inline — the day count is measured, not fixed. */
 .px-cal-grid { display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); gap: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); overflow: hidden; min-width: 0; }

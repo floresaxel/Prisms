@@ -1,6 +1,6 @@
 /**
  * A task with a live timer wears the pulsing dot in front of its title in the task
- * lists: Tasks (By project and By status) and Agenda (To schedule and All tasks).
+ * lists: Tasks (By project and By status) and Agenda (its side list, as To schedule and as All tasks).
  * Other tasks have none, and it goes when the timer stops.
  *
  * Requires the live stack (see playwright.config.ts).
@@ -58,18 +58,21 @@ test('the pulsing dot marks the clocked-in task in the Tasks and Agenda lists', 
   await expect(statusA.locator(dot)).toHaveCount(1);
   await expect(page.getByTestId('status-available').locator('li', { hasText: 'Book the venue' }).locator(dot)).toHaveCount(0);
 
-  // ── Agenda: both lists ──
+  // ── Agenda: To schedule, and the All tasks list picked from its title ──
   await goto(page, 'agenda');
-  await expect(page.getByTestId(`alltask-${ids.a}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`alltask-${ids.a}`).locator(dot)).toHaveCount(1);
-  await expect(page.getByTestId(`alltask-${ids.b}`).locator(dot)).toHaveCount(0);
   const todoA = page.getByTestId(`todo-${ids.a}`);
-  if ((await todoA.count()) > 0) await expect(todoA.locator(dot)).toHaveCount(1);
+  await expect(todoA).toBeVisible({ timeout: 30_000 });
+  await expect(todoA.locator(dot)).toHaveCount(1);
+  await expect(page.getByTestId(`todo-${ids.b}`).locator(dot)).toHaveCount(0);
+  await page.getByTestId('todo-list-pick').click();
+  await page.getByTestId('todo-list-pick-opt-all').click();
+  await expect(page.getByTestId('todo-list-pick')).toHaveAttribute('data-value', 'all');
+  await expect(todoA.locator(dot)).toHaveCount(1);
 
   // ── stopping the timer takes the dot away ──
   const stop = await upload([cmd('timer.clock_out', { entry_id: ids.entry, ended_at: new Date().toISOString() })]);
   expect(stop.ok()).toBeTruthy();
-  await expect(page.getByTestId(`alltask-${ids.a}`).locator(dot)).toHaveCount(0, { timeout: 30_000 });
+  await expect(todoA.locator(dot)).toHaveCount(0, { timeout: 30_000 });
 });
 
 test('the dot sits left of a title that wraps onto several rows, level with the completion circle', async ({ page }) => {

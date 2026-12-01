@@ -35,6 +35,7 @@ const commands = new Proxy({} as Record<string, unknown>, { get: (_t, p: string)
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
+  const emptyTree = (await import('@prisms/core')).buildTreeIndex([]);
   return {
     ...actual,
     useRunningTimers: () => ({ timers: [], splitWays: 0 }), // the lists' running dot reads the open timers
@@ -52,6 +53,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useIsHydrated: () => true,
     useBlockTags: () => [],
     useTagCatalog: () => [],
+    // the Agenda's side list (its Available now and project choices)
+    useMyDayAvailable: () => [],
+    useNodeTree: () => emptyTree,
     // Annex L: the panel now also reads the derived day log + the timezone. Off
     // here, so these cases stay about the editor — the footer has its own suite
     // (test/daylog-ui.test.ts).

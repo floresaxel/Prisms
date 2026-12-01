@@ -122,10 +122,15 @@ function agendaData(): AgendaData {
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
+  const { buildTreeIndex } = await import('@prisms/core');
+  const tree = buildTreeIndex([]); // one, so the list's memo holds
   return {
     ...actual,
     useRunningTimers: () => ({ timers: [], splitWays: 0 }), // the lists' running dot reads the open timers
     useAgenda: () => agendaData(),
+    // the side list's other choices (Available now, the project lists) — not this test's business
+    useMyDayAvailable: () => [],
+    useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,
     useJournalMonths: () => ({ entries: [], isLoading: false, isSettled: true }),
