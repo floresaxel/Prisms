@@ -15,8 +15,10 @@
  *
  * The popover is portalled to <body> and positioned from the trigger — the rows'
  * list clips whatever overflows it. It closes on Escape (without also closing a
- * dialog it sits in), a click elsewhere, a scroll or a resize. Clicks inside stay
- * off the row (they never open the card).
+ * dialog it sits in), a click elsewhere, the page scrolling or a resize. Scrolling
+ * the popover's own list keeps it open, and at either end of the list the wheel
+ * doesn't carry on into the page (overscroll-behavior). Clicks inside stay off the
+ * row (they never open the card).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -134,15 +136,21 @@ export function ProjectPicker({
       trigger.current?.focus();
     };
     const shut = () => setOpen(false);
+    // The page moving under the popover closes it — but not the popover's own list
+    // scrolling (it stays open while you scroll it, top to bottom and back).
+    const shutOnPageScroll = (e: Event) => {
+      if (pop.current?.contains(e.target as globalThis.Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('pointerdown', away);
     window.addEventListener('keydown', esc, true);
     window.addEventListener('resize', shut);
-    window.addEventListener('scroll', shut, true);
+    window.addEventListener('scroll', shutOnPageScroll, true);
     return () => {
       document.removeEventListener('pointerdown', away);
       window.removeEventListener('keydown', esc, true);
       window.removeEventListener('resize', shut);
-      window.removeEventListener('scroll', shut, true);
+      window.removeEventListener('scroll', shutOnPageScroll, true);
     };
   }, [open]);
 
