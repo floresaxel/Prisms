@@ -58,6 +58,7 @@ import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { ProjectDot } from '../components/ProjectDot';
 import { ProjectPicker } from '../components/ProjectPicker';
+import { ScrollRows } from '../components/ScrollRows';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
 import { RunMark } from '../components/RunMark';
 import { useSecondClock } from '../components/useSecondClock';
@@ -72,6 +73,7 @@ import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
 import { useMeasuredWidth } from '../use-measured-width';
+import { useVisibleRows } from '../visible-rows';
 
 function fmtClock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -252,6 +254,9 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // The screen's own width (not the window's — the sidebar rail changes it too)
   // decides whether the right rail sits beside the list or under it.
   const [viewRef, viewWidth] = useMeasuredWidth();
+  // "Available now" shows this many rows and scrolls for the rest: 10 in a
+  // maximised window, proportionally fewer as it shrinks, never under 3.
+  const availableRows = useVisibleRows();
   // Two clocks: `now` (1 s, shared with the topbar timer so both counters tick
   // together) drives the live run-banner elapsed; `nowMin` (60 s) drives the
   // heavier status/agenda/habit reads so they don't recompute per second.
@@ -433,7 +438,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             <span className="px-sec-ln" />
             <span className="px-sort-note" title="Default order: parent-project priority from Projects › Decisions"><Ic name="scale" /> sorted by priority</span>
           </div>
-          <ul className="px-rows" data-testid="worklist">
+          <ScrollRows testId="worklist" maxRows={availableRows}>
             {filtered.length === 0 &&
               (hydrated ? (
                 <li className="px-trow px-muted">Nothing available — everything is done, blocked, or filtered out.</li>
@@ -456,7 +461,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 onClockIn={() => timersApi.requestClockIn(item.task.id)}
               />
             ))}
-          </ul>
+          </ScrollRows>
 
           {blocked.length > 0 && (
             <>

@@ -1164,6 +1164,54 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* task rows */
 .px-rows { list-style: none; margin: 0; padding: 0; background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow); overflow: hidden; }
 .px-rows--muted { background: var(--px-surface-2); }
+/* A card of rows limited to a few and scrolled for the rest (ScrollRows.tsx). The
+   card (.px-rows--scroll) keeps its border and shadow; only the rows inside are
+   touched. No scroll bar — the edge with more behind it fades out and blurs
+   instead, and an edge that is reached stays crisp and sharp.
+   useScrollFade sets three things on the CARD: --px-edge-len (how long the fade
+   is) and --px-edge-top / --px-edge-bot (1 while there is more that way, else 0).
+   The amounts are registered as numbers so the TRANSITION below can ease them: the
+   fade fades in as an end is left and out as it is reached, instead of snapping.
+   (Not --px-fade-*: the sidebar uses those as plain lengths, and a registered
+   property is registered for the whole page.) The list masks itself by them, and
+   the card's own ::before / ::after are the blur strips. */
+@property --px-edge-top { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --px-edge-bot { syntax: '<number>'; inherits: true; initial-value: 0; }
+.px-rows--scroll {
+  position: relative;
+  --px-edge-len: 72px;   /* the fade's length; the hook shortens it in a very short list */
+  --px-edge-blur: 7px;   /* how out of focus the very edge gets */
+  --px-edge-floor: 0.22; /* how much of a row is left at the very edge — enough to blur */
+  transition: --px-edge-top 240ms ease, --px-edge-bot 240ms ease;
+}
+@media (prefers-reduced-motion: reduce) { .px-rows--scroll { transition: none; } }
+.px-rows-scroll {
+  list-style: none; margin: 0; padding: 0;
+  overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none;
+  /* each end goes from fully visible (amount 0) down to the floor (amount 1) */
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, calc(1 - var(--px-edge-top) * (1 - var(--px-edge-floor)))) 0, #000 var(--px-edge-len), #000 calc(100% - var(--px-edge-len)), rgba(0, 0, 0, calc(1 - var(--px-edge-bot) * (1 - var(--px-edge-floor)))) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, calc(1 - var(--px-edge-top) * (1 - var(--px-edge-floor)))) 0, #000 var(--px-edge-len), #000 calc(100% - var(--px-edge-len)), rgba(0, 0, 0, calc(1 - var(--px-edge-bot) * (1 - var(--px-edge-floor)))) 100%);
+}
+.px-rows-scroll::-webkit-scrollbar { display: none; }
+/* The blur: a strip over each end, as tall as the fade, that blurs what is behind
+   it — by 0 (nothing) up to --px-edge-blur as the amount rises — itself masked so
+   the blur is full at the card's edge and eases to nothing inward: a progressive
+   blur, not a frosted band with a hard inner edge. */
+.px-rows--scroll::before,
+.px-rows--scroll::after {
+  content: ''; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+  height: var(--px-edge-len);
+}
+.px-rows--scroll::before {
+  top: 0;
+  -webkit-backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-top))); backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-top)));
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent);
+}
+.px-rows--scroll::after {
+  bottom: 0;
+  -webkit-backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-bot))); backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-bot)));
+  -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent);
+}
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
 .px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }

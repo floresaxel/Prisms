@@ -1,0 +1,66 @@
+import { useEffect, useRef, type RefObject } from 'react';
+
+/**
+ * A scroller with no scroll bar says "there is more this way" itself: the edge
+ * with more behind it fades out and blurs. Sets, straight on the element — or on
+ * `host`, when the CSS that uses them lives on an ancestor (the card around a
+ * list, whose blur strips and whose list's mask both read them; custom properties
+ * inherit):
+ *   `--px-edge-len`  how long the fade is (a length, the same for both ends)
+ *   `--px-edge-top` / `--px-edge-bot`  how much of it shows: 1 while there is more
+ *                    that way, 0 where that end is reached
+ * The CSS registers the two amounts as numbers and transitions them
+ * (`.px-rows--scroll`), so the fade eases in as an end is left and out as it is
+ * reached rather than snapping. Straight on the element because a scroll handler
+ * re-rendering React would be far too heavy.
+ *
+ * It follows the scroll position, the element's own size (window resized, the row
+ * limit changing) and its rows (added, removed, wrapping onto another line).
+ *
+ * (The sidebar nav fades the same way in `Layout.tsx`, with its own fixed 44 px
+ * and `--px-fade-*` lengths that switch instantly — other names on purpose: a
+ * registered property is registered for the whole page.) The length here is
+ * `fadePx` at most, and held to `MAX_SHARE` of the element's height, so a very
+ * short list — where both ends can be fading at once — still has rows that are
+ * plainly readable between them.
+ */
+const MAX_SHARE = 0.3;
+
+export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObject<HTMLElement | null>) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const update = () => {
+      const target = host?.current ?? el;
+      const top = el.scrollTop > 1;
+      const bot = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      target.style.setProperty('--px-edge-len', `${Math.min(fadePx, Math.round(el.clientHeight * MAX_SHARE))}px`);
+      target.style.setProperty('--px-edge-top', top ? '1' : '0');
+      target.style.setProperty('--px-edge-bot', bot ? '1' : '0');
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    const watchRows = () => {
+      if (!ro) return;
+      ro.disconnect();
+      ro.observe(el);
+      for (const child of Array.from(el.children)) ro.observe(child);
+    };
+    watchRows();
+    // rows come and go: re-watch them, and re-answer — the scroll height changed
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => { watchRows(); update(); });
+    mo?.observe(el, { childList: true });
+
+    return () => {
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [fadePx, host]);
+  return ref;
+}
