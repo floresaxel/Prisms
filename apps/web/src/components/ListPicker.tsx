@@ -4,8 +4,10 @@
  * count, the current one ticked. Built for the Agenda's side panel ("To schedule ▾").
  *
  * The menu is portalled to <body> and placed under the title (the panel's list
- * clips whatever overflows it). It closes on a pick, Escape, a click elsewhere, a
- * scroll or a resize. Arrow keys move between the choices; Home/End jump.
+ * clips whatever overflows it), or over it when the title sits low in the window.
+ * It follows the title when the page scrolls or the window resizes, and closes on
+ * a pick, Escape, a click elsewhere, or the title leaving the window. Arrow keys
+ * move between the choices; Home/End jump.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,9 +57,11 @@ export function ListPicker<K extends string>({
     if (key !== value) onChange(key);
   }
 
-  useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
+  /** Put the menu by the title; false when the title has left the window. */
+  const place = (): boolean => {
+    if (!trigger.current) return false;
     const r = trigger.current.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return false;
     const width = Math.min(POP_W, window.innerWidth - 16);
     const left = Math.max(8, Math.min(r.left - 8, window.innerWidth - width - 8));
     // under the title — or over it, when the title sits low in the window (the
@@ -66,14 +70,30 @@ export function ListPicker<K extends string>({
     const above = r.top - 18;
     if (below >= ROOM || below >= above) setPos({ left, top: r.bottom + 6, width, maxHeight: Math.max(120, below) });
     else setPos({ left, bottom: window.innerHeight - r.top + 6, width, maxHeight: above });
+    return true;
+  };
+  const placeLatest = useRef(place);
+  placeLatest.current = place;
+
+  useLayoutEffect(() => {
+    if (open) placeLatest.current();
+    else setPos(null);
   }, [open]);
 
   // opened: focus lands on the current choice, so arrows and Enter work at once
+  // (without scrolling anything — the page may still be settling from bringing
+  // the title into view)
+  const focused = useRef(false);
   useEffect(() => {
-    if (!open || !pos) return;
-    const on = pop.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? pop.current?.querySelector<HTMLButtonElement>('[role="option"]');
+    if (!open) {
+      focused.current = false;
+      return;
+    }
+    if (!pos || focused.current || !pop.current) return;
+    focused.current = true;
+    const on = pop.current.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? pop.current.querySelector<HTMLButtonElement>('[role="option"]');
     on?.focus({ preventScroll: true });
-    on?.scrollIntoView({ block: 'nearest' });
+    if (on && on.offsetTop + on.offsetHeight > pop.current.clientHeight) pop.current.scrollTop = on.offsetTop - 4;
   }, [open, pos]);
 
   useEffect(() => {
@@ -89,19 +109,21 @@ export function ListPicker<K extends string>({
       setOpen(false);
       trigger.current?.focus();
     };
-    const shut = (e: Event) => {
+    // the page scrolled or the window changed: the menu follows its title, and
+    // closes only once the title has gone out of the window
+    const follow = (e: Event) => {
       if (e.type === 'scroll' && pop.current?.contains(e.target as globalThis.Node)) return; // the menu's own scroll
-      setOpen(false);
+      if (!placeLatest.current()) setOpen(false);
     };
     document.addEventListener('pointerdown', away);
     window.addEventListener('keydown', esc, true);
-    window.addEventListener('resize', shut);
-    window.addEventListener('scroll', shut, true);
+    window.addEventListener('resize', follow);
+    window.addEventListener('scroll', follow, true);
     return () => {
       document.removeEventListener('pointerdown', away);
       window.removeEventListener('keydown', esc, true);
-      window.removeEventListener('resize', shut);
-      window.removeEventListener('scroll', shut, true);
+      window.removeEventListener('resize', follow);
+      window.removeEventListener('scroll', follow, true);
     };
   }, [open]);
 

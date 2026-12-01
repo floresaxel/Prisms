@@ -65,6 +65,7 @@ test('the pulsing dot marks the clocked-in task in the Tasks and Agenda lists', 
   await expect(todoA.locator(dot)).toHaveCount(1);
   await expect(page.getByTestId(`todo-${ids.b}`).locator(dot)).toHaveCount(0);
   await page.getByTestId('todo-list-pick').click();
+  await expect(page.getByTestId('todo-list-pick-menu')).toBeVisible();
   await page.getByTestId('todo-list-pick-opt-all').click();
   await expect(page.getByTestId('todo-list-pick')).toHaveAttribute('data-value', 'all');
   await expect(todoA.locator(dot)).toHaveCount(1);
