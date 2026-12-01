@@ -135,8 +135,8 @@ test('Unassigned shows 10 rows maximised, fewer as the window shrinks, with a fa
   await expect.poll(async () => (await listState(page)).edgeBot).toBe(1);
   expect((await listState(page)).edgeTop).toBe(0);
   // …and the bottom edge is blurred with it; the top edge, nothing behind it, is not
-  expect((await listState(page)).blurBot).toBe('blur(7px)');
-  expect((await listState(page)).blurTop).toBe('blur(0px)');
+  await expect.poll(async () => (await listState(page)).blurBot).toBe('blur(7px)');
+  await expect.poll(async () => (await listState(page)).blurTop).toBe('blur(0px)');
   // the card is the bubble: it keeps its border and is not itself masked
   expect(s.cardMask).toBe('none');
   expect(s.cardBorder).toBe('1px');
@@ -225,8 +225,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).edgeBot).toBe(1);
   s = await listState(page, 'worklist');
   expect(s.edgeTop).toBe(0);
-  expect(s.blurBot).toBe('blur(7px)');
-  expect(s.blurTop).toBe('blur(0px)');
+  await expect.poll(async () => (await listState(page, 'worklist')).blurBot).toBe('blur(7px)');
+  await expect.poll(async () => (await listState(page, 'worklist')).blurTop).toBe('blur(0px)');
   expect(s.cardMask).toBe('none'); // the card keeps its border; only the rows fade
   expect(s.cardBorder).toBe('1px');
 
@@ -256,8 +256,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
     return (await listState(page, 'worklist')).edgeBot;
   }).toBe(0);
   await expect.poll(async () => (await listState(page, 'worklist')).edgeTop).toBe(1);
-  s = await listState(page, 'worklist');
-  expect(s.blurBot).toBe('blur(0px)');
-  expect(s.blurTop).toBe('blur(7px)');
+  // the blur is read from the computed style, which is still easing for 240ms after the edge flips
+  await expect.poll(async () => (await listState(page, 'worklist')).blurBot).toBe('blur(0px)');
+  await expect.poll(async () => (await listState(page, 'worklist')).blurTop).toBe('blur(7px)');
   await expect(page.getByTestId('worklist').locator('li', { hasText: 'Task 15' })).toBeVisible();
 });
