@@ -4,9 +4,9 @@
  * now, All tasks, Unassigned, or one project's tasks (agenda-lists.ts).
  *
  * The list is the same limited, scrolling list as Tasks › Unassigned and My Day ›
- * Available now (ScrollRows): at most 10 rows in a maximised window, fewer as it
- * shrinks (never under 3), no scroll bar, the edge with more behind it fading and
- * blurring.
+ * Available now (ScrollRows): room for 10 two-line rows in a maximised window,
+ * less as it shrinks (never under 3 rows' worth), no scroll bar, the edge with
+ * more behind it fading and blurring.
  *
  * Picking another list swaps it in three beats: the old rows fade out (and blur a
  * little), then the new ones fade in, one after another from the top, while the

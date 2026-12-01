@@ -1,8 +1,10 @@
 /**
- * Tasks › Unassigned is a height-limited list: it shows 10 rows in a maximised
- * window and proportionally fewer as the window shrinks (never under 3), scrolls
- * the rest with NO scroll bar, and fades the edge that has more behind it —
- * inside the card, which keeps its own border.
+ * Tasks › Unassigned (and every other ScrollRows list) is height-limited: room for
+ * 10 two-line rows in a maximised window and proportionally fewer as the window
+ * shrinks (never under 3) — a height, so one-line rows fit more than 10 and the
+ * card keeps its size whatever rows are in it. It scrolls the rest with NO scroll
+ * bar, and fades the edge that has more behind it — inside the card, which keeps
+ * its own border.
  *
  * Needs the live stack (see playwright.config.ts). The list sizes itself against
  * the screen's height, and a headless browser's "screen" IS its window (it moves
@@ -63,6 +65,8 @@ const listState = (page: Page, testId = 'inbox') =>
       whole: whole.length,
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
+      // the height limit ScrollRows set: room for N two-line rows, whatever rows are there
+      maxH: parseFloat((ul as HTMLElement).style.maxHeight),
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
       // How much of each end's fade shows RIGHT NOW (0–1): the card's computed value,
       // so it is mid-way while the transition runs. What the hook asked for is the
@@ -106,10 +110,10 @@ const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
     scrollTo,
   );
 
-test('Unassigned shows 10 rows maximised, fewer as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
+test('Unassigned has room for 10 two-line rows maximised, less as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
   await register(page);
   const v = randomUUID();
-  const items = Array.from({ length: 15 }, (_, i) => `Item ${String(i + 1).padStart(2, '0')}`);
+  const items = Array.from({ length: 20 }, (_, i) => `Item ${String(i + 1).padStart(2, '0')}`);
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
@@ -122,11 +126,14 @@ test('Unassigned shows 10 rows maximised, fewer as the window shrinks, with a fa
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'tasks');
-  await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(15);
+  await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(20);
 
-  // ── maximised: 10 whole rows, the rest scrolled, no bar, a fade below only ──
-  await expect.poll(async () => (await listState(page)).whole).toBe(10);
+  // ── maximised: one-line rows, so MORE than 10 fit in the room for 10 two-line
+  // ones; the card is exactly that tall, the rest scrolled, no bar, a fade below only ──
+  await expect.poll(async () => (await listState(page)).whole).toBeGreaterThan(10);
   let s = await listState(page);
+  const maxH = s.maxH;
+  expect(s.client).toBe(maxH);
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
   expect(s.listMask).toContain('linear-gradient');
@@ -162,18 +169,19 @@ test('Unassigned shows 10 rows maximised, fewer as the window shrinks, with a fa
   expect(back.some((v) => v > 0.05 && v < 0.95)).toBe(true);
   expect(back.every((v, i) => i === 0 || v >= back[i - 1]! - 1e-6)).toBe(true); // only ever up
 
-  // ── half the height: half the rows ──
+  // ── half the height: half the room (5 two-line rows' worth) ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page)).whole).toBe(5);
+  await expect.poll(async () => (await listState(page)).maxH).toBeCloseTo(maxH / 2, -0.5);
+  expect((await listState(page)).client).toBe((await listState(page)).maxH);
   expect((await listState(page)).barWidth).toBe(0);
 
-  // ── a very short window: never fewer than 3 ──
+  // ── a very short window: never less than 3 rows' worth ──
   await page.setViewportSize({ width: 1280, height: 200 });
-  await expect.poll(async () => (await listState(page)).whole).toBe(3);
+  await expect.poll(async () => (await listState(page)).maxH).toBeCloseTo((maxH * 3) / 10, -0.5);
 
   // ── and back to maximised ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page)).whole).toBe(10);
+  await expect.poll(async () => (await listState(page)).maxH).toBe(maxH);
 });
 
 test('a short Unassigned list is not clamped and has no fade', async ({ page }) => {
@@ -196,7 +204,7 @@ test('a short Unassigned list is not clamped and has no fade', async ({ page }) 
   expect(s.blurBot).toBe('blur(0px)');
 });
 
-test('My Day › Available now is limited, scrolls and fades the same way — and an open steps panel costs no row', async ({ page }) => {
+test('My Day › Available now is limited, scrolls and fades the same way — and keeps its size when a steps panel opens', async ({ page }) => {
   await register(page);
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
   const tasks = Array.from({ length: 15 }, (_, i) => ({ id: randomUUID(), title: `Task ${String(i + 1).padStart(2, '0')}` }));
@@ -217,9 +225,12 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await goto(page, 'myday');
   await expect.poll(async () => (await listState(page, 'worklist')).rows, { timeout: 30_000 }).toBe(15);
 
-  // ── maximised: 10 whole rows, no bar, a fade and blur below only ──
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(10);
+  // ── maximised: room for 10 two-line rows, no bar, a fade and blur below only ──
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeGreaterThan(0);
   let s = await listState(page, 'worklist');
+  const maxH = s.maxH;
+  expect(s.client).toBe(maxH);
+  expect(s.whole).toBeGreaterThanOrEqual(10);
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
   await expect.poll(async () => (await listState(page, 'worklist')).edgeBot).toBe(1);
@@ -230,23 +241,23 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   expect(s.cardMask).toBe('none'); // the card keeps its border; only the rows fade
   expect(s.cardBorder).toBe('1px');
 
-  // ── an open steps panel belongs to its task: it does not take a task's place ──
-  const before = s.client;
+  // ── an open steps panel scrolls with the rows: the card keeps its size ──
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
-  await expect.poll(async () => (await listState(page, 'worklist')).client).toBeGreaterThan(before); // the window grew to keep 10
   s = await listState(page, 'worklist');
-  expect(s.whole).toBe(10);
+  expect(s.maxH).toBe(maxH);
+  expect(s.client).toBe(maxH);
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
-  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(before);
+  await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toHaveCount(0);
+  expect((await listState(page, 'worklist')).client).toBe(maxH);
 
-  // ── half the height: half the rows; a very short window: never under 3 ──
+  // ── half the height: half the room; a very short window: never under 3 rows' worth ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(5);
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeCloseTo(maxH / 2, -0.5);
   await page.setViewportSize({ width: 1280, height: 200 });
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(3);
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeCloseTo((maxH * 3) / 10, -0.5);
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(10);
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
 
   // ── scrolled to the end: the fade eases from the bottom to the top ──
   // (scroll again on every poll: right after a resize the rows can still be settling, and a
@@ -260,4 +271,75 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).blurBot).toBe('blur(0px)');
   await expect.poll(async () => (await listState(page, 'worklist')).blurTop).toBe('blur(7px)');
   await expect(page.getByTestId('worklist').locator('li', { hasText: 'Task 15' })).toBeVisible();
+});
+
+test('every Tasks list scrolls and fades the same way, one size whatever its rows: a project group, Available, a fold', async ({ page }) => {
+  await register(page);
+  const ids = { v: randomUUID(), r: randomUUID(), big: randomUUID(), small: randomUUID() };
+  // a few titles long enough to wrap onto several lines: fewer rows fit, the card is no taller
+  const long = 'Write up every decision from the planning week, with the reasons behind each one and who agreed to it, so that nobody has to ask again and again later on';
+  const tasks = Array.from({ length: 15 }, (_, i) => ({ id: randomUUID(), title: i % 5 === 1 ? `${long} (${i + 1})` : `Task ${String(i + 1).padStart(2, '0')}` }));
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.big, node_type: 'project', title: 'Big project', sort_order: 'a0', parent_id: ids.r }),
+        cmd('node.create', { id: ids.small, node_type: 'project', title: 'Small project', sort_order: 'a1', parent_id: ids.r }),
+        ...tasks.map((t, i) => cmd('node.create', { id: t.id, node_type: 'task', title: t.title, sort_order: `b${String.fromCharCode(97 + i)}`, parent_id: ids.big, estimate_minutes: 30 })),
+        cmd('node.create', { id: randomUUID(), node_type: 'task', title: 'Only task', sort_order: 'a0', parent_id: ids.small, estimate_minutes: 30 }),
+        // and Unassigned, whose one-line rows are shorter still
+        ...Array.from({ length: 20 }, (_, i) => cmd('node.create', { id: randomUUID(), node_type: 'activity', title: `Item ${i + 1}`, sort_order: `c${String.fromCharCode(97 + i)}` })),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+  await goto(page, 'tasks');
+  const big = `project-group-${ids.big}`;
+  const small = `project-group-${ids.small}`;
+
+  // ── By project: the big group is limited, fades below, no bar; the one-task group has no fade ──
+  await expect.poll(async () => (await listState(page, big)).rows, { timeout: 30_000 }).toBe(15);
+  await expect.poll(async () => (await listState(page, 'inbox')).rows).toBe(20);
+  let s = await listState(page, big);
+  const maxH = s.maxH;
+  expect(maxH).toBeGreaterThan(0);
+  expect(s.client).toBe(maxH);
+  expect(s.whole).toBeLessThan(10); // its wrapping rows take more than two lines' room
+  // Unassigned's rows are all one line, so more than 10 fit in its room for 10 two-line ones
+  const inbox = await listState(page, 'inbox');
+  expect(inbox.client).toBe(inbox.maxH);
+  expect(inbox.whole).toBeGreaterThan(10);
+  expect(s.scroll).toBeGreaterThan(s.client);
+  expect(s.barWidth).toBe(0);
+  await expect.poll(async () => (await listState(page, big)).edgeBot).toBe(1);
+  expect((await listState(page, big)).edgeTop).toBe(0);
+  await expect.poll(async () => (await listState(page, big)).blurBot).toBe('blur(7px)');
+  const one = await listState(page, small);
+  expect(one.scroll).toBe(one.client);
+  expect(one.edgeTop).toBe(0);
+  expect(one.edgeBot).toBe(0);
+  expect(one.blurBot).toBe('blur(0px)');
+
+  // ── folding hides the group; unfolding brings it back still limited ──
+  await page.getByTestId(`project-toggle-${ids.big}`).click();
+  await expect(page.getByTestId(big)).toBeHidden();
+  await page.getByTestId(`project-toggle-${ids.big}`).click();
+  await expect(page.getByTestId(big)).toBeVisible();
+  await expect.poll(async () => (await listState(page, big)).client).toBe(maxH);
+
+  // ── half the height: half the room ──
+  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
+  await expect.poll(async () => (await listState(page, big)).maxH).toBeCloseTo(maxH / 2, -0.5);
+  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
+  await expect.poll(async () => (await listState(page, big)).maxH).toBe(maxH);
+
+  // ── By status › Available: the same room ──
+  await page.getByTestId('tasks-tab-bystatus').click();
+  await expect.poll(async () => (await listState(page, 'status-available')).client, { timeout: 30_000 }).toBe(maxH);
+  s = await listState(page, 'status-available');
+  expect(s.barWidth).toBe(0);
+  await expect.poll(async () => (await listState(page, 'status-available')).blurBot).toBe('blur(7px)');
+  expect((await listState(page, 'status-available')).blurTop).toBe('blur(0px)');
 });

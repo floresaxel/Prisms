@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /**
- * How many rows a height-limited list shows, from the window's height.
+ * How many rows a height-limited list has room for, from the window's height
+ * (ScrollRows makes that room for rows of two lines each, on average).
  *
  * A maximised window shows `MAX_ROWS`; a shorter one shows proportionally fewer,
  * never below `MIN_ROWS` (the list scrolls for the rest). "Maximised" is read off
