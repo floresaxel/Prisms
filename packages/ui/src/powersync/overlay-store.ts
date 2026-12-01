@@ -132,6 +132,17 @@ const isUuidV7 = (id: string): boolean => id.length === 36 && id[14] === '7';
 const supersedes = (stamp: string, commandId: string): boolean =>
   isUuidV7(stamp) && isUuidV7(commandId) && stamp > commandId;
 
+/**
+ * SQLite's answer when a query names a table this build's schema does not have.
+ *
+ * An effect can outlive its table: a build (a feature branch) wrote a held
+ * effect into a table, and a later build without that table now runs on the
+ * same local database. PowerSync defines its tables as views from the schema, so
+ * the view is simply gone.
+ */
+const isMissingTable = (error: unknown): boolean =>
+  /no such (table|view)/i.test(error instanceof Error ? error.message : String(error));
+
 const toPendingCommand = (r: OverlayRow): PendingCommand => ({
   id: String(r['id']),
   name: String(r['name']),
@@ -284,8 +295,30 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
         );
         let allArrived = true;
         for (const e of effects) {
-          // `table_name` is a catalog constant (never user input) — no injection.
-          const [canonical] = await sql.getAll(`SELECT * FROM ${e.table_name} WHERE id = ? LIMIT 1`, [e.row_id]);
+          /**
+           * One unreadable effect must not stop the whole pass.
+           *
+           * This used to throw straight out of `reconcileConfirmed`, and the
+           * uploader calls it BEFORE it sends anything, so a single held effect
+           * on a table this build no longer has (a timezone change made on a
+           * branch build, then a reload into main) stopped every later upload,
+           * silently, for good: the chip said "syncing…" and nothing left the
+           * device.
+           *
+           * A missing table counts as arrived. The command is `applied`, so the
+           * server already has it, and this build cannot show or confirm that
+           * row anyway; holding the effect only strands it. Any other failure
+           * leaves this command for the next pass and moves on to the rest.
+           */
+          let canonical: OverlayRow | undefined;
+          try {
+            // `table_name` is a catalog constant (never user input) — no injection.
+            [canonical] = await sql.getAll(`SELECT * FROM ${e.table_name} WHERE id = ? LIMIT 1`, [e.row_id]);
+          } catch (error) {
+            if (isMissingTable(error)) continue;
+            allArrived = false;
+            break;
+          }
           if (e.op === 'delete') {
             // confirmed once the row is gone or tombstoned.
             if (canonical && canonical['deleted_at'] == null) { allArrived = false; break; }
