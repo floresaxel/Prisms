@@ -249,8 +249,12 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).whole).toBe(10);
 
   // ── scrolled to the end: the fade eases from the bottom to the top ──
-  await page.getByTestId('worklist').evaluate((ul) => { ul.scrollTop = ul.scrollHeight; });
-  await expect.poll(async () => (await listState(page, 'worklist')).edgeBot).toBe(0);
+  // (scroll again on every poll: right after a resize the rows can still be settling, and a
+  // single early scroll would be left short of the end)
+  await expect.poll(async () => {
+    await page.getByTestId('worklist').evaluate((ul) => { ul.scrollTop = ul.scrollHeight; });
+    return (await listState(page, 'worklist')).edgeBot;
+  }).toBe(0);
   await expect.poll(async () => (await listState(page, 'worklist')).edgeTop).toBe(1);
   s = await listState(page, 'worklist');
   expect(s.blurBot).toBe('blur(0px)');
