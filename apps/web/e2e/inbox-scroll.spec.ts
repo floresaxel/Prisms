@@ -61,16 +61,47 @@ const listState = (page: Page) =>
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
-      // the fade lengths live on the card; its two strips blur the fading edges
-      fadeTop: card.style.getPropertyValue('--px-fade-top'),
-      fadeBot: card.style.getPropertyValue('--px-fade-bot'),
+      // How much of each end's fade shows RIGHT NOW (0–1): the card's computed value,
+      // so it is mid-way while the transition runs. What the hook asked for is the
+      // inline value.
+      edgeTop: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-top')),
+      edgeBot: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')),
+      wantTop: card.style.getPropertyValue('--px-edge-top'),
+      wantBot: card.style.getPropertyValue('--px-edge-bot'),
       listMask: getComputedStyle(ul).maskImage,
       cardMask: getComputedStyle(card).maskImage,
       cardBorder: getComputedStyle(card).borderTopWidth,
-      blurTop: { height: getComputedStyle(card, '::before').height, filter: getComputedStyle(card, '::before').backdropFilter },
-      blurBot: { height: getComputedStyle(card, '::after').height, filter: getComputedStyle(card, '::after').backdropFilter },
+      // the two blur strips, as tall as the fade: how out of focus each end is now
+      stripHeight: getComputedStyle(card, '::after').height,
+      blurTop: getComputedStyle(card, '::before').backdropFilter,
+      blurBot: getComputedStyle(card, '::after').backdropFilter,
     };
   });
+
+/**
+ * Samples the bottom fade's amount every frame while `act` runs the scroll that
+ * changes it, so the test can see the values IN BETWEEN — a snap would only ever
+ * show the two ends.
+ */
+const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
+  page.getByTestId('inbox').evaluate(
+    (ul, to) =>
+      new Promise<number[]>((resolve) => {
+        const card = ul.parentElement as HTMLElement;
+        const seen: number[] = [];
+        const read = () => parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot'));
+        seen.push(read());
+        ul.scrollTop = to === 'end' ? ul.scrollHeight : 0;
+        const start = performance.now();
+        const tick = () => {
+          seen.push(read());
+          if (performance.now() - start < 600) requestAnimationFrame(tick);
+          else resolve(seen);
+        };
+        requestAnimationFrame(tick);
+      }),
+    scrollTo,
+  );
 
 test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
   await register(page);
@@ -95,26 +126,38 @@ test('Unassigned shows 12 rows maximised, fewer as the window shrinks, with a fa
   let s = await listState(page);
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
-  expect(s.fadeTop).toBe('0px');
-  expect(s.fadeBot).not.toBe('0px');
   expect(s.listMask).toContain('linear-gradient');
-  // the fading bottom edge is blurred too; the top edge, nothing behind it, is not
-  expect(s.blurBot.filter).toContain('blur');
-  expect(parseFloat(s.blurBot.height)).toBeGreaterThan(40);
-  expect(s.blurTop.height).toBe('0px');
+  expect(parseFloat(s.stripHeight)).toBeGreaterThan(40); // a fade longer than a row
+  // the fade shows below (more there) and not above (the top is reached)…
+  await expect.poll(async () => (await listState(page)).edgeBot).toBe(1);
+  expect((await listState(page)).edgeTop).toBe(0);
+  // …and the bottom edge is blurred with it; the top edge, nothing behind it, is not
+  expect((await listState(page)).blurBot).toBe('blur(7px)');
+  expect((await listState(page)).blurTop).toBe('blur(0px)');
   // the card is the bubble: it keeps its border and is not itself masked
   expect(s.cardMask).toBe('none');
   expect(s.cardBorder).toBe('1px');
 
-  // ── scrolled to the end: the fade moves to the top, the bottom stays crisp ──
-  await page.getByTestId('inbox').evaluate((ul) => { ul.scrollTop = ul.scrollHeight; });
-  await expect.poll(async () => (await listState(page)).fadeBot).toBe('0px');
+  // ── scrolled to the end: the bottom fade EASES out (it does not snap) ──
+  const out = await sampleBottomFade(page, 'end');
+  expect(out[0]).toBe(1);
+  expect(out.at(-1)).toBe(0);
+  expect(out.some((v) => v > 0.05 && v < 0.95)).toBe(true); // seen part-way
+  expect(out.every((v, i) => i === 0 || v <= out[i - 1]! + 1e-6)).toBe(true); // …and only ever down
+  // the fade moved to the top, the bottom is crisp and unblurred
+  await expect.poll(async () => (await listState(page)).edgeTop).toBe(1);
   s = await listState(page);
-  expect(s.fadeTop).not.toBe('0px');
-  expect(parseFloat(s.blurTop.height)).toBeGreaterThan(40); // the blur follows the fade to the top…
-  expect(s.blurBot.height).toBe('0px'); // …and leaves the end that was reached sharp
+  expect(s.wantBot).toBe('0');
+  expect(s.blurTop).toBe('blur(7px)'); // the blur follows the fade to the top…
+  expect(s.blurBot).toBe('blur(0px)'); // …and leaves the end that was reached sharp
   await expect(page.getByTestId('inbox').locator('li', { hasText: 'Item 01' })).toBeVisible(); // still there, just scrolled
-  await page.getByTestId('inbox').evaluate((ul) => { ul.scrollTop = 0; });
+
+  // ── and back to the top: the bottom fade EASES back in ──
+  const back = await sampleBottomFade(page, 'start');
+  expect(back[0]).toBe(0);
+  expect(back.at(-1)).toBe(1);
+  expect(back.some((v) => v > 0.05 && v < 0.95)).toBe(true);
+  expect(back.every((v, i) => i === 0 || v >= back[i - 1]! - 1e-6)).toBe(true); // only ever up
 
   // ── half the height: half the rows ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
@@ -144,6 +187,8 @@ test('a short Unassigned list is not clamped and has no fade', async ({ page }) 
   const s = await listState(page);
   expect(s.whole).toBe(2);
   expect(s.scroll).toBe(s.client); // nothing to scroll
-  expect(s.fadeTop).toBe('0px');
-  expect(s.fadeBot).toBe('0px');
+  expect(s.edgeTop).toBe(0);
+  expect(s.edgeBot).toBe(0);
+  expect(s.blurTop).toBe('blur(0px)');
+  expect(s.blurBot).toBe('blur(0px)');
 });
