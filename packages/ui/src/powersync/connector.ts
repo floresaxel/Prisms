@@ -133,12 +133,16 @@ export function startCommandUpload(db: WatchableDb, options: CommandUploadOption
   // timer stops driving it — it would just spin. A fresh optimistic write (the
   // watch below) clears the block and re-attempts (the queue may now differ).
   let blockedByClientError = false;
+  // The last retryable failure reported, so a device offline for an hour logs
+  // its failure once rather than every 15 s. Cleared by a pass that succeeds.
+  let lastReported: string | null = null;
   const drain = async (fromWatch = false): Promise<void> => {
     if (fromWatch) blockedByClientError = false;
     if (inFlight || blockedByClientError) return;
     inFlight = true;
     try {
       const summary = await uploadClientCommands({ store, apiBaseUrl: options.apiBaseUrl, deviceId: options.deviceId, onReject: options.onReject, fetch: options.fetch });
+      lastReported = null;
       if ((summary.settling ?? 0) > 0) comeBack();
     } catch (error) {
       if (error instanceof UploadClientError) {
@@ -146,8 +150,16 @@ export function startCommandUpload(db: WatchableDb, options: CommandUploadOption
         // the timer-driven retry so it doesn't spin (S7-F2).
         blockedByClientError = true;
         console.error(`[prisms] command upload rejected by the server (HTTP ${error.status}) — commands stay pending; not retrying until the next local write.`, error.bodyText);
+      } else {
+        // Network / 429 / 5xx, or a local failure: commands stay pending and the
+        // watch or timer retries. Say so once — this used to be swallowed, which
+        // hid a local error that stopped every upload behind a "syncing…" chip.
+        const message = error instanceof Error ? error.message : String(error);
+        if (message !== lastReported) {
+          lastReported = message;
+          console.warn('[prisms] command upload failed — commands stay pending and will be retried.', error);
+        }
       }
-      // else network / 429 / 5xx: commands stay pending; the watch or timer re-tries.
     } finally {
       inFlight = false;
     }
