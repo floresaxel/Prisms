@@ -53,6 +53,7 @@ import { InboxDelete } from '../components/InboxDelete';
 import { PentagonTone, ProjectDot } from '../components/ProjectDot';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { ProjectPicker } from '../components/ProjectPicker';
+import { ScrollRows } from '../components/ScrollRows';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, locationOf, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { useTabSwap } from '../components/tabSwap';
@@ -65,6 +66,7 @@ import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
 import { useMeasuredWidth } from '../use-measured-width';
+import { useVisibleRows } from '../visible-rows';
 
 export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [viewRef, viewWidth] = useMeasuredWidth();
@@ -97,6 +99,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const doneToday = useDoneToday(now);
   // the Inbox capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
+  // The Unassigned lists show this many rows and scroll for the rest: 12 in a
+  // maximised window, proportionally fewer as it shrinks, never under 3.
+  const inboxRows = useVisibleRows();
 
   // The project captures go into. '' = the Inbox (no project yet). Lives in this
   // screen's state, so it holds across the By project / By status tabs and resets
@@ -190,12 +195,12 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         ) : tab === 'byproject' ? (
           <>
             <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length} — no parent yet</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="inbox">
+            <ScrollRows testId="inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">{hydrated ? 'Nothing unassigned.' : 'Loading…'}</li>}
               {inboxNewestFirst.map((a) => (
                 <InboxRow key={a.id} activity={a} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
               ))}
-            </ul>
+            </ScrollRows>
 
             {groups.map((g) => {
               const collapsed = projectFolds.isCollapsed(g.project.id);
@@ -250,7 +255,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             )}
 
             <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length}</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="status-inbox">
+            <ScrollRows testId="status-inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">Nothing unassigned.</li>}
               {inboxNewestFirst.map((a) => (
                 <li className="px-trow" key={a.id} {...detail.rowProps(a.id)}>
@@ -258,7 +263,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                   <div className="px-t-main"><div className="px-t-title"><EditableTitle node={a} commands={commands} /></div></div>
                 </li>
               ))}
-            </ul>
+            </ScrollRows>
 
             {doneToday.length > 0 && (
               <>

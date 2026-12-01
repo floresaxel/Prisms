@@ -1164,6 +1164,43 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* task rows */
 .px-rows { list-style: none; margin: 0; padding: 0; background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow); overflow: hidden; }
 .px-rows--muted { background: var(--px-surface-2); }
+/* A card of rows limited to a few and scrolled for the rest (ScrollRows.tsx). The
+   card (.px-rows--scroll) keeps its border and shadow; only the rows inside are
+   touched. No scroll bar — the edge with more behind it fades out and blurs
+   instead, and an edge that is reached stays crisp and sharp.
+   useScrollFade sets the two lengths on the CARD, which is why they are declared
+   here: the list masks itself by them, and the card's own ::before / ::after are
+   the blur strips (as tall as the fade, 0 where there is nothing more to see). */
+.px-rows--scroll {
+  position: relative;
+  --px-fade-top: 0px;
+  --px-fade-bot: 0px;
+  --px-edge-blur: 7px;   /* how out of focus the very edge gets */
+  --px-edge-floor: 0.22; /* how much of a row is left at the very edge — enough to blur */
+}
+.px-rows-scroll {
+  list-style: none; margin: 0; padding: 0;
+  overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--px-edge-floor)) 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), rgba(0, 0, 0, var(--px-edge-floor)) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--px-edge-floor)) 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), rgba(0, 0, 0, var(--px-edge-floor)) 100%);
+}
+.px-rows-scroll::-webkit-scrollbar { display: none; }
+/* The blur: a strip over each fading edge that blurs what is behind it, itself
+   masked so the blur is full at the card's edge and eases to nothing inward —
+   a progressive blur, not a frosted band with a hard inner edge. */
+.px-rows--scroll::before,
+.px-rows--scroll::after {
+  content: ''; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--px-edge-blur)); backdrop-filter: blur(var(--px-edge-blur));
+}
+.px-rows--scroll::before {
+  top: 0; height: var(--px-fade-top);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent);
+}
+.px-rows--scroll::after {
+  bottom: 0; height: var(--px-fade-bot);
+  -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent);
+}
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
 .px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }
