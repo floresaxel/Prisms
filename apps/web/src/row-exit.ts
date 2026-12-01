@@ -19,6 +19,8 @@
  *    still in the list);
  *  - a whole list or screen going away (its rows go with it; the list itself
  *    is the removed node, not a row);
+ *  - a list marked `data-row-exit="off"` — its content is being swapped for
+ *    another list's, and fades out and in as a whole (ScrollRows `rowExit`);
  *  - reduced motion, or a browser without the Web Animations API (tests).
  */
 
@@ -87,6 +89,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
     for (const rec of records) {
       const list = rec.target;
       if (!(list instanceof HTMLElement) || !list.isConnected) continue; // the whole list went away
+      if (list.dataset.rowExit === 'off') continue; // the list is being swapped for another one, which fades as a whole
       rec.removedNodes.forEach((node) => {
         if (!(node instanceof HTMLElement) || node.isConnected) return; // moved, not removed
         if (!node.matches(ROW_SELECTOR) || node.classList.contains(GHOST_CLASS)) return;

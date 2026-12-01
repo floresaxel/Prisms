@@ -11,7 +11,8 @@ import { useEffect, useRef, type RefObject } from 'react';
  *                    that way, 0 where that end is reached
  * The CSS registers the two amounts as numbers and transitions them
  * (`.px-rows--scroll`), so the fade eases in as an end is left and out as it is
- * reached rather than snapping. Straight on the element because a scroll handler
+ * reached rather than snapping. A list too short to scroll is marked
+ * `data-fade="off"` on the same element, which drops the fade and blur outright. Straight on the element because a scroll handler
  * re-rendering React would be far too heavy.
  *
  * It follows the scroll position, the element's own size (window resized, the row
@@ -38,6 +39,11 @@ export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObje
       target.style.setProperty('--px-edge-len', `${Math.min(fadePx, Math.round(el.clientHeight * MAX_SHARE))}px`);
       target.style.setProperty('--px-edge-top', top ? '1' : '0');
       target.style.setProperty('--px-edge-bot', bot ? '1' : '0');
+      // Nothing to scroll: no fade and no blur AT ALL, and gone at once. (The two
+      // amounts above are 0 here too, but they ease out over 240ms — which would
+      // leave the old list's fade lying on a short list that has just replaced it.)
+      if (el.scrollHeight - el.clientHeight > 1) target.removeAttribute('data-fade');
+      else target.setAttribute('data-fade', 'off');
     };
     update();
     el.addEventListener('scroll', update, { passive: true });
