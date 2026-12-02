@@ -808,7 +808,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
             Reopen
           </button>
         )}
-        <button type="button" className="px-btn px-btn--primary" data-testid="td-done" onClick={onClose}>Done</button>
+        <button type="button" className="px-btn px-btn--primary" data-testid="td-done" onClick={onClose}>Ok</button>
       </div>
     </div>
   );
