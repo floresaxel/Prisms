@@ -463,6 +463,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     stale.top = stale.bot = true;
     kick();
   };
+  // something in the list starts moving: followed frame by frame (the list itself fading needs no repaint)
+  const started = (e: Event) => (e.target === list ? kick() : touched());
 
   // ── modes ──
   const setMode = (glass: boolean) => {
@@ -615,7 +617,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   const mo =
     typeof MutationObserver === 'undefined'
       ? null
-      : new MutationObserver(() => {
+      : new MutationObserver((records) => {
           ensure();
           // nothing to scroll any more (a short list swapped in): gone before the new rows are seen
           if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
@@ -623,7 +625,9 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
             amt.bot = 0;
             draw();
           }
-          touched();
+          // the list's own class or style (a fade over it, its height limit): the rows are as they were
+          if (records.some((r) => r.target !== list || r.type !== 'attributes')) touched();
+          else kick();
         });
   mo?.observe(list, { childList: true, subtree: true, attributes: true, characterData: true });
 
@@ -637,8 +641,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   list.addEventListener('focusout', onFocusOut);
   list.addEventListener('pointerover', touched);
   list.addEventListener('pointerout', touched);
-  list.addEventListener('transitionrun', touched);
-  list.addEventListener('animationstart', touched);
+  list.addEventListener('transitionrun', started);
+  list.addEventListener('animationstart', started);
   window.addEventListener('resize', onResize);
   let live = true;
   void document.fonts?.ready.then(() => {
@@ -661,8 +665,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     list.removeEventListener('focusout', onFocusOut);
     list.removeEventListener('pointerover', touched);
     list.removeEventListener('pointerout', touched);
-    list.removeEventListener('transitionrun', touched);
-    list.removeEventListener('animationstart', touched);
+    list.removeEventListener('transitionrun', started);
+    list.removeEventListener('animationstart', started);
     window.removeEventListener('resize', onResize);
     icons.onReady = null;
     teardownGl();
