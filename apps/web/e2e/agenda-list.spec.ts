@@ -68,6 +68,10 @@ const listState = (page: Page) =>
       stripTop: getComputedStyle(card, '::before').display,
       stripBot: getComputedStyle(card, '::after').display,
       listMask: getComputedStyle(ul).maskImage,
+      // where WebGL is there the ends are glass (glass-edges.ts), on a canvas over the list, instead
+      // of the mask and strips; the canvas says how much of the bottom end it draws
+      glass: card.classList.contains('px-rows--glass'),
+      glassBot: parseFloat(card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass')?.dataset.bot ?? 'NaN'),
       rowHeights: rows.map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10),
       cardHeight: card.getBoundingClientRect().height,
     };
@@ -81,6 +85,8 @@ interface Frame {
   edgeTop: number;
   edgeBot: number;
   strip: string;
+  /** How much of both ends the glass draws (0 in CSS mode). */
+  glass: number;
 }
 
 /** Pick list `key` from the title's dropdown, sampling the card every frame for ~1s. */
@@ -103,6 +109,7 @@ async function pickAndSample(page: Page, key: string): Promise<Frame[]> {
         edgeTop: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-top')),
         edgeBot: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')),
         strip: getComputedStyle(card, '::after').display,
+        glass: ((cv) => (cv ? parseFloat(cv.dataset.top ?? '0') + parseFloat(cv.dataset.bot ?? '0') : 0))(card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass')),
       });
       if (performance.now() - t0 < 1000) requestAnimationFrame(tick);
     };
@@ -151,8 +158,13 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(s.barWidth).toBe(0);
   expect(s.wantBot).toBe('1');
   expect(s.fadeOff).toBe(false); // there is more to scroll: the fade and blur are live
-  expect(s.stripBot).not.toBe('none');
-  expect(s.listMask).toContain('linear-gradient');
+  if (s.glass) {
+    expect(s.listMask).toBe('none');
+    await expect.poll(async () => (await listState(page)).glassBot).toBe(1);
+  } else {
+    expect(s.stripBot).not.toBe('none');
+    expect(s.listMask).toContain('linear-gradient');
+  }
   const rowH = s.rowHeights[0]!;
   expect(rowH).toBeGreaterThan(30);
   expect(Math.max(...s.rowHeights) - Math.min(...s.rowHeights)).toBeLessThanOrEqual(1); // every row the same height (the last has no rule under it)
@@ -186,10 +198,11 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect([s.edgeTop, s.edgeBot]).toEqual([0, 0]);
   expect([s.stripTop, s.stripBot]).toEqual(['none', 'none']);
   expect(s.listMask).toBe('none');
+  if (s.glass) expect(s.glassBot).toBe(0);
   // …and from the moment the new rows are in: the old list's fade does not linger on them
   const arrived = down.filter((f) => f.first === 'Beta one');
   expect(arrived.length).toBeGreaterThan(3);
-  expect(arrived.every((f) => f.edgeBot === 0 && f.edgeTop === 0 && f.strip === 'none')).toBe(true);
+  expect(arrived.every((f) => f.edgeBot === 0 && f.edgeTop === 0 && f.strip === 'none' && f.glass === 0)).toBe(true);
   await expect(page.getByTestId('todo-count')).toHaveText('2');
   const short = s.cardHeight;
   expect(short).toBeLessThan(tall - 100);

@@ -1279,6 +1279,14 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   -webkit-backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-bot))); backdrop-filter: blur(calc(var(--px-edge-blur) * var(--px-edge-bot)));
   -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent);
 }
+/* Glass ends instead (apps/web/src/glass-edges.ts), where WebGL is there: a canvas over the list
+   draws the ends magnified, refracted and softened, from a picture of the rows. The list scrolls
+   itself in that mode (wheel and touch move it in the same frame the glass is drawn), so its
+   overflow is hidden to the browser — still a scroll container — and the mask and strips are off. */
+.px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; touch-action: pan-x pinch-zoom; overscroll-behavior: contain; }
+.px-rows--glass::before,
+.px-rows--glass::after { display: none; }
+.px-rows-glass { position: absolute; pointer-events: none; z-index: 1; }
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
 /* a task checked off (row-exit.ts, apps/web/src/complete-glass.ts): its check fills and draws itself

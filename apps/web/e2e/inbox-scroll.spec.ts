@@ -60,8 +60,18 @@ const listState = (page: Page, testId = 'inbox') =>
       return b.top >= box.top - 1 && b.bottom <= box.bottom + 1;
     });
     const card = ul.parentElement as HTMLElement;
+    // Where WebGL is there (glass-edges.ts) the ends are glass, drawn on a canvas over the list,
+    // instead of the CSS mask and blur strips; the canvas says how much of each end it draws.
+    const glass = card.classList.contains('px-rows--glass');
+    const cv = card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass');
+    const blurAmount = (pseudo: string) => parseFloat(getComputedStyle(card, pseudo).backdropFilter.replace(/[^\d.]/g, '')) / 7;
     return {
       rows: rows.length,
+      glass,
+      // how much of each end is drawn out of focus right now (0–1): the glass, or the CSS blur strip
+      drawnTop: glass ? parseFloat(cv?.dataset.top ?? 'NaN') : blurAmount('::before'),
+      drawnBot: glass ? parseFloat(cv?.dataset.bot ?? 'NaN') : blurAmount('::after'),
+      glassLen: cv ? cv.getBoundingClientRect().height : 0,
       whole: whole.length,
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
@@ -96,7 +106,9 @@ const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
       new Promise<number[]>((resolve) => {
         const card = ul.parentElement as HTMLElement;
         const seen: number[] = [];
-        const read = () => parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot'));
+        // the glass's own amount where the ends are glass, else the CSS fade's
+        const cv = card.classList.contains('px-rows--glass') ? card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass') : null;
+        const read = () => (cv ? parseFloat(cv.dataset.bot ?? 'NaN') : parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')));
         seen.push(read());
         ul.scrollTop = to === 'end' ? ul.scrollHeight : 0;
         const start = performance.now();
@@ -136,14 +148,20 @@ test('Unassigned has room for 10 two-line rows maximised, less as the window shr
   expect(s.client).toBe(maxH);
   expect(s.scroll).toBeGreaterThan(s.client);
   expect(s.barWidth).toBe(0);
-  expect(s.listMask).toContain('linear-gradient');
-  expect(parseFloat(s.stripHeight)).toBeGreaterThan(40); // a fade longer than a row
+  if (s.glass) {
+    // glass ends: a canvas over the whole list, and no CSS mask or strips under it
+    expect(s.listMask).toBe('none');
+    expect(s.glassLen).toBe(s.client);
+  } else {
+    expect(s.listMask).toContain('linear-gradient');
+    expect(parseFloat(s.stripHeight)).toBeGreaterThan(40); // a fade longer than a row
+  }
   // the fade shows below (more there) and not above (the top is reached)…
   await expect.poll(async () => (await listState(page)).edgeBot).toBe(1);
   expect((await listState(page)).edgeTop).toBe(0);
-  // …and the bottom edge is blurred with it; the top edge, nothing behind it, is not
-  await expect.poll(async () => (await listState(page)).blurBot).toBe('blur(7px)');
-  await expect.poll(async () => (await listState(page)).blurTop).toBe('blur(0px)');
+  // …and the bottom edge is drawn out of focus with it; the top edge, nothing behind it, is not
+  await expect.poll(async () => (await listState(page)).drawnBot).toBe(1);
+  await expect.poll(async () => (await listState(page)).drawnTop).toBe(0);
   // the card is the bubble: it keeps its border and is not itself masked
   expect(s.cardMask).toBe('none');
   expect(s.cardBorder).toBe('1px');
@@ -158,8 +176,8 @@ test('Unassigned has room for 10 two-line rows maximised, less as the window shr
   await expect.poll(async () => (await listState(page)).edgeTop).toBe(1);
   s = await listState(page);
   expect(s.wantBot).toBe('0');
-  expect(s.blurTop).toBe('blur(7px)'); // the blur follows the fade to the top…
-  expect(s.blurBot).toBe('blur(0px)'); // …and leaves the end that was reached sharp
+  await expect.poll(async () => (await listState(page)).drawnTop).toBe(1); // the blur follows the fade to the top…
+  expect((await listState(page)).drawnBot).toBe(0); // …and leaves the end that was reached sharp
   await expect(page.getByTestId('inbox').locator('li', { hasText: 'Item 01' })).toBeVisible(); // still there, just scrolled
 
   // ── and back to the top: the bottom fade EASES back in ──
@@ -200,8 +218,8 @@ test('a short Unassigned list is not clamped and has no fade', async ({ page }) 
   expect(s.scroll).toBe(s.client); // nothing to scroll
   expect(s.edgeTop).toBe(0);
   expect(s.edgeBot).toBe(0);
-  expect(s.blurTop).toBe('blur(0px)');
-  expect(s.blurBot).toBe('blur(0px)');
+  expect(s.drawnTop).toBe(0);
+  expect(s.drawnBot).toBe(0);
 });
 
 test('My Day › Available now is limited, scrolls and fades the same way — and keeps its size when a steps panel opens', async ({ page }) => {
@@ -236,8 +254,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).edgeBot).toBe(1);
   s = await listState(page, 'worklist');
   expect(s.edgeTop).toBe(0);
-  await expect.poll(async () => (await listState(page, 'worklist')).blurBot).toBe('blur(7px)');
-  await expect.poll(async () => (await listState(page, 'worklist')).blurTop).toBe('blur(0px)');
+  await expect.poll(async () => (await listState(page, 'worklist')).drawnBot).toBe(1);
+  await expect.poll(async () => (await listState(page, 'worklist')).drawnTop).toBe(0);
   expect(s.cardMask).toBe('none'); // the card keeps its border; only the rows fade
   expect(s.cardBorder).toBe('1px');
 
@@ -268,8 +286,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   }).toBe(0);
   await expect.poll(async () => (await listState(page, 'worklist')).edgeTop).toBe(1);
   // the blur is read from the computed style, which is still easing for 240ms after the edge flips
-  await expect.poll(async () => (await listState(page, 'worklist')).blurBot).toBe('blur(0px)');
-  await expect.poll(async () => (await listState(page, 'worklist')).blurTop).toBe('blur(7px)');
+  await expect.poll(async () => (await listState(page, 'worklist')).drawnBot).toBe(0);
+  await expect.poll(async () => (await listState(page, 'worklist')).drawnTop).toBe(1);
   await expect(page.getByTestId('worklist').locator('li', { hasText: 'Task 15' })).toBeVisible();
 });
 
@@ -315,12 +333,12 @@ test('every Tasks list scrolls and fades the same way, one size whatever its row
   expect(s.barWidth).toBe(0);
   await expect.poll(async () => (await listState(page, big)).edgeBot).toBe(1);
   expect((await listState(page, big)).edgeTop).toBe(0);
-  await expect.poll(async () => (await listState(page, big)).blurBot).toBe('blur(7px)');
+  await expect.poll(async () => (await listState(page, big)).drawnBot).toBe(1);
   const one = await listState(page, small);
   expect(one.scroll).toBe(one.client);
   expect(one.edgeTop).toBe(0);
   expect(one.edgeBot).toBe(0);
-  expect(one.blurBot).toBe('blur(0px)');
+  expect(one.drawnBot).toBe(0);
 
   // ── folding hides the group; unfolding brings it back still limited ──
   await page.getByTestId(`project-toggle-${ids.big}`).click();
@@ -340,6 +358,6 @@ test('every Tasks list scrolls and fades the same way, one size whatever its row
   await expect.poll(async () => (await listState(page, 'status-available')).client, { timeout: 30_000 }).toBe(maxH);
   s = await listState(page, 'status-available');
   expect(s.barWidth).toBe(0);
-  await expect.poll(async () => (await listState(page, 'status-available')).blurBot).toBe('blur(7px)');
-  expect((await listState(page, 'status-available')).blurTop).toBe('blur(0px)');
+  await expect.poll(async () => (await listState(page, 'status-available')).drawnBot).toBe(1);
+  expect((await listState(page, 'status-available')).drawnTop).toBe(0);
 });

@@ -18,6 +18,7 @@
  * No WebGL (or a context the browser refuses) is no glass: the check still
  * fills and the row still closes on the same timing.
  */
+import { backdrop, Icons, isDark, paintTree } from './glass-paint';
 
 /**
  * The timeline is written in "design ms" (0–500) and runs 25% faster: every
@@ -71,51 +72,15 @@ export function glassState(t: number): GlassState {
 /** How far past the row the picture reaches, so what the rim pulls in from outside is the list, not black. */
 const PAD = 24;
 const CHECK = '.px-ckb';
-
-function parseColor(c: string): [number, number, number, number] | null {
-  const m = c.match(/rgba?\(([^)]+)\)/);
-  if (!m) return null;
-  const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
-  return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
-}
-const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
-
-/** The colour the row actually sits on: its own background, else the nearest one behind it. */
-function backdrop(el: Element): string {
-  for (let e: Element | null = el; e; e = e.parentElement) {
-    const bg = getComputedStyle(e).backgroundColor;
-    if (visible(bg)) return bg;
-  }
-  return 'rgb(255, 255, 255)';
-}
-
-function radius(cs: CSSStyleDeclaration, w: number, h: number): number {
-  return Math.min(parseFloat(cs.borderTopLeftRadius) || 0, w / 2, h / 2);
-}
-
-/** An SVG icon as an image, its CSS (colour, stroke) written onto it so it draws as it shows. */
-function svgImage(svg: SVGSVGElement, w: number, h: number): Promise<HTMLImageElement | null> {
-  const cs = getComputedStyle(svg);
-  const copy = svg.cloneNode(true) as SVGSVGElement;
-  copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  copy.setAttribute('width', String(w));
-  copy.setAttribute('height', String(h));
-  copy.setAttribute('color', cs.color);
-  copy.setAttribute('style', `color:${cs.color};stroke:${cs.stroke};fill:${cs.fill};stroke-width:${cs.strokeWidth}`);
-  const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
-  return img.decode().then(
-    () => img,
-    () => null,
-  );
-}
+const icons = new Icons();
 
 /**
- * Paint `row` as it shows (less its check) onto a canvas PAD px larger all round:
- * backgrounds and outlines, text where the browser laid it out (clipped and
- * ellipsised as it is), icons and images.
+ * Paint `row` as it shows (less its check) onto a canvas PAD px larger all round
+ * (glass-paint.ts): backgrounds and outlines, text where the browser laid it
+ * out (clipped and ellipsised as it is), icons and images.
  */
 export async function paintRow(row: HTMLElement, w: number, h: number, dpr: number): Promise<HTMLCanvasElement | null> {
+  await icons.preload(row);
   const cv = document.createElement('canvas');
   cv.width = Math.round((w + PAD * 2) * dpr);
   cv.height = Math.round((h + PAD * 2) * dpr);
@@ -124,145 +89,8 @@ export async function paintRow(row: HTMLElement, w: number, h: number, dpr: numb
   c.scale(dpr, dpr);
   c.fillStyle = backdrop(row);
   c.fillRect(0, 0, w + PAD * 2, h + PAD * 2);
-
   const o = row.getBoundingClientRect();
-  const ox = o.left + row.clientLeft - PAD;
-  const oy = o.top + row.clientTop - PAD;
-  const pending: Promise<void>[] = [];
-
-  // what clips an element: the overlap of every ancestor (up to the row) that hides its overflow
-  const clips = new Map<Element, DOMRect | null>();
-  const clipOf = (el: Element): DOMRect | null => {
-    if (el === row || !el.parentElement) return null;
-    if (clips.has(el)) return clips.get(el)!;
-    const outer = clipOf(el.parentElement);
-    const cs = getComputedStyle(el);
-    let r = outer;
-    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
-      const b = el.getBoundingClientRect();
-      r = outer
-        ? new DOMRect(Math.max(b.left, outer.left), Math.max(b.top, outer.top), Math.min(b.right, outer.right) - Math.max(b.left, outer.left), Math.min(b.bottom, outer.bottom) - Math.max(b.top, outer.top))
-        : b;
-    }
-    clips.set(el, r);
-    return r;
-  };
-  const withClip = (el: Element, draw: () => void) => {
-    const r = clipOf(el);
-    c.save();
-    if (r) {
-      c.beginPath();
-      c.rect(r.left - ox, r.top - oy, r.width, r.height);
-      c.clip();
-    }
-    draw();
-    c.restore();
-  };
-
-  const text = (node: Text, parent: Element, cs: CSSStyleDeclaration, alpha: number) => {
-    const s = node.data;
-    if (!s.trim()) return;
-    c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    if ('letterSpacing' in c) (c as unknown as { letterSpacing: string }).letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
-    c.fillStyle = cs.color;
-    c.globalAlpha = alpha;
-    c.textBaseline = 'alphabetic';
-    const m = c.measureText('Hg');
-    const asc = m.fontBoundingBoxAscent;
-    const desc = m.fontBoundingBoxDescent;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0);
-    const at = (str: string, r: DOMRect) => c.fillText(str, r.left - ox, r.top - oy + (r.height - (asc + desc)) / 2 + asc);
-    if (rects.length === 1) {
-      let str = s;
-      // ellipsised: cut it where the browser did
-      const clip = clipOf(parent);
-      if (clip && cs.textOverflow === 'ellipsis' && rects[0]!.right > clip.right + 0.5) {
-        const room = clip.right - rects[0]!.left;
-        let lo = 0;
-        let hi = s.length;
-        while (lo < hi) {
-          const mid = (lo + hi + 1) >> 1;
-          if (c.measureText(`${s.slice(0, mid).trimEnd()}…`).width <= room) lo = mid;
-          else hi = mid - 1;
-        }
-        str = `${s.slice(0, lo).trimEnd()}…`;
-      }
-      withClip(parent, () => at(str, rects[0]!));
-    } else if (rects.length > 1) {
-      // wrapped: each word where it landed
-      withClip(parent, () => {
-        let i = 0;
-        for (const word of s.split(/(\s+)/)) {
-          if (word.trim()) {
-            range.setStart(node, i);
-            range.setEnd(node, i + word.length);
-            const r = range.getClientRects()[0];
-            if (r) at(word, r);
-          }
-          i += word.length;
-        }
-      });
-    }
-    c.globalAlpha = 1;
-  };
-
-  const walk = (el: Element, alpha: number) => {
-    if (el !== row && el.matches(CHECK)) return; // the real check stays on top
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none') return;
-    const op = parseFloat(cs.opacity);
-    const a = alpha * (Number.isNaN(op) ? 1 : op);
-    if (a <= 0) return;
-    const shown = cs.visibility !== 'hidden';
-    if (el !== row && shown) {
-      const b = el.getBoundingClientRect();
-      const x = b.left - ox;
-      const y = b.top - oy;
-      if (b.width > 0 && b.height > 0) {
-        if (el instanceof SVGSVGElement) {
-          pending.push(
-            svgImage(el, b.width, b.height).then((img) => {
-              if (img) withClip(el, () => { c.globalAlpha = a; c.drawImage(img, x, y, b.width, b.height); c.globalAlpha = 1; });
-            }),
-          );
-          return;
-        }
-        if (el instanceof HTMLImageElement) {
-          if (el.complete && el.naturalWidth) withClip(el, () => { c.globalAlpha = a; c.drawImage(el, x, y, b.width, b.height); c.globalAlpha = 1; });
-          return;
-        }
-        const r = radius(cs, b.width, b.height);
-        withClip(el, () => {
-          c.globalAlpha = a;
-          if (visible(cs.backgroundColor)) {
-            c.fillStyle = cs.backgroundColor;
-            c.beginPath();
-            c.roundRect(x, y, b.width, b.height, r);
-            c.fill();
-          }
-          const bw = parseFloat(cs.borderTopWidth) || 0;
-          const even = ['Right', 'Bottom', 'Left'].every((s) => (parseFloat(cs.getPropertyValue(`border-${s.toLowerCase()}-width`)) || 0) === bw);
-          if (bw > 0 && even && cs.borderTopStyle !== 'none' && visible(cs.borderTopColor)) {
-            c.strokeStyle = cs.borderTopColor;
-            c.lineWidth = bw;
-            c.beginPath();
-            c.roundRect(x + bw / 2, y + bw / 2, b.width - bw, b.height - bw, Math.max(0, r - bw / 2));
-            c.stroke();
-          }
-          c.globalAlpha = 1;
-        });
-      }
-    }
-    for (const child of el.childNodes) {
-      if (child instanceof Text) {
-        if (shown) text(child, el, cs, a);
-      } else if (child instanceof Element) walk(child, a);
-    }
-  };
-  walk(row, 1);
-  await Promise.all(pending);
+  paintTree(c, row, { ox: o.left + row.clientLeft - PAD, oy: o.top + row.clientTop - PAD, icons, skip: CHECK }); // the real check stays on top
   return cv;
 }
 
@@ -342,12 +170,6 @@ const FS = `
 
 export function webglAvailable(): boolean {
   return typeof WebGLRenderingContext !== 'undefined';
-}
-
-function isDark(bg: string): boolean {
-  const c = parseColor(bg);
-  if (!c) return false;
-  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 < 0.45;
 }
 
 interface Glass {
