@@ -1,18 +1,15 @@
 /**
- * The sound of checking a task off: two short, clicky chimes built like struck
- * glass, that resolve — a lead-in A5 on the click, then D6 with F#6 quietly
- * above it as the glass has eased in (complete-glass.ts), landing as a D major
- * chord. Each strike starts with a thin "tink", like a fingertip on glass, then
- * a shimmering, beating fundamental and inharmonic upper partials that ring on
- * briefly. Gone by about 0.35 s; quiet; in a small room.
+ * The sound of checking a task off: a single ding on the click — one clear,
+ * bell-like A6, struck with a soft tap and left to ring out smoothly with a
+ * gentle shimmer. Quiet, in a small room; it fades out over about 0.6 s.
  *
  * Generated live with the Web Audio API — no audio file. No Web Audio (tests,
  * old browsers) is no sound.
  */
-import { PACE } from './complete-glass';
 
-/** The second chime lands this long after the first (real ms). */
-export const COMPLETE_SOUND_SECOND_MS = Math.round(120 * PACE);
+/** The ding's pitch (A6) and how long it rings (s). */
+export const DING_HZ = 1760;
+export const DING_RING_S = 0.6;
 const VOLUME = 0.36;
 
 type AudioCtor = typeof AudioContext;
@@ -68,39 +65,37 @@ function env(g: GainNode, t: number, a: number, attack: number, decay: number): 
 }
 
 /**
- * One chime: struck glass — the fundamental with a near-unison twin that beats
- * against it (the shimmer), inharmonic upper partials that ring on briefly (a
- * pair of them beating too), and a 3 ms tick of filtered noise on the strike.
+ * A ding: one clear, bell-like pitch struck once and left to ring out. Mostly
+ * the fundamental (with a near-unison twin for a slow, gentle shimmer), a soft
+ * octave and a whisper of the twelfth for a bell's body, and a faint inharmonic
+ * glint on the strike that's gone almost at once. A quiet tap tuned to the bell
+ * on the strike, not a click.
  */
-function chime(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: number, pan: number, len: number): void {
-  const p = ctx.createStereoPanner();
-  p.pan.value = pan;
-  p.connect(dest);
+function ding(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: number, len: number): void {
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 7000;
+  lp.frequency.value = 8000;
   lp.Q.value = 0.5;
-  lp.connect(p);
+  lp.connect(dest);
   const partials: [number, number, number][] = [
     [1, 1, len],
-    [1.004, 0.6, len * 0.95],
-    [2.32, 0.12, len * 0.6],
-    [2.325, 0.08, len * 0.55],
-    [4.25, 0.05, len * 0.35],
-    [6.8, 0.025, 0.03],
+    [1.0025, 0.45, len * 0.9],
+    [2, 0.18, len * 0.45],
+    [3, 0.05, len * 0.2],
+    [4.07, 0.05, 0.05],
   ];
   for (const [m, amp, dec] of partials) {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.frequency.value = f * m;
-    env(g, t, a * amp, 0.002, dec);
+    env(g, t, a * amp, 0.003, dec);
     o.connect(g);
     g.connect(lp);
     o.start(t);
     o.stop(t + dec + 0.03);
   }
-  // the tink
-  const n = Math.floor(ctx.sampleRate * 0.003);
+  // the tap
+  const n = Math.floor(ctx.sampleRate * 0.004);
   const b = ctx.createBuffer(1, n, ctx.sampleRate);
   const d = b.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
@@ -108,24 +103,20 @@ function chime(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numb
   src.buffer = b;
   const bp = ctx.createBiquadFilter();
   bp.type = 'bandpass';
-  bp.frequency.value = 5200;
-  bp.Q.value = 3;
+  bp.frequency.value = f * 2;
+  bp.Q.value = 4;
   const ng = ctx.createGain();
-  ng.gain.value = a * 2.2;
+  ng.gain.value = a * 0.8;
   src.connect(bp);
   bp.connect(ng);
-  ng.connect(p);
+  ng.connect(dest);
   src.start(t);
 }
 
-/** Play the completion chime. Call it from the click that checks a task off (browsers only let a gesture start audio). */
+/** Play the completion ding. Call it from the click that checks a task off (browsers only let a gesture start audio). */
 export function playCompleteSound(): void {
   const ctx = audio();
   if (!ctx || !out) return;
   if (ctx.state === 'suspended') void ctx.resume();
-  const t = ctx.currentTime + 0.01;
-  const k = COMPLETE_SOUND_SECOND_MS / 1000;
-  chime(ctx, out, t, 880, 0.032, -0.15, 0.12); // the click: A5, the lead-in
-  chime(ctx, out, t + k, 1174.66, 0.036, 0.1, 0.26); // the glass has eased in: D6, home
-  chime(ctx, out, t + k, 1479.98, 0.015, 0.2, 0.2); //   with F#6 quietly above it: D major
+  ding(ctx, out, ctx.currentTime + 0.01, DING_HZ, 0.04, DING_RING_S);
 }

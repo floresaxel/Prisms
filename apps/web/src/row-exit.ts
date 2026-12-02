@@ -76,7 +76,7 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
  * green and the tick draws itself, and while it does a pane of clear glass
  * settles over the row; the task warps up through it and fades as its rim
  * refracts and catches the light — then the row closes (complete-glass.ts; CSS
- * `.px-row-ghost--done`). The check-off itself plays a short glass chime
+ * `.px-row-ghost--done`). The check-off itself plays a single ding
  * (complete-sound.ts).
  *
  * The list can't tell a completion from any other removal, so whoever checks a
@@ -93,7 +93,7 @@ const DONE_CLASS = 'px-row-ghost--done';
 
 const completing = new Map<string, number>();
 
-/** Call from the click that checks a task off: the chime plays, and its row leaves with the completion flourish. */
+/** Call from the click that checks a task off: the ding plays, and its row leaves with the completion flourish. */
 export function markCompleted(taskId: string): void {
   completing.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
   playCompleteSound();

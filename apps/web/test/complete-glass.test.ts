@@ -5,10 +5,10 @@
  * jump), form smoothly, warp the task up while it fades, and be gone before the
  * row has closed. jsdom has neither WebGL nor Web Audio: both are skipped there.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_TOTAL_MS, glassState, PACE, runGlass, webglAvailable } from '../src/complete-glass';
-import { COMPLETE_SOUND_SECOND_MS, playCompleteSound } from '../src/complete-sound';
+import { DING_HZ, DING_RING_S, playCompleteSound } from '../src/complete-sound';
 
 describe('glassState', () => {
   it('starts with no effect at all, so the row hands over to the glass without a jump', () => {
@@ -34,7 +34,46 @@ describe('glassState', () => {
     expect(PACE).toBe(0.75);
     expect(COMPLETE_CLOSE_AT_MS).toBe(240);
     expect(COMPLETE_TOTAL_MS).toBe(375);
-    expect(COMPLETE_SOUND_SECOND_MS).toBe(90);
+    // the sound: a single ding, A6, ringing out over 0.6 s
+    expect(DING_HZ).toBe(1760);
+    expect(DING_RING_S).toBe(0.6);
+  });
+});
+
+describe('the ding', () => {
+  it('is one strike: every tone starts at the same moment, on A6, and nothing rings past the ding', async () => {
+    const starts: number[] = [];
+    const stops: number[] = [];
+    const freqs: number[] = [];
+    const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+    const node = () => ({ connect() {}, gain: param(), frequency: param(), Q: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), type: '', buffer: null as unknown });
+    class FakeAudio {
+      currentTime = 5;
+      sampleRate = 8000;
+      state = 'running';
+      destination = node();
+      createDynamicsCompressor = node;
+      createGain = node;
+      createConvolver = node;
+      createBiquadFilter = node;
+      createBuffer = (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) });
+      createBufferSource = () => ({ ...node(), start: (t: number) => starts.push(t) });
+      createOscillator = () => {
+        const o = { ...node(), start: (t: number) => starts.push(t), stop: (t: number) => stops.push(t) };
+        queueMicrotask(() => freqs.push(o.frequency.value));
+        return o;
+      };
+    }
+    const w = window as unknown as { AudioContext?: unknown };
+    w.AudioContext = FakeAudio;
+    vi.resetModules();
+    const { playCompleteSound: play } = await import('../src/complete-sound');
+    play();
+    await Promise.resolve();
+    delete w.AudioContext;
+    expect(new Set(starts)).toEqual(new Set([5.01]));
+    expect(Math.min(...freqs)).toBe(1760);
+    expect(Math.max(...stops)).toBeLessThanOrEqual(5.01 + DING_RING_S + 0.05);
   });
 });
 
