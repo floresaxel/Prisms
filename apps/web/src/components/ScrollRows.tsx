@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import { ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
 import { useScrollFade } from './useScrollFade';
 
 /**
@@ -30,6 +31,8 @@ import { useScrollFade } from './useScrollFade';
  * and the `li` locators have always used.
  */
 const isRow = (el: Element) => el.classList.contains('px-trow') && !el.classList.contains('px-row-ghost');
+/** A row whose height is its own: not one still opening into the list (row-exit.ts). */
+const isSettledRow = (el: Element) => isRow(el) && !el.classList.contains(ROW_ENTER_CLASS);
 
 /**
  * One line of `el`'s text, in px: its line height — or, where that is `normal`
@@ -120,7 +123,10 @@ export function ScrollRows({
   const measure = () => {
     const ul = ref.current;
     if (!ul) return;
-    const first = Array.from(ul.children).find(isRow) as HTMLElement | undefined;
+    const kids = Array.from(ul.children);
+    const first = kids.find(isSettledRow) as HTMLElement | undefined;
+    // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
+    if (!first && kids.some(isRow)) return;
     // room for maxRows two-line rows, whatever the rows there now happen to be
     const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
     // no rows, or nothing to measure them by (jsdom): no limit
@@ -169,6 +175,9 @@ export function ScrollRows({
       }
     });
     ro.observe(ul);
+    // a row that opened into the list now has its real height
+    const opened = () => latest.current();
+    ul.addEventListener(ROW_ENTER_END, opened);
     // a web font arriving changes what a line is
     let live = true;
     void document.fonts?.ready.then(() => {
@@ -177,6 +186,7 @@ export function ScrollRows({
     return () => {
       live = false;
       ro.disconnect();
+      ul.removeEventListener(ROW_ENTER_END, opened);
     };
   }, [ref]);
   useEffect(() => () => grow.current?.cancel(), []);
