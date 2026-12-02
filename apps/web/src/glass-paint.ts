@@ -54,6 +54,28 @@ export class Icons {
     copy.setAttribute('height', String(h));
     copy.setAttribute('color', cs.color);
     copy.setAttribute('style', `color:${cs.color};stroke:${cs.stroke};fill:${cs.fill};stroke-width:${cs.strokeWidth}`);
+    // the app's icons are <use href="#i-…"> into the page's sprite (IconSprite), which an image on
+    // its own can't reach: put each symbol's drawing in its place
+    for (const use of copy.querySelectorAll('use')) {
+      const ref = use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '';
+      const target = ref.startsWith('#') ? document.getElementById(ref.slice(1)) : null;
+      if (!target) continue;
+      const inner = document.createElementNS('http://www.w3.org/2000/svg', target.tagName === 'symbol' ? 'svg' : 'g');
+      if (target.tagName === 'symbol') {
+        for (const a of ['viewBox', 'preserveAspectRatio']) {
+          const v = target.getAttribute(a);
+          if (v) inner.setAttribute(a, v);
+        }
+        for (const a of ['x', 'y', 'width', 'height']) {
+          const v = use.getAttribute(a);
+          if (v) inner.setAttribute(a, v);
+        }
+        if (!use.getAttribute('width')) inner.setAttribute('width', '100%');
+        if (!use.getAttribute('height')) inner.setAttribute('height', '100%');
+        for (const child of target.childNodes) inner.appendChild(child.cloneNode(true));
+      } else inner.appendChild(target.cloneNode(true));
+      use.replaceWith(inner);
+    }
     const markup = new XMLSerializer().serializeToString(copy);
     return { key: markup, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}` };
   }
