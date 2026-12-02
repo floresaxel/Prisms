@@ -25,6 +25,9 @@
  *  - reduced motion, or a browser without the Web Animations API (tests).
  */
 
+import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
+import { playCompleteSound } from './complete-sound';
+
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
 
@@ -69,10 +72,12 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
 }
 
 /**
- * A task CHECKED OFF leaves with a moment of its own before it collapses: its
- * ghost's check fills green and pops, the tick draws itself, then a band of
- * light runs along the row from left to right — and only once the light has
- * crossed does the row close (CSS: `.px-row-ghost--done`, `.px-row-shine`).
+ * A task CHECKED OFF leaves with a moment of its own: its ghost's check fills
+ * green and the tick draws itself, and while it does a pane of clear glass
+ * settles over the row; the task warps up through it and fades as its rim
+ * refracts and catches the light — then the row closes (complete-glass.ts; CSS
+ * `.px-row-ghost--done`). The check-off itself plays a short glass chime
+ * (complete-sound.ts).
  *
  * The list can't tell a completion from any other removal, so whoever checks a
  * task off says so first with `markCompleted(id)`; the next row of that task to
@@ -80,19 +85,18 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
  * `-<id>`) is the one that celebrates. A mark nobody uses is forgotten after
  * `COMPLETE_MARK_TTL_MS`.
  */
-export const COMPLETE_CHECK_MS = 300;
-export const COMPLETE_SHINE_DELAY_MS = 200;
-export const COMPLETE_SHINE_MS = 600;
-/** How long a completed row stays at full height before it starts to close. */
-export const COMPLETE_HOLD_MS = COMPLETE_SHINE_DELAY_MS + COMPLETE_SHINE_MS - 60;
+/** How long a completed row stays at full height before it starts to close, and how long it takes to. */
+export const COMPLETE_HOLD_MS = COMPLETE_CLOSE_AT_MS;
+export const COMPLETE_EXIT_MS = COMPLETE_CLOSE_MS;
 const COMPLETE_MARK_TTL_MS = 4000;
 const DONE_CLASS = 'px-row-ghost--done';
 
 const completing = new Map<string, number>();
 
-/** Call just before checking a task off: its row leaves with the completion flourish. */
+/** Call from the click that checks a task off: the chime plays, and its row leaves with the completion flourish. */
 export function markCompleted(taskId: string): void {
   completing.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
+  playCompleteSound();
 }
 
 function takeCompletion(row: HTMLElement): boolean {
@@ -112,16 +116,13 @@ function takeCompletion(row: HTMLElement): boolean {
   return false;
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check and a band of light to cross it. */
+/** Dress a ghost as a completed task: a filled, drawn check. (The glass runs once it is in place.) */
 function celebrate(ghost: HTMLElement): void {
   ghost.classList.add(DONE_CLASS);
   ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
-  const shine = document.createElement('span');
-  shine.className = 'px-row-shine';
-  ghost.appendChild(shine);
 }
 
-function collapse(ghost: HTMLElement, delay = 0): void {
+function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
   const h = ghost.getBoundingClientRect().height;
   const cs = getComputedStyle(ghost);
   const anim = ghost.animate(
@@ -129,7 +130,7 @@ function collapse(ghost: HTMLElement, delay = 0): void {
       { height: `${h}px`, opacity: 1, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginTop: cs.marginTop, marginBottom: cs.marginBottom, borderBottomWidth: cs.borderBottomWidth },
       { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderBottomWidth: '0px' },
     ],
-    { duration: ROW_EXIT_MS, delay, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    { duration, delay, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
   );
   const done = () => ghost.remove();
   anim.onfinish = done;
@@ -255,7 +256,10 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         const ghost = ghostOf(node);
         if (done) celebrate(ghost);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
-        collapse(ghost, done ? COMPLETE_HOLD_MS : 0);
+        if (done) {
+          runGlass(ghost);
+          collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
+        } else collapse(ghost);
       });
     }
   });

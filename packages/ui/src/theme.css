@@ -1281,24 +1281,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
-/* a task checked off (row-exit.ts, COMPLETE_*_MS): its check fills and draws itself, then a band of
-   light runs along the row, then the row closes */
+/* a task checked off (row-exit.ts, apps/web/src/complete-glass.ts): its check fills and draws itself
+   (75 ms) while a pane of glass (the canvas) settles over the row; the task warps up through it and
+   fades, then the row closes. The check stays above the glass. */
 .px-row-ghost--done { position: relative; }
-.px-row-ghost--done .px-ckb { animation: px-ckb-pop 300ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-.px-row-ghost--done .px-ckb .px-ic { opacity: 1; stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: px-ckb-draw 220ms ease-out 90ms forwards; }
-.px-row-shine {
-  /* the band is the middle third of a row-wide strip: -70% to 70% runs it from just off the left edge to just off the right */
-  position: absolute; inset: 0; pointer-events: none; transform: translateX(-70%);
-  background: linear-gradient(105deg, transparent 32%, color-mix(in srgb, var(--px-green) 12%, transparent) 42%, color-mix(in srgb, var(--px-green) 30%, transparent) 50%, color-mix(in srgb, var(--px-green) 12%, transparent) 58%, transparent 68%);
-  animation: px-row-shine 600ms cubic-bezier(0.35, 0, 0.35, 1) 200ms both;
-}
-@keyframes px-ckb-pop {
-  0% { transform: scale(0.72); background: transparent; border-color: var(--px-border-2); }
-  55% { transform: scale(1.18); background: var(--px-green); border-color: var(--px-green); }
-  100% { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
+.px-row-ghost--done .px-ckb { position: relative; z-index: 1; animation: px-ckb-fill 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--done .px-ckb .px-ic { opacity: 1; stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: px-ckb-draw 60ms ease-out 15ms forwards; }
+.px-row-glass { position: absolute; left: 0; bottom: 0; pointer-events: none; }
+@keyframes px-ckb-fill {
+  from { transform: scale(0.88); background: transparent; border-color: var(--px-border-2); }
+  to { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
 }
 @keyframes px-ckb-draw { to { stroke-dashoffset: 0; } }
-@keyframes px-row-shine { from { transform: translateX(-70%); } to { transform: translateX(70%); } }
 /* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
 .px-row-in { overflow: hidden; box-sizing: border-box; }
 .px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }

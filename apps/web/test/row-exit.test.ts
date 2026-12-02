@@ -7,7 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
+import { COMPLETE_TOTAL_MS } from '../src/complete-glass';
+import { COMPLETE_EXIT_MS, COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 interface FakeAnim {
   onfinish: (() => void) | null;
@@ -209,7 +210,7 @@ describe('watchRowExits', () => {
     expect(anims).toHaveLength(0);
   });
 
-  it('a task marked completed leaves with a filled check and a band of light, then closes', async () => {
+  it('a task marked completed leaves with a filled check, holds while the glass runs, then closes', async () => {
     const { root, list } = page();
     list.querySelector('[data-testid="row-b"]')!.insertAdjacentHTML('afterbegin', '<button class="px-ckb" data-testid="check-b"></button>');
     stop = watchRowExits(root);
@@ -220,16 +221,20 @@ describe('watchRowExits', () => {
     const ghost = list.querySelector<HTMLElement>('.px-row-ghost')!;
     expect(ghost.classList.contains('px-row-ghost--done')).toBe(true);
     expect(ghost.querySelector('.px-ckb')!.classList.contains('px-ckb--done')).toBe(true);
-    expect(ghost.querySelector('.px-row-shine')).not.toBeNull();
-    // it holds while the light crosses, then closes
+    // it holds while the glass runs (jsdom has no WebGL, so no glass here), then closes, quicker than a plain exit
+    expect(ghost.querySelector('canvas')).toBeNull();
     expect(anims).toHaveLength(1);
     expect(anims[0]!.opts.delay).toBe(COMPLETE_HOLD_MS);
+    expect(anims[0]!.opts.duration).toBe(COMPLETE_EXIT_MS);
+    expect(COMPLETE_HOLD_MS + COMPLETE_EXIT_MS).toBe(COMPLETE_TOTAL_MS);
+    expect(COMPLETE_TOTAL_MS).toBeLessThanOrEqual(400);
 
     // the mark is used up: the next row to leave just collapses
     list.querySelector('[data-testid="row-c"]')!.remove();
     await flush();
     expect(list.querySelectorAll('.px-row-ghost--done')).toHaveLength(1);
     expect(anims[1]!.opts.delay).toBe(0);
+    expect(anims[1]!.opts.duration).toBe(ROW_EXIT_MS);
   });
 
   it('a row leaving for any other reason just collapses', async () => {
@@ -239,7 +244,7 @@ describe('watchRowExits', () => {
     list.querySelector('[data-testid="row-a"]')!.remove();
     await flush();
     expect(list.querySelector('.px-row-ghost--done')).toBeNull();
-    expect(list.querySelector('.px-row-shine')).toBeNull();
+    expect(anims[0]!.opts.delay).toBe(0);
   });
 
   it('stops watching when told to', async () => {
