@@ -1,6 +1,6 @@
 /**
  * A task taken out of a list collapses away instead of vanishing (row-exit.ts) —
- * and one CHECKED OFF first fills its check and runs a band of light along itself:
+ * and one CHECKED OFF first fills its check and leaves through a pane of glass (WebGL):
  * a ghost copy of the row stays where it was, fades and closes, and the rows
  * below slide up rather than jump. This samples the list on every animation
  * frame to prove it moves — on My Day (checked off through the check-off popup)
@@ -33,7 +33,8 @@ interface Sample {
   belowY: number;
   real: number;
   done: boolean;
-  shineX: number;
+  glass: number;
+  checkShown: boolean;
 }
 
 /** Sample the list on every animation frame for `ms`, starting NOW (not awaited). */
@@ -54,7 +55,8 @@ function sample(page: Page, listTestId: string, goneTestId: string, belowTestId:
             belowY: below ? Math.round(below.getBoundingClientRect().top * 10) / 10 : -1,
             real: document.querySelectorAll(`[data-testid="${goneTestId}"]`).length,
             done: ghost?.classList.contains('px-row-ghost--done') ?? false,
-            shineX: Math.round(ghost?.querySelector('.px-row-shine')?.getBoundingClientRect().left ?? -9999),
+            glass: ghost?.querySelectorAll('canvas.px-row-glass').length ?? 0,
+            checkShown: ghost ? getComputedStyle(ghost.querySelector('.px-ckb') ?? ghost).visibility === 'visible' : false,
           });
           if (performance.now() - t0 < ms) requestAnimationFrame(tick);
           else resolve(out);
@@ -67,7 +69,7 @@ function sample(page: Page, listTestId: string, goneTestId: string, belowTestId:
 }
 
 /** The ghost closed through in-between heights and the row below slid up through in-between positions. */
-function expectSlid(s: Sample[], from: number, to: number): void {
+function expectSlid(s: Sample[], from: number, to: number, webgl: boolean): void {
   const withGhost = s.filter((x) => x.ghosts > 0);
   expect(withGhost.length).toBeGreaterThanOrEqual(2);
   // (one in-between value each is proof enough: a busy CI runner drops frames)
@@ -79,9 +81,11 @@ function expectSlid(s: Sample[], from: number, to: number): void {
   expect(Math.max(...s.map((x) => x.ghosts))).toBe(1);
   expect(s.at(-1)!.ghosts).toBe(0); // and then gone
   expect(withGhost.every((x) => x.real === 0)).toBe(true); // the real row went at once: only the ghost is left
-  // checked off: the check filled and a band of light ran along the row before it closed
+  // checked off: the check filled and, where there is WebGL, the row went through a pane of glass
+  // (one canvas, never more), with the real check kept on top of it
   expect(withGhost.every((x) => x.done)).toBe(true);
-  expect(new Set(withGhost.map((x) => x.shineX)).size).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...withGhost.map((x) => x.glass))).toBe(webgl ? 1 : 0);
+  expect(withGhost.filter((x) => x.glass > 0).every((x) => x.checkShown)).toBe(true);
 }
 
 test('a task leaving a list collapses away, and the rows below slide up', async ({ page }) => {
@@ -95,6 +99,7 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   await page.getByTestId('submit').click();
   await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
 
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'));
   const [v, r, p, a, b, c, d] = Array.from({ length: 7 }, () => randomUUID());
   const res = await page.request.post('/sync/upload', {
     data: {
@@ -124,7 +129,7 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   const s = await done();
   const to = (await below.boundingBox())!.y;
   expect(to).toBeLessThan(from - 20); // Charlie took Bravo's place
-  expectSlid(s, from, to);
+  expectSlid(s, from, to, webgl);
 
   // ── Tasks: check Charlie off from its row ──
   await goto(page, 'tasks');
@@ -141,5 +146,5 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   const t = await tDone();
   const tTo = (await tBelow.boundingBox())!.y;
   expect(tTo).toBeLessThan(tFrom - 20);
-  expectSlid(t, tFrom, tTo);
+  expectSlid(t, tFrom, tTo, webgl);
 });
