@@ -72,6 +72,7 @@ import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
+import { markCompleted } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
 
@@ -348,6 +349,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   async function finishCheckOff(disposition: 'completed' | 'obsolete') {
     if (!checkOff) return;
     const completedInBlockId = checkOff.scheduled ? checkOff.blockId : pickedBlock;
+    if (disposition === 'completed') markCompleted(checkOff.id);
     await commands.checkOff(checkOff.id, { disposition, completedInBlockId });
     setCheckOff(null);
   }

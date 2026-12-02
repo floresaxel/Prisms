@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
+import { COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 interface FakeAnim {
   onfinish: (() => void) | null;
@@ -207,6 +207,39 @@ describe('watchRowExits', () => {
     list.append(r);
     await flush();
     expect(anims).toHaveLength(0);
+  });
+
+  it('a task marked completed leaves with a filled check and a band of light, then closes', async () => {
+    const { root, list } = page();
+    list.querySelector('[data-testid="row-b"]')!.insertAdjacentHTML('afterbegin', '<button class="px-ckb" data-testid="check-b"></button>');
+    stop = watchRowExits(root);
+    markCompleted('b');
+    list.querySelector('[data-testid="row-b"]')!.remove();
+    await flush();
+
+    const ghost = list.querySelector<HTMLElement>('.px-row-ghost')!;
+    expect(ghost.classList.contains('px-row-ghost--done')).toBe(true);
+    expect(ghost.querySelector('.px-ckb')!.classList.contains('px-ckb--done')).toBe(true);
+    expect(ghost.querySelector('.px-row-shine')).not.toBeNull();
+    // it holds while the light crosses, then closes
+    expect(anims).toHaveLength(1);
+    expect(anims[0]!.opts.delay).toBe(COMPLETE_HOLD_MS);
+
+    // the mark is used up: the next row to leave just collapses
+    list.querySelector('[data-testid="row-c"]')!.remove();
+    await flush();
+    expect(list.querySelectorAll('.px-row-ghost--done')).toHaveLength(1);
+    expect(anims[1]!.opts.delay).toBe(0);
+  });
+
+  it('a row leaving for any other reason just collapses', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    markCompleted('somebody-else');
+    list.querySelector('[data-testid="row-a"]')!.remove();
+    await flush();
+    expect(list.querySelector('.px-row-ghost--done')).toBeNull();
+    expect(list.querySelector('.px-row-shine')).toBeNull();
   });
 
   it('stops watching when told to', async () => {
