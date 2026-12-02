@@ -10,16 +10,16 @@ import { useScrollFade } from './useScrollFade';
  * edge). The card keeps its border and shadow — only the rows inside are masked
  * — so it reads as a bubble with a list that fades, not a list that fades away.
  *
- * The height is measured, not guessed: it is the bottom of the `maxRows`-th row,
- * so exactly that many show whatever each row's height is (a title that wraps, the
- * compact layout's two-line rows). Fewer rows than the limit: the card is just as
- * tall as its rows. The limit is written straight onto the list's style during
- * layout, so the card's height is final before anything paints.
+ * The limit is a HEIGHT, not a count: room for `maxRows` rows of two lines each
+ * (a row's own padding and border, plus two lines of its title). It does not
+ * follow the rows actually there, so the card keeps one size as they change:
+ * one-line rows fit more than `maxRows` in it, rows that wrap onto three lines
+ * fewer, and a steps panel opened under a task scrolls with the rest. A list
+ * shorter than that is just as tall as its rows, with nothing to scroll and no
+ * fade. The limit is written straight onto the list's style during layout, so
+ * the card's height is final before anything paints.
  *
- * What counts as a row is an `li.px-trow`. A steps panel opened under a task
- * (`li.px-sub-wrap`) belongs to the row above it: it is measured with that row and
- * never counts against the limit, so opening a task's steps costs no visible task.
- * (Nor does a row that is mid-exit — `.px-row-ghost`, see row-exit.ts.)
+ * A "row" is an `li.px-trow`; the first one sets what a line is (see twoLineRow).
  *
  * `swapKey` names what the card is showing. When it changes — another list put
  * in its place — the card grows or shrinks from its old height to its new one
@@ -31,6 +31,52 @@ import { useScrollFade } from './useScrollFade';
  */
 const isRow = (el: Element) => el.classList.contains('px-trow') && !el.classList.contains('px-row-ghost');
 
+/**
+ * One line of `el`'s text, in px: its line height — or, where that is `normal`
+ * (a font's own spacing, which no style states), the height of a one-line probe
+ * set in the same font. NaN when nothing can be measured (jsdom).
+ */
+function lineHeightOf(el: HTMLElement, probeHost: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  const stated = parseFloat(cs.lineHeight);
+  if (stated > 0) return stated;
+  const known = normalLine.get(cs.font);
+  if (known !== undefined) return known;
+  const probe = document.createElement('span');
+  probe.textContent = 'Ag';
+  probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font};line-height:normal`;
+  probeHost.appendChild(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  if (!(h > 0)) return NaN; // not laid out (a folded list): measured again once it shows
+  normalLine.set(cs.font, h);
+  return h;
+}
+
+/** `normal` line heights already measured, by font — forgotten when a web font arrives and changes them. */
+const normalLine = new Map<string, number>();
+if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loadingdone', () => normalLine.clear());
+
+/**
+ * A two-line row's height for this list (NaN if it can't be told), from the
+ * shape of its first row rather than from what its rows happen to hold: that
+ * row as it is, but with its title on ONE line (any wrapped lines taken off) —
+ * and, when it has no second line of its own (a meta line, `.px-t-meta` /
+ * `.px-ag-row-sub`), one more title line added. So a list whose rows are a
+ * title over a meta line budgets exactly such rows, padding, chips and gaps and
+ * all, and a list of bare titles budgets them a second line each.
+ */
+function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
+  const rowH = row.getBoundingClientRect().height;
+  if (!(rowH > 0)) return NaN; // not laid out (a folded list): measured again once it shows
+  const title = row.querySelector<HTMLElement>('.px-t-title, .px-ag-row-title');
+  const line = lineHeightOf(title ?? row, probeHost);
+  if (!(line > 0)) return NaN;
+  const titleLines = title ? Math.max(1, Math.round(title.getBoundingClientRect().height / line)) : 1;
+  const hasSecond = row.querySelector('.px-t-meta, .px-ag-row-sub') !== null;
+  return rowH - (titleLines - 1) * line + (hasSecond ? 0 : line);
+}
+
 /** How long the card takes to grow or shrink to a swapped-in list. */
 export const SWAP_GROW_MS = 280;
 
@@ -41,6 +87,7 @@ function canAnimate(el: HTMLElement): boolean {
 
 export function ScrollRows({
   testId,
+  id,
   maxRows,
   swapKey,
   className,
@@ -49,9 +96,11 @@ export function ScrollRows({
   children,
 }: {
   testId: string;
+  /** The list's DOM id (what a fold button's `aria-controls` points at). */
+  id?: string;
   maxRows: number;
   swapKey?: string;
-  /** Added to the card (`px-rows--flush` — no border of its own, inside a panel). */
+  /** Added to the card (`px-rows--flush` — no border of its own, inside a panel; `px-rows--muted`; `px-hide` while folded). */
   className?: string;
   /** Added to the list (`<ul>`). */
   listClassName?: string;
@@ -71,18 +120,10 @@ export function ScrollRows({
   const measure = () => {
     const ul = ref.current;
     if (!ul) return;
-    const rows = Array.from(ul.children).filter(isRow) as HTMLElement[];
-    let h = 0;
-    if (rows.length > maxRows) {
-      const first = ul.firstElementChild as HTMLElement;
-      // the limit's last row, and the steps panel open under it, if any
-      let last = rows[maxRows - 1] as HTMLElement;
-      for (let next = last.nextElementSibling; next?.classList.contains('px-sub-wrap'); next = next.nextElementSibling) {
-        last = next as HTMLElement;
-      }
-      h = last.offsetTop + last.offsetHeight - first.offsetTop;
-    }
-    // 0 = not over the limit, or nothing laid out to measure (jsdom, a hidden tab)
+    const first = Array.from(ul.children).find(isRow) as HTMLElement | undefined;
+    // room for maxRows two-line rows, whatever the rows there now happen to be
+    const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
+    // no rows, or nothing to measure them by (jsdom): no limit
     const want = h > 0 ? `${h}px` : '';
     if (ul.style.maxHeight !== want) ul.style.maxHeight = want;
   };
@@ -128,7 +169,15 @@ export function ScrollRows({
       }
     });
     ro.observe(ul);
-    return () => ro.disconnect();
+    // a web font arriving changes what a line is
+    let live = true;
+    void document.fonts?.ready.then(() => {
+      if (live) latest.current();
+    });
+    return () => {
+      live = false;
+      ro.disconnect();
+    };
   }, [ref]);
   useEffect(() => () => grow.current?.cancel(), []);
 
@@ -136,6 +185,7 @@ export function ScrollRows({
     <div ref={card} className={`px-rows px-rows--scroll${className ? ` ${className}` : ''}`}>
       <ul
         ref={ref}
+        id={id}
         className={`px-rows-scroll${listClassName ? ` ${listClassName}` : ''}`}
         data-testid={testId}
         data-row-exit={rowExit ? undefined : 'off'}

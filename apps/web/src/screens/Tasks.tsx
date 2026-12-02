@@ -99,8 +99,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const doneToday = useDoneToday(now);
   // the Inbox capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
-  // The Unassigned lists show this many rows and scroll for the rest: 10 in a
-  // maximised window, proportionally fewer as it shrinks, never under 3.
+  // Every list here is as tall as this many two-line rows and scrolls for the
+  // rest (fading and blurring the edge with more behind it): 10 in a maximised
+  // window, proportionally fewer as it shrinks, never under 3.
   const inboxRows = useVisibleRows();
 
   // The project captures go into. '' = the Inbox (no project yet). Lives in this
@@ -219,11 +220,11 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                     <ProjectDot tree={tree} projectId={g.project.id} />
                     {g.project.title} <span className="px-sec-cnt">· {g.tasks.length}</span><span className="px-sec-ln" />
                   </button>
-                  <ul className={`px-rows${collapsed ? ' px-hide' : ''}`} id={`project-group-${g.project.id}`} data-testid={`project-group-${g.project.id}`}>
+                  <ScrollRows className={collapsed ? 'px-hide' : undefined} id={`project-group-${g.project.id}`} testId={`project-group-${g.project.id}`} maxRows={inboxRows}>
                     {g.tasks.map((t) => (
                       <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} commands={commands} detail={detail} />
                     ))}
-                  </ul>
+                  </ScrollRows>
                 </div>
               );
             })}
@@ -231,17 +232,17 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         ) : (
           <>
             <div className="px-sec">Available <span className="px-sec-cnt">· {available.length} — priority order</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="status-available">
+            <ScrollRows testId="status-available" maxRows={inboxRows}>
               {available.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
               {available.map((it) => (
                 <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} commands={commands} detail={detail} onCheck={() => void commands.checkOff(it.task.id)} />
               ))}
-            </ul>
+            </ScrollRows>
 
             {blocked.length > 0 && (
               <>
                 <div className="px-sec" style={{ color: 'var(--px-red)' }}>Blocked <span className="px-sec-cnt">· {blocked.length}</span><span className="px-sec-ln" /></div>
-                <ul className="px-rows px-rows--muted" data-testid="status-blocked">
+                <ScrollRows className="px-rows--muted" testId="status-blocked" maxRows={inboxRows}>
                   {blocked.map((b) => (
                     <li className="px-trow" key={b.task.id} {...detail.rowProps(b.task.id)}>
                       <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
@@ -250,7 +251,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                       <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0] ?? 'blocked'}</span>
                     </li>
                   ))}
-                </ul>
+                </ScrollRows>
               </>
             )}
 
@@ -268,7 +269,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             {doneToday.length > 0 && (
               <>
                 <div className="px-sec" style={{ color: 'var(--px-green)' }}>Done today <span className="px-sec-cnt">· {doneToday.length}</span><span className="px-sec-ln" /></div>
-                <ul className="px-rows px-rows--muted" data-testid="status-done">
+                <ScrollRows className="px-rows--muted" testId="status-done" maxRows={inboxRows}>
                   {doneToday.map((d) => (
                     <li className="px-trow px-trow--done" key={d.task.id} data-testid={`done-${d.task.id}`} {...detail.rowProps(d.task.id)}>
                       <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
@@ -276,7 +277,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                       {d.unfocused && <UnfocusedTag />}
                     </li>
                   ))}
-                </ul>
+                </ScrollRows>
               </>
             )}
           </>
@@ -319,6 +320,7 @@ function byDay<T>(items: readonly T[], isoOf: (item: T) => string, nowMs: number
 function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail: TaskDetailApi }) {
   const completed = useCompletedTasks();
   const hydrated = useIsHydrated();
+  const rows = useVisibleRows();
   const nowMs = Date.now();
   if (completed.length === 0) {
     return (
@@ -332,7 +334,7 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
       {byDay(completed, (d) => d.task.completed_at ?? '', nowMs).map((day) => (
         <div key={day.label}>
           <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
-          <ul className="px-rows px-rows--muted">
+          <ScrollRows className="px-rows--muted" testId={`completed-day-${day.label}`} maxRows={rows}>
             {day.items.map((d) => (
               <li className="px-trow px-trow--done" key={d.task.id} data-testid={`completed-${d.task.id}`} {...detail.rowProps(d.task.id)}>
                 <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
@@ -348,7 +350,7 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
                 {d.unfocused && <UnfocusedTag />}
               </li>
             ))}
-          </ul>
+          </ScrollRows>
         </div>
       ))}
     </div>
@@ -368,6 +370,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
   const history = useHistoryStream(db as unknown as StreamSubscriber);
 
   const deleted = useRecentlyDeleted(now);
+  const rows = useVisibleRows();
   const [failed, setFailed] = useState<string | null>(null);
   async function restore(id: string) {
     setFailed(null);
@@ -394,7 +397,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
         byDay(deleted, (d) => d.deletedAt, nowMs).map((day) => (
           <div key={day.label}>
             <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows px-rows--muted">
+            <ScrollRows className="px-rows--muted" testId={`deleted-day-${day.label}`} maxRows={rows}>
               {day.items.map((d) => (
                 <li className="px-trow px-trow--deleted" key={d.task.id} data-testid={`deleted-${d.task.id}`}>
                   <span className="px-deleted-ic"><Ic name="trash" /></span>
@@ -414,7 +417,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
                   </button>
                 </li>
               ))}
-            </ul>
+            </ScrollRows>
           </div>
         ))
       )}
