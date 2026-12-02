@@ -1,5 +1,6 @@
 /**
- * A task taken out of a list collapses away instead of vanishing (row-exit.ts):
+ * A task taken out of a list collapses away instead of vanishing (row-exit.ts) —
+ * and one CHECKED OFF first fills its check and runs a band of light along itself:
  * a ghost copy of the row stays where it was, fades and closes, and the rows
  * below slide up rather than jump. This samples the list on every animation
  * frame to prove it moves — on My Day (checked off through the check-off popup)
@@ -31,6 +32,8 @@ interface Sample {
   ghostOp: number;
   belowY: number;
   real: number;
+  done: boolean;
+  shineX: number;
 }
 
 /** Sample the list on every animation frame for `ms`, starting NOW (not awaited). */
@@ -50,6 +53,8 @@ function sample(page: Page, listTestId: string, goneTestId: string, belowTestId:
             ghostOp: ghost ? Number(getComputedStyle(ghost).opacity) : -1,
             belowY: below ? Math.round(below.getBoundingClientRect().top * 10) / 10 : -1,
             real: document.querySelectorAll(`[data-testid="${goneTestId}"]`).length,
+            done: ghost?.classList.contains('px-row-ghost--done') ?? false,
+            shineX: Math.round(ghost?.querySelector('.px-row-shine')?.getBoundingClientRect().left ?? -9999),
           });
           if (performance.now() - t0 < ms) requestAnimationFrame(tick);
           else resolve(out);
@@ -74,6 +79,9 @@ function expectSlid(s: Sample[], from: number, to: number): void {
   expect(Math.max(...s.map((x) => x.ghosts))).toBe(1);
   expect(s.at(-1)!.ghosts).toBe(0); // and then gone
   expect(withGhost.every((x) => x.real === 0)).toBe(true); // the real row went at once: only the ghost is left
+  // checked off: the check filled and a band of light ran along the row before it closed
+  expect(withGhost.every((x) => x.done)).toBe(true);
+  expect(new Set(withGhost.map((x) => x.shineX)).size).toBeGreaterThanOrEqual(3);
 }
 
 test('a task leaving a list collapses away, and the rows below slide up', async ({ page }) => {
@@ -111,7 +119,7 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   await expect(page.getByTestId('checkoff-completed')).toBeVisible();
   await page.waitForTimeout(400); // let the popup settle before measuring
   const from = (await below.boundingBox())!.y;
-  const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 900);
+  const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 1600);
   await page.getByTestId('checkoff-completed').click();
   const s = await done();
   const to = (await below.boundingBox())!.y;
@@ -128,7 +136,7 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
     return ul.getAttribute('data-testid')!;
   });
   const tFrom = (await tBelow.boundingBox())!.y;
-  const tDone = sample(page, list, `task-row-${c}`, `task-row-${d}`, 900);
+  const tDone = sample(page, list, `task-row-${c}`, `task-row-${d}`, 1600);
   await page.getByTestId(`task-check-${c}`).click();
   const t = await tDone();
   const tTo = (await tBelow.boundingBox())!.y;

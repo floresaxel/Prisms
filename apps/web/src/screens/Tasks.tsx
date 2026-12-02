@@ -65,8 +65,15 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
+import { markCompleted } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
+
+/** Check a task off from its row: the row leaves with the completion flourish (row-exit.ts). */
+function checkOffDone(commands: PrismsCommands, taskId: string): void {
+  markCompleted(taskId);
+  void commands.checkOff(taskId);
+}
 
 export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [viewRef, viewWidth] = useMeasuredWidth();
@@ -235,7 +242,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             <ScrollRows testId="status-available" maxRows={inboxRows}>
               {available.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
               {available.map((it) => (
-                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} commands={commands} detail={detail} onCheck={() => void commands.checkOff(it.task.id)} />
+                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} commands={commands} detail={detail} onCheck={() => checkOffDone(commands, it.task.id)} />
               ))}
             </ScrollRows>
 
@@ -450,6 +457,7 @@ function CompleteInboxDialog({ activity, targets, newProject, commands, onClose 
     if (!activity || busy) return;
     setBusy(true);
     try {
+      markCompleted(activity.id); // before the assign: that already takes it out of Unassigned
       if (withProject) await commands.promoteActivity(activity.id, { parentId: selected });
       await commands.checkOff(activity.id);
       setParentId('');
@@ -564,7 +572,7 @@ function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: 
   return (
     <>
       <li className="px-trow" data-testid={`task-row-${task.id}`} {...detail.rowProps(task.id)}>
-        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => void commands.checkOff(task.id)}><Ic name="check" /></button>
+        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><Ic name="check" /></button>
         <RunningDot running={running} />
         <div className="px-t-main">
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}><EditableTitle node={task} commands={commands} /></div>
