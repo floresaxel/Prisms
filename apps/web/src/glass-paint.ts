@@ -122,6 +122,8 @@ export interface PaintOptions {
   icons: Icons;
   /** Elements (and what's in them) left out of the picture. */
   skip?: string;
+  /** false: oot's own opacity is left out (the caller applies it). */
+  rootOpacity?: boolean;
   /** Only what overlaps one of these vertical bands (client px) is painted; everything if not given. */
   bands?: { top: number; bottom: number }[];
 }
@@ -264,7 +266,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (b && !inBands(b)) return;
     const cs = getComputedStyle(el);
     if (cs.display === 'none') return;
-    const op = parseFloat(cs.opacity);
+    const op = el === root && o.rootOpacity === false ? 1 : parseFloat(cs.opacity);
     const a = alpha * (Number.isNaN(op) ? 1 : op);
     if (a <= 0) return;
     const shown = cs.visibility !== 'hidden';

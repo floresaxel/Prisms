@@ -96,6 +96,7 @@ const FS = `
   uniform float uBotFrom; uniform float uBotAt;   // the picture holds the two ends only (see paint)
   uniform vec2 uSize; uniform float uDpr; uniform float uLen;
   uniform float uTop; uniform float uBot; uniform float uDark; uniform vec3 uSurf;
+  uniform float uOp;          // the list's own opacity (it fades as a whole when another list takes its place)
   const float MAG = 0.2;      // magnification: how far in the edge samples from, as a share of the strip (about 1.7x at the edge)
   const float RIM = 6.0;      // the rim: the last few px, where it refracts harder
   const float PULL = 3.0;     // how much harder, in px
@@ -136,12 +137,15 @@ const FS = `
     float r = BLUR * pow(w, 1.3);
     vec2 m = vec2(p.x, p.y + dir * off);
     vec3 col = frost(m, r);
+    float op = uOp;
     // at the rim red and blue are bent a hair more and less than green (sharp samples: the shift is under a px)
     if (rim > 0.01) {
       vec3 c0 = tex(m);
       col.r += tex(vec2(p.x, p.y + dir * off * (1.0 + SPLIT * rim))).r - c0.r;
       col.b += tex(vec2(p.x, p.y + dir * off * (1.0 - SPLIT * rim))).b - c0.b;
     }
+
+    col = mix(uSurf, col, op);              // the rows as faded as the list is
 
     // clear glass: a touch more vivid, then giving way to the card toward the edge
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -166,7 +170,7 @@ const FS = `
 interface Gl {
   cv: HTMLCanvasElement;
   gl: WebGLRenderingContext;
-  u: Record<'uTexSize' | 'uPad' | 'uBotFrom' | 'uBotAt' | 'uSize' | 'uDpr' | 'uLen' | 'uTop' | 'uBot' | 'uDark' | 'uSurf', WebGLUniformLocation | null>;
+  u: Record<'uTexSize' | 'uPad' | 'uBotFrom' | 'uBotAt' | 'uSize' | 'uDpr' | 'uLen' | 'uTop' | 'uBot' | 'uDark' | 'uSurf' | 'uOp', WebGLUniformLocation | null>;
 }
 
 function makeGl(): Gl | null {
@@ -216,6 +220,7 @@ function makeGl(): Gl | null {
       uBot: U('uBot'),
       uDark: U('uDark'),
       uSurf: U('uSurf'),
+      uOp: U('uOp'),
     },
   };
 }
@@ -255,15 +260,22 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   const maxPos = () => Math.max(0, list.scrollHeight - list.clientHeight);
   const scrollable = () => list.scrollHeight - list.clientHeight > 1;
 
-  // ── sizes ──
+  // ── sizes (only when they change: the card growing around the list is no reason to repaint) ──
+  let sized = '';
   const size = () => {
     if (!g) return;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { cv, gl, u } = g;
+    const left = `${list.offsetLeft + list.clientLeft}px`;
+    const top = `${list.offsetTop + list.clientTop}px`;
+    if (cv.style.left !== left) cv.style.left = left;
+    if (cv.style.top !== top) cv.style.top = top;
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    const key = `${list.clientWidth}x${list.clientHeight}@${d}`;
+    if (key === sized) return;
+    sized = key;
+    dpr = d;
     W = list.clientWidth;
     H = list.clientHeight;
-    const { cv, gl, u } = g;
-    cv.style.left = `${list.offsetLeft + list.clientLeft}px`;
-    cv.style.top = `${list.offsetTop + list.clientTop}px`;
     if (!(W > 0 && H > 0)) return;
     const cw = Math.round(W * dpr);
     const ch = Math.round(H * dpr);
@@ -325,7 +337,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       c.clip();
       c.fillStyle = bg;
       c.fillRect(0, at, W, part);
-      paintTree(c, list, { ox: o.x, oy: from - at, icons, bands: [{ top: from, bottom: from + part }] });
+      paintTree(c, list, { ox: o.x, oy: from - at, icons, rootOpacity: false, bands: [{ top: from, bottom: from + part }] });
       c.restore();
     };
     if (top) paintPart(0, o.y - PAD);
@@ -362,6 +374,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (pt || pb) paint(pt, pb);
     gl.uniform1f(u.uTop, top);
     gl.uniform1f(u.uBot, bot);
+    const op = parseFloat(getComputedStyle(list).opacity);
+    gl.uniform1f(u.uOp, Number.isNaN(op) ? 1 : op);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     // drawn only over the ends: the middle of the list is left alone, at no cost
@@ -429,7 +443,9 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       for (const a of list.getAnimations?.({ subtree: true }) ?? []) {
         if (a.playState !== 'running') continue;
         moving = true;
-        const b = (a.effect as KeyframeEffect | null)?.target?.getBoundingClientRect();
+        const el = (a.effect as KeyframeEffect | null)?.target;
+        if (el === list) continue; // the list fading as a whole: the shader fades the picture with it (uOp)
+        const b = el?.getBoundingClientRect();
         if (!b || (b.bottom >= o.y - PAD && b.top <= o.y + len + REACH)) stale.top = true;
         if (!b || (b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD)) stale.bot = true;
       }
@@ -484,6 +500,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     g.gl.getExtension('WEBGL_lose_context')?.loseContext();
     g.cv.remove();
     g = null;
+    sized = '';
   };
   /** The first time there's something to scroll: the glass, if WebGL will have it. */
   const ensure = () => {
@@ -588,8 +605,9 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
 
   const onResize = () => {
     ensure();
+    const was = sized;
     size();
-    touched();
+    if (sized !== was) touched();
   };
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
   ro?.observe(list);
