@@ -38,6 +38,8 @@ const MAX_LEN = 72;
 const MAX_SHARE = 0.3;
 /** The picture reaches past the list so the blur at the edge has something to take in. */
 const PAD = 24;
+/** How far past an end's strip its picture reaches inward (the lens samples a little further in). */
+const REACH = 10;
 /** A finger has to move this far before it is scrolling rather than tapping. */
 const SLOP = 6;
 
@@ -91,6 +93,7 @@ const VS = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
 const FS = `
   precision highp float;
   uniform sampler2D uTex; uniform vec2 uTexSize; uniform float uPad;
+  uniform float uBotFrom; uniform float uBotAt;   // the picture holds the two ends only (see paint)
   uniform vec2 uSize; uniform float uDpr; uniform float uLen;
   uniform float uTop; uniform float uBot; uniform float uDark; uniform vec3 uSurf;
   const float MAG = 0.2;      // magnification: how far in the edge samples from, as a share of the strip (about 1.7x at the edge)
@@ -99,16 +102,20 @@ const FS = `
   const float SPLIT = 0.05;   // colours separate this much at the rim: a hint, not a rainbow
   const float BLUR = 4.0;     // px of softening at the very edge
   const float FADE = 0.5;     // how much of the rows gives way to the card at the very edge
-  vec3 tex(vec2 q){ return texture2D(uTex, vec2(q.x, q.y + uPad) / uTexSize).rgb; }
+  // q in the list's css px; the top half reads the top end's part of the picture, the bottom half the bottom's
+  vec3 tex(vec2 q){
+    float y = q.y < uSize.y * 0.5 ? q.y + uPad : uBotAt + (q.y - uBotFrom);
+    return texture2D(uTex, vec2(q.x, y) / uTexSize).rgb;
+  }
   vec3 frost(vec2 q, float r){
     if (r < 0.05) return tex(q);
     vec3 s = vec3(0.0);
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 12; i++) {
       float fi = float(i) + 0.5;
       float a = fi * 2.39996;
-      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 16.0));
+      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 12.0));
     }
-    return s / 16.0;
+    return s / 12.0;
   }
   void main(){
     vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;   // css px from the top-left
@@ -127,10 +134,14 @@ const FS = `
     // magnified toward the edge: sampled from further in (straight in: a sideways lens slants the text)
     float off = MAG * uLen * w + PULL * rim;
     float r = BLUR * pow(w, 1.3);
-    vec3 col = vec3(
-      frost(vec2(p.x, p.y + dir * off * (1.0 + SPLIT * rim)), r).r,
-      frost(vec2(p.x, p.y + dir * off), r).g,
-      frost(vec2(p.x, p.y + dir * off * (1.0 - SPLIT * rim)), r).b);
+    vec2 m = vec2(p.x, p.y + dir * off);
+    vec3 col = frost(m, r);
+    // at the rim red and blue are bent a hair more and less than green (sharp samples: the shift is under a px)
+    if (rim > 0.01) {
+      vec3 c0 = tex(m);
+      col.r += tex(vec2(p.x, p.y + dir * off * (1.0 + SPLIT * rim))).r - c0.r;
+      col.b += tex(vec2(p.x, p.y + dir * off * (1.0 - SPLIT * rim))).b - c0.b;
+    }
 
     // clear glass: a touch more vivid, then giving way to the card toward the edge
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -155,7 +166,7 @@ const FS = `
 interface Gl {
   cv: HTMLCanvasElement;
   gl: WebGLRenderingContext;
-  u: Record<'uTexSize' | 'uPad' | 'uSize' | 'uDpr' | 'uLen' | 'uTop' | 'uBot' | 'uDark' | 'uSurf', WebGLUniformLocation | null>;
+  u: Record<'uTexSize' | 'uPad' | 'uBotFrom' | 'uBotAt' | 'uSize' | 'uDpr' | 'uLen' | 'uTop' | 'uBot' | 'uDark' | 'uSurf', WebGLUniformLocation | null>;
 }
 
 function makeGl(): Gl | null {
@@ -196,6 +207,8 @@ function makeGl(): Gl | null {
     u: {
       uTexSize: U('uTexSize'),
       uPad: U('uPad'),
+      uBotFrom: U('uBotFrom'),
+      uBotAt: U('uBotAt'),
       uSize: U('uSize'),
       uDpr: U('uDpr'),
       uLen: U('uLen'),
@@ -234,7 +247,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   /** The scrollTop this module last set: a scroll anywhere else is someone else's. */
   let mine = list.scrollTop;
   const amt = { top: 0, bot: 0 };
-  let stale = true; // the picture is out of date
+  const stale = { top: true, bot: true }; // each end's part of the picture is out of date
   let drawn = false; // something is on the canvas
   let raf = 0;
   let last = 0;
@@ -262,51 +275,68 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     cv.style.height = `${H}px`;
     len = Math.min(MAX_LEN, Math.round(H * MAX_SHARE));
     gl.viewport(0, 0, cw, ch);
-    gl.uniform2f(u.uTexSize, W, H + PAD * 2);
+    const part = len + REACH + PAD;
+    gl.uniform2f(u.uTexSize, W, part * 2);
     gl.uniform1f(u.uPad, PAD);
+    gl.uniform1f(u.uBotFrom, H - len - REACH);
+    gl.uniform1f(u.uBotAt, part);
     gl.uniform2f(u.uSize, W, H);
     gl.uniform1f(u.uDpr, cw / W);
     gl.uniform1f(u.uLen, len);
-    stale = true;
+    stale.top = stale.bot = true;
   };
 
-  // ── the picture: the rows at each end as they sit right now (and PAD past the list) ──
-  const paint = () => {
+  /** Where the list's box starts on the page (client px). */
+  const origin = () => {
+    const o = list.getBoundingClientRect();
+    return { x: o.left + list.clientLeft, y: o.top + list.clientTop };
+  };
+  /**
+   * The picture: only what the glass shows, the rows at each end as they sit right
+   * now. Two parts, one above the other: the top end (from PAD above the list to
+   * REACH past its strip), then the bottom end (from REACH before its strip to PAD
+   * below the list); the shader reads each from its own part. Only the parts asked
+   * for are repainted.
+   */
+  const paint = (top: boolean, bot: boolean) => {
     if (!g || !(W > 0 && H > 0)) return;
     if (!pic) {
       pic = document.createElement('canvas');
       pc = pic.getContext('2d');
     }
-    if (!pc) return;
+    const c = pc;
+    if (!c) return;
+    const part = len + REACH + PAD;
     const pw = Math.round(W * dpr);
-    const ph = Math.round((H + PAD * 2) * dpr);
+    const ph = Math.round(part * 2 * dpr);
     if (pic.width !== pw || pic.height !== ph) {
       pic.width = pw;
       pic.height = ph;
+      top = bot = true;
     }
     const bg = backdrop(list);
-    pc.setTransform(dpr, 0, 0, dpr, 0, 0);
-    pc.fillStyle = bg;
-    pc.fillRect(0, 0, W, H + PAD * 2);
-    const o = list.getBoundingClientRect();
-    const ox = o.left + list.clientLeft;
-    const oy = o.top + list.clientTop - PAD;
-    const top = oy + PAD;
-    paintTree(pc, list, {
-      ox,
-      oy,
-      icons,
-      bands: [
-        { top: top - PAD, bottom: top + len + 8 },
-        { top: top + H - len - 8, bottom: top + H + PAD },
-      ],
-    });
+    const o = origin();
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // the part at `at` in the picture, from client y `from` down
+    const paintPart = (at: number, from: number) => {
+      c.save();
+      c.beginPath();
+      c.rect(0, at, W, part);
+      c.clip();
+      c.fillStyle = bg;
+      c.fillRect(0, at, W, part);
+      paintTree(c, list, { ox: o.x, oy: from - at, icons, bands: [{ top: from, bottom: from + part }] });
+      c.restore();
+    };
+    if (top) paintPart(0, o.y - PAD);
+    if (bot) paintPart(part, o.y + H - len - REACH);
     const { gl, u } = g;
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
-    const c = parseColor(bg) ?? [255, 255, 255, 1];
-    gl.uniform3f(u.uSurf, c[0] / 255, c[1] / 255, c[2] / 255);
+    const sc = parseColor(bg) ?? [255, 255, 255, 1];
+    gl.uniform3f(u.uSurf, sc[0] / 255, sc[1] / 255, sc[2] / 255);
     gl.uniform1f(u.uDark, isDark(bg) ? 1 : 0);
-    stale = false;
+    if (top) stale.top = false;
+    if (bot) stale.bot = false;
   };
 
   const draw = () => {
@@ -327,7 +357,9 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       }
       return;
     }
-    if (stale) paint();
+    const pt = top >= 0.001 && stale.top;
+    const pb = bot >= 0.001 && stale.bot;
+    if (pt || pb) paint(pt, pb);
     gl.uniform1f(u.uTop, top);
     gl.uniform1f(u.uBot, bot);
     gl.clearColor(0, 0, 0, 0);
@@ -359,7 +391,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (Math.abs(list.scrollTop - y) > 0.01) {
       list.scrollTop = y;
       mine = list.scrollTop;
-      stale = true;
+      stale.top = stale.bot = true;
     }
 
     // 2. each end's glass, eased in and out
@@ -379,10 +411,17 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       amt.bot = bot;
     }
 
-    // rows animating (opening, closing, a hover easing in) are painted as they go
-    if ((amt.top > 0 || amt.bot > 0) && list.getAnimations?.({ subtree: true }).some((a) => a.playState === 'running')) {
-      stale = true;
-      moving = true;
+    // rows animating (opening, closing, sliding up, a hover easing in) are painted as they go —
+    // repainting only the end they are in
+    if (amt.top > 0 || amt.bot > 0) {
+      const o = origin();
+      for (const a of list.getAnimations?.({ subtree: true }) ?? []) {
+        if (a.playState !== 'running') continue;
+        moving = true;
+        const b = (a.effect as KeyframeEffect | null)?.target?.getBoundingClientRect();
+        if (!b || (b.bottom >= o.y - PAD && b.top <= o.y + len + REACH)) stale.top = true;
+        if (!b || (b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD)) stale.bot = true;
+      }
     }
 
     // 3. the glass, from the rows exactly where they are now
@@ -394,7 +433,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (on && !raf) raf = requestAnimationFrame(frame);
   };
   const touched = () => {
-    stale = true;
+    stale.top = stale.bot = true;
     kick();
   };
 
@@ -411,7 +450,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       amt.top = e?.top ?? 0;
       amt.bot = e?.bot ?? 0;
       size();
-      stale = true;
+      stale.top = stale.bot = true;
       draw();
       kick();
     } else {
@@ -524,7 +563,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       amt.top = e.top;
       amt.bot = e.bot;
     }
-    stale = true;
+    stale.top = stale.bot = true;
     draw();
     kick();
   };
