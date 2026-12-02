@@ -1,5 +1,6 @@
 /**
- * Rows leave a list with an animation instead of vanishing.
+ * Rows leave a list with an animation instead of vanishing (and enter one with
+ * an animation too: see ROW_ENTER_MS below).
  *
  * React removes a row's DOM node the moment its item is gone (checked off,
  * deleted, moved to another project, cleared from Review…), and every list in
@@ -53,6 +54,7 @@ function ghostOf(row: HTMLElement): HTMLElement {
       (dst as HTMLTextAreaElement | HTMLSelectElement).value = src.value;
     }
   });
+  ghost.classList.remove(ROW_ENTER_CLASS);
   ghost.classList.add(GHOST_CLASS);
   ghost.setAttribute('aria-hidden', 'true');
   ghost.setAttribute('inert', '');
@@ -81,11 +83,112 @@ function collapse(ghost: HTMLElement): void {
   anim.oncancel = done;
 }
 
-/** Watch `root` for list rows being removed and animate them out. Returns the stop function. */
+/**
+ * Rows ENTER a list with an animation too: a task added to a list that was
+ * already on the page (captured, assigned there from another list, put back by
+ * an undo) opens into its place — its height grows from nothing so the rows
+ * below slide down, it fades in, and it holds a faint blue tint for a moment so
+ * the eye finds where it went.
+ *
+ * Not an arrival, so no animation:
+ *  - a list that has just appeared (a screen opening, a panel unfolding, the
+ *    first load): its rows arrive with it — only a list on the page for at
+ *    least `ROW_ENTER_SETTLED_MS` animates rows into it;
+ *  - more than `ROW_ENTER_MAX` rows landing in one list at once (a list being
+ *    filled or refiltered, not a task being added);
+ *  - a row React moved, or replaced by a new node for the same item (its
+ *    `data-testid` left the same list in the same batch);
+ *  - placeholders and skeletons, the ghosts above, a list marked
+ *    `data-row-exit="off"`, a row with no height (a folded list), reduced motion.
+ *
+ * While a row opens it carries `ROW_ENTER_CLASS`, and when it is done it sends
+ * `ROW_ENTER_END` up from itself — ScrollRows sizes its card by a row's height,
+ * so it measures past opening rows and again once they have opened.
+ */
+export const ROW_ENTER_MS = 260;
+export const ROW_ENTER_TINT_MS = 1400;
+export const ROW_ENTER_SETTLED_MS = 800;
+export const ROW_ENTER_MAX = 3;
+export const ROW_ENTER_CLASS = 'px-row-in';
+export const ROW_ENTER_END = 'px-row-in-end';
+
+const ENTER_SELECTOR = 'li.px-trow:not(.px-muted):not(.px-ag-skel)';
+
+function open(row: HTMLElement): void {
+  const h = row.getBoundingClientRect().height;
+  if (!(h > 0)) return; // not laid out (a folded list)
+  const cs = getComputedStyle(row);
+  row.classList.add(ROW_ENTER_CLASS);
+  const grow = row.animate(
+    [
+      { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderBottomWidth: '0px' },
+      { height: `${h}px`, opacity: 1, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginTop: cs.marginTop, marginBottom: cs.marginBottom, borderBottomWidth: cs.borderBottomWidth },
+    ],
+    { duration: ROW_ENTER_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+  );
+  const done = () => {
+    row.classList.remove(ROW_ENTER_CLASS);
+    row.dispatchEvent(new Event(ROW_ENTER_END, { bubbles: true }));
+  };
+  grow.onfinish = done;
+  grow.oncancel = done;
+  const tint = cs.getPropertyValue('--px-blue-bg').trim() || '#eef3ff';
+  row.animate([{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.35 }, { backgroundColor: cs.backgroundColor }], {
+    duration: ROW_ENTER_TINT_MS,
+    easing: 'ease-out',
+  });
+}
+
+/** Watch `root` for list rows being removed or added and animate them out or in. Returns the stop function. */
 export function watchRowExits(root: HTMLElement | null): () => void {
   if (!root || typeof MutationObserver === 'undefined' || typeof Element.prototype.animate !== 'function') return () => {};
+  // when each list was first on the page: rows only animate into a settled one
+  const seen = new WeakMap<Element, number>();
+  const note = (el: Element, at: number) => {
+    const lists = el.matches('ul, ol') ? [el, ...el.querySelectorAll('ul, ol')] : [...el.querySelectorAll('ul, ol')];
+    for (const l of lists) if (!seen.has(l)) seen.set(l, at);
+  };
+  note(root, -Infinity); // what is on the page already counts as settled
+  const enter = (records: MutationRecord[], now: number) => {
+    // what left each list in this batch, by test id: coming back is a move or a re-render
+    const left = new Map<Node, Set<string>>();
+    const added = new Map<HTMLElement, HTMLElement[]>();
+    for (const rec of records) {
+      rec.removedNodes.forEach((n) => {
+        const id = n instanceof HTMLElement ? n.getAttribute('data-testid') : null;
+        if (!id) return;
+        let ids = left.get(rec.target);
+        if (!ids) left.set(rec.target, (ids = new Set()));
+        ids.add(id);
+      });
+      const list = rec.target;
+      if (!(list instanceof HTMLElement)) continue;
+      rec.addedNodes.forEach((n) => {
+        if (!(n instanceof HTMLElement) || !n.isConnected || n.parentNode !== list) return;
+        if (!n.matches(ENTER_SELECTOR) || n.classList.contains(GHOST_CLASS)) return;
+        const rows = added.get(list) ?? [];
+        if (!rows.includes(n)) rows.push(n);
+        added.set(list, rows);
+      });
+    }
+    for (const [list, rows] of added) {
+      if (list.dataset.rowExit === 'off' || rows.length > ROW_ENTER_MAX) continue;
+      if (!(now - (seen.get(list) ?? now) >= ROW_ENTER_SETTLED_MS)) continue;
+      const gone = left.get(list);
+      for (const row of rows) {
+        const id = row.getAttribute('data-testid');
+        if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
+        if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
+        open(row);
+      }
+    }
+  };
   const observer = new MutationObserver((records) => {
+    const now = performance.now();
+    // new lists (a screen, a panel) — noted before anything can animate into them
+    for (const rec of records) rec.addedNodes.forEach((n) => n instanceof Element && note(n, now));
     if (reducedMotion()) return;
+    enter(records, now);
     for (const rec of records) {
       const list = rec.target;
       if (!(list instanceof HTMLElement) || !list.isConnected) continue; // the whole list went away

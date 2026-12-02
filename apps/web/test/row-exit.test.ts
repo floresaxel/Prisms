@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
+import { ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 interface FakeAnim {
   onfinish: (() => void) | null;
@@ -140,6 +140,73 @@ describe('watchRowExits', () => {
     } finally {
       window.matchMedia = realMatch;
     }
+  });
+
+  it('a row added to a settled list opens into place, tinted, then measures again', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    const ends: Event[] = [];
+    list.addEventListener(ROW_ENTER_END, (e) => ends.push(e));
+    const row = document.createElement('li');
+    row.className = 'px-trow';
+    row.setAttribute('data-testid', 'row-new');
+    row.getBoundingClientRect = () => ({ height: 40 }) as DOMRect; // jsdom lays nothing out
+    list.prepend(row);
+    await flush();
+
+    expect(anims.map((a) => a.el)).toEqual([row, row]);
+    expect(anims[0]!.opts.duration).toBe(ROW_ENTER_MS);
+    expect(anims[0]!.frames[0]).toMatchObject({ height: '0px', opacity: 0 });
+    expect(anims[0]!.frames.at(-1)).toMatchObject({ height: '40px', opacity: 1 });
+    expect(anims[1]!.opts.duration).toBe(ROW_ENTER_TINT_MS);
+    expect(row.classList.contains(ROW_ENTER_CLASS)).toBe(true);
+
+    anims[0]!.anim.onfinish!();
+    expect(row.classList.contains(ROW_ENTER_CLASS)).toBe(false);
+    expect(ends).toHaveLength(1);
+  });
+
+  it('rows arriving WITH a new list, many at once, or with no height do not animate', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    const li = (id: string, h = 40) => {
+      const r = document.createElement('li');
+      r.className = 'px-trow';
+      r.setAttribute('data-testid', id);
+      r.getBoundingClientRect = () => ({ height: h }) as DOMRect;
+      return r;
+    };
+    // a list that just appeared, rows and all — and one added to it right after
+    const fresh = document.createElement('ul');
+    fresh.append(li('f1'));
+    root.append(fresh);
+    await flush();
+    fresh.append(li('f2'));
+    await flush();
+    // a list filled in one go
+    list.append(li('m1'), li('m2'), li('m3'), li('m4'));
+    await flush();
+    // folded: nothing laid out
+    list.append(li('hidden', 0));
+    await flush();
+    // a placeholder
+    const empty = li('empty');
+    empty.classList.add('px-muted');
+    list.append(empty);
+    await flush();
+    expect(anims).toHaveLength(0);
+  });
+
+  it('a list swapping its contents (data-row-exit="off") does not animate rows in', async () => {
+    const { root, list } = page();
+    list.dataset.rowExit = 'off';
+    stop = watchRowExits(root);
+    const r = document.createElement('li');
+    r.className = 'px-trow';
+    r.getBoundingClientRect = () => ({ height: 40 }) as DOMRect;
+    list.append(r);
+    await flush();
+    expect(anims).toHaveLength(0);
   });
 
   it('stops watching when told to', async () => {

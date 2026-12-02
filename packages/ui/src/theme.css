@@ -1281,6 +1281,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
+/* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
+.px-row-in { overflow: hidden; box-sizing: border-box; }
 .px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }
 .px-trow:last-child { border-bottom: none; }
 .px-trow:hover { background: #fafbfc; }
