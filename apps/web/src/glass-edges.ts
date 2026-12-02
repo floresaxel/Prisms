@@ -364,7 +364,18 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     gl.uniform1f(u.uBot, bot);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // drawn only over the ends: the middle of the list is left alone, at no cost
+    const strip = Math.min(cv.height, Math.ceil((len * cv.height) / H) + 1);
+    gl.enable(gl.SCISSOR_TEST);
+    if (top >= 0.001) {
+      gl.scissor(0, cv.height - strip, cv.width, strip);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    if (bot >= 0.001) {
+      gl.scissor(0, 0, cv.width, strip);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.disable(gl.SCISSOR_TEST);
     drawn = true;
   };
 
