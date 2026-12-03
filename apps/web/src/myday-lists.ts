@@ -53,9 +53,21 @@ export function isMyDayListKey(v: unknown): v is MyDayListKey {
   return typeof v === 'string' && (MYDAY_LIST_KEYS as readonly string[]).includes(v);
 }
 
-/** Newest first: the task added last on top (ties by id, so the order is stable). */
+/**
+ * Newest first: the task added last on top (ties by id, so the order is stable).
+ * Compared as INSTANTS, not strings: a row written on this device carries
+ * `…T…Z` until the server's copy syncs down as `… …+00` with microseconds, and
+ * the two forms don't sort as text (two tasks made within a second swapped
+ * places after a reload). An unreadable stamp falls back to the string.
+ */
 export function newestFirst(a: Node, b: Node): number {
-  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
+  const ta = new Date(a.created_at).getTime();
+  const tb = new Date(b.created_at).getTime();
+  if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+    if (ta !== tb) return tb - ta;
+  } else if (a.created_at !== b.created_at) {
+    return a.created_at < b.created_at ? 1 : -1;
+  }
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 

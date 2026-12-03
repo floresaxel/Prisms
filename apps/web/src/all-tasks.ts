@@ -1,26 +1,50 @@
 /**
- * Tasks › All tasks: every task and capture that has not been deleted — open or
- * done, in a project or still Unassigned — newest first (by when it was made).
+ * Tasks › By date: tasks and captures newest first (by when each was made), in
+ * one long list, under a mode picked at the top of the tab:
+ *   • All — every one: open, done, and the ones deleted recently (those come
+ *     from Recently deleted's read and carry Restore instead of pin / delete).
+ *   • Open — only what is still to do: nothing done, nothing deleted; each row
+ *     can be checked off.
  *
  * A task can be pinned here: pinned tasks sit above the rest, newest first among
  * themselves. The pin is stored ON THE TASK (`attributes.tasks_pinned`), like the
  * My Day pins, so it syncs to every device and goes away with the task. It is a
- * separate key from `myday_pins`: pinning on All tasks moves nothing on My Day.
+ * separate key from `myday_pins`: pinning here moves nothing on My Day. A deleted
+ * task is never pinned.
  *
- * Pure: it takes the node tree, so what the list holds is unit-tested without a store.
+ * Pure: it takes the node tree (and the deleted items), so what each mode holds
+ * is unit-tested without a store.
  */
 import { ancestorsOf, type Node, type TreeIndex } from '@prisms/core';
 
 import { newestFirst } from './myday-lists';
 
-/** The task attribute that marks a task pinned on Tasks › All tasks. */
+/** The task attribute that marks a task pinned on Tasks › By date. */
 export const ALL_TASKS_PIN_ATTR = 'tasks_pinned';
 
-export interface AllTasksRow {
+export type ByDateMode = 'all' | 'open';
+export const BY_DATE_MODES: readonly ByDateMode[] = ['all', 'open'];
+export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { all: 'All', open: 'Open' };
+
+export function isByDateMode(v: unknown): v is ByDateMode {
+  return typeof v === 'string' && (BY_DATE_MODES as readonly string[]).includes(v);
+}
+
+export type ByDateState = 'open' | 'done' | 'deleted';
+
+export interface ByDateRow {
   task: Node;
   projectId: string | null;
   projectTitle: string | null;
   pinned: boolean;
+  state: ByDateState;
+}
+
+/** A recently deleted task, as Recently deleted reads it (`DeletedTaskItem`). */
+export interface DeletedLike {
+  task: Node;
+  projectId: string | null;
+  projectTitle: string | null;
 }
 
 export function isPinnedOnAllTasks(task: Node): boolean {
@@ -28,9 +52,9 @@ export function isPinnedOnAllTasks(task: Node): boolean {
 }
 
 /**
- * The task's attribute bag with it pinned (or unpinned) on All tasks — the whole
- * bag, since `node.set_attributes` replaces it. Unpinning drops the key, so the
- * bag is back to what it was.
+ * The task's attribute bag with it pinned (or unpinned) here — the whole bag,
+ * since `node.set_attributes` replaces it. Unpinning drops the key, so the bag is
+ * back to what it was.
  */
 export function withAllTasksPin(task: Node, pinned: boolean): Record<string, unknown> {
   const next: Record<string, unknown> = { ...task.attributes };
@@ -39,15 +63,21 @@ export function withAllTasksPin(task: Node, pinned: boolean): Record<string, unk
   return next;
 }
 
-/** Every live task and capture: pinned first, then the rest; newest first in each. */
-export function allTasks(tree: TreeIndex): { pinned: AllTasksRow[]; rest: AllTasksRow[] } {
-  const pinned: AllTasksRow[] = [];
-  const rest: AllTasksRow[] = [];
-  const nodes = [...tree.byId.values()].filter((n) => n.node_type === 'task' || n.node_type === 'activity').sort(newestFirst);
-  for (const task of nodes) {
+/** What `mode` lists, in order: pinned first, then the rest; newest first in each. */
+export function byDateRows(tree: TreeIndex, deleted: readonly DeletedLike[], mode: ByDateMode): ByDateRow[] {
+  const out: ByDateRow[] = [];
+  for (const task of tree.byId.values()) {
+    if (task.node_type !== 'task' && task.node_type !== 'activity') continue;
+    const done = task.completed_at !== null;
+    if (mode === 'open' && done) continue;
     const project = ancestorsOf(tree, task.id).find((a) => a.node_type === 'project') ?? null;
-    const row: AllTasksRow = { task, projectId: project?.id ?? null, projectTitle: project?.title ?? null, pinned: isPinnedOnAllTasks(task) };
-    (row.pinned ? pinned : rest).push(row);
+    out.push({ task, projectId: project?.id ?? null, projectTitle: project?.title ?? null, pinned: isPinnedOnAllTasks(task), state: done ? 'done' : 'open' });
   }
-  return { pinned, rest };
+  if (mode === 'all') {
+    for (const d of deleted) {
+      if (tree.byId.has(d.task.id)) continue; // restored meanwhile: it is listed live above
+      out.push({ task: d.task, projectId: d.projectId, projectTitle: d.projectTitle, pinned: false, state: 'deleted' });
+    }
+  }
+  return out.sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : newestFirst(a.task, b.task)));
 }

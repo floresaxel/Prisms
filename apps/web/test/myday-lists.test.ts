@@ -126,6 +126,14 @@ describe('pins and order', () => {
     expect(newestFirst({ ...t2, id: 'a' }, same)).toBe(-1);
   });
 
+  it('orders by the instant, whatever form each timestamp is written in', () => {
+    // as written on this device, then as the server's copy syncs down: as text, "T" sorts after " "
+    const local = at(ids.t2, '2026-12-03T12:23:28.500Z');
+    const synced = at(ids.t3, '2026-12-03 12:23:28.654411+00');
+    expect([local, synced].sort(newestFirst).map((n) => n.id)).toEqual([ids.t3.id, ids.t2.id]);
+    expect([synced, local].sort(newestFirst).map((n) => n.id)).toEqual([ids.t3.id, ids.t2.id]);
+  });
+
   it('accepts only list keys, and has an empty line for each', () => {
     for (const k of ['available', 'blocked', 'bottlenecks', 'overdue']) {
       expect(isMyDayListKey(k)).toBe(true);

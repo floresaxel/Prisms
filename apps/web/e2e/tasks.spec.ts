@@ -316,37 +316,54 @@ test('the Inbox × asks before deleting — Keep and Escape leave the item, Dele
   await expect(page.getByTestId('inbox')).toContainText('Keep me');
 });
 
-test('All tasks lists every task newest first; a pin lifts one to the top (and survives a reload); × deletes', async ({ page }) => {
-  await register(page, 'alltasks');
+test('By date: All lists everything newest first (deleted too, with Restore); Open checks off; pins hold through a reload', async ({ page }) => {
+  await register(page, 'bydate');
   await goto(page, 'tasks');
-  for (const t of ['First made', 'Second made', 'Third made']) {
+  for (const t of ['First made', 'Second made', 'Third made', 'Fourth made']) {
     await page.getByTestId('activity-title').fill(t);
     await page.getByTestId('activity-add').click();
     await expect(page.getByTestId('inbox')).toContainText(t);
   }
-  await page.getByTestId('tasks-tab-all').click();
-  const list = page.getByTestId('all-list');
-  const titles = () => list.locator('li .px-t-title');
-  await expect(titles()).toHaveText(['Third made', 'Second made', 'First made']);
+  await page.getByTestId('tasks-tab-bydate').click();
+  const list = page.getByTestId('bydate-list');
+  // a row that leaves (deleted, checked off, swapped for its "deleted" form) keeps an
+  // inert ghost copy while it collapses (row-exit.ts): look only at the live rows
+  const live = 'li:not(.px-row-ghost)';
+  const titles = () => list.locator(`${live} .px-t-title`);
+  const row = (t: string) => list.locator(live, { hasText: t });
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'all');
+  await expect(titles()).toHaveText(['Fourth made', 'Third made', 'Second made', 'First made']);
 
-  // pin the oldest: it moves into the Pinned group on top
-  await list.locator('li', { hasText: 'First made' }).getByRole('button', { name: 'Pin to top' }).click();
-  await expect(page.getByTestId('all-pinned')).toContainText('First made');
-  await expect(titles()).toHaveText(['First made', 'Third made', 'Second made']);
+  // pin the oldest: it moves to the top, and stays there after a reload
+  await row('First made').getByRole('button', { name: 'Pin to top' }).click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made', 'Second made']);
   await page.reload();
   await goto(page, 'tasks');
-  await page.getByTestId('tasks-tab-all').click();
-  await expect(titles()).toHaveText(['First made', 'Third made', 'Second made']);
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made', 'Second made']);
 
-  // delete asks first, then removes only that task
-  await list.locator('li', { hasText: 'Second made' }).getByRole('button', { name: 'delete' }).click();
+  // delete asks first; in All the task stays listed as deleted, with Restore
+  await row('Second made').getByRole('button', { name: 'delete' }).click();
   await page.getByTestId('inbox-delete-yes').click();
-  await expect(titles()).toHaveText(['First made', 'Third made']);
+  await expect(row('Second made')).toContainText('deleted');
+  await expect(row('Second made').getByRole('button', { name: 'Restore' })).toBeVisible();
 
-  // unpin: back in date order
-  await list.locator('li', { hasText: 'First made' }).getByRole('button', { name: 'Unpin' }).click();
-  await expect(page.getByTestId('all-pinned')).toHaveCount(0);
-  await expect(titles()).toHaveText(['Third made', 'First made']);
+  // Open: no deleted, no done; checking one off takes it out of Open but keeps it in All
+  await page.getByTestId('bydate-mode-open').click();
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'open');
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made']);
+  await row('Third made').getByRole('button', { name: 'Complete this capture' }).click();
+  await page.getByTestId('inbox-complete-unfocused').click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made']);
+  await page.getByTestId('bydate-mode-all').click();
+  await expect(row('Third made')).toContainText('done');
+
+  // the mode is remembered
+  await page.getByTestId('bydate-mode-open').click();
+  await goto(page, 'myday');
+  await goto(page, 'tasks');
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'open');
 });
 
 test('capture → promote lands the task under its project group; the Inbox group clears', async ({ page }) => {
@@ -774,10 +791,17 @@ test('every list on Tasks shows an open item’s due date, in red once it is pas
   await expect(due(inList('status-blocked', 'Held up and late'))).toHaveClass(past);
   await expect(due(inList('status-inbox', 'Late capture'))).toHaveClass(past);
 
-  // ── All tasks: open items turn red, a finished one never does ──
-  await page.getByTestId('tasks-tab-all').click();
-  await expect(due(page.getByTestId(`all-${ids.late}`))).toHaveClass(past);
-  await expect(due(page.getByTestId(`all-${ids.capture}`))).toHaveClass(past);
-  await expect(due(page.getByTestId(`all-${ids.ahead}`))).not.toHaveClass(past);
-  await expect(due(page.getByTestId(`all-${ids.done}`))).not.toHaveClass(past);
+  // ── By date › All: open items turn red, a finished one never does ──
+  await page.getByTestId('tasks-tab-bydate').click();
+  await page.getByTestId('bydate-mode-all').click();
+  await expect(due(page.getByTestId(`bydate-${ids.late}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.capture}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.ahead}`))).not.toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.done}`))).not.toHaveClass(past);
+
+  // ── By date › Open: the same open items, red; the finished one isn't listed ──
+  await page.getByTestId('bydate-mode-open').click();
+  await expect(due(page.getByTestId(`bydate-${ids.late}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.held}`))).toHaveClass(past);
+  await expect(page.getByTestId(`bydate-${ids.done}`)).toHaveCount(0);
 });
