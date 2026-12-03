@@ -136,6 +136,79 @@ test('My Day: a capture is due today, waits under the bar, and keeps its date wh
   await expect(page.getByTestId('myday-captured')).toHaveCount(0);
 });
 
+test('My Day: the capture bar captures into a project, and a capture checks off from its bubble', async ({ page }) => {
+  await register(page, 'capture-to');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Home Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Home Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Bathroom', sort_order: 'a0', parent_id: ids.r }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  const title = page.getByTestId('myday-capture-title');
+  const pick = page.getByTestId('myday-capture-project');
+  await expect(pick).toContainText('Unassigned — assign later');
+
+  // ── at the bottom of the window, the dropdown opens upward ──
+  await pick.scrollIntoViewIfNeeded();
+  let box = (await pick.boundingBox())!;
+  const vp = page.viewportSize()!;
+  if (box.y + box.height < vp.height - 60) {
+    await page.setViewportSize({ width: vp.width, height: Math.round(box.y + box.height + 30) });
+    await pick.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    box = (await pick.boundingBox())!;
+  }
+  await pick.click();
+  const opt = page.getByTestId(`myday-capture-project-opt-${ids.p}`);
+  await expect(opt).toBeVisible({ timeout: 30_000 });
+  const pop = page.locator('.px-ppick-pop');
+  await expect(pop).toHaveAttribute('data-side', 'up');
+  const popBox = (await pop.boundingBox())!;
+  expect(popBox.y).toBeGreaterThanOrEqual(0);
+  expect(popBox.y + popBox.height).toBeLessThanOrEqual(box.y); // above the trigger, not over it
+  await page.setViewportSize(vp);
+
+  // ── into the project: picked with nothing typed, focus goes back to the title; Enter captures ──
+  await pick.click();
+  await opt.click();
+  await expect(title).toBeFocused();
+  await page.keyboard.type('Order the tiles');
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveValue('');
+  // a real task, due today — so it is in Available now, not under the bar
+  const row = page.getByTestId('worklist').locator('li', { hasText: 'Order the tiles' });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.locator('.px-due--today')).toHaveText('Today');
+  await expect(page.getByTestId('myday-captured')).toHaveCount(0);
+  await expect(pick).toHaveAttribute('data-value', ids.p); // the choice stays for the next capture
+
+  // ── back to Unassigned: it waits under the bar, with the round check on its left ──
+  await pick.click();
+  await page.getByTestId('myday-capture-project-opt-none').click();
+  await title.fill('Return the ladder');
+  await page.getByTestId('myday-capture-add').click();
+  const captured = page.getByTestId('myday-captured').locator('li', { hasText: 'Return the ladder' });
+  await expect(captured).toBeVisible();
+  const capturedId = ((await captured.getAttribute('data-testid')) ?? '').replace('myday-captured-', '');
+  const check = page.getByTestId(`myday-captured-check-${capturedId}`);
+  const checkBox = (await check.boundingBox())!;
+  const titleBox = (await captured.locator('.px-t-title').boundingBox())!;
+  expect(checkBox.x).toBeLessThan(titleBox.x);
+
+  // ── checking it off asks, as on Tasks: give it a project, or complete it unfocused ──
+  await check.click();
+  await expect(page.getByTestId('inbox-complete-dialog')).toBeVisible();
+  await page.getByTestId('inbox-complete-unfocused').click();
+  await expect(page.getByTestId('myday-captured')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('done-list')).toContainText('Return the ladder');
+});
+
 test('My Day: split focus — run two timers together, clock out of one, then switch', async ({ page }) => {
   await register(page, 'split');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID() };

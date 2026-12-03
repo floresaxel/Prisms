@@ -168,7 +168,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('node.create', { id, parent_id: input.visionId, node_type: 'roadmap', title: input.title, sort_order: input.sortOrder });
       return id;
     },
-    async createTask(input: { id?: string; parentId: string; title: string; sortOrder: string; estimateMinutes?: number }): Promise<string> {
+    async createTask(input: { id?: string; parentId: string; title: string; sortOrder: string; estimateMinutes?: number; dueDate?: string }): Promise<string> {
       const id = input.id ?? newId();
       await run('node.create', {
         id,
@@ -177,6 +177,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         title: input.title,
         sort_order: input.sortOrder,
         ...(input.estimateMinutes !== undefined ? { estimate_minutes: input.estimateMinutes } : {}),
+        ...(input.dueDate ? { due_date: input.dueDate } : {}),
       });
       return id;
     },

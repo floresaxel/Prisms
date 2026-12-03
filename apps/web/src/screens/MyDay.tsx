@@ -54,6 +54,7 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
+import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { ProjectDot } from '../components/ProjectDot';
@@ -322,14 +323,37 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const todayDate = ctxFacts.today(nowMin);
   const capturedToday = activities.filter((a) => a.due_date === todayDate);
   const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
+  // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
+  // until assigned). Held while you stay on My Day; a project since gone counts as none.
+  const [captureTo, setCaptureTo] = useState('');
+  const captureTarget = promoteTargets.find((t) => t.id === captureTo) ?? null;
+  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
+  // title is typed, else back to the title field to type one first.
+  const captureInput = useRef<HTMLInputElement>(null);
+  const captureButton = useRef<HTMLButtonElement>(null);
+  const focusAfter = useFocusAfterRender();
+  const pickCaptureTo = (id: string) => {
+    setCaptureTo(id);
+    focusAfter(captureTitle.trim() === '' ? captureInput : captureButton);
+  };
+  // the capture whose "complete" dialog is open
+  const [completing, setCompleting] = useState<Node | null>(null);
   async function capture(e: FormEvent) {
     e.preventDefault();
     const t = captureTitle.trim();
     if (t === '') return;
-    const last = activities.at(-1)?.sort_order ?? null;
-    const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
     // read "today" at the moment of capture, not the minute clock — right at the day reset they differ.
-    await commands.createActivity({ title: t, sortOrder, dueDate: ctxFacts.today(asEpochMillis(Date.now())) });
+    const dueDate = ctxFacts.today(asEpochMillis(Date.now()));
+    if (captureTarget) {
+      // straight into the chosen project, at the end of its list, due today — so it joins Available now
+      const last = ctxFacts.tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
+    } else {
+      const last = activities.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      await commands.createActivity({ title: t, sortOrder, dueDate });
+    }
     setCaptureTitle('');
   }
 
@@ -487,13 +511,28 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
           <form className="px-capture px-capture--day" onSubmit={capture}>
             <input
+              ref={captureInput}
               data-testid="myday-capture-title"
               aria-label="Capture a task for today"
               placeholder="Capture task"
               value={captureTitle}
               onChange={(e) => setCaptureTitle(e.target.value)}
             />
-            <button className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
+            <span className="px-capture-to">
+              <ProjectPicker
+                variant="field"
+                targets={promoteTargets}
+                value={captureTarget?.id ?? ''}
+                onChange={pickCaptureTo}
+                testId="myday-capture-project"
+                ariaLabel="Capture into"
+                title="Where new captures go — stays selected until you leave My Day"
+                placeholder="Unassigned — assign later"
+                noneLabel="Unassigned — assign later"
+                newProject={newProject}
+              />
+            </span>
+            <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
           </form>
           {capturedToday.length > 0 && (
             <>
@@ -503,11 +542,12 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
               </div>
               <ul className="px-rows" data-testid="myday-captured">
                 {capturedToday.map((a) => (
-                  <CapturedRow key={a.id} activity={a} targets={promoteTargets} newProject={newProject} commands={commands} detail={detail} />
+                  <CapturedRow key={a.id} activity={a} targets={promoteTargets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
                 ))}
               </ul>
             </>
           )}
+          <CompleteInboxDialog activity={completing} targets={promoteTargets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
 
           {done.length > 0 && (
             <>
@@ -539,7 +579,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
  * into from here — promoting it (as on Tasks) makes it a real task, which keeps
  * its due date and moves up into Available now.
  */
-function CapturedRow({ activity, targets, newProject, commands, detail }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi }) {
+function CapturedRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
   // Same as the Tasks Inbox row: nothing preselected, so Assign waits for a choice —
   // and picking a project moves focus on to Assign, so pick + Enter assigns.
   const [parentId, setParentId] = useState('');
@@ -548,6 +588,7 @@ function CapturedRow({ activity, targets, newProject, commands, detail }: { acti
   const focusAfter = useFocusAfterRender();
   return (
     <li className="px-trow px-trow--inbox" data-testid={`myday-captured-${activity.id}`} {...detail.rowProps(activity.id)}>
+      <InboxCheck activity={activity} onComplete={onComplete} testId={`myday-captured-check-${activity.id}`} />
       <div className="px-t-main"><div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div></div>
       <span className="px-due px-due--today"><Ic name="cal" />Today</span>
       <span className="px-promote">
