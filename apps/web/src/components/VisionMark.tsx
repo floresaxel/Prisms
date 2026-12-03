@@ -1,23 +1,24 @@
 /**
  * A vision's small mark (Vision tab, Roadmap tab): a double pentagon. The solid
- * pentagon in the vision's colour (the size the small vision chip had, 12px tall), with
- * a thin outline pentagon around it, offset evenly from every side, same colour.
+ * pentagon in the vision's colour, with a thin outline pentagon around it, offset
+ * evenly from every side, same colour.
  *
  * An inline SVG, not a CSS clip-path: a non-rectangular clip-path gets its own
  * compositor mask layer, which scrolls out of step with the page.
  */
 import { offsetRadius, PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 
-/** The solid pentagon's height in px (= the old clip-path chip, `.px-swatch--sm`). */
-const SOLID_HEIGHT = 12;
+/** The outline's outer height, px: the mark's overall size. */
+const OUTER_HEIGHT = 18.15;
 /** Space between the solid pentagon's sides and the outline's inner edge, px. */
-const GAP = 1.5;
+const GAP = 2.25;
 /** The outline's thickness, px. */
 const LINE = 1.25;
 
-const SOLID_R = SOLID_HEIGHT / PENTAGON_HEIGHT;
-const RING_INNER_R = offsetRadius(SOLID_R, GAP);
-const RING_OUTER_R = offsetRadius(SOLID_R, GAP + LINE);
+// measured inward from the outline, so widening the gap shrinks the solid pentagon
+const RING_OUTER_R = OUTER_HEIGHT / PENTAGON_HEIGHT;
+const RING_INNER_R = offsetRadius(RING_OUTER_R, -LINE);
+const SOLID_R = offsetRadius(RING_INNER_R, -GAP);
 
 /** The whole mark's box, in px (the outline's bounding box). */
 export const VISION_MARK_SIZE = { width: RING_OUTER_R * PENTAGON_WIDTH, height: RING_OUTER_R * PENTAGON_HEIGHT };
