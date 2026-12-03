@@ -19,7 +19,7 @@
 import { createElement } from 'react';
 
 import { asEpochMillis, localInstant, type Instant } from '@prisms/core';
-import type { Agenda as AgendaData, AgendaBlock, AgendaTask } from '@prisms/ui';
+import type { Agenda as AgendaData, AgendaBlock, AgendaEntry, AgendaTask } from '@prisms/ui';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -99,6 +99,11 @@ const CLASH_B = block('b3', 't3', 'Design review', CLASH_DAY, 10.5, 11.5);
 /** …and one dropped before the day's hours open. */
 const DAWN = block('b4', 't3', 'Dawn patrol', CLASH_DAY, 6.5, 7.5);
 const BLOCKS = [MOVABLE, CLASH_A, CLASH_B, DAWN];
+/** Logged time from before the grid's first hour: one running into it, one wholly before it. */
+const EARLY_ENTRIES: AgendaEntry[] = [
+  { id: 'e1', taskId: 't3', title: 'Night shift', startsAt: at(FREE_DAY, 2), endsAt: at(FREE_DAY, 8) },
+  { id: 'e2', taskId: 't3', title: 'Insomnia', startsAt: at(FREE_DAY, 2), endsAt: at(FREE_DAY, 4) },
+];
 
 function agendaData(): AgendaData {
   const now = asEpochMillis(Date.parse(NOW));
@@ -114,7 +119,7 @@ function agendaData(): AgendaData {
     },
     tasksById: new Map([TODO, PLACED, OTHER].map((t) => [t.task.id, t.schedulable])),
     blocks: BLOCKS,
-    entries: [],
+    entries: EARLY_ENTRIES,
     todo: [TODO],
     allTasks: [TODO, PLACED, OTHER],
   };
@@ -198,6 +203,16 @@ function dragTodoOver(n: number, clientY: number, testId = 'todo-t1') {
   fireEvent.mouseDown(screen.getByTestId(testId), { clientX: 0, clientY: 0 });
   fireEvent.mouseMove(col(n), { clientY });
 }
+
+describe('time from before the first hour', () => {
+  it('is clipped to the grid instead of drawing up over the day header', () => {
+    mount();
+    const shown = [...screen.getByTestId(`day-${FREE_COL}`).querySelectorAll<HTMLElement>('.px-cal-entry')];
+    expect(shown.map((e) => e.textContent)).toEqual(['Night shift']); // the 2–4am one has nothing on the grid
+    expect(shown[0]!.style.top).toBe('0px');
+    expect(shown[0]!.style.height).toBe(`${px(8)}px`);
+  });
+});
 
 describe('the item being dragged', () => {
   it('rides the cursor from the moment it is picked up', () => {
