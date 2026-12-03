@@ -25,7 +25,7 @@ export function InboxCheck({ activity, onComplete, testId }: { activity: Node; o
 }
 
 export function CompleteInboxDialog({ activity, targets, newProject, commands, onClose }: { activity: Node | null; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
-  // Like the Inbox row: nothing preselected, so "Add & complete" waits for a choice.
+  // Like the Inbox row: nothing preselected, so the dialog opens on "Complete as unfocused task".
   const [parentId, setParentId] = useState('');
   const selected = targets.some((t) => t.id === parentId) ? parentId : '';
   const [busy, setBusy] = useState(false);
@@ -52,14 +52,21 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
       actions={
         <>
           <button className="px-btn" onClick={onClose}>Cancel</button>
-          <button className="px-btn" data-testid="inbox-complete-unfocused" disabled={busy} onClick={() => void finish(false)}>
-            Complete as unfocused task
-          </button>
+          {/* One button: unfocused until a project is picked, then the blue "Assign & complete". */}
+          {selected === '' ? (
+            <button className="px-btn" data-testid="inbox-complete-unfocused" disabled={busy} onClick={() => void finish(false)}>
+              Complete as unfocused task
+            </button>
+          ) : (
+            <button className="px-btn px-btn--primary" data-testid="inbox-complete-promote" disabled={busy} onClick={() => void finish(true)}>
+              Assign &amp; complete
+            </button>
+          )}
         </>
       }
     >
       <div data-testid="inbox-complete-dialog">
-        <p className="px-modal-sub">This capture isn't in a project yet. Add it to one so the work counts toward that project, or just complete it as an unfocused task.</p>
+        <p className="px-modal-sub">This capture isn't in a project yet. Pick one so the work counts toward that project, or just complete it as an unfocused task.</p>
         <div className="px-field">
           <span>Add to a project</span>
           <span className="px-promote px-promote--field">
@@ -72,14 +79,6 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
               emptyLabel="No project to add it to"
               newProject={newProject}
             />
-            <button
-              className="px-btn px-btn--primary"
-              data-testid="inbox-complete-promote"
-              disabled={selected === '' || busy}
-              onClick={() => void finish(true)}
-            >
-              Add &amp; complete
-            </button>
           </span>
         </div>
       </div>

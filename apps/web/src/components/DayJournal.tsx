@@ -485,13 +485,14 @@ export function DayJournalPanel({
               empty title too, and painting the default from that would flash it
               for a frame before the real title lands. */}
           <input
-            // Light grey while the heading is the generated one — the cue that it
-            // is a stand-in to be replaced. Normal ink once there is a title of the
-            // user's own, from the first keystroke of typing one.
-            className={`px-jn-title${titleDraft === null && storedTitle === '' ? ' px-jn-title--auto' : ''}`}
+            className="px-jn-title"
             data-testid="journal-title"
             aria-label="note title"
-            value={titleDraft ?? heading}
+            // The generated heading is GHOST TEXT, never the field's value: it
+            // vanishes at the first keystroke and only what the user types is
+            // recorded. Emptying the field brings it back.
+            value={titleDraft ?? storedTitle}
+            placeholder={isSettled ? noteHeadingOf(date, titleFormat) : ''}
             disabled={!titleable || preview}
             title={titleable ? heading || undefined : 'Write something first — an empty day is not saved'}
             onChange={(e) => setTitleDraft(e.target.value)}
