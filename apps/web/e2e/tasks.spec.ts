@@ -729,3 +729,55 @@ test('the capture bar: picking where a capture goes moves focus on, so Enter cap
   await page.keyboard.press('Enter');
   await expect(group).toContainText('Book the venue');
 });
+
+test('every list on Tasks shows an open item’s due date, in red once it is past', async ({ page }) => {
+  await register(page, 'pastdue');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), late: randomUUID(), ahead: randomUUID(), first: randomUUID(), held: randomUUID(), done: randomUUID(), capture: randomUUID() };
+  // dates far from any "today", so the day-reset hour cannot move them
+  const task = (id: string, title: string, sort: string, due: string | null) =>
+    cmd('node.create', { id, node_type: 'task', title, sort_order: sort, parent_id: ids.p, ...(due ? { due_date: due } : {}) });
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        task(ids.late, 'Late task', 'a0', '2020-01-02'),
+        task(ids.ahead, 'Future task', 'a1', '2099-01-02'),
+        task(ids.first, 'Goes first', 'a2', null),
+        task(ids.held, 'Held up and late', 'a3', '2020-01-03'),
+        task(ids.done, 'Finished long ago', 'a4', '2020-01-05'),
+        cmd('edge.create', { id: randomUUID(), predecessor_id: ids.first, successor_id: ids.held, edge_type: 'FS', lag_minutes: 0 }),
+        cmd('node.create', { id: ids.capture, node_type: 'activity', title: 'Late capture', sort_order: 'a0', due_date: '2020-01-04' }),
+        cmd('node.check_off', { id: ids.done, completed_at: new Date().toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const past = /px-due--past/;
+  const due = (row: ReturnType<Page['locator']>) => row.getByTestId('due-date');
+  const inList = (testId: string, title: string) => page.getByTestId(testId).locator('li', { hasText: title });
+
+  // ── By project: the project's rows and Unassigned ──
+  await expect(due(page.getByTestId(`task-row-${ids.late}`))).toHaveClass(past, { timeout: 30_000 });
+  await expect(due(page.getByTestId(`task-row-${ids.held}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`task-row-${ids.ahead}`))).not.toHaveClass(past);
+  await expect(due(inList('inbox', 'Late capture'))).toHaveClass(past);
+
+  // ── By status: Available, Blocked and Unassigned ──
+  await page.getByTestId('tasks-tab-bystatus').click();
+  await expect(due(inList('status-available', 'Late task'))).toHaveClass(past);
+  await expect(due(inList('status-available', 'Future task'))).not.toHaveClass(past);
+  await expect(due(inList('status-blocked', 'Held up and late'))).toHaveClass(past);
+  await expect(due(inList('status-inbox', 'Late capture'))).toHaveClass(past);
+
+  // ── All tasks: open items turn red, a finished one never does ──
+  await page.getByTestId('tasks-tab-all').click();
+  await expect(due(page.getByTestId(`all-${ids.late}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`all-${ids.capture}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`all-${ids.ahead}`))).not.toHaveClass(past);
+  await expect(due(page.getByTestId(`all-${ids.done}`))).not.toHaveClass(past);
+});

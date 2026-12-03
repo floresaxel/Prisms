@@ -48,6 +48,7 @@ import { RoadmapViews } from '../components/RoadmapViews';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
+import { useTodayDate } from '../use-today-date';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
@@ -288,6 +289,7 @@ function RoadmapDetail({
   top: ReactNode;
 }) {
   const edges = useDependencyEdges();
+  const todayDate = useTodayDate();
   const vision = roadmap.parent_id ? tree.byId.get(roadmap.parent_id) : undefined;
   const color = visionColorOf(vision);
   const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id), [tree, edges, roadmap.id]);
@@ -391,7 +393,7 @@ function RoadmapDetail({
           />
         }
         menuSlot={<RoadmapMenu roadmap={roadmap} onEdit={() => setEditing(true)} onVisions={() => onNavigate('/vision')} onDelete={remove} />}
-        renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
+        renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} todayDate={todayDate} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
       />
 
       <RoadmapDialog
