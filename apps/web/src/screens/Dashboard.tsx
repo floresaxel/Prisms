@@ -1,6 +1,6 @@
 /**
  * Dashboard (§1.2): burndown + projection vs. the scheduled line, project
- * completion bars, the priority items list (decision-board ranking), and a
+ * completion by vision (ProjectCompletionCard), the priority items list (decision-board ranking), and a
  * streak summary. Every panel is a core selector over local facts, so the
  * whole view renders offline; the projection carries a freshness label from
  * the server aggregate's computed_at (live client estimate until then).
@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { asEpochMillis, type BurndownValue, type Instant } from '@prisms/core';
 import { HabitReviewCard } from '../components/HabitReviewCard';
 import { LoggedTimeCard } from '../components/LoggedTimeCard';
+import { ProjectCompletionCard } from '../components/ProjectCompletionCard';
 import { Ic, useCommands, useDashboard, useDecisionBoards, useDecisionsHydrated, useHabits, useHabitsHydrated, useIsHydrated, useNodeTree, type CommandContext } from '@prisms/ui';
 
 function Burndown({ value }: { value: BurndownValue }) {
@@ -102,18 +103,7 @@ export function Dashboard({ ctx }: { ctx: CommandContext }) {
           </ul>
         </div>
 
-        <div className="px-card">
-          <div className="px-card-title">Project completion</div>
-          <div className="px-dash-pad" data-testid="completion">
-            {data.completion.length === 0 && <div className="px-muted">{sessionHydrated ? 'No projects yet.' : 'Loading…'}</div>}
-            {data.completion.map(({ project, value }) => (
-              <div className="px-cbar" key={project.id}>
-                <div className="px-cbar-lbl"><span>{project.title}</span><span>{Math.round(value.percent)}%</span></div>
-                <div className="px-cbar-trk"><div className="px-cbar-fil" style={{ width: `${value.percent}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <ProjectCompletionCard tree={tree} hydrated={sessionHydrated} />
 
         <div className="px-card">
           <div className="px-card-title">Streaks</div>
