@@ -20,7 +20,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -33,7 +33,6 @@ import {
   useCommands,
   useCompletedTasks,
   useDoneToday,
-  useFactContext,
   useIsHydrated,
   useMyDayAvailable,
   useNodeTree,
@@ -69,6 +68,7 @@ import { listLayoutClass } from '../list-layout';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
+import { useTodayDate } from '../use-today-date';
 import { useVisibleRows } from '../visible-rows';
 
 /** Check a task off from its row: the row leaves with the completion flourish (row-exit.ts). */
@@ -89,12 +89,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // still re-run reactively when rows change).
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
   // Which due dates are past does move while the screen stays open (the day resets).
-  const [clock, setClock] = useState<Instant>(now);
-  useEffect(() => {
-    const t = setInterval(() => setClock(asEpochMillis(Date.now())), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  const todayDate = useFactContext().today(clock);
+  const todayDate = useTodayDate();
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();

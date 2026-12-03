@@ -8,10 +8,13 @@ import { Ic } from '@prisms/ui';
 
 import { formatDueDate, useDueDateFormatPref } from '../due-date-format';
 
+/** Past due: dated before the app's today (both YYYY-MM-DD). With no today, nothing is. */
+export const isPastDue = (date: string, todayDate: string | undefined): boolean => todayDate !== undefined && date < todayDate;
+
 export function DueDate({ date, todayDate, chip }: { date: string; todayDate?: string; chip?: boolean }) {
   const format = useDueDateFormatPref();
   const today = chip === true && date === todayDate;
-  const past = todayDate !== undefined && date < todayDate; // both YYYY-MM-DD
+  const past = isPastDue(date, todayDate);
   return (
     <span
       className={`${chip ? 'px-due' : 'px-t-due'}${today ? ' px-due--today' : ''}${past ? ' px-due--past' : ''}`}
