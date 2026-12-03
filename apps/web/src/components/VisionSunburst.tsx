@@ -1,46 +1,83 @@
 /**
- * The sunburst view of the Vision "Shape" card (the icicle is the default; the
- * card owns the state, the summary, the trail and the detail line, and this
- * only draws the chart).
+ * The sunburst view of the Vision "Shape" card, cut from the Prisms pentagon (the
+ * icicle is the default; the card owns the state, the summary, the trail and the
+ * detail line, and this only draws the chart).
  *
- * The focus sits in the centre with its % done; each level below it is one ring,
- * and a slice's angle is its share of the chosen measure (the icicle's layout,
- * bent round: see layoutSunburst). A band on each slice's outer edge is how much
- * of it is done. Labels only fit the wider slices, so the focus's children are
- * also listed beside the chart, in ring order, with their share and % done.
+ * The focus sits in the centre pentagon with its % done; each level below it is
+ * one ring, and a slice's share of the OUTLINE is its share of the chosen measure
+ * (the icicle's layout, bent round: see layoutSunburst — measured along the
+ * outline, so its area is honest too). A band on each slice's outer edge, and one
+ * round the centre, is how much of it is done. Labels only fit the wider slices,
+ * so the focus's children are also listed beside the chart, in ring order, with
+ * their share and % done.
+ *
+ * Every change moves (./sunburstMotion): a zoom opens the branch out while its
+ * ring slides into the centre, a new measure tweens every slice to its new size,
+ * the hovered slice lifts out, and the chart sweeps in when it first appears.
  */
-import { useId, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, type KeyboardEvent } from 'react';
 
 import {
   cellStat,
   donePercent,
   donePercentLabel,
   fitLabel,
-  labelArcPath,
+  isDrawnArc,
   layoutSunburst,
+  pentagonBandPath,
+  pentagonLabelPath,
+  PENTAGON_DROP,
   ringRadii,
-  sectorPath,
   SHAPE_METRICS,
   shapeValue,
+  sunburstSlots,
+  trailOf,
   typeLabel,
+  type ShapeArc,
   type ShapeMetric,
   type ShapeNode,
 } from '../vision-shape';
 
+import { useSunburstMotion, type SunburstGeometry } from './sunburstMotion';
+
 /** viewBox geometry, in SVG user units (the chart scales to its box). */
 const SIZE = 440;
-const C = SIZE / 2;
-const RINGS = { inner: 70, outer: 212, gap: 3, maxBand: 72 };
+const RINGS = { inner: 66, outer: 212, gap: 3, maxBand: 72 };
+const GEO: SunburstGeometry = {
+  cx: SIZE / 2,
+  // drop the pentagon so its ink, not its circumcircle, is centred in the box
+  cy: SIZE / 2 + PENTAGON_DROP * RINGS.outer,
+  ...RINGS,
+  edge: 5,
+  coreR: RINGS.inner - RINGS.gap - 4,
+  coreEdge: 5,
+};
 /** Rough width of one label character at the 11px label size. */
 const CHAR = 6.1;
-/** The done band along a slice's outer edge. */
-const EDGE = 4;
 
 const PLURAL_TYPE: Record<string, string> = {
   roadmap: 'Roadmaps',
   project: 'Projects',
   milestone: 'Milestones',
   task: 'Tasks',
+};
+
+/** Every node under `root`, root excluded, depth first (the order slices stack in). */
+function below(root: ShapeNode): ShapeNode[] {
+  const out: ShapeNode[] = [];
+  const walk = (n: ShapeNode) => {
+    for (const c of n.children) {
+      out.push(c);
+      walk(c);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const isUnder = (n: ShapeNode, top: ShapeNode): boolean => {
+  for (let x: ShapeNode | null = n; x; x = x.parent) if (x === top) return true;
+  return false;
 };
 
 export function VisionSunburst({
@@ -61,9 +98,23 @@ export function VisionSunburst({
 }) {
   // Label paths are referenced by id, so keep it to characters any fragment accepts.
   const uid = 'sun' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const arcs = layoutSunburst(focus, metric).filter((a) => a.ring > 0);
-  const rings = arcs.reduce((m, a) => Math.max(m, a.ring), 0);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const root = trailOf(focus)[0]!;
+  const nodes = useMemo(() => below(root), [root]);
+  const done = useMemo(() => new Map(nodes.map((n) => [n.node.id, donePercent(n) / 100])), [nodes]);
+  const slots = useMemo(() => sunburstSlots(focus, metric), [focus, metric]);
+  const arcs = useMemo(() => {
+    const m = new Map<string, ShapeArc>();
+    for (const a of layoutSunburst(focus, metric)) if (isDrawnArc(a)) m.set(a.item.node.id, a);
+    return m;
+  }, [focus, metric]);
+  let rings = 0;
+  for (const a of arcs.values()) rings = Math.max(rings, a.ring);
   const radii = ringRadii(rings, RINGS);
+
+  useSunburstMotion(svgRef, GEO, slots, Math.max(1, rings), donePercent(focus) / 100, done, root.node.id);
+
   const total = shapeValue(focus, metric);
   const measure = SHAPE_METRICS.find((m) => m.value === metric)!.label.toLowerCase();
 
@@ -80,45 +131,59 @@ export function VisionSunburst({
 
   const kids = focus.children;
   const kidTypes = [...new Set(kids.map((k) => k.node.node_type))];
+  const { cx, cy, coreR, coreEdge } = GEO;
 
   return (
     <div className="px-sun">
       <div className="px-sun-chart">
-        <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={`Sunburst of ${focus.node.title}`}>
-          {arcs.map(({ item, a0, a1, ring }) => {
-            const band = radii[ring - 1];
-            if (!band) return null;
-            const d = sectorPath(C, C, a0, a1, band.r0, band.r1);
-            if (!d) return null; // worth nothing under this measure
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${SIZE} ${SIZE}`}
+          role="group"
+          aria-label={`Sunburst of ${focus.node.title}`}
+          className={hovered ? 'px-sun-svg px-sun-svg--hovering' : 'px-sun-svg'}
+        >
+          <g aria-hidden="true">
+            <path className="px-sun-core" d={pentagonBandPath(cx, cy, 0, 1, 0, coreR)} />
+            <path className="px-sun-core-track" d={pentagonBandPath(cx, cy, 0, 1, coreR - coreEdge, coreR)} />
+            <path className="px-sun-core-done" />
+          </g>
+          {nodes.map((item) => {
             const n = item.node;
-            const done = n.node_type === 'task' && n.completed_at !== null;
-            const pct = donePercent(item) / 100;
-            const edge = pct > 0 ? sectorPath(C, C, a0, a0 + (a1 - a0) * pct, band.r1 - EDGE, band.r1) : '';
-            // Label along the middle of the band, when the band and the slice can hold one.
-            const rm = (band.r0 + band.r1) / 2 - 1.5;
-            const title = (done ? '✓ ' : '') + n.title;
-            const label = band.r1 - band.r0 < 20 ? '' : fitLabel(title, Math.floor(((a1 - a0) * rm - 14) / CHAR));
-            const pad = 7 / rm;
-            const pathId = `${uid}-lbl-${n.id}`;
+            const arc = arcs.get(n.id);
+            const isDone = n.node_type === 'task' && n.completed_at !== null;
+            const cls =
+              `px-sun-node px-sun-node--${n.node_type}` +
+              (isDone ? ' px-sun-node--done' : '') +
+              (hovered === item ? ' px-sun-node--hot px-sun-node--lift' : '') +
+              (hovered && hovered !== item && (isUnder(item, hovered) || isUnder(hovered, item)) ? ' px-sun-node--lit' : '') +
+              (pinned === item ? ' px-sun-node--pinned' : '');
+            // Not drawn for this focus and measure: kept only so it can move out
+            // (or in), and invisible to a reader and to the pointer.
+            if (!arc) {
+              return (
+                <g key={n.id} data-node={n.id} className={cls + ' px-sun-node--off'} aria-hidden="true">
+                  <path className="px-sun-seg" />
+                  <path className="px-sun-edge" />
+                </g>
+              );
+            }
+            const band = radii[arc.ring - 1]!;
             const stat = cellStat(item, metric);
+            // A label on the slice's longest straight stretch, when the band and the slice can hold one.
+            const title = (isDone ? '✓ ' : '') + n.title;
+            const line = band.r1 - band.r0 < 20 ? null : pentagonLabelPath(cx, cy, arc.t0, arc.t1, (band.r0 + band.r1) / 2, 7);
+            const label = line ? fitLabel(title, Math.floor((line.length - 2) / CHAR)) : '';
+            const pathId = `${uid}-lbl-${n.id}`;
             return (
-              <g
-                key={n.id}
-                className={
-                  `px-sun-node px-sun-node--${n.node_type}` +
-                  (done ? ' px-sun-node--done' : '') +
-                  (hovered === item ? ' px-sun-node--hot' : '') +
-                  (pinned === item ? ' px-sun-node--pinned' : '')
-                }
-              >
+              <g key={n.id} data-node={n.id} className={cls}>
                 <path
                   className="px-sun-seg"
-                  d={d}
                   role="button"
                   tabIndex={0}
                   aria-label={`${typeLabel(n.node_type)} ${n.title}: ${stat}`}
                   data-testid={`shape-arc-${n.id}`}
-                  data-ring={ring}
+                  data-ring={arc.ring}
                   onClick={() => onSlice(item)}
                   onKeyDown={key(item)}
                   onMouseEnter={() => onHover(n.id)}
@@ -128,10 +193,10 @@ export function VisionSunburst({
                 >
                   <title>{`${n.title} · ${stat}`}</title>
                 </path>
-                {edge && <path className="px-sun-edge" d={edge} />}
-                {label && (
+                <path className="px-sun-edge" />
+                {line && label && (
                   <>
-                    <path id={pathId} className="px-sun-lblpath" d={labelArcPath(C, C, a0 + pad, a1 - pad, rm)} />
+                    <path id={pathId} className="px-sun-lblpath" d={line.d} />
                     <text className="px-sun-lbl" textAnchor="middle" dominantBaseline="central" aria-hidden="true">
                       <textPath href={`#${pathId}`} startOffset="50%">
                         {label}
@@ -147,15 +212,19 @@ export function VisionSunburst({
         <button
           type="button"
           className={`px-sun-center${focus.parent ? ' px-sun-center--up' : ''}`}
+          style={{ top: `${(cy / SIZE) * 100}%` }}
           data-testid="shape-center"
           aria-label={`${typeLabel(focus.node.node_type)} ${focus.node.title}: ${donePercentLabel(focus)}% done${focus.parent ? `. Back to ${focus.parent.node.title}` : ''}`}
           disabled={!focus.parent}
           onClick={() => onSlice(focus)}
         >
-          <span className="px-sun-center-k">{typeLabel(focus.node.node_type)}</span>
-          <span className="px-sun-center-p">{donePercentLabel(focus)}%</span>
-          <span className="px-sun-center-d">done</span>
-          {focus.parent && <span className="px-sun-center-u">↑ {focus.parent.node.title}</span>}
+          {/* keyed by the focus, so a zoom swaps the words in */}
+          <span key={focus.node.id} className="px-sun-center-in">
+            <span className="px-sun-center-k">{typeLabel(focus.node.node_type)}</span>
+            <span className="px-sun-center-p">{donePercentLabel(focus)}%</span>
+            <span className="px-sun-center-d">done</span>
+            {focus.parent && <span className="px-sun-center-u">↑ {focus.parent.node.title}</span>}
+          </span>
         </button>
       </div>
 
@@ -163,13 +232,14 @@ export function VisionSunburst({
         <div className="px-sun-side-h">
           {kidTypes.map((t) => PLURAL_TYPE[t] ?? t).join(' · ')} · share of {measure}
         </div>
-        <div className="px-sun-rows">
-          {kids.map((c) => {
+        {/* keyed by the focus, so a zoom brings the new rows in */}
+        <div className="px-sun-rows" key={focus.node.id}>
+          {kids.map((c, i) => {
             const v = shapeValue(c, metric);
             const share = total > 0 ? (v / total) * 100 : 0;
             const n = c.node;
             const isTask = n.node_type === 'task';
-            const done = isTask && n.completed_at !== null;
+            const isDone = isTask && n.completed_at !== null;
             return (
               <button
                 key={n.id}
@@ -177,6 +247,7 @@ export function VisionSunburst({
                 className={
                   'px-sun-row' + (share <= 0 ? ' px-sun-row--zero' : '') + (hotRow === c ? ' px-sun-row--hot' : '')
                 }
+                style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
                 data-testid={`shape-row-${n.id}`}
                 onClick={() => onSlice(c)}
                 onMouseEnter={() => onHover(n.id)}
@@ -185,7 +256,7 @@ export function VisionSunburst({
                 onBlur={() => onHover(null)}
               >
                 <span className="px-sun-row-top">
-                  <span className="px-sun-row-t">{(done ? '✓ ' : '') + n.title}</span>
+                  <span className="px-sun-row-t">{(isDone ? '✓ ' : '') + n.title}</span>
                   <span className="px-sun-row-v">{cellStat(c, metric).replace(/^\d+% done · /, '')}</span>
                 </span>
                 <span className="px-sun-row-bot">

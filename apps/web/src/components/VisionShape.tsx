@@ -1,7 +1,7 @@
 /**
  * The "Shape" card on Plan › Vision: a chart of everything under the selected
  * vision (layout and counting rules in ../vision-shape), drawn as an icicle by
- * default or as a sunburst (./VisionSunburst). The view toggle is remembered per
+ * default or as a pentagon sunburst (./VisionSunburst). The view toggle is remembered per
  * device; the measure, zoom, pin, summary and detail line are shared by both.
  *
  * Read-only by design. It answers "where is the work under this vision?", and
@@ -76,7 +76,11 @@ export function VisionShape({
     writeShapeView(v);
   };
   const setMetric = (m: ShapeMetric) => {
-    if (m !== metric) swapChart(() => setMetricState(m));
+    if (m === metric) return;
+    // The sunburst moves every slice to its new size itself (sunburstMotion), so
+    // it skips the blur; the icicle's blocks just jump, so the blur covers them.
+    if (view === 'sunburst') setMetricState(m);
+    else swapChart(() => setMetricState(m));
   };
   const sizeWord = view === 'icicle' ? 'width' : 'size';
   const [focusId, setFocusId] = useState<string | null>(null);

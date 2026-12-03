@@ -5,7 +5,8 @@
  * Everything under one vision, one row per level (vision → roadmaps → projects
  * → milestones/tasks), each block as wide as its share of the work, with a bar
  * along its bottom edge for how much of it is done. The sunburst is the same
- * layout bent into a circle: rows become rings and widths become angles. Pure,
+ * layout bent round a pentagon: rows become rings and widths become shares of
+ * the outline. Pure,
  * so the layout is unit tested without a DOM; the screen only paints the cells
  * placed here.
  *
@@ -241,30 +242,77 @@ export function writeShapeView(view: ShapeView): void {
   }
 }
 
-// --- sunburst ---------------------------------------------------------------
+// --- sunburst: a pentagon ---------------------------------------------------
+//
+// The sunburst is cut from the Prisms pentagon, not a circle. A slice is measured
+// ALONG THE OUTLINE (t = fraction of the perimeter, clockwise from the top point),
+// not by angle: a regular polygon's area from the centre out to a stretch of its
+// edge is that stretch's length × the inradius ÷ 2, so a slice's AREA stays
+// exactly proportional to its share, as it was on the circle.
 
 const TAU = Math.PI * 2;
-/** Below this span (radians) a slice is not drawn at all. */
-const MIN_SPAN = 0.002;
+/** Below this share of the outline a slice is not drawn at all. */
+const MIN_SHARE = 0.0003;
+/** A span this close to the whole outline is drawn as a closed ring. */
+const WHOLE = 1 - 1e-6;
 
 /**
- * One sunburst slice. Angles are radians clockwise from 12 o'clock. Ring 0 is the
- * focus, drawn as the centre disc; ring 1 is the innermost band.
+ * One sunburst slice: `t0`..`t1` along the outline. Ring 0 is the focus, drawn
+ * as the centre pentagon; ring 1 is the innermost band.
  */
 export interface ShapeArc {
   readonly item: ShapeNode;
-  readonly a0: number;
-  readonly a1: number;
+  readonly t0: number;
+  readonly t1: number;
   readonly ring: number;
 }
 
 /**
- * The icicle layout bent into a circle: a cell's share of the width becomes its
- * share of the turn, and its row becomes its ring. Both views therefore always
- * agree on every branch's size.
+ * The icicle layout bent round the pentagon: a cell's share of the width becomes
+ * its share of the outline, and its row becomes its ring. Both views therefore
+ * always agree on every branch's size.
  */
 export function layoutSunburst(focus: ShapeNode, metric: ShapeMetric): ShapeArc[] {
-  return layoutShape(focus, metric).map(({ item, x, w, row }) => ({ item, a0: x * TAU, a1: (x + w) * TAU, ring: row }));
+  return layoutShape(focus, metric).map(({ item, x, w, row }) => ({ item, t0: x, t1: x + w, ring: row }));
+}
+
+/** A slice that is drawn: outside the centre, and wide enough to see. */
+export const isDrawnArc = (a: { t0: number; t1: number; ring: number }): boolean =>
+  a.ring > 0 && a.t1 - a.t0 >= MIN_SHARE;
+
+/** Where one node sits for a given focus and measure. */
+export interface SunburstSlot {
+  readonly t0: number;
+  readonly t1: number;
+  readonly ring: number;
+}
+
+/**
+ * Where EVERY node of the vision sits for one focus and measure, drawn or not:
+ * the focus's branch as layoutSunburst places it; the focus and everything above
+ * it folded into the centre (ring ≤ 0, the whole outline); every other branch
+ * squeezed to nothing at the top point, on the side of the focus it lies (start
+ * or end of the outline). The chart's motion is a tween between two of these,
+ * so a zoom sweeps the branches outside the focus away rather than across it,
+ * and the branch zoomed into slides down into the centre.
+ */
+export function sunburstSlots(focus: ShapeNode, metric: ShapeMetric): Map<string, SunburstSlot> {
+  const slots = new Map<string, SunburstSlot>();
+  for (const { item, t0, t1, ring } of layoutSunburst(focus, metric)) slots.set(item.node.id, { t0, t1, ring });
+  const above = new Set(trailOf(focus));
+  let before = true;
+  const walk = (n: ShapeNode) => {
+    if (n === focus) {
+      before = false; // its branch is placed already
+      return;
+    }
+    const ring = n.depth - focus.depth;
+    if (above.has(n)) slots.set(n.node.id, { t0: 0, t1: 1, ring });
+    else slots.set(n.node.id, before ? { t0: 0, t1: 0, ring } : { t0: 1, t1: 1, ring });
+    for (const c of n.children) walk(c);
+  };
+  walk(trailOf(focus)[0]!);
+  return slots;
 }
 
 /** Inner and outer radius of rings 1..`rings`, sharing `inner`..`outer` evenly. */
@@ -281,54 +329,102 @@ export function ringRadii(
 }
 
 const fx = (n: number) => n.toFixed(2);
-const polar = (cx: number, cy: number, a: number, r: number) => [cx + r * Math.sin(a), cy - r * Math.cos(a)] as const;
+
+/** The pentagon's corners at circumradius 1, point up, clockwise from the top. */
+const CORNERS: readonly (readonly [number, number])[] = Array.from(
+  { length: 5 },
+  (_, k) => [Math.sin((k * TAU) / 5), -Math.cos((k * TAU) / 5)] as const,
+);
+
+/** Perimeter of the pentagon of circumradius `r`. */
+export const pentagonPerimeter = (r: number): number => 10 * r * Math.sin(Math.PI / 5);
 
 /**
- * An annular sector as an SVG path; '' when it is too thin to draw. A slice that
- * takes the whole turn (an only child) is drawn as a closed ring, two circles
- * and no radial edges, so it has no seam at 12 o'clock.
+ * How far below the box's centre the pentagon's centre sits so that its INK is
+ * centred (a point-up pentagon reaches 1 above its centre but only cos 36° below),
+ * as a fraction of its circumradius.
  */
-export function sectorPath(cx: number, cy: number, a0: number, a1: number, r0: number, r1: number): string {
-  if (r1 <= r0) return '';
-  if (a1 - a0 >= TAU - 1e-6) return ringPath(cx, cy, r0, r1);
-  const span = a1 - a0;
-  if (!(span >= MIN_SPAN)) return '';
-  const end = a0 + span;
-  const large = span > Math.PI ? 1 : 0;
-  const [x0, y0] = polar(cx, cy, a0, r1);
-  const [x1, y1] = polar(cx, cy, end, r1);
-  const [x2, y2] = polar(cx, cy, end, r0);
-  const [x3, y3] = polar(cx, cy, a0, r0);
-  return (
-    `M${fx(x0)} ${fx(y0)}A${fx(r1)} ${fx(r1)} 0 ${large} 1 ${fx(x1)} ${fx(y1)}` +
-    `L${fx(x2)} ${fx(y2)}A${fx(r0)} ${fx(r0)} 0 ${large} 0 ${fx(x3)} ${fx(y3)}Z`
-  );
+export const PENTAGON_DROP = (1 - Math.cos(Math.PI / 5)) / 2;
+
+/** The point at `t` along the unit pentagon's outline (0 = the top point, clockwise). */
+export function pentagonPoint(t: number): [number, number] {
+  const f = Math.min(5, Math.max(0, t * 5));
+  const k = Math.min(4, Math.floor(f));
+  const u = f - k;
+  const [ax, ay] = CORNERS[k]!;
+  const [bx, by] = CORNERS[(k + 1) % 5]!;
+  return [ax + (bx - ax) * u, ay + (by - ay) * u];
+}
+
+/** The outline from t0 to t1 at radius r: its two ends and every corner between them. */
+function outline(cx: number, cy: number, t0: number, t1: number, r: number): string[] {
+  const ts = [t0];
+  for (let k = 1; k < 5; k++) if (k / 5 > t0 && k / 5 < t1) ts.push(k / 5);
+  ts.push(t1);
+  return ts.map((t) => {
+    const [x, y] = pentagonPoint(t);
+    return `${fx(cx + x * r)} ${fx(cy + y * r)}`;
+  });
+}
+
+/** A whole pentagon at radius r, as a closed loop (reversed: counter-clockwise). */
+function loop(cx: number, cy: number, r: number, reversed = false): string {
+  const pts = CORNERS.map(([x, y]) => `${fx(cx + x * r)} ${fx(cy + y * r)}`);
+  if (reversed) pts.reverse();
+  return `M${pts.join('L')}Z`;
 }
 
 /**
- * A whole ring: the outer circle clockwise and the inner one counter-clockwise,
- * each as two half arcs (one arc whose ends meet draws nothing), so the hole is
- * cut out under either fill rule.
+ * The band of the pentagon between radii r0..r1 over `t0`..`t1` of its outline,
+ * as an SVG path; '' when it is too thin to draw. A band that takes the whole
+ * outline (an only child) is drawn as two closed pentagons, the inner one
+ * reversed, so it has no seam at the top point and its hole is cut under either
+ * fill rule. r0 = 0 is a solid wedge (or a solid pentagon).
  */
-function ringPath(cx: number, cy: number, r0: number, r1: number): string {
-  const circle = (r: number, sweep: 0 | 1) =>
-    `M${fx(cx)} ${fx(cy - r)}A${fx(r)} ${fx(r)} 0 1 ${sweep} ${fx(cx)} ${fx(cy + r)}` +
-    `A${fx(r)} ${fx(r)} 0 1 ${sweep} ${fx(cx)} ${fx(cy - r)}Z`;
-  return circle(r1, 1) + circle(r0, 0);
+export function pentagonBandPath(cx: number, cy: number, t0: number, t1: number, r0: number, r1: number): string {
+  if (!(r1 > r0)) return '';
+  if (t1 - t0 >= WHOLE) return loop(cx, cy, r1) + (r0 > 0 ? loop(cx, cy, r0, true) : '');
+  if (!(t1 - t0 >= MIN_SHARE)) return '';
+  const outer = outline(cx, cy, t0, t1, r1);
+  const inner = r0 > 0 ? outline(cx, cy, t0, t1, r0).reverse() : [`${fx(cx)} ${fx(cy)}`];
+  return `M${[...outer, ...inner].join('L')}Z`;
 }
 
 /**
- * The arc a slice's label runs along. In the bottom half it runs right-to-left,
- * so the text reads upright everywhere on the ring.
+ * The straight line a slice's label runs along, at radius `r`, `pad` px in from
+ * either end, and its length; null when nothing fits. A label never turns a
+ * corner: it takes the slice's longest straight stretch (an only child, the
+ * whole outline, takes the bottom side), and always runs left to right, so it
+ * is never upside down.
  */
-export function labelArcPath(cx: number, cy: number, a0: number, a1: number, r: number): string {
-  const span = Math.min(a1 - a0, TAU - 0.02);
-  const end = a0 + span;
-  const mid = (a0 + end) / 2;
-  const flip = mid > Math.PI / 2 && mid < Math.PI * 1.5;
-  const [sx, sy] = polar(cx, cy, flip ? end : a0, r);
-  const [ex, ey] = polar(cx, cy, flip ? a0 : end, r);
-  return `M${fx(sx)} ${fx(sy)}A${fx(r)} ${fx(r)} 0 ${span > Math.PI ? 1 : 0} ${flip ? 0 : 1} ${fx(ex)} ${fx(ey)}`;
+export function pentagonLabelPath(
+  cx: number,
+  cy: number,
+  t0: number,
+  t1: number,
+  r: number,
+  pad: number,
+): { d: string; length: number } | null {
+  let a = 0.4;
+  let b = 0.6;
+  if (t1 - t0 < WHOLE) {
+    const cuts = [t0];
+    for (let k = 1; k < 5; k++) if (k / 5 > t0 && k / 5 < t1) cuts.push(k / 5);
+    cuts.push(t1);
+    a = cuts[0]!;
+    b = cuts[1]!;
+    for (let i = 2; i < cuts.length; i++) if (cuts[i]! - cuts[i - 1]! > b - a) [a, b] = [cuts[i - 1]!, cuts[i]!];
+  }
+  const perimeter = pentagonPerimeter(r);
+  const inset = pad / perimeter;
+  if (b - a - 2 * inset <= 0) return null;
+  let [sx, sy] = pentagonPoint(a + inset);
+  let [ex, ey] = pentagonPoint(b - inset);
+  if (ex < sx - 1e-9) [sx, sy, ex, ey] = [ex, ey, sx, sy];
+  return {
+    d: `M${fx(cx + sx * r)} ${fx(cy + sy * r)}L${fx(cx + ex * r)} ${fx(cy + ey * r)}`,
+    length: (b - a - 2 * inset) * perimeter,
+  };
 }
 
 /** `text` cut to fit `room` characters with an ellipsis, or '' when under 4 would show. */
