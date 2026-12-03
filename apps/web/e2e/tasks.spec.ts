@@ -488,10 +488,47 @@ test('a project group’s pentagon wears the colour of its vision', async ({ pag
 
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${ids.t2}`)).toBeVisible({ timeout: 30_000 });
-  const bg = (testId: string) => page.getByTestId(testId).evaluate((el) => getComputedStyle(el).stroke);
+  const bg = (testId: string) => page.getByTestId(testId).evaluate((el) => getComputedStyle(el).fill);
   // #dc2626 (red) and #0d9488 (teal), as the browser reports them
   expect(await bg(`project-dot-${ids.p1}`)).toBe('rgb(220, 38, 38)');
   expect(await bg(`project-dot-${ids.p2}`)).toBe('rgb(13, 148, 136)');
+});
+
+test('a project pentagon’s outline thickens with the project’s completion', async ({ page }) => {
+  await register(page, 'pcomplete');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: [randomUUID(), randomUUID(), randomUUID(), randomUUID()] };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        ...ids.t.map((id, i) => cmd('node.create', { id, node_type: 'task', title: `Task ${i}`, sort_order: `a${i}`, parent_id: ids.p })),
+        cmd('node.check_off', { id: ids.t[0], completed_at: new Date().toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const dot = page.getByTestId(`project-dot-${ids.p}`);
+  // one of four equal tasks done: a quarter of the way from a thin line to solid
+  await expect(dot).toHaveAttribute('data-completion', '25', { timeout: 30_000 });
+  const rings = () => dot.locator('path').evaluate((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean).length);
+  expect(await rings()).toBe(2); // still an outline (outer + inner edge)
+
+  // the inner ring's top vertex (`M0 -y…`): its distance from the centre is the hole's size
+  const innerTop = () => dot.locator('path').evaluate((el) => Number(/^\S+ (-?[\d.]+)/.exec((el.getAttribute('d') ?? '').split('M')[2] ?? '')?.[1]));
+  const at25 = await innerTop();
+
+  // a second task done (on another device): the line thickens, the hole shrinks
+  const res = await page.request.post('/sync/upload', {
+    data: { device_id: 'e2e-seed', commands: [cmd('node.check_off', { id: ids.t[1], completed_at: new Date().toISOString() })] },
+  });
+  expect(res.ok()).toBeTruthy();
+  await expect(dot).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(Math.abs(await innerTop())).toBeLessThan(Math.abs(at25));
 });
 
 test('a project heading folds its tasks away, and the fold survives a reload', async ({ page }) => {

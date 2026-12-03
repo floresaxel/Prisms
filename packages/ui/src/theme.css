@@ -1354,19 +1354,20 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    pentagon — and the polygon points are its vertices. The chip is an inline SVG
    (`Pentagon` in ProjectDot.tsx), not a clip-path: a clip-path mask layer scrolls
    out of step with the page, an SVG is painted with its row. The tone classes also
-   paint the plain-span marks (`RunMark`), so the svg flavour only sets `stroke`.
-   The svg chip is an OUTLINE: no fill, a ~1.4px line in the project's colour
-   (stroke-width is in viewBox units; the viewBox is padded by half of it). */
+   paint the plain-span marks (`RunMark`), so the svg flavour only sets `fill`.
+   The svg chip is an OUTLINE drawn as a filled band (an even-odd path): it thickens
+   with the project's completion, from a 1.25px line to solid at 100 %
+   (`pentagonPath` in ProjectDot.tsx, which assumes this 10px height). */
 .px-pdot { width: 10.5px; height: 10px; flex: none; display: inline-block; }
-svg.px-pdot { fill: none; stroke: currentColor; stroke-width: 16; stroke-linejoin: round; }
+svg.px-pdot { fill: currentColor; }
 .px-pdot--teal { background: var(--px-teal); }
 .px-pdot--blue { background: var(--px-blue); }
 .px-pdot--amber { background: var(--px-amber); }
 .px-pdot--green { background: var(--px-green); }
-svg.px-pdot--teal { background: none; stroke: var(--px-teal); }
-svg.px-pdot--blue { background: none; stroke: var(--px-blue); }
-svg.px-pdot--amber { background: none; stroke: var(--px-amber); }
-svg.px-pdot--green { background: none; stroke: var(--px-green); }
+svg.px-pdot--teal { background: none; fill: var(--px-teal); }
+svg.px-pdot--blue { background: none; fill: var(--px-blue); }
+svg.px-pdot--amber { background: none; fill: var(--px-amber); }
+svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-prio { font-weight: 640; }
 .px-due { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--px-text-dim); background: var(--px-surface-2); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
 .px-due .px-ic, .px-t-due .px-ic { width: 12px; height: 12px; flex: none; }
