@@ -316,6 +316,39 @@ test('the Inbox × asks before deleting — Keep and Escape leave the item, Dele
   await expect(page.getByTestId('inbox')).toContainText('Keep me');
 });
 
+test('All tasks lists every task newest first; a pin lifts one to the top (and survives a reload); × deletes', async ({ page }) => {
+  await register(page, 'alltasks');
+  await goto(page, 'tasks');
+  for (const t of ['First made', 'Second made', 'Third made']) {
+    await page.getByTestId('activity-title').fill(t);
+    await page.getByTestId('activity-add').click();
+    await expect(page.getByTestId('inbox')).toContainText(t);
+  }
+  await page.getByTestId('tasks-tab-all').click();
+  const list = page.getByTestId('all-list');
+  const titles = () => list.locator('li .px-t-title');
+  await expect(titles()).toHaveText(['Third made', 'Second made', 'First made']);
+
+  // pin the oldest: it moves into the Pinned group on top
+  await list.locator('li', { hasText: 'First made' }).getByRole('button', { name: 'Pin to top' }).click();
+  await expect(page.getByTestId('all-pinned')).toContainText('First made');
+  await expect(titles()).toHaveText(['First made', 'Third made', 'Second made']);
+  await page.reload();
+  await goto(page, 'tasks');
+  await page.getByTestId('tasks-tab-all').click();
+  await expect(titles()).toHaveText(['First made', 'Third made', 'Second made']);
+
+  // delete asks first, then removes only that task
+  await list.locator('li', { hasText: 'Second made' }).getByRole('button', { name: 'delete' }).click();
+  await page.getByTestId('inbox-delete-yes').click();
+  await expect(titles()).toHaveText(['First made', 'Third made']);
+
+  // unpin: back in date order
+  await list.locator('li', { hasText: 'First made' }).getByRole('button', { name: 'Unpin' }).click();
+  await expect(page.getByTestId('all-pinned')).toHaveCount(0);
+  await expect(titles()).toHaveText(['Third made', 'First made']);
+});
+
 test('capture → promote lands the task under its project group; the Inbox group clears', async ({ page }) => {
   await register(page, 'promote');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
