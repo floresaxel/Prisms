@@ -800,7 +800,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
             disabled={status === 'blocked'}
             title={status === 'blocked' ? 'Blocked — finish what it waits on first' : undefined}
             onClick={() => {
-              markCompleted(node.id); // its row behind the dialog leaves with the glass; the chime plays
+              markCompleted(node.id); // its row behind the dialog leaves with the glass; the ding plays
               void run(() => commands.checkOff(node.id));
             }}
           >
