@@ -219,6 +219,7 @@ export {
   type JournalDayRead,
   type SyncQueueState,
   type TodayItinerary,
+  useLoggedTimeByDay,
 } from './hooks';
 export {
   RECENTLY_DELETED_DAYS,
