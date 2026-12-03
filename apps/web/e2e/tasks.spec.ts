@@ -80,14 +80,18 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   // ── add to a project and complete ──
   const email = await rowId('Draft the launch email');
   await page.getByTestId(`inbox-check-${email}`).click();
-  // the picker starts empty, so "Add & complete" waits for a choice
+  // the picker starts empty, so the one button reads "Complete as unfocused task"…
   const target = page.getByTestId('inbox-complete-target');
   await expect(target).toBeEnabled({ timeout: 30_000 });
   await expect(target).toContainText('Assign project');
-  await expect(page.getByTestId('inbox-complete-promote')).toBeDisabled();
+  await expect(page.getByTestId('inbox-complete-unfocused')).toBeVisible();
+  await expect(page.getByTestId('inbox-complete-promote')).toHaveCount(0);
   await target.click();
   await page.getByTestId(`inbox-complete-target-opt-${ids.p}`).click();
   await expect(target).toHaveAttribute('data-value', ids.p);
+  // …and becomes the blue "Assign & complete" once a project is picked
+  await expect(page.getByTestId('inbox-complete-unfocused')).toHaveCount(0);
+  await expect(page.getByTestId('inbox-complete-promote')).toHaveText('Assign & complete');
   // Escape on the open picker closes only the picker, not the dialog
   await target.click();
   await page.keyboard.press('Escape');
