@@ -68,6 +68,7 @@ export * from './aggregates/effective';
 export * from './aggregates/occurrences';
 export * from './aggregates/practice';
 export * from './aggregates/progress';
+export * from './aggregates/logged-time';
 export * from './aggregates/completion';
 export * from './aggregates/streaks';
 export * from './aggregates/burndown';

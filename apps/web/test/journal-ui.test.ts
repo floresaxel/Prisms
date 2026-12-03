@@ -615,6 +615,20 @@ describe('DayJournalPanel — editor', () => {
     expect(screen.getByTestId('journal-date').textContent).toBe('Wed 5 Aug 2026');
   });
 
+  it('greys the generated title as a cue to change it; a real or half-typed one is normal ink', () => {
+    const isAuto = () => screen.getByTestId('journal-title').classList.contains('px-jn-title--auto');
+    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
+    render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
+    expect(isAuto()).toBe(true);
+    fireEvent.change(screen.getByTestId('journal-title'), { target: { value: 'Trip' } });
+    expect(isAuto()).toBe(false); // from the first keystroke it is the user's own
+    cleanup();
+
+    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false, title: 'Trip planning' };
+    render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
+    expect(isAuto()).toBe(false);
+  });
+
   it('is BLANK while the day is still loading — the default must not flash first', () => {
     state.entry = null;
     state.loading = true;

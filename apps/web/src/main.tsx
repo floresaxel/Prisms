@@ -15,11 +15,16 @@ import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@prisms/ui/theme.css';
 import { App } from './App';
+import { warmCompleteSoundOnFirstGesture } from './complete-sound';
 import { reloadWhenUpdated } from './sw-update';
 
 // The shell comes from the service worker's cache, so a rebuilt app shows its
 // previous build once; this swaps to the new one as soon as it has installed.
 reloadWhenUpdated();
+
+// The check-off ding's audio starts on the page's first click or key press, so
+// the first task checked off after a load isn't held up starting it.
+warmCompleteSoundOnFirstGesture();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

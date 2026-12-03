@@ -11,6 +11,10 @@
  * height closes to nothing, so the rows below slide up rather than jump. Then
  * the ghost is removed.
  *
+ * My Day's running-task cards (`.px-run-card` in a `[data-card-list]`) come and
+ * go through the same observer, with a bigger entrance and exit of their own:
+ * see `arrive` and `depart`.
+ *
  * The ghost is inert and aria-hidden, and carries no `data-testid` or `id`, so
  * nothing can click it, read it out, or find it in place of the real row.
  *
@@ -26,12 +30,15 @@
  */
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
-import { playCompleteSound } from './complete-sound';
+import { playCompleteSound, playReopenSound, primeCompleteSound } from './complete-sound';
 
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
 
-const ROW_SELECTOR = 'li.px-trow:not(.px-muted), li.px-sub-wrap';
+const CARD_CLASS = 'px-run-card';
+const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}`;
+/** Containers whose children can animate in: lists, and the stack of running cards. */
+const LIST_SELECTOR = 'ul, ol, [data-card-list]';
 const GHOST_CLASS = 'px-row-ghost';
 
 function reducedMotion(): boolean {
@@ -76,7 +83,7 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
  * green and the tick draws itself, and while it does a pane of clear glass
  * settles over the row; the task warps up through it and fades as its rim
  * refracts and catches the light — then the row closes (complete-glass.ts; CSS
- * `.px-row-ghost--done`). The check-off itself plays a single ding
+ * `.px-row-ghost--done`). A single ding peaks as the check turns fully green
  * (complete-sound.ts).
  *
  * The list can't tell a completion from any other removal, so whoever checks a
@@ -90,36 +97,94 @@ export const COMPLETE_HOLD_MS = COMPLETE_CLOSE_AT_MS;
 export const COMPLETE_EXIT_MS = COMPLETE_CLOSE_MS;
 const COMPLETE_MARK_TTL_MS = 4000;
 const DONE_CLASS = 'px-row-ghost--done';
+/**
+ * From a ghost dressed as done to its check fully green: the fill and the tick both
+ * end 75 ms in (theme.css `.px-row-ghost--done .px-ckb`), plus the frame it takes
+ * the class to be painted. The ding peaks then.
+ */
+export const CHECK_FULL_MS = 75 + 16;
+/** A check-off whose row never leaves a list (none on screen) still dings, this long after the click. */
+export const DING_FALLBACK_MS = 400;
 
-const completing = new Map<string, number>();
+/**
+ * Tasks a click has just checked off (or reopened), waiting for one of their rows
+ * to leave (or enter) a list. Each mark carries its sound: it plays with the row's
+ * animation — or after `DING_FALLBACK_MS` if no row of the task moves (none on
+ * screen), and never twice.
+ */
+function soundMarks(play: () => void) {
+  const marks = new Map<string, { until: number; fallback: ReturnType<typeof setTimeout> | null }>();
+  return {
+    mark(taskId: string): void {
+      primeCompleteSound(); // the click is the gesture browsers need to start audio
+      const prev = marks.get(taskId);
+      if (prev?.fallback) clearTimeout(prev.fallback);
+      const entry = { until: Date.now() + COMPLETE_MARK_TTL_MS, fallback: null as ReturnType<typeof setTimeout> | null };
+      entry.fallback = setTimeout(() => {
+        entry.fallback = null;
+        play();
+      }, DING_FALLBACK_MS);
+      marks.set(taskId, entry);
+    },
+    /** The row is one of a marked task's? Then the mark is used up, and says whether its sound is still to play. */
+    take(row: HTMLElement): { sound: boolean } | null {
+      if (!row.matches('li.px-trow') || marks.size === 0) return null;
+      const now = Date.now();
+      for (const [id, entry] of marks) {
+        if (entry.until < now) {
+          marks.delete(id);
+          continue;
+        }
+        const sel = `[data-testid$="-${id}"]`;
+        if (row.matches(sel) || row.querySelector(sel)) {
+          marks.delete(id);
+          const sound = entry.fallback !== null; // not already played by the fallback
+          if (entry.fallback) clearTimeout(entry.fallback);
+          return { sound };
+        }
+      }
+      return null;
+    },
+  };
+}
 
-/** Call from the click that checks a task off: the ding plays, and its row leaves with the completion flourish. */
+const completing = soundMarks(() => playCompleteSound());
+
+/**
+ * Call from the click that checks a task off: its row leaves with the completion
+ * flourish, and the ding peaks as that row's check turns fully green. The click
+ * gets audio ready (it is the gesture browsers need); the ding itself waits for the
+ * row — and plays anyway after DING_FALLBACK_MS if no row of the task leaves a list.
+ */
 export function markCompleted(taskId: string): void {
-  completing.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
-  playCompleteSound();
+  completing.mark(taskId);
 }
 
-function takeCompletion(row: HTMLElement): boolean {
-  if (!row.matches('li.px-trow')) return false;
-  const now = Date.now();
-  for (const [id, until] of completing) {
-    if (until < now) {
-      completing.delete(id);
-      continue;
-    }
-    const sel = `[data-testid$="-${id}"]`;
-    if (row.matches(sel) || row.querySelector(sel)) {
-      completing.delete(id);
-      return true;
-    }
-  }
-  return false;
+/** The row is a check-off's to celebrate? Then the mark is used up, and says whether its ding is still to play. */
+function takeCompletion(row: HTMLElement): { ding: boolean } | null {
+  const t = completing.take(row);
+  return t && { ding: t.sound };
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check. (The glass runs once it is in place.) */
-function celebrate(ghost: HTMLElement): void {
+/**
+ * A reopened task's row opens back into its list (Available now) with a sound of
+ * its own — softer than the ding and rising: two notes, the second landing as
+ * the row has all but finished opening (`REOPEN_ARRIVE_MS` into ROW_ENTER_MS —
+ * its easing is fast at first, so it reaches nine-tenths of its height by then).
+ */
+export const REOPEN_ARRIVE_MS = 110;
+const reopening = soundMarks(() => playReopenSound());
+
+/** Call from the click that reopens a done task: its row opens into its list with the reopen sound. */
+export function markReopened(taskId: string): void {
+  reopening.mark(taskId);
+}
+
+/** Dress a ghost as a completed task: a filled, drawn check, with the ding peaking as it fills. (The glass runs once it is in place.) */
+function celebrate(ghost: HTMLElement, ding: boolean): void {
   ghost.classList.add(DONE_CLASS);
   ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
+  if (ding) playCompleteSound(CHECK_FULL_MS);
 }
 
 function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
@@ -131,6 +196,71 @@ function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
       { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderBottomWidth: '0px' },
     ],
     { duration, delay, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+  );
+  const done = () => ghost.remove();
+  anim.onfinish = done;
+  anim.oncancel = done;
+}
+
+/**
+ * A task CLOCKED IN arrives as a card: it opens its own space (the page below
+ * slides down), drops the last few pixels into place as it fades in, and one blue
+ * ring leaves its edge — "this one is live now".
+ */
+export const CARD_ENTER_MS = 380;
+export const CARD_RING_MS = 900;
+/** Clocked out, it lets go: fades and draws back first, then the space closes. */
+export const CARD_EXIT_MS = 360;
+const CARD_FADE_AT = 0.45;
+
+function boxOf(cs: CSSStyleDeclaration, h: number): Keyframe {
+  return { height: `${h}px`, marginTop: cs.marginTop, marginBottom: cs.marginBottom };
+}
+const NO_BOX: Keyframe = { height: '0px', marginTop: '0px', marginBottom: '0px' };
+
+function arrive(card: HTMLElement): void {
+  const h = card.getBoundingClientRect().height;
+  if (!(h > 0)) return;
+  const cs = getComputedStyle(card);
+  card.classList.add(ROW_ENTER_CLASS);
+  const grow = card.animate(
+    [
+      { ...NO_BOX, transform: 'translateY(-10px) scale(0.97)' },
+      { ...boxOf(cs, h), transform: 'none' },
+    ],
+    { duration: CARD_ENTER_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+  );
+  // its own, even timing: on the opening's curve the fade would be over in a blink
+  card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CARD_ENTER_MS, easing: 'linear' });
+  const done = () => card.classList.remove(ROW_ENTER_CLASS);
+  grow.onfinish = done;
+  grow.oncancel = done;
+  const banner = card.firstElementChild;
+  if (!(banner instanceof HTMLElement)) return;
+  const own = getComputedStyle(banner);
+  const ring = own.getPropertyValue('--px-blue').trim() || '#2459e6';
+  const rest = own.boxShadow && own.boxShadow !== 'none' ? `${own.boxShadow}, ` : '';
+  banner.animate(
+    [
+      { boxShadow: `${rest}0 0 0 0 color-mix(in srgb, ${ring} 45%, transparent)` },
+      { boxShadow: `${rest}0 0 0 9px color-mix(in srgb, ${ring} 0%, transparent)` },
+    ],
+    // after the card has opened: while it opens it clips, and would cut the ring off
+    { duration: CARD_RING_MS, delay: CARD_ENTER_MS, easing: 'ease-out' },
+  );
+}
+
+function depart(ghost: HTMLElement): void {
+  const h = ghost.getBoundingClientRect().height;
+  const cs = getComputedStyle(ghost);
+  const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)', filter: 'blur(3px)' };
+  const anim = ghost.animate(
+    [
+      { ...boxOf(cs, h), opacity: 1, transform: 'none', filter: 'blur(0px)' },
+      { ...boxOf(cs, h), ...gone, offset: CARD_FADE_AT },
+      { ...NO_BOX, ...gone },
+    ],
+    { duration: CARD_EXIT_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
   );
   const done = () => ghost.remove();
   anim.onfinish = done;
@@ -166,11 +296,12 @@ export const ROW_ENTER_MAX = 3;
 export const ROW_ENTER_CLASS = 'px-row-in';
 export const ROW_ENTER_END = 'px-row-in-end';
 
-const ENTER_SELECTOR = 'li.px-trow:not(.px-muted):not(.px-ag-skel)';
+const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}`;
 
-function open(row: HTMLElement): void {
+/** Open `row` into its list; false when it can't (not laid out: a folded list). */
+function open(row: HTMLElement): boolean {
   const h = row.getBoundingClientRect().height;
-  if (!(h > 0)) return; // not laid out (a folded list)
+  if (!(h > 0)) return false; // not laid out (a folded list)
   const cs = getComputedStyle(row);
   row.classList.add(ROW_ENTER_CLASS);
   const grow = row.animate(
@@ -191,6 +322,7 @@ function open(row: HTMLElement): void {
     duration: ROW_ENTER_TINT_MS,
     easing: 'ease-out',
   });
+  return true;
 }
 
 /** Watch `root` for list rows being removed or added and animate them out or in. Returns the stop function. */
@@ -199,7 +331,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
   // when each list was first on the page: rows only animate into a settled one
   const seen = new WeakMap<Element, number>();
   const note = (el: Element, at: number) => {
-    const lists = el.matches('ul, ol') ? [el, ...el.querySelectorAll('ul, ol')] : [...el.querySelectorAll('ul, ol')];
+    const lists = el.matches(LIST_SELECTOR) ? [el, ...el.querySelectorAll(LIST_SELECTOR)] : [...el.querySelectorAll(LIST_SELECTOR)];
     for (const l of lists) if (!seen.has(l)) seen.set(l, at);
   };
   note(root, -Infinity); // what is on the page already counts as settled
@@ -226,14 +358,23 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       });
     }
     for (const [list, rows] of added) {
-      if (list.dataset.rowExit === 'off' || rows.length > ROW_ENTER_MAX) continue;
+      // (a break resumed brings every card back at once, and each of them should arrive)
+      if (list.dataset.rowExit === 'off' || (rows.length > ROW_ENTER_MAX && !list.hasAttribute('data-card-list'))) continue;
       if (!(now - (seen.get(list) ?? now) >= ROW_ENTER_SETTLED_MS)) continue;
       const gone = left.get(list);
       for (const row of rows) {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
         if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
-        open(row);
+        if (row.classList.contains(CARD_CLASS)) {
+          arrive(row);
+          continue;
+        }
+        const reopened = reopening.take(row);
+        // the sound lands as the row has opened (or at once, if it can't open: a folded list)
+        if (open(row)) {
+          if (reopened?.sound) playReopenSound(REOPEN_ARRIVE_MS);
+        } else if (reopened?.sound) playReopenSound();
       }
     }
   };
@@ -252,14 +393,16 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (!node.matches(ROW_SELECTOR) || node.classList.contains(GHOST_CLASS)) return;
         const testId = node.getAttribute('data-testid');
         if (testId && [...list.children].some((c) => c.getAttribute('data-testid') === testId)) return; // re-rendered in place
-        const done = takeCompletion(node);
+        const completion = takeCompletion(node);
+        const done = completion !== null;
         const ghost = ghostOf(node);
-        if (done) celebrate(ghost);
+        if (completion) celebrate(ghost, completion.ding);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
         if (done) {
           runGlass(ghost);
           collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-        } else collapse(ghost);
+        } else if (ghost.classList.contains(CARD_CLASS)) depart(ghost);
+        else collapse(ghost);
       });
     }
   });
