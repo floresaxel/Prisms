@@ -249,6 +249,8 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
   await expect(page.getByTestId('split-note')).toContainText('2 timers');
   await expect(page.getByTestId('timer-more')).toHaveText('+1');
+  // the bubble leads with the longest-running task (Alpha, clocked in first)
+  await expect(page.getByTestId('timer-menu-toggle')).toContainText('Alpha Task');
 
   // ── clicking the topbar timer lists every running timer in a small menu ──
   await expect(page.getByTestId('timer-menu')).toHaveCount(0);
