@@ -14,7 +14,8 @@
  * project it creates is selected at once.
  *
  * The popover is portalled to <body> and positioned from the trigger — the rows'
- * list clips whatever overflows it. It closes on Escape (without also closing a
+ * list clips whatever overflows it. It opens downward unless it would run off the
+ * bottom of the window with more room above, then it opens upward. It closes on Escape (without also closing a
  * dialog it sits in), a click elsewhere, the page scrolling or a resize. Scrolling
  * the popover's own list keeps it open, and at either end of the list the wheel
  * doesn't carry on into the page (overscroll-behavior). Clicks inside stay off the
@@ -28,6 +29,8 @@ import { Ic, type PromoteTarget } from '@prisms/ui';
 import type { NewProjectApi } from './useNewProject';
 
 const POP_MAX_W = 380;
+/** The gap the popover keeps from the window's edges. */
+const EDGE = 8;
 
 export function ProjectPicker({
   targets,
@@ -73,7 +76,9 @@ export function ProjectPicker({
   const [roadmapId, setRoadmapId] = useState('');
   const [creating, setCreating] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+  // `top` opens it downward; `bottom` (from the viewport's bottom edge) opens it upward,
+  // so it grows away from the trigger. `maxHeight` only when the room is tighter than the CSS cap.
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight?: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const current = targets.find((t) => t.id === value) ?? null;
@@ -119,6 +124,25 @@ export function ProjectPicker({
     const left = Math.max(8, Math.min(anchor, window.innerWidth - width - 8));
     setPos({ left, top: r.bottom + 4, width });
   }, [open, variant]);
+
+  // Too low on the page to fit under its trigger? Then it opens upward — when there is
+  // more room above; otherwise it stays below and scrolls in what room there is. This
+  // runs before paint, on the popover's real height, so a short list near the bottom
+  // that fits stays below, and nothing flashes. The "+ New project" form can grow it,
+  // so that is measured again too.
+  useLayoutEffect(() => {
+    if (!pos || pos.top === undefined || !pop.current || !trigger.current) return;
+    const r = trigger.current.getBoundingClientRect();
+    const h = pop.current.offsetHeight;
+    const below = window.innerHeight - r.bottom - 4 - EDGE;
+    if (h <= below) return;
+    const above = r.top - 4 - EDGE;
+    if (above <= below) {
+      if (pos.maxHeight !== below) setPos({ ...pos, maxHeight: Math.max(below, 0) });
+      return;
+    }
+    setPos({ left: pos.left, width: pos.width, bottom: window.innerHeight - r.top + 4, ...(h > above ? { maxHeight: above } : {}) });
+  }, [pos, making]);
 
   useEffect(() => {
     if (!open) return;
@@ -188,7 +212,8 @@ export function ProjectPicker({
             className="px-ppick-pop"
             role={making ? 'group' : 'listbox'}
             aria-label={making ? 'New project' : 'Project'}
-            style={{ left: pos.left, top: pos.top, width: pos.width }}
+            data-side={pos.bottom !== undefined ? 'up' : 'down'}
+            style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
             onClick={(e) => e.stopPropagation()}
           >
             {making && roadmap && newProject ? (

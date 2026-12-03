@@ -27,7 +27,6 @@ import { usePowerSync, useStatus } from '@powersync/react';
 import { asEpochMillis, initialSortOrder, sortOrderBetween, type Instant, type Node, type TaskStatus, type TaskStep } from '@prisms/core';
 import {
   Ic,
-  Modal,
   RECENTLY_DELETED_DAYS,
   useActivityInbox,
   useBlockedTasks,
@@ -48,6 +47,7 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
+import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { PentagonTone, ProjectDot } from '../components/ProjectDot';
@@ -429,84 +429,6 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
         ))
       )}
     </div>
-  );
-}
-
-function InboxCheck({ activity, onComplete }: { activity: Node; onComplete: () => void }) {
-  return (
-    // The label leaves the title out: the row already names the item, and an
-    // item called e.g. "Assign…" would otherwise share a name with that button.
-    <button className="px-ckb" data-testid={`inbox-check-${activity.id}`} aria-label="Complete this capture" title="Complete" onClick={onComplete}>
-      <Ic name="check" />
-    </button>
-  );
-}
-
-/**
- * Completing an Inbox capture asks first: it has no project, so either give it
- * one (promote, then check off — it becomes an ordinary completed task) or
- * complete it as it is, an unfocused task.
- */
-function CompleteInboxDialog({ activity, targets, newProject, commands, onClose }: { activity: Node | null; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
-  // Like the Inbox row: nothing preselected, so "Add & complete" waits for a choice.
-  const [parentId, setParentId] = useState('');
-  const selected = targets.some((t) => t.id === parentId) ? parentId : '';
-  const [busy, setBusy] = useState(false);
-
-  async function finish(withProject: boolean) {
-    if (!activity || busy) return;
-    setBusy(true);
-    try {
-      markCompleted(activity.id); // before the assign: that already takes it out of Unassigned
-      if (withProject) await commands.promoteActivity(activity.id, { parentId: selected });
-      await commands.checkOff(activity.id);
-      setParentId('');
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={activity !== null}
-      title={`Complete “${activity?.title ?? ''}”`}
-      onClose={onClose}
-      actions={
-        <>
-          <button className="px-btn" onClick={onClose}>Cancel</button>
-          <button className="px-btn" data-testid="inbox-complete-unfocused" disabled={busy} onClick={() => void finish(false)}>
-            Complete as unfocused task
-          </button>
-        </>
-      }
-    >
-      <div data-testid="inbox-complete-dialog">
-        <p className="px-modal-sub">This capture isn't in a project yet. Add it to one so the work counts toward that project, or just complete it as an unfocused task.</p>
-        <div className="px-field">
-          <span>Add to a project</span>
-          <span className="px-promote px-promote--field">
-            <ProjectPicker
-              variant="field"
-              targets={targets}
-              value={selected}
-              onChange={setParentId}
-              testId="inbox-complete-target"
-              emptyLabel="No project to add it to"
-              newProject={newProject}
-            />
-            <button
-              className="px-btn px-btn--primary"
-              data-testid="inbox-complete-promote"
-              disabled={selected === '' || busy}
-              onClick={() => void finish(true)}
-            >
-              Add &amp; complete
-            </button>
-          </span>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
