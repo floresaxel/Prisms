@@ -529,6 +529,13 @@ test('a project pentagon’s outline thickens with the project’s completion', 
   expect(res.ok()).toBeTruthy();
   await expect(dot).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
   expect(Math.abs(await innerTop())).toBeLessThan(Math.abs(at25));
+
+  // the Roadmap's project pentagon follows the same rule: half done, the same band
+  const onTasks = await dot.locator('path').getAttribute('d');
+  await goto(page, 'roadmap');
+  const door = page.getByTestId(`rf-card-${ids.p}`).locator('.px-rf-door');
+  await expect(door).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(await door.locator('.px-rf-band').getAttribute('d')).toBe(onTasks);
 });
 
 test('a project heading folds its tasks away, and the fold survives a reload', async ({ page }) => {

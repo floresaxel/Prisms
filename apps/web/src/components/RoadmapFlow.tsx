@@ -64,6 +64,7 @@ import {
 } from '../roadmap-flow';
 import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 
+import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
 import { VisionMark } from './VisionMark';
 
@@ -109,10 +110,25 @@ const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
-function Door({ state, size = 11 }: { state: DoorState; size?: number }) {
+/** Where `pentagonPath` (circumradius 1, centred) lands in the door's viewBox: over
+    `DOOR` plus half its old 20-unit line, so the pentagon keeps its drawn size. */
+const DOOR_FILL_AT = 'translate(100 102) scale(96.4)';
+
+/**
+ * A project's pentagon. Like the ones beside project names (`ProjectDot`), its
+ * outline thickens with the project's completion, from a thin line at 0 % to solid
+ * at 100 %; the state sets the colour. A waiting project with nothing done keeps
+ * the dashed outline, and "done" is solid with its tick.
+ */
+function Door({ state, pct, size = 11 }: { state: DoorState; pct: number; size?: number }) {
+  const filled = state === 'done' ? 100 : pct;
   return (
-    <svg className={`px-rf-door px-rf-door--${state}`} width={size} height={size} viewBox="6 0 188 188" aria-hidden="true">
-      <polygon points={DOOR} />
+    <svg className={`px-rf-door px-rf-door--${state}`} width={size} height={size} viewBox="6 0 188 188" aria-hidden="true" data-completion={filled}>
+      {state === 'wait' && filled <= 0 ? (
+        <polygon points={DOOR} />
+      ) : (
+        <path className="px-rf-band" d={pentagonPath(filled)} transform={DOOR_FILL_AT} fillRule="evenodd" />
+      )}
       <path className="px-rf-tick" d="M64 106 L90 132 L138 82" />
     </svg>
   );
@@ -998,10 +1014,10 @@ export function RoadmapFlow({
           </div>
         </div>
         <div className="px-rf-legend">
-          <span><Door state="done" />Done</span>
-          <span><Door state="now" />In progress</span>
-          <span><Door state="ready" />Ready to start</span>
-          <span><Door state="wait" />Waiting on something unfinished</span>
+          <span><Door state="done" pct={100} />Done</span>
+          <span><Door state="now" pct={50} />In progress</span>
+          <span><Door state="ready" pct={0} />Ready to start</span>
+          <span><Door state="wait" pct={0} />Waiting on something unfinished</span>
           <span>
             <svg width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4 H19" className="px-rf-legend-line" /><path d="M25 4 L18 0.5 L18 7.5 Z" className="px-rf-legend-head" /></svg>
             has to finish first
@@ -1214,7 +1230,7 @@ export function RoadmapFlow({
                           <span className="px-rf-ftitle">{c.title}</span>
                         </span>
                         <span className="px-rf-meta">
-                          <Door state={c.state} />
+                          <Door state={c.state} pct={c.pct} />
                           <span>{c.meta}</span>
                           {hasOutcomes && !c.leads && (
                             <span className="px-rf-dead" title="Doesn’t deliver an outcome or lead to one">
@@ -1610,7 +1626,7 @@ function CardFace({ c, warn }: { c: FlowCard; warn: boolean }) {
         </span>
       )}
       <span className="px-rf-meta">
-        <Door state={c.state} />
+        <Door state={c.state} pct={c.pct} />
         <span>{c.meta}</span>
         {warn && (
           <span title="Doesn’t deliver an outcome">
@@ -1698,7 +1714,7 @@ function DepRow({ id, flow, side, link, onPick, onKind, onRemove }: { id: string
   return (
     <div className="px-rf-dep" data-testid={`rf-dep-${link.from}-${link.to}`}>
       <button type="button" className="px-rf-dep-name" onClick={() => onPick(id)}>
-        <Door state={q.state} />
+        <Door state={q.state} pct={q.pct} />
         <span>{q.title}</span>
       </button>
       {link.edge ? (
@@ -1785,7 +1801,7 @@ function ProjectPanel({
       <div className="px-rf-stack">
         <CommitText id="rf-p-title" className="px-rf-title-input" value={c.title} label="Project name" onCommit={(t) => t.trim() && onRename(t.trim())} />
         <div className="px-rf-state" data-testid="rf-p-state">
-          <Door state={c.state} size={12} />
+          <Door state={c.state} pct={c.pct} size={12} />
           <span>{stateText}</span>
         </div>
       </div>
@@ -1965,7 +1981,7 @@ function OutcomePanel({
         {sorted.map((c) => (
           <div key={c.id} className="px-rf-dep">
             <button type="button" className="px-rf-dep-name" onClick={() => onPick(c.id)}>
-              <Door state={c.state} />
+              <Door state={c.state} pct={c.pct} />
               <span>{c.title}</span>
             </button>
             <span className="px-rf-dep-kind px-rf-dep-kind--static">{c.step === null ? 'any time' : `step ${c.step}`}</span>
@@ -2017,14 +2033,14 @@ function LinkPanel({
       <div className="px-rf-stack">
         <div className="px-rf-dep">
           <button type="button" className="px-rf-dep-name" onClick={() => onPick(a.id)}>
-            <Door state={a.state} />
+            <Door state={a.state} pct={a.pct} />
             <span>{a.title}</span>
           </button>
           <span className="px-rf-dep-kind px-rf-dep-kind--static">first</span>
         </div>
         <div className="px-rf-dep">
           <button type="button" className="px-rf-dep-name" onClick={() => onPick(b.id)}>
-            <Door state={b.state} />
+            <Door state={b.state} pct={b.pct} />
             <span>{b.title}</span>
           </button>
           <span className="px-rf-dep-kind px-rf-dep-kind--static">then</span>
@@ -2092,7 +2108,7 @@ function MultiPanel({
         {cards.map((c) => (
           <div key={c.id} className="px-rf-dep">
             <button type="button" className="px-rf-dep-name" onClick={() => onPick(c.id)}>
-              <Door state={c.state} />
+              <Door state={c.state} pct={c.pct} />
               <span>{c.title}</span>
             </button>
             <span className="px-rf-dep-kind px-rf-dep-kind--static">{outcomes.find((o) => o.id === c.outcomeId)?.name ?? 'no outcome'}</span>
