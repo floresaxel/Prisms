@@ -79,24 +79,5 @@ export function byDateRows(tree: TreeIndex, deleted: readonly DeletedLike[], mod
       out.push({ task: d.task, projectId: d.projectId, projectTitle: d.projectTitle, pinned: false, state: 'deleted' });
     }
   }
-  return out.sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : madeNewestFirst(a.task, b.task)));
-}
-
-/** When the task was made, as an instant (NaN if unreadable). */
-function madeAt(task: Node): number {
-  return new Date(task.created_at).getTime();
-}
-
-/**
- * Newest first by the INSTANT each task was made. Not by the string: a row
- * written on this device carries `…T…Z` until the server's copy syncs down as
- * `… …+00` with microseconds, and the two forms don't sort as text (a reload
- * swapped two captures made a fraction of a second apart). Ties by id.
- */
-export function madeNewestFirst(a: Node, b: Node): number {
-  const ta = madeAt(a);
-  const tb = madeAt(b);
-  if (Number.isNaN(ta) || Number.isNaN(tb)) return newestFirst(a, b);
-  if (ta !== tb) return tb - ta;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  return out.sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : newestFirst(a.task, b.task)));
 }

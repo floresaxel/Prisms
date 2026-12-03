@@ -70,6 +70,7 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
+import { newestFirst } from '../myday-lists';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -108,7 +109,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // Shown newest-first. The hook's sort_order stays oldest-first because capture()
   // appends after its tail, so the display order is derived here, from created_at.
   const inboxNewestFirst = useMemo(
-    () => [...activities].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1)),
+    () => [...activities].sort(newestFirst),
     [activities],
   );
   const targets = usePromoteTargets();
