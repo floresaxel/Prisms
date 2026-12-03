@@ -1,27 +1,16 @@
 // @vitest-environment jsdom
 /**
- * When the check-off ding plays: not on the click (which only gets audio ready),
- * but as the row's check fills — timed to peak as it turns fully green. A
- * check-off whose row never leaves a list still dings, a moment later, and never
- * twice.
+ * When a task's check sounds: not on the click (which only gets audio ready), but
+ * with its check's animation — a check-off peaking as the check turns fully green,
+ * a reopen as the done row's check has drained back to empty. One whose row never
+ * leaves a list still sounds, a moment later, and never twice.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), playReopenSound: vi.fn(), primeCompleteSound: vi.fn(), REOPEN_PEAK_S: 0.09 }));
+vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), playReopenSound: vi.fn(), primeCompleteSound: vi.fn() }));
 
-import { playCompleteSound, playReopenSound, primeCompleteSound, REOPEN_PEAK_S } from '../src/complete-sound';
-import {
-  CHECK_FULL_MS,
-  DING_FALLBACK_MS,
-  markCompleted,
-  markReopened,
-  REOPEN_ARRIVAL_WAIT_MS,
-  REOPEN_ARRIVE_MS,
-  REOPEN_LEAVE_MS,
-  ROW_ENTER_MS,
-  ROW_EXIT_MS,
-  watchRowExits,
-} from '../src/row-exit';
+import { playCompleteSound, playReopenSound, primeCompleteSound } from '../src/complete-sound';
+import { CHECK_EMPTY_MS, CHECK_FULL_MS, DING_FALLBACK_MS, markCompleted, markReopened, REOPEN_HOLD_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 const play = vi.mocked(playCompleteSound);
 const playReopen = vi.mocked(playReopenSound);
@@ -104,91 +93,82 @@ describe('the check-off ding', () => {
   });
 });
 
-describe('the reopen sound', () => {
-  /** A row of task `id` arriving in the (settled) list, laid out `h` px tall. */
-  function arrive(list: HTMLElement, id: string, h = 40): void {
-    const row = document.createElement('li');
-    row.className = 'px-trow';
-    row.setAttribute('data-testid', `myday-row-${id}`);
-    row.getBoundingClientRect = () => ({ height: h }) as DOMRect;
-    list.append(row);
+
+describe('reopening', () => {
+  const realAnimate2 = Element.prototype.animate;
+  let anims: { el: Element; opts: KeyframeAnimationOptions }[] = [];
+  beforeEach(() => {
+    anims = [];
+    Element.prototype.animate = vi.fn(function (this: Element, _f: Keyframe[], opts: KeyframeAnimationOptions) {
+      anims.push({ el: this, opts });
+      return { onfinish: null, oncancel: null } as unknown as Animation;
+    }) as typeof Element.prototype.animate;
+  });
+  afterEach(() => {
+    Element.prototype.animate = realAnimate2;
+  });
+
+  /** A done row of task `id` (green check), as Done today and Tasks › Completed have them. */
+  function doneRow(list: HTMLElement, id: string): void {
+    list.insertAdjacentHTML('beforeend', `<li class="px-trow px-trow--done" data-testid="completed-${id}"><button class="px-ckb px-ckb--done" data-testid="reopen-${id}"></button>Done ${id}</li>`);
   }
 
-  it('the reopen click only gets audio ready; the sound lands as the task’s row has opened into its list', async () => {
+  it('the click only gets audio ready; the done row’s check drains and the reopen sound peaks as it empties, then the row closes', async () => {
     const { root, list } = page();
-    stop = watchRowExits(root);
-    markReopened('z');
-    expect(prime).toHaveBeenCalledTimes(1);
-    expect(playReopen).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(100);
-    arrive(list, 'z');
-    await flush();
-    expect(playReopen).toHaveBeenCalledTimes(1);
-    expect(playReopen).toHaveBeenCalledWith(REOPEN_ARRIVE_MS);
-    expect(REOPEN_ARRIVE_MS).toBeLessThan(ROW_ENTER_MS); // the row's opening eases out: nearly there by then
-    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS * 2);
-    expect(playReopen).toHaveBeenCalledTimes(1);
-    expect(play).not.toHaveBeenCalled(); // not the ding
-  });
-
-  it('a row that cannot open (a folded list) sounds at once; no row at all, after the fallback', async () => {
-    const { root, list } = page();
-    stop = watchRowExits(root);
-    markReopened('folded');
-    arrive(list, 'folded', 0);
-    await flush();
-    expect(playReopen).toHaveBeenCalledWith();
-    playReopen.mockClear();
-    markReopened('nowhere');
-    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
-    expect(playReopen).toHaveBeenCalledTimes(1);
-  });
-
-  it('with no row opening anywhere (Tasks › Completed), the sound goes with the done row closing away', async () => {
-    const { root, list } = page();
-    list.insertAdjacentHTML('beforeend', '<li class="px-trow px-trow--done" data-testid="completed-q"><button class="px-ckb px-ckb--done" data-testid="reopen-q"></button>Quebec</li>');
+    doneRow(list, 'q');
     stop = watchRowExits(root);
     markReopened('q');
+    expect(prime).toHaveBeenCalledTimes(1);
+    expect(playReopen).not.toHaveBeenCalled();
     list.querySelector('[data-testid="completed-q"]')!.remove();
     await flush();
-    expect(playReopen).not.toHaveBeenCalled(); // a row opening elsewhere gets first claim…
-    await vi.advanceTimersByTimeAsync(REOPEN_ARRIVAL_WAIT_MS);
-    expect(playReopen).toHaveBeenCalledTimes(1); // …then the closing row has it, on what is left of its timing
-    const at = playReopen.mock.calls[0]![0]!;
-    expect(at).toBeGreaterThanOrEqual(0);
-    expect(at).toBeLessThanOrEqual(REOPEN_LEAVE_MS);
-    // while the row is still closing, and reachable after the wait and the sound's own rise
-    expect(REOPEN_LEAVE_MS).toBeLessThan(ROW_EXIT_MS);
-    expect(REOPEN_LEAVE_MS).toBeGreaterThanOrEqual(REOPEN_ARRIVAL_WAIT_MS + REOPEN_PEAK_S * 1000);
-    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
+
+    const ghost = list.querySelector<HTMLElement>('.px-row-ghost')!;
+    expect(ghost.classList.contains('px-row-ghost--undone')).toBe(true);
+    expect(ghost.classList.contains('px-row-ghost--done')).toBe(false);
     expect(playReopen).toHaveBeenCalledTimes(1);
+    expect(playReopen).toHaveBeenCalledWith(CHECK_EMPTY_MS);
+    expect(play).not.toHaveBeenCalled(); // not the check-off sound
+    // it holds while its check drains (the fill's own 75 ms, reversed), then closes
+    expect(CHECK_EMPTY_MS).toBe(CHECK_FULL_MS);
+    expect(anims).toHaveLength(1);
+    expect(anims[0]!.opts.delay).toBe(REOPEN_HOLD_MS);
+    expect(anims[0]!.opts.duration).toBe(ROW_EXIT_MS);
+
+    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS * 2);
+    expect(playReopen).toHaveBeenCalledTimes(1); // and only once
   });
 
-  it('a row opening a beat after the done row left (another list re-rendering) still takes the sound', async () => {
-    const { root, list } = page();
-    list.insertAdjacentHTML('beforeend', '<li class="px-trow px-trow--done" data-testid="myday-done-r">Romeo</li>');
-    stop = watchRowExits(root);
-    markReopened('r');
-    list.querySelector('[data-testid="myday-done-r"]')!.remove();
-    await flush();
-    await vi.advanceTimersByTimeAsync(20);
-    arrive(list, 'r');
-    await flush();
-    expect(playReopen).toHaveBeenCalledTimes(1);
-    expect(playReopen).toHaveBeenCalledWith(REOPEN_ARRIVE_MS);
-    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
-    expect(playReopen).toHaveBeenCalledTimes(1);
-  });
-
-  it('another task’s row arriving keeps the mark', async () => {
+  it('only the task’s DONE row drains: its row opening into Available now just opens', async () => {
     const { root, list } = page();
     stop = watchRowExits(root);
-    markReopened('mine');
-    arrive(list, 'other');
+    markReopened('a');
+    list.querySelector('[data-testid="row-a"]')!.remove(); // a row of the task, but not a done one
     await flush();
+    expect(list.querySelector('.px-row-ghost--undone')).toBeNull();
     expect(playReopen).not.toHaveBeenCalled();
-    arrive(list, 'mine');
+  });
+
+  it('no done row leaving at all: the reopen sound still plays, once, after the fallback', async () => {
+    const { root } = page();
+    stop = watchRowExits(root);
+    markReopened('nowhere');
+    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS - 1);
+    expect(playReopen).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(playReopen).toHaveBeenCalledTimes(1);
+    expect(playReopen).toHaveBeenCalledWith();
+  });
+
+  it('a done row leaving after the fallback sounded drains without a second sound', async () => {
+    const { root, list } = page();
+    doneRow(list, 'late');
+    stop = watchRowExits(root);
+    markReopened('late');
+    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
+    list.querySelector('[data-testid="completed-late"]')!.remove();
     await flush();
-    expect(playReopen).toHaveBeenCalledWith(REOPEN_ARRIVE_MS);
+    expect(list.querySelector('.px-row-ghost--undone')).not.toBeNull();
+    expect(playReopen).toHaveBeenCalledTimes(1);
   });
 });

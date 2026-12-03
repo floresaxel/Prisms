@@ -328,7 +328,7 @@ function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: 
   return (
     <li className="px-trow px-trow--done" data-testid={`myday-done-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
       <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => {
-          markReopened(id); // it opens back into Available now with the reopen sound
+          markReopened(id); // its check drains, with the reopen sound
           void commands.uncheck(id);
         }}><Ic name="check" /></button>
       <div className="px-t-main">
