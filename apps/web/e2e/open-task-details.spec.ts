@@ -56,6 +56,10 @@ test('a task named in a review item or the day log opens its details card', asyn
   const [v, r, p, clocked, planned, block, entry] = Array.from({ length: 7 }, () => randomUUID());
   // a 20-minute session that ended 5 minutes ago, put off with "Review later" (never reviewed)
   const end = Date.now() - 5 * 60_000;
+  // The day log files a session under the day it STARTED on. In the first 25
+  // minutes after the 4 AM reset this one started on yesterday's page, so the
+  // Clocked rows are only checked when it landed on the page the Journal opens.
+  const clockedToday = bucketDate(asEpochMillis(end - 20 * 60_000), 4, TZ) === today;
   await upload(page, [
     cmd('node.create', { id: v, node_type: 'vision', title: 'Health', sort_order: 'a0' }),
     cmd('node.create', { id: r, node_type: 'roadmap', title: 'Health roadmap', sort_order: 'a0', parent_id: v }),
@@ -83,8 +87,10 @@ test('a task named in a review item or the day log opens its details card', asyn
   await expect(page.getByTestId('daylog')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId(`daylog-sched-open-${block}`).click();
   await cardShows(page, 'Stretch routine');
-  await page.getByTestId(`daylog-clock-task-${clocked}`).click();
-  await cardShows(page, 'Long run');
+  if (clockedToday) {
+    await page.getByTestId(`daylog-clock-task-${clocked}`).click();
+    await cardShows(page, 'Long run');
+  }
 
   // ── Agenda's note panel: the same day log, the same links ──
   // (its note is the CALENDAR day; between midnight and the 4 AM reset that is
