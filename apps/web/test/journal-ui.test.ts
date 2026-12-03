@@ -608,27 +608,30 @@ describe('DayJournalPanel — editor', () => {
 
   // --- the editable title ---------------------------------------------------
 
-  it('defaults an untitled note to "Note · <date>" once it has loaded', () => {
+  it('shows "Note · <date>" as ghost text on an untitled note once it has loaded — never as the value', () => {
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
-    expect((screen.getByTestId('journal-title') as HTMLInputElement).value).toBe('Note · Wed 5 Aug 2026');
+    const input = screen.getByTestId('journal-title') as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
     expect(screen.getByTestId('journal-date').textContent).toBe('Wed 5 Aug 2026');
   });
 
-  it('greys the generated title as a cue to change it; a real or half-typed one is normal ink', () => {
-    const isAuto = () => screen.getByTestId('journal-title').classList.contains('px-jn-title--auto');
+  it('typing a title records only what was typed; leaving the ghost alone records nothing', () => {
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
-    expect(isAuto()).toBe(true);
-    fireEvent.change(screen.getByTestId('journal-title'), { target: { value: 'Trip' } });
-    expect(isAuto()).toBe(false); // from the first keystroke it is the user's own
-    cleanup();
-
-    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false, title: 'Trip planning' };
-    render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
-    expect(isAuto()).toBe(false);
+    const input = screen.getByTestId('journal-title') as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    expect(command('setJournalTitle')).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'T' } });
+    expect(input.value).toBe('T');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe(''); // emptied: the ghost shows again, nothing is filled back in
+    fireEvent.change(input, { target: { value: 'Trip' } });
+    fireEvent.blur(input);
+    expect(command('setJournalTitle')).toHaveBeenCalledWith('j1', 'Trip');
   });
-
   it('is BLANK while the day is still loading — the default must not flash first', () => {
     state.entry = null;
     state.loading = true;
@@ -680,7 +683,8 @@ describe('DayJournalPanel — editor', () => {
     state.entry = null;
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
     const input = screen.getByTestId('journal-title') as HTMLInputElement;
-    expect(input.value).toBe('Note · Wed 5 Aug 2026');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
     expect(input.disabled).toBe(true);
   });
 
@@ -698,7 +702,7 @@ describe('DayJournalPanel — editor', () => {
       state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
       render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
       expect(screen.getByTestId('journal-date').textContent).toBe('05/Aug/2026');
-      expect((screen.getByTestId('journal-title') as HTMLInputElement).value).toBe('Note · 2026-08-05');
+      expect((screen.getByTestId('journal-title') as HTMLInputElement).placeholder).toBe('Note · 2026-08-05');
     } finally {
       vi.unstubAllGlobals();
     }
