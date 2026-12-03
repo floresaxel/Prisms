@@ -120,12 +120,10 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   // ── My Day: check Bravo off ──
   const below = page.getByTestId(`myday-row-${c}`);
   await expect(below).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`check-${b}`).click();
-  await expect(page.getByTestId('checkoff-completed')).toBeVisible();
-  await page.waitForTimeout(400); // let the popup settle before measuring
   const from = (await below.boundingBox())!.y;
   const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 1600);
-  await page.getByTestId('checkoff-completed').click();
+  await page.getByTestId(`check-${b}`).click();
+  await expect(page.getByText('Check off task')).toHaveCount(0); // no popup: as on Tasks
   const s = await done();
   const to = (await below.boundingBox())!.y;
   expect(to).toBeLessThan(from - 20); // Charlie took Bravo's place

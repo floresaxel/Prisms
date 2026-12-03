@@ -9,7 +9,8 @@
  * reject) and a habit summary. Client-side project filter chips scope the list.
  *
  * Load-bearing testids preserved from the old Worklist: worklist, clock-in-*,
- * check-*, progress-* + progress-pct-*, force-clock-in-*, checkoff-* (D8).
+ * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
+ * completes it at once, as on Tasks — no confirmation.
  */
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 
@@ -29,7 +30,6 @@ import {
 } from '@prisms/core';
 import {
   DepthDoor,
-  Modal,
   ThresholdMark,
   Skeleton,
   useActivityInbox,
@@ -339,19 +339,11 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const plannedMin = timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0);
   const dateLabel = new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 
-  // ── check-off modal (carried from the worklist) ──
-  const [checkOff, setCheckOff] = useState<{ id: string; title: string; scheduled: boolean; blockId: string | null } | null>(null);
-  const [pickedBlock, setPickedBlock] = useState<string | null>(null);
-  function openCheckOff(item: MyDayItem) {
-    setCheckOff({ id: item.task.id, title: item.task.title, scheduled: item.scheduled, blockId: item.committedBlockId });
-    setPickedBlock(null);
-  }
-  async function finishCheckOff(disposition: 'completed' | 'obsolete') {
-    if (!checkOff) return;
-    const completedInBlockId = checkOff.scheduled ? checkOff.blockId : pickedBlock;
-    if (disposition === 'completed') markCompleted(checkOff.id);
-    await commands.checkOff(checkOff.id, { disposition, completedInBlockId });
-    setCheckOff(null);
+  // ── check-off: straight from the row, as on Tasks (the row leaves with the completion flourish) ──
+  function checkOff(item: MyDayItem) {
+    markCompleted(item.task.id);
+    // a task scheduled on today's plan is still logged to its block, without asking
+    void commands.checkOff(item.task.id, item.scheduled ? { completedInBlockId: item.committedBlockId } : undefined);
   }
 
   return (
@@ -459,7 +451,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 steps={stepsByTask.get(item.task.id) ?? NO_STEPS}
                 stepsOpen={openSteps.has(item.task.id)}
                 onToggleSteps={() => toggleSteps(item.task.id)}
-                onCheck={() => openCheckOff(item)}
+                onCheck={() => checkOff(item)}
                 onClockIn={() => timersApi.requestClockIn(item.task.id)}
               />
             ))}
@@ -538,40 +530,6 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
         </div>
       </div>
 
-      <Modal
-        open={checkOff !== null}
-        title="Check off task"
-        onClose={() => setCheckOff(null)}
-        actions={
-          <>
-            <button className="px-btn" onClick={() => setCheckOff(null)}>Cancel</button>
-            <button className="px-btn" data-testid="checkoff-obsolete" onClick={() => void finishCheckOff('obsolete')}>Obsolete</button>
-            <button className="px-btn px-btn--primary" data-testid="checkoff-completed" onClick={() => void finishCheckOff('completed')}>Completed</button>
-          </>
-        }
-      >
-        <p className="px-muted">{checkOff?.title}</p>
-        <p>Did you finish this task, or is it no longer relevant?</p>
-        {checkOff && !checkOff.scheduled && (
-          <label className="px-field" style={{ display: 'block', marginTop: 8 }}>
-            Completed in which time block?
-            <select
-              data-testid="checkoff-block"
-              value={pickedBlock ?? ''}
-              onChange={(e) => setPickedBlock(e.target.value === '' ? null : e.target.value)}
-              style={{ display: 'block', marginTop: 4, width: '100%' }}
-            >
-              <option value="">Unscheduled (no block)</option>
-              {timeBlocks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {new Date(b.startsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} — {b.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {checkOff?.scheduled && <p className="px-muted" data-testid="checkoff-autoblock">Logged to its scheduled block.</p>}
-      </Modal>
     </section>
   );
 }
