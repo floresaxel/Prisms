@@ -12,7 +12,6 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { asEpochMillis, bucketDate } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
@@ -20,8 +19,7 @@ import { goto } from './util/nav';
 
 test.setTimeout(240_000);
 
-const TZ = 'America/New_York'; // a fresh account's default timezone
-const DB_URL =process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
+const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({ id: randomUUID(), name, hlc: `${(++seq).toString(16).padStart(12, '0')}-0000-e2e`, payload, schema_version: 1 });
 
@@ -47,10 +45,15 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId('sync-state')).toBeVisible();
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID() };
+  // The breaks below are aged into the past and then read from TODAY's day log, so
+  // keep the account's day reset ~12 h away from now. With the default (4 AM) a run
+  // just after the reset filed the older break under yesterday and found only one.
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(Date.now()));
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
+        cmd('settings.update', { day_reset_hour: (hourNow + 12) % 24 }),
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: ids.r }),
@@ -184,23 +187,14 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     expect((await sql`SELECT count(*)::int AS n FROM journal_entries WHERE user_id = ${userId}`)[0]!['n']).toBe(0);
 
     // ── the journal's day log shows both as events; the note itself stays empty ──
-    // A break is filed under the day it STARTED on, and the journal's day turns
-    // at 4 AM: the breaks were aged up to ~15 min into the past, so just after the
-    // reset one or both sit on yesterday's page. Check exactly the ones on today's.
-    const journalToday = bucketDate(asEpochMillis(Date.now()), 4, TZ);
-    const stored = await sql`SELECT started_at, round(extract(epoch FROM ended_at - started_at) / 60)::int AS m, planned_minutes AS p FROM breaks WHERE user_id = ${userId} AND deleted_at IS NULL`;
-    const onToday = stored.filter((r) => bucketDate(asEpochMillis(new Date(r['started_at'] as string | Date).getTime()), 4, TZ) === journalToday);
     await goto(page, 'journal');
-    if (onToday.length > 0) {
-      const breaks = page.getByTestId('daylog-breaks');
-      await expect(breaks).toBeVisible({ timeout: 30_000 });
-      await expect(breaks.locator('[data-testid^="daylog-break-"]').filter({ hasText: 'Break' })).toHaveCount(onToday.length);
-      const total = onToday.reduce((s, r) => s + (r['m'] as number), 0);
-      await expect(page.getByTestId('daylog-breaks-total')).toHaveText(`${total}m`); // 21m when both are today's
-      for (const r of onToday) await expect(breaks).toContainText(`${(r['m'] as number) - (r['p'] as number)}m over the ${r['p'] as number}m planned`);
-    }
-    await expect(page.getByTestId('journal-today')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('body')).not.toContainText('☕');
+    const breaks = page.getByTestId('daylog-breaks');
+    await expect(breaks).toBeVisible({ timeout: 30_000 });
+    await expect(breaks.locator('[data-testid^="daylog-break-"]').filter({ hasText: 'Break' })).toHaveCount(2);
+    await expect(page.getByTestId('daylog-breaks-total')).toHaveText('21m');
+    await expect(breaks).toContainText('10m over the 5m planned');
+    await expect(breaks).toContainText('1m over the 5m planned');
+    await expect(page.getByTestId('daylog')).not.toContainText('☕');
     const open2 = await sql`SELECT count(*)::int AS n FROM time_entries WHERE user_id = ${userId} AND ended_at IS NULL`;
     expect(open2[0]!['n']).toBe(0);
   } finally {

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { asEpochMillis, type BurndownValue, type Instant } from '@prisms/core';
+import { LoggedTimeCard } from '../components/LoggedTimeCard';
 import { Ic, useCommands, useDashboard, useDecisionBoards, useDecisionsHydrated, useHabits, useHabitsHydrated, useIsHydrated, useNodeTree, type CommandContext } from '@prisms/ui';
 
 function Burndown({ value }: { value: BurndownValue }) {
@@ -68,6 +69,8 @@ export function Dashboard({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <div className="px-dash">
+        <LoggedTimeCard now={now} tree={tree} />
+
         <div className="px-card">
           <div className="px-card-title">Burndown &amp; projection</div>
           <div className="px-dash-pad">

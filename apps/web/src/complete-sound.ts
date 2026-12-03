@@ -1,7 +1,9 @@
 /**
- * The sound of checking a task off: a single ding on the click — one clear,
- * bell-like A6, struck with a soft tap and left to ring out smoothly with a
- * gentle shimmer. Quiet, in a small room; it fades out over about 0.6 s.
+ * The sound of checking a task off: a single ding — one clear, bell-like A6,
+ * struck with a soft tap and left to ring out smoothly with a gentle shimmer.
+ * Quiet, in a small room; it fades out over about 0.6 s. It peaks as the row's
+ * check turns fully green (row-exit.ts), not on the click: the row only leaves
+ * its list once the check-off has been written, a beat after the click.
  *
  * Generated live with the Web Audio API — no audio file. No Web Audio (tests,
  * old browsers) is no sound.
@@ -113,10 +115,109 @@ function ding(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numbe
   src.start(t);
 }
 
-/** Play the completion ding. Call it from the click that checks a task off (browsers only let a gesture start audio). */
-export function playCompleteSound(): void {
+/** How long after its start the ding is at its loudest (the strike's attack). */
+export const DING_PEAK_S = 0.003;
+/** The soonest a ding is scheduled: Web Audio needs a moment's notice. */
+const MIN_LEAD_S = 0.005;
+
+/**
+ * Get audio ready to play at once: build the context and its room, and start it.
+ * Browsers only let a user gesture start audio, and the first start brings up the
+ * output device, which can take a few hundred ms — so this runs on the page's very
+ * first pointer-down or key press (warmCompleteSoundOnFirstGesture), long before
+ * the first task is checked off, and again on each check-off's own click.
+ */
+export function primeCompleteSound(): void {
+  const ctx = audio();
+  if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+}
+
+let warming = false;
+/** From the first gesture anywhere on the page, keep audio ready (see primeCompleteSound). Call once at startup. */
+export function warmCompleteSoundOnFirstGesture(): void {
+  if (warming || typeof window === 'undefined') return;
+  warming = true;
+  const warm = () => {
+    primeCompleteSound();
+    if (ac && ac.state !== 'suspended') {
+      window.removeEventListener('pointerdown', warm, true);
+      window.removeEventListener('keydown', warm, true);
+    }
+  };
+  window.addEventListener('pointerdown', warm, true);
+  window.addEventListener('keydown', warm, true);
+}
+
+/**
+ * Play the completion ding so that it PEAKS `inMs` from now — at the moment the
+ * check is fully green, when called as the check starts to fill. The time the sound
+ * takes to leave the speakers (the context's reported latency) is taken off, so
+ * it is heard then, not just scheduled then. A context still starting plays as
+ * soon as it is up, on what is left of the wait.
+ */
+export function playCompleteSound(inMs = 0): void {
+  scheduleSound(inMs, DING_PEAK_S, (ctx, dest, t) => ding(ctx, dest, t, DING_HZ, 0.04, DING_RING_S));
+}
+
+/**
+ * Run `make` with the context time to start a sound at, so that its peak — `peakS`
+ * after its start — is HEARD `inMs` from now: the context's reported output latency
+ * is taken off, and a context still starting plays on what is left of the wait.
+ */
+function scheduleSound(inMs: number, peakS: number, make: (ctx: AudioContext, dest: AudioNode, t: number) => void): void {
   const ctx = audio();
   if (!ctx || !out) return;
-  if (ctx.state === 'suspended') void ctx.resume();
-  ding(ctx, out, ctx.currentTime + 0.01, DING_HZ, 0.04, DING_RING_S);
+  const dest = out;
+  const due = performance.now() + inMs;
+  const strike = () => {
+    const latency = (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0);
+    const lead = (due - performance.now()) / 1000 - peakS - latency;
+    make(ctx, dest, ctx.currentTime + Math.max(MIN_LEAD_S, lead));
+  };
+  if (ctx.state === 'running') strike();
+  else void ctx.resume().then(strike, () => undefined);
+}
+
+/**
+ * The sound of REOPENING a done task — the ding's counterpart, so it reads as
+ * "back on the list", not "done": two soft, round notes rising a fourth, E6 then
+ * A6 (the ding's own pitch, so the two belong together), swelled in rather than
+ * struck — no tap, no glint — quieter, and shorter (gone in about 0.35 s).
+ */
+export const REOPEN_HZ: readonly [number, number] = [1318.5, 1760];
+/** The gap between the two notes (s), and how long after the second note starts it is at its fullest. */
+export const REOPEN_GAP_S = 0.07;
+const REOPEN_SWELL_S = 0.02;
+export const REOPEN_PEAK_S = REOPEN_GAP_S + REOPEN_SWELL_S;
+export const REOPEN_RING_S = 0.35;
+
+function swell(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: number, len: number): void {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 5000;
+  lp.Q.value = 0.5;
+  lp.connect(dest);
+  const partials: [number, number, number][] = [
+    [1, 1, len],
+    [1.003, 0.35, len * 0.85], // a slow, gentle shimmer
+    [2, 0.08, len * 0.4],
+  ];
+  for (const [m, amp, dec] of partials) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = f * m;
+    env(g, t, a * amp, REOPEN_SWELL_S, dec);
+    o.connect(g);
+    g.connect(lp);
+    o.start(t);
+    o.stop(t + dec + 0.03);
+  }
+}
+
+/** Play the reopen sound so that its second note is at its fullest `inMs` from now (as the row has opened). */
+export function playReopenSound(inMs = 0): void {
+  scheduleSound(inMs, REOPEN_PEAK_S, (ctx, dest, t) => {
+    swell(ctx, dest, t, REOPEN_HZ[0], 0.022, REOPEN_RING_S * 0.6);
+    swell(ctx, dest, t + REOPEN_GAP_S, REOPEN_HZ[1], 0.028, REOPEN_RING_S);
+  });
 }

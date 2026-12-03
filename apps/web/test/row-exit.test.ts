@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COMPLETE_TOTAL_MS } from '../src/complete-glass';
-import { COMPLETE_EXIT_MS, COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
+import { CARD_ENTER_MS, CARD_EXIT_MS, CARD_RING_MS, COMPLETE_EXIT_MS, COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 interface FakeAnim {
   onfinish: (() => void) | null;
@@ -245,6 +245,57 @@ describe('watchRowExits', () => {
     await flush();
     expect(list.querySelector('.px-row-ghost--done')).toBeNull();
     expect(anims[0]!.opts.delay).toBe(0);
+  });
+
+  it('a clocked-in card arrives (opens, then rings) and departs when clocked out', async () => {
+    document.body.innerHTML = '<div id="page"><div data-card-list></div></div>';
+    const root = document.getElementById('page')!;
+    const stack = root.querySelector('[data-card-list]')!;
+    stop = watchRowExits(root);
+    const card = document.createElement('div');
+    card.className = 'px-run-card';
+    card.setAttribute('data-testid', 'run-card-1');
+    card.innerHTML = '<div class="px-run-banner" data-testid="run-banner">Alpha</div>';
+    card.getBoundingClientRect = () => ({ height: 60 }) as DOMRect;
+    stack.append(card);
+    await flush();
+
+    expect(anims.map((a) => a.el)).toEqual([card, card, card.firstElementChild]); // opens, fades, rings
+    expect(anims[0]!.opts.duration).toBe(CARD_ENTER_MS);
+    expect(anims[0]!.frames[0]).toMatchObject({ height: '0px' });
+    expect(anims[0]!.frames.at(-1)).toMatchObject({ height: '60px' });
+    expect(anims[1]!.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    // the ring waits for the card to stop clipping
+    expect(anims[2]!.opts).toMatchObject({ duration: CARD_RING_MS, delay: CARD_ENTER_MS });
+    anims[0]!.anim.onfinish!();
+    expect(card.classList.contains(ROW_ENTER_CLASS)).toBe(false);
+
+    card.remove();
+    await flush();
+    const ghost = stack.querySelector<HTMLElement>('.px-row-ghost')!;
+    expect(ghost.classList.contains('px-run-card')).toBe(true);
+    expect(ghost.querySelector('[data-testid]')).toBeNull();
+    expect(anims[3]!.el).toBe(ghost);
+    expect(anims[3]!.opts.duration).toBe(CARD_EXIT_MS);
+    expect(anims[3]!.frames.at(-1)).toMatchObject({ height: '0px', opacity: 0 });
+    anims[3]!.anim.onfinish!();
+    expect(stack.children).toHaveLength(0);
+  });
+
+  it('every card of a resumed break arrives, however many', async () => {
+    document.body.innerHTML = '<div id="page"><div data-card-list></div></div>';
+    const root = document.getElementById('page')!;
+    stop = watchRowExits(root);
+    const cards = [1, 2, 3, 4, 5].map((n) => {
+      const c = document.createElement('div');
+      c.className = 'px-run-card';
+      c.setAttribute('data-testid', `run-card-${n}`);
+      c.getBoundingClientRect = () => ({ height: 60 }) as DOMRect;
+      return c;
+    });
+    root.querySelector('[data-card-list]')!.append(...cards);
+    await flush();
+    expect(new Set(anims.map((a) => a.el))).toEqual(new Set(cards));
   });
 
   it('stops watching when told to', async () => {
