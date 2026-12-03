@@ -37,7 +37,7 @@ describe('buildAgendaLists', () => {
   it('always offers the four main lists, To schedule first, with their counts', () => {
     expect(lists.main.map((o) => [o.key, o.label, o.count])).toEqual([
       ['todo', 'To schedule', TODO.length],
-      ['available', 'Available now', 3],
+      ['available', 'All Available', 3],
       ['all', 'All tasks', ALL.length],
       ['inbox', 'Unassigned', 1],
     ]);

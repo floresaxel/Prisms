@@ -1215,7 +1215,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-sec--clps { cursor: pointer; user-select: none; background: none; border: none; font-family: inherit; padding: 0; width: 100%; text-align: left; }
 .px-sec-cv { width: 12px; height: 12px; flex: none; color: var(--px-faint); transition: transform 0.15s; }
 .px-sec--clps[aria-expanded='false'] .px-sec-cv { transform: rotate(-90deg); }
-.px-sort-note { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 480; color: var(--px-faint); text-transform: none; letter-spacing: 0; }
+/* My Day's main card: its header is the list's dropdown (ListPicker) — it keeps the
+   header's own size, case and colour rather than the Agenda's bigger heading */
+.px-sec--pick .px-lpick { flex: none; margin: -3px -6px; padding: 3px 6px; font-size: inherit; font-weight: inherit; color: var(--px-text); text-transform: inherit; letter-spacing: inherit; }
+.px-sec--pick .px-lpick svg { width: 12px; height: 12px; }
+
+/* the pin at a row's right end (My Day): faint until the row is hovered, blue while pinned */
+.px-row-pin { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-right: -6px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--px-faint); opacity: 0.45; cursor: pointer; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+.px-row-pin .px-ic, .px-row-pin svg { width: 14px; height: 14px; }
+.px-trow:hover .px-row-pin, .px-row-pin:focus-visible { opacity: 1; }
+.px-row-pin:hover { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-row-pin:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-row-pin--on, .px-row-pin--on:hover { opacity: 1; color: var(--px-blue); background: var(--px-blue-bg); }
+.px-row-pin--on svg { fill: currentColor; }
+.px-tag .px-ic { width: 12px; height: 12px; }
+
+/* a header chip that does something (My Day's "N blocked" opens the Blocked list) */
+.px-chip--btn { font: inherit; font-size: 12px; cursor: pointer; }
+.px-chip--warn.px-chip--btn:hover { border-color: var(--px-red); }
 
 /* project filter chips */
 .px-fchips { display: flex; gap: 4px; align-items: center; margin-left: 4px; text-transform: none; letter-spacing: 0; flex-wrap: wrap; }
@@ -1932,7 +1949,6 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-list--compact .px-btn-lbl { display: none; }
 .px-list--compact .px-sec { flex-wrap: wrap; }
 .px-list--compact .px-sec .px-fchips { order: 9; flex-basis: 100%; margin-left: 0; }
-.px-list--compact .px-sort-note { display: none; }
 .px-list--compact .px-run-banner { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
 .px-list--compact .px-run-banner > div { min-width: 0; }
 .px-list--compact .px-run-banner > .px-pbar-sm { order: 9; flex: 1 1 100%; width: auto; }

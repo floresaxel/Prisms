@@ -193,10 +193,11 @@ test('force clock-in: a blocked task overrides the blocker and shows ongoing (§
   });
   expect(seed.ok()).toBeTruthy();
 
-  // the blocked task is kept out of the worklist and listed under "Blocked"
-  // (collapsed by default in My Day, W2 — expand it to reach the force affordance).
-  await expect(page.getByTestId('sec-blocked')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('sec-blocked').click();
+  // the blocked task is kept out of All Available and listed under "Blocked" —
+  // picked from the dropdown in My Day's list title — with the force affordance.
+  await expect(page.getByTestId('chip-blocked')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('myday-list-pick').click();
+  await page.getByTestId('myday-list-pick-opt-blocked').click();
   await expect(page.getByTestId(`force-clock-in-${ids.t}`)).toBeVisible();
   await expect(page.getByTestId('running-timer')).toHaveCount(0);
 
