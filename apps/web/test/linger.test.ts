@@ -56,6 +56,19 @@ describe('useLingerGroups', () => {
     expect(result.current.map((x) => x.label)).toEqual(['Today', 'Mon']);
   });
 
+  it('no render goes without it — not even the one in which it empties (its list would unmount)', () => {
+    const seen: string[][] = [];
+    const { rerender } = renderHook(({ gs }) => {
+      const out = use(gs);
+      seen.push(out.map((x) => x.label));
+      return out;
+    }, { initialProps: { gs: [g('Today', 'a')] } });
+    rerender({ gs: [] });
+    expect(seen.every((labels) => labels.includes('Today'))).toBe(true);
+    act(() => void vi.advanceTimersByTime(LINGER_MS));
+    expect(seen.at(-1)).toEqual([]);
+  });
+
   it('the last group too', () => {
     const { result, rerender } = renderHook(({ gs }) => use(gs), { initialProps: { gs: [g('Today', 'a')] } });
     rerender({ gs: [] });
