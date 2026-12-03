@@ -95,4 +95,14 @@ describe('<DueDate>', () => {
     expect(cls('2026-12-02', '2026-12-01')).not.toContain('px-due--past');
     expect(cls('2026-11-30')).not.toContain('px-due--past'); // no "today" to compare with
   });
+
+  it('marks a plain meta-line date past due too, and leaves today as its date', () => {
+    render(createElement(DueDate, { date: '2026-11-30', todayDate: '2026-12-01' }));
+    expect(screen.getByTestId('due-date').className).toBe('px-t-due px-due--past');
+    cleanup();
+    render(createElement(DueDate, { date: '2026-12-01', todayDate: '2026-12-01' }));
+    const el = screen.getByTestId('due-date');
+    expect(el.textContent).toBe('01/Dec');
+    expect(el.className).toBe('px-t-due');
+  });
 });

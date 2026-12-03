@@ -20,7 +20,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -33,6 +33,7 @@ import {
   useCommands,
   useCompletedTasks,
   useDoneToday,
+  useFactContext,
   useIsHydrated,
   useMyDayAvailable,
   useNodeTree,
@@ -87,6 +88,13 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // Status here is minute-stable; a single mount snapshot is enough (the reads
   // still re-run reactively when rows change).
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
+  // Which due dates are past does move while the screen stays open (the day resets).
+  const [clock, setClock] = useState<Instant>(now);
+  useEffect(() => {
+    const t = setInterval(() => setClock(asEpochMillis(Date.now())), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const todayDate = useFactContext().today(clock);
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
@@ -238,7 +246,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                   </button>
                   <ScrollRows className={collapsed ? 'px-hide' : undefined} id={`project-group-${g.project.id}`} testId={`project-group-${g.project.id}`} maxRows={inboxRows}>
                     {g.tasks.map((t) => (
-                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} commands={commands} detail={detail} />
+                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} todayDate={todayDate} commands={commands} detail={detail} />
                     ))}
                   </ScrollRows>
                 </div>
@@ -499,7 +507,7 @@ function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item
   );
 }
 
-function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; commands: PrismsCommands; detail: TaskDetailApi }) {
+function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi }) {
   const [open, setOpen] = useState(false);
   const isBlocked = status === 'blocked';
   const location = locationOf(task);
@@ -512,7 +520,7 @@ function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: 
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}><EditableTitle node={task} commands={commands} /></div>
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}
-            {task.due_date && <DueDate date={task.due_date} />}
+            {task.due_date && <DueDate date={task.due_date} todayDate={todayDate} />}
             {location !== '' && <span className="px-t-loc" title={location}><Ic name="pin" />{location}</span>}
           </div>
         </div>
