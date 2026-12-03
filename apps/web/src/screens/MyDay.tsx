@@ -3,7 +3,7 @@
  * title is a dropdown of which list it shows (myday-lists.ts): All Available (the
  * default), Blocked, Bottlenecks or Overdue — newest task first, Bottlenecks by
  * how many tasks each holds up. A pin at each row's right end keeps that task at
- * the top of that list (per device). Done today (the same white rows, struck
+ * the top of that list, on every device (stored on the task). Done today (the same white rows, struck
  * through) is collapsed by default, state in localStorage. Each running task (split focus: up to MAX_OPEN_TIMERS at once)
  * lifts into its own run card with its own Clock out; clocking into another task
  * while one runs asks whether to switch or split (TimersProvider). The topbar
@@ -62,7 +62,7 @@ import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { ListPicker } from '../components/ListPicker';
 import { ProjectDot } from '../components/ProjectDot';
-import { useListPins } from '../components/useListPins';
+import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
 import { ProjectPicker } from '../components/ProjectPicker';
 import { ScrollRows } from '../components/ScrollRows';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
@@ -78,7 +78,7 @@ import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
-import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, MYDAY_LIST_LABEL, pinnedFirst, type MyDayListKey } from '../myday-lists';
+import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { markCompleted } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -401,8 +401,13 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
     saveList(key);
   };
   const lists = buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate });
-  const pins = useListPins('prisms.myday.pins');
-  const listRows = pinnedFirst(lists.rows(listKey), (id) => pins.isPinned(listKey, id));
+  // pins live on the task (attributes.myday_pins), so they follow you to every device
+  useMigrateLocalPins(hydrated, ctxFacts.tree, commands);
+  const listRows = pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey));
+  const togglePin = (task: Node) => {
+    const latest = ctxFacts.tree.byId.get(task.id) ?? task;
+    void commands.setNodeAttributes(task.id, withPin(latest, listKey, !isPinnedIn(latest, listKey)));
+  };
 
   const [projectFilter, setProjectFilter] = useState<string | null>(null); // null = All
   // chip set = the projects present in the list shown, in its order.
@@ -574,8 +579,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
               ))}
             {filtered.map((row) => {
               const id = row.task.id;
-              const pinned = pins.isPinned(listKey, id);
-              const onPin = () => pins.toggle(listKey, id);
+              const pinned = isPinnedIn(row.task, listKey);
+              const onPin = () => togglePin(row.task);
               return row.item ? (
                 <AvailableRow
                   key={id}

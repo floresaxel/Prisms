@@ -6,7 +6,8 @@ import { buildEdgeIndex, SYNC_ROW_DEFAULTS, type Edge, type Node } from '@prisms
 import type { BlockedTask, MyDayItem } from '@prisms/ui';
 import { describe, expect, it } from 'vitest';
 
-import { buildMyDayLists, emptyText, isMyDayListKey, newestFirst, pinnedFirst } from '../src/myday-lists';
+import { legacyPinWrites } from '../src/components/useMigrateLocalPins';
+import { buildMyDayLists, emptyText, isMyDayListKey, isPinnedIn, newestFirst, pinnedFirst, pinnedLists, PINS_ATTR, withPin } from '../src/myday-lists';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -91,7 +92,32 @@ describe('pins and order', () => {
   it('puts pinned rows on top, each group keeping its order', () => {
     const rows = lists.rows('available');
     const pinned = new Set([t2.id, t6.id]);
-    expect(pinnedFirst(rows, (id) => pinned.has(id)).map((r) => r.task.title)).toEqual(['Rewrite opening', 'Write ch. 11', 'Write ch. 12', 'Pick a title']);
+    expect(pinnedFirst(rows, (task) => pinned.has(task.id)).map((r) => r.task.title)).toEqual(['Rewrite opening', 'Write ch. 11', 'Write ch. 12', 'Pick a title']);
+  });
+
+  it('keeps pins on the task, per list, leaving the rest of the bag alone', () => {
+    const task = { ...t2, attributes: { location: 'Library' } } as Node;
+    const once = { ...task, attributes: withPin(task, 'overdue', true) } as Node;
+    expect(once.attributes).toEqual({ location: 'Library', [PINS_ATTR]: ['overdue'] });
+    expect(isPinnedIn(once, 'overdue')).toBe(true);
+    expect(isPinnedIn(once, 'available')).toBe(false);
+    // a second list joins in list order; unpinning the last drops the key
+    const twice = { ...once, attributes: withPin(once, 'available', true) } as Node;
+    expect(pinnedLists(twice)).toEqual(['available', 'overdue']);
+    const back = { ...twice, attributes: withPin({ ...twice, attributes: withPin(twice, 'overdue', false) } as Node, 'available', false) } as Node;
+    expect(back.attributes).toEqual({ location: 'Library' });
+    // anything malformed reads as no pins
+    expect(pinnedLists({ ...task, attributes: { [PINS_ATTR]: 'available' } } as Node)).toEqual([]);
+    expect(pinnedLists({ ...task, attributes: { [PINS_ATTR]: ['nope', 'blocked'] } } as Node)).toEqual(['blocked']);
+  });
+
+  it('moves pins saved on this device the old way onto their tasks', () => {
+    const raw = JSON.stringify({ available: [ids.t2.id, 'gone'], overdue: [ids.t2.id, ids.t3.id], bogus: [ids.t4.id] });
+    const writes = legacyPinWrites(raw, tree);
+    expect([...writes.keys()].sort()).toEqual([ids.t2.id, ids.t3.id].sort());
+    expect(writes.get(ids.t2.id)).toEqual({ [PINS_ATTR]: ['available', 'overdue'] });
+    expect(writes.get(ids.t3.id)).toEqual({ [PINS_ATTR]: ['overdue'] });
+    expect(legacyPinWrites('not json', tree).size).toBe(0);
   });
 
   it('orders newest first, ties by id', () => {

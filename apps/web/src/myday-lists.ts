@@ -14,7 +14,10 @@
  * run cards above the list.
  *
  * Pinned tasks go to the top of the list they were pinned in, keeping the
- * list's order among themselves (`pinnedFirst`); a pin belongs to one list.
+ * list's order among themselves (`pinnedFirst`); a pin belongs to one list. A
+ * pin is stored ON THE TASK — `attributes.myday_pins`, the lists it is pinned
+ * in — so it syncs to every device like the task's location does, offline
+ * first, and goes away with the task.
  *
  * Pure: it takes what the hooks already computed and the node tree / edge index,
  * so the choices and what each one holds are unit-tested without a store.
@@ -147,9 +150,36 @@ export function buildMyDayLists({
 }
 
 /** Pinned rows first, each group keeping the order it had. */
-export function pinnedFirst<T extends { task: Node }>(rows: readonly T[], isPinned: (id: string) => boolean): T[] {
+export function pinnedFirst<T extends { task: Node }>(rows: readonly T[], isPinned: (task: Node) => boolean): T[] {
   const pinned: T[] = [];
   const rest: T[] = [];
-  for (const r of rows) (isPinned(r.task.id) ? pinned : rest).push(r);
+  for (const r of rows) (isPinned(r.task) ? pinned : rest).push(r);
   return [...pinned, ...rest];
+}
+
+/** The task attribute that holds the My Day lists a task is pinned in. */
+export const PINS_ATTR = 'myday_pins';
+
+/** The lists `task` is pinned in (anything malformed in the bag reads as none). */
+export function pinnedLists(task: Node): MyDayListKey[] {
+  const raw = task.attributes[PINS_ATTR];
+  return Array.isArray(raw) ? raw.filter(isMyDayListKey) : [];
+}
+
+export function isPinnedIn(task: Node, list: MyDayListKey): boolean {
+  return pinnedLists(task).includes(list);
+}
+
+/**
+ * The task's attribute bag with it pinned in (or unpinned from) `list` — the
+ * whole bag, since `node.set_attributes` replaces it. The key is dropped once
+ * no list is left, so an unpinned task's bag is back to what it was.
+ */
+export function withPin(task: Node, list: MyDayListKey, pinned: boolean): Record<string, unknown> {
+  const lists = pinnedLists(task).filter((l) => l !== list);
+  if (pinned) lists.push(list);
+  const next: Record<string, unknown> = { ...task.attributes };
+  if (lists.length > 0) next[PINS_ATTR] = MYDAY_LIST_KEYS.filter((k) => lists.includes(k));
+  else delete next[PINS_ATTR];
+  return next;
 }
