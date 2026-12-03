@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import { attachGlassEdges } from '../glass-edges';
 import { ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
 import { useScrollFade } from './useScrollFade';
 
@@ -8,7 +9,7 @@ import { useScrollFade } from './useScrollFade';
  *
  * No scroll bar: the edge with more behind it fades out inside the card
  * (`useScrollFade`) and goes out of focus as it does (a blur strip over that
- * edge). The card keeps its border and shadow — only the rows inside are masked
+ * edge) — or, where WebGL is there, is drawn as glass (glass-edges.ts). The card keeps its border and shadow — only the rows inside are masked
  * — so it reads as a bubble with a list that fades, not a list that fades away.
  *
  * The limit is a HEIGHT, not a count: room for `maxRows` rows of two lines each
@@ -190,6 +191,13 @@ export function ScrollRows({
     };
   }, [ref]);
   useEffect(() => () => grow.current?.cancel(), []);
+  // glass ends where WebGL is there (the CSS fade otherwise): glass-edges.ts
+  useLayoutEffect(() => {
+    const c = card.current;
+    const ul = ref.current;
+    if (!c || !ul) return undefined;
+    return attachGlassEdges(c, ul);
+  }, [ref]);
 
   return (
     <div ref={card} className={`px-rows px-rows--scroll${className ? ` ${className}` : ''}`}>
