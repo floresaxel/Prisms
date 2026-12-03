@@ -73,6 +73,7 @@ import { listLayoutClass } from '../list-layout';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
+import { useTodayDate } from '../use-today-date';
 import { useVisibleRows } from '../visible-rows';
 
 /** Check a task off from its row: the row leaves with the completion flourish (row-exit.ts). */
@@ -92,6 +93,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // Status here is minute-stable; a single mount snapshot is enough (the reads
   // still re-run reactively when rows change).
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
+  // Which due dates are past does move while the screen stays open (the day resets).
+  const todayDate = useTodayDate();
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
@@ -226,7 +229,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             <ScrollRows testId="inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">{hydrated ? 'Nothing unassigned.' : 'Loading…'}</li>}
               {inboxNewestFirst.map((a) => (
-                <InboxRow key={a.id} activity={a} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
+                <InboxRow key={a.id} activity={a} todayDate={todayDate} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
               ))}
             </ScrollRows>
 
@@ -249,7 +252,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                   </button>
                   <ScrollRows className={collapsed ? 'px-hide' : undefined} id={`project-group-${g.project.id}`} testId={`project-group-${g.project.id}`} maxRows={inboxRows}>
                     {g.tasks.map((t) => (
-                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} commands={commands} detail={detail} />
+                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} todayDate={todayDate} commands={commands} detail={detail} />
                     ))}
                   </ScrollRows>
                 </div>
@@ -262,7 +265,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             <ScrollRows testId="status-available" maxRows={inboxRows}>
               {available.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
               {available.map((it) => (
-                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} commands={commands} detail={detail} onCheck={() => checkOffDone(commands, it.task.id)} />
+                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} todayDate={todayDate} commands={commands} detail={detail} onCheck={() => checkOffDone(commands, it.task.id)} />
               ))}
             </ScrollRows>
 
@@ -274,7 +277,10 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                     <li className="px-trow" key={b.task.id} {...detail.rowProps(b.task.id)}>
                       <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
                       <RunningDot running={running.has(b.task.id)} />
-                      <div className="px-t-main"><div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div></div>
+                      <div className="px-t-main">
+                        <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
+                        <DueLine date={b.task.due_date} todayDate={todayDate} />
+                      </div>
                       <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0] ?? 'blocked'}</span>
                     </li>
                   ))}
@@ -288,7 +294,10 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
               {inboxNewestFirst.map((a) => (
                 <li className="px-trow" key={a.id} {...detail.rowProps(a.id)}>
                   <InboxCheck activity={a} onComplete={() => setCompleting(a)} />
-                  <div className="px-t-main"><div className="px-t-title"><EditableTitle node={a} commands={commands} /></div></div>
+                  <div className="px-t-main">
+                    <div className="px-t-title"><EditableTitle node={a} commands={commands} /></div>
+                    <DueLine date={a.due_date} todayDate={todayDate} />
+                  </div>
                 </li>
               ))}
             </ScrollRows>
@@ -455,6 +464,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
   const tree = useNodeTree();
   const hydrated = useIsHydrated();
   const rows = useMemo(() => byDateRows(tree, deleted, mode), [tree, deleted, mode]);
+  const todayDate = useTodayDate();
   const nowMs = Date.now();
   const [failed, setFailed] = useState<string | null>(null);
   const togglePin = (task: Node) => {
@@ -476,7 +486,8 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
       <div className="px-t-meta">
         {r.projectTitle ? <span className="px-proj"><PentagonTone projectId={r.projectId} />{r.projectTitle}</span> : <span>Unassigned</span>}
         <span>{dayLabel(r.task.created_at, nowMs)}</span>
-        {r.state === 'open' && r.task.due_date && <DueDate date={r.task.due_date} />}
+        {/* red once past due — only while open: a done or deleted task's date is no longer due */}
+        {r.task.due_date && <DueDate date={r.task.due_date} todayDate={r.state === 'open' ? todayDate : undefined} />}
       </div>
     );
     if (r.state === 'deleted') {
@@ -589,7 +600,17 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
   );
 }
 
-function InboxRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
+/** The meta line of a row that has nothing else to say there: its due date, if it has one. */
+function DueLine({ date, todayDate }: { date: string | null; todayDate: string }) {
+  if (date === null) return null;
+  return (
+    <div className="px-t-meta">
+      <DueDate date={date} todayDate={todayDate} />
+    </div>
+  );
+}
+
+function InboxRow({ activity, todayDate, targets, newProject, commands, detail, onComplete }: { activity: Node; todayDate: string; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
   // Nothing preselected: the picker reads "Assign project" until one is chosen,
   // and Assign stays off. A choice whose project has since gone counts as none.
   const [parentId, setParentId] = useState('');
@@ -601,7 +622,10 @@ function InboxRow({ activity, targets, newProject, commands, detail, onComplete 
   return (
     <li className="px-trow px-trow--inbox" {...detail.rowProps(activity.id)}>
       <InboxCheck activity={activity} onComplete={onComplete} />
-      <div className="px-t-main"><div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div></div>
+      <div className="px-t-main">
+        <div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div>
+        <DueLine date={activity.due_date} todayDate={todayDate} />
+      </div>
       <span className="px-promote">
         <ProjectPicker
           targets={targets}
@@ -628,7 +652,7 @@ function InboxRow({ activity, targets, newProject, commands, detail, onComplete 
   );
 }
 
-function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item: MyDayItem; running: boolean; commands: PrismsCommands; detail: TaskDetailApi; onCheck: () => void }) {
+function AvailableStatusRow({ item, running, todayDate, commands, detail, onCheck }: { item: MyDayItem; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; onCheck: () => void }) {
   return (
     <li className="px-trow" {...detail.rowProps(item.task.id)}>
       <button className="px-ckb" data-testid={`task-check-${item.task.id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
@@ -637,6 +661,7 @@ function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item
         <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
         <div className="px-t-meta">
           {item.projectTitle && <span className="px-proj"><PentagonTone projectId={item.projectId} />{item.projectTitle}</span>}
+          {item.task.due_date && <DueDate date={item.task.due_date} todayDate={todayDate} />}
           {item.priority !== null && <span className="px-prio">prio {item.priority.toFixed(1)}</span>}
         </div>
       </div>
@@ -644,7 +669,7 @@ function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item
   );
 }
 
-function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; commands: PrismsCommands; detail: TaskDetailApi }) {
+function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi }) {
   const [open, setOpen] = useState(false);
   const isBlocked = status === 'blocked';
   const location = locationOf(task);
@@ -657,7 +682,7 @@ function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: 
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}><EditableTitle node={task} commands={commands} /></div>
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}
-            {task.due_date && <DueDate date={task.due_date} />}
+            {task.due_date && <DueDate date={task.due_date} todayDate={todayDate} />}
             {location !== '' && <span className="px-t-loc" title={location}><Ic name="pin" />{location}</span>}
           </div>
         </div>

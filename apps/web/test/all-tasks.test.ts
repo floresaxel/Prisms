@@ -4,7 +4,7 @@
 import { buildTreeIndex, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
-import { ALL_TASKS_PIN_ATTR, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin } from '../src/all-tasks';
+import { ALL_TASKS_PIN_ATTR, byDateRows, isByDateMode, isPinnedOnAllTasks, madeNewestFirst, withAllTasksPin } from '../src/all-tasks';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -49,6 +49,15 @@ describe('byDateRows', () => {
     expect(got.map((r) => r.task.title)).toEqual(['Fix POV slips', 'Rewrite opening', 'Loose idea', 'Write ch. 12', 'Write ch. 11']);
     expect(got[1]!.projectTitle).toBe('Revise act one'); // through the milestone
     expect(got[2]!.projectId).toBeNull(); // an Unassigned capture
+  });
+});
+
+describe('madeNewestFirst', () => {
+  it('orders by the instant, whatever form each timestamp is written in', () => {
+    const local = { ...ids.t2, created_at: '2026-12-03T12:23:28.500Z' } as Node; // as written on this device
+    const synced = { ...ids.t3, created_at: '2026-12-03 12:23:28.654411+00' } as Node; // as the server sends it
+    expect([local, synced].sort(madeNewestFirst).map((n) => n.id)).toEqual([ids.t3.id, ids.t2.id]);
+    expect([synced, local].sort(madeNewestFirst).map((n) => n.id)).toEqual([ids.t3.id, ids.t2.id]);
   });
 });
 
