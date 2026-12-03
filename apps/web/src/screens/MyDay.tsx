@@ -73,7 +73,7 @@ import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
-import { markCompleted } from '../row-exit';
+import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
 
@@ -236,7 +236,10 @@ function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: 
   const id = item.task.id;
   return (
     <li className="px-trow px-trow--done" data-testid={`myday-done-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
-      <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(id)}><Ic name="check" /></button>
+      <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => {
+          markReopened(id); // it opens back into Available now with the reopen sound
+          void commands.uncheck(id);
+        }}><Ic name="check" /></button>
       <div className="px-t-main">
         <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
         <div className="px-t-meta">
@@ -554,11 +557,12 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
               <button className="px-sec px-sec--clps" data-testid="sec-done" aria-expanded={!doneCollapsed} onClick={toggleDone}>
                 <Ic name="chevd" className="px-ic px-sec-cv" /> Done today <span className="px-sec-cnt">· {done.length}</span><span className="px-sec-ln" />
               </button>
-              <ul className={`px-rows${doneCollapsed ? ' px-hide' : ''}`} data-testid="done-list">
+              {/* as tall as Available now at most, scrolling (with its glass ends) for the rest */}
+              <ScrollRows testId="done-list" maxRows={availableRows} className={doneCollapsed ? 'px-hide' : undefined}>
                 {done.map((d) => (
                   <DoneRow key={d.task.id} item={d} tree={ctxFacts.tree} commands={commands} detail={detail} />
                 ))}
-              </ul>
+              </ScrollRows>
             </>
           )}
         </div>

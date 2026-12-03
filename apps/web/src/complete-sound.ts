@@ -156,15 +156,68 @@ export function warmCompleteSoundOnFirstGesture(): void {
  * soon as it is up, on what is left of the wait.
  */
 export function playCompleteSound(inMs = 0): void {
+  scheduleSound(inMs, DING_PEAK_S, (ctx, dest, t) => ding(ctx, dest, t, DING_HZ, 0.04, DING_RING_S));
+}
+
+/**
+ * Run `make` with the context time to start a sound at, so that its peak — `peakS`
+ * after its start — is HEARD `inMs` from now: the context's reported output latency
+ * is taken off, and a context still starting plays on what is left of the wait.
+ */
+function scheduleSound(inMs: number, peakS: number, make: (ctx: AudioContext, dest: AudioNode, t: number) => void): void {
   const ctx = audio();
   if (!ctx || !out) return;
   const dest = out;
   const due = performance.now() + inMs;
   const strike = () => {
     const latency = (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0);
-    const lead = (due - performance.now()) / 1000 - DING_PEAK_S - latency;
-    ding(ctx, dest, ctx.currentTime + Math.max(MIN_LEAD_S, lead), DING_HZ, 0.04, DING_RING_S);
+    const lead = (due - performance.now()) / 1000 - peakS - latency;
+    make(ctx, dest, ctx.currentTime + Math.max(MIN_LEAD_S, lead));
   };
   if (ctx.state === 'running') strike();
   else void ctx.resume().then(strike, () => undefined);
+}
+
+/**
+ * The sound of REOPENING a done task — the ding's counterpart, so it reads as
+ * "back on the list", not "done": two soft, round notes rising a fourth, E6 then
+ * A6 (the ding's own pitch, so the two belong together), swelled in rather than
+ * struck — no tap, no glint — quieter, and shorter (gone in about 0.35 s).
+ */
+export const REOPEN_HZ: readonly [number, number] = [1318.5, 1760];
+/** The gap between the two notes (s), and how long after the second note starts it is at its fullest. */
+export const REOPEN_GAP_S = 0.07;
+const REOPEN_SWELL_S = 0.02;
+export const REOPEN_PEAK_S = REOPEN_GAP_S + REOPEN_SWELL_S;
+export const REOPEN_RING_S = 0.35;
+
+function swell(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: number, len: number): void {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 5000;
+  lp.Q.value = 0.5;
+  lp.connect(dest);
+  const partials: [number, number, number][] = [
+    [1, 1, len],
+    [1.003, 0.35, len * 0.85], // a slow, gentle shimmer
+    [2, 0.08, len * 0.4],
+  ];
+  for (const [m, amp, dec] of partials) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = f * m;
+    env(g, t, a * amp, REOPEN_SWELL_S, dec);
+    o.connect(g);
+    g.connect(lp);
+    o.start(t);
+    o.stop(t + dec + 0.03);
+  }
+}
+
+/** Play the reopen sound so that its second note is at its fullest `inMs` from now (as the row has opened). */
+export function playReopenSound(inMs = 0): void {
+  scheduleSound(inMs, REOPEN_PEAK_S, (ctx, dest, t) => {
+    swell(ctx, dest, t, REOPEN_HZ[0], 0.022, REOPEN_RING_S * 0.6);
+    swell(ctx, dest, t + REOPEN_GAP_S, REOPEN_HZ[1], 0.028, REOPEN_RING_S);
+  });
 }
