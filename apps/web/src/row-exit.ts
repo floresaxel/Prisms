@@ -126,26 +126,34 @@ function soundMarks(play: () => void) {
       }, DING_FALLBACK_MS);
       marks.set(taskId, entry);
     },
+    /** The row is one of a marked task's (without using the mark up)? */
+    has(row: HTMLElement): boolean {
+      return find(row) !== null;
+    },
     /** The row is one of a marked task's? Then the mark is used up, and says whether its sound is still to play. */
     take(row: HTMLElement): { sound: boolean } | null {
-      if (!row.matches('li.px-trow') || marks.size === 0) return null;
-      const now = Date.now();
-      for (const [id, entry] of marks) {
-        if (entry.until < now) {
-          marks.delete(id);
-          continue;
-        }
-        const sel = `[data-testid$="-${id}"]`;
-        if (row.matches(sel) || row.querySelector(sel)) {
-          marks.delete(id);
-          const sound = entry.fallback !== null; // not already played by the fallback
-          if (entry.fallback) clearTimeout(entry.fallback);
-          return { sound };
-        }
-      }
-      return null;
+      const id = find(row);
+      if (id === null) return null;
+      const entry = marks.get(id)!;
+      marks.delete(id);
+      const sound = entry.fallback !== null; // not already played by the fallback
+      if (entry.fallback) clearTimeout(entry.fallback);
+      return { sound };
     },
   };
+  function find(row: HTMLElement): string | null {
+    if (!row.matches('li.px-trow') || marks.size === 0) return null;
+    const now = Date.now();
+    for (const [id, entry] of marks) {
+      if (entry.until < now) {
+        marks.delete(id);
+        continue;
+      }
+      const sel = `[data-testid$="-${id}"]`;
+      if (row.matches(sel) || row.querySelector(sel)) return id;
+    }
+    return null;
+  }
 }
 
 const completing = soundMarks(() => playCompleteSound());
@@ -173,9 +181,18 @@ function takeCompletion(row: HTMLElement): { ding: boolean } | null {
  * its easing is fast at first, so it reaches nine-tenths of its height by then).
  */
 export const REOPEN_ARRIVE_MS = 110;
+/**
+ * Where no row of the reopened task opens into a list on screen (Tasks › Completed:
+ * its lists are on another tab), the sound goes with its done row closing away
+ * instead — the second note fullest halfway through ROW_EXIT_MS, as the row is
+ * closing fastest and the rows below slide up.
+ */
+export const REOPEN_LEAVE_MS = ROW_EXIT_MS / 2;
+/** How long a leaving done row leaves the sound to a row of the same task opening elsewhere on the page. */
+export const REOPEN_ARRIVAL_WAIT_MS = 50;
 const reopening = soundMarks(() => playReopenSound());
 
-/** Call from the click that reopens a done task: its row opens into its list with the reopen sound. */
+/** Call from the click that reopens a done task: the reopen sound goes with its row opening into its list (or, with none on screen, its done row closing away). */
 export function markReopened(taskId: string): void {
   reopening.mark(taskId);
 }
@@ -402,7 +419,19 @@ export function watchRowExits(root: HTMLElement | null): () => void {
           runGlass(ghost);
           collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
         } else if (ghost.classList.contains(CARD_CLASS)) depart(ghost);
-        else collapse(ghost);
+        else {
+          collapse(ghost);
+          // A reopened task whose row opens nowhere: its done row closing away is the
+          // moment the sound goes with. Another list on the page can re-render a beat
+          // later than this one, so the row opening into it gets REOPEN_ARRIVAL_WAIT_MS
+          // to claim the sound first; then this plays, on what is left of its timing.
+          if (reopening.has(node)) {
+            const leftAt = performance.now();
+            setTimeout(() => {
+              if (reopening.take(node)?.sound) playReopenSound(Math.max(0, REOPEN_LEAVE_MS - (performance.now() - leftAt)));
+            }, REOPEN_ARRIVAL_WAIT_MS);
+          }
+        }
       });
     }
   });
