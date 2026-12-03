@@ -46,13 +46,23 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
               {view.habit.mastery_target_hours !== null ? ` · ${Math.min(100, Math.round((view.practice.hours / view.habit.mastery_target_hours) * 100))}% to ${view.habit.mastery_target_hours}h` : ''}
             </Muted>
           )}
-          <Btn
-            title={view.doneToday ? 'Done ✓' : 'Check off'}
-            variant="primary"
-            disabled={view.doneToday}
-            testID={`habit-check-${view.habit.id}`}
-            onPress={() => void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: fact.today(now) })}
-          />
+          {view.quota ? (
+            // time quota: met by the clock, never by a check-off
+            <Row>
+              <View style={{ flex: 1 }}><Meter fill={view.quota.fill} /></View>
+              <Muted testID={`quota-${view.habit.id}`}>
+                {formatMinutes(view.quota.minutes)}/{formatMinutes(view.quota.quotaMinutes)} · {view.quota.nodeTitle}{view.quota.met ? ' ✓' : ''}
+              </Muted>
+            </Row>
+          ) : (
+            <Btn
+              title={view.doneToday ? 'Done ✓' : 'Check off'}
+              variant="primary"
+              disabled={view.doneToday}
+              testID={`habit-check-${view.habit.id}`}
+              onPress={() => void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: fact.today(now) })}
+            />
+          )}
         </Card>
       ))}
     </Screen>

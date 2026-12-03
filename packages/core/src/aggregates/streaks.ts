@@ -40,6 +40,7 @@ import { isoToEpochMillis, type Instant } from '../time/instant';
 
 import { habitTaskIds } from './practice';
 import { occurrenceDates } from './occurrences';
+import { isQuotaHabit, quotaStreak } from './quota';
 
 export interface StreakValue {
   current: number;
@@ -245,6 +246,10 @@ function computeStreak(inputs: StreakInputs, today: IsoDate): StreakValue {
 }
 
 export function canonicalStreak(inputs: StreakInputs, now: Instant): StreakValue {
+  // A time-quota habit is met by clocked time, not check-offs (aggregates/quota.ts).
+  if (isQuotaHabit(inputs.habit)) {
+    return quotaStreak(inputs.habit, inputs.nodes ?? [], inputs.time_entries ?? [], inputs.settings, now);
+  }
   const today = bucketDate(now, inputs.settings.day_reset_hour, inputs.settings.timezone);
   return computeStreak(inputs, today);
 }
@@ -263,6 +268,7 @@ export function incrementalStreak(
   const today = bucketDate(now, inputs.settings.day_reset_hour, inputs.settings.timezone);
   const mode = inputs.habit.streak_mode;
   if (
+    isQuotaHabit(inputs.habit) ||
     prev.computedThrough !== today ||
     completion.habit_id !== inputs.habit.id ||
     completion.deleted_at !== null ||

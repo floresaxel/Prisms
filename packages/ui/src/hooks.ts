@@ -14,6 +14,8 @@ import {
   canonicalBurndown,
   canonicalCompletion,
   canonicalPractice,
+  canonicalQuota,
+  type QuotaValue,
   canonicalProgress,
   canonicalStreak,
   loggedMinutesByProject,
@@ -942,8 +944,13 @@ export interface HabitView {
   dailyTargetMinutes: number | null;
   /** 0..1 (capped at 1) when a daily target is set; null otherwise. */
   ringFill: number | null;
-  /** A completion exists for today's bucket. */
+  /** A completion exists for today's bucket (quota habits: this period's quota is met). */
   doneToday: boolean;
+  /**
+   * Time-quota habits: this period's clocked minutes under the quota node
+   * (running timer included) — the ring and streak follow it. null otherwise.
+   */
+  quota: (QuotaValue & { nodeTitle: string; nodeType: Node['node_type'] | null }) | null;
   /** Live yes/no/pending tally across this habit's confirmable-tag placements (Phase 4b). */
   tagConfirmation: { yes: number; no: number; pending: number };
   /** computed_at of the latest server aggregate for this habit (freshness label). */
@@ -1011,14 +1018,17 @@ export function useHabits(now: Instant): HabitView[] {
       }
 
       const target = habit.daily_target_minutes;
+      const q = canonicalQuota(habit, nodes, entries, settings, now);
+      const quotaNode = q && habit.quota_node_id ? ctx.tree.byId.get(habit.quota_node_id) : undefined;
       views.push({
         habit,
-        streak,
+        streak: q ? q.streak : streak,
         practice,
         todayMinutes,
         dailyTargetMinutes: target,
-        ringFill: target && target > 0 ? Math.min(1, todayMinutes / target) : null,
-        doneToday: completions.some((c) => c.habit_id === habit.id && c.occurrence_date === today),
+        ringFill: q ? q.fill : target && target > 0 ? Math.min(1, todayMinutes / target) : null,
+        doneToday: q ? q.met : completions.some((c) => c.habit_id === habit.id && c.occurrence_date === today),
+        quota: q ? { ...q, nodeTitle: quotaNode?.title ?? 'Deleted', nodeType: quotaNode?.node_type ?? null } : null,
         tagConfirmation: tc,
         serverComputedAt: serverAt.get(habit.id) ?? null,
       });

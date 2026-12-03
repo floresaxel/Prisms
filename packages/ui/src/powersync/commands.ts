@@ -292,6 +292,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       dailyTargetMinutes?: number | null;
       masteryTargetHours?: number | null;
       levelThresholdsHours?: number[];
+      /** Time quota: clock `minutes` under `nodeId` (the vision or a project in it) every streak period. */
+      quota?: { nodeId: string; minutes: number } | null;
     }): Promise<string> {
       const id = newId();
       await run('habit.create', {
@@ -303,13 +305,28 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.dailyTargetMinutes != null ? { daily_target_minutes: input.dailyTargetMinutes } : {}),
         ...(input.masteryTargetHours != null ? { mastery_target_hours: input.masteryTargetHours } : {}),
         ...(input.levelThresholdsHours ? { level_thresholds_hours: input.levelThresholdsHours } : {}),
+        ...(input.quota ? { quota_node_id: input.quota.nodeId, quota_minutes: input.quota.minutes } : {}),
       });
       return id;
     },
-    async updateHabit(id: string, patch: { title?: string; rrule?: string; dailyTargetMinutes?: number | null; masteryTargetHours?: number | null; levelThresholdsHours?: number[] }): Promise<void> {
+    async updateHabit(id: string, patch: {
+      title?: string;
+      rrule?: string;
+      streakMode?: 'perfect_planned' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+      dailyTargetMinutes?: number | null;
+      masteryTargetHours?: number | null;
+      levelThresholdsHours?: number[];
+      /** null clears the quota. */
+      quota?: { nodeId: string; minutes: number } | null;
+    }): Promise<void> {
       const payload: Record<string, unknown> = { id };
       if (patch.title !== undefined) payload['title'] = patch.title;
       if (patch.rrule !== undefined) payload['rrule'] = patch.rrule;
+      if (patch.streakMode !== undefined) payload['streak_mode'] = patch.streakMode;
+      if ('quota' in patch) {
+        payload['quota_node_id'] = patch.quota?.nodeId ?? null;
+        payload['quota_minutes'] = patch.quota?.minutes ?? null;
+      }
       if ('dailyTargetMinutes' in patch) payload['daily_target_minutes'] = patch.dailyTargetMinutes ?? null;
       if ('masteryTargetHours' in patch) payload['mastery_target_hours'] = patch.masteryTargetHours ?? null;
       if (patch.levelThresholdsHours !== undefined) payload['level_thresholds_hours'] = patch.levelThresholdsHours;
