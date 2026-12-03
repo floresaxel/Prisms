@@ -7,12 +7,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), primeCompleteSound: vi.fn() }));
+vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), playReopenSound: vi.fn(), primeCompleteSound: vi.fn() }));
 
-import { playCompleteSound, primeCompleteSound } from '../src/complete-sound';
-import { CHECK_FULL_MS, DING_FALLBACK_MS, markCompleted, watchRowExits } from '../src/row-exit';
+import { playCompleteSound, playReopenSound, primeCompleteSound } from '../src/complete-sound';
+import { CHECK_FULL_MS, DING_FALLBACK_MS, markCompleted, markReopened, REOPEN_ARRIVE_MS, ROW_ENTER_MS, watchRowExits } from '../src/row-exit';
 
 const play = vi.mocked(playCompleteSound);
+const playReopen = vi.mocked(playReopenSound);
 const prime = vi.mocked(primeCompleteSound);
 let stop: () => void = () => {};
 const realAnimate = Element.prototype.animate;
@@ -31,6 +32,7 @@ function page(): { root: HTMLElement; list: HTMLUListElement } {
 beforeEach(() => {
   vi.useFakeTimers();
   play.mockClear();
+  playReopen.mockClear();
   prime.mockClear();
   Element.prototype.animate = vi.fn(() => ({ onfinish: null, oncancel: null }) as unknown as Animation);
 });
@@ -88,5 +90,58 @@ describe('the check-off ding', () => {
     await flush();
     expect(list.querySelector('.px-row-ghost--done')).not.toBeNull();
     expect(play).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the reopen sound', () => {
+  /** A row of task `id` arriving in the (settled) list, laid out `h` px tall. */
+  function arrive(list: HTMLElement, id: string, h = 40): void {
+    const row = document.createElement('li');
+    row.className = 'px-trow';
+    row.setAttribute('data-testid', `myday-row-${id}`);
+    row.getBoundingClientRect = () => ({ height: h }) as DOMRect;
+    list.append(row);
+  }
+
+  it('the reopen click only gets audio ready; the sound lands as the task’s row has opened into its list', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    markReopened('z');
+    expect(prime).toHaveBeenCalledTimes(1);
+    expect(playReopen).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    arrive(list, 'z');
+    await flush();
+    expect(playReopen).toHaveBeenCalledTimes(1);
+    expect(playReopen).toHaveBeenCalledWith(REOPEN_ARRIVE_MS);
+    expect(REOPEN_ARRIVE_MS).toBeLessThan(ROW_ENTER_MS); // the row's opening eases out: nearly there by then
+    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS * 2);
+    expect(playReopen).toHaveBeenCalledTimes(1);
+    expect(play).not.toHaveBeenCalled(); // not the ding
+  });
+
+  it('a row that cannot open (a folded list) sounds at once; no row at all, after the fallback', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    markReopened('folded');
+    arrive(list, 'folded', 0);
+    await flush();
+    expect(playReopen).toHaveBeenCalledWith();
+    playReopen.mockClear();
+    markReopened('nowhere');
+    await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
+    expect(playReopen).toHaveBeenCalledTimes(1);
+  });
+
+  it('another task’s row arriving keeps the mark', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    markReopened('mine');
+    arrive(list, 'other');
+    await flush();
+    expect(playReopen).not.toHaveBeenCalled();
+    arrive(list, 'mine');
+    await flush();
+    expect(playReopen).toHaveBeenCalledWith(REOPEN_ARRIVE_MS);
   });
 });

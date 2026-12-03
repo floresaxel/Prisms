@@ -30,7 +30,7 @@
  */
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
-import { playCompleteSound, primeCompleteSound } from './complete-sound';
+import { playCompleteSound, playReopenSound, primeCompleteSound } from './complete-sound';
 
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
@@ -106,7 +106,49 @@ export const CHECK_FULL_MS = 75 + 16;
 /** A check-off whose row never leaves a list (none on screen) still dings, this long after the click. */
 export const DING_FALLBACK_MS = 400;
 
-const completing = new Map<string, { until: number; fallback: ReturnType<typeof setTimeout> | null }>();
+/**
+ * Tasks a click has just checked off (or reopened), waiting for one of their rows
+ * to leave (or enter) a list. Each mark carries its sound: it plays with the row's
+ * animation — or after `DING_FALLBACK_MS` if no row of the task moves (none on
+ * screen), and never twice.
+ */
+function soundMarks(play: () => void) {
+  const marks = new Map<string, { until: number; fallback: ReturnType<typeof setTimeout> | null }>();
+  return {
+    mark(taskId: string): void {
+      primeCompleteSound(); // the click is the gesture browsers need to start audio
+      const prev = marks.get(taskId);
+      if (prev?.fallback) clearTimeout(prev.fallback);
+      const entry = { until: Date.now() + COMPLETE_MARK_TTL_MS, fallback: null as ReturnType<typeof setTimeout> | null };
+      entry.fallback = setTimeout(() => {
+        entry.fallback = null;
+        play();
+      }, DING_FALLBACK_MS);
+      marks.set(taskId, entry);
+    },
+    /** The row is one of a marked task's? Then the mark is used up, and says whether its sound is still to play. */
+    take(row: HTMLElement): { sound: boolean } | null {
+      if (!row.matches('li.px-trow') || marks.size === 0) return null;
+      const now = Date.now();
+      for (const [id, entry] of marks) {
+        if (entry.until < now) {
+          marks.delete(id);
+          continue;
+        }
+        const sel = `[data-testid$="-${id}"]`;
+        if (row.matches(sel) || row.querySelector(sel)) {
+          marks.delete(id);
+          const sound = entry.fallback !== null; // not already played by the fallback
+          if (entry.fallback) clearTimeout(entry.fallback);
+          return { sound };
+        }
+      }
+      return null;
+    },
+  };
+}
+
+const completing = soundMarks(() => playCompleteSound());
 
 /**
  * Call from the click that checks a task off: its row leaves with the completion
@@ -115,38 +157,27 @@ const completing = new Map<string, { until: number; fallback: ReturnType<typeof 
  * row — and plays anyway after DING_FALLBACK_MS if no row of the task leaves a list.
  */
 export function markCompleted(taskId: string): void {
-  primeCompleteSound();
-  const prev = completing.get(taskId);
-  if (prev?.fallback) clearTimeout(prev.fallback);
-  const entry = {
-    until: Date.now() + COMPLETE_MARK_TTL_MS,
-    fallback: null as ReturnType<typeof setTimeout> | null,
-  };
-  entry.fallback = setTimeout(() => {
-    entry.fallback = null;
-    playCompleteSound();
-  }, DING_FALLBACK_MS);
-  completing.set(taskId, entry);
+  completing.mark(taskId);
 }
 
 /** The row is a check-off's to celebrate? Then the mark is used up, and says whether its ding is still to play. */
 function takeCompletion(row: HTMLElement): { ding: boolean } | null {
-  if (!row.matches('li.px-trow')) return null;
-  const now = Date.now();
-  for (const [id, entry] of completing) {
-    if (entry.until < now) {
-      completing.delete(id);
-      continue;
-    }
-    const sel = `[data-testid$="-${id}"]`;
-    if (row.matches(sel) || row.querySelector(sel)) {
-      completing.delete(id);
-      const ding = entry.fallback !== null; // not already played by the fallback
-      if (entry.fallback) clearTimeout(entry.fallback);
-      return { ding };
-    }
-  }
-  return null;
+  const t = completing.take(row);
+  return t && { ding: t.sound };
+}
+
+/**
+ * A reopened task's row opens back into its list (Available now) with a sound of
+ * its own — softer than the ding and rising: two notes, the second landing as
+ * the row has all but finished opening (`REOPEN_ARRIVE_MS` into ROW_ENTER_MS —
+ * its easing is fast at first, so it reaches nine-tenths of its height by then).
+ */
+export const REOPEN_ARRIVE_MS = 110;
+const reopening = soundMarks(() => playReopenSound());
+
+/** Call from the click that reopens a done task: its row opens into its list with the reopen sound. */
+export function markReopened(taskId: string): void {
+  reopening.mark(taskId);
 }
 
 /** Dress a ghost as a completed task: a filled, drawn check, with the ding peaking as it fills. (The glass runs once it is in place.) */
@@ -267,9 +298,10 @@ export const ROW_ENTER_END = 'px-row-in-end';
 
 const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}`;
 
-function open(row: HTMLElement): void {
+/** Open `row` into its list; false when it can't (not laid out: a folded list). */
+function open(row: HTMLElement): boolean {
   const h = row.getBoundingClientRect().height;
-  if (!(h > 0)) return; // not laid out (a folded list)
+  if (!(h > 0)) return false; // not laid out (a folded list)
   const cs = getComputedStyle(row);
   row.classList.add(ROW_ENTER_CLASS);
   const grow = row.animate(
@@ -290,6 +322,7 @@ function open(row: HTMLElement): void {
     duration: ROW_ENTER_TINT_MS,
     easing: 'ease-out',
   });
+  return true;
 }
 
 /** Watch `root` for list rows being removed or added and animate them out or in. Returns the stop function. */
@@ -333,8 +366,15 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
         if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
-        if (row.classList.contains(CARD_CLASS)) arrive(row);
-        else open(row);
+        if (row.classList.contains(CARD_CLASS)) {
+          arrive(row);
+          continue;
+        }
+        const reopened = reopening.take(row);
+        // the sound lands as the row has opened (or at once, if it can't open: a folded list)
+        if (open(row)) {
+          if (reopened?.sound) playReopenSound(REOPEN_ARRIVE_MS);
+        } else if (reopened?.sound) playReopenSound();
       }
     }
   };

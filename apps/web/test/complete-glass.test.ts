@@ -122,6 +122,21 @@ describe('the ding', () => {
     expect(starts[0]).toBeCloseTo(5 + 0.041 - 0.003, 6);
   });
 
+  it('the reopen sound: two soft notes rising a fourth to the ding’s A6, the second fullest when asked', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { playReopenSound: reopen, REOPEN_GAP_S, REOPEN_PEAK_S, REOPEN_RING_S } = await fresh('running', { base: 0.01, output: 0.01 });
+    reopen(200);
+    await Promise.resolve();
+    const first = 5 + 0.2 - REOPEN_PEAK_S - 0.02;
+    expect(Math.min(...starts)).toBeCloseTo(first, 6);
+    expect(Math.max(...starts)).toBeCloseTo(first + REOPEN_GAP_S, 6);
+    expect(Math.min(...freqs)).toBeCloseTo(1318.5, 1); // E6
+    expect(freqs).toContain(1760); // A6
+    expect(Math.max(...freqs)).toBeLessThan(1760 * 2.01); // round: no high glint
+    expect(Math.max(...stops)).toBeLessThanOrEqual(first + REOPEN_GAP_S + REOPEN_RING_S + 0.05); // shorter than the ding
+    expect(REOPEN_RING_S).toBeLessThan(DING_RING_S);
+  });
+
   it('gets audio running on the page’s first pointer-down, before any task is checked off', async () => {
     const { warmCompleteSoundOnFirstGesture } = await fresh('suspended');
     warmCompleteSoundOnFirstGesture();
