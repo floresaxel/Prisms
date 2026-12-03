@@ -17,6 +17,8 @@ import {
   canonicalProgress,
   canonicalStreak,
   loggedMinutesByProject,
+  loggedTimeByDay,
+  type LoggedDay,
   childrenOf,
   computeDayLog,
   computeDayLogsByDate,
@@ -516,6 +518,24 @@ export function useProjectLoggedMinutes(): ReadonlyMap<string, number> {
   const { factContext: ctx, rows } = usePrismsData();
   const entryRows = rows.time_entries;
   return useMemo(() => loggedMinutesByProject(ctx.tree, entryRows.map(toTimeEntry)), [ctx, entryRows]);
+}
+
+/**
+ * Time logged per day, and per project within each day, newest day first
+ * (`loggedTimeByDay`): split-focus shares respected, an entry on the day it
+ * started (after the reset hour), and running timers counted up to `now` so the
+ * Dashboard counter moves while you work. `today` is the current day's bucket.
+ */
+export function useLoggedTimeByDay(now: Instant): { today: IsoDate; days: LoggedDay[] } {
+  const { factContext: ctx, rows } = usePrismsData();
+  const entryRows = rows.time_entries;
+  return useMemo(() => {
+    const settings = { dayResetHour: ctx.dayResetHour, timezone: ctx.timezone };
+    return {
+      today: bucketDate(now, ctx.dayResetHour, ctx.timezone),
+      days: loggedTimeByDay(ctx.tree, entryRows.map(toTimeEntry), settings, now),
+    };
+  }, [ctx, entryRows, now]);
 }
 
 export interface ProjectTasksGroup {
