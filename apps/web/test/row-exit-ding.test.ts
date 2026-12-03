@@ -7,9 +7,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), playReopenSound: vi.fn(), primeCompleteSound: vi.fn() }));
+vi.mock('../src/complete-sound', () => ({ playCompleteSound: vi.fn(), playReopenSound: vi.fn(), primeCompleteSound: vi.fn(), REOPEN_PEAK_S: 0.09 }));
 
-import { playCompleteSound, playReopenSound, primeCompleteSound } from '../src/complete-sound';
+import { playCompleteSound, playReopenSound, primeCompleteSound, REOPEN_PEAK_S } from '../src/complete-sound';
 import {
   CHECK_FULL_MS,
   DING_FALLBACK_MS,
@@ -157,7 +157,9 @@ describe('the reopen sound', () => {
     const at = playReopen.mock.calls[0]![0]!;
     expect(at).toBeGreaterThanOrEqual(0);
     expect(at).toBeLessThanOrEqual(REOPEN_LEAVE_MS);
-    expect(REOPEN_LEAVE_MS).toBe(ROW_EXIT_MS / 2);
+    // while the row is still closing, and reachable after the wait and the sound's own rise
+    expect(REOPEN_LEAVE_MS).toBeLessThan(ROW_EXIT_MS);
+    expect(REOPEN_LEAVE_MS).toBeGreaterThanOrEqual(REOPEN_ARRIVAL_WAIT_MS + REOPEN_PEAK_S * 1000);
     await vi.advanceTimersByTimeAsync(DING_FALLBACK_MS);
     expect(playReopen).toHaveBeenCalledTimes(1);
   });

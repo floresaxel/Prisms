@@ -184,10 +184,12 @@ export const REOPEN_ARRIVE_MS = 110;
 /**
  * Where no row of the reopened task opens into a list on screen (Tasks › Completed:
  * its lists are on another tab), the sound goes with its done row closing away
- * instead — the second note fullest halfway through ROW_EXIT_MS, as the row is
- * closing fastest and the rows below slide up.
+ * instead — the second note fullest 150 ms into ROW_EXIT_MS, as the row has mostly
+ * closed and the rows below are sliding up. (No sooner: the leaving row first waits
+ * REOPEN_ARRIVAL_WAIT_MS for a row opening elsewhere, and the sound's own rise to
+ * its peak — REOPEN_PEAK_S — comes after that.)
  */
-export const REOPEN_LEAVE_MS = ROW_EXIT_MS / 2;
+export const REOPEN_LEAVE_MS = 150;
 /** How long a leaving done row leaves the sound to a row of the same task opening elsewhere on the page. */
 export const REOPEN_ARRIVAL_WAIT_MS = 50;
 const reopening = soundMarks(() => playReopenSound());
