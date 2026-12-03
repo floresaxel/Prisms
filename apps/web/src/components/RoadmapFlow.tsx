@@ -65,6 +65,7 @@ import {
 import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 
 import { useTabSwap } from './tabSwap';
+import { VisionMark } from './VisionMark';
 
 export type OtherView = Exclude<RoadmapView, 'flow'>;
 /** The view switch, in the builder's order: the builder first, then the read-only views. */
@@ -1291,7 +1292,7 @@ export function RoadmapFlow({
             <div className="px-rb-vision">
               <span className="px-rf-eyebrow">Vision</span>
               {visionColor && (
-                <span className="px-swatch px-swatch--sm" data-testid="rm-vision-swatch" data-color={visionColor.name} style={{ background: visionColor.hex }} />
+                <VisionMark hex={visionColor.hex} color={visionColor.name} testId="rm-vision-swatch" />
               )}
               <button type="button" className="px-rb-vision-link" data-testid="rm-vision-name" onClick={clearSel}>
                 {vision ? vision.title : 'No vision'}

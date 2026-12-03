@@ -1,6 +1,6 @@
 /**
- * A vision's mark on the Vision tab: a double pentagon. The solid pentagon in the
- * vision's colour (the size the small vision chip has always had, 12px tall), with
+ * A vision's small mark (Vision tab, Roadmap tab): a double pentagon. The solid
+ * pentagon in the vision's colour (the size the small vision chip had, 12px tall), with
  * a thin outline pentagon around it, offset evenly from every side, same colour.
  *
  * An inline SVG, not a CSS clip-path: a non-rectangular clip-path gets its own
@@ -8,7 +8,7 @@
  */
 import { offsetRadius, PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 
-/** The solid pentagon's height in px (= the old `.px-swatch--sm`). */
+/** The solid pentagon's height in px (= the old clip-path chip, `.px-swatch--sm`). */
 const SOLID_HEIGHT = 12;
 /** Space between the solid pentagon's sides and the outline's inner edge, px. */
 const GAP = 1.5;

@@ -69,9 +69,10 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   expect(await style(ready.first(), 'stroke')).toBe(RED); // the card's, and the legend's, share it
   expect(await style(board.locator('.px-rf-door--ready polygon').last(), 'stroke')).toBe(RED);
 
-  // ── the vision's colour chip is a pentagon too (not a rounded square), in the vision's colour ──
+  // ── the vision's mark is a double pentagon (solid + offset outline), in the vision's colour ──
   const swatch = page.getByTestId('rm-vision-swatch');
   await expect(swatch).toBeVisible();
-  expect(await style(swatch, 'backgroundColor')).toBe(RED);
-  expect(await swatch.evaluate((el) => getComputedStyle(el).clipPath)).toContain('polygon(');
+  expect(await style(swatch, 'fill')).toBe(RED);
+  await expect(swatch.locator('.px-vmark-solid')).toHaveCount(1);
+  await expect(swatch.locator('.px-vmark-ring')).toHaveCount(1);
 });

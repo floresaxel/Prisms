@@ -45,6 +45,7 @@ import {
 
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
+import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
 
@@ -136,7 +137,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         }}
       />
       <label className="px-scope">
-        <span className="px-swatch px-swatch--sm" style={{ background: solid(visionColorOf(tree.byId.get(formVision))) }} />
+        <VisionMark hex={solid(visionColorOf(tree.byId.get(formVision)))} />
         <select data-testid="rm-roadmap-vision" value={formVision} onChange={(e) => setCreatingIn(e.target.value)}>
           {visions.map((v) => (
             <option key={v.id} value={v.id}>
@@ -207,7 +208,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           return (
             <div key={g.vision?.id ?? 'none'} className="px-rm-group" style={{ ['--px-rm-pc' as string]: solid(color) }}>
               <span className="px-rm-group-head" title={g.vision?.description || undefined}>
-                <span className="px-swatch px-swatch--sm" style={{ background: solid(color) }} />
+                <VisionMark hex={solid(color)} />
                 {g.vision ? g.vision.title : 'No vision'}
                 {horizon && <span className="px-rm-group-h"> · {horizon}</span>}
               </span>
@@ -560,7 +561,7 @@ function RoadmapDialog({
           Vision
         </label>
         <label className="px-scope">
-          <span className="px-swatch px-swatch--sm" style={{ background: solid(color) }} />
+          <VisionMark hex={solid(color)} />
           <select
             id="rm-d-vision"
             data-testid="rm-dialog-vision"
