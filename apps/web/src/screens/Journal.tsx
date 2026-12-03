@@ -88,11 +88,16 @@ interface JournalItem {
   entry: JournalEntry | null;
 }
 
+/** What the user wrote that can head a row — the title, else the first line; '' = neither. */
+const ownTitleOf = (entry: JournalEntry | null): string =>
+  entry ? entry.title.trim() || noteTitle(entry.content) : '';
+
 /** A day's row in either list: date, title, and the note's tags as quiet chips. */
 function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boolean; onSelect: () => void }) {
   const titleFormat = useNoteTitleFormatPref();
   const { date, entry } = item;
   const tags = entry?.tags ?? [];
+  const own = ownTitleOf(entry);
   return (
     <button
       className={`px-jn-d${selected ? ' px-jn-d--sel' : ''}`}
@@ -103,8 +108,8 @@ function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boo
       <span className="px-jn-d-date">{dayLabel(date)}</span>
       {/* a named note shows its NAME; an untitled one still shows its first line,
           which is more use than "Note · <date>". */}
-      <span className="px-jn-d-title">
-        {entry?.title.trim() || (entry ? noteTitle(entry.content) : '') || noteHeadingOf(date, titleFormat)}
+      <span className={`px-jn-d-title${own ? '' : ' px-jn-d-title--auto'}`}>
+        {own || noteHeadingOf(date, titleFormat)}
       </span>
       {tags.length > 0 && (
         <span className="px-jn-d-tags" data-testid={`journal-day-tags-${date}`}>
@@ -137,7 +142,8 @@ function TodayRow({
   onSelect: () => void;
 }) {
   const titleFormat = useNoteTitleFormatPref();
-  const preview = entry ? entry.title.trim() || noteTitle(entry.content) || noteHeadingOf(date, titleFormat) : active ? noteHeadingOf(date, titleFormat) : null;
+  const own = ownTitleOf(entry);
+  const preview = own || (entry || active ? noteHeadingOf(date, titleFormat) : null);
   return (
     <div className="px-jn-today-wrap">
       <button
@@ -149,7 +155,7 @@ function TodayRow({
       >
         <span className="px-jn-d-date">Today · {dayLabel(date)}</span>
         {preview !== null ? (
-          <span className="px-jn-d-title">{preview}</span>
+          <span className={`px-jn-d-title${own ? '' : ' px-jn-d-title--auto'}`}>{preview}</span>
         ) : (
           <span className="px-jn-d-title px-jn-today-empty" data-testid="journal-today-empty">No note yet</span>
         )}
