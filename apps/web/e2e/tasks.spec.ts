@@ -326,8 +326,11 @@ test('By date: All lists everything newest first (deleted too, with Restore); Op
   }
   await page.getByTestId('tasks-tab-bydate').click();
   const list = page.getByTestId('bydate-list');
-  const titles = () => list.locator('li .px-t-title');
-  const row = (t: string) => list.locator('li', { hasText: t });
+  // a row that leaves (deleted, checked off, swapped for its "deleted" form) keeps an
+  // inert ghost copy while it collapses (row-exit.ts): look only at the live rows
+  const live = 'li:not(.px-row-ghost)';
+  const titles = () => list.locator(`${live} .px-t-title`);
+  const row = (t: string) => list.locator(live, { hasText: t });
   await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'all');
   await expect(titles()).toHaveText(['Fourth made', 'Third made', 'Second made', 'First made']);
 
