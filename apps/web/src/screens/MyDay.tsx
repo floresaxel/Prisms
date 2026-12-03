@@ -1,8 +1,10 @@
 /**
- * My Day (§1.2, web redesign W2/D5) — the re-skinned worklist. Three sections:
- * Available now (white cards, sorted by parent-project priority from the decision
- * board), Blocked (muted) and Done today (the same white rows as Available now,
- * struck through) — both collapsed by default, state per view in localStorage. Each running task (split focus: up to MAX_OPEN_TIMERS at once)
+ * My Day (§1.2, web redesign W2/D5) — the re-skinned worklist. The main card's
+ * title is a dropdown of which list it shows (myday-lists.ts): All Available (the
+ * default), Blocked, Bottlenecks or Overdue — newest task first, Bottlenecks by
+ * how many tasks each holds up. A pin at each row's right end keeps that task at
+ * the top of that list, on every device (stored on the task). Done today (the same white rows, struck
+ * through) is collapsed by default, state in localStorage. Each running task (split focus: up to MAX_OPEN_TIMERS at once)
  * lifts into its own run card with its own Clock out; clocking into another task
  * while one runs asks whether to switch or split (TimersProvider). The topbar
  * pill still clocks out from anywhere (D7). A right rail shows today's plan (with suggestion accept/
@@ -12,7 +14,7 @@
  * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
  * completes it at once, as on Tasks — no confirmation.
  */
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import {
   ancestorsOf,
@@ -47,6 +49,7 @@ import {
   useTaskStepsByTask,
   useTimeBlocksForDay,
   Ic,
+  type BlockedTask,
   type CommandContext,
   type DoneTodayItem,
   type MyDayItem,
@@ -57,7 +60,9 @@ import {
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
+import { ListPicker } from '../components/ListPicker';
 import { ProjectDot } from '../components/ProjectDot';
+import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
 import { ProjectPicker } from '../components/ProjectPicker';
 import { ScrollRows } from '../components/ScrollRows';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
@@ -73,6 +78,7 @@ import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
+import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -101,6 +107,26 @@ function useCollapsed(key: string): [boolean, () => void] {
       return next;
     });
   return [collapsed, toggle];
+}
+
+const LIST_KEY = 'prisms.myday.list';
+
+/** The list last picked in the main card's title, remembered per device. */
+function readSavedList(): MyDayListKey {
+  try {
+    const v = localStorage.getItem(LIST_KEY);
+    return isMyDayListKey(v) ? v : DEFAULT_MYDAY_LIST;
+  } catch {
+    return DEFAULT_MYDAY_LIST;
+  }
+}
+
+function saveList(key: MyDayListKey) {
+  try {
+    localStorage.setItem(LIST_KEY, key);
+  } catch {
+    /* the choice is remembered best-effort */
+  }
 }
 
 /**
@@ -193,12 +219,41 @@ const NO_STEPS: readonly TaskStep[] = [];
  * a bare task gets its first one). Clicking it expands the checklist under the
  * row; the same open state follows the task into its run card when clocked in.
  */
-function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: () => void; onCheck: () => void; onClockIn: () => void }) {
+/**
+ * The pin at a row's right end: pinned, the task sits at the top of the list it
+ * was pinned in. Faint until hovered; blue and filled-in while pinned.
+ */
+function PinButton({ id, pinned, onToggle }: { id: string; pinned: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`px-row-pin${pinned ? ' px-row-pin--on' : ''}`}
+      data-testid={`pin-${id}`}
+      aria-pressed={pinned}
+      aria-label={pinned ? 'Unpin' : 'Pin to top'}
+      title={pinned ? 'Unpin' : 'Pin to the top of this list'}
+      onClick={onToggle}
+    >
+      <Ic name="pin" />
+    </button>
+  );
+}
+
+/** Bottlenecks: how many open tasks wait on this one. */
+function HoldsUpTag({ id, count }: { id: string; count: number }) {
+  return (
+    <span className="px-tag px-tag--amber" data-testid={`holds-up-${id}`} title="Open tasks that depend on this one, all the way down the chain">
+      <Ic name="net" />holds up {count}
+    </span>
+  );
+}
+
+function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: () => void; onCheck: () => void; onClockIn: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
   const id = item.task.id;
   const hasSteps = steps.length > 0;
   return (
     <>
-    <li className="px-trow" data-testid={`myday-row-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
+    <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
       <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
       <div className="px-t-main">
         <div className="px-t-title">
@@ -213,10 +268,12 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
           {item.priority !== null && <span className="px-prio" title="Parent-project priority — Projects › Decisions">prio {item.priority.toFixed(1)}</span>}
         </div>
       </div>
+      {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
       {hasSteps && <StepsToggle taskId={id} steps={steps} open={stepsOpen} onToggle={onToggleSteps} />}
       <ProgressCell id={id} progress={item.progress} />
       {item.task.due_date && <DueDate chip date={item.task.due_date} todayDate={todayDate} />}
       <ClockInButton testId={`clock-in-${id}`} disabled={clockInLock !== null} title={clockInLock ?? undefined} onClick={onClockIn} />
+      <PinButton id={id} pinned={pinned} onToggle={onPin} />
     </li>
     {hasSteps && stepsOpen && (
       <li className="px-sub-wrap">
@@ -228,7 +285,41 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
 }
 
 /**
- * A task finished today, laid out like an Available-now row (same card, same
+ * A blocked task (muted): what blocks it, and Force clock in to override that.
+ * Shown under Blocked, and under Bottlenecks / Overdue when it is blocked too.
+ */
+function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
+  const id = b.task.id;
+  return (
+    <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-project={projectId ?? ''} {...detail.rowProps(id)}>
+      <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
+      <div className="px-t-main">
+        <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
+        <div className="px-t-meta">
+          {projectTitle && (
+            <span className="px-proj"><ProjectDot tree={tree} projectId={projectId} />{projectTitle}</span>
+          )}
+          {b.blockedBy.length > 0 && <span data-testid={`blocked-by-${id}`}>{b.blockedBy.join(', ')}</span>}
+        </div>
+      </div>
+      {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
+      {b.blockedBy.length > 0 ? <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0]}</span> : <span className="px-tag px-tag--red"><Ic name="alert" />waiting on a task</span>}
+      {b.task.due_date && <DueDate chip date={b.task.due_date} todayDate={todayDate} />}
+      <ClockInButton
+        testId={`force-clock-in-${id}`}
+        danger
+        label="Force clock in"
+        disabled={clockInLock !== null}
+        title={clockInLock ?? 'Override the blocker and start the timer'}
+        onClick={onForce}
+      />
+      <PinButton id={id} pinned={pinned} onToggle={onPin} />
+    </li>
+  );
+}
+
+/**
+ * A task finished today, laid out like an All Available row (same card, same
  * project / estimate line, same logged-vs-estimate cell) so the two lists read
  * as one: the filled green tick and the struck-through title are what say "done".
  */
@@ -303,18 +394,35 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       return next;
     });
 
-  const runningEntryIds = new Set(runningTimers.map((t) => t.entry.id));
-  const available = allActionable.filter((it) => !(it.openEntryId !== undefined && runningEntryIds.has(it.openEntryId)));
+  const runningTaskIds = new Set(runningTimers.map((t) => t.entry.task_id));
+  const todayDate = ctxFacts.today(nowMin);
+
+  // ── the main card's list: All Available, Blocked, Bottlenecks or Overdue ──
+  const [listKey, setListKey] = useState<MyDayListKey>(readSavedList);
+  const chooseList = (key: MyDayListKey) => {
+    setListKey(key);
+    saveList(key);
+  };
+  const lists = buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate });
+  // pins live on the task (attributes.myday_pins), so they follow you to every device
+  useMigrateLocalPins(hydrated, ctxFacts.tree, commands);
+  const listRows = pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey));
+  const togglePin = (task: Node) => {
+    const latest = ctxFacts.tree.byId.get(task.id) ?? task;
+    void commands.setNodeAttributes(task.id, withPin(latest, listKey, !isPinnedIn(latest, listKey)));
+  };
 
   const [projectFilter, setProjectFilter] = useState<string | null>(null); // null = All
-  // chip set = the projects present in the available list, in priority order.
+  // chip set = the projects present in the list shown, in its order.
   const projectChips = Array.from(
-    available.reduce((m, it) => {
-      if (it.projectId && it.projectTitle && !m.has(it.projectId)) m.set(it.projectId, it.projectTitle);
+    listRows.reduce((m, r) => {
+      if (r.projectId && r.projectTitle && !m.has(r.projectId)) m.set(r.projectId, r.projectTitle);
       return m;
     }, new Map<string, string>()),
   );
-  const filtered = projectFilter ? available.filter((it) => it.projectId === projectFilter) : available;
+  // a project with nothing in the list now shown filters nothing
+  const activeFilter = projectChips.some(([pid]) => pid === projectFilter) ? projectFilter : null;
+  const filtered = activeFilter ? listRows.filter((r) => r.projectId === activeFilter) : listRows;
 
   // ── capture (same Inbox as Tasks, but dated today: it was captured FOR today) ──
   // An Inbox item has no parent, so it is not in the worklist above; the ones due
@@ -323,7 +431,6 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const activities = useActivityInbox();
   const promoteTargets = usePromoteTargets();
   const newProject = useNewProject(commands);
-  const todayDate = ctxFacts.today(nowMin);
   const capturedToday = activities.filter((a) => a.due_date === todayDate);
   const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
   // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
@@ -360,7 +467,6 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
     setCaptureTitle('');
   }
 
-  const [blockedCollapsed, toggleBlocked] = useCollapsed('prisms.myday.blocked');
   const [doneCollapsed, toggleDone] = useCollapsed('prisms.myday.done');
 
   const plannedMin = timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0);
@@ -388,7 +494,9 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
         <span className="px-chip"><Ic name="cal" /> Planned <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b></span>
         <span className="px-chip"><Ic name="check" /> Done <b data-testid="chip-done">{done.length}</b></span>
         {blocked.length > 0 && (
-          <span className="px-chip px-chip--warn"><Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b></span>
+          <button type="button" className="px-chip px-chip--warn px-chip--btn" title="Show the blocked tasks" onClick={() => chooseList('blocked')}>
+            <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
+          </button>
         )}
       </div>
 
@@ -401,116 +509,124 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             </div>
           )}
           {onBreak && <BreakCard now={now} />}
-          {runningTimers.map((t) => {
-            const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
-            const taskId = t.entry.task_id;
-            const steps = stepsByTask.get(taskId) ?? NO_STEPS;
-            const stepsOpen = steps.length > 0 && openSteps.has(taskId);
-            return (
-              <Fragment key={t.entry.id}>
-              <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
-                <RunMark tone="blue" testId="run-mark" />
-                <div className="px-run-main">
-                  <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
-                  <div className="px-run-sub">
-                    {item?.projectTitle && (
-                      <>
-                        <span className="px-proj"><ProjectDot tree={ctxFacts.tree} projectId={item.projectId} />{item.projectTitle}</span>
-                        {' · '}
-                      </>
+          {/* cards arrive and depart with an animation (row-exit.ts). The stack mounts
+              once data is in, so a timer already running does not "arrive" on load. */}
+          {hydrated && (
+            <div data-card-list data-testid="run-stack">
+              {runningTimers.map((t) => {
+                const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
+                const taskId = t.entry.task_id;
+                const steps = stepsByTask.get(taskId) ?? NO_STEPS;
+                const stepsOpen = steps.length > 0 && openSteps.has(taskId);
+                return (
+                  <div key={t.entry.id} className={`px-run-card${stepsOpen ? ' px-run-card--steps' : ''}`} data-testid={`run-card-${t.entry.id}`}>
+                    <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
+                      <RunMark tone="blue" testId="run-mark" />
+                      <div className="px-run-main">
+                        <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
+                        <div className="px-run-sub">
+                          {item?.projectTitle && (
+                            <>
+                              <span className="px-proj"><ProjectDot tree={ctxFacts.tree} projectId={item.projectId} />{item.projectTitle}</span>
+                              {' · '}
+                            </>
+                          )}
+                          clocked in {fmtClock(t.entry.started_at)}
+                          {splitWays > 1 && ` · logging 1/${splitWays}`}
+                        </div>
+                      </div>
+                      {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
+                      {item && <ProgressCell id={item.task.id} progress={item.progress} />}
+                      <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
+                      <button
+                        className="px-btn px-btn--sm px-run-stop"
+                        data-testid={`run-clock-out-${t.entry.task_id}`}
+                        aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
+                        onClick={() => void timersApi.clockOut([t])}
+                      >
+                        <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
+                      </button>
+                    </div>
+                    {stepsOpen && (
+                      <div className="px-run-steps">
+                        <SubstepPanel taskId={taskId} steps={steps} commands={commands} />
+                      </div>
                     )}
-                    clocked in {fmtClock(t.entry.started_at)}
-                    {splitWays > 1 && ` · logging 1/${splitWays}`}
                   </div>
-                </div>
-                {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
-                {item && <ProgressCell id={item.task.id} progress={item.progress} />}
-                <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
-                <button
-                  className="px-btn px-btn--sm px-run-stop"
-                  data-testid={`run-clock-out-${t.entry.task_id}`}
-                  aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
-                  onClick={() => void timersApi.clockOut([t])}
-                >
-                  <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
-                </button>
-              </div>
-              {stepsOpen && (
-                <div className="px-run-steps">
-                  <SubstepPanel taskId={taskId} steps={steps} commands={commands} />
-                </div>
-              )}
-              </Fragment>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
 
-          <div className="px-sec">
-            Available now <span className="px-sec-cnt">· {filtered.length}</span>
+          <div className="px-sec px-sec--pick">
+            <ListPicker
+              value={listKey}
+              label={MYDAY_LIST_LABEL[listKey]}
+              groups={[{ options: lists.options }]}
+              onChange={chooseList}
+              testId="myday-list-pick"
+            />
+            <span className="px-sec-cnt" data-testid="myday-list-count">· {filtered.length}</span>
             {projectChips.length > 1 && (
               <span className="px-fchips" data-testid="myday-filters">
-                <button className={`px-fchip${projectFilter === null ? ' px-fchip--on' : ''}`} data-testid="filter-all" onClick={() => setProjectFilter(null)}>All</button>
+                <button className={`px-fchip${activeFilter === null ? ' px-fchip--on' : ''}`} data-testid="filter-all" onClick={() => setProjectFilter(null)}>All</button>
                 {projectChips.map(([pid, title]) => (
-                  <button key={pid} className={`px-fchip${projectFilter === pid ? ' px-fchip--on' : ''}`} data-testid={`filter-${pid}`} onClick={() => setProjectFilter(pid)}>
+                  <button key={pid} className={`px-fchip${activeFilter === pid ? ' px-fchip--on' : ''}`} data-testid={`filter-${pid}`} onClick={() => setProjectFilter(pid)}>
                     <ProjectDot tree={ctxFacts.tree} projectId={pid} />{title}
                   </button>
                 ))}
               </span>
             )}
             <span className="px-sec-ln" />
-            <span className="px-sort-note" title="Default order: parent-project priority from Projects › Decisions"><Ic name="scale" /> sorted by priority</span>
           </div>
-          <ScrollRows testId="worklist" maxRows={availableRows}>
+          <ScrollRows testId="worklist" maxRows={availableRows} swapKey={listKey}>
             {filtered.length === 0 &&
               (hydrated ? (
-                <li className="px-trow px-muted">Nothing available — everything is done, blocked, or filtered out.</li>
+                <li className="px-trow px-muted">{emptyText(listKey)}</li>
               ) : (
                 <li className="px-trow"><Skeleton testId="worklist-skeleton" /></li>
               ))}
-            {filtered.map((item) => (
-              <AvailableRow
-                key={item.task.id}
-                item={item}
-                tree={ctxFacts.tree}
-                clockInLock={clockInLock}
-                todayDate={todayDate}
-                commands={commands}
-                detail={detail}
-                steps={stepsByTask.get(item.task.id) ?? NO_STEPS}
-                stepsOpen={openSteps.has(item.task.id)}
-                onToggleSteps={() => toggleSteps(item.task.id)}
-                onCheck={() => checkOff(item)}
-                onClockIn={() => timersApi.requestClockIn(item.task.id)}
-              />
-            ))}
+            {filtered.map((row) => {
+              const id = row.task.id;
+              const pinned = isPinnedIn(row.task, listKey);
+              const onPin = () => togglePin(row.task);
+              return row.item ? (
+                <AvailableRow
+                  key={id}
+                  item={row.item}
+                  tree={ctxFacts.tree}
+                  clockInLock={clockInLock}
+                  todayDate={todayDate}
+                  commands={commands}
+                  detail={detail}
+                  steps={stepsByTask.get(id) ?? NO_STEPS}
+                  stepsOpen={openSteps.has(id)}
+                  onToggleSteps={() => toggleSteps(id)}
+                  onCheck={() => checkOff(row.item!)}
+                  onClockIn={() => timersApi.requestClockIn(id)}
+                  holdsUp={row.holdsUp}
+                  pinned={pinned}
+                  onPin={onPin}
+                />
+              ) : row.blocked ? (
+                <BlockedRow
+                  key={id}
+                  b={row.blocked}
+                  tree={ctxFacts.tree}
+                  projectId={row.projectId}
+                  projectTitle={row.projectTitle}
+                  todayDate={todayDate}
+                  clockInLock={clockInLock}
+                  commands={commands}
+                  detail={detail}
+                  onForce={() => timersApi.requestClockIn(id, { force: true })}
+                  holdsUp={row.holdsUp}
+                  pinned={pinned}
+                  onPin={onPin}
+                />
+              ) : null;
+            })}
           </ScrollRows>
-
-          {blocked.length > 0 && (
-            <>
-              <button className="px-sec px-sec--clps" data-testid="sec-blocked" aria-expanded={!blockedCollapsed} onClick={toggleBlocked} style={{ color: 'var(--px-red)' }}>
-                <Ic name="chevd" className="px-ic px-sec-cv" /> Blocked <span className="px-sec-cnt">· {blocked.length}</span><span className="px-sec-ln" />
-              </button>
-              <ul className={`px-rows px-rows--muted${blockedCollapsed ? ' px-hide' : ''}`} data-testid="blocked-list">
-                {blocked.map((b) => (
-                  <li className="px-trow" key={b.task.id} {...detail.rowProps(b.task.id)}>
-                    <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
-                    <div className="px-t-main">
-                      <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
-                      {b.blockedBy.length > 0 && <div className="px-t-meta" data-testid={`blocked-by-${b.task.id}`}>{b.blockedBy.join(', ')}</div>}
-                    </div>
-                    {b.blockedBy.length > 0 && <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0]}</span>}
-                    <ClockInButton
-                      testId={`force-clock-in-${b.task.id}`}
-                      danger
-                      label="Force clock in"
-                      disabled={clockInLock !== null}
-                      title={clockInLock ?? 'Override the blocker and start the timer'}
-                      onClick={() => timersApi.requestClockIn(b.task.id, { force: true })}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
 
           <form className="px-capture px-capture--day" onSubmit={capture}>
             <input

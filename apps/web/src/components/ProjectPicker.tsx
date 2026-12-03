@@ -19,10 +19,10 @@
  * dialog it sits in), a click elsewhere, the page scrolling or a resize. Scrolling
  * the popover's own list keeps it open, and at either end of the list the wheel
  * doesn't carry on into the page (overscroll-behavior). The list has no scroll bar:
- * its ends fade and blur while there is more that way (PopList). Clicks inside stay off the
+ * its ends fade and blur while there is more that way (PopCard). Clicks inside stay off the
  * row (they never open the card).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Ic, type PromoteTarget } from '@prisms/ui';
@@ -33,16 +33,38 @@ import { useScrollFade } from './useScrollFade';
 const POP_MAX_W = 380;
 
 /**
- * The popover's scrolling list. No scroll bar: like the row cards (ScrollRows), the
- * end with more behind it fades out and blurs (useScrollFade + `.px-rows--scroll`
- * on the popover, which keeps its border and shadow). Its own component so the
- * hook mounts with the popover, every time it opens.
+ * The popover (the card: border, shadow, blur strips) and its scrolling list. No
+ * scroll bar: like the row cards (ScrollRows), the end with more behind it fades out
+ * and blurs (useScrollFade + `.px-rows--scroll`). Its own component so the hook
+ * mounts with the popover, every time it opens — and the popover's element is
+ * rendered HERE, so its ref (`popRef`, the picker's) is attached before these
+ * layout effects run (React attaches a child's refs before its parent's).
+ *
+ * The popover opens with its fade already there: the hook sets it before paint, and
+ * the fade's easing (240ms, for scrolling) is off until the popover has painted once
+ * — else it would ease in from nothing as the popover appears.
  */
-function PopList({ host, children }: { host: RefObject<HTMLDivElement | null>; children: ReactNode }) {
-  const ref = useScrollFade<HTMLDivElement>(40, host);
+function PopCard({
+  popRef,
+  children,
+  ...rest
+}: { popRef: RefObject<HTMLDivElement | null>; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'children'>) {
+  // declared before the hook, so the easing is off before the hook sets the fade
+  useLayoutEffect(() => {
+    const el = popRef.current;
+    if (!el) return undefined;
+    el.style.transition = 'none';
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => el.style.removeProperty('transition'));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [popRef]);
+  const ref = useScrollFade<HTMLDivElement>(40, popRef);
   return (
-    <div ref={ref} className="px-rows-scroll px-ppick-list">
-      {children}
+    <div ref={popRef} {...rest}>
+      <div ref={ref} className="px-rows-scroll px-ppick-list">
+        {children}
+      </div>
     </div>
   );
 }
@@ -224,8 +246,8 @@ export function ProjectPicker({
       {open &&
         pos &&
         createPortal(
-          <div
-            ref={pop}
+          <PopCard
+            popRef={pop}
             className="px-ppick-pop px-rows--scroll"
             role={making ? 'group' : 'listbox'}
             aria-label={making ? 'New project' : 'Project'}
@@ -233,7 +255,6 @@ export function ProjectPicker({
             style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
             onClick={(e) => e.stopPropagation()}
           >
-            <PopList host={pop}>
             {making && roadmap && newProject ? (
               <div className="px-ppick-new" data-testid={testId ? `${testId}-new` : undefined}>
                 <input
@@ -323,8 +344,7 @@ export function ProjectPicker({
                 )}
               </>
             )}
-            </PopList>
-          </div>,
+          </PopCard>,
           document.body,
         )}
     </>

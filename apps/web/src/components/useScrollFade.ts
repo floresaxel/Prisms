@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /**
  * A scroller with no scroll bar says "there is more this way" itself: the edge
@@ -29,7 +29,8 @@ const MAX_SHARE = 0.3;
 
 export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObject<HTMLElement | null>) {
   const ref = useRef<T>(null);
-  useEffect(() => {
+  // before paint, so the first frame already has its fade (not one frame without it)
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const update = () => {

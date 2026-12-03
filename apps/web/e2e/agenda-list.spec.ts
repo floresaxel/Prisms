@@ -178,7 +178,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   // ── the menu: four lists, then the projects with open tasks, each with its count ──
   await page.getByTestId('todo-list-pick').click();
   const menu = page.getByTestId('todo-list-pick-menu');
-  await expect(menu.getByRole('option')).toHaveText([/To schedule\s*17/, /Available now/, /All tasks\s*17/, /Unassigned\s*1/, /Alpha project\s*14/, /Beta project\s*2/]);
+  await expect(menu.getByRole('option')).toHaveText([/To schedule\s*17/, /All Available/, /All tasks\s*17/, /Unassigned\s*1/, /Alpha project\s*14/, /Beta project\s*2/]);
   await expect(page.getByTestId('todo-list-pick-opt-todo')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);

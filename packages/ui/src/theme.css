@@ -1215,7 +1215,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-sec--clps { cursor: pointer; user-select: none; background: none; border: none; font-family: inherit; padding: 0; width: 100%; text-align: left; }
 .px-sec-cv { width: 12px; height: 12px; flex: none; color: var(--px-faint); transition: transform 0.15s; }
 .px-sec--clps[aria-expanded='false'] .px-sec-cv { transform: rotate(-90deg); }
-.px-sort-note { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 480; color: var(--px-faint); text-transform: none; letter-spacing: 0; }
+/* My Day's main card: its header is the list's dropdown (ListPicker) — it keeps the
+   header's own size, case and colour rather than the Agenda's bigger heading */
+.px-sec--pick .px-lpick { flex: none; margin: -3px -6px; padding: 3px 6px; font-size: inherit; font-weight: inherit; color: var(--px-text); text-transform: inherit; letter-spacing: inherit; }
+.px-sec--pick .px-lpick svg { width: 12px; height: 12px; }
+
+/* the pin at a row's right end (My Day): faint until the row is hovered, blue while pinned */
+.px-row-pin { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-right: -6px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--px-faint); opacity: 0.45; cursor: pointer; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+.px-row-pin .px-ic, .px-row-pin svg { width: 14px; height: 14px; }
+.px-trow:hover .px-row-pin, .px-row-pin:focus-visible { opacity: 1; }
+.px-row-pin:hover { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-row-pin:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-row-pin--on, .px-row-pin--on:hover { opacity: 1; color: var(--px-blue); background: var(--px-blue-bg); }
+.px-row-pin--on svg { fill: currentColor; }
+.px-tag .px-ic { width: 12px; height: 12px; }
+
+/* a header chip that does something (My Day's "N blocked" opens the Blocked list) */
+.px-chip--btn { font: inherit; font-size: 12px; cursor: pointer; }
+.px-chip--warn.px-chip--btn:hover { border-color: var(--px-red); }
 
 /* project filter chips */
 .px-fchips { display: flex; gap: 4px; align-items: center; margin-left: 4px; text-transform: none; letter-spacing: 0; flex-wrap: wrap; }
@@ -1376,6 +1393,12 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 /* a run card's expanded steps: a tray tucked under the card */
 .px-run-steps { margin: -4px 14px 8px; padding: 10px 0 8px; background: var(--px-sb-bg); border: 1px solid var(--px-border); border-top: none; border-radius: 0 0 8px 8px; }
 .px-run-steps .px-substeps { margin-left: 22px; }
+/* the wrapper that arrives and departs (row-exit.ts). It owns the card's outer
+   spacing — flow-root keeps that spacing the same whether or not it is clipping. */
+.px-run-card { display: flow-root; margin: 6px 0 4px; transform-origin: 50% 0; }
+.px-run-card--steps { margin-bottom: 8px; }
+.px-run-card > .px-run-banner { margin: 0; }
+.px-run-card > .px-run-steps { margin-top: 0; margin-bottom: 0; }
 .px-run-main { min-width: 0; }
 .px-run-title { font-weight: 620; font-size: 13.5px; }
 .px-run-sub { font-size: 11.5px; color: var(--px-blue-deep); margin-top: 2px; }
@@ -1812,7 +1835,29 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-pli-rank { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; font-size: 11px; font-weight: 660; background: var(--px-surface-2); color: var(--px-text-dim); }
 .px-pli-rank--1 { background: var(--px-blue); color: #fff; }
 .px-pli-prio { margin-left: auto; color: var(--px-text-dim); }
-
+/* Dashboard › Logged time: the picked day by project, beside the last 7 days */
+.px-dash-wide { grid-column: 1 / -1; }
+.px-lt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.px-lt-day { border-right: 1px solid var(--px-border); min-width: 0; }
+.px-lt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 14px 8px; }
+.px-lt-when { font-size: 12px; font-weight: 600; color: var(--px-text-dim); }
+.px-lt-total { font-size: 24px; font-weight: 680; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.px-lt-day .px-pli:first-child { border-top: 1px solid var(--px-border); }
+.px-lt-proj { display: grid; grid-template-columns: auto minmax(0, 140px) minmax(40px, 1fr) auto; }
+.px-lt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-lt-trk { height: 5px; border-radius: 3px; background: var(--px-surface-2); overflow: hidden; display: flex; }
+.px-lt-trk > span { display: block; height: 100%; border-radius: 3px; }
+.px-lt-proj .px-pli-prio { margin-left: 0; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.px-lt-week { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.px-lt-row { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 92px minmax(0, 1fr) 60px; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 12.5px; }
+.px-lt-row:hover { background: var(--px-surface-2); }
+.px-lt-row:focus-visible { outline: 2px solid var(--px-accent); outline-offset: -2px; }
+.px-lt-row[data-state='on'] { background: var(--px-surface-2); font-weight: 600; }
+.px-lt-rlbl { color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-lt-stack { display: flex; gap: 2px; height: 8px; min-width: 0; }
+.px-lt-stack > span { min-width: 3px; border-radius: 2px; }
+.px-lt-rtot { text-align: right; font-variant-numeric: tabular-nums; color: var(--px-text-dim); }
+@media (max-width: 760px) { .px-lt { grid-template-columns: 1fr; } .px-lt-day { border-right: none; border-bottom: 1px solid var(--px-border); } }
 /* habits & skills cards */
 .px-hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 16px; }
 .px-hb-card { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -1932,7 +1977,6 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-list--compact .px-btn-lbl { display: none; }
 .px-list--compact .px-sec { flex-wrap: wrap; }
 .px-list--compact .px-sec .px-fchips { order: 9; flex-basis: 100%; margin-left: 0; }
-.px-list--compact .px-sort-note { display: none; }
 .px-list--compact .px-run-banner { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
 .px-list--compact .px-run-banner > div { min-width: 0; }
 .px-list--compact .px-run-banner > .px-pbar-sm { order: 9; flex: 1 1 100%; width: auto; }
