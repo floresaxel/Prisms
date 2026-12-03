@@ -1,13 +1,13 @@
 /**
  * My Day DoD e2e (Playwright, web redesign W2/D5):
- *   - Available-now items order by PARENT-PROJECT priority from the decision board
- *     (the higher-priority project's task ranks first even though its title sorts
- *     alphabetically LAST — so only the priority join can produce the order);
+ *   - All Available lists the newest task first — not by parent-project priority
+ *     (the older task's project has the higher priority, and still ranks second),
+ *     and a row still shows its project's priority;
  *   - a client-side project filter chip scopes the list to one project;
  *   - the "Done today" section is collapsed by default and expands on click.
  *
- * Requires the live stack (see playwright.config.ts). The priority math itself is
- * unit-tested in @prisms/core (rankProjects); this proves the My Day wiring.
+ * Requires the live stack (see playwright.config.ts). The order itself is
+ * unit-tested in test/myday-lists.test.ts; this proves the My Day wiring.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -32,7 +32,7 @@ async function register(page: Page, tag: string): Promise<void> {
   await expect(page.getByTestId('sync-state')).toBeVisible();
 }
 
-test('My Day: priority order, project filter, and the collapsed Done-today section', async ({ page }) => {
+test('My Day: newest first, project filter, and the collapsed Done-today section', async ({ page }) => {
   await register(page, 'compose');
   const ids = {
     v: randomUUID(), r: randomUUID(),
@@ -46,17 +46,17 @@ test('My Day: priority order, project filter, and the collapsed Done-today secti
       commands: [
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
-        // Zebra scores high, Apple scores low → Zebra has the higher priority even
-        // though "Zebra Task" sorts after "Apple Task" alphabetically.
+        // Zebra scores high, Apple scores low → Zebra has the higher priority, but
+        // its task is the older one, so it lists second (newest first).
         cmd('node.create', { id: ids.pHigh, node_type: 'project', title: 'Zebra Project', sort_order: 'a0', parent_id: ids.r }),
         cmd('node.create', { id: ids.pLow, node_type: 'project', title: 'Apple Project', sort_order: 'a1', parent_id: ids.r }),
         cmd('board.create', { id: ids.board, title: 'Priorities' }),
         cmd('criterion.create', { id: ids.crit, board_id: ids.board, label: 'Impact', weight: 5 }),
         cmd('score.set', { id: randomUUID(), criterion_id: ids.crit, project_id: ids.pHigh, score: 10 }),
         cmd('score.set', { id: randomUUID(), criterion_id: ids.crit, project_id: ids.pLow, score: 0 }),
-        // one available task under each project (no due date, no blocker)
+        // one available task under each project (no due date, no blocker): Zebra's here,
+        // Apple's in a later upload, so it is plainly the newer one
         cmd('node.create', { id: ids.tHigh, node_type: 'task', title: 'Zebra Task', sort_order: 'a0', parent_id: ids.pHigh, estimate_minutes: 30 }),
-        cmd('node.create', { id: ids.tLow, node_type: 'task', title: 'Apple Task', sort_order: 'a0', parent_id: ids.pLow, estimate_minutes: 30 }),
         // a task completed today → the "Done today" section
         cmd('node.create', { id: ids.tDone, node_type: 'task', title: 'Finished Task', sort_order: 'a1', parent_id: ids.pLow, estimate_minutes: 30 }),
         cmd('node.check_off', { id: ids.tDone, completed_at: new Date().toISOString() }),
@@ -64,14 +64,23 @@ test('My Day: priority order, project filter, and the collapsed Done-today secti
     },
   });
   expect(seed.ok()).toBeTruthy();
-
-  // ── priority order: the higher-priority project's task ranks first ──
+  // one upload is one transaction: its rows can share a created_at, so the newer task comes in its own
   await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`myday-row-${ids.tLow}`)).toBeVisible();
+  const later = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [cmd('node.create', { id: ids.tLow, node_type: 'task', title: 'Apple Task', sort_order: 'a0', parent_id: ids.pLow, estimate_minutes: 30 })],
+    },
+  });
+  expect(later.ok()).toBeTruthy();
+
+  // ── newest first, whatever the projects' priority ──
+  await expect(page.getByTestId(`myday-row-${ids.tLow}`)).toBeVisible({ timeout: 30_000 });
   const rows = page.getByTestId('worklist').locator('li');
-  // retries until the decision board syncs and the priority join reorders the list
-  await expect(rows.first()).toContainText('Zebra Task', { timeout: 30_000 });
-  await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toContainText('prio');
+  await expect(rows.first()).toContainText('Apple Task');
+  await expect(rows.nth(1)).toContainText('Zebra Task');
+  // the priority is still shown on the row (once the decision board has synced)
+  await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toContainText('prio 10.0', { timeout: 30_000 });
 
   // ── project filter: the Apple chip scopes the list to Apple's task ──
   await page.getByTestId(`filter-${ids.pLow}`).click();
