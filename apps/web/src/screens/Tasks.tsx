@@ -65,6 +65,7 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
+import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -110,6 +111,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const available = useMyDayAvailable(now);
   const blocked = useBlockedTasks(now);
   const doneToday = useDoneToday(now);
+  // (kept a moment once empty, so the last row reopened still drains and closes)
+  const showDoneToday = useLinger(doneToday.length > 0);
   // the Inbox capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
   // Every list here is as tall as this many two-line rows and scrolls for the
@@ -279,7 +282,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
               ))}
             </ScrollRows>
 
-            {doneToday.length > 0 && (
+            {showDoneToday && (
               <>
                 <div className="px-sec" style={{ color: 'var(--px-green)' }}>Done today <span className="px-sec-cnt">· {doneToday.length}</span><span className="px-sec-ln" /></div>
                 <ScrollRows className="px-rows--muted" testId="status-done" maxRows={inboxRows}>
@@ -335,7 +338,10 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
   const hydrated = useIsHydrated();
   const rows = useVisibleRows();
   const nowMs = Date.now();
-  if (completed.length === 0) {
+  // a day whose last row was reopened (or the whole list) stays a moment, so that row still drains and closes
+  const days = useLingerGroups(byDay(completed, (d) => d.task.completed_at ?? '', nowMs), (d) => d.label, (label) => ({ label, items: [] }));
+  const anyCompleted = useLinger(completed.length > 0, LINGER_MS);
+  if (!anyCompleted) {
     return (
       <ul className="px-rows" data-testid="completed-list">
         <li className="px-trow px-muted">{hydrated ? 'Nothing completed yet.' : 'Loading…'}</li>
@@ -344,7 +350,7 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
   }
   return (
     <div data-testid="completed-list">
-      {byDay(completed, (d) => d.task.completed_at ?? '', nowMs).map((day) => (
+      {days.map((day) => (
         <div key={day.label}>
           <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
           <ScrollRows className="px-rows--muted" testId={`completed-day-${day.label}`} maxRows={rows}>

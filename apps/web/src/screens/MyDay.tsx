@@ -79,6 +79,7 @@ import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
+import { useLinger } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -379,6 +380,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const allActionable = useMyDayAvailable(nowMin);
   const blocked = useBlockedTasks(nowMin);
   const done = useDoneToday(nowMin);
+  // (kept a moment once empty, so the last row reopened still drains and closes)
+  const showDone = useLinger(done.length > 0);
   const dayLeft = useDayTimeLeft(nowMin);
   const timeBlocks = useTimeBlocksForDay(nowMin);
   const agenda = useAgenda(nowMin);
@@ -668,7 +671,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           )}
           <CompleteInboxDialog activity={completing} targets={promoteTargets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
 
-          {done.length > 0 && (
+          {showDone && (
             <>
               <button className="px-sec px-sec--clps" data-testid="sec-done" aria-expanded={!doneCollapsed} onClick={toggleDone}>
                 <Ic name="chevd" className="px-ic px-sec-cv" /> Done today <span className="px-sec-cnt">· {done.length}</span><span className="px-sec-ln" />
