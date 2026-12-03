@@ -337,13 +337,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   const colIndexOf = (start: Instant): number => days.indexOf(bucketDate(start, 0, tz));
 
-  function place(start: Instant, end: Instant): { col: number; top: number; height: number } | null {
+  /**
+   * Where an item sits in its day column, CLIPPED to the visible hours. Unclipped,
+   * anything that starts before GRID_START_HOUR (a timer running since the night
+   * before) got a negative `top` and drew up over the day header. `clipPx` is how
+   * much was cut off the top, so a drag can still grab the item where it really is.
+   */
+  function place(start: Instant, end: Instant): { col: number; top: number; height: number; clipPx: number } | null {
     const col = colIndexOf(start);
     if (col < 0) return null;
     const base = localInstant(days[col]!, GRID_START_HOUR, tz);
-    const top = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
-    const height = Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
-    return { col, top, height };
+    const rawTop = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
+    const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
+    if (rawBottom <= 0 || rawTop >= BODY_HEIGHT) return null; // wholly outside the shown hours
+    const top = Math.min(Math.max(0, rawTop), BODY_HEIGHT - 16);
+    const height = Math.max(16, Math.min(BODY_HEIGHT, rawBottom) - top);
+    return { col, top, height, clipPx: top - rawTop };
   }
 
   function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent) {
@@ -375,7 +384,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (block.anchored) return; // I7: anchored blocks refuse the drag
     const task = schedulableById.get(block.taskId);
     if (!task) return;
-    const top = e.currentTarget.getBoundingClientRect().top;
+    // the block's TRUE top: a block clipped at the grid's first hour reports how much was cut
+    const el = e.currentTarget as HTMLElement;
+    const top = el.getBoundingClientRect().top - Number(el.dataset.clipPx ?? 0);
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
@@ -660,6 +671,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       data-testid={`block-${b.id}`}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
+                      data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
                       style={{
                         top: p.top,
                         height: p.height,
