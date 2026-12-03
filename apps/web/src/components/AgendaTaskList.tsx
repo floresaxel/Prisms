@@ -1,10 +1,10 @@
 /**
  * The Agenda's side panel: one list of tasks to drag onto the week, and a title
- * that is a dropdown of which list it is — To schedule (the default), Available
- * now, All tasks, Unassigned, or one project's tasks (agenda-lists.ts).
+ * that is a dropdown of which list it is — To schedule (the default), All
+ * Available, All tasks, Unassigned, or one project's tasks (agenda-lists.ts).
  *
- * The list is the same limited, scrolling list as Tasks › Unassigned and My Day ›
- * Available now (ScrollRows): room for 10 two-line rows in a maximised window,
+ * The list is the same limited, scrolling list as Tasks › Unassigned and My Day's
+ * main card (ScrollRows): room for 10 two-line rows in a maximised window,
  * less as it shrinks (never under 3 rows' worth), no scroll bar, the edge with
  * more behind it fading and blurring.
  *
@@ -23,6 +23,7 @@ import type { Instant } from '@prisms/core';
 import { Ic, Skeleton, useMyDayAvailable, useNodeTree, type AgendaTask } from '@prisms/ui';
 
 import { buildAgendaLists, DEFAULT_AGENDA_LIST, emptyText, isAgendaListKey, type AgendaListKey } from '../agenda-lists';
+import { newestFirst } from '../myday-lists';
 import { useVisibleRows } from '../visible-rows';
 import { DetailsMark } from './DetailsMark';
 import { ListPicker, type ListPickerGroup } from './ListPicker';
@@ -97,7 +98,8 @@ export const AgendaTaskList = memo(function AgendaTaskList({
 }) {
   const tree = useNodeTree();
   const available = useMyDayAvailable(now);
-  const availableIds = useMemo(() => available.map((it) => it.task.id), [available]);
+  // in My Day's order: newest first
+  const availableIds = useMemo(() => [...available].sort((a, b) => newestFirst(a.task, b.task)).map((it) => it.task.id), [available]);
   const lists = useMemo(() => buildAgendaLists(todo, all, availableIds, tree), [todo, all, availableIds, tree]);
   const maxRows = useVisibleRows();
 

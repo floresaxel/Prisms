@@ -1,6 +1,6 @@
 /**
  * The lists the Agenda's side panel can show, picked from the dropdown in its
- * title: To schedule (the default), Available now, All tasks, Unassigned, and one
+ * title: To schedule (the default), All Available, All tasks, Unassigned, and one
  * per project that has open tasks.
  *
  * Pure: it takes what the hooks already computed (`useAgenda`'s `todo` and
@@ -28,7 +28,7 @@ export interface AgendaProjectRef {
 }
 
 export interface AgendaLists {
-  /** To schedule, Available now, All tasks, Unassigned — always offered, even when empty. */
+  /** To schedule, All Available, All tasks, Unassigned — always offered, even when empty. */
   main: AgendaListOption[];
   /** One per project with at least one open task, by title. */
   projects: AgendaListOption[];
@@ -65,7 +65,7 @@ const byTitle = (a: AgendaProjectRef, b: AgendaProjectRef) =>
 export function buildAgendaLists(
   todo: readonly AgendaTask[],
   all: readonly AgendaTask[],
-  /** The task ids My Day lists under Available now, in its order. */
+  /** The task ids My Day lists under All Available, in its order (newest first). */
   availableIds: readonly string[],
   tree: TreeIndex,
 ): AgendaLists {
@@ -90,7 +90,7 @@ export function buildAgendaLists(
 
   const fixed: Record<'todo' | 'available' | 'all' | 'inbox', { label: string; rows: AgendaTask[] }> = {
     todo: { label: 'To schedule', rows: [...todo] },
-    available: { label: 'Available now', rows: available },
+    available: { label: 'All Available', rows: available },
     all: { label: 'All tasks', rows: [...all] },
     inbox: { label: 'Unassigned', rows: inbox },
   };
