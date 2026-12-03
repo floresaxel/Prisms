@@ -30,7 +30,7 @@
  */
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
-import { playCompleteSound } from './complete-sound';
+import { playCompleteSound, primeCompleteSound } from './complete-sound';
 
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
@@ -83,7 +83,7 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
  * green and the tick draws itself, and while it does a pane of clear glass
  * settles over the row; the task warps up through it and fades as its rim
  * refracts and catches the light — then the row closes (complete-glass.ts; CSS
- * `.px-row-ghost--done`). The check-off itself plays a single ding
+ * `.px-row-ghost--done`). A single ding peaks as the check turns fully green
  * (complete-sound.ts).
  *
  * The list can't tell a completion from any other removal, so whoever checks a
@@ -97,36 +97,63 @@ export const COMPLETE_HOLD_MS = COMPLETE_CLOSE_AT_MS;
 export const COMPLETE_EXIT_MS = COMPLETE_CLOSE_MS;
 const COMPLETE_MARK_TTL_MS = 4000;
 const DONE_CLASS = 'px-row-ghost--done';
+/**
+ * From a ghost dressed as done to its check fully green: the fill and the tick both
+ * end 75 ms in (theme.css `.px-row-ghost--done .px-ckb`), plus the frame it takes
+ * the class to be painted. The ding peaks then.
+ */
+export const CHECK_FULL_MS = 75 + 16;
+/** A check-off whose row never leaves a list (none on screen) still dings, this long after the click. */
+export const DING_FALLBACK_MS = 400;
 
-const completing = new Map<string, number>();
+const completing = new Map<string, { until: number; fallback: ReturnType<typeof setTimeout> | null }>();
 
-/** Call from the click that checks a task off: the ding plays, and its row leaves with the completion flourish. */
+/**
+ * Call from the click that checks a task off: its row leaves with the completion
+ * flourish, and the ding peaks as that row's check turns fully green. The click
+ * gets audio ready (it is the gesture browsers need); the ding itself waits for the
+ * row — and plays anyway after DING_FALLBACK_MS if no row of the task leaves a list.
+ */
 export function markCompleted(taskId: string): void {
-  completing.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
-  playCompleteSound();
+  primeCompleteSound();
+  const prev = completing.get(taskId);
+  if (prev?.fallback) clearTimeout(prev.fallback);
+  const entry = {
+    until: Date.now() + COMPLETE_MARK_TTL_MS,
+    fallback: null as ReturnType<typeof setTimeout> | null,
+  };
+  entry.fallback = setTimeout(() => {
+    entry.fallback = null;
+    playCompleteSound();
+  }, DING_FALLBACK_MS);
+  completing.set(taskId, entry);
 }
 
-function takeCompletion(row: HTMLElement): boolean {
-  if (!row.matches('li.px-trow')) return false;
+/** The row is a check-off's to celebrate? Then the mark is used up, and says whether its ding is still to play. */
+function takeCompletion(row: HTMLElement): { ding: boolean } | null {
+  if (!row.matches('li.px-trow')) return null;
   const now = Date.now();
-  for (const [id, until] of completing) {
-    if (until < now) {
+  for (const [id, entry] of completing) {
+    if (entry.until < now) {
       completing.delete(id);
       continue;
     }
     const sel = `[data-testid$="-${id}"]`;
     if (row.matches(sel) || row.querySelector(sel)) {
       completing.delete(id);
-      return true;
+      const ding = entry.fallback !== null; // not already played by the fallback
+      if (entry.fallback) clearTimeout(entry.fallback);
+      return { ding };
     }
   }
-  return false;
+  return null;
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check. (The glass runs once it is in place.) */
-function celebrate(ghost: HTMLElement): void {
+/** Dress a ghost as a completed task: a filled, drawn check, with the ding peaking as it fills. (The glass runs once it is in place.) */
+function celebrate(ghost: HTMLElement, ding: boolean): void {
   ghost.classList.add(DONE_CLASS);
   ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
+  if (ding) playCompleteSound(CHECK_FULL_MS);
 }
 
 function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
@@ -326,9 +353,10 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (!node.matches(ROW_SELECTOR) || node.classList.contains(GHOST_CLASS)) return;
         const testId = node.getAttribute('data-testid');
         if (testId && [...list.children].some((c) => c.getAttribute('data-testid') === testId)) return; // re-rendered in place
-        const done = takeCompletion(node);
+        const completion = takeCompletion(node);
+        const done = completion !== null;
         const ghost = ghostOf(node);
-        if (done) celebrate(ghost);
+        if (completion) celebrate(ghost, completion.ding);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
         if (done) {
           runGlass(ghost);
