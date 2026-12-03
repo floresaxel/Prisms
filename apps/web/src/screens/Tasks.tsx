@@ -65,7 +65,7 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
-import { markCompleted } from '../row-exit';
+import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
 
@@ -73,6 +73,12 @@ import { useVisibleRows } from '../visible-rows';
 function checkOffDone(commands: PrismsCommands, taskId: string): void {
   markCompleted(taskId);
   void commands.checkOff(taskId);
+}
+
+/** Reopen a done task from its green tick, with the reopen sound (row-exit.ts). */
+function reopenDone(commands: PrismsCommands, taskId: string): void {
+  markReopened(taskId);
+  void commands.uncheck(taskId);
 }
 
 export function Tasks({ ctx }: { ctx: CommandContext }) {
@@ -279,7 +285,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                 <ScrollRows className="px-rows--muted" testId="status-done" maxRows={inboxRows}>
                   {doneToday.map((d) => (
                     <li className="px-trow px-trow--done" key={d.task.id} data-testid={`done-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
+                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
                       <div className="px-t-main"><div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div></div>
                       {d.unfocused && <UnfocusedTag />}
                     </li>
@@ -344,7 +350,7 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
           <ScrollRows className="px-rows--muted" testId={`completed-day-${day.label}`} maxRows={rows}>
             {day.items.map((d) => (
               <li className="px-trow px-trow--done" key={d.task.id} data-testid={`completed-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
+                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
                 <div className="px-t-main">
                   <div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div>
                   {d.projectTitle && (
