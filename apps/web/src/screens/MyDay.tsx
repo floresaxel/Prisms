@@ -839,7 +839,12 @@ function HabitsToday({ habits, onNavigate }: { habits: ReturnType<typeof useHabi
               <span className={`px-mini-ckb${h.doneToday ? ' px-mini-ckb--done' : ''}`}><Ic name="check" /></span>
             )}
             <span>{h.habit.title}</span>
-            {h.dailyTargetMinutes != null && !h.doneToday && (
+            {h.quota && !h.doneToday && (
+              <span style={{ color: 'var(--px-faint)', fontSize: 11 }} data-testid={`rail-quota-${h.habit.id}`}>
+                {formatMinutes(h.quota.minutes)} / {formatMinutes(h.quota.quotaMinutes).replace(/ 0m$/, '')}
+              </span>
+            )}
+            {!h.quota && h.dailyTargetMinutes != null && !h.doneToday && (
               <span style={{ color: 'var(--px-faint)', fontSize: 11 }}>{Math.round(h.todayMinutes)} / {h.dailyTargetMinutes} m</span>
             )}
             <span className="px-streak"><Ic name="flame" />{h.streak.current}</span>

@@ -247,6 +247,8 @@ export const toHabit = (r: Row): Habit => ({
   daily_target_minutes: r['daily_target_minutes'] == null ? null : Number(r['daily_target_minutes']),
   mastery_target_hours: r['mastery_target_hours'] == null ? null : Number(r['mastery_target_hours']),
   level_thresholds_hours: json(r['level_thresholds_hours'], []),
+  quota_node_id: str(r['quota_node_id']),
+  quota_minutes: r['quota_minutes'] == null ? null : Number(r['quota_minutes']),
   created_at: String(r['created_at'] ?? ''),
   updated_at: String(r['updated_at'] ?? ''),
   deleted_at: str(r['deleted_at']),

@@ -191,6 +191,8 @@ export function makeHabit(
     daily_target_minutes: null,
     mastery_target_hours: null,
     level_thresholds_hours: [],
+    quota_node_id: null,
+    quota_minutes: null,
     ...overrides,
   };
 }

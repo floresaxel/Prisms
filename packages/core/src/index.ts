@@ -71,6 +71,8 @@ export * from './aggregates/progress';
 export * from './aggregates/logged-time';
 export * from './aggregates/completion';
 export * from './aggregates/streaks';
+export * from './aggregates/quota';
+export * from './aggregates/habit-history';
 export * from './aggregates/burndown';
 export * from './aggregates/timeleft';
 export * from './aggregates/today';

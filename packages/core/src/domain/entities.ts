@@ -224,6 +224,14 @@ export const habitSchema = z.strictObject({
   mastery_target_hours: z.number().int().nullable(),
   /** Ascending hour marks per level (ordering enforced by habit commands, s11). */
   level_thresholds_hours: z.array(z.number().int()),
+  /**
+   * Time quota: the vision, or a project inside the habit's vision, whose
+   * clocked time counts. NULL = not a quota habit. Set together with
+   * `quota_minutes` (DB CHECK); see aggregates/quota.ts.
+   */
+  quota_node_id: uuidSchema.nullable(),
+  /** Minutes to clock under `quota_node_id` per streak period. */
+  quota_minutes: z.number().int().nullable(),
 });
 export type Habit = z.infer<typeof habitSchema>;
 

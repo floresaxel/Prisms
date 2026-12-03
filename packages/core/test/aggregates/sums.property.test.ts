@@ -28,6 +28,8 @@ const HABIT = makeHabit({
   vision_id: idOf(1),
   mastery_target_hours: 10_000,
   level_thresholds_hours: [1, 5, 50],
+  quota_node_id: null,
+  quota_minutes: null,
 });
 
 /**

@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
-import { asEpochMillis, type Instant } from '@prisms/core';
+import { ancestorsOf, asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
 import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, type CommandContext, type HabitView } from '@prisms/ui';
 
 import { usePersistedText } from '../drafts';
@@ -33,17 +33,81 @@ function parseLevels(text: string): number[] {
   return text.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0);
 }
 
+/** What a habit is measured by: check-offs, or clocked time under a vision / project. */
+type HabitKind = 'check' | 'quota';
+/** A quota needs a whole period, so `perfect_planned` (a check-off rule) is not offered. */
+const QUOTA_MODES: StreakMode[] = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
+
+/** The noun of a streak period: "2h / week". */
+function periodNoun(mode: string): string {
+  switch (mode) {
+    case 'weekly': return 'week';
+    case 'monthly': return 'month';
+    case 'quarterly': return 'quarter';
+    case 'yearly': return 'year';
+    default: return 'day';
+  }
+}
+
+/** "1.5" (hours) → 90 minutes; null when empty or not positive. */
+function hoursToMinutes(text: string): number | null {
+  const h = Number(text.replace(',', '.'));
+  if (text.trim() === '' || !Number.isFinite(h) || h <= 0) return null;
+  return Math.max(1, Math.round(h * 60));
+}
+
+/** 1h rather than 1h 0m for a round quota. */
+function formatQuota(min: number): string {
+  return formatMinutes(min).replace(/ 0m$/, '');
+}
+
+function minutesToHoursText(min: number): string {
+  return String(Math.round((min / 60) * 100) / 100);
+}
+
+/** The vision itself, then every project inside it (indented under the vision). */
+function useQuotaTargets(tree: TreeIndex, visionId: string): { id: string; label: string }[] {
+  return useMemo(() => {
+    const vision = tree.byId.get(visionId);
+    if (!vision) return [];
+    const projects = [...tree.byId.values()]
+      .filter((n) => n.node_type === 'project' && ancestorsOf(tree, n.id).some((a) => a.id === visionId))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    return [
+      { id: vision.id, label: `${vision.title} (whole vision)` },
+      ...projects.map((p) => ({ id: p.id, label: `— ${p.title}` })),
+    ];
+  }, [tree, visionId]);
+}
+
+function QuotaLine({ view }: { view: HabitView }) {
+  const q = view.quota;
+  if (!q) return null;
+  const left = Math.max(0, q.quotaMinutes - q.minutes);
+  return (
+    <span data-testid={`quota-${view.habit.id}`}>
+      {formatMinutes(q.minutes)} / {formatQuota(q.quotaMinutes)} this {periodNoun(view.habit.streak_mode)} on <b>{q.nodeTitle}</b>
+      {q.met ? ' · met' : ` · ${formatMinutes(left)} to go`}
+    </span>
+  );
+}
+
 function Ring({ view }: { view: HabitView }) {
   const r = 26;
   const c = 2 * Math.PI * r;
   const fill = view.ringFill ?? 0;
   return (
-    <div className="px-ring" data-testid={`ring-${view.habit.id}`} data-fill={fill.toFixed(3)} title={`${view.todayMinutes.toFixed(0)}m today`}>
+    <div
+      className="px-ring"
+      data-testid={`ring-${view.habit.id}`}
+      data-fill={fill.toFixed(3)}
+      title={view.quota ? `${formatMinutes(view.quota.minutes)} this ${periodNoun(view.habit.streak_mode)}` : `${view.todayMinutes.toFixed(0)}m today`}
+    >
       <svg width="64" height="64" viewBox="0 0 64 64">
         <circle cx="32" cy="32" r={r} className="px-ring-track" />
         <circle cx="32" cy="32" r={r} className="px-ring-fill" strokeDasharray={c} strokeDashoffset={c * (1 - fill)} transform="rotate(-90 32 32)" />
       </svg>
-      <span className="px-ring-label">{view.dailyTargetMinutes ? `${Math.round(fill * 100)}%` : '—'}</span>
+      <span className="px-ring-label">{view.dailyTargetMinutes || view.quota ? `${Math.round(fill * 100)}%` : '—'}</span>
     </div>
   );
 }
@@ -66,10 +130,15 @@ function PracticeLine({ view }: { view: HabitView }) {
 
 interface EditState {
   id: string;
+  visionId: string;
   title: string;
   dailyTarget: string;
   mastery: string;
   levels: string;
+  kind: HabitKind;
+  mode: StreakMode;
+  quotaNode: string;
+  quotaHours: string;
 }
 
 export function Habits({ ctx }: { ctx: CommandContext }) {
@@ -100,45 +169,81 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   const [dailyTarget, setDailyTarget] = useState('');
   const [mastery, setMastery] = useState('');
   const [levels, setLevels] = useState('');
+  const [kind, setKind] = useState<HabitKind>('check');
+  const [quotaNode, setQuotaNode] = useState('');
+  const [quotaHours, setQuotaHours] = useState('');
   const [edit, setEdit] = useState<EditState | null>(null);
 
   const selectedVision = visionId || visions[0]?.id || '';
+  const quotaTargets = useQuotaTargets(tree, selectedVision);
+  // the picked target must belong to the picked vision; default = the vision itself
+  const selectedQuotaNode = quotaTargets.some((t) => t.id === quotaNode) ? quotaNode : selectedVision;
+  const editTargets = useQuotaTargets(tree, edit?.visionId ?? '');
+  const quotaMinutes = hoursToMinutes(quotaHours);
+  const formModes = kind === 'quota' ? QUOTA_MODES : STREAK_MODES;
+  const formMode: StreakMode = formModes.includes(mode) ? mode : 'daily';
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (title.trim() === '' || selectedVision === '') return;
-    await commands.createHabit({
-      visionId: selectedVision,
-      title: title.trim(),
-      rrule: rruleFor(mode),
-      streakMode: mode,
-      dailyTargetMinutes: dailyTarget === '' ? null : Number(dailyTarget),
-      masteryTargetHours: mastery === '' ? null : Number(mastery),
-      levelThresholdsHours: parseLevels(levels),
-    });
+    if (kind === 'quota') {
+      if (quotaMinutes === null) return;
+      await commands.createHabit({
+        visionId: selectedVision,
+        title: title.trim(),
+        rrule: rruleFor(formMode),
+        streakMode: formMode,
+        quota: { nodeId: selectedQuotaNode, minutes: quotaMinutes },
+      });
+      setQuotaHours('');
+    } else {
+      await commands.createHabit({
+        visionId: selectedVision,
+        title: title.trim(),
+        rrule: rruleFor(formMode),
+        streakMode: formMode,
+        dailyTargetMinutes: dailyTarget === '' ? null : Number(dailyTarget),
+        masteryTargetHours: mastery === '' ? null : Number(mastery),
+        levelThresholdsHours: parseLevels(levels),
+      });
+      setDailyTarget('');
+      setMastery('');
+      setLevels('');
+    }
     setTitle('');
-    setDailyTarget('');
-    setMastery('');
-    setLevels('');
   }
 
   function openEdit(view: HabitView) {
+    const h = view.habit;
     setEdit({
-      id: view.habit.id,
-      title: view.habit.title,
-      dailyTarget: view.habit.daily_target_minutes?.toString() ?? '',
-      mastery: view.habit.mastery_target_hours?.toString() ?? '',
-      levels: view.habit.level_thresholds_hours.join(', '),
+      id: h.id,
+      visionId: h.vision_id,
+      title: h.title,
+      dailyTarget: h.daily_target_minutes?.toString() ?? '',
+      mastery: h.mastery_target_hours?.toString() ?? '',
+      levels: h.level_thresholds_hours.join(', '),
+      kind: h.quota_node_id ? 'quota' : 'check',
+      mode: h.streak_mode,
+      quotaNode: h.quota_node_id ?? h.vision_id,
+      quotaHours: h.quota_minutes ? minutesToHoursText(h.quota_minutes) : '',
     });
   }
 
+  const editQuotaMinutes = edit ? hoursToMinutes(edit.quotaHours) : null;
+  const editInvalid = !edit || edit.title.trim() === '' || (edit.kind === 'quota' && editQuotaMinutes === null);
+
   async function saveEdit() {
-    if (!edit || edit.title.trim() === '') return;
+    if (!edit || editInvalid) return;
+    const original = habits.find((v) => v.habit.id === edit.id)?.habit;
+    const quotaMode = edit.kind === 'quota' && !QUOTA_MODES.includes(edit.mode) ? 'daily' : edit.mode;
+    const nodeOk = editTargets.some((t) => t.id === edit.quotaNode) ? edit.quotaNode : edit.visionId;
     await commands.updateHabit(edit.id, {
       title: edit.title.trim(),
-      dailyTargetMinutes: edit.dailyTarget === '' ? null : Number(edit.dailyTarget),
-      masteryTargetHours: edit.mastery === '' ? null : Number(edit.mastery),
-      levelThresholdsHours: parseLevels(edit.levels),
+      dailyTargetMinutes: edit.kind === 'quota' ? null : edit.dailyTarget === '' ? null : Number(edit.dailyTarget),
+      masteryTargetHours: edit.kind === 'quota' ? null : edit.mastery === '' ? null : Number(edit.mastery),
+      levelThresholdsHours: edit.kind === 'quota' ? [] : parseLevels(edit.levels),
+      ...(original && original.streak_mode !== quotaMode ? { streakMode: quotaMode, rrule: rruleFor(quotaMode) } : {}),
+      quota: edit.kind === 'quota' ? { nodeId: nodeOk, minutes: editQuotaMinutes! } : null,
     });
     setEdit(null);
   }
@@ -153,13 +258,38 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
           {visions.length === 0 && <option value="">{hydrated ? 'Create a vision first' : 'Loading…'}</option>}
           {visions.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
         </select>
-        <select className="px-select" value={mode} data-testid="habit-mode" onChange={(e) => setMode(e.target.value as StreakMode)}>
-          {STREAK_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+        <select className="px-select" value={kind} data-testid="habit-kind" aria-label="Measured by" onChange={(e) => setKind(e.target.value as HabitKind)}>
+          <option value="check">Check-off</option>
+          <option value="quota">Clocked time</option>
         </select>
-        <input className="px-input" placeholder="daily target (min)" value={dailyTarget} data-testid="habit-target" onChange={(e) => setDailyTarget(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 130 }} />
-        <input className="px-input" placeholder="mastery (h)" value={mastery} data-testid="habit-mastery" onChange={(e) => setMastery(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 110 }} />
-        <input className="px-input" placeholder="levels e.g. 1,10,100" value={levels} data-testid="habit-levels" onChange={(e) => setLevels(e.target.value)} style={{ width: 150 }} />
-        <button className="px-btn px-btn--primary" type="submit" data-testid="habit-add" disabled={selectedVision === ''}>Add</button>
+        <select className="px-select" value={formMode} data-testid="habit-mode" aria-label={kind === 'quota' ? 'Every' : 'Streak'} onChange={(e) => setMode(e.target.value as StreakMode)}>
+          {formModes.map((m) => <option key={m} value={m}>{kind === 'quota' ? `per ${periodNoun(m)}` : m}</option>)}
+        </select>
+        {kind === 'quota' ? (
+          <>
+            <input
+              className="px-input"
+              placeholder={`hours / ${periodNoun(formMode)}`}
+              inputMode="decimal"
+              value={quotaHours}
+              data-testid="habit-quota-hours"
+              aria-label="Hours per period"
+              onChange={(e) => setQuotaHours(e.target.value.replace(/[^0-9.,]/g, ''))}
+              style={{ width: 120 }}
+            />
+            <span className="px-muted" style={{ fontSize: 12 }}>clocked on</span>
+            <select className="px-select" value={selectedQuotaNode} data-testid="habit-quota-node" aria-label="Clocked on" onChange={(e) => setQuotaNode(e.target.value)} disabled={quotaTargets.length === 0}>
+              {quotaTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </>
+        ) : (
+          <>
+            <input className="px-input" placeholder="daily target (min)" value={dailyTarget} data-testid="habit-target" onChange={(e) => setDailyTarget(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 130 }} />
+            <input className="px-input" placeholder="mastery (h)" value={mastery} data-testid="habit-mastery" onChange={(e) => setMastery(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 110 }} />
+            <input className="px-input" placeholder="levels e.g. 1,10,100" value={levels} data-testid="habit-levels" onChange={(e) => setLevels(e.target.value)} style={{ width: 150 }} />
+          </>
+        )}
+        <button className="px-btn px-btn--primary" type="submit" data-testid="habit-add" disabled={selectedVision === '' || (kind === 'quota' && quotaMinutes === null)}>Add</button>
       </form>
 
       <ul className="px-hb-grid" data-testid="habits">
@@ -177,8 +307,15 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
                 <span className="px-streak" data-testid={`streak-${view.habit.id}`}><Ic name="flame" />{view.streak.current}</span>
               </div>
               <div className="px-hb-info" data-testid={`habit-stats-${view.habit.id}`}>
-                <span>{view.habit.streak_mode} · best {view.streak.longest}</span>
-                {view.dailyTargetMinutes != null && <span> · {formatMinutes(view.todayMinutes)}/{view.dailyTargetMinutes}m today</span>}
+                <span>{view.quota ? `per ${periodNoun(view.habit.streak_mode)}` : view.habit.streak_mode} · best {view.streak.longest}</span>
+                {view.quota ? (
+                  <>
+                    <br />
+                    <QuotaLine view={view} />
+                  </>
+                ) : (
+                  view.dailyTargetMinutes != null && <span> · {formatMinutes(view.todayMinutes)}/{view.dailyTargetMinutes}m today</span>
+                )}
                 <PracticeLine view={view} />
                 {confTotal > 0 && (
                   <span data-testid={`tagconf-${view.habit.id}`}>
@@ -194,14 +331,21 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
                 </div>
               )}
               <div className="px-hb-foot">
-                <button
-                  className="px-btn px-btn--sm px-btn--primary"
-                  data-testid={`habit-check-${view.habit.id}`}
-                  disabled={view.doneToday}
-                  onClick={() => void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: fact.today(now) })}
-                >
-                  {view.doneToday ? 'Done ✓' : 'Check off'}
-                </button>
+                {view.quota ? (
+                  // a quota is met by the clock, never by a check-off
+                  <span className={`px-badge${view.quota.met ? ' px-badge--done' : ''}`} data-testid={`habit-quota-state-${view.habit.id}`}>
+                    {view.quota.met ? 'Met ✓' : `${Math.round(view.quota.fill * 100)}% this ${periodNoun(view.habit.streak_mode)}`}
+                  </span>
+                ) : (
+                  <button
+                    className="px-btn px-btn--sm px-btn--primary"
+                    data-testid={`habit-check-${view.habit.id}`}
+                    disabled={view.doneToday}
+                    onClick={() => void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: fact.today(now) })}
+                  >
+                    {view.doneToday ? 'Done ✓' : 'Check off'}
+                  </button>
+                )}
                 <button className="px-btn px-btn--sm" data-testid={`habit-edit-${view.habit.id}`} onClick={() => openEdit(view)}>Edit</button>
                 <button className="px-btn px-btn--sm px-btn--danger" aria-label="delete" data-testid={`habit-delete-${view.habit.id}`} onClick={() => void commands.deleteHabit(view.habit.id)}>×</button>
               </div>
@@ -247,16 +391,46 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
         actions={
           <>
             <button className="px-btn" onClick={() => setEdit(null)}>Cancel</button>
-            <button className="px-btn px-btn--primary" data-testid="edit-save" onClick={() => void saveEdit()}>Save</button>
+            <button className="px-btn px-btn--primary" data-testid="edit-save" disabled={editInvalid} onClick={() => void saveEdit()}>Save</button>
           </>
         }
       >
         {edit && (
           <>
             <label className="px-field">Title<input className="px-input" value={edit.title} data-testid="edit-title" onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
-            <label className="px-field">Daily target (min)<input className="px-input" value={edit.dailyTarget} data-testid="edit-target" onChange={(e) => setEdit({ ...edit, dailyTarget: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-            <label className="px-field">Mastery (h)<input className="px-input" value={edit.mastery} data-testid="edit-mastery" onChange={(e) => setEdit({ ...edit, mastery: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-            <label className="px-field">Levels (h)<input className="px-input" value={edit.levels} data-testid="edit-levels" onChange={(e) => setEdit({ ...edit, levels: e.target.value })} /></label>
+            <label className="px-field">
+              Measured by
+              <select className="px-select" value={edit.kind} data-testid="edit-kind" onChange={(e) => setEdit({ ...edit, kind: e.target.value as HabitKind })}>
+                <option value="check">Check-off</option>
+                <option value="quota">Clocked time</option>
+              </select>
+            </label>
+            {edit.kind === 'quota' ? (
+              <>
+                <label className="px-field">
+                  Every
+                  <select className="px-select" value={QUOTA_MODES.includes(edit.mode) ? edit.mode : 'daily'} data-testid="edit-mode" onChange={(e) => setEdit({ ...edit, mode: e.target.value as StreakMode })}>
+                    {QUOTA_MODES.map((m) => <option key={m} value={m}>{periodNoun(m)}</option>)}
+                  </select>
+                </label>
+                <label className="px-field">
+                  Hours
+                  <input className="px-input" inputMode="decimal" value={edit.quotaHours} data-testid="edit-quota-hours" onChange={(e) => setEdit({ ...edit, quotaHours: e.target.value.replace(/[^0-9.,]/g, '') })} />
+                </label>
+                <label className="px-field">
+                  Clocked on
+                  <select className="px-select" value={editTargets.some((t) => t.id === edit.quotaNode) ? edit.quotaNode : edit.visionId} data-testid="edit-quota-node" onChange={(e) => setEdit({ ...edit, quotaNode: e.target.value })}>
+                    {editTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="px-field">Daily target (min)<input className="px-input" value={edit.dailyTarget} data-testid="edit-target" onChange={(e) => setEdit({ ...edit, dailyTarget: e.target.value.replace(/[^0-9]/g, '') })} /></label>
+                <label className="px-field">Mastery (h)<input className="px-input" value={edit.mastery} data-testid="edit-mastery" onChange={(e) => setEdit({ ...edit, mastery: e.target.value.replace(/[^0-9]/g, '') })} /></label>
+                <label className="px-field">Levels (h)<input className="px-input" value={edit.levels} data-testid="edit-levels" onChange={(e) => setEdit({ ...edit, levels: e.target.value })} /></label>
+              </>
+            )}
           </>
         )}
       </Modal>

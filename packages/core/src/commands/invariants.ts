@@ -24,7 +24,7 @@ import {
   validateVisionLimit,
 } from '../graph/hierarchy';
 import { validateTaskJustification } from '../graph/justify';
-import { getNode, type TreeIndex } from '../graph/tree';
+import { ancestorsOf, getNode, type TreeIndex } from '../graph/tree';
 import { validateAutomationRule, type RuleCandidate } from '../rules/validate';
 import { MAX_OPEN_TIMERS } from './timer-merge';
 
@@ -292,6 +292,23 @@ export function checkHabitVision(tree: TreeIndex, visionId: Uuid): Result<void> 
   if (!vision) return notFound('vision', visionId);
   if (vision.node_type !== 'vision') {
     return err(domainError('E_HIERARCHY', `habit must reference a vision, not a ${vision.node_type}`));
+  }
+  return ok(undefined);
+}
+
+/**
+ * A time quota counts the vision itself or a project inside that vision —
+ * the same vision the habit belongs to.
+ */
+export function checkHabitQuotaNode(tree: TreeIndex, visionId: Uuid, nodeId: Uuid): Result<void> {
+  const node = getNode(tree, nodeId);
+  if (!node) return notFound('node', nodeId);
+  if (node.id === visionId) return ok(undefined);
+  if (node.node_type !== 'project') {
+    return err(domainError('E_HIERARCHY', `a habit quota counts a vision or a project, not a ${node.node_type}`));
+  }
+  if (!ancestorsOf(tree, nodeId).some((a) => a.id === visionId)) {
+    return err(domainError('E_HIERARCHY', `project ${nodeId} is not inside the habit's vision`));
   }
   return ok(undefined);
 }
