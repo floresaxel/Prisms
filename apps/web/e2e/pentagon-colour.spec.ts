@@ -56,7 +56,7 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   await row.locator('.px-t-meta').click();
   const card = page.getByTestId('td-dialog');
   await expect(card).toBeVisible();
-  expect(await style(card.locator('.px-td-crumb .px-pdot'), 'fill')).toBe(RED);
+  expect(await style(card.locator('.px-td-crumb .px-pdot'), 'stroke')).toBe(RED);
   await page.getByTestId('td-done').click();
 
   // ── the roadmap: a project that can start has an outlined pentagon, in the vision's colour ──

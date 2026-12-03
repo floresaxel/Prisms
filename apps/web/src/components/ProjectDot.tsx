@@ -39,13 +39,16 @@ export function PentagonTone({ projectId }: { projectId: string | null }) {
  * page (the pentagons lag behind or run ahead of their rows). An SVG is painted
  * into the same layer as the row, so it moves with the page. The vertices are those
  * of a regular pentagon in its 1.902 : 1.809 bounding box (see `.px-pdot`).
+ *
+ * It is an OUTLINE (stroke, no fill), in the project's colour. The viewBox is padded
+ * by half the line (`.px-pdot`'s stroke-width) so the line isn't cut at the edges.
  */
 function Pentagon({ tone, hex, testId }: { tone?: ReturnType<typeof projectTone>; hex?: string; testId?: string }) {
   return (
     <svg
       className={`px-pdot${tone ? ` px-pdot--${tone}` : ''}`}
-      style={hex ? { fill: hex } : undefined}
-      viewBox="0 0 100 100"
+      style={hex ? { stroke: hex } : undefined}
+      viewBox="-9 -9 118 118"
       preserveAspectRatio="none"
       aria-hidden="true"
       data-vision-colour={hex}
