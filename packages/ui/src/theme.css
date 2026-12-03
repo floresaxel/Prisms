@@ -1914,10 +1914,10 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-hr-grid { display: flex; }
 .px-hr-col { display: flex; flex-direction: column; }
 .px-hr-cell { display: block; flex: none; border-radius: 3px; background: #ebeef1; }
-.px-hr-cell[data-level='1'] { background: #fbe9c0; }
-.px-hr-cell[data-level='2'] { background: #f6c870; }
-.px-hr-cell[data-level='3'] { background: #e89b1e; }
-.px-hr-cell[data-level='4'] { background: #b45f06; }
+.px-hr-cell[data-level='1'] { background: #fdeec8; }
+.px-hr-cell[data-level='2'] { background: #fad783; }
+.px-hr-cell[data-level='3'] { background: #f7bd35; }
+.px-hr-cell[data-level='4'] { background: #eb9a00; }
 .px-hr-cell--none { background: transparent; box-shadow: inset 0 0 0 1px var(--px-border); }
 .px-hr-cell--future { background: transparent; }
 .px-hr-cell--today { box-shadow: inset 0 0 0 1.5px var(--px-text); }
