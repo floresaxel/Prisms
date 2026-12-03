@@ -6,6 +6,8 @@
  *     (W3 task_steps: expand, add-on-Enter, toggle, inline rename). A project's
  *     heading folds its group away; folds are remembered per device.
  *   • By status — Available (priority order) / Blocked / Inbox / Done today.
+ *   • All tasks — every task and capture, open or done, newest first by day it
+ *     was made; each row can be pinned to the top or deleted (all-tasks.ts).
  *   • Completed — every finished task, newest first by day; the tick reopens.
  *   • Recently deleted — the last 30 days' deletions, each with Restore
  *     (`node.restore`); it holds the lazy `history` stream open while shown.
@@ -47,9 +49,11 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
+import { allTasks, isPinnedOnAllTasks, withAllTasksPin, type AllTasksRow } from '../all-tasks';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
+import { PinButton } from '../components/PinButton';
 import { PentagonTone, ProjectDot } from '../components/ProjectDot';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { ProjectPicker } from '../components/ProjectPicker';
@@ -83,7 +87,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
-  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'completed' | 'deleted'>('byproject');
+  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'all' | 'completed' | 'deleted'>('byproject');
   const [panelRef, swap] = useTabSwap();
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
   // kept when you leave Tasks mid-sentence (see drafts.ts)
@@ -187,6 +191,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'bystatus'} data-testid="tasks-tab-bystatus" className={`px-tab${tab === 'bystatus' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bystatus')}>
           <Ic name="cols" /> By status
         </button>
+        <button role="tab" aria-selected={tab === 'all'} data-testid="tasks-tab-all" className={`px-tab${tab === 'all' ? ' px-tab--on' : ''}`} onClick={() => pickTab('all')}>
+          <Ic name="list" /> All tasks
+        </button>
         <button role="tab" aria-selected={tab === 'completed'} data-testid="tasks-tab-completed" className={`px-tab${tab === 'completed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('completed')}>
           <Ic name="check" /> Completed
         </button>
@@ -198,6 +205,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       <div ref={panelRef} role="tabpanel" style={{ maxWidth: 900 }}>
         {tab === 'completed' ? (
           <CompletedPanel commands={commands} detail={detail} />
+        ) : tab === 'all' ? (
+          <AllTasksPanel commands={commands} detail={detail} running={running} />
         ) : tab === 'deleted' ? (
           <DeletedPanel commands={commands} now={now} />
         ) : tab === 'byproject' ? (
@@ -358,6 +367,63 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
               </li>
             ))}
           </ScrollRows>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Tasks › All tasks: every task and capture, open or done, newest first under a
+ * heading per day it was made (all-tasks.ts). Each row has a pin — pinned tasks
+ * gather in a Pinned group on top — and a × that deletes it after a "Delete?"
+ * (it lands in Recently deleted). The rest of the row opens the details card.
+ */
+function AllTasksPanel({ commands, detail, running }: { commands: PrismsCommands; detail: TaskDetailApi; running: ReadonlySet<string> }) {
+  const tree = useNodeTree();
+  const hydrated = useIsHydrated();
+  const rows = useVisibleRows();
+  const { pinned, rest } = useMemo(() => allTasks(tree), [tree]);
+  const nowMs = Date.now();
+  const togglePin = (task: Node) => {
+    // the bag is replaced whole: start from the freshest copy of the task
+    const latest = tree.byId.get(task.id) ?? task;
+    void commands.setNodeAttributes(task.id, withAllTasksPin(latest, !isPinnedOnAllTasks(latest)));
+  };
+  const row = (r: AllTasksRow) => (
+    <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.task.completed_at !== null ? ' px-trow--done' : ''}`} key={r.task.id} data-testid={`all-${r.task.id}`} {...detail.rowProps(r.task.id)}>
+      <RunningDot running={running.has(r.task.id)} />
+      <div className="px-t-main">
+        <div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>
+        <div className="px-t-meta">
+          {r.projectTitle ? <span className="px-proj"><PentagonTone projectId={r.projectId} />{r.projectTitle}</span> : <span>Unassigned</span>}
+          {r.task.due_date && <DueDate date={r.task.due_date} />}
+        </div>
+      </div>
+      {r.task.completed_at !== null && <span className="px-tag px-tag--green"><Ic name="check" />done</span>}
+      <PinButton id={r.task.id} pinned={r.pinned} onToggle={() => togglePin(r.task)} />
+      <InboxDelete title={r.task.title} testId={`all-delete-${r.task.id}`} onDelete={() => void commands.softDelete(r.task.id)} />
+    </li>
+  );
+  if (pinned.length === 0 && rest.length === 0) {
+    return (
+      <ul className="px-rows" data-testid="all-list">
+        <li className="px-trow px-muted">{hydrated ? 'No tasks yet.' : 'Loading…'}</li>
+      </ul>
+    );
+  }
+  return (
+    <div data-testid="all-list">
+      {pinned.length > 0 && (
+        <>
+          <div className="px-sec"><Ic name="pin" /> Pinned <span className="px-sec-cnt">· {pinned.length}</span><span className="px-sec-ln" /></div>
+          <ScrollRows testId="all-pinned" maxRows={rows}>{pinned.map(row)}</ScrollRows>
+        </>
+      )}
+      {byDay(rest, (r) => r.task.created_at, nowMs).map((day) => (
+        <div key={day.label}>
+          <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
+          <ScrollRows testId={`all-day-${day.label}`} maxRows={rows}>{day.items.map(row)}</ScrollRows>
         </div>
       ))}
     </div>
