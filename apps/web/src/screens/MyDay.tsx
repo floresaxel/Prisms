@@ -61,6 +61,7 @@ import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { ListPicker } from '../components/ListPicker';
+import { PinButton } from '../components/PinButton';
 import { ProjectDot } from '../components/ProjectDot';
 import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
 import { ProjectPicker } from '../components/ProjectPicker';
@@ -220,26 +221,6 @@ const NO_STEPS: readonly TaskStep[] = [];
  * a bare task gets its first one). Clicking it expands the checklist under the
  * row; the same open state follows the task into its run card when clocked in.
  */
-/**
- * The pin at a row's right end: pinned, the task sits at the top of the list it
- * was pinned in. Faint until hovered; blue and filled-in while pinned.
- */
-function PinButton({ id, pinned, onToggle }: { id: string; pinned: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      className={`px-row-pin${pinned ? ' px-row-pin--on' : ''}`}
-      data-testid={`pin-${id}`}
-      aria-pressed={pinned}
-      aria-label={pinned ? 'Unpin' : 'Pin to top'}
-      title={pinned ? 'Unpin' : 'Pin to the top of this list'}
-      onClick={onToggle}
-    >
-      <Ic name="pin" />
-    </button>
-  );
-}
-
 /** Bottlenecks: how many open tasks wait on this one. */
 function HoldsUpTag({ id, count }: { id: string; count: number }) {
   return (
