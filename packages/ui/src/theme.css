@@ -1371,6 +1371,8 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 /* the due date in a row's meta line: no chip, just the calendar icon and the date */
 .px-t-due { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .px-due--today { background: var(--px-blue-bg); color: var(--px-blue-deep); }
+/* past due: the same quiet bubble, its writing (and calendar) a soft red */
+.px-due--past { color: color-mix(in srgb, var(--px-red) 75%, var(--px-surface)); }
 .px-pbar-sm { width: 120px; flex: none; }
 .px-pbar-lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--px-faint); margin-bottom: 3px; }
 .px-pbar-trk { height: 4px; border-radius: 2px; background: var(--px-surface-2); }
