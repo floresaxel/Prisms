@@ -137,6 +137,8 @@ export {
   useNextBlockMinutes,
   useAgenda,
   useHabits,
+  useHabitAutoComplete,
+  useHabitHistory,
   useKanban,
   useDecisionBoards,
   useDashboard,

@@ -21,6 +21,7 @@ import {
   loadImportedHlcFloor,
   PrismsDataProvider,
   useActivityInbox,
+  useHabitAutoComplete,
   useIsHydrated,
   useReviewInbox,
   type BreadcrumbSpec,
@@ -231,6 +232,8 @@ function Shell({
   // the inbox plus the sessions put off with "Review later"
   const reviewCount = useReviewInbox().length + usePendingSessionReviews().length;
   const pageRef = useBootReveal(route);
+  // a habit whose time goal the clock meets checks itself off, on any screen
+  useHabitAutoComplete(ctx);
   // a row taken out of any list on the page collapses away instead of vanishing
   useEffect(() => watchRowExits(document.getElementById(PAGE_SWAP_ID)), []);
 
