@@ -316,7 +316,6 @@ test('a done task reopens from its green tick or from its card, and the card com
 
   // ── check off, then click the green tick: back in Available now ──
   await page.getByTestId(`check-${ids.task}`).click();
-  await page.getByTestId('checkoff-completed').click();
   await expect(doneRow).toHaveCount(1);
   // "Done today" starts collapsed
   if ((await page.getByTestId('sec-done').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('sec-done').click();
@@ -327,7 +326,6 @@ test('a done task reopens from its green tick or from its card, and the card com
 
   // ── done again; reopen from the details card instead ──
   await page.getByTestId(`check-${ids.task}`).click();
-  await page.getByTestId('checkoff-completed').click();
   await expect(doneRow).toBeVisible();
   await doneRow.locator('.px-t-meta').click();
   await expect(page.getByTestId('td-status')).toContainText('done');
