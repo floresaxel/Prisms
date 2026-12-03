@@ -108,18 +108,24 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
         cmd('node.create', { id: v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
         cmd('node.create', { id: r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: v }),
         cmd('node.create', { id: p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: r }),
-        cmd('node.create', { id: a, node_type: 'task', title: 'Alpha', sort_order: 'a0', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: b, node_type: 'task', title: 'Bravo', sort_order: 'a1', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: c, node_type: 'task', title: 'Charlie', sort_order: 'a2', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: d, node_type: 'task', title: 'Delta', sort_order: 'a3', parent_id: p, estimate_minutes: 30 }),
       ],
     },
   });
   expect(res.ok()).toBeTruthy();
+  // My Day lists newest first, Tasks by sort_order: the tasks come one upload each
+  // (rows of one upload can share a created_at), oldest last in the list, so both
+  // screens read Alpha, Bravo, Charlie, Delta
+  for (const [id, title, sort] of [[d, 'Delta', 'a3'], [c, 'Charlie', 'a2'], [b, 'Bravo', 'a1'], [a, 'Alpha', 'a0']] as const) {
+    const t = await page.request.post('/sync/upload', {
+      data: { device_id: 'e2e-seed', commands: [cmd('node.create', { id, node_type: 'task', title, sort_order: sort, parent_id: p, estimate_minutes: 30 })] },
+    });
+    expect(t.ok()).toBeTruthy();
+  }
 
   // ── My Day: check Bravo off ──
   const below = page.getByTestId(`myday-row-${c}`);
-  await expect(below).toBeVisible({ timeout: 30_000 });
+  // all four synced down (they came in separate uploads) and in place, before measuring
+  await expect(page.getByTestId('worklist').locator('li.px-trow')).toHaveText([/Alpha/, /Bravo/, /Charlie/, /Delta/], { timeout: 30_000 });
   const from = (await below.boundingBox())!.y;
   const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 1600);
   await page.getByTestId(`check-${b}`).click();
