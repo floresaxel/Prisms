@@ -1393,6 +1393,12 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 /* a run card's expanded steps: a tray tucked under the card */
 .px-run-steps { margin: -4px 14px 8px; padding: 10px 0 8px; background: var(--px-sb-bg); border: 1px solid var(--px-border); border-top: none; border-radius: 0 0 8px 8px; }
 .px-run-steps .px-substeps { margin-left: 22px; }
+/* the wrapper that arrives and departs (row-exit.ts). It owns the card's outer
+   spacing — flow-root keeps that spacing the same whether or not it is clipping. */
+.px-run-card { display: flow-root; margin: 6px 0 4px; transform-origin: 50% 0; }
+.px-run-card--steps { margin-bottom: 8px; }
+.px-run-card > .px-run-banner { margin: 0; }
+.px-run-card > .px-run-steps { margin-top: 0; margin-bottom: 0; }
 .px-run-main { min-width: 0; }
 .px-run-title { font-weight: 620; font-size: 13.5px; }
 .px-run-sub { font-size: 11.5px; color: var(--px-blue-deep); margin-top: 2px; }

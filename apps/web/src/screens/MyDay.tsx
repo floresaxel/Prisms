@@ -14,7 +14,7 @@
  * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
  * completes it at once, as on Tasks — no confirmation.
  */
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import {
   ancestorsOf,
@@ -506,48 +506,54 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             </div>
           )}
           {onBreak && <BreakCard now={now} />}
-          {runningTimers.map((t) => {
-            const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
-            const taskId = t.entry.task_id;
-            const steps = stepsByTask.get(taskId) ?? NO_STEPS;
-            const stepsOpen = steps.length > 0 && openSteps.has(taskId);
-            return (
-              <Fragment key={t.entry.id}>
-              <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
-                <RunMark tone="blue" testId="run-mark" />
-                <div className="px-run-main">
-                  <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
-                  <div className="px-run-sub">
-                    {item?.projectTitle && (
-                      <>
-                        <span className="px-proj"><ProjectDot tree={ctxFacts.tree} projectId={item.projectId} />{item.projectTitle}</span>
-                        {' · '}
-                      </>
+          {/* cards arrive and depart with an animation (row-exit.ts). The stack mounts
+              once data is in, so a timer already running does not "arrive" on load. */}
+          {hydrated && (
+            <div data-card-list data-testid="run-stack">
+              {runningTimers.map((t) => {
+                const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
+                const taskId = t.entry.task_id;
+                const steps = stepsByTask.get(taskId) ?? NO_STEPS;
+                const stepsOpen = steps.length > 0 && openSteps.has(taskId);
+                return (
+                  <div key={t.entry.id} className={`px-run-card${stepsOpen ? ' px-run-card--steps' : ''}`} data-testid={`run-card-${t.entry.id}`}>
+                    <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
+                      <RunMark tone="blue" testId="run-mark" />
+                      <div className="px-run-main">
+                        <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
+                        <div className="px-run-sub">
+                          {item?.projectTitle && (
+                            <>
+                              <span className="px-proj"><ProjectDot tree={ctxFacts.tree} projectId={item.projectId} />{item.projectTitle}</span>
+                              {' · '}
+                            </>
+                          )}
+                          clocked in {fmtClock(t.entry.started_at)}
+                          {splitWays > 1 && ` · logging 1/${splitWays}`}
+                        </div>
+                      </div>
+                      {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
+                      {item && <ProgressCell id={item.task.id} progress={item.progress} />}
+                      <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
+                      <button
+                        className="px-btn px-btn--sm px-run-stop"
+                        data-testid={`run-clock-out-${t.entry.task_id}`}
+                        aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
+                        onClick={() => void timersApi.clockOut([t])}
+                      >
+                        <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
+                      </button>
+                    </div>
+                    {stepsOpen && (
+                      <div className="px-run-steps">
+                        <SubstepPanel taskId={taskId} steps={steps} commands={commands} />
+                      </div>
                     )}
-                    clocked in {fmtClock(t.entry.started_at)}
-                    {splitWays > 1 && ` · logging 1/${splitWays}`}
                   </div>
-                </div>
-                {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
-                {item && <ProgressCell id={item.task.id} progress={item.progress} />}
-                <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
-                <button
-                  className="px-btn px-btn--sm px-run-stop"
-                  data-testid={`run-clock-out-${t.entry.task_id}`}
-                  aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
-                  onClick={() => void timersApi.clockOut([t])}
-                >
-                  <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
-                </button>
-              </div>
-              {stepsOpen && (
-                <div className="px-run-steps">
-                  <SubstepPanel taskId={taskId} steps={steps} commands={commands} />
-                </div>
-              )}
-              </Fragment>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
 
           <div className="px-sec px-sec--pick">
             <ListPicker

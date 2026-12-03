@@ -11,6 +11,10 @@
  * height closes to nothing, so the rows below slide up rather than jump. Then
  * the ghost is removed.
  *
+ * My Day's running-task cards (`.px-run-card` in a `[data-card-list]`) come and
+ * go through the same observer, with a bigger entrance and exit of their own:
+ * see `arrive` and `depart`.
+ *
  * The ghost is inert and aria-hidden, and carries no `data-testid` or `id`, so
  * nothing can click it, read it out, or find it in place of the real row.
  *
@@ -31,7 +35,10 @@ import { playCompleteSound } from './complete-sound';
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
 
-const ROW_SELECTOR = 'li.px-trow:not(.px-muted), li.px-sub-wrap';
+const CARD_CLASS = 'px-run-card';
+const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}`;
+/** Containers whose children can animate in: lists, and the stack of running cards. */
+const LIST_SELECTOR = 'ul, ol, [data-card-list]';
 const GHOST_CLASS = 'px-row-ghost';
 
 function reducedMotion(): boolean {
@@ -138,6 +145,71 @@ function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
 }
 
 /**
+ * A task CLOCKED IN arrives as a card: it opens its own space (the page below
+ * slides down), drops the last few pixels into place as it fades in, and one blue
+ * ring leaves its edge — "this one is live now".
+ */
+export const CARD_ENTER_MS = 380;
+export const CARD_RING_MS = 900;
+/** Clocked out, it lets go: fades and draws back first, then the space closes. */
+export const CARD_EXIT_MS = 360;
+const CARD_FADE_AT = 0.45;
+
+function boxOf(cs: CSSStyleDeclaration, h: number): Keyframe {
+  return { height: `${h}px`, marginTop: cs.marginTop, marginBottom: cs.marginBottom };
+}
+const NO_BOX: Keyframe = { height: '0px', marginTop: '0px', marginBottom: '0px' };
+
+function arrive(card: HTMLElement): void {
+  const h = card.getBoundingClientRect().height;
+  if (!(h > 0)) return;
+  const cs = getComputedStyle(card);
+  card.classList.add(ROW_ENTER_CLASS);
+  const grow = card.animate(
+    [
+      { ...NO_BOX, transform: 'translateY(-10px) scale(0.97)' },
+      { ...boxOf(cs, h), transform: 'none' },
+    ],
+    { duration: CARD_ENTER_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+  );
+  // its own, even timing: on the opening's curve the fade would be over in a blink
+  card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CARD_ENTER_MS, easing: 'linear' });
+  const done = () => card.classList.remove(ROW_ENTER_CLASS);
+  grow.onfinish = done;
+  grow.oncancel = done;
+  const banner = card.firstElementChild;
+  if (!(banner instanceof HTMLElement)) return;
+  const own = getComputedStyle(banner);
+  const ring = own.getPropertyValue('--px-blue').trim() || '#2459e6';
+  const rest = own.boxShadow && own.boxShadow !== 'none' ? `${own.boxShadow}, ` : '';
+  banner.animate(
+    [
+      { boxShadow: `${rest}0 0 0 0 color-mix(in srgb, ${ring} 45%, transparent)` },
+      { boxShadow: `${rest}0 0 0 9px color-mix(in srgb, ${ring} 0%, transparent)` },
+    ],
+    // after the card has opened: while it opens it clips, and would cut the ring off
+    { duration: CARD_RING_MS, delay: CARD_ENTER_MS, easing: 'ease-out' },
+  );
+}
+
+function depart(ghost: HTMLElement): void {
+  const h = ghost.getBoundingClientRect().height;
+  const cs = getComputedStyle(ghost);
+  const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)', filter: 'blur(3px)' };
+  const anim = ghost.animate(
+    [
+      { ...boxOf(cs, h), opacity: 1, transform: 'none', filter: 'blur(0px)' },
+      { ...boxOf(cs, h), ...gone, offset: CARD_FADE_AT },
+      { ...NO_BOX, ...gone },
+    ],
+    { duration: CARD_EXIT_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+  );
+  const done = () => ghost.remove();
+  anim.onfinish = done;
+  anim.oncancel = done;
+}
+
+/**
  * Rows ENTER a list with an animation too: a task added to a list that was
  * already on the page (captured, assigned there from another list, put back by
  * an undo) opens into its place — its height grows from nothing so the rows
@@ -166,7 +238,7 @@ export const ROW_ENTER_MAX = 3;
 export const ROW_ENTER_CLASS = 'px-row-in';
 export const ROW_ENTER_END = 'px-row-in-end';
 
-const ENTER_SELECTOR = 'li.px-trow:not(.px-muted):not(.px-ag-skel)';
+const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}`;
 
 function open(row: HTMLElement): void {
   const h = row.getBoundingClientRect().height;
@@ -199,7 +271,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
   // when each list was first on the page: rows only animate into a settled one
   const seen = new WeakMap<Element, number>();
   const note = (el: Element, at: number) => {
-    const lists = el.matches('ul, ol') ? [el, ...el.querySelectorAll('ul, ol')] : [...el.querySelectorAll('ul, ol')];
+    const lists = el.matches(LIST_SELECTOR) ? [el, ...el.querySelectorAll(LIST_SELECTOR)] : [...el.querySelectorAll(LIST_SELECTOR)];
     for (const l of lists) if (!seen.has(l)) seen.set(l, at);
   };
   note(root, -Infinity); // what is on the page already counts as settled
@@ -226,14 +298,16 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       });
     }
     for (const [list, rows] of added) {
-      if (list.dataset.rowExit === 'off' || rows.length > ROW_ENTER_MAX) continue;
+      // (a break resumed brings every card back at once, and each of them should arrive)
+      if (list.dataset.rowExit === 'off' || (rows.length > ROW_ENTER_MAX && !list.hasAttribute('data-card-list'))) continue;
       if (!(now - (seen.get(list) ?? now) >= ROW_ENTER_SETTLED_MS)) continue;
       const gone = left.get(list);
       for (const row of rows) {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
         if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
-        open(row);
+        if (row.classList.contains(CARD_CLASS)) arrive(row);
+        else open(row);
       }
     }
   };
@@ -259,7 +333,8 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (done) {
           runGlass(ghost);
           collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-        } else collapse(ghost);
+        } else if (ghost.classList.contains(CARD_CLASS)) depart(ghost);
+        else collapse(ghost);
       });
     }
   });
