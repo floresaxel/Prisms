@@ -83,7 +83,7 @@ function insertAt(list: Node, ghost: HTMLElement, prev: Node | null, next: Node 
  * green and the tick draws itself, and while it does a pane of clear glass
  * settles over the row; the task warps up through it and fades as its rim
  * refracts and catches the light — then the row closes (complete-glass.ts; CSS
- * `.px-row-ghost--done`). A single ding peaks as the check turns fully green
+ * `.px-row-ghost--done`). The check-off sound peaks as the check turns fully green
  * (complete-sound.ts).
  *
  * The list can't tell a completion from any other removal, so whoever checks a
@@ -100,10 +100,10 @@ const DONE_CLASS = 'px-row-ghost--done';
 /**
  * From a ghost dressed as done to its check fully green: the fill and the tick both
  * end 75 ms in (theme.css `.px-row-ghost--done .px-ckb`), plus the frame it takes
- * the class to be painted. The ding peaks then.
+ * the class to be painted. The check-off sound peaks then.
  */
 export const CHECK_FULL_MS = 75 + 16;
-/** A check-off whose row never leaves a list (none on screen) still dings, this long after the click. */
+/** A check-off (or reopen) whose row never leaves a list (none on screen) still sounds, this long after the click. */
 export const DING_FALLBACK_MS = 400;
 
 /**
@@ -125,10 +125,6 @@ function soundMarks(play: () => void) {
         play();
       }, DING_FALLBACK_MS);
       marks.set(taskId, entry);
-    },
-    /** The row is one of a marked task's (without using the mark up)? */
-    has(row: HTMLElement): boolean {
-      return find(row) !== null;
     },
     /** The row is one of a marked task's? Then the mark is used up, and says whether its sound is still to play. */
     take(row: HTMLElement): { sound: boolean } | null {
@@ -160,50 +156,48 @@ const completing = soundMarks(() => playCompleteSound());
 
 /**
  * Call from the click that checks a task off: its row leaves with the completion
- * flourish, and the ding peaks as that row's check turns fully green. The click
- * gets audio ready (it is the gesture browsers need); the ding itself waits for the
+ * flourish, and the check-off sound peaks as that row's check turns fully green. The click
+ * gets audio ready (it is the gesture browsers need); the sound itself waits for the
  * row — and plays anyway after DING_FALLBACK_MS if no row of the task leaves a list.
  */
 export function markCompleted(taskId: string): void {
   completing.mark(taskId);
 }
 
-/** The row is a check-off's to celebrate? Then the mark is used up, and says whether its ding is still to play. */
+/** The row is a check-off's to celebrate? Then the mark is used up, and says whether its sound is still to play. */
 function takeCompletion(row: HTMLElement): { ding: boolean } | null {
   const t = completing.take(row);
   return t && { ding: t.sound };
 }
 
 /**
- * A reopened task's row opens back into its list (Available now) with a sound of
- * its own — softer than the ding and rising: two notes, the second landing as
- * the row has all but finished opening (`REOPEN_ARRIVE_MS` into ROW_ENTER_MS —
- * its easing is fast at first, so it reaches nine-tenths of its height by then).
+ * A REOPENED task's done row (Done today, Tasks › Completed) leaves through the
+ * reverse of a check-off: its green check drains back to an empty circle and the
+ * tick erases (CSS `.px-row-ghost--undone`), and the reopen sound — the ding —
+ * peaks as it is empty, at CHECK_EMPTY_MS. Only then does the row close.
  */
-export const REOPEN_ARRIVE_MS = 110;
-/**
- * Where no row of the reopened task opens into a list on screen (Tasks › Completed:
- * its lists are on another tab), the sound goes with its done row closing away
- * instead — the second note fullest 150 ms into ROW_EXIT_MS, as the row has mostly
- * closed and the rows below are sliding up. (No sooner: the leaving row first waits
- * REOPEN_ARRIVAL_WAIT_MS for a row opening elsewhere, and the sound's own rise to
- * its peak — REOPEN_PEAK_S — comes after that.)
- */
-export const REOPEN_LEAVE_MS = 150;
-/** How long a leaving done row leaves the sound to a row of the same task opening elsewhere on the page. */
-export const REOPEN_ARRIVAL_WAIT_MS = 50;
+export const CHECK_EMPTY_MS = CHECK_FULL_MS;
+/** How long a reopened row holds while its check drains, before it starts to close. */
+export const REOPEN_HOLD_MS = CHECK_EMPTY_MS;
+const UNDONE_CLASS = 'px-row-ghost--undone';
 const reopening = soundMarks(() => playReopenSound());
 
-/** Call from the click that reopens a done task: the reopen sound goes with its row opening into its list (or, with none on screen, its done row closing away). */
+/** Call from the click that reopens a done task: its done row's check drains, with the reopen sound peaking as it empties. */
 export function markReopened(taskId: string): void {
   reopening.mark(taskId);
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check, with the ding peaking as it fills. (The glass runs once it is in place.) */
+/** Dress a ghost as a completed task: a filled, drawn check, with the check-off sound peaking as it fills. (The glass runs once it is in place.) */
 function celebrate(ghost: HTMLElement, ding: boolean): void {
   ghost.classList.add(DONE_CLASS);
   ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
   if (ding) playCompleteSound(CHECK_FULL_MS);
+}
+
+/** Dress a reopened task's done-row ghost: its check drains, with the reopen sound peaking as it empties. */
+function uncelebrate(ghost: HTMLElement, sound: boolean): void {
+  ghost.classList.add(UNDONE_CLASS);
+  if (sound) playReopenSound(CHECK_EMPTY_MS);
 }
 
 function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
@@ -389,11 +383,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
           arrive(row);
           continue;
         }
-        const reopened = reopening.take(row);
-        // the sound lands as the row has opened (or at once, if it can't open: a folded list)
-        if (open(row)) {
-          if (reopened?.sound) playReopenSound(REOPEN_ARRIVE_MS);
-        } else if (reopened?.sound) playReopenSound();
+        open(row);
       }
     }
   };
@@ -414,26 +404,18 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (testId && [...list.children].some((c) => c.getAttribute('data-testid') === testId)) return; // re-rendered in place
         const completion = takeCompletion(node);
         const done = completion !== null;
+        // a reopened task's DONE row (the one with the green check) is the one that drains
+        const reopened = !done && node.querySelector('.px-ckb--done') ? reopening.take(node) : null;
         const ghost = ghostOf(node);
         if (completion) celebrate(ghost, completion.ding);
+        if (reopened) uncelebrate(ghost, reopened.sound);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
         if (done) {
           runGlass(ghost);
           collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
         } else if (ghost.classList.contains(CARD_CLASS)) depart(ghost);
-        else {
-          collapse(ghost);
-          // A reopened task whose row opens nowhere: its done row closing away is the
-          // moment the sound goes with. Another list on the page can re-render a beat
-          // later than this one, so the row opening into it gets REOPEN_ARRIVAL_WAIT_MS
-          // to claim the sound first; then this plays, on what is left of its timing.
-          if (reopening.has(node)) {
-            const leftAt = performance.now();
-            setTimeout(() => {
-              if (reopening.take(node)?.sound) playReopenSound(Math.max(0, REOPEN_LEAVE_MS - (performance.now() - leftAt)));
-            }, REOPEN_ARRIVAL_WAIT_MS);
-          }
-        }
+        else if (reopened) collapse(ghost, REOPEN_HOLD_MS);
+        else collapse(ghost);
       });
     }
   });

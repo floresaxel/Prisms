@@ -79,6 +79,7 @@ import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
+import { useLinger } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -328,7 +329,7 @@ function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: 
   return (
     <li className="px-trow px-trow--done" data-testid={`myday-done-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
       <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => {
-          markReopened(id); // it opens back into Available now with the reopen sound
+          markReopened(id); // its check drains, with the reopen sound
           void commands.uncheck(id);
         }}><Ic name="check" /></button>
       <div className="px-t-main">
@@ -379,6 +380,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const allActionable = useMyDayAvailable(nowMin);
   const blocked = useBlockedTasks(nowMin);
   const done = useDoneToday(nowMin);
+  // (kept a moment once empty, so the last row reopened still drains and closes)
+  const showDone = useLinger(done.length > 0);
   const dayLeft = useDayTimeLeft(nowMin);
   const timeBlocks = useTimeBlocksForDay(nowMin);
   const agenda = useAgenda(nowMin);
@@ -668,7 +671,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           )}
           <CompleteInboxDialog activity={completing} targets={promoteTargets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
 
-          {done.length > 0 && (
+          {showDone && (
             <>
               <button className="px-sec px-sec--clps" data-testid="sec-done" aria-expanded={!doneCollapsed} onClick={toggleDone}>
                 <Ic name="chevd" className="px-ic px-sec-cv" /> Done today <span className="px-sec-cnt">· {done.length}</span><span className="px-sec-ln" />

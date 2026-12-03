@@ -1,9 +1,12 @@
 /**
- * The sound of checking a task off: a single ding — one clear, bell-like A6,
- * struck with a soft tap and left to ring out smoothly with a gentle shimmer.
- * Quiet, in a small room; it fades out over about 0.6 s. It peaks as the row's
- * check turns fully green (row-exit.ts), not on the click: the row only leaves
- * its list once the check-off has been written, a beat after the click.
+ * The two sounds of a task's check (row-exit.ts), each timed to its check's animation:
+ *  - CHECKING IT OFF plays the rise: two soft notes, E6 then A6, the second at its
+ *    fullest as the check turns fully green.
+ *  - REOPENING it plays the ding: one clear, bell-like A6, struck with a soft tap
+ *    and left to ring out with a gentle shimmer over about 0.6 s — peaking as the
+ *    done row's check has drained back to empty.
+ * Neither plays on the click: a row only leaves its list once the change has been
+ * written, a beat after the click, and the sound waits for it. Quiet, in a small room.
  *
  * Generated live with the Web Audio API — no audio file. No Web Audio (tests,
  * old browsers) is no sound.
@@ -149,13 +152,24 @@ export function warmCompleteSoundOnFirstGesture(): void {
 }
 
 /**
- * Play the completion ding so that it PEAKS `inMs` from now — at the moment the
- * check is fully green, when called as the check starts to fill. The time the sound
- * takes to leave the speakers (the context's reported latency) is taken off, so
- * it is heard then, not just scheduled then. A context still starting plays as
- * soon as it is up, on what is left of the wait.
+ * Play the check-off sound — the rise — so that its second note is at its fullest
+ * `inMs` from now: as the check turns fully green, when called as it starts to fill
+ * (so the first note goes with the fill). The time the sound takes to leave the
+ * speakers (the context's reported latency) is taken off, so it is heard then, not
+ * just scheduled then. A context still starting plays on what is left of the wait.
  */
 export function playCompleteSound(inMs = 0): void {
+  scheduleSound(inMs, RISE_PEAK_S, (ctx, dest, t) => {
+    swell(ctx, dest, t, RISE_HZ[0], 0.022, RISE_RING_S * 0.6);
+    swell(ctx, dest, t + RISE_GAP_S, RISE_HZ[1], 0.028, RISE_RING_S);
+  });
+}
+
+/**
+ * Play the reopen sound — the ding — so that it PEAKS `inMs` from now: as the done
+ * row's check has drained back to empty, when called as it starts to (row-exit.ts).
+ */
+export function playReopenSound(inMs = 0): void {
   scheduleSound(inMs, DING_PEAK_S, (ctx, dest, t) => ding(ctx, dest, t, DING_HZ, 0.04, DING_RING_S));
 }
 
@@ -179,17 +193,16 @@ function scheduleSound(inMs: number, peakS: number, make: (ctx: AudioContext, de
 }
 
 /**
- * The sound of REOPENING a done task — the ding's counterpart, so it reads as
- * "back on the list", not "done": two soft, round notes rising a fourth, E6 then
- * A6 (the ding's own pitch, so the two belong together), swelled in rather than
- * struck — no tap, no glint — quieter, and shorter (gone in about 0.35 s).
+ * The rise — the sound of CHECKING A TASK OFF: two soft, round notes rising a
+ * fourth, E6 then A6 (the ding's own pitch, so the two belong together), swelled in
+ * rather than struck — no tap, no glint — quiet, and short (gone in about 0.35 s).
  */
-export const REOPEN_HZ: readonly [number, number] = [1318.5, 1760];
+export const RISE_HZ: readonly [number, number] = [1318.5, 1760];
 /** The gap between the two notes (s), and how long after the second note starts it is at its fullest. */
-export const REOPEN_GAP_S = 0.07;
-const REOPEN_SWELL_S = 0.02;
-export const REOPEN_PEAK_S = REOPEN_GAP_S + REOPEN_SWELL_S;
-export const REOPEN_RING_S = 0.35;
+export const RISE_GAP_S = 0.07;
+const RISE_SWELL_S = 0.02;
+export const RISE_PEAK_S = RISE_GAP_S + RISE_SWELL_S;
+export const RISE_RING_S = 0.35;
 
 function swell(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: number, len: number): void {
   const lp = ctx.createBiquadFilter();
@@ -206,7 +219,7 @@ function swell(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numb
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.frequency.value = f * m;
-    env(g, t, a * amp, REOPEN_SWELL_S, dec);
+    env(g, t, a * amp, RISE_SWELL_S, dec);
     o.connect(g);
     g.connect(lp);
     o.start(t);
@@ -214,10 +227,3 @@ function swell(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numb
   }
 }
 
-/** Play the reopen sound so that its second note is at its fullest `inMs` from now (as the row has opened). */
-export function playReopenSound(inMs = 0): void {
-  scheduleSound(inMs, REOPEN_PEAK_S, (ctx, dest, t) => {
-    swell(ctx, dest, t, REOPEN_HZ[0], 0.022, REOPEN_RING_S * 0.6);
-    swell(ctx, dest, t + REOPEN_GAP_S, REOPEN_HZ[1], 0.028, REOPEN_RING_S);
-  });
-}

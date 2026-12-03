@@ -92,8 +92,8 @@ describe('the ding', () => {
     vi.restoreAllMocks();
   });
 
-  it('is one strike: every tone starts at the same moment, on A6, and nothing rings past the ding', async () => {
-    const { playCompleteSound: play } = await fresh();
+  it('reopening is the ding, one strike: every tone starts at the same moment, on A6, and nothing rings past it', async () => {
+    const { playReopenSound: play } = await fresh();
     play();
     await Promise.resolve();
     expect(new Set(starts)).toEqual(new Set([5.005])); // as soon as Web Audio can
@@ -103,7 +103,7 @@ describe('the ding', () => {
 
   it('peaks when asked, with the time the sound takes to reach the speakers taken off', async () => {
     vi.spyOn(performance, 'now').mockReturnValue(1000);
-    const { playCompleteSound: play, DING_PEAK_S } = await fresh('running', { base: 0.01, output: 0.02 });
+    const { playReopenSound: play, DING_PEAK_S } = await fresh('running', { base: 0.01, output: 0.02 });
     play(91);
     // peak heard at 5 + 0.091 s: struck that much earlier, less the 30 ms of latency
     expect(starts[0]).toBeCloseTo(5 + 0.091 - DING_PEAK_S - 0.03, 6);
@@ -112,7 +112,7 @@ describe('the ding', () => {
   it('a context still starting plays once it is up, on what is left of the wait', async () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const { playCompleteSound: play } = await fresh('suspended');
+    const { playReopenSound: play } = await fresh('suspended');
     play(91);
     expect(starts).toHaveLength(0);
     now += 50; // starting the device took 50 ms
@@ -122,19 +122,19 @@ describe('the ding', () => {
     expect(starts[0]).toBeCloseTo(5 + 0.041 - 0.003, 6);
   });
 
-  it('the reopen sound: two soft notes rising a fourth to the ding’s A6, the second fullest when asked', async () => {
+  it('checking off is the rise: two soft notes rising a fourth to the ding’s A6, the second fullest when asked', async () => {
     vi.spyOn(performance, 'now').mockReturnValue(1000);
-    const { playReopenSound: reopen, REOPEN_GAP_S, REOPEN_PEAK_S, REOPEN_RING_S } = await fresh('running', { base: 0.01, output: 0.01 });
-    reopen(200);
+    const { playCompleteSound: checkOff, RISE_GAP_S, RISE_PEAK_S, RISE_RING_S } = await fresh('running', { base: 0.01, output: 0.01 });
+    checkOff(200);
     await Promise.resolve();
-    const first = 5 + 0.2 - REOPEN_PEAK_S - 0.02;
+    const first = 5 + 0.2 - RISE_PEAK_S - 0.02;
     expect(Math.min(...starts)).toBeCloseTo(first, 6);
-    expect(Math.max(...starts)).toBeCloseTo(first + REOPEN_GAP_S, 6);
+    expect(Math.max(...starts)).toBeCloseTo(first + RISE_GAP_S, 6);
     expect(Math.min(...freqs)).toBeCloseTo(1318.5, 1); // E6
     expect(freqs).toContain(1760); // A6
     expect(Math.max(...freqs)).toBeLessThan(1760 * 2.01); // round: no high glint
-    expect(Math.max(...stops)).toBeLessThanOrEqual(first + REOPEN_GAP_S + REOPEN_RING_S + 0.05); // shorter than the ding
-    expect(REOPEN_RING_S).toBeLessThan(DING_RING_S);
+    expect(Math.max(...stops)).toBeLessThanOrEqual(first + RISE_GAP_S + RISE_RING_S + 0.05); // shorter than the ding
+    expect(RISE_RING_S).toBeLessThan(DING_RING_S);
   });
 
   it('gets audio running on the page’s first pointer-down, before any task is checked off', async () => {
