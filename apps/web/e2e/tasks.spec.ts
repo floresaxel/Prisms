@@ -494,6 +494,50 @@ test('a project group’s pentagon wears the colour of its vision', async ({ pag
   expect(await bg(`project-dot-${ids.p2}`)).toBe('rgb(13, 148, 136)');
 });
 
+test('a project pentagon’s outline thickens with the project’s completion', async ({ page }) => {
+  await register(page, 'pcomplete');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: [randomUUID(), randomUUID(), randomUUID(), randomUUID()] };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        ...ids.t.map((id, i) => cmd('node.create', { id, node_type: 'task', title: `Task ${i}`, sort_order: `a${i}`, parent_id: ids.p })),
+        cmd('node.check_off', { id: ids.t[0], completed_at: new Date().toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const dot = page.getByTestId(`project-dot-${ids.p}`);
+  // one of four equal tasks done: a quarter of the way from a thin line to solid
+  await expect(dot).toHaveAttribute('data-completion', '25', { timeout: 30_000 });
+  const rings = () => dot.locator('path').evaluate((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean).length);
+  expect(await rings()).toBe(2); // still an outline (outer + inner edge)
+
+  // the inner ring's top vertex (`M0 -y…`): its distance from the centre is the hole's size
+  const innerTop = () => dot.locator('path').evaluate((el) => Number(/^\S+ (-?[\d.]+)/.exec((el.getAttribute('d') ?? '').split('M')[2] ?? '')?.[1]));
+  const at25 = await innerTop();
+
+  // a second task done (on another device): the line thickens, the hole shrinks
+  const res = await page.request.post('/sync/upload', {
+    data: { device_id: 'e2e-seed', commands: [cmd('node.check_off', { id: ids.t[1], completed_at: new Date().toISOString() })] },
+  });
+  expect(res.ok()).toBeTruthy();
+  await expect(dot).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(Math.abs(await innerTop())).toBeLessThan(Math.abs(at25));
+
+  // the Roadmap's project pentagon follows the same rule: half done, the same band
+  const onTasks = await dot.locator('path').getAttribute('d');
+  await goto(page, 'roadmap');
+  const door = page.getByTestId(`rf-card-${ids.p}`).locator('.px-rf-door');
+  await expect(door).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(await door.locator('.px-rf-band').getAttribute('d')).toBe(onTasks);
+});
+
 test('a project heading folds its tasks away, and the fold survives a reload', async ({ page }) => {
   await register(page, 'fold');
   const ids = { v: randomUUID(), r: randomUUID(), p1: randomUUID(), p2: randomUUID(), a: randomUUID(), b: randomUUID() };

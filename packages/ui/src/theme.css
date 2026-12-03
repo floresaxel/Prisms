@@ -1367,7 +1367,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    pentagon — and the polygon points are its vertices. The chip is an inline SVG
    (`Pentagon` in ProjectDot.tsx), not a clip-path: a clip-path mask layer scrolls
    out of step with the page, an SVG is painted with its row. The tone classes also
-   paint the plain-span marks (`RunMark`), so the svg flavour only sets `fill`. */
+   paint the plain-span marks (`RunMark`), so the svg flavour only sets `fill`.
+   The svg chip is an OUTLINE drawn as a filled band (an even-odd path): it thickens
+   with the project's completion, from a 1.25px line to solid at 100 %
+   (`pentagonPath` in ProjectDot.tsx, which assumes this 10px height). */
 .px-pdot { width: 10.5px; height: 10px; flex: none; display: inline-block; }
 svg.px-pdot { fill: currentColor; }
 .px-pdot--teal { background: var(--px-teal); }
@@ -2433,17 +2436,18 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-finput { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--px-focus); border-radius: 10px; box-shadow: none; background: var(--px-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-text); outline: none; }
 
 .px-rf-door { flex: none; overflow: visible; }
-.px-rf-door polygon { stroke-width: 20; stroke-linejoin: round; }
-.px-rf-door--now polygon { fill: var(--px-rf-door); stroke: var(--px-rf-door); }
-.px-rf-door--ready polygon { fill: var(--px-surface); stroke: var(--px-rf-ink); }
-.px-rf-door--wait polygon { fill: var(--px-surface); stroke: var(--px-faint); stroke-dasharray: 26 20; }
-.px-rf-door--done polygon { fill: var(--px-ok); stroke: var(--px-ok); }
+/* The band is the outline, thickening with completion (`Door` in RoadmapFlow.tsx);
+   the polygon is only the dashed outline of a waiting project with nothing done. */
+.px-rf-door--now .px-rf-band { fill: var(--px-rf-door); }
+.px-rf-door--ready .px-rf-band { fill: var(--px-rf-ink); }
+.px-rf-door--wait .px-rf-band { fill: var(--px-faint); }
+.px-rf-door--done .px-rf-band { fill: var(--px-ok); }
+.px-rf-door--wait polygon { fill: var(--px-surface); stroke: var(--px-faint); stroke-width: 20; stroke-linejoin: round; stroke-dasharray: 26 20; }
 /* On a roadmap whose vision has a colour (--px-rf-vc, set on .px-rb) a project's
-   pentagon wears it, like the project pentagons on Tasks and My Day: filled when
-   in progress, outlined when ready, a fainter dashed outline when waiting. The
-   state still reads from fill / outline / dashes; "done" stays the green tick. */
-.px-rb--vc .px-rf-door--now polygon { fill: var(--px-rf-vc); stroke: var(--px-rf-vc); }
-.px-rb--vc .px-rf-door--ready polygon { stroke: var(--px-rf-vc); }
+   pentagon wears it, like the project pentagons on Tasks and My Day; fainter (and
+   dashed while nothing is done) when waiting. "done" stays the green tick. */
+.px-rb--vc .px-rf-door--now .px-rf-band, .px-rb--vc .px-rf-door--ready .px-rf-band { fill: var(--px-rf-vc); }
+.px-rb--vc .px-rf-door--wait .px-rf-band { fill: color-mix(in srgb, var(--px-rf-vc) 55%, transparent); }
 .px-rb--vc .px-rf-door--wait polygon { stroke: color-mix(in srgb, var(--px-rf-vc) 55%, transparent); }
 .px-rf-tick { display: none; fill: none; stroke: #fff; stroke-width: 24; stroke-linecap: round; stroke-linejoin: round; }
 .px-rf-door--done .px-rf-tick { display: inline; }
@@ -2700,11 +2704,11 @@ button.px-rf-dep-kind:hover { border-color: var(--px-border-2); color: var(--px-
 /* a colour another vision already wears: struck through and not selectable */
 .px-swatch:disabled { cursor: not-allowed; opacity: 0.28; }
 .px-swatch:disabled::after { content: ''; position: absolute; inset: 0; margin: auto; width: 130%; height: 2px; background: var(--px-text); transform: rotate(-45deg); transform-origin: center; }
-/* The small vision-colour chip is a regular pentagon, point up — the same shape (and
-   1.05 : 1 proportions) as a project's `.px-pdot`, just a little larger. The big
-   picker swatches above stay squares: they carry a selected ring and a strike. */
-.px-swatch--sm { width: 12.6px; height: 12px; aspect-ratio: auto; border-radius: 0; border: none; flex: none; cursor: inherit; box-shadow: none; clip-path: polygon(50% 0, 100% 38.2%, 80.9% 100%, 19.1% 100%, 0 38.2%); }
 .px-swatch-name { font-size: 12px; color: var(--px-text-dim); }
+/* A vision's small mark (Vision tab, Roadmap tab): a solid regular pentagon inside an
+   offset outline pentagon (`VisionMark`, an inline SVG sized by its own width/height).
+   The big picker swatches above stay squares: they carry a selected ring and a strike. */
+.px-vmark { flex: none; display: inline-block; overflow: visible; }
 
 /* create-a-vision dialog: description + the dateless expected timeline */
 .px-vd-field { margin-bottom: 20px; }
