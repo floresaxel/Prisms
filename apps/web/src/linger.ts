@@ -60,9 +60,15 @@ export function useLingerGroups<G extends { items: unknown[] }>(groups: G[], key
     const all = timers.current;
     return () => all.forEach(clearTimeout);
   }, []);
-  if (gone.size === 0) return groups;
+  // a group that has only just gone (the effect above hasn't run yet) is kept in this
+  // very render: a render without it would unmount its list before the row could leave
+  const held = new Map(gone);
+  last.current.forEach((k, at) => {
+    if (!keys.includes(k) && !held.has(k)) held.set(k, at);
+  });
+  if (held.size === 0) return groups;
   const out = [...groups];
-  for (const [k, at] of [...gone].sort((a, b) => a[1] - b[1])) {
+  for (const [k, at] of [...held].sort((a, b) => a[1] - b[1])) {
     if (keys.includes(k)) continue;
     out.splice(Math.min(at, out.length), 0, empty(k));
   }
