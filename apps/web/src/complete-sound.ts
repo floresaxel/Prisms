@@ -1,7 +1,9 @@
 /**
- * The sound of checking a task off: a single ding on the click — one clear,
- * bell-like A6, struck with a soft tap and left to ring out smoothly with a
- * gentle shimmer. Quiet, in a small room; it fades out over about 0.6 s.
+ * The sound of checking a task off: a single ding — one clear, bell-like A6,
+ * struck with a soft tap and left to ring out smoothly with a gentle shimmer.
+ * Quiet, in a small room; it fades out over about 0.6 s. It peaks as the row's
+ * check turns fully green (row-exit.ts), not on the click: the row only leaves
+ * its list once the check-off has been written, a beat after the click.
  *
  * Generated live with the Web Audio API — no audio file. No Web Audio (tests,
  * old browsers) is no sound.
@@ -113,10 +115,56 @@ function ding(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numbe
   src.start(t);
 }
 
-/** Play the completion ding. Call it from the click that checks a task off (browsers only let a gesture start audio). */
-export function playCompleteSound(): void {
+/** How long after its start the ding is at its loudest (the strike's attack). */
+export const DING_PEAK_S = 0.003;
+/** The soonest a ding is scheduled: Web Audio needs a moment's notice. */
+const MIN_LEAD_S = 0.005;
+
+/**
+ * Get audio ready to play at once: build the context and its room, and start it.
+ * Browsers only let a user gesture start audio, and the first start brings up the
+ * output device, which can take a few hundred ms — so this runs on the page's very
+ * first pointer-down or key press (warmCompleteSoundOnFirstGesture), long before
+ * the first task is checked off, and again on each check-off's own click.
+ */
+export function primeCompleteSound(): void {
+  const ctx = audio();
+  if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+}
+
+let warming = false;
+/** From the first gesture anywhere on the page, keep audio ready (see primeCompleteSound). Call once at startup. */
+export function warmCompleteSoundOnFirstGesture(): void {
+  if (warming || typeof window === 'undefined') return;
+  warming = true;
+  const warm = () => {
+    primeCompleteSound();
+    if (ac && ac.state !== 'suspended') {
+      window.removeEventListener('pointerdown', warm, true);
+      window.removeEventListener('keydown', warm, true);
+    }
+  };
+  window.addEventListener('pointerdown', warm, true);
+  window.addEventListener('keydown', warm, true);
+}
+
+/**
+ * Play the completion ding so that it PEAKS `inMs` from now — at the moment the
+ * check is fully green, when called as the check starts to fill. The time the sound
+ * takes to leave the speakers (the context's reported latency) is taken off, so
+ * it is heard then, not just scheduled then. A context still starting plays as
+ * soon as it is up, on what is left of the wait.
+ */
+export function playCompleteSound(inMs = 0): void {
   const ctx = audio();
   if (!ctx || !out) return;
-  if (ctx.state === 'suspended') void ctx.resume();
-  ding(ctx, out, ctx.currentTime + 0.01, DING_HZ, 0.04, DING_RING_S);
+  const dest = out;
+  const due = performance.now() + inMs;
+  const strike = () => {
+    const latency = (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0);
+    const lead = (due - performance.now()) / 1000 - DING_PEAK_S - latency;
+    ding(ctx, dest, ctx.currentTime + Math.max(MIN_LEAD_S, lead), DING_HZ, 0.04, DING_RING_S);
+  };
+  if (ctx.state === 'running') strike();
+  else void ctx.resume().then(strike, () => undefined);
 }
