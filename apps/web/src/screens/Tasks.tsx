@@ -6,8 +6,9 @@
  *     (W3 task_steps: expand, add-on-Enter, toggle, inline rename). A project's
  *     heading folds its group away; folds are remembered per device.
  *   • By status — Available (priority order) / Blocked / Inbox / Done today.
- *   • All tasks — every task and capture, open or done, newest first by day it
- *     was made; each row can be pinned to the top or deleted (all-tasks.ts).
+ *   • By date — one long list, newest first, under a mode picker: All (open, done
+ *     and recently deleted) or Open (with check-off); rows pin to the top or
+ *     delete (all-tasks.ts).
  *   • Completed — every finished task, newest first by day; the tick reopens.
  *   • Recently deleted — the last 30 days' deletions, each with Restore
  *     (`node.restore`); it holds the lazy `history` stream open while shown.
@@ -49,7 +50,7 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
-import { allTasks, isPinnedOnAllTasks, withAllTasksPin, type AllTasksRow } from '../all-tasks';
+import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
@@ -94,7 +95,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
-  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'all' | 'completed' | 'deleted'>('byproject');
+  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'deleted'>('byproject');
   const [panelRef, swap] = useTabSwap();
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
   // kept when you leave Tasks mid-sentence (see drafts.ts)
@@ -114,6 +115,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const stepsByTask = useTaskStepsByTask();
   const available = useMyDayAvailable(now);
   const blocked = useBlockedTasks(now);
+  const blockedIds = useMemo(() => new Set(blocked.map((b) => b.task.id)), [blocked]);
   const doneToday = useDoneToday(now);
   // (kept a moment once empty, so the last row reopened still drains and closes)
   const showDoneToday = useLinger(doneToday.length > 0);
@@ -200,8 +202,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'bystatus'} data-testid="tasks-tab-bystatus" className={`px-tab${tab === 'bystatus' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bystatus')}>
           <Ic name="cols" /> By status
         </button>
-        <button role="tab" aria-selected={tab === 'all'} data-testid="tasks-tab-all" className={`px-tab${tab === 'all' ? ' px-tab--on' : ''}`} onClick={() => pickTab('all')}>
-          <Ic name="list" /> All tasks
+        <button role="tab" aria-selected={tab === 'bydate'} data-testid="tasks-tab-bydate" className={`px-tab${tab === 'bydate' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bydate')}>
+          <Ic name="cal" /> By date
         </button>
         <button role="tab" aria-selected={tab === 'completed'} data-testid="tasks-tab-completed" className={`px-tab${tab === 'completed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('completed')}>
           <Ic name="check" /> Completed
@@ -214,8 +216,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       <div ref={panelRef} role="tabpanel" style={{ maxWidth: 900 }}>
         {tab === 'completed' ? (
           <CompletedPanel commands={commands} detail={detail} />
-        ) : tab === 'all' ? (
-          <AllTasksPanel commands={commands} detail={detail} running={running} />
+        ) : tab === 'bydate' ? (
+          <ByDatePanel commands={commands} detail={detail} running={running} blockedIds={blockedIds} onCompleteCapture={setCompleting} />
         ) : tab === 'deleted' ? (
           <DeletedPanel commands={commands} now={now} />
         ) : tab === 'byproject' ? (
@@ -385,60 +387,137 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
   );
 }
 
+/** How tall the By date list is: room for this many two-line rows, the rest scrolls. */
+const BY_DATE_ROWS = 15;
+const BY_DATE_MODE_KEY = 'prisms.tasks.bydate-mode';
+
+function readByDateMode(): ByDateMode {
+  try {
+    const v = localStorage.getItem(BY_DATE_MODE_KEY);
+    return isByDateMode(v) ? v : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+interface ByDateProps {
+  commands: PrismsCommands;
+  detail: TaskDetailApi;
+  running: ReadonlySet<string>;
+  blockedIds: ReadonlySet<string>;
+  onCompleteCapture: (capture: Node) => void;
+}
+
 /**
- * Tasks › All tasks: every task and capture, open or done, newest first under a
- * heading per day it was made (all-tasks.ts). Each row has a pin — pinned tasks
- * gather in a Pinned group on top — and a × that deletes it after a "Delete?"
- * (it lands in Recently deleted). The rest of the row opens the details card.
+ * Tasks › By date: tasks and captures newest first in one long list (all-tasks.ts),
+ * with a mode picker on top — All (open, done and recently deleted) or Open (still
+ * to do, each with its check-off). The mode is remembered on this device. Rows
+ * can be pinned to the top or deleted after a "Delete?"; a deleted row (All only)
+ * offers Restore instead.
  */
-function AllTasksPanel({ commands, detail, running }: { commands: PrismsCommands; detail: TaskDetailApi; running: ReadonlySet<string> }) {
+function ByDatePanel(props: ByDateProps) {
+  const [mode, setMode] = useState<ByDateMode>(readByDateMode);
+  const pick = (m: ByDateMode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(BY_DATE_MODE_KEY, m);
+    } catch {
+      /* private mode: the choice just isn't remembered */
+    }
+  };
+  return (
+    <div data-testid="bydate" data-mode={mode}>
+      <div className="px-bydate-head">
+        <div className="px-seg" role="radiogroup" aria-label="Show">
+          {BY_DATE_MODES.map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`bydate-mode-${m}`} className={`px-seg-btn${mode === m ? ' px-seg-btn--on' : ''}`} onClick={() => pick(m)}>
+              {BY_DATE_MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+        <span className="px-muted">{mode === 'all' ? 'everything, done and recently deleted too' : 'only what is still to do'}</span>
+      </div>
+      {mode === 'all' ? <ByDateAll {...props} /> : <ByDateList {...props} mode="open" deleted={[]} />}
+    </div>
+  );
+}
+
+/** All mode holds the lazy `history` stream open, so deletions from other devices show too. */
+function ByDateAll(props: ByDateProps) {
+  const db = usePowerSync();
+  useHistoryStream(db as unknown as StreamSubscriber);
+  const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
+  const deleted = useRecentlyDeleted(now);
+  return <ByDateList {...props} mode="all" deleted={deleted} />;
+}
+
+function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, mode, deleted }: ByDateProps & { mode: ByDateMode; deleted: readonly DeletedLike[] }) {
   const tree = useNodeTree();
   const hydrated = useIsHydrated();
-  const rows = useVisibleRows();
-  const { pinned, rest } = useMemo(() => allTasks(tree), [tree]);
+  const rows = useMemo(() => byDateRows(tree, deleted, mode), [tree, deleted, mode]);
   const nowMs = Date.now();
+  const [failed, setFailed] = useState<string | null>(null);
   const togglePin = (task: Node) => {
     // the bag is replaced whole: start from the freshest copy of the task
     const latest = tree.byId.get(task.id) ?? task;
     void commands.setNodeAttributes(task.id, withAllTasksPin(latest, !isPinnedOnAllTasks(latest)));
   };
-  const row = (r: AllTasksRow) => (
-    <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.task.completed_at !== null ? ' px-trow--done' : ''}`} key={r.task.id} data-testid={`all-${r.task.id}`} {...detail.rowProps(r.task.id)}>
-      <RunningDot running={running.has(r.task.id)} />
-      <div className="px-t-main">
-        <div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>
-        <div className="px-t-meta">
-          {r.projectTitle ? <span className="px-proj"><PentagonTone projectId={r.projectId} />{r.projectTitle}</span> : <span>Unassigned</span>}
-          {r.task.due_date && <DueDate date={r.task.due_date} />}
-        </div>
-      </div>
-      {r.task.completed_at !== null && <span className="px-tag px-tag--green"><Ic name="check" />done</span>}
-      <PinButton id={r.task.id} pinned={r.pinned} onToggle={() => togglePin(r.task)} />
-      <InboxDelete title={r.task.title} testId={`all-delete-${r.task.id}`} onDelete={() => void commands.softDelete(r.task.id)} />
-    </li>
-  );
-  if (pinned.length === 0 && rest.length === 0) {
-    return (
-      <ul className="px-rows" data-testid="all-list">
-        <li className="px-trow px-muted">{hydrated ? 'No tasks yet.' : 'Loading…'}</li>
-      </ul>
-    );
+  async function restore(id: string) {
+    setFailed(null);
+    try {
+      await commands.restore(id);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    }
   }
+  const row = (r: ByDateRow) => {
+    const id = r.task.id;
+    const meta = (
+      <div className="px-t-meta">
+        {r.projectTitle ? <span className="px-proj"><PentagonTone projectId={r.projectId} />{r.projectTitle}</span> : <span>Unassigned</span>}
+        <span>{dayLabel(r.task.created_at, nowMs)}</span>
+        {r.state === 'open' && r.task.due_date && <DueDate date={r.task.due_date} />}
+      </div>
+    );
+    if (r.state === 'deleted') {
+      return (
+        <li className="px-trow px-trow--deleted" key={id} data-testid={`bydate-${id}`}>
+          <span className="px-deleted-ic"><Ic name="trash" /></span>
+          <div className="px-t-main"><div className="px-t-title">{r.task.title}</div>{meta}</div>
+          <span className="px-tag px-tag--grey">deleted</span>
+          <button className="px-btn px-btn--sm" data-testid={`bydate-restore-${id}`} onClick={() => void restore(id)}>Restore</button>
+        </li>
+      );
+    }
+    const capture = r.task.node_type === 'activity';
+    return (
+      <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.state === 'done' ? ' px-trow--done' : ''}`} key={id} data-testid={`bydate-${id}`} {...detail.rowProps(id)}>
+        {mode === 'open' &&
+          (capture ? (
+            <InboxCheck activity={r.task} onComplete={() => onCompleteCapture(r.task)} />
+          ) : (
+            <button className="px-ckb" data-testid={`bydate-check-${id}`} aria-label="check off" disabled={blockedIds.has(id)} title={blockedIds.has(id) ? 'Blocked — finish what it waits on first' : undefined} onClick={() => checkOffDone(commands, id)}><Ic name="check" /></button>
+          ))}
+        <RunningDot running={running.has(id)} />
+        <div className="px-t-main"><div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>{meta}</div>
+        {r.state === 'done' && <span className="px-tag px-tag--green"><Ic name="check" />done</span>}
+        <PinButton id={id} pinned={r.pinned} onToggle={() => togglePin(r.task)} />
+        <InboxDelete title={r.task.title} testId={`bydate-delete-${id}`} onDelete={() => void commands.softDelete(id)} />
+      </li>
+    );
+  };
+  const pinnedCount = rows.filter((r) => r.pinned).length;
   return (
-    <div data-testid="all-list">
-      {pinned.length > 0 && (
-        <>
-          <div className="px-sec"><Ic name="pin" /> Pinned <span className="px-sec-cnt">· {pinned.length}</span><span className="px-sec-ln" /></div>
-          <ScrollRows testId="all-pinned" maxRows={rows}>{pinned.map(row)}</ScrollRows>
-        </>
-      )}
-      {byDay(rest, (r) => r.task.created_at, nowMs).map((day) => (
-        <div key={day.label}>
-          <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
-          <ScrollRows testId={`all-day-${day.label}`} maxRows={rows}>{day.items.map(row)}</ScrollRows>
-        </div>
-      ))}
-    </div>
+    <>
+      {failed && <p className="px-error" role="alert">{failed}</p>}
+      <div className="px-sec">
+        {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
+      </div>
+      <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} swapKey={mode}>
+        {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
+        {rows.map(row)}
+      </ScrollRows>
+    </>
   );
 }
 
