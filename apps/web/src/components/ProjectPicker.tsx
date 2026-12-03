@@ -18,17 +18,34 @@
  * bottom of the window with more room above, then it opens upward. It closes on Escape (without also closing a
  * dialog it sits in), a click elsewhere, the page scrolling or a resize. Scrolling
  * the popover's own list keeps it open, and at either end of the list the wheel
- * doesn't carry on into the page (overscroll-behavior). Clicks inside stay off the
+ * doesn't carry on into the page (overscroll-behavior). The list has no scroll bar:
+ * its ends fade and blur while there is more that way (PopList). Clicks inside stay off the
  * row (they never open the card).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Ic, type PromoteTarget } from '@prisms/ui';
 
 import type { NewProjectApi } from './useNewProject';
+import { useScrollFade } from './useScrollFade';
 
 const POP_MAX_W = 380;
+
+/**
+ * The popover's scrolling list. No scroll bar: like the row cards (ScrollRows), the
+ * end with more behind it fades out and blurs (useScrollFade + `.px-rows--scroll`
+ * on the popover, which keeps its border and shadow). Its own component so the
+ * hook mounts with the popover, every time it opens.
+ */
+function PopList({ host, children }: { host: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const ref = useScrollFade<HTMLDivElement>(40, host);
+  return (
+    <div ref={ref} className="px-rows-scroll px-ppick-list">
+      {children}
+    </div>
+  );
+}
 /** The gap the popover keeps from the window's edges. */
 const EDGE = 8;
 
@@ -209,13 +226,14 @@ export function ProjectPicker({
         createPortal(
           <div
             ref={pop}
-            className="px-ppick-pop"
+            className="px-ppick-pop px-rows--scroll"
             role={making ? 'group' : 'listbox'}
             aria-label={making ? 'New project' : 'Project'}
             data-side={pos.bottom !== undefined ? 'up' : 'down'}
             style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
             onClick={(e) => e.stopPropagation()}
           >
+            <PopList host={pop}>
             {making && roadmap && newProject ? (
               <div className="px-ppick-new" data-testid={testId ? `${testId}-new` : undefined}>
                 <input
@@ -305,6 +323,7 @@ export function ProjectPicker({
                 )}
               </>
             )}
+            </PopList>
           </div>,
           document.body,
         )}
