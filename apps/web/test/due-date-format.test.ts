@@ -82,4 +82,17 @@ describe('<DueDate>', () => {
     expect(el.textContent).toBe('02/Dec');
     expect(el.className).not.toContain('px-due--today');
   });
+
+  it('marks a chip past due only for a day before today', () => {
+    const cls = (date: string, todayDate?: string) => {
+      const { container, unmount } = render(createElement(DueDate, { chip: true, date, todayDate }));
+      const c = container.firstElementChild!.className;
+      unmount();
+      return c;
+    };
+    expect(cls('2026-11-30', '2026-12-01')).toContain('px-due--past');
+    expect(cls('2026-12-01', '2026-12-01')).not.toContain('px-due--past');
+    expect(cls('2026-12-02', '2026-12-01')).not.toContain('px-due--past');
+    expect(cls('2026-11-30')).not.toContain('px-due--past'); // no "today" to compare with
+  });
 });

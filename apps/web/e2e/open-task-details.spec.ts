@@ -54,12 +54,12 @@ test('a task named in a review item or the day log opens its details card', asyn
   await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
 
   const [v, r, p, clocked, planned, block, entry] = Array.from({ length: 7 }, () => randomUUID());
-  // a 20-minute session that ended 5 minutes ago, put off with "Review later" (never reviewed)
-  const end = Date.now() - 5 * 60_000;
-  // The day log files a session under the day it STARTED on. In the first 25
-  // minutes after the 4 AM reset this one started on yesterday's page, so the
-  // Clocked rows are only checked when it landed on the page the Journal opens.
-  const clockedToday = bucketDate(asEpochMillis(end - 20 * 60_000), 4, TZ) === today;
+  // a recent session (20 minutes, ending 5 minutes ago), put off with "Review later"
+  // (never reviewed). Both shrink to fit just after the 4 AM reset: a session that
+  // STARTS before it is filed under yesterday, and today's day log never shows it.
+  const sinceReset = Date.now() - localInstant(today, 4, TZ);
+  const end = Date.now() - Math.min(5 * 60_000, Math.floor(sinceReset / 4));
+  const length = Math.min(20 * 60_000, Math.floor(sinceReset / 2));
   await upload(page, [
     cmd('node.create', { id: v, node_type: 'vision', title: 'Health', sort_order: 'a0' }),
     cmd('node.create', { id: r, node_type: 'roadmap', title: 'Health roadmap', sort_order: 'a0', parent_id: v }),
@@ -67,7 +67,7 @@ test('a task named in a review item or the day log opens its details card', asyn
     cmd('node.create', { id: clocked, node_type: 'task', title: 'Long run', sort_order: 'a0', parent_id: p }),
     cmd('node.create', { id: planned, node_type: 'task', title: 'Stretch routine', sort_order: 'a1', parent_id: p }),
     cmd('block.create', { id: block, task_id: planned, starts_at: atLocal(today, 11), ends_at: atLocal(today, 12) }),
-    cmd('timer.clock_in', { entry_id: entry, task_id: clocked, started_at: new Date(end - 20 * 60_000).toISOString() }),
+    cmd('timer.clock_in', { entry_id: entry, task_id: clocked, started_at: new Date(end - length).toISOString() }),
     cmd('timer.clock_out', { entry_id: entry, ended_at: new Date(end).toISOString() }),
   ]);
 
@@ -87,10 +87,8 @@ test('a task named in a review item or the day log opens its details card', asyn
   await expect(page.getByTestId('daylog')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId(`daylog-sched-open-${block}`).click();
   await cardShows(page, 'Stretch routine');
-  if (clockedToday) {
-    await page.getByTestId(`daylog-clock-task-${clocked}`).click();
-    await cardShows(page, 'Long run');
-  }
+  await page.getByTestId(`daylog-clock-task-${clocked}`).click();
+  await cardShows(page, 'Long run');
 
   // ── Agenda's note panel: the same day log, the same links ──
   // (its note is the CALENDAR day; between midnight and the 4 AM reset that is

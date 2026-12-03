@@ -485,7 +485,10 @@ export function DayJournalPanel({
               empty title too, and painting the default from that would flash it
               for a frame before the real title lands. */}
           <input
-            className="px-jn-title"
+            // Light grey while the heading is the generated one — the cue that it
+            // is a stand-in to be replaced. Normal ink once there is a title of the
+            // user's own, from the first keystroke of typing one.
+            className={`px-jn-title${titleDraft === null && storedTitle === '' ? ' px-jn-title--auto' : ''}`}
             data-testid="journal-title"
             aria-label="note title"
             value={titleDraft ?? heading}
