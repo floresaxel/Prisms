@@ -12,6 +12,8 @@ import { useMemo } from 'react';
 import { ancestorsOf, canonicalCompletion, type TreeIndex } from '@prisms/core';
 import { projectTone, useNodeTree, visionColorOf, visionHex } from '@prisms/ui';
 
+import { PENTAGON_HEIGHT, PENTAGON_INRADIUS, PENTAGON_WIDTH, pentagonRing } from './pentagon';
+
 /** The vision's hex for `projectId`, or null when no vision sits above it. */
 export function projectVisionHex(tree: TreeIndex, projectId: string): string | null {
   const vision = ancestorsOf(tree, projectId).find((a) => a.node_type === 'vision');
@@ -46,20 +48,13 @@ export function PentagonTone({ projectId }: { projectId: string | null }) {
   return <Pentagon tone={projectTone(projectId)} percent={percent} />;
 }
 
-// A regular pentagon of circumradius 1, point up, centred on the origin. The viewBox
-// is its exact bounding box (1.902 : 1.809, the `.px-pdot` box's proportions).
-const VERTICES: ReadonlyArray<readonly [number, number]> = [
-  [0, -1],
-  [0.951057, -0.309017],
-  [0.587785, 0.809017],
-  [-0.587785, 0.809017],
-  [-0.951057, -0.309017],
-];
-const VIEWBOX = '-0.951057 -1 1.902113 1.809017';
+// A regular pentagon of circumradius 1; the viewBox is its exact bounding box
+// (1.902 : 1.809, the `.px-pdot` box's proportions).
+const VIEWBOX = `${-PENTAGON_WIDTH / 2} -1 ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
 /** Centre to the middle of a side: the band can't be thicker than this (= solid). */
-const INRADIUS = 0.809017;
+const INRADIUS = PENTAGON_INRADIUS;
 /** Units per CSS px: `.px-pdot` is 10px tall over the 1.809 of the viewBox. */
-const UNITS_PER_PX = 1.809017 / 10;
+const UNITS_PER_PX = PENTAGON_HEIGHT / 10;
 /** The line at 0 %. */
 const MIN_LINE = 1.25 * UNITS_PER_PX;
 
@@ -73,9 +68,7 @@ export function pentagonPath(percent: number): string {
   const p = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0)) / 100;
   const line = MIN_LINE + (INRADIUS - MIN_LINE) * p;
   const inner = (INRADIUS - line) / INRADIUS; // the inner pentagon's scale
-  const ring = (s: number) =>
-    `M${VERTICES.map(([x, y]) => `${(x * s).toFixed(4)} ${(y * s).toFixed(4)}`).join('L')}Z`;
-  return inner > 0.001 ? ring(1) + ring(inner) : ring(1);
+  return inner > 0.001 ? pentagonRing(1) + pentagonRing(inner) : pentagonRing(1);
 }
 
 /**
