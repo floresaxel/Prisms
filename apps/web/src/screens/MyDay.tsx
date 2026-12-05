@@ -72,6 +72,7 @@ import { useSecondClock } from '../components/useSecondClock';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { useTimers } from '../components/Timers';
+import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { breakEndsAt, breakRemainingMs, formatCountdown, ON_BREAK_TITLE } from '../break';
 import { UnfocusedTag } from '../components/UnfocusedTag';
 import { useNewProject, type NewProjectApi } from '../components/useNewProject';
@@ -432,6 +433,9 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   };
   // the capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
+  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
+  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
+  const clockInBlocked = clockInLock ?? (captureTarget ? null : NO_PROJECT_TITLE);
   async function capture(e: FormEvent) {
     e.preventDefault();
     const t = captureTitle.trim();
@@ -442,7 +446,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       // straight into the chosen project, at the end of its list, due today — so it joins Available now
       const last = ctxFacts.tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
       const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
+      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
+      if (captureClockIn && clockInBlocked === null) timersApi.requestClockIn(id);
     } else {
       const last = activities.at(-1)?.sort_order ?? null;
       const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
@@ -635,6 +640,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 newProject={newProject}
               />
             </span>
+            <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
             <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
           </form>
           {capturedToday.length > 0 && (
