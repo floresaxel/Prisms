@@ -925,7 +925,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-auth { max-width: 360px; margin: 12vh auto; padding: 28px; background: var(--px-surface); border: 1px solid var(--px-border); border-radius: var(--px-radius); }
 
 /* ── sign-in (Threshold brand) ──
-   Two halves that wrap: the ink brand panel with the six-door corridor, and the
+   Two halves that wrap: the ink brand panel with the six-prism corridor, and the
    form on paper. Under ~900px the panel stacks above the form and gives up its
    picture, so a phone gets straight to the fields. */
 .px-auth-split { min-height: 100vh; min-height: 100dvh; display: flex; flex-wrap: wrap; background: var(--px-bg); }
@@ -1540,7 +1540,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-tag--now { background: var(--px-blue-bg); color: var(--px-blue-deep); }
 .px-tag--now svg { flex: none; }
 
-/* "Why this matters": the running task's chain of doors, vision first. */
+/* "Why this matters": the running task's chain of prisms, vision first. */
 .px-trail { list-style: none; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
 .px-trail-row { display: flex; align-items: center; gap: 11px; padding: 7px 8px; border-radius: 8px; }
 .px-trail-row svg { flex: none; }

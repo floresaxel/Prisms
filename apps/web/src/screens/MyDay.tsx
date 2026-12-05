@@ -31,7 +31,7 @@ import {
   type TreeIndex,
 } from '@prisms/core';
 import {
-  DepthDoor,
+  DepthPrism,
   ThresholdMark,
   Skeleton,
   useActivityInbox,
@@ -774,7 +774,7 @@ function TodayPlan({
   );
 }
 
-/** Door depth per layer of the plan (brand: one door per layer, vision outermost). */
+/** Prism depth per layer of the plan (one prism per layer, vision outermost). */
 const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5 };
 const LAYER_LABEL: Record<NodeType, string> = {
   vision: 'Vision',
@@ -787,8 +787,8 @@ const LAYER_LABEL: Record<NodeType, string> = {
 
 /**
  * Right-rail "Why this matters": the running task walked back to its vision,
- * outermost door first. Each row's glyph is that layer's door at its depth; the
- * running task's door is the filled one, because it is the one happening now.
+ * outermost prism first. Each row's glyph is that layer's prism at its depth; the
+ * running task's prism is the filled one, because it is the one happening now.
  * A task with no parents (a habit occurrence, an inbox capture) shows nothing —
  * there is no chain to draw.
  */
@@ -799,13 +799,13 @@ function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
   if (chain.length < 2) return null;
   return (
     <div className="px-card" data-testid="why-this-matters">
-      <div className="px-card-h">Why this matters <span className="px-hint">{chain.length} doors</span></div>
+      <div className="px-card-h">Why this matters <span className="px-hint">{chain.length} prisms</span></div>
       <ol className="px-trail">
         {chain.map((n) => {
           const now = n.id === taskId;
           return (
             <li key={n.id} className={`px-trail-row${now ? ' px-trail-row--now' : ''}`} aria-current={now ? 'step' : undefined}>
-              <DepthDoor depth={LAYER_DEPTH[n.node_type]} now={now} size={24} />
+              <DepthPrism depth={LAYER_DEPTH[n.node_type]} now={now} size={24} />
               <span className="px-trail-txt">
                 <span className="px-trail-lvl">{LAYER_LABEL[n.node_type]}</span>
                 <span className="px-trail-name">{n.title}</span>

@@ -61,10 +61,11 @@ const FORMS: Record<MarkVariant | 'compact', MarkForm> = {
 };
 
 /**
- * Six doors, one per layer of the plan (vision → schedule block), on the same
- * floor. Used where depth in the hierarchy is being shown, not the logo.
+ * Six prisms, one per layer of the plan (vision → schedule block), on the same
+ * floor: the prisms are how the layers are defined. Used where depth in the
+ * hierarchy is being shown, not the logo.
  */
-export const LAYER_DOORS = [
+export const LAYER_PRISMS = [
   '100,18 179.9,76 149.4,170 50.6,170 20.1,76',
   '100,45.4 165.5,92.9 140.5,170 59.5,170 34.5,92.9',
   '100,72.7 151.1,109.8 131.6,170 68.4,170 48.9,109.8',
@@ -196,32 +197,32 @@ export function ThresholdLockup({
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export interface DepthDoorProps {
+export interface DepthPrismProps {
   /** 0 = vision … 5 = schedule block. Clamped into range. */
   depth: number;
-  /** Fill the door: this row is the one happening now. */
+  /** Fill the prism: this row is the one happening now. */
   now?: boolean;
   size?: number;
 }
 
 /**
- * Door scale per depth for the small glyph. Gentler than the six-door picture
- * (LAYER_DOORS): at icon size the true proportions shrink the deepest door to a
- * speck, and the deepest door is usually the one that is filled.
+ * Prism scale per depth for the small glyph. Gentler than the six-prism picture
+ * (LAYER_PRISMS): at icon size the true proportions shrink the deepest prism to a
+ * speck, and the deepest prism is usually the one that is filled.
  */
 const GLYPH_SCALE = [1, 0.84, 0.7, 0.58, 0.48, 0.4] as const;
 
 /**
- * One layer's door, drawn at its depth inside a faint outline of the outermost
- * door — a small glyph that says how far down the plan a row sits.
+ * One layer's prism, drawn at its depth inside a faint outline of the outermost
+ * prism — a small glyph that says how far down the plan a row sits.
  */
-export function DepthDoor({ depth, now = false, size = 22 }: DepthDoorProps) {
+export function DepthPrism({ depth, now = false, size = 22 }: DepthPrismProps) {
   const i = Math.max(0, Math.min(GLYPH_SCALE.length - 1, Math.round(depth)));
   const w = markStroke(size);
   return (
-    <svg width={size} height={size} viewBox={VIEWBOX} aria-hidden="true" focusable="false" className="px-depth-door">
+    <svg width={size} height={size} viewBox={VIEWBOX} aria-hidden="true" focusable="false" className="px-depth-prism">
       {i > 0 && (
-        // the outermost door as a ghost frame: what makes the depth readable.
+        // the outermost prism as a ghost frame: what makes the depth readable.
         // A step darker than --px-floor, which disappears against white at icon size.
         <polygon points={doorAt(1)} fill="none" stroke="#b9c1cf" strokeWidth={w * 0.8} strokeLinejoin="round" />
       )}
