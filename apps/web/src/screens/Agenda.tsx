@@ -15,6 +15,13 @@
  * Drag is pointer-based (mousedown→mouseup) rather than HTML5 DnD so the live
  * window-hint state is observable mid-drag and it drives reliably in tests.
  *
+ * The grid also takes direct input, calendar-style: a click on an empty slot
+ * (or a press-and-drag down it to size the stretch) opens a title field right
+ * there, and Enter makes an Inbox task already scheduled at that time. A placed
+ * task moves by its top grip (or anywhere on its body) and resizes by its
+ * bottom edge, both on the Settings snap grid. These are scheduled TASKS —
+ * the UI never calls them events.
+ *
  * While a drag is live the calendar shows exactly where the drop would land: a
  * dashed outline at the pointer's snapped position (its real duration, its real
  * start/end times) and the containing hour cell lit. The snap grid is the
@@ -29,7 +36,9 @@ import {
   bucketDate,
   epochMillisToIso,
   expandWindows,
+  initialSortOrder,
   localInstant,
+  sortOrderBetween,
   validWindowsFor,
   type Instant,
   type Interval,
@@ -98,6 +107,26 @@ interface DragState {
 const GHOST_DX = 14;
 const GHOST_DY = 12;
 
+/** How far (px) a press has to travel before it counts as a drag, not a click. */
+const CLICK_SLOP = 4;
+/** A plain click on an empty slot proposes this long a stretch (a calendar's usual hour). */
+const CLICK_MINUTES = 60;
+/** A resize may stretch a block to the end of its day, past the last shown hour. */
+const DAY_END_MINUTES = (24 - GRID_START_HOUR) * 60;
+
+/**
+ * A new scheduled task being drawn on an empty slot: `sizing` while the press
+ * is held (dragging stretches it), `naming` once released (a title field sits
+ * in it). Minutes are from the top of the grid.
+ */
+interface DraftSlot {
+  col: number;
+  date: string;
+  startMin: number;
+  endMin: number;
+  phase: 'sizing' | 'naming';
+}
+
 function fmtHour(h: number): string {
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
@@ -111,10 +140,10 @@ const ANSWER_COLOR: Record<BlockTagView['answer'], string> = {
 };
 
 /**
- * Confirmable tags on a selected event (§ tags): each placed tag shows a
+ * Confirmable tags on a selected scheduled task (§ tags): each placed tag shows a
  * Yes/No/pending tri-state; tags come from a reusable catalog (add an existing
  * one or create a new one inline). Pending is a real state — it persists even
- * after the event/task is completed.
+ * after the task is completed.
  */
 function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: string; ctx: CommandContext }) {
   const tags = useBlockTags(blockId);
@@ -146,7 +175,7 @@ function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: strin
     <div className="px-block-tags" data-testid={`block-tags-${blockId}`} style={{ marginTop: 16 }}>
       <h2 style={{ marginBottom: 4 }}>Tags</h2>
       <p className="px-muted" style={{ marginTop: 0 }}>{title}</p>
-      {tags.length === 0 && <p className="px-muted">No tags on this event yet.</p>}
+      {tags.length === 0 && <p className="px-muted">No tags on this scheduled task yet.</p>}
       {tags.map((t) => (
         <div
           key={t.placementId}
@@ -275,9 +304,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return () => window.removeEventListener('mouseup', onUp);
   }, []);
 
-  // resize: drag a committed block's bottom edge to change its end (block.move),
-  // snapped to 15-minute steps. Independent of the move/create drag above.
-  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; startY: number } | null>(null);
+  // resize: drag a committed block's bottom edge to change its end (block.move).
+  // The end follows the pointer and lands on the Settings snap grid — the same
+  // lines a drop lands on — never shorter than one snap step, never past the
+  // end of the day. Independent of the move/create drag above.
+  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; bodyTop: number } | null>(null);
   const [resizeEnd, setResizeEnd] = useState<Instant | null>(null);
   const resizeEndRef = useRef<Instant | null>(null);
   resizeEndRef.current = resizeEnd;
@@ -285,9 +316,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   useEffect(() => {
     if (!resize) return;
     const onMove = (e: MouseEvent) => {
-      const deltaMin = Math.round((((e.clientY - resize.startY) / HOUR_PX) * 60) / 15) * 15;
-      const minEnd = resize.startInstant + 15 * MS_PER_MIN;
-      setResizeEnd(asEpochMillis(Math.max(minEnd, resize.originEnd + deltaMin * MS_PER_MIN)));
+      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / HOUR_PX) * 60) / snap) * snap);
+      const minEnd = resize.startInstant + snap * MS_PER_MIN;
+      setResizeEnd(asEpochMillis(Math.max(minEnd, localInstant(resize.date, GRID_START_HOUR, tz, endMin))));
     };
     const onUp = () => {
       const end = resizeEndRef.current;
@@ -303,7 +334,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [resize, commands]);
+  }, [resize, commands, snap, tz]);
 
   const days = useMemo(() => {
     const base = addDays(bucketDate(now, 0, tz), pageOffset * shownDays);
@@ -390,7 +421,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
-      durationMs: task.estimateMinutes * MS_PER_MIN,
+      // the block's OWN length: a block resized to 2h stays 2h when moved,
+      // rather than snapping back to the task's estimate
+      durationMs: block.endsAt - block.startsAt,
       valid: validWindowsFor(task, agenda.input),
       title: block.title,
       originX: e.clientX,
@@ -410,7 +443,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (!drag) return;
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
-      if (el) el.style.transform = `translate3d(${e.clientX + GHOST_DX}px, ${e.clientY + GHOST_DY}px, 0)`;
+      if (!el) return;
+      el.style.transform = `translate3d(${e.clientX + GHOST_DX}px, ${e.clientY + GHOST_DY}px, 0)`;
+      // a placed block's card waits until the press is really a drag, so a
+      // plain click (which selects it) does not flash a card
+      if (Math.abs(e.clientX - drag.originX) > CLICK_SLOP || Math.abs(e.clientY - drag.originY) > CLICK_SLOP) el.style.visibility = 'visible';
     };
     window.addEventListener('mousemove', onMove);
     return () => window.removeEventListener('mousemove', onMove);
@@ -496,9 +533,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     );
 
   /** A drop is never refused (§12.2): anywhere is allowed, a clash is flagged. */
-  async function dropAt(cellStart: Instant) {
+  async function dropAt(cellStart: Instant, clientX: number, clientY: number) {
     const d = dragRef.current;
     if (!d) return;
+    // A press on a placed block that never travelled is a CLICK: it selects the
+    // block (its tags show on the left) and writes nothing.
+    if (d.blockId && Math.abs(clientX - d.originX) <= CLICK_SLOP && Math.abs(clientY - d.originY) <= CLICK_SLOP) {
+      setSelectedBlockId(d.blockId);
+      setSelectedDay(null);
+      setDrag(null);
+      clearPreview();
+      return;
+    }
     const startsAt = epochMillisToIso(cellStart);
     const endsAt = epochMillisToIso(asEpochMillis(cellStart + d.durationMs));
     if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
@@ -506,6 +552,106 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setDrag(null);
     clearPreview();
   }
+
+  // --- a new scheduled task, drawn straight onto an empty slot -------------
+  const [draft, setDraftState] = useState<DraftSlot | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+  // Refs mirror the state so commit/cancel are idempotent: Enter commits, and
+  // the field's blur as it unmounts must not commit a second time.
+  const draftRef = useRef<DraftSlot | null>(null);
+  const draftTitleRef = useRef('');
+  draftTitleRef.current = draftTitle;
+  const setDraft = (next: DraftSlot | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+  /** Where the press began, for the sizing drag. */
+  const draftPress = useRef<{ anchorMin: number; bodyTop: number; startY: number; moved: boolean } | null>(null);
+
+  /** Inbox order: a task made on the calendar goes to the end of the Inbox. */
+  const lastInboxSort = useMemo(() => {
+    let last: string | null = null;
+    for (const t of agenda.allTasks) {
+      const s = t.kind === 'activity' ? t.task.sort_order : undefined;
+      if (typeof s === 'string' && (last === null || s > last)) last = s;
+    }
+    return last;
+  }, [agenda.allTasks]);
+
+  /** Make the drafted task: an Inbox item, already scheduled where it was drawn. */
+  async function commitDraft() {
+    const d = draftRef.current;
+    const title = draftTitleRef.current.trim();
+    setDraft(null);
+    setDraftTitle('');
+    if (!d || d.phase !== 'naming' || title === '') return;
+    const sortOrder = lastInboxSort === null ? initialSortOrder() : sortOrderBetween(lastInboxSort, null);
+    const taskId = await commands.createActivity({ title, sortOrder });
+    await commands.createBlock({
+      taskId,
+      startsAt: epochMillisToIso(instantAt(d.date, d.startMin)),
+      endsAt: epochMillisToIso(instantAt(d.date, d.endMin)),
+    });
+  }
+
+  function cancelDraft() {
+    setDraft(null);
+    setDraftTitle('');
+  }
+
+  /**
+   * A press on EMPTY grid (the column itself, an hour line, or the faint logged
+   * history) starts a draft at the snap line above the pointer. Anything placed
+   * there — a block, its grips, the draft's own field — keeps its own press.
+   */
+  function startDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
+    if (e.button !== 0 || drag || resize) return;
+    const t = e.target as HTMLElement;
+    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.classList.contains('px-cal-entry');
+    if (!empty) return;
+    e.preventDefault(); // no text selection while sizing — and focus stays put, so…
+    if (draftRef.current?.phase === 'naming') void commitDraft(); // …a draft being named is kept, not dropped
+    const bodyTop = e.currentTarget.getBoundingClientRect().top;
+    const raw = ((e.clientY - bodyTop) / HOUR_PX) * 60;
+    const startMin = Math.min(BODY_MINUTES - snap, Math.max(0, Math.floor(raw / snap) * snap));
+    draftPress.current = { anchorMin: startMin, bodyTop, startY: e.clientY, moved: false };
+    setSelectedBlockId(null);
+    setDraft({ col, date, startMin, endMin: startMin + snap, phase: 'sizing' });
+  }
+
+  // While the press is held, dragging stretches the draft (up or down from where
+  // it began); letting go opens the title field. A plain click proposes an hour.
+  const sizing = draft?.phase === 'sizing';
+  useEffect(() => {
+    if (!sizing) return;
+    const onMove = (e: MouseEvent) => {
+      const p = draftPress.current;
+      const d = draftRef.current;
+      if (!p || !d) return;
+      if (!p.moved && Math.abs(e.clientY - p.startY) <= CLICK_SLOP) return;
+      p.moved = true;
+      const raw = ((e.clientY - p.bodyTop) / HOUR_PX) * 60;
+      const [startMin, endMin] =
+        raw >= p.anchorMin
+          ? [p.anchorMin, Math.min(BODY_MINUTES, Math.max(p.anchorMin + snap, Math.ceil(raw / snap) * snap))]
+          : [Math.max(0, Math.floor(raw / snap) * snap), p.anchorMin + snap];
+      if (startMin !== d.startMin || endMin !== d.endMin) setDraft({ ...d, startMin, endMin });
+    };
+    const onUp = () => {
+      const p = draftPress.current;
+      const d = draftRef.current;
+      draftPress.current = null;
+      if (!d) return;
+      const endMin = p?.moved ? d.endMin : Math.min(BODY_MINUTES, d.startMin + CLICK_MINUTES);
+      setDraft({ ...d, endMin, phase: 'naming' });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [sizing, snap]);
 
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
@@ -540,7 +686,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <div className="px-ag-bar">
-        <span className="px-page-sub">Drag any task onto the week — the free stretches glow. Drop anywhere; a clash is flagged, not refused.</span>
+        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — the free stretches glow. Drag a task by its top to move it, by its bottom edge to change how long.</span>
         <div className="px-ag-legend">
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--committed" />Committed</span>
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--anchored" />Anchored 🔒</span>
@@ -555,14 +701,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}`}
         data-testid="agenda-layout"
         data-layout={stacked ? (narrow ? 'narrow' : 'stack') : 'cols'}
-        style={drag || resize ? { userSelect: 'none' } : undefined}
+        style={drag || resize || sizing ? { userSelect: 'none' } : undefined}
       >
-        {/* journal / event-tags panel (left) */}
+        {/* journal / scheduled-task tags panel (left) */}
         <div className="px-agenda-journal">
           {selectedBlock ? (
             <>
               <div className="px-why-inline" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="px-muted">{selectedBlock.status === 'suggested' ? 'Suggested event' : 'Event'}</span>
+                <span className="px-muted">{selectedBlock.status === 'suggested' ? 'Suggested time' : 'Scheduled task'}</span>
                 <WhyButton row={selectedBlock.provenance} suggestionReason={selectedBlock.suggestionReason} testId={`why-block-${selectedBlock.id}`} />
               </div>
               <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
@@ -630,7 +776,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   </span>
                 )}
               </div>
-              <div className="px-cal-col-body" style={{ height: BODY_HEIGHT }}>
+              <div
+                className="px-cal-col-body"
+                data-testid={`day-body-${col}`}
+                style={{ height: BODY_HEIGHT }}
+                title={drag || resize || draft ? undefined : 'Click or drag to add a task here'}
+                onMouseDown={(e) => startDraft(e, col, date)}
+              >
                 {/* hour grid lines */}
                 {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
                   <div key={i} className="px-cal-line" style={{ top: i * HOUR_PX }} />
@@ -683,15 +835,28 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
                       }}
                       onMouseDown={(e) => {
-                        if (b.status !== 'committed') return;
+                        if (b.status !== 'committed' || e.button !== 0) return;
                         e.preventDefault();
                         startBlockDrag(b, e);
                       }}
                       onClick={() => {
+                        // suggested/anchored blocks start no drag, so their click lands here
                         setSelectedBlockId(b.id);
                         setSelectedDay(null);
                       }}
                     >
+                      {/* the move grip: grab the top to carry it elsewhere (the
+                          body drags too — the grip says where to hold it) */}
+                      {b.status === 'committed' && !b.anchored && (
+                        <div className="px-cal-grip" data-testid={`move-${b.id}`} title="Drag to move" aria-hidden="true" />
+                      )}
+                      {resizing && (
+                        <span className="px-cal-block-time" data-testid={`resize-time-${b.id}`}>
+                          {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
+                          {' – '}
+                          {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
+                        </span>
+                      )}
                       {clash && (
                         <span className="px-cal-warn" data-testid={`conflict-${b.id}`} data-problems={problems.join(' ')}>
                           {/* `title` is both the hover text and the icon's accessible name */}
@@ -712,17 +877,64 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         <div
                           className="px-cal-resize"
                           data-testid={`resize-${b.id}`}
+                          title="Drag to change how long"
                           onMouseDown={(e) => {
+                            if (e.button !== 0) return;
                             e.stopPropagation();
                             e.preventDefault();
-                            setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, startY: e.clientY });
+                            const body = e.currentTarget.closest('.px-cal-col-body');
+                            const bodyTop = body ? body.getBoundingClientRect().top : 0;
+                            setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop });
                             setResizeEnd(b.endsAt);
                           }}
+                          // a release on the edge must not also count as a click on the block
+                          onClick={(e) => e.stopPropagation()}
                         />
                       )}
                     </div>
                   );
                 })}
+
+                {/* a new scheduled task being drawn here: its time while sized,
+                    then a title field — Enter makes it, Esc throws it away */}
+                {draft && draft.col === col && (
+                  <div
+                    className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}`}
+                    data-testid="slot-draft"
+                    data-start-min={draft.startMin}
+                    data-end-min={draft.endMin}
+                    style={{
+                      top: (draft.startMin / 60) * HOUR_PX,
+                      height: Math.max(draft.phase === 'naming' ? 40 : 16, ((draft.endMin - draft.startMin) / 60) * HOUR_PX),
+                    }}
+                  >
+                    <span className="px-cal-draft-time">
+                      {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
+                    </span>
+                    {draft.phase === 'naming' && (
+                      <input
+                        className="px-cal-draft-input"
+                        data-testid="slot-draft-title"
+                        aria-label="New task title"
+                        placeholder="Add a task"
+                        autoFocus
+                        value={draftTitle}
+                        onChange={(e) => setDraftTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitDraft();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelDraft();
+                          }
+                        }}
+                        // clicking away keeps what was typed (and drops an empty draft)
+                        onBlur={() => void commitDraft()}
+                      />
+                    )}
+                  </div>
+                )}
 
                 {/* drop overlay — only live during a drag. The pointer is read
                     on the overlay rather than per cell, because a snapped drop
@@ -742,7 +954,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     onMouseLeave={() => setPreviewCol((c) => (c === col ? null : c))}
                     onMouseUp={(e) => {
                       const min = minutesAt(e.clientY, e.currentTarget.getBoundingClientRect().top, drag);
-                      void dropAt(instantAt(date, min));
+                      void dropAt(instantAt(date, min), e.clientX, e.clientY);
                     }}
                   >
                     {/* where it fits: ONE glowing outline per continuous free
@@ -826,7 +1038,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           className="px-drag-ghost"
           data-testid="drag-ghost"
           aria-hidden="true"
-          style={{ transform: `translate3d(${drag.originX + GHOST_DX}px, ${drag.originY + GHOST_DY}px, 0)` }}
+          style={{
+            transform: `translate3d(${drag.originX + GHOST_DX}px, ${drag.originY + GHOST_DY}px, 0)`,
+            visibility: drag.blockId ? 'hidden' : undefined,
+          }}
         >
           <span className="px-drag-ghost-title">{drag.title}</span>
           <span className="px-drag-ghost-dur">{Math.round(drag.durationMs / MS_PER_MIN)}m</span>

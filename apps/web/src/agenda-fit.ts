@@ -55,7 +55,7 @@ export function fitProblems(
 /** The caution's tooltip; null when there is nothing to caution about. */
 export function conflictMessage(problems: readonly FitProblem[]): string | null {
   const parts: string[] = [];
-  if (problems.includes('overlap')) parts.push('overlaps another event');
+  if (problems.includes('overlap')) parts.push('overlaps another scheduled task');
   if (problems.includes('outside-hours')) parts.push('falls outside your scheduling hours');
   return parts.length > 0 ? `Heads up — this ${parts.join(', and ')}.` : null;
 }

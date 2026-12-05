@@ -756,8 +756,39 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-block--clash .px-cal-block-title { padding-right: 13px; }
 .px-cal-warn { position: absolute; top: 2px; right: 3px; line-height: 0; color: var(--px-amber); }
 .px-cal-warn .px-ic { width: 12px; height: 12px; stroke-width: 2.4; }
-.px-cal-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
-.px-cal-resize:hover { background: rgba(16,24,40,0.08); }
+.px-cal-block { user-select: none; }
+/* Two handles, shown on hover: the TOP grip carries the task elsewhere, the
+   BOTTOM edge stretches it. Each wears a short centred bar so the grab point
+   reads before the cursor changes. */
+.px-cal-grip { position: absolute; left: 0; right: 0; top: 0; height: 8px; cursor: grab; z-index: 1; }
+.px-cal-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; z-index: 1; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+.px-cal-grip::after, .px-cal-resize::after {
+  content: ''; position: absolute; left: 50%; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px;
+  background: currentColor; opacity: 0; transition: opacity 120ms ease;
+}
+.px-cal-grip::after { top: 2px; }
+.px-cal-resize::after { bottom: 2px; }
+.px-cal-block:hover .px-cal-grip::after, .px-cal-block:hover .px-cal-resize::after { opacity: 0.35; }
+.px-cal-grip:hover::after, .px-cal-resize:hover::after { opacity: 0.7 !important; }
+.px-cal-block-time { font-size: 10.5px; font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Empty grid takes a click: a new task is drawn where it lands. */
+.px-cal-col-body { cursor: cell; }
+.px-cal-draft {
+  position: absolute; left: 3px; right: 3px; z-index: 4;
+  padding: 2px 6px; border-radius: 6px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 1px;
+  font-size: 11px; line-height: 1.25; cursor: default;
+  background: color-mix(in srgb, var(--px-accent) 14%, var(--px-surface));
+  border: 1.5px solid var(--px-accent); color: var(--px-blue-deep);
+  box-shadow: 0 4px 14px -6px rgba(16,24,40,0.28);
+}
+.px-cal-draft-time { font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.px-cal-draft-input {
+  width: 100%; min-width: 0; padding: 1px 0; border: none; outline: none; background: transparent;
+  font: inherit; font-size: 12px; font-weight: 550; color: var(--px-text);
+}
+.px-cal-draft-input::placeholder { color: var(--px-text-dim); font-weight: 450; }
 .px-cal-entry { position: absolute; left: 3px; right: 3px; padding: 2px 6px; border-radius: 6px; font-size: 11px; background: var(--px-surface-2); border: 1px dashed var(--px-border-2); color: var(--px-text-dim); overflow: hidden; }
 
 /* Mid-drag the whole column dims — ONE layer, not an hour-by-hour tint — and
