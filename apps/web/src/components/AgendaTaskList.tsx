@@ -72,7 +72,7 @@ function rowTitle(t: AgendaTask): string {
   const parts = [t.task.title];
   if (t.kind === 'activity') parts.push('Unassigned item — not under a project yet, so a block on it has no vision');
   if (t.scheduled) parts.push('already on the week');
-  if (!t.estimated) parts.push(`no estimate, drops as a ${t.schedulable.estimateMinutes}-minute event`);
+  if (!t.estimated) parts.push(`no estimate, drops as a ${t.schedulable.estimateMinutes}-minute slot`);
   return parts.join(' — ');
 }
 
