@@ -43,6 +43,7 @@ import { clearDrafts } from './drafts';
 import { rejectionMessage } from './format';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { holdPage, revealPage, swapPage } from './components/pageSwap';
+import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
 import { watchRowExits } from './row-exit';
 import {
@@ -232,6 +233,8 @@ function Shell({
   // the inbox plus the sessions put off with "Review later"
   const reviewCount = useReviewInbox().length + usePendingSessionReviews().length;
   const pageRef = useBootReveal(route);
+  // the account's timezone follows the device's ("Use this device's timezone", logged in the day log)
+  useFollowDeviceTimezone(ctx);
   // a habit whose time goal the clock meets checks itself off, on any screen
   useHabitAutoComplete(ctx);
   // a row taken out of any list on the page collapses away instead of vanishing

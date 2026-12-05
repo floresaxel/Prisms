@@ -152,6 +152,20 @@
     {
       "idx": 21,
       "version": "7",
+      "when": 1795764294576,
+      "tag": "0021_timezone_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795765524928,
+      "tag": "0022_timezone_follow_device",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
       "when": 1796297376682,
       "tag": "0023_habit_time_quota",
       "breakpoints": true
