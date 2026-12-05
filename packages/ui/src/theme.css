@@ -728,7 +728,22 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-row--dragging { opacity: 0.4; }
 
 /* the column template is set inline — the day count is measured, not fixed. */
-.px-cal-grid { display: grid; grid-template-columns: 48px repeat(7, minmax(0, 1fr)); gap: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); overflow: hidden; min-width: 0; }
+.px-cal-grid { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); overflow: hidden; min-width: 0; }
+/* The day columns, in their own clipped strip beside the hour gutter: paging
+   slides this strip sideways (the gutter stays put) and a span change animates
+   its track widths — agenda-motion.ts. */
+.px-cal-days { display: grid; grid-template-columns: repeat(var(--px-days, 7), minmax(0, 1fr)); min-width: 0; overflow: hidden; }
+.px-cal-days--moving .px-cal-col { will-change: transform; }
+.px-cal-days--sizing .px-cal-col { overflow: hidden; }
+.px-cal-days--sizing .px-cal-col-head { white-space: nowrap; }
+.px-cal-days--moving { grid-template-columns: repeat(var(--px-days), calc(100% / var(--px-per))); }
+/* the date range in the page head drifts in from the side the days came from */
+.px-ag-range { display: inline-block; }
+.px-ag-range--next { animation: px-ag-range-in-next 340ms cubic-bezier(.22,.8,.26,1); }
+.px-ag-range--prev { animation: px-ag-range-in-prev 340ms cubic-bezier(.22,.8,.26,1); }
+@keyframes px-ag-range-in-next { from { opacity: 0; transform: translateX(10px); } }
+@keyframes px-ag-range-in-prev { from { opacity: 0; transform: translateX(-10px); } }
+@media (prefers-reduced-motion: reduce) { .px-ag-range--next, .px-ag-range--prev { animation: none; } }
 .px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); margin-top: 28px; }
 .px-cal-hour-label { position: absolute; right: 6px; font-size: 10px; color: var(--px-text-dim); transform: translateY(-6px); }
 .px-cal-col { border-right: 1px solid var(--px-border); }
@@ -1064,7 +1079,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    — so recolour that existing line rather than adding a second one beside it. */
 .px-cal-col-head--sel { color: var(--px-blue-deep); background: var(--px-blue-bg); font-weight: 620; box-shadow: inset 0 -2px 0 var(--px-blue); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
-.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-col--sel) { border-right-color: var(--px-blue); }
+.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */
 .px-cal-col--sel:last-child { box-shadow: inset -1px 0 0 var(--px-blue); }
 /* Today: a small dot + bolder label in the header and a barely-there tint down the
