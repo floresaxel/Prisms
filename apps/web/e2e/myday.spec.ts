@@ -296,7 +296,7 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId('running-timer')).toHaveCount(0);
 });
 
-test('My Day: the running task walks back to its vision, one door per layer', async ({ page }) => {
+test('My Day: the running task walks back to its vision, one prism per layer', async ({ page }) => {
   await register(page, 'trail');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), m: randomUUID(), t: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -323,6 +323,7 @@ test('My Day: the running task walks back to its vision, one door per layer', as
   // vision first, the running task last — and only the running task is "now"
   const rows = page.getByTestId('why-this-matters').locator('li');
   await expect(rows).toHaveCount(5);
+  await expect(page.getByTestId('why-this-matters').locator('.px-card-h')).toHaveText('Why this matters 5 prisms');
   await expect(rows.nth(0)).toContainText('Trail Vision');
   await expect(rows.nth(3)).toContainText('Trail Milestone');
   await expect(rows.nth(4)).toContainText('Trail Task');

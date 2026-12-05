@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { LAYER_DOORS, ThresholdLockup, ThresholdMark } from '@prisms/ui';
+import { LAYER_PRISMS, ThresholdLockup, ThresholdMark } from '@prisms/ui';
 
 import { signIn, signUp, type SessionUser } from '../auth';
 import { config } from '../config';
@@ -16,8 +16,8 @@ function serverHost(): string {
 }
 
 /**
- * The brand panel's picture: all six layers of the plan as doors on one floor,
- * fading from the far frame (vision) to the filled door (now). Decorative.
+ * The brand panel's picture: all six layers of the plan as prisms on one floor,
+ * fading from the far frame (vision) to the filled prism (now). Decorative.
  */
 const CORRIDOR_STROKES = ['#33405c', '#45537a', '#5f6f94', '#8796b5', '#bfc8da'];
 
@@ -25,8 +25,8 @@ function Corridor() {
   return (
     <svg className="px-auth-corridor" viewBox="0 8 200 170" aria-hidden="true" focusable="false">
       <line x1="0" y1="170" x2="200" y2="170" stroke="#26314a" strokeWidth="1.2" />
-      {LAYER_DOORS.map((pts, i) => {
-        const last = i === LAYER_DOORS.length - 1;
+      {LAYER_PRISMS.map((pts, i) => {
+        const last = i === LAYER_PRISMS.length - 1;
         return (
           <polygon
             key={i}

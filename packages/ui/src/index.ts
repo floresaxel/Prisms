@@ -262,14 +262,14 @@ export { Modal, type ModalProps } from './components/Modal';
 export {
   ThresholdMark,
   ThresholdLockup,
-  DepthDoor,
-  LAYER_DOORS,
+  DepthPrism,
+  LAYER_PRISMS,
   LOCKUP,
   markStroke,
   type ThresholdMarkProps,
   type ThresholdLockupProps,
   type LockupLayout,
-  type DepthDoorProps,
+  type DepthPrismProps,
   type MarkTone,
   type MarkVariant,
 } from './components/Mark';
