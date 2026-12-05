@@ -71,6 +71,7 @@ import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
 import { newestFirst } from '../myday-lists';
+import { useTypeToCapture } from '../type-to-capture';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -139,6 +140,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // title is typed, else back to the title field to type one first.
   const captureInput = useRef<HTMLInputElement>(null);
   const captureButton = useRef<HTMLButtonElement>(null);
+  // typing anywhere on Tasks goes into the capture bar, unless another field has focus
+  useTypeToCapture(captureInput);
   const focusAfter = useFocusAfterRender();
   const pickCaptureTo = (id: string) => {
     setCaptureTo(id);
