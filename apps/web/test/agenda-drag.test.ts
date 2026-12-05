@@ -89,7 +89,8 @@ const block = (
 });
 
 const TODO = task('t1', 'Write the retro', 60);
-const PLACED = task('t2', 'Ship the fix', 60, true);
+// estimated at 45m but placed as a 1h block: a move must keep the block's own length
+const PLACED = task('t2', 'Ship the fix', 45, true);
 const OTHER = task('t3', 'Everything else', 60, true);
 
 const MOVABLE = block('b1', 't2', 'Ship the fix', BUSY_DAY, 9, 10);
@@ -406,7 +407,7 @@ describe('a placement the calendar would rather you did not make', () => {
     });
   });
 
-  it('is accepted on top of another event, and says which problem it is', async () => {
+  it('is accepted on top of another scheduled task, and says which problem it is', async () => {
     mount();
     dragTodoOver(BUSY_COL, px(9, 30)); // straight onto the 9–10 block
     const el = preview(BUSY_COL)!;
@@ -451,7 +452,7 @@ describe('the caution a placed block wears', () => {
 
   it('says what is wrong in words, not just in colour', () => {
     mount();
-    expect(screen.getByTestId('conflict-b2').textContent).toContain('overlaps another event');
+    expect(screen.getByTestId('conflict-b2').textContent).toContain('overlaps another scheduled task');
     expect(screen.getByTestId('conflict-b4').textContent).toContain('outside your scheduling hours');
   });
 
@@ -461,7 +462,7 @@ describe('the caution a placed block wears', () => {
   });
 });
 
-describe('two events on the same minutes', () => {
+describe('two scheduled tasks on the same minutes', () => {
   it('splits the column so neither hides the other — nor the other’s caution', () => {
     mount();
     const a = screen.getByTestId('block-b2');
@@ -515,5 +516,131 @@ describe('moving a block that is already placed', () => {
       fireEvent.mouseUp(col(BUSY_COL), { clientY: px(10, 30) });
     });
     expect(command('moveBlock')).toHaveBeenCalledWith('b1', `${BUSY_DAY}T10:00:00.000Z`, `${BUSY_DAY}T11:00:00.000Z`);
+  });
+
+  it('keeps the block’s own length, not the task’s estimate', () => {
+    mount();
+    grabMidBlock();
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) });
+    expect(preview(BUSY_COL)!.style.height).toBe(`${HOUR_PX}px`); // 1h block, though the task says 45m
+  });
+
+  it('has a grip on its top to hold it by', () => {
+    mount();
+    const grip = screen.getByTestId('move-b1');
+    expect(screen.getByTestId('block-b1').firstElementChild).toBe(grip);
+    fireEvent.mouseDown(grip, { clientY: px(9) });
+    expect(screen.queryByTestId('drop-col-0')).not.toBeNull(); // the drag is live
+  });
+
+  it('is only selected by a click — nothing is written', async () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('block-b1'), { clientX: 40, clientY: px(9, 30) });
+    await act(async () => {
+      fireEvent.mouseUp(col(BUSY_COL), { clientX: 41, clientY: px(9, 30) + 1 });
+    });
+    expect(command('moveBlock')).not.toHaveBeenCalled();
+    expect(screen.getByTestId('block-tags-b1')).toBeTruthy(); // its panel opened on the left
+  });
+});
+
+describe('resizing a placed block by its bottom edge', () => {
+  it('follows the pointer on the snap grid and says the new times while held', async () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('resize-b1'), { clientY: px(10) });
+    fireEvent.mouseMove(window, { clientY: px(11, 20) }); // nearest 15-minute line: 11:15
+    expect(screen.getByTestId('block-b1').dataset.durationMin).toBe('135');
+    expect(screen.getByTestId('resize-time-b1').textContent).toBe('9am – 11:15am');
+    await act(async () => {
+      fireEvent.mouseUp(window);
+    });
+    expect(command('moveBlock')).toHaveBeenCalledWith('b1', `${BUSY_DAY}T09:00:00.000Z`, `${BUSY_DAY}T11:15:00.000Z`);
+  });
+
+  it('never shrinks below one snap step', async () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('resize-b1'), { clientY: px(10) });
+    fireEvent.mouseMove(window, { clientY: px(7) }); // well above its own start
+    await act(async () => {
+      fireEvent.mouseUp(window);
+    });
+    expect(command('moveBlock')).toHaveBeenCalledWith('b1', `${BUSY_DAY}T09:00:00.000Z`, `${BUSY_DAY}T09:15:00.000Z`);
+  });
+});
+
+describe('adding a task by clicking an empty slot', () => {
+  const body = (n: number) => screen.getByTestId(`day-body-${n}`);
+  const draft = () => screen.queryByTestId('slot-draft');
+
+  it('opens a title field on the slot that was clicked, an hour long', () => {
+    mount();
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9, 40), button: 0 });
+    fireEvent.mouseUp(window);
+    const d = draft()!;
+    expect(d.dataset.startMin).toBe('210'); // the 9:30 slot the pointer was in
+    expect(d.dataset.endMin).toBe('270');
+    expect(d.textContent).toContain('9:30am – 10:30am');
+    expect(document.activeElement).toBe(screen.getByTestId('slot-draft-title'));
+  });
+
+  it('makes an Inbox task already scheduled there on Enter', async () => {
+    command('createActivity').mockResolvedValue('new-task');
+    mount();
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9, 40), button: 0 });
+    fireEvent.mouseUp(window);
+    fireEvent.change(screen.getByTestId('slot-draft-title'), { target: { value: '  Dentist ' } });
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId('slot-draft-title'), { key: 'Enter' });
+    });
+    expect(command('createActivity')).toHaveBeenCalledWith({ title: 'Dentist', sortOrder: expect.any(String) });
+    expect(command('createBlock')).toHaveBeenCalledWith({
+      taskId: 'new-task',
+      startsAt: `${FREE_DAY}T09:30:00.000Z`,
+      endsAt: `${FREE_DAY}T10:30:00.000Z`,
+    });
+    expect(draft()).toBeNull();
+  });
+
+  it('takes the length of a press dragged down the column', () => {
+    mount();
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9), button: 0 });
+    fireEvent.mouseMove(window, { clientY: px(10, 50) });
+    expect(draft()!.textContent).toContain('9am – 11am'); // the slot under the pointer is included
+    fireEvent.mouseUp(window);
+    expect(draft()!.dataset.startMin).toBe('180');
+    expect(draft()!.dataset.endMin).toBe('300');
+  });
+
+  it('can be dragged upward too', () => {
+    mount();
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(11, 5), button: 0 });
+    fireEvent.mouseMove(window, { clientY: px(9, 20) });
+    fireEvent.mouseUp(window);
+    expect(draft()!.textContent).toContain('9:15am – 11:15am');
+  });
+
+  it('is thrown away on Escape, and an empty one on blur', async () => {
+    mount();
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9), button: 0 });
+    fireEvent.mouseUp(window);
+    fireEvent.change(screen.getByTestId('slot-draft-title'), { target: { value: 'Nope' } });
+    fireEvent.keyDown(screen.getByTestId('slot-draft-title'), { key: 'Escape' });
+    expect(draft()).toBeNull();
+
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9), button: 0 });
+    fireEvent.mouseUp(window);
+    await act(async () => {
+      fireEvent.blur(screen.getByTestId('slot-draft-title'));
+    });
+    expect(draft()).toBeNull();
+    expect(command('createActivity')).not.toHaveBeenCalled();
+    expect(command('createBlock')).not.toHaveBeenCalled();
+  });
+
+  it('is not started by a press on a block that is already there', () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('block-b1'), { clientY: px(9, 30), button: 0 });
+    fireEvent.mouseUp(window);
+    expect(draft()).toBeNull();
   });
 });
