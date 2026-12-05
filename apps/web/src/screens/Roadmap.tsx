@@ -45,8 +45,10 @@ import {
 
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
+import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
+import { useTodayDate } from '../use-today-date';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
@@ -136,7 +138,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         }}
       />
       <label className="px-scope">
-        <span className="px-swatch px-swatch--sm" style={{ background: solid(visionColorOf(tree.byId.get(formVision))) }} />
+        <VisionMark hex={solid(visionColorOf(tree.byId.get(formVision)))} />
         <select data-testid="rm-roadmap-vision" value={formVision} onChange={(e) => setCreatingIn(e.target.value)}>
           {visions.map((v) => (
             <option key={v.id} value={v.id}>
@@ -207,7 +209,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           return (
             <div key={g.vision?.id ?? 'none'} className="px-rm-group" style={{ ['--px-rm-pc' as string]: solid(color) }}>
               <span className="px-rm-group-head" title={g.vision?.description || undefined}>
-                <span className="px-swatch px-swatch--sm" style={{ background: solid(color) }} />
+                <VisionMark hex={solid(color)} />
                 {g.vision ? g.vision.title : 'No vision'}
                 {horizon && <span className="px-rm-group-h"> · {horizon}</span>}
               </span>
@@ -287,6 +289,7 @@ function RoadmapDetail({
   top: ReactNode;
 }) {
   const edges = useDependencyEdges();
+  const todayDate = useTodayDate();
   const vision = roadmap.parent_id ? tree.byId.get(roadmap.parent_id) : undefined;
   const color = visionColorOf(vision);
   const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id), [tree, edges, roadmap.id]);
@@ -390,7 +393,7 @@ function RoadmapDetail({
           />
         }
         menuSlot={<RoadmapMenu roadmap={roadmap} onEdit={() => setEditing(true)} onVisions={() => onNavigate('/vision')} onDelete={remove} />}
-        renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
+        renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} todayDate={todayDate} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
       />
 
       <RoadmapDialog
@@ -560,7 +563,7 @@ function RoadmapDialog({
           Vision
         </label>
         <label className="px-scope">
-          <span className="px-swatch px-swatch--sm" style={{ background: solid(color) }} />
+          <VisionMark hex={solid(color)} />
           <select
             id="rm-d-vision"
             data-testid="rm-dialog-vision"

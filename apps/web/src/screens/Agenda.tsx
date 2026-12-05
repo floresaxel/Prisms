@@ -1,10 +1,10 @@
 /**
  * Agenda (§12.2, §10 client mode): the day's note on the LEFT, the week calendar
- * in the middle, a to-do panel on the RIGHT. The right panel holds "To schedule"
- * (unplaced tasks) above a scrollable "All tasks" list — every live task, the
- * already-scheduled ones included. Both are dense flush lists rather than stacks
- * of cards: hairline-separated rows, each with a three-dot grip at its trailing
- * edge to say it picks up. Both lists drag onto the week: while dragging,
+ * in the middle, a task panel on the RIGHT (components/AgendaTaskList.tsx): one
+ * limited, scrolling list whose title is a dropdown of which tasks it shows — To
+ * schedule (unplaced tasks, the default), Available now, All tasks, Unassigned or
+ * one project's. Hairline-separated rows, each with a three-dot grip at its
+ * trailing edge to say it picks up. Every row drags onto the week: while dragging,
  * the valid time windows (core `validWindowsFor`, greedy mode) light up and
  * everything else dims; dropping in a valid slot creates a committed block.
  * Committed blocks drag to move; anchored blocks show a lock and refuse the drag
@@ -21,7 +21,7 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  */
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import {
   addDays,
@@ -38,7 +38,6 @@ import {
 import {
   Ic,
   isJournalContentEmpty,
-  Skeleton,
   truncatePlain,
   useAgenda,
   useBlockTags,
@@ -56,9 +55,9 @@ import { conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, GUTTER_W, isDaySpan } from '../agenda-layout';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
-import { DetailsMark } from '../components/DetailsMark';
-import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
+import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { useTabSwap } from '../components/tabSwap';
 import { WhyButton } from '../components/Why';
@@ -74,14 +73,6 @@ const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const SPAN_KEY = 'prisms.agenda.span';
-
-/** Hover text for a to-do row: what it is, and what a drop would actually make. */
-function rowTitle(t: AgendaTask): string {
-  const parts = [t.task.title];
-  if (t.kind === 'activity') parts.push('Unassigned item — not under a project yet, so a block on it has no vision');
-  if (!t.estimated) parts.push(`no estimate, drops as a ${t.schedulable.estimateMinutes}-minute event`);
-  return parts.join(' — ');
-}
 
 interface DragState {
   taskId: string;
@@ -346,13 +337,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   const colIndexOf = (start: Instant): number => days.indexOf(bucketDate(start, 0, tz));
 
-  function place(start: Instant, end: Instant): { col: number; top: number; height: number } | null {
+  /**
+   * Where an item sits in its day column, CLIPPED to the visible hours. Unclipped,
+   * anything that starts before GRID_START_HOUR (a timer running since the night
+   * before) got a negative `top` and drew up over the day header. `clipPx` is how
+   * much was cut off the top, so a drag can still grab the item where it really is.
+   */
+  function place(start: Instant, end: Instant): { col: number; top: number; height: number; clipPx: number } | null {
     const col = colIndexOf(start);
     if (col < 0) return null;
     const base = localInstant(days[col]!, GRID_START_HOUR, tz);
-    const top = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
-    const height = Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
-    return { col, top, height };
+    const rawTop = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
+    const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
+    if (rawBottom <= 0 || rawTop >= BODY_HEIGHT) return null; // wholly outside the shown hours
+    const top = Math.min(Math.max(0, rawTop), BODY_HEIGHT - 16);
+    const height = Math.max(16, Math.min(BODY_HEIGHT, rawBottom) - top);
+    return { col, top, height, clipPx: top - rawTop };
   }
 
   function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent) {
@@ -366,6 +366,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       grabOffsetMin: 0, // a list row has no height on the grid to hold on to
     });
   }
+  // The side list is memoised (a drag re-renders this screen once per snap line):
+  // hand it a grab handler that never changes, calling the latest one.
+  const grabLatest = useRef(startTaskDrag);
+  grabLatest.current = startTaskDrag;
+  const grabRow = useCallback((t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e), []);
 
   /** Drag lookup over EVERYTHING listed, not just `tasksById` — that map is the
    *  scheduler's view (estimated tasks only), so a block on an estimate-less task
@@ -379,7 +384,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (block.anchored) return; // I7: anchored blocks refuse the drag
     const task = schedulableById.get(block.taskId);
     if (!task) return;
-    const top = e.currentTarget.getBoundingClientRect().top;
+    // the block's TRUE top: a block clipped at the grid's first hour reports how much was cut
+    const el = e.currentTarget as HTMLElement;
+    const top = el.getBoundingClientRect().top - Number(el.dataset.clipPx ?? 0);
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
@@ -664,6 +671,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       data-testid={`block-${b.id}`}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
+                      data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
                       style={{
                         top: p.top,
                         height: p.height,
@@ -795,69 +803,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-        {/* to-schedule + all tasks (right) — every row drags onto the week */}
+        {/* the task list (right): its title picks which list — every row drags onto the week */}
         <div className="px-agenda-todo">
-          <h2>To schedule <span className="px-muted">{agenda.todo.length}</span></h2>
-          <div data-testid="todo-list" className="px-todo-list">
-            {agenda.todo.length === 0 &&
-              (hydrated ? <div className="px-list-empty">Nothing to place.</div> : <Skeleton testId="todo-skeleton" rows={4} />)}
-            {agenda.todo.map((t: AgendaTask) => (
-              <div
-                key={t.task.id}
-                className={`px-todo-item${t.kind === 'activity' ? ' px-todo-item--inbox' : ''}${drag?.taskId === t.task.id ? ' px-todo-item--dragging' : ''}`}
-                data-testid={`todo-${t.task.id}`}
-                data-kind={t.kind}
-                title={rowTitle(t)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  startTaskDrag(t.schedulable, t.task.title, e);
-                }}
-              >
-                <RunningDot running={running.has(t.task.id)} />
-                <span className="px-todo-title">{t.task.title}</span>
-                <DetailsMark node={t.task} />
-                <span className="px-todo-sub">
-                  {t.kind === 'activity' && <span className="px-tag px-tag--grey px-todo-flag">inbox</span>}
-                  {t.estimated ? '' : '~'}{t.schedulable.estimateMinutes}m
-                </span>
-                <span className="px-todo-grip"><Ic name="dots" /></span>
-              </div>
-            ))}
-          </div>
-
-          {/* Everything still open, scheduled ones included — flows with the page
-              (no inner scroller) so it moves in lockstep with the rest. */}
-          <div className="px-ag-all">
-            <h2>All tasks <span className="px-muted">{agenda.allTasks.length}</span></h2>
-            <div className="px-todo-list" data-testid="all-tasks-list">
-              {agenda.allTasks.length === 0 &&
-                (hydrated ? <div className="px-list-empty">No open tasks.</div> : <Skeleton testId="all-tasks-skeleton" rows={4} />)}
-              {agenda.allTasks.map((t: AgendaTask) => (
-                <div
-                  key={t.task.id}
-                  className={`px-todo-item${t.scheduled ? ' px-todo-item--placed' : ''}${t.kind === 'activity' ? ' px-todo-item--inbox' : ''}${drag?.taskId === t.task.id ? ' px-todo-item--dragging' : ''}`}
-                  data-testid={`alltask-${t.task.id}`}
-                  data-kind={t.kind}
-                  title={rowTitle(t)}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    startTaskDrag(t.schedulable, t.task.title, e);
-                  }}
-                >
-                  <RunningDot running={running.has(t.task.id)} />
-                  <span className="px-todo-title">{t.task.title}</span>
-                  <DetailsMark node={t.task} />
-                  <span className="px-todo-sub">
-                    {t.kind === 'activity' && <span className="px-tag px-tag--grey px-todo-flag">inbox</span>}
-                    {t.scheduled ? 'scheduled · ' : ''}
-                    {t.estimated ? '' : '~'}
-                    {t.schedulable.estimateMinutes}m
-                  </span>
-                  <span className="px-todo-grip"><Ic name="dots" /></span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <AgendaTaskList
+            todo={agenda.todo}
+            all={agenda.allTasks}
+            now={now}
+            hydrated={hydrated}
+            running={running}
+            draggingId={drag?.taskId}
+            onGrab={grabRow}
+          />
         </div>
       </div>
 

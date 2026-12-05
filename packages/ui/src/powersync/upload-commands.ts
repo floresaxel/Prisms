@@ -98,7 +98,16 @@ export async function uploadClientCommands(options: UploadCommandsOptions): Prom
   // First drop any overlay whose canonical row has already synced down (and prune
   // long-dead rejected rows) — this also runs when the queue is empty, so applied
   // commands reconcile on each drain even after the queue drains (S7-F6/F9).
-  const { settling = 0 } = await store.reconcileConfirmed();
+  //
+  // Housekeeping only: it must never stand between the queue and the server. If
+  // it fails, the overlays it would have dropped just wait for the next pass,
+  // while the upload below still goes.
+  let settling = 0;
+  try {
+    ({ settling = 0 } = await store.reconcileConfirmed());
+  } catch (error) {
+    console.warn('[prisms] could not reconcile confirmed writes; uploading anyway.', error);
+  }
 
   const commands = await store.pendingCommands();
   const summary: UploadSummary = { uploaded: commands.length, applied: 0, rejected: 0, noop: 0, ...(settling > 0 ? { settling } : {}) };

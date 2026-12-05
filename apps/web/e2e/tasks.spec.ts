@@ -80,14 +80,18 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   // ── add to a project and complete ──
   const email = await rowId('Draft the launch email');
   await page.getByTestId(`inbox-check-${email}`).click();
-  // the picker starts empty, so "Add & complete" waits for a choice
+  // the picker starts empty, so the one button reads "Complete as unfocused task"…
   const target = page.getByTestId('inbox-complete-target');
   await expect(target).toBeEnabled({ timeout: 30_000 });
   await expect(target).toContainText('Assign project');
-  await expect(page.getByTestId('inbox-complete-promote')).toBeDisabled();
+  await expect(page.getByTestId('inbox-complete-unfocused')).toBeVisible();
+  await expect(page.getByTestId('inbox-complete-promote')).toHaveCount(0);
   await target.click();
   await page.getByTestId(`inbox-complete-target-opt-${ids.p}`).click();
   await expect(target).toHaveAttribute('data-value', ids.p);
+  // …and becomes the blue "Assign & complete" once a project is picked
+  await expect(page.getByTestId('inbox-complete-unfocused')).toHaveCount(0);
+  await expect(page.getByTestId('inbox-complete-promote')).toHaveText('Assign & complete');
   // Escape on the open picker closes only the picker, not the dialog
   await target.click();
   await page.keyboard.press('Escape');
@@ -312,6 +316,56 @@ test('the Inbox × asks before deleting — Keep and Escape leave the item, Dele
   await expect(page.getByTestId('inbox')).toContainText('Keep me');
 });
 
+test('By date: All lists everything newest first (deleted too, with Restore); Open checks off; pins hold through a reload', async ({ page }) => {
+  await register(page, 'bydate');
+  await goto(page, 'tasks');
+  for (const t of ['First made', 'Second made', 'Third made', 'Fourth made']) {
+    await page.getByTestId('activity-title').fill(t);
+    await page.getByTestId('activity-add').click();
+    await expect(page.getByTestId('inbox')).toContainText(t);
+  }
+  await page.getByTestId('tasks-tab-bydate').click();
+  const list = page.getByTestId('bydate-list');
+  // a row that leaves (deleted, checked off, swapped for its "deleted" form) keeps an
+  // inert ghost copy while it collapses (row-exit.ts): look only at the live rows
+  const live = 'li:not(.px-row-ghost)';
+  const titles = () => list.locator(`${live} .px-t-title`);
+  const row = (t: string) => list.locator(live, { hasText: t });
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'all');
+  await expect(titles()).toHaveText(['Fourth made', 'Third made', 'Second made', 'First made']);
+
+  // pin the oldest: it moves to the top, and stays there after a reload
+  await row('First made').getByRole('button', { name: 'Pin to top' }).click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made', 'Second made']);
+  await page.reload();
+  await goto(page, 'tasks');
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made', 'Second made']);
+
+  // delete asks first; in All the task stays listed as deleted, with Restore
+  await row('Second made').getByRole('button', { name: 'delete' }).click();
+  await page.getByTestId('inbox-delete-yes').click();
+  await expect(row('Second made')).toContainText('deleted');
+  await expect(row('Second made').getByRole('button', { name: 'Restore' })).toBeVisible();
+
+  // Open: no deleted, no done; checking one off takes it out of Open but keeps it in All
+  await page.getByTestId('bydate-mode-open').click();
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'open');
+  await expect(titles()).toHaveText(['First made', 'Fourth made', 'Third made']);
+  await row('Third made').getByRole('button', { name: 'Complete this capture' }).click();
+  await page.getByTestId('inbox-complete-unfocused').click();
+  await expect(titles()).toHaveText(['First made', 'Fourth made']);
+  await page.getByTestId('bydate-mode-all').click();
+  await expect(row('Third made')).toContainText('done');
+
+  // the mode is remembered
+  await page.getByTestId('bydate-mode-open').click();
+  await goto(page, 'myday');
+  await goto(page, 'tasks');
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'open');
+});
+
 test('capture → promote lands the task under its project group; the Inbox group clears', async ({ page }) => {
   await register(page, 'promote');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
@@ -494,6 +548,50 @@ test('a project group’s pentagon wears the colour of its vision', async ({ pag
   expect(await bg(`project-dot-${ids.p2}`)).toBe('rgb(13, 148, 136)');
 });
 
+test('a project pentagon’s outline thickens with the project’s completion', async ({ page }) => {
+  await register(page, 'pcomplete');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: [randomUUID(), randomUUID(), randomUUID(), randomUUID()] };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        ...ids.t.map((id, i) => cmd('node.create', { id, node_type: 'task', title: `Task ${i}`, sort_order: `a${i}`, parent_id: ids.p })),
+        cmd('node.check_off', { id: ids.t[0], completed_at: new Date().toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const dot = page.getByTestId(`project-dot-${ids.p}`);
+  // one of four equal tasks done: a quarter of the way from a thin line to solid
+  await expect(dot).toHaveAttribute('data-completion', '25', { timeout: 30_000 });
+  const rings = () => dot.locator('path').evaluate((el) => (el.getAttribute('d') ?? '').split('M').filter(Boolean).length);
+  expect(await rings()).toBe(2); // still an outline (outer + inner edge)
+
+  // the inner ring's top vertex (`M0 -y…`): its distance from the centre is the hole's size
+  const innerTop = () => dot.locator('path').evaluate((el) => Number(/^\S+ (-?[\d.]+)/.exec((el.getAttribute('d') ?? '').split('M')[2] ?? '')?.[1]));
+  const at25 = await innerTop();
+
+  // a second task done (on another device): the line thickens, the hole shrinks
+  const res = await page.request.post('/sync/upload', {
+    data: { device_id: 'e2e-seed', commands: [cmd('node.check_off', { id: ids.t[1], completed_at: new Date().toISOString() })] },
+  });
+  expect(res.ok()).toBeTruthy();
+  await expect(dot).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(Math.abs(await innerTop())).toBeLessThan(Math.abs(at25));
+
+  // the Roadmap's project pentagon follows the same rule: half done, the same band
+  const onTasks = await dot.locator('path').getAttribute('d');
+  await goto(page, 'roadmap');
+  const door = page.getByTestId(`rf-card-${ids.p}`).locator('.px-rf-door');
+  await expect(door).toHaveAttribute('data-completion', '50', { timeout: 30_000 });
+  expect(await door.locator('.px-rf-band').getAttribute('d')).toBe(onTasks);
+});
+
 test('a project heading folds its tasks away, and the fold survives a reload', async ({ page }) => {
   await register(page, 'fold');
   const ids = { v: randomUUID(), r: randomUUID(), p1: randomUUID(), p2: randomUUID(), a: randomUUID(), b: randomUUID() };
@@ -647,4 +745,63 @@ test('the capture bar: picking where a capture goes moves focus on, so Enter cap
   await page.keyboard.type('Book the venue');
   await page.keyboard.press('Enter');
   await expect(group).toContainText('Book the venue');
+});
+
+test('every list on Tasks shows an open item’s due date, in red once it is past', async ({ page }) => {
+  await register(page, 'pastdue');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), late: randomUUID(), ahead: randomUUID(), first: randomUUID(), held: randomUUID(), done: randomUUID(), capture: randomUUID() };
+  // dates far from any "today", so the day-reset hour cannot move them
+  const task = (id: string, title: string, sort: string, due: string | null) =>
+    cmd('node.create', { id, node_type: 'task', title, sort_order: sort, parent_id: ids.p, ...(due ? { due_date: due } : {}) });
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        task(ids.late, 'Late task', 'a0', '2020-01-02'),
+        task(ids.ahead, 'Future task', 'a1', '2099-01-02'),
+        task(ids.first, 'Goes first', 'a2', null),
+        task(ids.held, 'Held up and late', 'a3', '2020-01-03'),
+        task(ids.done, 'Finished long ago', 'a4', '2020-01-05'),
+        cmd('edge.create', { id: randomUUID(), predecessor_id: ids.first, successor_id: ids.held, edge_type: 'FS', lag_minutes: 0 }),
+        cmd('node.create', { id: ids.capture, node_type: 'activity', title: 'Late capture', sort_order: 'a0', due_date: '2020-01-04' }),
+        cmd('node.check_off', { id: ids.done, completed_at: new Date().toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const past = /px-due--past/;
+  const due = (row: ReturnType<Page['locator']>) => row.getByTestId('due-date');
+  const inList = (testId: string, title: string) => page.getByTestId(testId).locator('li', { hasText: title });
+
+  // ── By project: the project's rows and Unassigned ──
+  await expect(due(page.getByTestId(`task-row-${ids.late}`))).toHaveClass(past, { timeout: 30_000 });
+  await expect(due(page.getByTestId(`task-row-${ids.held}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`task-row-${ids.ahead}`))).not.toHaveClass(past);
+  await expect(due(inList('inbox', 'Late capture'))).toHaveClass(past);
+
+  // ── By status: Available, Blocked and Unassigned ──
+  await page.getByTestId('tasks-tab-bystatus').click();
+  await expect(due(inList('status-available', 'Late task'))).toHaveClass(past);
+  await expect(due(inList('status-available', 'Future task'))).not.toHaveClass(past);
+  await expect(due(inList('status-blocked', 'Held up and late'))).toHaveClass(past);
+  await expect(due(inList('status-inbox', 'Late capture'))).toHaveClass(past);
+
+  // ── By date › All: open items turn red, a finished one never does ──
+  await page.getByTestId('tasks-tab-bydate').click();
+  await page.getByTestId('bydate-mode-all').click();
+  await expect(due(page.getByTestId(`bydate-${ids.late}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.capture}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.ahead}`))).not.toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.done}`))).not.toHaveClass(past);
+
+  // ── By date › Open: the same open items, red; the finished one isn't listed ──
+  await page.getByTestId('bydate-mode-open').click();
+  await expect(due(page.getByTestId(`bydate-${ids.late}`))).toHaveClass(past);
+  await expect(due(page.getByTestId(`bydate-${ids.held}`))).toHaveClass(past);
+  await expect(page.getByTestId(`bydate-${ids.done}`)).toHaveCount(0);
 });

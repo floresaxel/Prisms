@@ -14,18 +14,62 @@
  * project it creates is selected at once.
  *
  * The popover is portalled to <body> and positioned from the trigger — the rows'
- * list clips whatever overflows it. It closes on Escape (without also closing a
- * dialog it sits in), a click elsewhere, a scroll or a resize. Clicks inside stay
- * off the row (they never open the card).
+ * list clips whatever overflows it. It opens downward unless it would run off the
+ * bottom of the window with more room above, then it opens upward. It closes on Escape (without also closing a
+ * dialog it sits in), a click elsewhere, the page scrolling or a resize. Scrolling
+ * the popover's own list keeps it open, and at either end of the list the wheel
+ * doesn't carry on into the page (overscroll-behavior). The list has no scroll bar:
+ * its ends fade and blur while there is more that way (PopCard). Clicks inside stay off the
+ * row (they never open the card).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Ic, type PromoteTarget } from '@prisms/ui';
 
 import type { NewProjectApi } from './useNewProject';
+import { useScrollFade } from './useScrollFade';
 
 const POP_MAX_W = 380;
+
+/**
+ * The popover (the card: border, shadow, blur strips) and its scrolling list. No
+ * scroll bar: like the row cards (ScrollRows), the end with more behind it fades out
+ * and blurs (useScrollFade + `.px-rows--scroll`). Its own component so the hook
+ * mounts with the popover, every time it opens — and the popover's element is
+ * rendered HERE, so its ref (`popRef`, the picker's) is attached before these
+ * layout effects run (React attaches a child's refs before its parent's).
+ *
+ * The popover opens with its fade already there: the hook sets it before paint, and
+ * the fade's easing (240ms, for scrolling) is off until the popover has painted once
+ * — else it would ease in from nothing as the popover appears.
+ */
+function PopCard({
+  popRef,
+  children,
+  ...rest
+}: { popRef: RefObject<HTMLDivElement | null>; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'children'>) {
+  // declared before the hook, so the easing is off before the hook sets the fade
+  useLayoutEffect(() => {
+    const el = popRef.current;
+    if (!el) return undefined;
+    el.style.transition = 'none';
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => el.style.removeProperty('transition'));
+    });
+    return () => cancelAnimationFrame(id);
+  }, [popRef]);
+  const ref = useScrollFade<HTMLDivElement>(40, popRef);
+  return (
+    <div ref={popRef} {...rest}>
+      <div ref={ref} className="px-rows-scroll px-ppick-list">
+        {children}
+      </div>
+    </div>
+  );
+}
+/** The gap the popover keeps from the window's edges. */
+const EDGE = 8;
 
 export function ProjectPicker({
   targets,
@@ -71,7 +115,9 @@ export function ProjectPicker({
   const [roadmapId, setRoadmapId] = useState('');
   const [creating, setCreating] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+  // `top` opens it downward; `bottom` (from the viewport's bottom edge) opens it upward,
+  // so it grows away from the trigger. `maxHeight` only when the room is tighter than the CSS cap.
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight?: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const current = targets.find((t) => t.id === value) ?? null;
@@ -118,6 +164,25 @@ export function ProjectPicker({
     setPos({ left, top: r.bottom + 4, width });
   }, [open, variant]);
 
+  // Too low on the page to fit under its trigger? Then it opens upward — when there is
+  // more room above; otherwise it stays below and scrolls in what room there is. This
+  // runs before paint, on the popover's real height, so a short list near the bottom
+  // that fits stays below, and nothing flashes. The "+ New project" form can grow it,
+  // so that is measured again too.
+  useLayoutEffect(() => {
+    if (!pos || pos.top === undefined || !pop.current || !trigger.current) return;
+    const r = trigger.current.getBoundingClientRect();
+    const h = pop.current.offsetHeight;
+    const below = window.innerHeight - r.bottom - 4 - EDGE;
+    if (h <= below) return;
+    const above = r.top - 4 - EDGE;
+    if (above <= below) {
+      if (pos.maxHeight !== below) setPos({ ...pos, maxHeight: Math.max(below, 0) });
+      return;
+    }
+    setPos({ left: pos.left, width: pos.width, bottom: window.innerHeight - r.top + 4, ...(h > above ? { maxHeight: above } : {}) });
+  }, [pos, making]);
+
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
@@ -134,15 +199,21 @@ export function ProjectPicker({
       trigger.current?.focus();
     };
     const shut = () => setOpen(false);
+    // The page moving under the popover closes it — but not the popover's own list
+    // scrolling (it stays open while you scroll it, top to bottom and back).
+    const shutOnPageScroll = (e: Event) => {
+      if (pop.current?.contains(e.target as globalThis.Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('pointerdown', away);
     window.addEventListener('keydown', esc, true);
     window.addEventListener('resize', shut);
-    window.addEventListener('scroll', shut, true);
+    window.addEventListener('scroll', shutOnPageScroll, true);
     return () => {
       document.removeEventListener('pointerdown', away);
       window.removeEventListener('keydown', esc, true);
       window.removeEventListener('resize', shut);
-      window.removeEventListener('scroll', shut, true);
+      window.removeEventListener('scroll', shutOnPageScroll, true);
     };
   }, [open]);
 
@@ -175,12 +246,13 @@ export function ProjectPicker({
       {open &&
         pos &&
         createPortal(
-          <div
-            ref={pop}
-            className="px-ppick-pop"
+          <PopCard
+            popRef={pop}
+            className="px-ppick-pop px-rows--scroll"
             role={making ? 'group' : 'listbox'}
             aria-label={making ? 'New project' : 'Project'}
-            style={{ left: pos.left, top: pos.top, width: pos.width }}
+            data-side={pos.bottom !== undefined ? 'up' : 'down'}
+            style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
             onClick={(e) => e.stopPropagation()}
           >
             {making && roadmap && newProject ? (
@@ -272,7 +344,7 @@ export function ProjectPicker({
                 )}
               </>
             )}
-          </div>,
+          </PopCard>,
           document.body,
         )}
     </>

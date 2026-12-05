@@ -1,0 +1,294 @@
+/**
+ * Painting part of the page onto a 2D canvas, by hand, from its own layout —
+ * the picture the WebGL glass refracts (complete-glass.ts: a checked-off row;
+ * glass-edges.ts: the ends of a scrolling list).
+ *
+ * Drawn: backgrounds and outlines (rounded where the element is; a border on
+ * some sides only is drawn side by side), text where the browser laid it out
+ * (clipped where an ancestor clips it, ellipsised where it is, a wrapped line
+ * word by word), SVG icons and images. Not drawn: form fields' values, canvases.
+ * Close enough that the glass can start with no effect and hand over to the
+ * real page without a visible jump.
+ *
+ * SVG icons have to be turned into images first, which takes a moment: `Icons`
+ * keeps the ones already made, and `preload` waits for the ones a subtree needs.
+ */
+
+export function parseColor(c: string): [number, number, number, number] | null {
+  const m = c.match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+  return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+}
+
+export const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
+
+/** The colour `el` actually sits on: its own background, else the nearest one behind it. */
+export function backdrop(el: Element): string {
+  for (let e: Element | null = el; e; e = e.parentElement) {
+    const bg = getComputedStyle(e).backgroundColor;
+    if (visible(bg)) return bg;
+  }
+  return 'rgb(255, 255, 255)';
+}
+
+/** A dark backdrop (the glass lights its rim differently on one). */
+export function isDark(color: string): boolean {
+  const c = parseColor(color);
+  if (!c) return false;
+  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 < 0.45;
+}
+
+/** SVG icons as images, made once each: an icon's markup with its CSS colour and stroke written onto it. */
+export class Icons {
+  private made = new Map<string, HTMLImageElement | null>();
+  private making = new Map<string, Promise<void>>();
+  /** Called when an icon that was asked for (and missing) is ready. */
+  onReady: (() => void) | null = null;
+
+  private key(svg: SVGSVGElement, w: number, h: number): { key: string; src: string } {
+    const cs = getComputedStyle(svg);
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    copy.setAttribute('width', String(w));
+    copy.setAttribute('height', String(h));
+    copy.setAttribute('color', cs.color);
+    copy.setAttribute('style', `color:${cs.color};stroke:${cs.stroke};fill:${cs.fill};stroke-width:${cs.strokeWidth}`);
+    // the app's icons are <use href="#i-…"> into the page's sprite (IconSprite), which an image on
+    // its own can't reach: put each symbol's drawing in its place
+    for (const use of copy.querySelectorAll('use')) {
+      const ref = use.getAttribute('href') ?? use.getAttribute('xlink:href') ?? '';
+      const target = ref.startsWith('#') ? document.getElementById(ref.slice(1)) : null;
+      if (!target) continue;
+      const inner = document.createElementNS('http://www.w3.org/2000/svg', target.tagName === 'symbol' ? 'svg' : 'g');
+      if (target.tagName === 'symbol') {
+        for (const a of ['viewBox', 'preserveAspectRatio']) {
+          const v = target.getAttribute(a);
+          if (v) inner.setAttribute(a, v);
+        }
+        for (const a of ['x', 'y', 'width', 'height']) {
+          const v = use.getAttribute(a);
+          if (v) inner.setAttribute(a, v);
+        }
+        if (!use.getAttribute('width')) inner.setAttribute('width', '100%');
+        if (!use.getAttribute('height')) inner.setAttribute('height', '100%');
+        for (const child of target.childNodes) inner.appendChild(child.cloneNode(true));
+      } else inner.appendChild(target.cloneNode(true));
+      use.replaceWith(inner);
+    }
+    const markup = new XMLSerializer().serializeToString(copy);
+    return { key: markup, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}` };
+  }
+
+  /** The icon's image if it's made; else starts making it and returns null. */
+  get(svg: SVGSVGElement, w: number, h: number): HTMLImageElement | null {
+    const { key, src } = this.key(svg, w, h);
+    if (this.made.has(key)) return this.made.get(key) ?? null;
+    if (!this.making.has(key)) {
+      const img = new Image();
+      img.src = src;
+      this.making.set(
+        key,
+        img.decode().then(
+          () => {
+            this.made.set(key, img);
+            this.making.delete(key);
+            this.onReady?.();
+          },
+          () => {
+            this.made.set(key, null);
+            this.making.delete(key);
+          },
+        ),
+      );
+    }
+    return null;
+  }
+
+  /** Make every icon under `root` (as it is laid out now), and wait for them. */
+  async preload(root: Element): Promise<void> {
+    for (const svg of root.querySelectorAll('svg')) {
+      const b = svg.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0) this.get(svg, b.width, b.height);
+    }
+    await Promise.all(this.making.values());
+  }
+}
+
+export interface PaintOptions {
+  /** Where the canvas's (0, 0) is, in client px. */
+  ox: number;
+  oy: number;
+  icons: Icons;
+  /** Elements (and what's in them) left out of the picture. */
+  skip?: string;
+  /** false: oot's own opacity is left out (the caller applies it). */
+  rootOpacity?: boolean;
+  /** Only what overlaps one of these vertical bands (client px) is painted; everything if not given. */
+  bands?: { top: number; bottom: number }[];
+}
+
+/**
+ * Paint what's inside `root` (not `root`'s own box: the caller fills its
+ * backdrop) onto `c`, whose current transform maps css px.
+ */
+export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOptions): void {
+  const { ox, oy } = o;
+  const inBands = (b: DOMRect) => !o.bands || o.bands.some((band) => b.bottom >= band.top && b.top <= band.bottom);
+
+  // what clips an element: the overlap of every ancestor (below `root`) that hides its overflow
+  const clips = new Map<Element, DOMRect | null>();
+  const clipOf = (el: Element): DOMRect | null => {
+    if (el === root || !el.parentElement) return null;
+    if (clips.has(el)) return clips.get(el)!;
+    const outer = clipOf(el.parentElement);
+    const cs = getComputedStyle(el);
+    let r = outer;
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      const b = el.getBoundingClientRect();
+      r = outer
+        ? new DOMRect(Math.max(b.left, outer.left), Math.max(b.top, outer.top), Math.min(b.right, outer.right) - Math.max(b.left, outer.left), Math.min(b.bottom, outer.bottom) - Math.max(b.top, outer.top))
+        : b;
+    }
+    clips.set(el, r);
+    return r;
+  };
+  const withClip = (el: Element, draw: () => void) => {
+    const r = clipOf(el);
+    c.save();
+    if (r) {
+      c.beginPath();
+      c.rect(r.left - ox, r.top - oy, r.width, r.height);
+      c.clip();
+    }
+    draw();
+    c.restore();
+  };
+
+  const text = (node: Text, parent: Element, cs: CSSStyleDeclaration, alpha: number) => {
+    const s = node.data;
+    if (!s.trim()) return;
+    c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    if ('letterSpacing' in c) (c as unknown as { letterSpacing: string }).letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+    c.fillStyle = cs.color;
+    c.globalAlpha = alpha;
+    c.textBaseline = 'alphabetic';
+    const m = c.measureText('Hg');
+    const asc = m.fontBoundingBoxAscent;
+    const desc = m.fontBoundingBoxDescent;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+    const at = (str: string, r: DOMRect) => c.fillText(str, r.left - ox, r.top - oy + (r.height - (asc + desc)) / 2 + asc);
+    if (rects.length === 1) {
+      let str = s;
+      // ellipsised: cut it where the browser did
+      const clip = clipOf(parent);
+      if (clip && cs.textOverflow === 'ellipsis' && rects[0]!.right > clip.right + 0.5) {
+        const room = clip.right - rects[0]!.left;
+        let lo = 0;
+        let hi = s.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (c.measureText(`${s.slice(0, mid).trimEnd()}…`).width <= room) lo = mid;
+          else hi = mid - 1;
+        }
+        str = `${s.slice(0, lo).trimEnd()}…`;
+      }
+      withClip(parent, () => at(str, rects[0]!));
+    } else if (rects.length > 1) {
+      // wrapped: each word where it landed
+      withClip(parent, () => {
+        let i = 0;
+        for (const word of s.split(/(\s+)/)) {
+          if (word.trim()) {
+            range.setStart(node, i);
+            range.setEnd(node, i + word.length);
+            const r = range.getClientRects()[0];
+            if (r) at(word, r);
+          }
+          i += word.length;
+        }
+      });
+    }
+    c.globalAlpha = 1;
+  };
+
+  const box = (el: Element, cs: CSSStyleDeclaration, b: DOMRect, a: number) => {
+    const x = b.left - ox;
+    const y = b.top - oy;
+    const r = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
+    withClip(el, () => {
+      c.globalAlpha = a;
+      if (visible(cs.backgroundColor)) {
+        c.fillStyle = cs.backgroundColor;
+        c.beginPath();
+        c.roundRect(x, y, b.width, b.height, r);
+        c.fill();
+      }
+      const w = {
+        top: cs.borderTopStyle === 'none' ? 0 : parseFloat(cs.borderTopWidth) || 0,
+        right: cs.borderRightStyle === 'none' ? 0 : parseFloat(cs.borderRightWidth) || 0,
+        bottom: cs.borderBottomStyle === 'none' ? 0 : parseFloat(cs.borderBottomWidth) || 0,
+        left: cs.borderLeftStyle === 'none' ? 0 : parseFloat(cs.borderLeftWidth) || 0,
+      };
+      if (w.top > 0 && w.top === w.right && w.top === w.bottom && w.top === w.left) {
+        // one outline all round, rounded as the element is
+        if (visible(cs.borderTopColor)) {
+          c.strokeStyle = cs.borderTopColor;
+          c.lineWidth = w.top;
+          c.beginPath();
+          c.roundRect(x + w.top / 2, y + w.top / 2, b.width - w.top, b.height - w.top, Math.max(0, r - w.top / 2));
+          c.stroke();
+        }
+      } else {
+        // some sides only (a row's line under it): each side as it is
+        const side = (width: number, color: string, rx: number, ry: number, rw: number, rh: number) => {
+          if (width > 0 && visible(color)) {
+            c.fillStyle = color;
+            c.fillRect(rx, ry, rw, rh);
+          }
+        };
+        side(w.top, cs.borderTopColor, x, y, b.width, w.top);
+        side(w.bottom, cs.borderBottomColor, x, y + b.height - w.bottom, b.width, w.bottom);
+        side(w.left, cs.borderLeftColor, x, y, w.left, b.height);
+        side(w.right, cs.borderRightColor, x + b.width - w.right, y, w.right, b.height);
+      }
+      c.globalAlpha = 1;
+    });
+  };
+
+  const walk = (el: Element, alpha: number) => {
+    if (el !== root && o.skip && el.matches(o.skip)) return;
+    if (el instanceof HTMLCanvasElement) return;
+    // outside every band: not even its style is looked at (a long list is mostly this)
+    const b = el === root ? null : el.getBoundingClientRect();
+    if (b && !inBands(b)) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none') return;
+    const op = el === root && o.rootOpacity === false ? 1 : parseFloat(cs.opacity);
+    const a = alpha * (Number.isNaN(op) ? 1 : op);
+    if (a <= 0) return;
+    const shown = cs.visibility !== 'hidden';
+    if (b) {
+      if (shown && b.width > 0 && b.height > 0) {
+        if (el instanceof SVGSVGElement) {
+          const img = o.icons.get(el, b.width, b.height);
+          if (img) withClip(el, () => { c.globalAlpha = a; c.drawImage(img, b.left - ox, b.top - oy, b.width, b.height); c.globalAlpha = 1; });
+          return;
+        }
+        if (el instanceof HTMLImageElement) {
+          if (el.complete && el.naturalWidth) withClip(el, () => { c.globalAlpha = a; c.drawImage(el, b.left - ox, b.top - oy, b.width, b.height); c.globalAlpha = 1; });
+          return;
+        }
+        box(el, cs, b, a);
+      }
+    }
+    for (const child of el.childNodes) {
+      if (child instanceof Text) {
+        if (shown) text(child, el, cs, a);
+      } else if (child instanceof Element) walk(child, a);
+    }
+  };
+  walk(root, 1);
+}

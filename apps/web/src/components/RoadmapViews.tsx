@@ -37,11 +37,18 @@ import {
 } from '../roadmap-model';
 import { shortMinutes, type ShapeNode } from '../vision-shape';
 
+import { isPastDue } from './DueDate';
 import { useTabSwap } from './tabSwap';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const fmtDue = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
+
+/** A due date in the Outline or List: a soft red once past, unless the work is finished. */
+function Due({ date, done, todayDate }: { date: string | null; done: boolean; todayDate: string | undefined }) {
+  if (date === null) return null;
+  return <span className={!done && isPastDue(date, todayDate) ? 'px-due--past' : undefined}>{fmtDue(date)}</span>;
+}
 
 /** Track an element's width, from a callback ref (it may mount late). */
 function useWidth(): [(el: HTMLElement | null) => (() => void) | undefined, number] {
@@ -78,6 +85,7 @@ export function RoadmapViews({
   toolbar,
   flow,
   embedded,
+  todayDate,
   onNavigate,
 }: {
   model: RoadmapModel;
@@ -92,6 +100,8 @@ export function RoadmapViews({
    * which owns the view switch, the selection and the details panel.
    */
   embedded?: { view: Exclude<RoadmapView, 'flow'>; selectedId: string | null; onPick: (id: string) => void };
+  /** The app's today: due dates before it are marked past in the Outline and List. */
+  todayDate?: string;
   onNavigate: (href: string) => void;
 }) {
   const views = flow ? [FLOW_VIEW, ...ROADMAP_VIEWS] : ROADMAP_VIEWS;
@@ -182,9 +192,9 @@ export function RoadmapViews({
         onShowAll={(id) => setShowAll((s) => toggle(s, id))}
       />
     ) : view === 'outline' ? (
-      <OutlineView model={model} selectedId={selectedId} onPick={pick} />
+      <OutlineView model={model} selectedId={selectedId} onPick={pick} todayDate={todayDate} />
     ) : (
-      <ListView model={model} selectedId={selectedId} onPick={pick} />
+      <ListView model={model} selectedId={selectedId} onPick={pick} todayDate={todayDate} />
     );
 
   if (embedded) {
@@ -609,7 +619,7 @@ function Twig({ item, style, dim }: { item: ShapeNode; style: CSSProperties; dim
 
 // --- Outline ------------------------------------------------------------------
 
-function OutlineView({ model, selectedId, onPick }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void }) {
+function OutlineView({ model, selectedId, onPick, todayDate }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void; todayDate: string | undefined }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const flip = (id: string) =>
     setOpen((s) => {
@@ -634,7 +644,7 @@ function OutlineView({ model, selectedId, onPick }: { model: RoadmapModel; selec
         <td>{ms && <Bar pct={item.tasks ? ((item.tasks - item.openTasks) / item.tasks) * 100 : 0} label={`${item.tasks - item.openTasks}/${item.tasks}`} />}</td>
         <td className="px-rm-num">{item.openTasks || '–'}</td>
         <td className="px-rm-num">{item.openMinutes ? shortMinutes(item.openMinutes) : '–'}</td>
-        <td>{fmtDue(n.due_date) ?? ''}</td>
+        <td><Due date={n.due_date} done={done} todayDate={todayDate} /></td>
         <td />
       </tr>,
     );
@@ -674,7 +684,7 @@ function OutlineView({ model, selectedId, onPick }: { model: RoadmapModel; selec
         </td>
         <td className="px-rm-num">{p.shape.openTasks}</td>
         <td className="px-rm-num">{shortMinutes(p.shape.openMinutes)}</td>
-        <td>{fmtDue(p.node.due_date) ?? ''}</td>
+        <td><Due date={p.node.due_date} done={p.state === 'done'} todayDate={todayDate} /></td>
         <td>{p.blockedBy.length > 0 && <span className="px-rm-tag px-rm-tag--b">⏳ {titles(model, p.blockedBy)}</span>}</td>
       </tr>,
     );
@@ -712,7 +722,7 @@ function Bar({ pct, label }: { pct: number; label: string }) {
 
 // --- List ---------------------------------------------------------------------
 
-function ListView({ model, selectedId, onPick }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void }) {
+function ListView({ model, selectedId, onPick, todayDate }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void; todayDate: string | undefined }) {
   const groups = [
     {
       key: 'open',
@@ -745,7 +755,6 @@ function ListView({ model, selectedId, onPick }: { model: RoadmapModel; selected
             <div className="px-rm-list-empty">Nothing here.</div>
           ) : (
             g.items.map((p) => {
-              const due = fmtDue(p.node.due_date);
               let why: ReactNode = null;
               if (p.state === 'blocked') why = <span className="px-rm-tag px-rm-tag--b">⏳ blocked by {titles(model, p.blockedBy)}</span>;
               else if (p.state === 'done') why = <span className="px-rm-tag">✓ all tasks done</span>;
@@ -767,7 +776,9 @@ function ListView({ model, selectedId, onPick }: { model: RoadmapModel; selected
                     {p.shape.tasks - p.shape.openTasks}/{p.shape.tasks}
                   </span>
                   <span className="px-rm-num">{p.state === 'done' ? '–' : shortMinutes(p.shape.openMinutes)}</span>
-                  <span className="px-rm-num">{due ?? ''}</span>
+                  <span className="px-rm-num">
+                    <Due date={p.node.due_date} done={p.state === 'done'} todayDate={todayDate} />
+                  </span>
                   <span className="px-rm-why">{why}</span>
                 </button>
               );

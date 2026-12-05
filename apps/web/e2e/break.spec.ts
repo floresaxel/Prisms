@@ -45,10 +45,15 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId('sync-state')).toBeVisible();
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID() };
+  // The breaks below are aged into the past and then read from TODAY's day log, so
+  // keep the account's day reset ~12 h away from now. With the default (4 AM) a run
+  // just after the reset filed the older break under yesterday and found only one.
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(Date.now()));
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
+        cmd('settings.update', { day_reset_hour: (hourNow + 12) % 24 }),
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: ids.r }),

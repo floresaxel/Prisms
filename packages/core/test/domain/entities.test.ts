@@ -93,6 +93,8 @@ const validRows: { [K in EntityTable]: unknown } = {
     daily_target_minutes: 120,
     mastery_target_hours: 10000,
     level_thresholds_hours: [10, 100, 1000, 10000],
+    quota_node_id: null,
+    quota_minutes: null,
   },
   habit_completions: {
     ...base,

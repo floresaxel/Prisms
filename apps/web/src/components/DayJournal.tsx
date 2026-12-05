@@ -488,7 +488,11 @@ export function DayJournalPanel({
             className="px-jn-title"
             data-testid="journal-title"
             aria-label="note title"
-            value={titleDraft ?? heading}
+            // The generated heading is GHOST TEXT, never the field's value: it
+            // vanishes at the first keystroke and only what the user types is
+            // recorded. Emptying the field brings it back.
+            value={titleDraft ?? storedTitle}
+            placeholder={isSettled ? noteHeadingOf(date, titleFormat) : ''}
             disabled={!titleable || preview}
             title={titleable ? heading || undefined : 'Write something first — an empty day is not saved'}
             onChange={(e) => setTitleDraft(e.target.value)}

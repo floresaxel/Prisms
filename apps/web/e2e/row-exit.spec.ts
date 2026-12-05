@@ -1,5 +1,6 @@
 /**
- * A task taken out of a list collapses away instead of vanishing (row-exit.ts):
+ * A task taken out of a list collapses away instead of vanishing (row-exit.ts) —
+ * and one CHECKED OFF first fills its check and leaves through a pane of glass (WebGL):
  * a ghost copy of the row stays where it was, fades and closes, and the rows
  * below slide up rather than jump. This samples the list on every animation
  * frame to prove it moves — on My Day (checked off through the check-off popup)
@@ -31,6 +32,9 @@ interface Sample {
   ghostOp: number;
   belowY: number;
   real: number;
+  done: boolean;
+  glass: number;
+  checkShown: boolean;
 }
 
 /** Sample the list on every animation frame for `ms`, starting NOW (not awaited). */
@@ -50,6 +54,9 @@ function sample(page: Page, listTestId: string, goneTestId: string, belowTestId:
             ghostOp: ghost ? Number(getComputedStyle(ghost).opacity) : -1,
             belowY: below ? Math.round(below.getBoundingClientRect().top * 10) / 10 : -1,
             real: document.querySelectorAll(`[data-testid="${goneTestId}"]`).length,
+            done: ghost?.classList.contains('px-row-ghost--done') ?? false,
+            glass: ghost?.querySelectorAll('canvas.px-row-glass').length ?? 0,
+            checkShown: ghost ? getComputedStyle(ghost.querySelector('.px-ckb') ?? ghost).visibility === 'visible' : false,
           });
           if (performance.now() - t0 < ms) requestAnimationFrame(tick);
           else resolve(out);
@@ -62,7 +69,7 @@ function sample(page: Page, listTestId: string, goneTestId: string, belowTestId:
 }
 
 /** The ghost closed through in-between heights and the row below slid up through in-between positions. */
-function expectSlid(s: Sample[], from: number, to: number): void {
+function expectSlid(s: Sample[], from: number, to: number, webgl: boolean): void {
   const withGhost = s.filter((x) => x.ghosts > 0);
   expect(withGhost.length).toBeGreaterThanOrEqual(2);
   // (one in-between value each is proof enough: a busy CI runner drops frames)
@@ -74,6 +81,11 @@ function expectSlid(s: Sample[], from: number, to: number): void {
   expect(Math.max(...s.map((x) => x.ghosts))).toBe(1);
   expect(s.at(-1)!.ghosts).toBe(0); // and then gone
   expect(withGhost.every((x) => x.real === 0)).toBe(true); // the real row went at once: only the ghost is left
+  // checked off: the check filled and, where there is WebGL, the row went through a pane of glass
+  // (one canvas, never more), with the real check kept on top of it
+  expect(withGhost.every((x) => x.done)).toBe(true);
+  expect(Math.max(...withGhost.map((x) => x.glass))).toBe(webgl ? 1 : 0);
+  expect(withGhost.filter((x) => x.glass > 0).every((x) => x.checkShown)).toBe(true);
 }
 
 test('a task leaving a list collapses away, and the rows below slide up', async ({ page }) => {
@@ -87,6 +99,7 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
   await page.getByTestId('submit').click();
   await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
 
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl'));
   const [v, r, p, a, b, c, d] = Array.from({ length: 7 }, () => randomUUID());
   const res = await page.request.post('/sync/upload', {
     data: {
@@ -95,28 +108,32 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
         cmd('node.create', { id: v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
         cmd('node.create', { id: r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: v }),
         cmd('node.create', { id: p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: r }),
-        cmd('node.create', { id: a, node_type: 'task', title: 'Alpha', sort_order: 'a0', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: b, node_type: 'task', title: 'Bravo', sort_order: 'a1', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: c, node_type: 'task', title: 'Charlie', sort_order: 'a2', parent_id: p, estimate_minutes: 30 }),
-        cmd('node.create', { id: d, node_type: 'task', title: 'Delta', sort_order: 'a3', parent_id: p, estimate_minutes: 30 }),
       ],
     },
   });
   expect(res.ok()).toBeTruthy();
+  // My Day lists newest first, Tasks by sort_order: the tasks come one upload each
+  // (rows of one upload can share a created_at), oldest last in the list, so both
+  // screens read Alpha, Bravo, Charlie, Delta
+  for (const [id, title, sort] of [[d, 'Delta', 'a3'], [c, 'Charlie', 'a2'], [b, 'Bravo', 'a1'], [a, 'Alpha', 'a0']] as const) {
+    const t = await page.request.post('/sync/upload', {
+      data: { device_id: 'e2e-seed', commands: [cmd('node.create', { id, node_type: 'task', title, sort_order: sort, parent_id: p, estimate_minutes: 30 })] },
+    });
+    expect(t.ok()).toBeTruthy();
+  }
 
   // ── My Day: check Bravo off ──
   const below = page.getByTestId(`myday-row-${c}`);
-  await expect(below).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`check-${b}`).click();
-  await expect(page.getByTestId('checkoff-completed')).toBeVisible();
-  await page.waitForTimeout(400); // let the popup settle before measuring
+  // all four synced down (they came in separate uploads) and in place, before measuring
+  await expect(page.getByTestId('worklist').locator('li.px-trow')).toHaveText([/Alpha/, /Bravo/, /Charlie/, /Delta/], { timeout: 30_000 });
   const from = (await below.boundingBox())!.y;
-  const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 900);
-  await page.getByTestId('checkoff-completed').click();
+  const done = sample(page, 'worklist', `myday-row-${b}`, `myday-row-${c}`, 1600);
+  await page.getByTestId(`check-${b}`).click();
+  await expect(page.getByText('Check off task')).toHaveCount(0); // no popup: as on Tasks
   const s = await done();
   const to = (await below.boundingBox())!.y;
   expect(to).toBeLessThan(from - 20); // Charlie took Bravo's place
-  expectSlid(s, from, to);
+  expectSlid(s, from, to, webgl);
 
   // ── Tasks: check Charlie off from its row ──
   await goto(page, 'tasks');
@@ -128,10 +145,10 @@ test('a task leaving a list collapses away, and the rows below slide up', async 
     return ul.getAttribute('data-testid')!;
   });
   const tFrom = (await tBelow.boundingBox())!.y;
-  const tDone = sample(page, list, `task-row-${c}`, `task-row-${d}`, 900);
+  const tDone = sample(page, list, `task-row-${c}`, `task-row-${d}`, 1600);
   await page.getByTestId(`task-check-${c}`).click();
   const t = await tDone();
   const tTo = (await tBelow.boundingBox())!.y;
   expect(tTo).toBeLessThan(tFrom - 20);
-  expectSlid(t, tFrom, tTo);
+  expectSlid(t, tFrom, tTo, webgl);
 });

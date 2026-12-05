@@ -29,6 +29,7 @@ import {
   checkClockOut,
   checkCompletion,
   checkEdgeCreate,
+  checkHabitQuotaNode,
   checkHabitVision,
   checkNodeCreate,
   checkNodeMove,
@@ -1074,8 +1075,13 @@ export function createDispatcher(
         const p = payload as Payload<'habit.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1)), 'habit', p.id);
         if (conv) return conv;
-        const bad = fromCheck(checkHabitVision(await batchCtx.tree(tx, userId), p.vision_id));
+        const tree = await batchCtx.tree(tx, userId);
+        const bad = fromCheck(checkHabitVision(tree, p.vision_id));
         if (bad) return bad;
+        if (p.quota_node_id != null) {
+          const badQ = fromCheck(checkHabitQuotaNode(tree, p.vision_id, p.quota_node_id));
+          if (badQ) return badQ;
+        }
         await tx.insert(habits).values({
           id: p.id,
           user_id: userId,
@@ -1086,14 +1092,21 @@ export function createDispatcher(
           daily_target_minutes: p.daily_target_minutes ?? null,
           mastery_target_hours: p.mastery_target_hours ?? null,
           level_thresholds_hours: p.level_thresholds_hours ?? [],
+          quota_node_id: p.quota_node_id ?? null,
+          quota_minutes: p.quota_minutes ?? null,
           ...born,
         });
         return applied();
       }
       case 'habit.update': {
         const p = payload as Payload<'habit.update'>;
-        const own = ownershipReject('habit', p.id, await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1)), userId);
+        const existing = await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1));
+        const own = ownershipReject('habit', p.id, existing, userId);
         if (own) return own;
+        if (p.quota_node_id != null) {
+          const badQ = fromCheck(checkHabitQuotaNode(await batchCtx.tree(tx, userId), existing!.vision_id, p.quota_node_id));
+          if (badQ) return badQ;
+        }
         const candidate: Record<string, unknown> = {};
         if (p.title !== undefined) candidate['title'] = p.title;
         if (p.rrule !== undefined) candidate['rrule'] = p.rrule;
@@ -1101,6 +1114,11 @@ export function createDispatcher(
         if ('daily_target_minutes' in p) candidate['daily_target_minutes'] = p.daily_target_minutes ?? null;
         if ('mastery_target_hours' in p) candidate['mastery_target_hours'] = p.mastery_target_hours ?? null;
         if (p.level_thresholds_hours !== undefined) candidate['level_thresholds_hours'] = p.level_thresholds_hours;
+        if ('quota_node_id' in p) {
+          // the pair moves together (payload refine + DB CHECK): never LWW-split it
+          candidate['quota_node_id'] = p.quota_node_id ?? null;
+          candidate['quota_minutes'] = p.quota_minutes ?? null;
+        }
         const win = await lwwFields(tx, hlc, userId, 'habits', p.id, candidate);
         if (Object.keys(win).length > 0) await tx.update(habits).set({ ...win, ...sys }).where(eq(habits.id, p.id));
         return applied();

@@ -1,0 +1,197 @@
+/**
+ * The lists My Day's main card can show, picked from the dropdown in its title:
+ * All Available (the default), Blocked, Bottlenecks and Overdue.
+ *
+ * - All Available — every task you could clock into now.
+ * - Blocked — open tasks held up by a dependency or a blocker rule.
+ * - Bottlenecks — open tasks other open tasks depend on, the one holding up the
+ *   most tasks first (counted all the way down the chain, not just the next link).
+ * - Overdue — open tasks whose due date has passed, blocked or not.
+ *
+ * Every list but Bottlenecks reads newest first (the task added last on top);
+ * Bottlenecks falls back to newest first between tasks that hold up as many.
+ * Tasks with a timer running are left out of all four — they have their own
+ * run cards above the list.
+ *
+ * Pinned tasks go to the top of the list they were pinned in, keeping the
+ * list's order among themselves (`pinnedFirst`); a pin belongs to one list. A
+ * pin is stored ON THE TASK — `attributes.myday_pins`, the lists it is pinned
+ * in — so it syncs to every device like the task's location does, offline
+ * first, and goes away with the task.
+ *
+ * Pure: it takes what the hooks already computed and the node tree / edge index,
+ * so the choices and what each one holds are unit-tested without a store.
+ */
+import { ancestorsOf, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
+import type { BlockedTask, MyDayItem } from '@prisms/ui';
+
+export type MyDayListKey = 'available' | 'blocked' | 'bottlenecks' | 'overdue';
+
+export const MYDAY_LIST_KEYS: readonly MyDayListKey[] = ['available', 'blocked', 'bottlenecks', 'overdue'];
+export const DEFAULT_MYDAY_LIST: MyDayListKey = 'available';
+
+export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
+  available: 'All Available',
+  blocked: 'Blocked',
+  bottlenecks: 'Bottlenecks',
+  overdue: 'Overdue',
+};
+
+const EMPTY: Record<MyDayListKey, string> = {
+  available: 'Nothing available — everything is done, blocked, or filtered out.',
+  blocked: 'Nothing blocked.',
+  bottlenecks: 'No task is holding up another.',
+  overdue: 'Nothing overdue.',
+};
+
+/** What the list says when it has no rows. */
+export function emptyText(key: MyDayListKey): string {
+  return EMPTY[key];
+}
+
+export function isMyDayListKey(v: unknown): v is MyDayListKey {
+  return typeof v === 'string' && (MYDAY_LIST_KEYS as readonly string[]).includes(v);
+}
+
+/**
+ * Newest first: the task added last on top (ties by id, so the order is stable).
+ * Compared as INSTANTS, not strings: a row written on this device carries
+ * `…T…Z` until the server's copy syncs down as `… …+00` with microseconds, and
+ * the two forms don't sort as text (two tasks made within a second swapped
+ * places after a reload). An unreadable stamp falls back to the string.
+ */
+export function newestFirst(a: Node, b: Node): number {
+  const ta = new Date(a.created_at).getTime();
+  const tb = new Date(b.created_at).getTime();
+  if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+    if (ta !== tb) return tb - ta;
+  } else if (a.created_at !== b.created_at) {
+    return a.created_at < b.created_at ? 1 : -1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * One row of a My Day list: the task, and whichever of the two shapes the
+ * screen draws it with — an available item (Clock in) or a blocked one (Force
+ * clock in). Exactly one of `item` / `blocked` is set.
+ */
+export interface MyDayRow {
+  task: Node;
+  item: MyDayItem | null;
+  blocked: BlockedTask | null;
+  projectId: string | null;
+  projectTitle: string | null;
+  /** Bottlenecks only: how many open tasks wait on this one, all the way down the chain. */
+  holdsUp?: number;
+}
+
+export interface MyDayLists {
+  options: { key: MyDayListKey; label: string; count: number }[];
+  rows: (key: MyDayListKey) => MyDayRow[];
+}
+
+/** Open tasks downstream of `id` (each counted once), following every edge type. */
+function openDownstream(id: string, edges: EdgeIndex, tree: TreeIndex): number {
+  const seen = new Set<string>([id]);
+  const queue = [id];
+  let open = 0;
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const edge of outgoingEdges(edges, current)) {
+      const next = edge.successor_id;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      const node = tree.byId.get(next);
+      if (!node) continue; // a deleted successor waits on nothing
+      if (node.node_type === 'task' && node.completed_at === null) open += 1;
+      queue.push(next);
+    }
+  }
+  return open;
+}
+
+export function buildMyDayLists({
+  available,
+  blocked,
+  running,
+  tree,
+  edges,
+  today,
+}: {
+  /** `useMyDayAvailable` — every actionable task, running ones included. */
+  available: readonly MyDayItem[];
+  /** `useBlockedTasks`. */
+  blocked: readonly BlockedTask[];
+  /** Task ids with a timer running: left out of every list. */
+  running: ReadonlySet<string>;
+  tree: TreeIndex;
+  edges: EdgeIndex;
+  /** Today's date (YYYY-MM-DD) — a due date before it is overdue. */
+  today: string;
+}): MyDayLists {
+  const project = (id: string) => ancestorsOf(tree, id).find((a) => a.node_type === 'project') ?? null;
+
+  const open: MyDayRow[] = [];
+  for (const item of available) {
+    if (running.has(item.task.id)) continue;
+    open.push({ task: item.task, item, blocked: null, projectId: item.projectId, projectTitle: item.projectTitle });
+  }
+  for (const b of blocked) {
+    if (running.has(b.task.id)) continue;
+    const p = project(b.task.id);
+    open.push({ task: b.task, item: null, blocked: b, projectId: p?.id ?? null, projectTitle: p?.title ?? null });
+  }
+  const byNewest = (a: MyDayRow, b: MyDayRow) => newestFirst(a.task, b.task);
+  open.sort(byNewest);
+
+  const lists: Record<MyDayListKey, MyDayRow[]> = {
+    available: open.filter((r) => r.item !== null),
+    blocked: open.filter((r) => r.blocked !== null),
+    bottlenecks: open
+      .map((r) => ({ ...r, holdsUp: openDownstream(r.task.id, edges, tree) }))
+      .filter((r) => r.holdsUp > 0)
+      .sort((a, b) => b.holdsUp - a.holdsUp || byNewest(a, b)),
+    overdue: open.filter((r) => r.task.due_date !== null && r.task.due_date < today),
+  };
+
+  return {
+    options: MYDAY_LIST_KEYS.map((key) => ({ key, label: MYDAY_LIST_LABEL[key], count: lists[key].length })),
+    rows: (key) => lists[key],
+  };
+}
+
+/** Pinned rows first, each group keeping the order it had. */
+export function pinnedFirst<T extends { task: Node }>(rows: readonly T[], isPinned: (task: Node) => boolean): T[] {
+  const pinned: T[] = [];
+  const rest: T[] = [];
+  for (const r of rows) (isPinned(r.task) ? pinned : rest).push(r);
+  return [...pinned, ...rest];
+}
+
+/** The task attribute that holds the My Day lists a task is pinned in. */
+export const PINS_ATTR = 'myday_pins';
+
+/** The lists `task` is pinned in (anything malformed in the bag reads as none). */
+export function pinnedLists(task: Node): MyDayListKey[] {
+  const raw = task.attributes[PINS_ATTR];
+  return Array.isArray(raw) ? raw.filter(isMyDayListKey) : [];
+}
+
+export function isPinnedIn(task: Node, list: MyDayListKey): boolean {
+  return pinnedLists(task).includes(list);
+}
+
+/**
+ * The task's attribute bag with it pinned in (or unpinned from) `list` — the
+ * whole bag, since `node.set_attributes` replaces it. The key is dropped once
+ * no list is left, so an unpinned task's bag is back to what it was.
+ */
+export function withPin(task: Node, list: MyDayListKey, pinned: boolean): Record<string, unknown> {
+  const lists = pinnedLists(task).filter((l) => l !== list);
+  if (pinned) lists.push(list);
+  const next: Record<string, unknown> = { ...task.attributes };
+  if (lists.length > 0) next[PINS_ATTR] = MYDAY_LIST_KEYS.filter((k) => lists.includes(k));
+  else delete next[PINS_ATTR];
+  return next;
+}

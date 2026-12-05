@@ -83,6 +83,7 @@ import {
 import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
 import { formatMinutes, rejectionMessage } from '../format';
+import { markCompleted, markReopened } from '../row-exit';
 import { DetailsMark } from './DetailsMark';
 import { ProjectDot } from './ProjectDot';
 import { ProjectPicker } from './ProjectPicker';
@@ -798,17 +799,28 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
             data-testid="td-complete"
             disabled={status === 'blocked'}
             title={status === 'blocked' ? 'Blocked — finish what it waits on first' : undefined}
-            onClick={() => void run(() => commands.checkOff(node.id))}
+            onClick={() => {
+              markCompleted(node.id); // its row behind the dialog leaves with the glass; the ding plays
+              void run(() => commands.checkOff(node.id));
+            }}
           >
             <Ic name="check" /> Complete
           </button>
         )}
         {done && (
-          <button type="button" className="px-btn" data-testid="td-reopen" onClick={() => void run(() => commands.uncheck(node.id))}>
+          <button
+            type="button"
+            className="px-btn"
+            data-testid="td-reopen"
+            onClick={() => {
+              markReopened(node.id); // its done row behind the dialog drains, with the ding as it empties
+              void run(() => commands.uncheck(node.id));
+            }}
+          >
             Reopen
           </button>
         )}
-        <button type="button" className="px-btn px-btn--primary" data-testid="td-done" onClick={onClose}>Done</button>
+        <button type="button" className="px-btn px-btn--primary" data-testid="td-done" onClick={onClose}>Ok</button>
       </div>
     </div>
   );

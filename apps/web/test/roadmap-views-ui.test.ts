@@ -122,6 +122,39 @@ describe('Outline', () => {
   });
 });
 
+describe('past due dates', () => {
+  const dated = () => {
+    const f = roadmapFixture();
+    f.ids.p1.due_date = '2026-11-01'; // finished
+    f.ids.t5.due_date = '2026-11-02'; // done
+    f.ids.t6.due_date = '2026-11-03'; // open
+    return { f, m: buildRoadmapModel(f.tree, f.edges, f.ids.r.id)! };
+  };
+  const red = (testId: string, text: string) => within(screen.getByTestId(testId)).getByText(text).className === 'px-due--past';
+  const show = (m: typeof model, v: 'outline' | 'list', todayDate?: string) =>
+    render(createElement(RoadmapViews, { model: m, color: '#2563eb', todayDate, onNavigate: vi.fn(), embedded: { view: v, selectedId: null, onPick: vi.fn() } }));
+
+  it('marks an open project past due in the List, but not a finished or a future one', () => {
+    const { f, m } = dated();
+    show(m, 'list', '2026-12-21');
+    expect(red(`rm-row-${f.ids.p2.id}`, '20 Dec')).toBe(true);
+    expect(red(`rm-row-${f.ids.p1.id}`, '1 Nov')).toBe(false);
+    cleanup();
+    show(m, 'list', '2026-12-20'); // due today is not past
+    expect(red(`rm-row-${f.ids.p2.id}`, '20 Dec')).toBe(false);
+  });
+
+  it('marks open work past due in the Outline, but not what is done', () => {
+    const { f, m } = dated();
+    show(m, 'outline', '2026-12-01');
+    fireEvent.click(screen.getByTestId(`rm-outline-toggle-${f.ids.p3.id}`));
+    expect(red(`rm-outline-${f.ids.t6.id}`, '3 Nov')).toBe(true);
+    expect(red(`rm-outline-${f.ids.t5.id}`, '2 Nov')).toBe(false);
+    expect(red(`rm-outline-${f.ids.p1.id}`, '1 Nov')).toBe(false);
+    expect(red(`rm-outline-${f.ids.p2.id}`, '20 Dec')).toBe(false);
+  });
+});
+
 describe('Mind map', () => {
   it('puts the roadmap in the middle and every project round it, with its twigs', () => {
     mount();

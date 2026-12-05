@@ -35,6 +35,7 @@ const commands = new Proxy({} as Record<string, unknown>, { get: (_t, p: string)
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
+  const emptyTree = (await import('@prisms/core')).buildTreeIndex([]);
   return {
     ...actual,
     useRunningTimers: () => ({ timers: [], splitWays: 0 }), // the lists' running dot reads the open timers
@@ -52,6 +53,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useIsHydrated: () => true,
     useBlockTags: () => [],
     useTagCatalog: () => [],
+    // the Agenda's side list (its Available now and project choices)
+    useMyDayAvailable: () => [],
+    useNodeTree: () => emptyTree,
     // Annex L: the panel now also reads the derived day log + the timezone. Off
     // here, so these cases stay about the editor — the footer has its own suite
     // (test/daylog-ui.test.ts).
@@ -604,13 +608,30 @@ describe('DayJournalPanel — editor', () => {
 
   // --- the editable title ---------------------------------------------------
 
-  it('defaults an untitled note to "Note · <date>" once it has loaded', () => {
+  it('shows "Note · <date>" as ghost text on an untitled note once it has loaded — never as the value', () => {
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
-    expect((screen.getByTestId('journal-title') as HTMLInputElement).value).toBe('Note · Wed 5 Aug 2026');
+    const input = screen.getByTestId('journal-title') as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
     expect(screen.getByTestId('journal-date').textContent).toBe('Wed 5 Aug 2026');
   });
 
+  it('typing a title records only what was typed; leaving the ghost alone records nothing', () => {
+    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
+    render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
+    const input = screen.getByTestId('journal-title') as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    expect(command('setJournalTitle')).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'T' } });
+    expect(input.value).toBe('T');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe(''); // emptied: the ghost shows again, nothing is filled back in
+    fireEvent.change(input, { target: { value: 'Trip' } });
+    fireEvent.blur(input);
+    expect(command('setJournalTitle')).toHaveBeenCalledWith('j1', 'Trip');
+  });
   it('is BLANK while the day is still loading — the default must not flash first', () => {
     state.entry = null;
     state.loading = true;
@@ -662,7 +683,8 @@ describe('DayJournalPanel — editor', () => {
     state.entry = null;
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
     const input = screen.getByTestId('journal-title') as HTMLInputElement;
-    expect(input.value).toBe('Note · Wed 5 Aug 2026');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
     expect(input.disabled).toBe(true);
   });
 
@@ -680,7 +702,7 @@ describe('DayJournalPanel — editor', () => {
       state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
       render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
       expect(screen.getByTestId('journal-date').textContent).toBe('05/Aug/2026');
-      expect((screen.getByTestId('journal-title') as HTMLInputElement).value).toBe('Note · 2026-08-05');
+      expect((screen.getByTestId('journal-title') as HTMLInputElement).placeholder).toBe('Note · 2026-08-05');
     } finally {
       vi.unstubAllGlobals();
     }

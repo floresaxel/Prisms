@@ -6,6 +6,9 @@
  *     (W3 task_steps: expand, add-on-Enter, toggle, inline rename). A project's
  *     heading folds its group away; folds are remembered per device.
  *   • By status — Available (priority order) / Blocked / Inbox / Done today.
+ *   • By date — one long list, newest first, under a mode picker: All (open, done
+ *     and recently deleted) or Open (with check-off); rows pin to the top or
+ *     delete (all-tasks.ts).
  *   • Completed — every finished task, newest first by day; the tick reopens.
  *   • Recently deleted — the last 30 days' deletions, each with Restore
  *     (`node.restore`); it holds the lazy `history` stream open while shown.
@@ -27,7 +30,6 @@ import { usePowerSync, useStatus } from '@powersync/react';
 import { asEpochMillis, initialSortOrder, sortOrderBetween, type Instant, type Node, type TaskStatus, type TaskStep } from '@prisms/core';
 import {
   Ic,
-  Modal,
   RECENTLY_DELETED_DAYS,
   useActivityInbox,
   useBlockedTasks,
@@ -48,11 +50,15 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
+import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
+import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
+import { PinButton } from '../components/PinButton';
 import { PentagonTone, ProjectDot } from '../components/ProjectDot';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { ProjectPicker } from '../components/ProjectPicker';
+import { ScrollRows } from '../components/ScrollRows';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, locationOf, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { useTabSwap } from '../components/tabSwap';
@@ -64,17 +70,36 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
+import { newestFirst } from '../myday-lists';
+import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
+import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
+import { useTodayDate } from '../use-today-date';
+import { useVisibleRows } from '../visible-rows';
+
+/** Check a task off from its row: the row leaves with the completion flourish (row-exit.ts). */
+function checkOffDone(commands: PrismsCommands, taskId: string): void {
+  markCompleted(taskId);
+  void commands.checkOff(taskId);
+}
+
+/** Reopen a done task from its green tick, with the reopen sound (row-exit.ts). */
+function reopenDone(commands: PrismsCommands, taskId: string): void {
+  markReopened(taskId);
+  void commands.uncheck(taskId);
+}
 
 export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [viewRef, viewWidth] = useMeasuredWidth();
   // Status here is minute-stable; a single mount snapshot is enough (the reads
   // still re-run reactively when rows change).
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
+  // Which due dates are past does move while the screen stays open (the day resets).
+  const todayDate = useTodayDate();
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
-  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'completed' | 'deleted'>('byproject');
+  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'deleted'>('byproject');
   const [panelRef, swap] = useTabSwap();
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
   // kept when you leave Tasks mid-sentence (see drafts.ts)
@@ -84,7 +109,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // Shown newest-first. The hook's sort_order stays oldest-first because capture()
   // appends after its tail, so the display order is derived here, from created_at.
   const inboxNewestFirst = useMemo(
-    () => [...activities].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1)),
+    () => [...activities].sort(newestFirst),
     [activities],
   );
   const targets = usePromoteTargets();
@@ -94,9 +119,16 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const stepsByTask = useTaskStepsByTask();
   const available = useMyDayAvailable(now);
   const blocked = useBlockedTasks(now);
+  const blockedIds = useMemo(() => new Set(blocked.map((b) => b.task.id)), [blocked]);
   const doneToday = useDoneToday(now);
+  // (kept a moment once empty, so the last row reopened still drains and closes)
+  const showDoneToday = useLinger(doneToday.length > 0);
   // the Inbox capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
+  // Every list here is as tall as this many two-line rows and scrolls for the
+  // rest (fading and blurring the edge with more behind it): 10 in a maximised
+  // window, proportionally fewer as it shrinks, never under 3.
+  const inboxRows = useVisibleRows();
 
   // The project captures go into. '' = the Inbox (no project yet). Lives in this
   // screen's state, so it holds across the By project / By status tabs and resets
@@ -174,6 +206,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'bystatus'} data-testid="tasks-tab-bystatus" className={`px-tab${tab === 'bystatus' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bystatus')}>
           <Ic name="cols" /> By status
         </button>
+        <button role="tab" aria-selected={tab === 'bydate'} data-testid="tasks-tab-bydate" className={`px-tab${tab === 'bydate' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bydate')}>
+          <Ic name="cal" /> By date
+        </button>
         <button role="tab" aria-selected={tab === 'completed'} data-testid="tasks-tab-completed" className={`px-tab${tab === 'completed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('completed')}>
           <Ic name="check" /> Completed
         </button>
@@ -185,17 +220,19 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       <div ref={panelRef} role="tabpanel" style={{ maxWidth: 900 }}>
         {tab === 'completed' ? (
           <CompletedPanel commands={commands} detail={detail} />
+        ) : tab === 'bydate' ? (
+          <ByDatePanel commands={commands} detail={detail} running={running} blockedIds={blockedIds} onCompleteCapture={setCompleting} />
         ) : tab === 'deleted' ? (
           <DeletedPanel commands={commands} now={now} />
         ) : tab === 'byproject' ? (
           <>
             <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length} — no parent yet</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="inbox">
+            <ScrollRows testId="inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">{hydrated ? 'Nothing unassigned.' : 'Loading…'}</li>}
               {inboxNewestFirst.map((a) => (
-                <InboxRow key={a.id} activity={a} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
+                <InboxRow key={a.id} activity={a} todayDate={todayDate} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
               ))}
-            </ul>
+            </ScrollRows>
 
             {groups.map((g) => {
               const collapsed = projectFolds.isCollapsed(g.project.id);
@@ -214,11 +251,11 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                     <ProjectDot tree={tree} projectId={g.project.id} />
                     {g.project.title} <span className="px-sec-cnt">· {g.tasks.length}</span><span className="px-sec-ln" />
                   </button>
-                  <ul className={`px-rows${collapsed ? ' px-hide' : ''}`} id={`project-group-${g.project.id}`} data-testid={`project-group-${g.project.id}`}>
+                  <ScrollRows className={collapsed ? 'px-hide' : undefined} id={`project-group-${g.project.id}`} testId={`project-group-${g.project.id}`} maxRows={inboxRows}>
                     {g.tasks.map((t) => (
-                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} commands={commands} detail={detail} />
+                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} todayDate={todayDate} commands={commands} detail={detail} />
                     ))}
-                  </ul>
+                  </ScrollRows>
                 </div>
               );
             })}
@@ -226,52 +263,58 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         ) : (
           <>
             <div className="px-sec">Available <span className="px-sec-cnt">· {available.length} — priority order</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="status-available">
+            <ScrollRows testId="status-available" maxRows={inboxRows}>
               {available.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
               {available.map((it) => (
-                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} commands={commands} detail={detail} onCheck={() => void commands.checkOff(it.task.id)} />
+                <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} todayDate={todayDate} commands={commands} detail={detail} onCheck={() => checkOffDone(commands, it.task.id)} />
               ))}
-            </ul>
+            </ScrollRows>
 
             {blocked.length > 0 && (
               <>
                 <div className="px-sec" style={{ color: 'var(--px-red)' }}>Blocked <span className="px-sec-cnt">· {blocked.length}</span><span className="px-sec-ln" /></div>
-                <ul className="px-rows px-rows--muted" data-testid="status-blocked">
+                <ScrollRows className="px-rows--muted" testId="status-blocked" maxRows={inboxRows}>
                   {blocked.map((b) => (
                     <li className="px-trow" key={b.task.id} {...detail.rowProps(b.task.id)}>
                       <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
                       <RunningDot running={running.has(b.task.id)} />
-                      <div className="px-t-main"><div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div></div>
+                      <div className="px-t-main">
+                        <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
+                        <DueLine date={b.task.due_date} todayDate={todayDate} />
+                      </div>
                       <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0] ?? 'blocked'}</span>
                     </li>
                   ))}
-                </ul>
+                </ScrollRows>
               </>
             )}
 
             <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length}</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows" data-testid="status-inbox">
+            <ScrollRows testId="status-inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">Nothing unassigned.</li>}
               {inboxNewestFirst.map((a) => (
                 <li className="px-trow" key={a.id} {...detail.rowProps(a.id)}>
                   <InboxCheck activity={a} onComplete={() => setCompleting(a)} />
-                  <div className="px-t-main"><div className="px-t-title"><EditableTitle node={a} commands={commands} /></div></div>
+                  <div className="px-t-main">
+                    <div className="px-t-title"><EditableTitle node={a} commands={commands} /></div>
+                    <DueLine date={a.due_date} todayDate={todayDate} />
+                  </div>
                 </li>
               ))}
-            </ul>
+            </ScrollRows>
 
-            {doneToday.length > 0 && (
+            {showDoneToday && (
               <>
                 <div className="px-sec" style={{ color: 'var(--px-green)' }}>Done today <span className="px-sec-cnt">· {doneToday.length}</span><span className="px-sec-ln" /></div>
-                <ul className="px-rows px-rows--muted" data-testid="status-done">
+                <ScrollRows className="px-rows--muted" testId="status-done" maxRows={inboxRows}>
                   {doneToday.map((d) => (
                     <li className="px-trow px-trow--done" key={d.task.id} data-testid={`done-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
+                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
                       <div className="px-t-main"><div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div></div>
                       {d.unfocused && <UnfocusedTag />}
                     </li>
                   ))}
-                </ul>
+                </ScrollRows>
               </>
             )}
           </>
@@ -314,8 +357,12 @@ function byDay<T>(items: readonly T[], isoOf: (item: T) => string, nowMs: number
 function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail: TaskDetailApi }) {
   const completed = useCompletedTasks();
   const hydrated = useIsHydrated();
+  const rows = useVisibleRows();
   const nowMs = Date.now();
-  if (completed.length === 0) {
+  // a day whose last row was reopened (or the whole list) stays a moment, so that row still drains and closes
+  const days = useLingerGroups(byDay(completed, (d) => d.task.completed_at ?? '', nowMs), (d) => d.label, (label) => ({ label, items: [] }));
+  const anyCompleted = useLinger(completed.length > 0, LINGER_MS);
+  if (!anyCompleted) {
     return (
       <ul className="px-rows" data-testid="completed-list">
         <li className="px-trow px-muted">{hydrated ? 'Nothing completed yet.' : 'Loading…'}</li>
@@ -324,13 +371,13 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
   }
   return (
     <div data-testid="completed-list">
-      {byDay(completed, (d) => d.task.completed_at ?? '', nowMs).map((day) => (
+      {days.map((day) => (
         <div key={day.label}>
           <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
-          <ul className="px-rows px-rows--muted">
+          <ScrollRows className="px-rows--muted" testId={`completed-day-${day.label}`} maxRows={rows}>
             {day.items.map((d) => (
               <li className="px-trow px-trow--done" key={d.task.id} data-testid={`completed-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => void commands.uncheck(d.task.id)}><Ic name="check" /></button>
+                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
                 <div className="px-t-main">
                   <div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div>
                   {d.projectTitle && (
@@ -343,10 +390,146 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
                 {d.unfocused && <UnfocusedTag />}
               </li>
             ))}
-          </ul>
+          </ScrollRows>
         </div>
       ))}
     </div>
+  );
+}
+
+/** How tall the By date list is: room for this many two-line rows, the rest scrolls. */
+const BY_DATE_ROWS = 15;
+const BY_DATE_MODE_KEY = 'prisms.tasks.bydate-mode';
+
+function readByDateMode(): ByDateMode {
+  try {
+    const v = localStorage.getItem(BY_DATE_MODE_KEY);
+    return isByDateMode(v) ? v : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+interface ByDateProps {
+  commands: PrismsCommands;
+  detail: TaskDetailApi;
+  running: ReadonlySet<string>;
+  blockedIds: ReadonlySet<string>;
+  onCompleteCapture: (capture: Node) => void;
+}
+
+/**
+ * Tasks › By date: tasks and captures newest first in one long list (all-tasks.ts),
+ * with a mode picker on top — All (open, done and recently deleted) or Open (still
+ * to do, each with its check-off). The mode is remembered on this device. Rows
+ * can be pinned to the top or deleted after a "Delete?"; a deleted row (All only)
+ * offers Restore instead.
+ */
+function ByDatePanel(props: ByDateProps) {
+  const [mode, setMode] = useState<ByDateMode>(readByDateMode);
+  const pick = (m: ByDateMode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(BY_DATE_MODE_KEY, m);
+    } catch {
+      /* private mode: the choice just isn't remembered */
+    }
+  };
+  return (
+    <div data-testid="bydate" data-mode={mode}>
+      <div className="px-bydate-head">
+        <div className="px-seg" role="radiogroup" aria-label="Show">
+          {BY_DATE_MODES.map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`bydate-mode-${m}`} className={`px-seg-btn${mode === m ? ' px-seg-btn--on' : ''}`} onClick={() => pick(m)}>
+              {BY_DATE_MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+        <span className="px-muted">{mode === 'all' ? 'everything, done and recently deleted too' : 'only what is still to do'}</span>
+      </div>
+      {mode === 'all' ? <ByDateAll {...props} /> : <ByDateList {...props} mode="open" deleted={[]} />}
+    </div>
+  );
+}
+
+/** All mode holds the lazy `history` stream open, so deletions from other devices show too. */
+function ByDateAll(props: ByDateProps) {
+  const db = usePowerSync();
+  useHistoryStream(db as unknown as StreamSubscriber);
+  const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
+  const deleted = useRecentlyDeleted(now);
+  return <ByDateList {...props} mode="all" deleted={deleted} />;
+}
+
+function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, mode, deleted }: ByDateProps & { mode: ByDateMode; deleted: readonly DeletedLike[] }) {
+  const tree = useNodeTree();
+  const hydrated = useIsHydrated();
+  const rows = useMemo(() => byDateRows(tree, deleted, mode), [tree, deleted, mode]);
+  const todayDate = useTodayDate();
+  const nowMs = Date.now();
+  const [failed, setFailed] = useState<string | null>(null);
+  const togglePin = (task: Node) => {
+    // the bag is replaced whole: start from the freshest copy of the task
+    const latest = tree.byId.get(task.id) ?? task;
+    void commands.setNodeAttributes(task.id, withAllTasksPin(latest, !isPinnedOnAllTasks(latest)));
+  };
+  async function restore(id: string) {
+    setFailed(null);
+    try {
+      await commands.restore(id);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const row = (r: ByDateRow) => {
+    const id = r.task.id;
+    const meta = (
+      <div className="px-t-meta">
+        {r.projectTitle ? <span className="px-proj"><PentagonTone projectId={r.projectId} />{r.projectTitle}</span> : <span>Unassigned</span>}
+        <span>{dayLabel(r.task.created_at, nowMs)}</span>
+        {/* red once past due — only while open: a done or deleted task's date is no longer due */}
+        {r.task.due_date && <DueDate date={r.task.due_date} todayDate={r.state === 'open' ? todayDate : undefined} />}
+      </div>
+    );
+    if (r.state === 'deleted') {
+      return (
+        <li className="px-trow px-trow--deleted" key={id} data-testid={`bydate-${id}`}>
+          <span className="px-deleted-ic"><Ic name="trash" /></span>
+          <div className="px-t-main"><div className="px-t-title">{r.task.title}</div>{meta}</div>
+          <span className="px-tag px-tag--grey">deleted</span>
+          <button className="px-btn px-btn--sm" data-testid={`bydate-restore-${id}`} onClick={() => void restore(id)}>Restore</button>
+        </li>
+      );
+    }
+    const capture = r.task.node_type === 'activity';
+    return (
+      <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.state === 'done' ? ' px-trow--done' : ''}`} key={id} data-testid={`bydate-${id}`} {...detail.rowProps(id)}>
+        {mode === 'open' &&
+          (capture ? (
+            <InboxCheck activity={r.task} onComplete={() => onCompleteCapture(r.task)} />
+          ) : (
+            <button className="px-ckb" data-testid={`bydate-check-${id}`} aria-label="check off" disabled={blockedIds.has(id)} title={blockedIds.has(id) ? 'Blocked — finish what it waits on first' : undefined} onClick={() => checkOffDone(commands, id)}><Ic name="check" /></button>
+          ))}
+        <RunningDot running={running.has(id)} />
+        <div className="px-t-main"><div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>{meta}</div>
+        {r.state === 'done' && <span className="px-tag px-tag--green"><Ic name="check" />done</span>}
+        <PinButton id={id} pinned={r.pinned} onToggle={() => togglePin(r.task)} />
+        <InboxDelete title={r.task.title} testId={`bydate-delete-${id}`} onDelete={() => void commands.softDelete(id)} />
+      </li>
+    );
+  };
+  const pinnedCount = rows.filter((r) => r.pinned).length;
+  return (
+    <>
+      {failed && <p className="px-error" role="alert">{failed}</p>}
+      <div className="px-sec">
+        {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
+      </div>
+      <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} swapKey={mode}>
+        {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
+        {rows.map(row)}
+      </ScrollRows>
+    </>
   );
 }
 
@@ -363,6 +546,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
   const history = useHistoryStream(db as unknown as StreamSubscriber);
 
   const deleted = useRecentlyDeleted(now);
+  const rows = useVisibleRows();
   const [failed, setFailed] = useState<string | null>(null);
   async function restore(id: string) {
     setFailed(null);
@@ -389,7 +573,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
         byDay(deleted, (d) => d.deletedAt, nowMs).map((day) => (
           <div key={day.label}>
             <div className="px-sec">{day.label} <span className="px-sec-cnt">· {day.items.length}</span><span className="px-sec-ln" /></div>
-            <ul className="px-rows px-rows--muted">
+            <ScrollRows className="px-rows--muted" testId={`deleted-day-${day.label}`} maxRows={rows}>
               {day.items.map((d) => (
                 <li className="px-trow px-trow--deleted" key={d.task.id} data-testid={`deleted-${d.task.id}`}>
                   <span className="px-deleted-ic"><Ic name="trash" /></span>
@@ -409,7 +593,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
                   </button>
                 </li>
               ))}
-            </ul>
+            </ScrollRows>
           </div>
         ))
       )}
@@ -417,84 +601,17 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
   );
 }
 
-function InboxCheck({ activity, onComplete }: { activity: Node; onComplete: () => void }) {
+/** The meta line of a row that has nothing else to say there: its due date, if it has one. */
+function DueLine({ date, todayDate }: { date: string | null; todayDate: string }) {
+  if (date === null) return null;
   return (
-    // The label leaves the title out: the row already names the item, and an
-    // item called e.g. "Assign…" would otherwise share a name with that button.
-    <button className="px-ckb" data-testid={`inbox-check-${activity.id}`} aria-label="Complete this capture" title="Complete" onClick={onComplete}>
-      <Ic name="check" />
-    </button>
+    <div className="px-t-meta">
+      <DueDate date={date} todayDate={todayDate} />
+    </div>
   );
 }
 
-/**
- * Completing an Inbox capture asks first: it has no project, so either give it
- * one (promote, then check off — it becomes an ordinary completed task) or
- * complete it as it is, an unfocused task.
- */
-function CompleteInboxDialog({ activity, targets, newProject, commands, onClose }: { activity: Node | null; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
-  // Like the Inbox row: nothing preselected, so "Add & complete" waits for a choice.
-  const [parentId, setParentId] = useState('');
-  const selected = targets.some((t) => t.id === parentId) ? parentId : '';
-  const [busy, setBusy] = useState(false);
-
-  async function finish(withProject: boolean) {
-    if (!activity || busy) return;
-    setBusy(true);
-    try {
-      if (withProject) await commands.promoteActivity(activity.id, { parentId: selected });
-      await commands.checkOff(activity.id);
-      setParentId('');
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={activity !== null}
-      title={`Complete “${activity?.title ?? ''}”`}
-      onClose={onClose}
-      actions={
-        <>
-          <button className="px-btn" onClick={onClose}>Cancel</button>
-          <button className="px-btn" data-testid="inbox-complete-unfocused" disabled={busy} onClick={() => void finish(false)}>
-            Complete as unfocused task
-          </button>
-        </>
-      }
-    >
-      <div data-testid="inbox-complete-dialog">
-        <p className="px-modal-sub">This capture isn't in a project yet. Add it to one so the work counts toward that project, or just complete it as an unfocused task.</p>
-        <div className="px-field">
-          <span>Add to a project</span>
-          <span className="px-promote px-promote--field">
-            <ProjectPicker
-              variant="field"
-              targets={targets}
-              value={selected}
-              onChange={setParentId}
-              testId="inbox-complete-target"
-              emptyLabel="No project to add it to"
-              newProject={newProject}
-            />
-            <button
-              className="px-btn px-btn--primary"
-              data-testid="inbox-complete-promote"
-              disabled={selected === '' || busy}
-              onClick={() => void finish(true)}
-            >
-              Add &amp; complete
-            </button>
-          </span>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function InboxRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
+function InboxRow({ activity, todayDate, targets, newProject, commands, detail, onComplete }: { activity: Node; todayDate: string; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
   // Nothing preselected: the picker reads "Assign project" until one is chosen,
   // and Assign stays off. A choice whose project has since gone counts as none.
   const [parentId, setParentId] = useState('');
@@ -506,7 +623,10 @@ function InboxRow({ activity, targets, newProject, commands, detail, onComplete 
   return (
     <li className="px-trow px-trow--inbox" {...detail.rowProps(activity.id)}>
       <InboxCheck activity={activity} onComplete={onComplete} />
-      <div className="px-t-main"><div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div></div>
+      <div className="px-t-main">
+        <div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div>
+        <DueLine date={activity.due_date} todayDate={todayDate} />
+      </div>
       <span className="px-promote">
         <ProjectPicker
           targets={targets}
@@ -533,7 +653,7 @@ function InboxRow({ activity, targets, newProject, commands, detail, onComplete 
   );
 }
 
-function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item: MyDayItem; running: boolean; commands: PrismsCommands; detail: TaskDetailApi; onCheck: () => void }) {
+function AvailableStatusRow({ item, running, todayDate, commands, detail, onCheck }: { item: MyDayItem; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; onCheck: () => void }) {
   return (
     <li className="px-trow" {...detail.rowProps(item.task.id)}>
       <button className="px-ckb" data-testid={`task-check-${item.task.id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
@@ -542,6 +662,7 @@ function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item
         <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
         <div className="px-t-meta">
           {item.projectTitle && <span className="px-proj"><PentagonTone projectId={item.projectId} />{item.projectTitle}</span>}
+          {item.task.due_date && <DueDate date={item.task.due_date} todayDate={todayDate} />}
           {item.priority !== null && <span className="px-prio">prio {item.priority.toFixed(1)}</span>}
         </div>
       </div>
@@ -549,20 +670,20 @@ function AvailableStatusRow({ item, running, commands, detail, onCheck }: { item
   );
 }
 
-function TaskRow({ task, status, blockedBy, steps, running, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; commands: PrismsCommands; detail: TaskDetailApi }) {
+function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi }) {
   const [open, setOpen] = useState(false);
   const isBlocked = status === 'blocked';
   const location = locationOf(task);
   return (
     <>
       <li className="px-trow" data-testid={`task-row-${task.id}`} {...detail.rowProps(task.id)}>
-        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => void commands.checkOff(task.id)}><Ic name="check" /></button>
+        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><Ic name="check" /></button>
         <RunningDot running={running} />
         <div className="px-t-main">
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}><EditableTitle node={task} commands={commands} /></div>
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}
-            {task.due_date && <DueDate date={task.due_date} />}
+            {task.due_date && <DueDate date={task.due_date} todayDate={todayDate} />}
             {location !== '' && <span className="px-t-loc" title={location}><Ic name="pin" />{location}</span>}
           </div>
         </div>

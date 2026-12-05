@@ -21,6 +21,7 @@ import {
   loadImportedHlcFloor,
   PrismsDataProvider,
   useActivityInbox,
+  useHabitAutoComplete,
   useIsHydrated,
   useReviewInbox,
   type BreadcrumbSpec,
@@ -234,6 +235,8 @@ function Shell({
   const pageRef = useBootReveal(route);
   // the account's timezone follows the device's ("Use this device's timezone", logged in the day log)
   useFollowDeviceTimezone(ctx);
+  // a habit whose time goal the clock meets checks itself off, on any screen
+  useHabitAutoComplete(ctx);
   // a row taken out of any list on the page collapses away instead of vanishing
   useEffect(() => watchRowExits(document.getElementById(PAGE_SWAP_ID)), []);
 

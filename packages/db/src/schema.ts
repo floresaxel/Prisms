@@ -272,11 +272,19 @@ export const habits = pgTable(
       .array()
       .notNull()
       .default([]),
+    // time quota: the vision or a project inside it whose clocked time counts
+    quota_node_id: uuid('quota_node_id').references(() => nodes.id),
+    // minutes to clock under quota_node_id per streak period
+    quota_minutes: integer('quota_minutes'),
   },
   (t) => [
     check(
       'habits_streak_mode_check',
       sql`${t.streak_mode} IN ('perfect_planned','daily','weekly','monthly','quarterly','yearly')`,
+    ),
+    check(
+      'habits_quota_check',
+      sql`(${t.quota_node_id} IS NULL AND ${t.quota_minutes} IS NULL) OR (${t.quota_node_id} IS NOT NULL AND ${t.quota_minutes} > 0)`,
     ),
   ],
 );

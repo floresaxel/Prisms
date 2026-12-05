@@ -2,7 +2,7 @@
  * Reactive hooks (§12.2): PowerSync reactive queries → core selectors → React.
  * No view caches derived status; it recomputes on data change (microseconds).
  */
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { usePowerSync, useQuery } from '@powersync/react';
 import {
@@ -14,9 +14,19 @@ import {
   canonicalBurndown,
   canonicalCompletion,
   canonicalPractice,
+  canonicalQuota,
+  type QuotaValue,
+  periodStart,
+  habitHistory,
+  minutesByDay,
+  habitCountedTaskIds,
+  dateRange,
+  type HabitHistory,
   canonicalProgress,
   canonicalStreak,
   loggedMinutesByProject,
+  loggedTimeByDay,
+  type LoggedDay,
   childrenOf,
   computeDayLog,
   computeDayLogsByDate,
@@ -520,6 +530,24 @@ export function useProjectLoggedMinutes(): ReadonlyMap<string, number> {
   return useMemo(() => loggedMinutesByProject(ctx.tree, entryRows.map(toTimeEntry)), [ctx, entryRows]);
 }
 
+/**
+ * Time logged per day, and per project within each day, newest day first
+ * (`loggedTimeByDay`): split-focus shares respected, an entry on the day it
+ * started (after the reset hour), and running timers counted up to `now` so the
+ * Dashboard counter moves while you work. `today` is the current day's bucket.
+ */
+export function useLoggedTimeByDay(now: Instant): { today: IsoDate; days: LoggedDay[] } {
+  const { factContext: ctx, rows } = usePrismsData();
+  const entryRows = rows.time_entries;
+  return useMemo(() => {
+    const settings = { dayResetHour: ctx.dayResetHour, timezone: ctx.timezone };
+    return {
+      today: bucketDate(now, ctx.dayResetHour, ctx.timezone),
+      days: loggedTimeByDay(ctx.tree, entryRows.map(toTimeEntry), settings, now),
+    };
+  }, [ctx, entryRows, now]);
+}
+
 export interface ProjectTasksGroup {
   project: Node;
   tasks: { task: Node; status: TaskStatus; blockedBy: string[] }[];
@@ -924,8 +952,20 @@ export interface HabitView {
   dailyTargetMinutes: number | null;
   /** 0..1 (capped at 1) when a daily target is set; null otherwise. */
   ringFill: number | null;
-  /** A completion exists for today's bucket. */
+  /** A completion exists for today's bucket (quota habits: this period's quota is met). */
   doneToday: boolean;
+  /**
+   * Time-quota habits: this period's clocked minutes under the quota node
+   * (running timer included) — the ring and streak follow it. null otherwise.
+   */
+  quota: (QuotaValue & { nodeTitle: string; nodeType: Node['node_type'] | null }) | null;
+  /** A completion row exists in the current streak period (today for daily habits). */
+  checkedThisPeriod: boolean;
+  /**
+   * The clock has met this habit's goal for now: a quota met this period, or a
+   * daily target reached today. Auto-complete writes the check-off then.
+   */
+  timeGoalMet: boolean;
   /** Live yes/no/pending tally across this habit's confirmable-tag placements (Phase 4b). */
   tagConfirmation: { yes: number; no: number; pending: number };
   /** computed_at of the latest server aggregate for this habit (freshness label). */
@@ -993,20 +1033,99 @@ export function useHabits(now: Instant): HabitView[] {
       }
 
       const target = habit.daily_target_minutes;
+      const q = canonicalQuota(habit, nodes, entries, settings, now);
+      const quotaNode = q && habit.quota_node_id ? ctx.tree.byId.get(habit.quota_node_id) : undefined;
       views.push({
         habit,
-        streak,
+        streak: q ? q.streak : streak,
         practice,
         todayMinutes,
         dailyTargetMinutes: target,
-        ringFill: target && target > 0 ? Math.min(1, todayMinutes / target) : null,
-        doneToday: completions.some((c) => c.habit_id === habit.id && c.occurrence_date === today),
+        ringFill: q ? q.fill : target && target > 0 ? Math.min(1, todayMinutes / target) : null,
+        doneToday: q ? q.met : completions.some((c) => c.habit_id === habit.id && c.occurrence_date === today),
+        quota: q ? { ...q, nodeTitle: quotaNode?.title ?? 'Deleted', nodeType: quotaNode?.node_type ?? null } : null,
+        checkedThisPeriod: completions.some(
+          (c) => c.habit_id === habit.id && periodStart(c.occurrence_date, habit.streak_mode) === periodStart(today, habit.streak_mode),
+        ),
+        timeGoalMet: q ? q.met : target !== null && target > 0 && todayMinutes >= target,
         tagConfirmation: tc,
         serverComputedAt: serverAt.get(habit.id) ?? null,
       });
     }
     return views.sort((a, b) => (a.habit.title < b.habit.title ? -1 : a.habit.title > b.habit.title ? 1 : 0));
   }, [ctx, habitRows, completionRows, entryRows, blockRows, tagRows, placementRows, answerRows, aggRows, now]);
+}
+
+/** How often the auto-complete watcher re-checks (it recomputes every habit). */
+const AUTO_COMPLETE_TICK_MS = 30_000;
+
+/**
+ * Auto-complete: when the clock meets a habit's time goal — a quota met this
+ * period, or a daily target reached today — write the check-off for today,
+ * once. Mounted once in the app shell so it works on every screen. Waits for
+ * the habits read to hydrate (an empty completions list before then would
+ * look like "not checked yet"), and remembers what it already wrote so a
+ * check-off on its way through the queue is never written twice; the server
+ * also ignores a second completion for the same habit and day.
+ */
+export function useHabitAutoComplete(ctx: CommandContext): void {
+  const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
+  useEffect(() => {
+    const t = setInterval(() => setNow(asEpochMillis(Date.now())), AUTO_COMPLETE_TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+  const habits = useHabits(now);
+  const hydrated = useHabitsHydrated();
+  const { factContext } = usePrismsData();
+  const commands = useCommands(ctx);
+  const written = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const today = factContext.today(now);
+    for (const view of habits) {
+      if (!view.timeGoalMet) continue;
+      const already = view.quota ? view.checkedThisPeriod : view.doneToday;
+      if (already) continue;
+      const key = `${view.habit.id}|${today}`;
+      if (written.current.has(key)) continue;
+      written.current.add(key);
+      void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: today });
+    }
+  }, [habits, hydrated, factContext, now, commands]);
+}
+
+/**
+ * Habit review (Dashboard): per-habit day-by-day history and range stats over
+ * [from, to], plus the union of every habit's clocked minutes per day (a task
+ * counted by two habits counts once in the total).
+ */
+export function useHabitHistory(
+  now: Instant,
+  from: IsoDate,
+  to: IsoDate,
+): { today: IsoDate; histories: { view: HabitView; history: HabitHistory }[]; totalMinutesByDay: Map<IsoDate, number> } {
+  const { factContext: ctx, rows } = usePrismsData();
+  const habits = useHabits(now);
+  const completionRows = useRows('SELECT * FROM habit_completions WHERE deleted_at IS NULL');
+  const entryRows = rows.time_entries;
+  return useMemo(() => {
+    const nodes = [...ctx.tree.byId.values()];
+    const entries = entryRows.map(toTimeEntry);
+    const completions = completionRows.map(toHabitCompletion);
+    const settings = { day_reset_hour: ctx.dayResetHour, timezone: ctx.timezone };
+    const inputs = { completions, nodes, entries, settings };
+    const histories = habits.map((view) => ({ view, history: habitHistory(view.habit, inputs, from, to, now) }));
+    const union = new Set<string>();
+    for (const view of habits) for (const id of habitCountedTaskIds(view.habit, nodes)) union.add(id);
+    const all = minutesByDay(union, entries, settings, now);
+    const totalMinutesByDay = new Map<IsoDate, number>();
+    for (const d of dateRange(from, to)) {
+      const m = all.get(d);
+      if (m) totalMinutesByDay.set(d, m);
+    }
+    return { today: ctx.today(now), histories, totalMinutesByDay };
+  }, [ctx, habits, completionRows, entryRows, from, to, now]);
 }
 
 export interface KanbanColumn {

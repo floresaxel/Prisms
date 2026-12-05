@@ -60,18 +60,20 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   await page.getByTestId('td-done').click();
 
   // ── the roadmap: a project that can start has an outlined pentagon, in the vision's colour ──
+  // (a thin band at 0 %, so its colour is `fill`)
   await goto(page, 'roadmap');
   await page.getByTestId('rm-list').getByText('Launch plan').click({ timeout: 30_000 });
   const board = page.getByTestId('rf');
   await expect(board).toHaveClass(/px-rb--vc/);
-  const ready = board.locator('.px-rf-door--ready polygon');
+  const ready = board.locator('.px-rf-door--ready .px-rf-band');
   await expect(ready.first()).toBeVisible();
-  expect(await style(ready.first(), 'stroke')).toBe(RED); // the card's, and the legend's, share it
-  expect(await style(board.locator('.px-rf-door--ready polygon').last(), 'stroke')).toBe(RED);
+  expect(await style(ready.first(), 'fill')).toBe(RED); // the card's, and the legend's, share it
+  expect(await style(board.locator('.px-rf-door--ready .px-rf-band').last(), 'fill')).toBe(RED);
 
-  // ── the vision's colour chip is a pentagon too (not a rounded square), in the vision's colour ──
+  // ── the vision's mark is a double pentagon (solid + offset outline), in the vision's colour ──
   const swatch = page.getByTestId('rm-vision-swatch');
   await expect(swatch).toBeVisible();
-  expect(await style(swatch, 'backgroundColor')).toBe(RED);
-  expect(await swatch.evaluate((el) => getComputedStyle(el).clipPath)).toContain('polygon(');
+  expect(await style(swatch, 'fill')).toBe(RED);
+  await expect(swatch.locator('.px-vmark-solid')).toHaveCount(1);
+  await expect(swatch.locator('.px-vmark-ring')).toHaveCount(1);
 });

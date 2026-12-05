@@ -1,13 +1,13 @@
 /**
  * My Day DoD e2e (Playwright, web redesign W2/D5):
- *   - Available-now items order by PARENT-PROJECT priority from the decision board
- *     (the higher-priority project's task ranks first even though its title sorts
- *     alphabetically LAST — so only the priority join can produce the order);
+ *   - All Available lists the newest task first — not by parent-project priority
+ *     (the older task's project has the higher priority, and still ranks second),
+ *     and a row still shows its project's priority;
  *   - a client-side project filter chip scopes the list to one project;
  *   - the "Done today" section is collapsed by default and expands on click.
  *
- * Requires the live stack (see playwright.config.ts). The priority math itself is
- * unit-tested in @prisms/core (rankProjects); this proves the My Day wiring.
+ * Requires the live stack (see playwright.config.ts). The order itself is
+ * unit-tested in test/myday-lists.test.ts; this proves the My Day wiring.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -32,7 +32,7 @@ async function register(page: Page, tag: string): Promise<void> {
   await expect(page.getByTestId('sync-state')).toBeVisible();
 }
 
-test('My Day: priority order, project filter, and the collapsed Done-today section', async ({ page }) => {
+test('My Day: newest first, project filter, and the collapsed Done-today section', async ({ page }) => {
   await register(page, 'compose');
   const ids = {
     v: randomUUID(), r: randomUUID(),
@@ -46,17 +46,17 @@ test('My Day: priority order, project filter, and the collapsed Done-today secti
       commands: [
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
-        // Zebra scores high, Apple scores low → Zebra has the higher priority even
-        // though "Zebra Task" sorts after "Apple Task" alphabetically.
+        // Zebra scores high, Apple scores low → Zebra has the higher priority, but
+        // its task is the older one, so it lists second (newest first).
         cmd('node.create', { id: ids.pHigh, node_type: 'project', title: 'Zebra Project', sort_order: 'a0', parent_id: ids.r }),
         cmd('node.create', { id: ids.pLow, node_type: 'project', title: 'Apple Project', sort_order: 'a1', parent_id: ids.r }),
         cmd('board.create', { id: ids.board, title: 'Priorities' }),
         cmd('criterion.create', { id: ids.crit, board_id: ids.board, label: 'Impact', weight: 5 }),
         cmd('score.set', { id: randomUUID(), criterion_id: ids.crit, project_id: ids.pHigh, score: 10 }),
         cmd('score.set', { id: randomUUID(), criterion_id: ids.crit, project_id: ids.pLow, score: 0 }),
-        // one available task under each project (no due date, no blocker)
+        // one available task under each project (no due date, no blocker): Zebra's here,
+        // Apple's in a later upload, so it is plainly the newer one
         cmd('node.create', { id: ids.tHigh, node_type: 'task', title: 'Zebra Task', sort_order: 'a0', parent_id: ids.pHigh, estimate_minutes: 30 }),
-        cmd('node.create', { id: ids.tLow, node_type: 'task', title: 'Apple Task', sort_order: 'a0', parent_id: ids.pLow, estimate_minutes: 30 }),
         // a task completed today → the "Done today" section
         cmd('node.create', { id: ids.tDone, node_type: 'task', title: 'Finished Task', sort_order: 'a1', parent_id: ids.pLow, estimate_minutes: 30 }),
         cmd('node.check_off', { id: ids.tDone, completed_at: new Date().toISOString() }),
@@ -64,14 +64,23 @@ test('My Day: priority order, project filter, and the collapsed Done-today secti
     },
   });
   expect(seed.ok()).toBeTruthy();
-
-  // ── priority order: the higher-priority project's task ranks first ──
+  // one upload is one transaction: its rows can share a created_at, so the newer task comes in its own
   await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`myday-row-${ids.tLow}`)).toBeVisible();
+  const later = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [cmd('node.create', { id: ids.tLow, node_type: 'task', title: 'Apple Task', sort_order: 'a0', parent_id: ids.pLow, estimate_minutes: 30 })],
+    },
+  });
+  expect(later.ok()).toBeTruthy();
+
+  // ── newest first, whatever the projects' priority ──
+  await expect(page.getByTestId(`myday-row-${ids.tLow}`)).toBeVisible({ timeout: 30_000 });
   const rows = page.getByTestId('worklist').locator('li');
-  // retries until the decision board syncs and the priority join reorders the list
-  await expect(rows.first()).toContainText('Zebra Task', { timeout: 30_000 });
-  await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toContainText('prio');
+  await expect(rows.first()).toContainText('Apple Task');
+  await expect(rows.nth(1)).toContainText('Zebra Task');
+  // the priority is still shown on the row (once the decision board has synced)
+  await expect(page.getByTestId(`myday-row-${ids.tHigh}`)).toContainText('prio 10.0', { timeout: 30_000 });
 
   // ── project filter: the Apple chip scopes the list to Apple's task ──
   await page.getByTestId(`filter-${ids.pLow}`).click();
@@ -136,6 +145,79 @@ test('My Day: a capture is due today, waits under the bar, and keeps its date wh
   await expect(page.getByTestId('myday-captured')).toHaveCount(0);
 });
 
+test('My Day: the capture bar captures into a project, and a capture checks off from its bubble', async ({ page }) => {
+  await register(page, 'capture-to');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Home Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Home Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Bathroom', sort_order: 'a0', parent_id: ids.r }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  const title = page.getByTestId('myday-capture-title');
+  const pick = page.getByTestId('myday-capture-project');
+  await expect(pick).toContainText('Unassigned — assign later');
+
+  // ── at the bottom of the window, the dropdown opens upward ──
+  await pick.scrollIntoViewIfNeeded();
+  let box = (await pick.boundingBox())!;
+  const vp = page.viewportSize()!;
+  if (box.y + box.height < vp.height - 60) {
+    await page.setViewportSize({ width: vp.width, height: Math.round(box.y + box.height + 30) });
+    await pick.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    box = (await pick.boundingBox())!;
+  }
+  await pick.click();
+  const opt = page.getByTestId(`myday-capture-project-opt-${ids.p}`);
+  await expect(opt).toBeVisible({ timeout: 30_000 });
+  const pop = page.locator('.px-ppick-pop');
+  await expect(pop).toHaveAttribute('data-side', 'up');
+  const popBox = (await pop.boundingBox())!;
+  expect(popBox.y).toBeGreaterThanOrEqual(0);
+  expect(popBox.y + popBox.height).toBeLessThanOrEqual(box.y); // above the trigger, not over it
+  await page.setViewportSize(vp);
+
+  // ── into the project: picked with nothing typed, focus goes back to the title; Enter captures ──
+  await pick.click();
+  await opt.click();
+  await expect(title).toBeFocused();
+  await page.keyboard.type('Order the tiles');
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveValue('');
+  // a real task, due today — so it is in Available now, not under the bar
+  const row = page.getByTestId('worklist').locator('li', { hasText: 'Order the tiles' });
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.locator('.px-due--today')).toHaveText('Today');
+  await expect(page.getByTestId('myday-captured')).toHaveCount(0);
+  await expect(pick).toHaveAttribute('data-value', ids.p); // the choice stays for the next capture
+
+  // ── back to Unassigned: it waits under the bar, with the round check on its left ──
+  await pick.click();
+  await page.getByTestId('myday-capture-project-opt-none').click();
+  await title.fill('Return the ladder');
+  await page.getByTestId('myday-capture-add').click();
+  const captured = page.getByTestId('myday-captured').locator('li', { hasText: 'Return the ladder' });
+  await expect(captured).toBeVisible();
+  const capturedId = ((await captured.getAttribute('data-testid')) ?? '').replace('myday-captured-', '');
+  const check = page.getByTestId(`myday-captured-check-${capturedId}`);
+  const checkBox = (await check.boundingBox())!;
+  const titleBox = (await captured.locator('.px-t-title').boundingBox())!;
+  expect(checkBox.x).toBeLessThan(titleBox.x);
+
+  // ── checking it off asks, as on Tasks: give it a project, or complete it unfocused ──
+  await check.click();
+  await expect(page.getByTestId('inbox-complete-dialog')).toBeVisible();
+  await page.getByTestId('inbox-complete-unfocused').click();
+  await expect(page.getByTestId('myday-captured')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('done-list')).toContainText('Return the ladder');
+});
+
 test('My Day: split focus — run two timers together, clock out of one, then switch', async ({ page }) => {
   await register(page, 'split');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID() };
@@ -167,6 +249,8 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
   await expect(page.getByTestId('split-note')).toContainText('2 timers');
   await expect(page.getByTestId('timer-more')).toHaveText('+1');
+  // the bubble leads with the longest-running task (Alpha, clocked in first)
+  await expect(page.getByTestId('timer-menu-toggle')).toContainText('Alpha Task');
 
   // ── clicking the topbar timer lists every running timer in a small menu ──
   await expect(page.getByTestId('timer-menu')).toHaveCount(0);

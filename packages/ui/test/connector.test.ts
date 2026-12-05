@@ -111,6 +111,32 @@ describe('startCommandUpload — envelope upload driven by client_commands', () 
     stop();
   });
 
+  it('a retryable failure is reported once, not on every retry, and is retried', async () => {
+    // It used to be swallowed without a word, which is how a local error stopped
+    // every upload for hours behind a "syncing…" chip with an empty console.
+    const { db } = fakeWatchableDb(pending);
+    const fetch = vi.fn(async () => ({ ok: false, status: 503 }) as Response);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let timerFn: () => void = () => undefined;
+    const stop = startCommandUpload(db, {
+      apiBaseUrl: 'http://api.test',
+      deviceId: 'web-1',
+      fetch: fetch as never,
+      setInterval: ((fn: () => void) => {
+        timerFn = fn;
+        return 0 as never;
+      }) as never,
+    });
+
+    await vi.waitFor(() => expect(warnSpy).toHaveBeenCalledTimes(1));
+    timerFn();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2)); // still retried
+    await new Promise((r) => setTimeout(r, 0));
+    expect(warnSpy).toHaveBeenCalledTimes(1); // the same failure is not repeated
+    warnSpy.mockRestore();
+    stop();
+  });
+
   it('comes back for writes that are settling, about settleMs later, instead of on the 15s retry', async () => {
     // one applied command whose stamped row is in the replica: arrived, now settling
     const { db, raw } = fakeWatchableDb([]);

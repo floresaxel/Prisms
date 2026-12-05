@@ -1,7 +1,7 @@
 /**
  * Global running-timer pill (web redesign W1 / D7) — in the topbar so clock-out
  * works from every screen. Under split focus several timers can run: the pill
- * leads with the most recently started one and counts the rest ("+2"); clicking
+ * leads with the longest-running one (its title and time) and counts the rest ("+2"); clicking
  * the lead part opens a small menu of every running timer (each with its own
  * Clock out), and the pill's button stops all of them (each gets its focus
  * review — `TimersProvider`). Clicking the task — the pill's own when one timer
@@ -115,7 +115,8 @@ export function GlobalTimer() {
     detail.open(taskId);
   };
   const wrap = useRef<HTMLDivElement>(null);
-  const lead = timers.at(-1);
+  // `timers` is earliest clock-in first: the pill leads with the longest-running one.
+  const lead = timers[0];
   const others = timers.length - 1;
 
   // What the pill shows right now: a running timer, else the break, else nothing.

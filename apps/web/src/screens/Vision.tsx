@@ -47,6 +47,7 @@ import {
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
+import { VisionMark } from '../components/VisionMark';
 import { VisionShape } from '../components/VisionShape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -235,7 +236,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                 data-color={color}
               >
                 <button className="px-mgr-pick" onClick={() => setSelected(v.id)} aria-current={v.id === activeId}>
-                  <span className="px-swatch px-swatch--sm" style={{ background: solid(color) }} />
+                  <VisionMark hex={solid(color)} />
                   <span className="px-mgr-item-main">
                     <span className="px-mgr-item-title">{v.title}</span>
                     <span className="px-mgr-item-sub">
@@ -322,7 +323,7 @@ function VisionDetail({
     <div className="px-mgr-detail" data-testid="vis-detail" data-vision={vision.id}>
       <div className="px-mgr-card" style={{ borderTopColor: solid(color), borderTopWidth: 3 }}>
         <div className="px-mgr-head">
-          <span className="px-swatch px-swatch--sm" data-testid="vis-swatch" data-color={color} style={{ background: solid(color) }} />
+          <VisionMark hex={solid(color)} color={color} testId="vis-swatch" />
           <input
             className="px-mgr-title-input"
             data-testid="vis-title"

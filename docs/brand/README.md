@@ -118,9 +118,10 @@ pnpm --filter @prisms/desktop tauri icon ../../docs/brand/app-icon-1024.png
 | `docs/brand/app-icon.svg` | App icon: ink rounded tile, simple mark reversed, the pentagon about 72 % of the tile's width |
 | `docs/brand/app-icon-maskable.svg` | Full-bleed variant, mark inside the 80 % safe circle |
 | `docs/brand/app-icon-1024.png` | The app icon at 1024, source of the desktop icon set |
+| `docs/brand/app-icon-light.svg`, `app-icon-light-512.png` | The dev-stack launcher's icon: white tile with a Floor edge, simple mark in ink + Blue 500 |
 | `docs/brand/lockups/lockup-{horizontal,stacked}-{ink,reversed,on-blue}.{svg,png}` | Lockups; the SVGs embed Space Grotesk, so they render the same anywhere |
 | `apps/web/public/favicon.svg`, `apps/landing/favicon.svg` | Compact mark; the frame turns white in dark mode |
-| `apps/web/public/icon-mark-{192,512,maskable-512}.png` | PWA, home-screen and desktop-launcher icons |
+| `apps/web/public/icon-mark-{192,512,maskable-512}.png` | PWA and home-screen icons |
 | `apps/desktop/src-tauri/icons/*` | Desktop app (Windows `.ico`, macOS `.icns`, PNG sizes, Store logos) |
 | `apps/mobile/assets/brand/icon.png` | Expo icon (opaque, iOS rounds it) |
 | `apps/mobile/assets/brand/adaptive-{foreground,monochrome}.png` | Android adaptive icon over ink `#0E1726`; monochrome for themed icons |
@@ -131,7 +132,7 @@ The phone apps pick up icon and splash changes on their next native build
 (`expo prebuild`); a Metro reload is not enough.
 
 The launcher (`scripts/prisms-stack.ps1`) cuts its `.ico` from
-`icon-mark-512.png` and caches it as `prisms-mark-<hash of the artwork>.ico` in
+`docs/brand/app-icon-light-512.png` and caches it as `prisms-mark-<hash of the artwork>.ico` in
 `~\.prisms\dev-stack`. A changed mark gets a new name, and every time the
 launcher opens it points the desktop shortcut at the current one, so the
 shortcut follows the artwork with nothing to do by hand (`-InstallShortcut` is

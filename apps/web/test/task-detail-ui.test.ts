@@ -17,6 +17,7 @@ import type { PromoteTarget } from '@prisms/ui';
 
 import type { ActiveBreak } from '../src/break';
 import { clearDrafts } from '../src/drafts';
+import { markCompleted, markReopened } from '../src/row-exit';
 
 const T0 = '2026-11-01T00:00:00.000Z';
 const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
@@ -89,6 +90,8 @@ const timersApi: { requestClockIn: ReturnType<typeof vi.fn>; clockOut: ReturnTyp
   activeBreak: null,
 };
 vi.mock('../src/components/Timers', () => ({ useTimers: () => timersApi }));
+// the card's Complete / Reopen tell the list animations (and their sounds) what is coming
+vi.mock('../src/row-exit', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/row-exit')>()), markCompleted: vi.fn(), markReopened: vi.fn() }));
 
 // The live markdown field is TipTap, which needs a real browser (the journal's tests
 // mock it too; Playwright drives the real one). Here it never loads, so Details is the
@@ -373,6 +376,7 @@ describe('completing from the card', () => {
     openCard(other);
     fireEvent.click(screen.getByTestId('td-complete'));
     expect(command('checkOff')).toHaveBeenCalledWith(other.id);
+    expect(vi.mocked(markCompleted)).toHaveBeenCalledWith(other.id);
   });
 
   it('a blocked task cannot be completed until what it waits on is', () => {
@@ -391,6 +395,14 @@ describe('completing from the card', () => {
     openCard(finished);
     expect(screen.queryByTestId('td-complete')).toBeNull();
     expect(screen.getByTestId('td-reopen')).toBeTruthy();
+  });
+
+  it('Reopen reopens it, with the ding as its done row behind the card drains (row-exit.ts)', () => {
+    mount([other, finished]);
+    openCard(finished);
+    fireEvent.click(screen.getByTestId('td-reopen'));
+    expect(vi.mocked(markReopened)).toHaveBeenCalledWith(finished.id);
+    expect(command('uncheck')).toHaveBeenCalledWith(finished.id);
   });
 });
 

@@ -205,6 +205,16 @@ export const timezoneChangePayloadSchema = z.strictObject({
 
 // --- habits & skills --------------------------------------------------------
 
+/** Up to a year of clocked time per period (yearly quota). */
+const quotaMinutesSchema = z.number().int().min(1).max(366 * 24 * 60);
+/** quota_node_id and quota_minutes travel together: both given (set or cleared) or neither. */
+function quotaPaired(p: { quota_node_id?: string | null; quota_minutes?: number | null }): boolean {
+  const hasNode = p.quota_node_id !== undefined;
+  const hasMinutes = p.quota_minutes !== undefined;
+  if (hasNode !== hasMinutes) return false;
+  return (p.quota_node_id ?? null) === null ? (p.quota_minutes ?? null) === null : (p.quota_minutes ?? null) !== null;
+}
+
 export const habitCreateSchema = z.strictObject({
   id: uuidSchema,
   vision_id: uuidSchema,
@@ -214,7 +224,10 @@ export const habitCreateSchema = z.strictObject({
   daily_target_minutes: z.number().int().positive().nullable().optional(),
   mastery_target_hours: z.number().int().positive().nullable().optional(),
   level_thresholds_hours: z.array(z.number().int().nonnegative()).optional(),
-});
+  /** Time quota (both or neither): the vision or a project inside it, and minutes per period. */
+  quota_node_id: uuidSchema.nullable().optional(),
+  quota_minutes: quotaMinutesSchema.nullable().optional(),
+}).refine(quotaPaired, 'quota_node_id and quota_minutes are set together');
 export const habitUpdateSchema = z
   .strictObject({
     id: uuidSchema,
@@ -224,8 +237,11 @@ export const habitUpdateSchema = z
     daily_target_minutes: z.number().int().positive().nullable().optional(),
     mastery_target_hours: z.number().int().positive().nullable().optional(),
     level_thresholds_hours: z.array(z.number().int().nonnegative()).optional(),
+    quota_node_id: uuidSchema.nullable().optional(),
+    quota_minutes: quotaMinutesSchema.nullable().optional(),
   })
-  .refine((p) => Object.keys(p).length > 1, 'habit.update needs at least one field');
+  .refine((p) => Object.keys(p).length > 1, 'habit.update needs at least one field')
+  .refine(quotaPaired, 'quota_node_id and quota_minutes are set together');
 export const habitDeleteSchema = idOnly;
 export const habitCheckOffSchema = z.strictObject({
   id: uuidSchema,
