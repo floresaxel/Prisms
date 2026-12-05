@@ -51,6 +51,8 @@ import {
 } from '@prisms/ui';
 
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
+import { ON_BREAK_TITLE } from '../break';
+import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
@@ -62,6 +64,7 @@ import { ScrollRows } from '../components/ScrollRows';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, locationOf, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { useTabSwap } from '../components/tabSwap';
+import { useTimers } from '../components/Timers';
 import { UnfocusedTag } from '../components/UnfocusedTag';
 import { historyNotice, useHistoryStream } from '../components/useHistoryStream';
 import { useCollapsedSet } from '../components/useCollapsedSet';
@@ -152,6 +155,11 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // tasks with a live timer wear the pulsing dot in front of their title
   const running = useRunningTaskIds();
 
+  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
+  const timersApi = useTimers();
+  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
+  const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : NO_PROJECT_TITLE;
+
   async function capture(e: FormEvent) {
     e.preventDefault();
     const t = title.trim();
@@ -160,8 +168,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       // straight into the chosen project, at the end of its list
       const last = tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
       const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder });
+      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder });
       projectFolds.expand(captureTarget.id); // a task added to a folded project must not vanish
+      if (captureClockIn && clockInBlocked === null) timersApi.requestClockIn(id);
     } else {
       const last = activities.at(-1)?.sort_order ?? null;
       const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
@@ -200,6 +209,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
           />
         </span>
         <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add">Capture</button>
+        <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
       </form>
 
       <div className="px-tabs" role="tablist">

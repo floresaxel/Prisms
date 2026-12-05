@@ -1645,6 +1645,12 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-capture input { flex: 1; min-width: 0; border: 1px solid var(--px-border); border-radius: 8px; padding: 8px 12px; background: var(--px-surface); color: var(--px-text); font: inherit; }
 .px-capture input::placeholder { color: var(--px-faint); }
 .px-capture-to { flex: 0 1 220px; min-width: 0; display: flex; }
+/* "Clock in" tick beside Capture: clock into the task as soon as it is captured */
+.px-capture-clk { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 2px; color: var(--px-faint); font-size: 12px; white-space: nowrap; cursor: pointer; user-select: none; transition: color 0.12s ease; }
+.px-capture-clk:hover, .px-capture-clk--on { color: var(--px-text-dim); }
+.px-capture .px-capture-clk input { flex: none; width: 13px; height: 13px; margin: 0; padding: 0; border: 0; accent-color: var(--px-blue); cursor: inherit; }
+.px-capture-clk--off { cursor: not-allowed; opacity: 0.5; }
+.px-capture-clk--off:hover { color: var(--px-faint); }
 @media (max-width: 560px) { .px-capture { flex-wrap: wrap; } .px-capture input { flex-basis: 100%; } .px-capture-to { flex: 1 1 0; } }
 .px-promote { display: inline-flex; align-items: center; gap: 6px; }
 .px-promote select { border: 1px solid var(--px-border); border-radius: 7px; padding: 4px 8px; font-size: 12px; background: var(--px-surface); color: var(--px-text-dim); }
