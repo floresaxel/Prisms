@@ -640,8 +640,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 newProject={newProject}
               />
             </span>
-            <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
             <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
+            <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
           </form>
           {capturedToday.length > 0 && (
             <>

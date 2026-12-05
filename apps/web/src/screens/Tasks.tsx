@@ -205,8 +205,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             newProject={newProject}
           />
         </span>
-        <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
         <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add">Capture</button>
+        <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
       </form>
 
       <div className="px-tabs" role="tablist">

@@ -1,5 +1,5 @@
 /**
- * The "Clock in" tick beside a capture bar's Capture button (Tasks, My Day): with
+ * The "Clock in" tick to the right of a capture bar's Capture button (a plain, quiet checkbox) (Tasks, My Day): with
  * it on, the task just captured is clocked into at once — through the same
  * `requestClockIn` as every other clock-in, so a running timer still asks
  * switch-or-split and a break still refuses it.
