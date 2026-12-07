@@ -81,6 +81,22 @@ export function regionsInDay(free: readonly Interval[], dayStart: Instant, gridM
   }));
 }
 
+/**
+ * The stretches of a `gridMinutes`-long day NOT covered by `free` (sorted,
+ * non-overlapping, as `regionsInDay` returns them): where the held task does not
+ * fit — out of hours, or already taken.
+ */
+export function blockedInDay(free: readonly DayRegion[], gridMinutes: number): DayRegion[] {
+  const out: DayRegion[] = [];
+  let at = 0;
+  for (const r of free) {
+    if (r.startMin > at) out.push({ startMin: at, endMin: r.startMin });
+    at = Math.max(at, r.endMin);
+  }
+  if (at < gridMinutes) out.push({ startMin: at, endMin: gridMinutes });
+  return out;
+}
+
 export interface Lane {
   /** 0-based position across the column. */
   lane: number;

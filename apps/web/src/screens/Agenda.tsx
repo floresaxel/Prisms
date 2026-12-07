@@ -60,7 +60,7 @@ import {
   type CommandContext,
 } from '@prisms/ui';
 
-import { conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
+import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, isDaySpan } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
@@ -95,20 +95,14 @@ interface DragState {
   originX: number;
   originY: number;
   /**
-   * How far into the item the pointer grabbed it, in minutes. A block held by
-   * its middle keeps that hold: the outline stays under the hand rather than
-   * snapping its top up to the cursor. Always 0 for a fresh task, which has no
-   * shape on the grid yet to hold.
+   * How far below the item's top the pointer holds it, in minutes: always half
+   * its length, because the held item is centred on the cursor (as a calendar
+   * does). The outline of where it would land is worked out from the same
+   * offset, so the slot outlined is the one centred under the hand.
    */
   grabOffsetMin: number;
-  /**
-   * The floating copy is the block it will become: a day column wide, its
-   * length tall, held at the point it was grabbed (`grabX` px from its left;
-   * its top sits `grabOffsetMin` above the pointer) — so over the week it lines
-   * up with the snapped outline of where it would land.
-   */
+  /** The floating copy's width: the block it will become is a day column wide. */
   ghostW: number;
-  grabX: number;
   /** Grey like a placed block whose task reaches no vision (§12.2). */
   grey: boolean;
 }
@@ -447,11 +441,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       title,
       originX: e.clientX,
       originY: e.clientY,
-      // a list row has no height on the grid to hold on to: the pointer holds
-      // the new block by the middle of its top edge, where it will start
-      grabOffsetMin: 0,
+      grabOffsetMin: task.estimateMinutes / 2, // held by its middle
       ghostW,
-      grabX: ghostW / 2,
       grey,
     });
   }
@@ -477,31 +468,27 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (block.anchored) return; // I7: anchored blocks refuse the drag
     const task = schedulableById.get(block.taskId);
     if (!task) return;
-    // the block's TRUE top: a block clipped at the grid's first hour reports how much was cut
-    const el = e.currentTarget as HTMLElement;
-    const rect = el.getBoundingClientRect();
-    const top = rect.top - Number(el.dataset.clipPx ?? 0);
-    const ghostW = rect.width >= 40 ? rect.width : dayColumnWidth();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    // the block's OWN length: a block resized to 2h stays 2h when moved,
+    // rather than snapping back to the task's estimate
+    const durationMs = block.endsAt - block.startsAt;
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
-      // the block's OWN length: a block resized to 2h stays 2h when moved,
-      // rather than snapping back to the task's estimate
-      durationMs: block.endsAt - block.startsAt,
+      durationMs,
       valid: validWindowsFor(task, agenda.input),
       title: block.title,
       originX: e.clientX,
       originY: e.clientY,
-      grabOffsetMin: ((e.clientY - top) / HOUR_PX) * 60,
-      ghostW,
-      grabX: Math.min(ghostW, Math.max(0, e.clientX - rect.left)),
+      grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
+      ghostW: rect.width >= 40 ? rect.width : dayColumnWidth(),
       grey: !block.justified,
     });
   }
 
-  /** Where the floating block's top-left sits for a pointer at (x, y). */
+  /** Where the floating block's top-left sits for a pointer at (x, y): centred on it. */
   const ghostAt = (d: DragState, x: number, y: number) =>
-    `translate3d(${Math.round(x - d.grabX)}px, ${Math.round(y - (d.grabOffsetMin / 60) * HOUR_PX)}px, 0)`;
+    `translate3d(${Math.round(x - d.ghostW / 2)}px, ${Math.round(y - blockPx(d.durationMs) / 2)}px, 0)`;
 
   /**
    * The card that follows the cursor. Positioned IMPERATIVELY on mousemove: the
@@ -516,9 +503,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const el = ghostRef.current;
       if (!el) return;
       el.style.transform = ghostAt(drag, e.clientX, e.clientY);
-      // over the week it settles into the snapped slot (the drop preview draws
-      // it there, times and all), so the free-floating copy fades out
-      el.classList.toggle('px-drag-ghost--over', e.target instanceof Element && e.target.closest('.px-cal-drop') !== null);
       // a placed block's card waits until the press is really a drag, so a
       // plain click (which selects it) does not flash a card
       if (Math.abs(e.clientX - drag.originX) > CLICK_SLOP || Math.abs(e.clientY - drag.originY) > CLICK_SLOP) el.style.visibility = 'visible';
@@ -580,6 +564,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     () => (drag ? days.map((d) => regionsInDay(drag.valid, localInstant(d, GRID_START_HOUR, tz), BODY_MINUTES)) : null),
     [drag, days, tz],
   );
+  /** …and the rest of each day: where it does not fit, drawn as stripes. */
+  const blockedRegions = useMemo(() => fitRegions?.map((r) => blockedInDay(r, BODY_MINUTES)) ?? null, [fitRegions]);
 
   /**
    * Pointer → the snapped start it means, as minutes from the top of the grid.
@@ -727,6 +713,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [sizing, snap]);
 
+  /**
+   * The slot the held item would snap onto right now (null while the pointer is
+   * off the week): its times and any clash, shown on the floating block and the
+   * outline alike, so the two always agree.
+   */
+  const held = (() => {
+    const date = previewCol === null ? undefined : days[previewCol];
+    if (!drag || date === undefined || previewMin === null) return null;
+    const problems = problemsAt(instantAt(date, previewMin), drag);
+    const durMin = drag.durationMs / MS_PER_MIN;
+    return {
+      problems,
+      clash: conflictMessage(problems),
+      label: `${fmtGridClock(GRID_START_HOUR, previewMin)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin)}`,
+    };
+  })();
+
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
       <div className="px-page-head">
@@ -765,7 +768,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <div className="px-ag-bar">
-        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — the free stretches glow. Drag a task by its top to move it, by its bottom edge to change how long.</span>
+        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — time it can't take is striped. Drag a task by its top to move it, by its bottom edge to change how long.</span>
         <div className="px-ag-legend">
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--committed" />Committed</span>
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--anchored" />Anchored 🔒</span>
@@ -828,7 +831,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // The drop preview belongs to whichever column the pointer is over:
             // minutes from the top of the grid, and the hour that contains them.
             const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
-            const previewHour = preview === null ? -1 : GRID_START_HOUR + Math.floor(preview / 60);
             return (
             <div
               key={date}
@@ -1039,53 +1041,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       void dropAt(instantAt(date, min), e.clientX, e.clientY);
                     }}
                   >
-                    {/* where it fits: ONE glowing outline per continuous free
-                        stretch, not a stack of hour-sized rectangles. */}
-                    {(fitRegions?.[col] ?? []).map((r) => (
+                    {/* where it does NOT fit — out of hours or already taken —
+                        as faint grey stripes drifting diagonally; where it does
+                        fit is left plain, so the week stays quiet. ONE shape per
+                        continuous stretch, not a stack of hour rectangles. */}
+                    {(blockedRegions?.[col] ?? []).map((r) => (
                       <div
                         key={r.startMin}
-                        className="px-cal-free"
-                        data-testid={`free-${col}-${r.startMin}`}
+                        className="px-cal-blocked"
+                        data-testid={`blocked-${col}-${r.startMin}`}
                         data-span-min={r.endMin - r.startMin}
                         aria-hidden="true"
                         style={{ top: (r.startMin / 60) * HOUR_PX, height: ((r.endMin - r.startMin) / 60) * HOUR_PX }}
                       />
                     ))}
 
-                    {/* the hour the drop would fall in */}
-                    {previewHour >= 0 && (
+                    {/* the slot it would snap onto: a rounded outline, nothing
+                        else — the floating block above says what and when */}
+                    {preview !== null && held && (
                       <div
-                        className="px-cal-hot"
-                        data-testid={`hot-hour-${col}`}
-                        data-hour={previewHour}
+                        className={`px-cal-preview${held.clash ? ' px-cal-preview--clash' : ''}`}
+                        data-testid={`drop-preview-${col}`}
+                        data-start-min={preview}
+                        data-conflict={held.clash ? 'true' : 'false'}
+                        data-problems={held.problems.join(' ')}
                         aria-hidden="true"
-                        style={{ top: (previewHour - GRID_START_HOUR) * HOUR_PX, height: HOUR_PX }}
+                        style={{ top: (preview / 60) * HOUR_PX, height: blockPx(drag.durationMs) }}
                       />
                     )}
-
-                    {/* what the drop would make, drawn where it would go */}
-                    {preview !== null && (() => {
-                      const durMin = drag.durationMs / MS_PER_MIN;
-                      const problems = problemsAt(instantAt(date, preview), drag);
-                      const clash = conflictMessage(problems);
-                      return (
-                        <div
-                          className={`px-cal-preview${clash ? ' px-cal-preview--clash' : drag.grey ? ' px-cal-preview--grey' : ''}`}
-                          data-testid={`drop-preview-${col}`}
-                          data-start-min={preview}
-                          data-conflict={clash ? 'true' : 'false'}
-                          data-problems={problems.join(' ')}
-                          aria-hidden="true"
-                          style={{ top: (preview / 60) * HOUR_PX, height: Math.max(16, (durMin / 60) * HOUR_PX) }}
-                        >
-                          <span className="px-cal-preview-time">
-                            {clash && <Ic name="alert" className="px-cal-preview-warn" />}
-                            {fmtGridClock(GRID_START_HOUR, preview)} – {fmtGridClock(GRID_START_HOUR, preview + durMin)}
-                          </span>
-                          <span className="px-cal-preview-title">{drag.title}</span>
-                        </div>
-                      );
-                    })()}
                   </div>
                 )}
               </div>
@@ -1113,13 +1096,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
       {/* The grabbed item as the block it will become — a day column wide, its
-          length tall — floating with the cursor until it is dropped. `pointer-events:
-          none` is load-bearing: without it the block sits under the pointer and eats
-          the mouseup that the calendar cell needs to receive the drop. */}
+          length tall, drawn a little larger and see-through — centred on the
+          cursor until it is dropped; over the week it says when it would land.
+          `pointer-events: none` is load-bearing: without it the block sits under
+          the pointer and eats the mouseup the calendar needs to receive the drop. */}
       {drag && (
         <div
           ref={ghostRef}
-          className={`px-drag-ghost${drag.grey ? ' px-drag-ghost--grey' : ''}`}
+          className={`px-drag-ghost${drag.grey ? ' px-drag-ghost--grey' : ''}${held?.clash ? ' px-drag-ghost--clash' : ''}`}
           data-testid="drag-ghost"
           aria-hidden="true"
           style={{
@@ -1130,8 +1114,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           }}
         >
           <div className="px-drag-ghost-block">
+            {held && (
+              <span className="px-drag-ghost-time" data-testid="drag-ghost-time">
+                {held.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
+                {held.label}
+              </span>
+            )}
             <span className="px-drag-ghost-title">{drag.title}</span>
-            <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>
+            {!held && <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>}
           </div>
         </div>
       )}

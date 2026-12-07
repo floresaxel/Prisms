@@ -628,7 +628,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   margin-left: auto; flex: none; min-width: 22px; padding: 1px 7px; border-radius: 999px;
   background: var(--px-surface-2); color: var(--px-text-dim);
   font-size: 11px; font-weight: 560; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
-  transition: opacity 120ms ease;
 }
 .px-ag-list-count--out { opacity: 0; }
 /* no border or shadow of its own — the panel is the card */
@@ -714,13 +713,12 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* the grabbed item, riding the cursor until it is dropped on a slot.
    `pointer-events: none` keeps it from swallowing the drop's mouseup. */
 /* It is the block it will become — a day column wide, its length tall, the
-   committed block's colours — lifted off the page (shadow, a touch larger) and
-   held where it was grabbed. The outer box only moves (transform per mousemove);
+   committed block's colours — lifted off the page (shadow, 10% larger,
+   see-through) and centred on the cursor. The outer box only moves (transform per mousemove);
    the inner one does the lift, so the two never fight over `transform`. */
 .px-drag-ghost {
   position: fixed; top: 0; left: 0; z-index: 60; pointer-events: none;
   transform: translate3d(-9999px, -9999px, 0); /* off-screen until first placed */
-  transition: opacity 120ms ease;
 }
 .px-drag-ghost-block {
   box-sizing: border-box; width: 100%; height: 100%;
@@ -728,17 +726,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   padding: 3px 6px; border-radius: 6px; font-size: 12px;
   background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep);
   box-shadow: 0 10px 24px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.10);
-  transform: scale(1.03); transform-origin: 50% 0;
+  /* bigger than the slot it will fill, and see-through, so the outline of that
+     slot (and the week) reads beneath it */
+  transform: scale(1.1); transform-origin: 50% 50%; opacity: 0.68;
   animation: px-drag-ghost-lift 140ms cubic-bezier(.2, .8, .3, 1);
 }
 .px-drag-ghost--grey .px-drag-ghost-block { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
-/* over the week it settles into the snapped slot instead (`.px-cal-preview`
-   draws it there, with its times), so the free-floating copy fades out */
-.px-drag-ghost--over { opacity: 0; }
-@keyframes px-drag-ghost-lift { from { transform: scale(0.96); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); } }
-@media (prefers-reduced-motion: reduce) { .px-drag-ghost-block { animation: none; } .px-drag-ghost { transition: none; } }
+.px-drag-ghost--clash .px-drag-ghost-block { border-color: var(--px-amber); }
+@keyframes px-drag-ghost-lift { from { transform: scale(1); opacity: 1; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); } }
+@media (prefers-reduced-motion: reduce) { .px-drag-ghost-block { animation: none; } }
 .px-drag-ghost-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .px-drag-ghost-dur { opacity: 0.75; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.px-drag-ghost-time { font-size: 11px; font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-drag-ghost-warn { width: 11px; height: 11px; stroke-width: 2.4; vertical-align: -1px; margin-right: 3px; color: var(--px-amber); }
 /* the row it came from stays put but reads as lifted */
 .px-ag-row--dragging { opacity: 0.4; }
 
@@ -821,48 +821,38 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-draft-input::placeholder { color: var(--px-text-dim); font-weight: 450; }
 .px-cal-entry { position: absolute; left: 3px; right: 3px; padding: 2px 6px; border-radius: 6px; font-size: 11px; background: var(--px-surface-2); border: 1px dashed var(--px-border-2); color: var(--px-text-dim); overflow: hidden; }
 
-/* Mid-drag the whole column dims — ONE layer, not an hour-by-hour tint — and
-   the stretches the item actually fits into are lifted back out of it below. */
-.px-cal-drop { position: absolute; inset: 0; z-index: 5; cursor: copy; background: rgba(16,24,40,0.06); }
+/* Mid-drag each column takes the pointer; it draws nothing of its own, so the
+   week stays as it was apart from the stripes and the one outline below. */
+.px-cal-drop { position: absolute; inset: 0; z-index: 5; cursor: grabbing; background: transparent; }
 
-/* Where it fits: one outline per CONTINUOUS free stretch, in place of the grid
-   of stacked rectangles this replaced. Deliberately an OUTLINE — no fill and no
-   motion, so the calendar underneath stays readable through it and the eye is
-   drawn rather than pulled. The halo is the whole of the emphasis; keep it
-   faint enough that seven of them across a week never becomes a light show. */
-.px-cal-free {
-  position: absolute; left: 2px; right: 2px; border-radius: 8px;
-  background: none;
-  border: 1px solid var(--px-ok);
-  box-shadow: 0 0 4px 0 rgba(22,163,74,0.25);
+/* Where the held task does NOT fit (out of hours, or already taken): faint grey
+   diagonal stripes, drifting slowly sideways. One shape per continuous stretch.
+   The stripes are an oversized pseudo-element moved by `transform` — one tile
+   (16px) per loop, so the drift is seamless and runs on the compositor instead
+   of repainting a background every frame. Where it DOES fit stays plain. */
+.px-cal-blocked { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
+.px-cal-blocked::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -16px; right: 0;
+  background-image: linear-gradient(135deg,
+    rgba(100, 110, 125, 0.13) 25%, transparent 25%, transparent 50%,
+    rgba(100, 110, 125, 0.13) 50%, rgba(100, 110, 125, 0.13) 75%, transparent 75%);
+  background-size: 16px 16px;
+  animation: px-cal-blocked-drift 1.6s linear infinite;
 }
+@keyframes px-cal-blocked-drift { to { transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .px-cal-blocked::before { animation: none; } }
 
-/* the hour the drop would fall in — one band, drawn only under the pointer */
-.px-cal-hot { position: absolute; left: 0; right: 0; background: var(--px-blue-bg); outline: 1px solid var(--px-accent); opacity: 0.75; }
-
-/* where the drop would land: the item's real footprint, at the snapped minute.
+/* The slot the held task would snap onto: a rounded outline and nothing else —
+   the see-through floating block above it carries the title and the times.
    `pointer-events: none` keeps it out of the way of the mouseup it describes. */
 .px-cal-preview {
   position: absolute; left: 3px; right: 3px; z-index: 6; pointer-events: none;
-  padding: 2px 6px; border-radius: 6px; overflow: hidden;
-  display: flex; flex-direction: column; gap: 1px;
-  font-size: 11px; line-height: 1.25;
-  /* the floating block, settled into its slot: a committed block's colours,
-     still lifted (shadow) because it is still in the hand */
-  background: var(--px-blue-bg); border: 1px solid var(--px-accent); color: var(--px-blue-deep);
-  box-shadow: 0 8px 20px rgba(16, 24, 40, 0.14), 0 2px 5px rgba(16, 24, 40, 0.08);
+  box-sizing: border-box; border-radius: 8px;
+  border: 2px solid var(--px-accent); background: color-mix(in srgb, var(--px-accent) 6%, transparent);
 }
-.px-cal-preview--grey { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
 /* Amber, not red: the drop is going to be ACCEPTED — this is the same caution
    the block will then wear, shown a moment early. */
-.px-cal-preview--clash {
-  background: color-mix(in srgb, var(--px-amber) 14%, transparent);
-  border-color: var(--px-amber); color: #92600a;
-}
-.px-cal-preview-warn { width: 11px; height: 11px; stroke-width: 2.4; vertical-align: -1px; margin-right: 3px; }
-.px-cal-preview-time { font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.px-cal-preview-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
-
+.px-cal-preview--clash { border-color: var(--px-amber); background: color-mix(in srgb, var(--px-amber) 8%, transparent); }
 /* habits (§7.2): daily-target ring + create form */
 .px-habit-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .px-ring { position: relative; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; }
