@@ -82,6 +82,7 @@ import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { useLinger } from '../linger';
+import { useCaptureTargets } from '../recent-projects';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -415,6 +416,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // they join Available now with their date intact.
   const activities = useActivityInbox();
   const promoteTargets = usePromoteTargets();
+  // the capture bar lists projects last clocked into first (recent-projects.ts)
+  const captureTargets = useCaptureTargets();
   const newProject = useNewProject(commands);
   const capturedToday = activities.filter((a) => a.due_date === todayDate);
   const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
@@ -629,7 +632,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             <span className="px-capture-to">
               <ProjectPicker
                 variant="field"
-                targets={promoteTargets}
+                targets={captureTargets}
                 value={captureTarget?.id ?? ''}
                 onChange={pickCaptureTo}
                 testId="myday-capture-project"
