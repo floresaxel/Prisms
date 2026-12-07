@@ -162,7 +162,7 @@ export function NewVisionDialog({
       // Creating is a task of its own (full screen); editing corrects a vision
       // that stays on screen, so it opens as a card over a lightly blurred page.
       size={editingId ? 'card' : 'full'}
-      title={editingId ? 'Edit vision' : 'New vision'}
+      title={editingId ? 'Refine vision' : 'New vision'}
       subtitle={
         editingId
           ? 'What it means, how long it runs and the colour everything under it wears.'
