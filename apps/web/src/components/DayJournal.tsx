@@ -94,9 +94,15 @@ export function DayJournalPanel({
   date,
   ctx,
   actions = 'menu',
+  showDayLog = true,
 }: {
   date: string;
   ctx: CommandContext;
+  /**
+   * Whether the day's clocked log follows the note. The Agenda's compact left
+   * column (week and two-week views) drops it — there the panel is just the note.
+   */
+  showDayLog?: boolean;
   /**
    * Which chrome the panel carries.
    * - `menu` (default, the Journal screen): the "⋯" menu — lock/edit, Export .md,
@@ -644,7 +650,7 @@ export function DayJournalPanel({
 
       {/* OUTSIDE the editor and the preview, in both modes — never part of the
           document the user types into. */}
-      {!isLoading && <DayLogSection entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} />}
+      {showDayLog && !isLoading && <DayLogSection entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} />}
     </div>
   );
 }

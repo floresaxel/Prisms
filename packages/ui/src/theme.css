@@ -553,6 +553,39 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-agenda--stack .px-agenda-journal { order: 1; }
 .px-agenda--stack .px-agenda-todo { order: 2; }
 .px-agenda--narrow { grid-template-columns: minmax(0, 1fr); }
+/* The week views (7 days, 2 weeks): ONE column on the left — the list on top,
+   the note under it — and the week takes the rest of the width. The calendar
+   spans both rows and so sets their height: the list keeps its own (the JS caps
+   its rows to leave the note room), and the note takes what is left, down to
+   where the calendar ends. `contain: size` is what lets it: the note's own
+   length no longer counts towards the row, so a long note scrolls inside its
+   card instead of pushing the page below the window. Source order stays
+   note · calendar · list (moving the calendar's node would cut short its
+   motion); the areas draw them where they belong. */
+.px-agenda--side {
+  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'todo cal' 'note cal';
+  align-items: stretch;
+}
+.px-agenda--side .px-agenda-cal { grid-area: cal; align-self: start; }
+.px-agenda--side .px-agenda-todo { grid-area: todo; align-self: start; }
+.px-agenda--side .px-agenda-journal { grid-area: note; contain: size; min-height: 180px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* the note's own gap above it is the card's padding here */
+.px-agenda--side .px-agenda-journal .px-note-layer { padding-top: 4px; }
+/* …and its writing field reaches down to the card's bottom edge rather than
+   stopping at its usual 208px (too tall here, too short on a tall screen): a
+   flex chain from the card to the field, the field taking what is left. A note
+   longer than that grows the field, and the card scrolls. */
+.px-agenda--side .px-agenda-journal .px-note-swap,
+.px-agenda--side .px-agenda-journal .px-note-layer:not(.px-note-layer--out),
+.px-agenda--side .px-agenda-journal .px-journal,
+.px-agenda--side .px-agenda-journal .px-journal-rich-wrap { flex: 1 0 auto; display: flex; flex-direction: column; }
+.px-agenda--side .px-agenda-journal .px-jn-field { flex: 1 0 auto; min-height: 96px; }
+/* The three-column views (1–5 days): the note, with its day log, may not run
+   past the calendar's end either — `--px-cal-h` is the calendar's height, set by
+   the screen — so a long day scrolls inside its card instead of the page. */
+.px-agenda:not(.px-agenda--stack):not(.px-agenda--side) .px-agenda-journal { max-height: var(--px-cal-h, none); overflow-y: auto; overscroll-behavior: contain; }
 .px-agenda-cal { min-width: 0; }
 /* multi-row spans (2 weeks) stack their grids */
 .px-cal-rows { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
