@@ -113,6 +113,42 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   await expect(page.getByTestId('status-inbox')).not.toContainText('Water the plants');
 });
 
+test('the capture bars list projects last clocked into first, on Tasks and My Day', async ({ page }) => {
+  await register(page, 'recentprojects');
+  const ids = { v: randomUUID(), r: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID(), tb: randomUUID(), tc: randomUUID() };
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const [e1, e2] = [randomUUID(), randomUUID()];
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.a, node_type: 'project', title: 'Alpha', sort_order: 'a0', parent_id: ids.r }),
+        cmd('node.create', { id: ids.b, node_type: 'project', title: 'Bravo', sort_order: 'a1', parent_id: ids.r }),
+        cmd('node.create', { id: ids.c, node_type: 'project', title: 'Charlie', sort_order: 'a2', parent_id: ids.r }),
+        cmd('node.create', { id: ids.tb, node_type: 'task', title: 'Bravo work', sort_order: 'a0', parent_id: ids.b }),
+        cmd('node.create', { id: ids.tc, node_type: 'task', title: 'Charlie work', sort_order: 'a0', parent_id: ids.c }),
+        // Bravo two hours ago, Charlie an hour ago: Charlie is the last clocked into
+        cmd('timer.clock_in', { entry_id: e1, task_id: ids.tb, started_at: ago(120) }),
+        cmd('timer.clock_out', { entry_id: e1, ended_at: ago(90) }),
+        cmd('timer.clock_in', { entry_id: e2, task_id: ids.tc, started_at: ago(60) }),
+        cmd('timer.clock_out', { entry_id: e2, ended_at: ago(30) }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  const order = ['Charlie', 'Bravo', 'Alpha'];
+  for (const [screen, testId] of [['tasks', 'capture-project'], ['myday', 'myday-capture-project']] as const) {
+    await goto(page, screen);
+    await page.getByTestId(testId).click();
+    const opts = page.locator(`[data-testid^="${testId}-opt-"]:not([data-testid$="-opt-none"])`);
+    await expect(opts).toHaveText(order, { timeout: 30_000 });
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('the capture bar can preselect a project; it sticks until you leave Tasks', async ({ page }) => {
   await register(page, 'preselect');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
