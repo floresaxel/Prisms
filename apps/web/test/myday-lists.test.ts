@@ -50,13 +50,22 @@ const lists = buildMyDayLists({
   tree,
   edges,
   today: '2026-06-02',
+  // Started: t2 clocked into earlier, t7 (blocked) later, t9 last — but it is running;
+  // t3 and t6 only have a step ticked off (t2 has one too)
+  lastClockIn: new Map([
+    [t2.id, 100],
+    [t7.id, 300],
+    [t9.id, 400],
+  ]),
+  stepsDone: new Set([t3.id, t6.id, t2.id]),
 });
 const titles = (key: Parameters<typeof lists.rows>[0]) => lists.rows(key).map((r) => r.task.title);
 
 describe('buildMyDayLists', () => {
-  it('offers the four lists, All Available first, with their counts', () => {
+  it('offers the five lists, All Available first, with their counts', () => {
     expect(lists.options.map((o) => [o.key, o.label, o.count])).toEqual([
       ['available', 'All Available', 4],
+      ['started', 'Started', 4],
       ['blocked', 'Blocked', 1],
       ['bottlenecks', 'Bottlenecks', 3],
       ['overdue', 'Overdue', 2],
@@ -65,6 +74,23 @@ describe('buildMyDayLists', () => {
 
   it('lists All Available newest first, without the running task', () => {
     expect(titles('available')).toEqual(['Write ch. 12', 'Rewrite opening', 'Pick a title', 'Write ch. 11']);
+  });
+
+  it('lists Started: time logged or a step ticked off, last clocked into first, steps-only after (newest first)', () => {
+    expect(titles('started')).toEqual([
+      'Fix POV slips', // clocked into last (blocked rows count too)
+      'Write ch. 11', // clocked into before that (and a step done)
+      'Write ch. 12', // only a step done — newer
+      'Rewrite opening', // only a step done
+    ]);
+    // t4 has neither; t9 is running (its own run card)
+    expect(titles('started')).not.toContain('Pick a title');
+    expect(titles('started')).not.toContain('Write issue 2');
+  });
+
+  it('Started is empty when nothing was clocked into and no step ticked off', () => {
+    const none = buildMyDayLists({ available: [item(t2)], blocked: [], running: new Set(), tree, edges, today: '2026-06-02' });
+    expect(none.rows('started')).toEqual([]);
   });
 
   it('lists the blocked tasks as blocked rows, with their project', () => {
@@ -135,7 +161,7 @@ describe('pins and order', () => {
   });
 
   it('accepts only list keys, and has an empty line for each', () => {
-    for (const k of ['available', 'blocked', 'bottlenecks', 'overdue']) {
+    for (const k of ['available', 'started', 'blocked', 'bottlenecks', 'overdue']) {
       expect(isMyDayListKey(k)).toBe(true);
       expect(emptyText(k as 'available')).not.toBe('');
     }

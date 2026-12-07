@@ -4,7 +4,7 @@
 import type { PromoteTarget } from '@prisms/ui';
 import { describe, expect, it } from 'vitest';
 
-import { byLastClockIn, lastClockInByTarget } from '../src/recent-projects';
+import { byLastClockIn, lastClockInByTarget, lastClockInByTask } from '../src/recent-projects';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -17,6 +17,18 @@ const azTargets: PromoteTarget[] = [
 ];
 const clock = (task: { id: string }, started_at: string, extra: Record<string, unknown> = {}) => ({ task_id: task.id, started_at, ...extra });
 const titles = (ts: PromoteTarget[]) => ts.map((t) => t.title);
+
+describe('lastClockInByTask', () => {
+  it('keeps each task’s latest start, reading both timestamp forms, skipping deleted entries', () => {
+    const last = lastClockInByTask([
+      clock(ids.t2, '2026-12-01T09:00:00Z'),
+      clock(ids.t2, '2026-12-02 09:00:00.5+00'),
+      clock(ids.t3, '2026-12-03T09:00:00Z', { deleted_at: '2026-12-03T10:00:00Z' }),
+    ]);
+    expect(last.get(ids.t2.id)).toBe(Date.parse('2026-12-02T09:00:00.500Z'));
+    expect(last.has(ids.t3.id)).toBe(false);
+  });
+});
 
 describe('byLastClockIn', () => {
   it('keeps the A–Z order when nothing was ever clocked into', () => {
