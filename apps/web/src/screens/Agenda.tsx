@@ -28,7 +28,7 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import {
   addDays,
@@ -61,14 +61,14 @@ import {
 } from '@prisms/ui';
 
 import { conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
-import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, GUTTER_W, isDaySpan } from '../agenda-layout';
+import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, isDaySpan } from '../agenda-layout';
+import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
-import { useTabSwap } from '../components/tabSwap';
 import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -249,20 +249,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       return DEFAULT_SPAN;
     }
   });
-  // The calendar blurs out and back in when the days shown change (tabSwap.ts).
-  const [calRef, swapCal] = useTabSwap();
-  const chooseSpan = (value: number) => {
-    if (value === span) return;
-    swapCal(() => {
-      setSpan(value);
-      setPageOffset(0); // pages are span-sized, so the old offset means something else
-    });
-    try {
-      localStorage.setItem(SPAN_KEY, String(value));
-    } catch {
-      /* preference is best-effort */
-    }
-  };
+  // Paging scrolls the days by; a span change grows and shrinks the columns
+  // (agenda-motion.ts). The range label drifts in from the side paged towards.
+  const calRef = useRef<HTMLDivElement | null>(null);
+  const [motion, startMotion] = useCalMotion(calRef);
+  const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
 
   const [viewRef, width] = useMeasuredWidth();
   const { stacked, narrow, perRow, rowCount, shownDays } = agendaLayout(width, span);
@@ -347,6 +338,41 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [days, rowCount, perRow],
   );
 
+  /** The rows a page would show, for a given layout: what the motion plans run between. */
+  const rowsAt = (offset: number, shown: number, per: number, rows: number): string[][] => {
+    const base = addDays(bucketDate(now, 0, tz), offset * shown);
+    return Array.from({ length: rows }, (_, r) => Array.from({ length: per }, (_, i) => addDays(base, r * per + i)));
+  };
+
+  const goToPage = (target: number) => {
+    if (target === pageOffset) return;
+    const dir = target > pageOffset ? 1 : -1;
+    // two pages or more: pass the page beside the destination on the way in
+    const near = Math.abs(target - pageOffset) >= 2 ? rowsAt(target - dir, shownDays, perRow, rowCount) : null;
+    startMotion(planSlide(dayRows, rowsAt(target, shownDays, perRow, rowCount), dir, near));
+    setRangeDir(dir > 0 ? 'next' : 'prev');
+    setPageOffset(target);
+  };
+
+  const chooseSpan = (value: number) => {
+    if (value === span) return;
+    const next = agendaLayout(width, value);
+    // pages are span-sized, so the old offset means something else: back to today
+    startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount)));
+    setRangeDir(null);
+    setSpan(value);
+    setPageOffset(0);
+    try {
+      localStorage.setItem(SPAN_KEY, String(value));
+    } catch {
+      /* preference is best-effort */
+    }
+  };
+
+  /** What each row renders right now: its resting days, or a motion's strip. */
+  const shownRows: string[][] =
+    motion?.kind === 'slide' ? motion.rows : motion?.kind === 'size' ? motion.rows.map((r) => r.cols.map((c) => c.date)) : dayRows;
+
   // The journal panel shows today's note by default; a day-header click swaps it
   // to that day and a block click swaps it to the block's tags. todayDate is
   // fixed — independent of the browsed week.
@@ -366,24 +392,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [journal.entries],
   );
 
-  const colIndexOf = (start: Instant): number => days.indexOf(bucketDate(start, 0, tz));
-
   /**
-   * Where an item sits in its day column, CLIPPED to the visible hours. Unclipped,
-   * anything that starts before GRID_START_HOUR (a timer running since the night
-   * before) got a negative `top` and drew up over the day header. `clipPx` is how
-   * much was cut off the top, so a drag can still grab the item where it really is.
+   * Where an item sits in the column for `date`, CLIPPED to the visible hours —
+   * null when it is not on that day. Unclipped, anything that starts before
+   * GRID_START_HOUR (a timer running since the night before) got a negative `top`
+   * and drew up over the day header. `clipPx` is how much was cut off the top, so
+   * a drag can still grab the item where it really is.
    */
-  function place(start: Instant, end: Instant): { col: number; top: number; height: number; clipPx: number } | null {
-    const col = colIndexOf(start);
-    if (col < 0) return null;
-    const base = localInstant(days[col]!, GRID_START_HOUR, tz);
+  function place(start: Instant, end: Instant, date: string): { top: number; height: number; clipPx: number } | null {
+    if (bucketDate(start, 0, tz) !== date) return null;
+    const base = localInstant(date, GRID_START_HOUR, tz);
     const rawTop = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
     const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
     if (rawBottom <= 0 || rawTop >= BODY_HEIGHT) return null; // wholly outside the shown hours
     const top = Math.min(Math.max(0, rawTop), BODY_HEIGHT - 16);
     const height = Math.max(16, Math.min(BODY_HEIGHT, rawBottom) - top);
-    return { col, top, height, clipPx: top - rawTop };
+    return { top, height, clipPx: top - rawTop };
   }
 
   function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent) {
@@ -658,9 +682,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       <div className="px-page-head">
         <h1>Agenda</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
-        <span className="px-page-sub" data-testid="week-range">
-          {formatAgendaRange(days[0] ?? '', days.at(-1) ?? '', rangeFormat)}
-        </span>
+        {(() => {
+          const range = formatAgendaRange(days[0] ?? '', days.at(-1) ?? '', rangeFormat);
+          return (
+            <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
+              {range}
+            </span>
+          );
+        })()}
         {shownDays < span && (
           <span className="px-page-sub" data-testid="span-capped">showing {shownDays} of {span} — widen the window for more</span>
         )}
@@ -679,9 +708,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               </button>
             ))}
           </div>
-          <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => setPageOffset((w) => w - 1)}><Ic name="chevl" /></button>
-          <button className="px-btn" data-testid="week-today" onClick={() => setPageOffset(0)}>Today</button>
-          <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => setPageOffset((w) => w + 1)}><Ic name="chevr" /></button>
+          <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
+          <button className="px-btn" data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
+          <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
         </div>
       </div>
 
@@ -728,21 +757,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         {/* one grid per row — a span over a week wraps, and a narrow window
             simply gets fewer columns rather than a sideways scrollbar. */}
         <div className="px-cal-rows">
-        {dayRows.map((rowDays, r) => (
-        <div
-          key={r}
-          className="px-cal-grid"
-          data-testid={`cal-row-${r}`}
-          style={{ gridTemplateColumns: `${GUTTER_W}px repeat(${rowDays.length}, minmax(0, 1fr))` }}
-        >
+        {shownRows.map((rowDays, r) => (
+        <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
           <div className="px-cal-gutter" style={{ height: BODY_HEIGHT }}>
             {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
               <div key={i} className="px-cal-hour-label" style={{ top: i * HOUR_PX }}>{fmtHour(GRID_START_HOUR + i)}</div>
             ))}
           </div>
 
-          {rowDays.map((date, i) => {
-            const col = r * perRow + i;
+          <div
+            className={`px-cal-days${motion?.kind === 'slide' ? ' px-cal-days--moving' : ''}`}
+            style={{ '--px-days': rowDays.length, '--px-per': motion?.kind === 'slide' ? motion.perRow : rowDays.length } as CSSProperties}
+          >
+          {rowDays.map((date) => {
+            // A day of the resting page has its index; a day only passing
+            // through a motion has none — it wears no test ids and takes no drop.
+            const col = days.indexOf(date);
+            const live = col >= 0;
+            const tid = (id: string) => (live ? id : undefined);
             // The drop preview belongs to whichever column the pointer is over:
             // minutes from the top of the grid, and the hour that contains them.
             const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
@@ -751,14 +783,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             <div
               key={date}
               className={`px-cal-col${selectedDay === date ? ' px-cal-col--sel' : ''}${date === todayDate ? ' px-cal-col--today' : ''}`}
-              data-testid={`day-${col}`}
+              data-testid={tid(`day-${col}`)}
               data-selected={selectedDay === date ? 'true' : undefined}
               data-today={date === todayDate ? 'true' : undefined}
             >
               <div
                 className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
-                data-testid={`day-head-${col}`}
+                data-testid={tid(`day-head-${col}`)}
                 role="button"
                 tabIndex={0}
                 title={noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}
@@ -767,21 +799,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   setSelectedBlockId(null);
                 }}
               >
-                {date === todayDate && <span className="px-cal-today-dot" data-testid="today-dot" aria-label="today" role="img" />}
+                {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                 {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]} {date.slice(8)}
                 {/* testid keeps the `note-dot-` name the specs already address it by. */}
                 {noteByDate.has(date) && (
-                  <span className="px-note-ic" data-testid={`note-dot-${date}`} role="img" aria-label="has note">
+                  <span className="px-note-ic" data-testid={tid(`note-dot-${date}`)} role="img" aria-label="has note">
                     <Ic name="note" />
                   </span>
                 )}
               </div>
               <div
                 className="px-cal-col-body"
-                data-testid={`day-body-${col}`}
+                data-testid={tid(`day-body-${col}`)}
                 style={{ height: BODY_HEIGHT }}
-                title={drag || resize || draft ? undefined : 'Click or drag to add a task here'}
-                onMouseDown={(e) => startDraft(e, col, date)}
+                title={!live || drag || resize || draft ? undefined : 'Click or drag to add a task here'}
+                onMouseDown={live ? (e) => startDraft(e, col, date) : undefined}
               >
                 {/* hour grid lines */}
                 {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
@@ -790,8 +822,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
                 {/* history layer: past time entries */}
                 {agenda.entries.map((e) => {
-                  const p = place(e.startsAt, e.endsAt);
-                  if (p === null || p.col !== col) return null;
+                  const p = place(e.startsAt, e.endsAt, date);
+                  if (p === null) return null;
                   return (
                     <div key={e.id} className="px-cal-entry" style={{ top: p.top, height: p.height }} title={`${e.title} (logged)`}>
                       {e.title}
@@ -803,8 +835,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 {agenda.blocks.map((b) => {
                   const resizing = resize?.blockId === b.id && resizeEnd !== null;
                   const endForDisplay = resizing ? (resizeEnd as Instant) : b.endsAt;
-                  const p = place(b.startsAt, endForDisplay);
-                  if (p === null || p.col !== col) return null;
+                  const p = place(b.startsAt, endForDisplay, date);
+                  if (p === null) return null;
                   const problems = problemsByBlock.get(b.id) ?? [];
                   const clash = conflictMessage(problems);
                   const { lane, lanes: laneCount } = lanes.get(b.id) ?? { lane: 0, lanes: 1 };
@@ -820,7 +852,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     <div
                       key={b.id}
                       className={cls}
-                      data-testid={`block-${b.id}`}
+                      data-testid={tid(`block-${b.id}`)}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
                       data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
@@ -848,35 +880,35 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       {/* the move grip: grab the top to carry it elsewhere (the
                           body drags too — the grip says where to hold it) */}
                       {b.status === 'committed' && !b.anchored && (
-                        <div className="px-cal-grip" data-testid={`move-${b.id}`} title="Drag to move" aria-hidden="true" />
+                        <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
                       )}
                       {resizing && (
-                        <span className="px-cal-block-time" data-testid={`resize-time-${b.id}`}>
+                        <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
                           {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
                           {' – '}
                           {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
                         </span>
                       )}
                       {clash && (
-                        <span className="px-cal-warn" data-testid={`conflict-${b.id}`} data-problems={problems.join(' ')}>
+                        <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
                           {/* `title` is both the hover text and the icon's accessible name */}
                           <Ic name="alert" title={clash} />
                         </span>
                       )}
                       <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
                       {b.superseded && (
-                        <span className="px-cal-block-stale" data-testid={`superseded-${b.id}`}>superseded</span>
+                        <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
                       )}
                       {b.status === 'suggested' && (
                         <span className="px-cal-block-actions">
-                          <button className="px-btn px-btn--primary" data-testid={`accept-${b.id}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.acceptSuggestion(b.id)}>✓</button>
-                          <button className="px-btn px-btn--danger" data-testid={`reject-${b.id}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.rejectSuggestion(b.id)}>✕</button>
+                          <button className="px-btn px-btn--primary" data-testid={tid(`accept-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.acceptSuggestion(b.id)}>✓</button>
+                          <button className="px-btn px-btn--danger" data-testid={tid(`reject-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.rejectSuggestion(b.id)}>✕</button>
                         </span>
                       )}
                       {b.status === 'committed' && !b.anchored && (
                         <div
                           className="px-cal-resize"
-                          data-testid={`resize-${b.id}`}
+                          data-testid={tid(`resize-${b.id}`)}
                           title="Drag to change how long"
                           onMouseDown={(e) => {
                             if (e.button !== 0) return;
@@ -940,7 +972,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     on the overlay rather than per cell, because a snapped drop
                     can start anywhere inside an hour (or, once grabbed
                     mid-block, inside the one above it). */}
-                {drag && (
+                {drag && live && (
                   <div
                     className="px-cal-drop"
                     data-testid={`drop-col-${col}`}
@@ -1010,6 +1042,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             </div>
             );
           })}
+          </div>
         </div>
         ))}
         </div>
