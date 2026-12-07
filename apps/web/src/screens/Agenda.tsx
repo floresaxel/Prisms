@@ -101,11 +101,32 @@ interface DragState {
    * shape on the grid yet to hold.
    */
   grabOffsetMin: number;
+  /**
+   * The floating copy is the block it will become: a day column wide, its
+   * length tall, held at the point it was grabbed (`grabX` px from its left;
+   * its top sits `grabOffsetMin` above the pointer) — so over the week it lines
+   * up with the snapped outline of where it would land.
+   */
+  ghostW: number;
+  grabX: number;
+  /** Grey like a placed block whose task reaches no vision (§12.2). */
+  grey: boolean;
 }
 
-/** Offset from the cursor so the card never sits under the pointer itself. */
-const GHOST_DX = 14;
-const GHOST_DY = 12;
+/** A day column's width when none can be measured (tests, first frame). */
+const GHOST_FALLBACK_W = 140;
+
+/** "45m", "1h", "1h 30m" — the length a floating block will take on the grid. */
+function fmtGhostLength(ms: number): string {
+  const min = Math.max(0, Math.round(ms / MS_PER_MIN));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+/** Height of a block of `ms`, as the grid draws it (never under 16px, never past the day). */
+const blockPx = (ms: number) => Math.min(BODY_HEIGHT, Math.max(16, (ms / MS_PER_MIN / 60) * HOUR_PX));
 
 /** How far (px) a press has to travel before it counts as a drag, not a click. */
 const CLICK_SLOP = 4;
@@ -410,7 +431,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return { top, height, clipPx: top - rawTop };
   }
 
-  function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent) {
+  /** A day column's width right now, less the block's side margins. */
+  function dayColumnWidth(): number {
+    const col = calRef.current?.querySelector<HTMLElement>('.px-cal-days > .px-cal-col');
+    const w = col ? col.getBoundingClientRect().width - 6 : 0;
+    return w >= 40 ? w : GHOST_FALLBACK_W;
+  }
+
+  function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent, grey: boolean) {
+    const ghostW = dayColumnWidth();
     setDrag({
       taskId: task.id,
       durationMs: task.estimateMinutes * MS_PER_MIN,
@@ -418,14 +447,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       title,
       originX: e.clientX,
       originY: e.clientY,
-      grabOffsetMin: 0, // a list row has no height on the grid to hold on to
+      // a list row has no height on the grid to hold on to: the pointer holds
+      // the new block by the middle of its top edge, where it will start
+      grabOffsetMin: 0,
+      ghostW,
+      grabX: ghostW / 2,
+      grey,
     });
   }
   // The side list is memoised (a drag re-renders this screen once per snap line):
   // hand it a grab handler that never changes, calling the latest one.
   const grabLatest = useRef(startTaskDrag);
   grabLatest.current = startTaskDrag;
-  const grabRow = useCallback((t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e), []);
+  // an Inbox item has no vision yet, so its block will land grey
+  const grabRow = useCallback(
+    (t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e, t.kind === 'activity'),
+    [],
+  );
 
   /** Drag lookup over EVERYTHING listed, not just `tasksById` — that map is the
    *  scheduler's view (estimated tasks only), so a block on an estimate-less task
@@ -441,7 +479,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (!task) return;
     // the block's TRUE top: a block clipped at the grid's first hour reports how much was cut
     const el = e.currentTarget as HTMLElement;
-    const top = el.getBoundingClientRect().top - Number(el.dataset.clipPx ?? 0);
+    const rect = el.getBoundingClientRect();
+    const top = rect.top - Number(el.dataset.clipPx ?? 0);
+    const ghostW = rect.width >= 40 ? rect.width : dayColumnWidth();
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
@@ -453,8 +493,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       originX: e.clientX,
       originY: e.clientY,
       grabOffsetMin: ((e.clientY - top) / HOUR_PX) * 60,
+      ghostW,
+      grabX: Math.min(ghostW, Math.max(0, e.clientX - rect.left)),
+      grey: !block.justified,
     });
   }
+
+  /** Where the floating block's top-left sits for a pointer at (x, y). */
+  const ghostAt = (d: DragState, x: number, y: number) =>
+    `translate3d(${Math.round(x - d.grabX)}px, ${Math.round(y - (d.grabOffsetMin / 60) * HOUR_PX)}px, 0)`;
 
   /**
    * The card that follows the cursor. Positioned IMPERATIVELY on mousemove: the
@@ -468,7 +515,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
       if (!el) return;
-      el.style.transform = `translate3d(${e.clientX + GHOST_DX}px, ${e.clientY + GHOST_DY}px, 0)`;
+      el.style.transform = ghostAt(drag, e.clientX, e.clientY);
+      // over the week it settles into the snapped slot (the drop preview draws
+      // it there, times and all), so the free-floating copy fades out
+      el.classList.toggle('px-drag-ghost--over', e.target instanceof Element && e.target.closest('.px-cal-drop') !== null);
       // a placed block's card waits until the press is really a drag, so a
       // plain click (which selects it) does not flash a card
       if (Math.abs(e.clientX - drag.originX) > CLICK_SLOP || Math.abs(e.clientY - drag.originY) > CLICK_SLOP) el.style.visibility = 'visible';
@@ -1020,7 +1070,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       const clash = conflictMessage(problems);
                       return (
                         <div
-                          className={`px-cal-preview${clash ? ' px-cal-preview--clash' : ''}`}
+                          className={`px-cal-preview${clash ? ' px-cal-preview--clash' : drag.grey ? ' px-cal-preview--grey' : ''}`}
                           data-testid={`drop-preview-${col}`}
                           data-start-min={preview}
                           data-conflict={clash ? 'true' : 'false'}
@@ -1062,22 +1112,27 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-      {/* The grabbed item, following the cursor until it is dropped. `pointer-events:
-          none` is load-bearing: without it the card sits under the pointer and eats
+      {/* The grabbed item as the block it will become — a day column wide, its
+          length tall — floating with the cursor until it is dropped. `pointer-events:
+          none` is load-bearing: without it the block sits under the pointer and eats
           the mouseup that the calendar cell needs to receive the drop. */}
       {drag && (
         <div
           ref={ghostRef}
-          className="px-drag-ghost"
+          className={`px-drag-ghost${drag.grey ? ' px-drag-ghost--grey' : ''}`}
           data-testid="drag-ghost"
           aria-hidden="true"
           style={{
-            transform: `translate3d(${drag.originX + GHOST_DX}px, ${drag.originY + GHOST_DY}px, 0)`,
+            width: drag.ghostW,
+            height: blockPx(drag.durationMs),
+            transform: ghostAt(drag, drag.originX, drag.originY),
             visibility: drag.blockId ? 'hidden' : undefined,
           }}
         >
-          <span className="px-drag-ghost-title">{drag.title}</span>
-          <span className="px-drag-ghost-dur">{Math.round(drag.durationMs / MS_PER_MIN)}m</span>
+          <div className="px-drag-ghost-block">
+            <span className="px-drag-ghost-title">{drag.title}</span>
+            <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>
+          </div>
         </div>
       )}
     </section>

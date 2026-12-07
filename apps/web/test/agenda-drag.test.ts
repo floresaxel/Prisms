@@ -222,11 +222,21 @@ describe('the item being dragged', () => {
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
     const ghost = screen.getByTestId('drag-ghost');
     expect(ghost.textContent).toContain('Write the retro');
-    expect(ghost.textContent).toContain('60m');
-    // it starts under the cursor rather than at the origin — no first-move jump
-    expect(ghost.style.transform).toBe('translate3d(214px, 312px, 0)');
+    expect(ghost.textContent).toContain('1h');
+    // it is the block it will become: a day column wide (jsdom measures none,
+    // so the fallback) and its hour tall
+    expect(ghost.style.width).toBe('140px');
+    expect(ghost.style.height).toBe(`${px(7) - px(6)}px`);
+    // held by the middle of its top edge from the moment it is picked up — no first-move jump
+    expect(ghost.style.transform).toBe('translate3d(130px, 300px, 0)');
     fireEvent.mouseMove(window, { clientX: 260, clientY: 340 });
-    expect(ghost.style.transform).toBe('translate3d(274px, 352px, 0)');
+    expect(ghost.style.transform).toBe('translate3d(190px, 340px, 0)');
+  });
+
+  it('floats in a committed block’s colours for a task row (grey is for Inbox items)', () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
+    expect(screen.getByTestId('drag-ghost').classList.contains('px-drag-ghost--grey')).toBe(false);
   });
 
   it('lets go of the calendar when the drag ends', () => {
