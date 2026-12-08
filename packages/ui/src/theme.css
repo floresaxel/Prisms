@@ -1877,15 +1877,18 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-cl-focus { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .px-cl-x { color: var(--px-text-dim); font-size: 13px; }
 .px-cl-in { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
-/* a session review's "when": on the right, beside the multiple it is reviewed with */
-.px-sr-meta { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11.5px; color: var(--px-faint); }
+/* a session review item: "Session review · Started … · N logged" under the title */
 .px-sr-kind { color: var(--px-text-dim); }
-.px-sr-span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.px-sr-logged { margin-left: 6px; }
-/* the two things to set, stacked: the focus multiple, under it the clock-out time —
-   a small label column (× / out) so both fields start at the same x */
-.px-sr-edits { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.px-sr-edits .px-cl-x, .px-sr-out-lbl { width: 22px; text-align: right; }
+/* …and what to set, in a tight 2×2 on the right (about a third of the row):
+   × multiple | N counted
+   clocked out time | Clear
+   a label column (× / clocked out), right-aligned, so both fields start at the same x */
+.px-sr-adjust { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 5px 14px; }
+.px-sr-adjust .px-cl-x, .px-sr-out-lbl { width: 64px; text-align: right; white-space: nowrap; }
+.px-sr-adjust .px-cl-in { font-size: 12px; padding: 3px 8px; width: 52px; }
+.px-sr-adjust .px-td-spin button { height: 11px; }
+.px-sr-counted { justify-self: end; font-size: 12px; color: var(--px-text-dim); white-space: nowrap; }
+.px-sr-clear { justify-self: end; }
 .px-sr-out { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .px-sr-out-lbl { font-size: 11.5px; color: var(--px-faint); }
 .px-sr-nextday { font-size: 11.5px; color: var(--px-faint); }

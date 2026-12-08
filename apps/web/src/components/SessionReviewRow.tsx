@@ -1,8 +1,9 @@
 /**
  * A session closed with "Review later" as a regular review item on the Review
- * tab: the task, then — on the right — when it started and for how long, the
- * two things to set stacked (the focus multiple, counting at 1.0 until then,
- * and under it the clock-out time) and Clear, which saves them (a changed clock-out through
+ * tab: the task with when it started and for how long under it, then — in a
+ * tight 2×2 block on the right, about a third of the row — the focus multiple
+ * (counting at 1.0 until then) beside what it counts, and under it the clock-out
+ * time beside Clear, which saves them (a changed clock-out through
  * `timer.adjust`, the multiple through `timer.review`) and so takes the item off
  * the list. Changing either does NOT clear the item: both are kept in the row
  * until Clear, so the review can be taken a step at a time.
@@ -121,17 +122,15 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
             {s.taskTitle}
           </TaskOpenLink>
         </div>
+        <div className="px-t-meta">
+          <span className="px-sr-kind">Session review</span>
+          <span data-testid={`sr-when-${s.entry.id}`}>Started {sessionStamp(s.entry.started_at, timezone, clock)}</span>
+          <span data-testid={`sr-logged-${s.entry.id}`}>{formatMinutes(minutes)} logged</span>
+        </div>
         {shownError && <div className="px-error" role="alert" data-testid={`sr-error-${s.entry.id}`}>{shownError}</div>}
       </div>
-      <div className="px-sr-meta">
-        <span className="px-sr-kind">Session review</span>
-        <span className="px-sr-span">
-          <span data-testid={`sr-when-${s.entry.id}`}>Started {sessionStamp(s.entry.started_at, timezone, clock)}</span>
-          <span className="px-sr-logged" data-testid={`sr-logged-${s.entry.id}`}>{formatMinutes(minutes)} logged</span>
-        </span>
-      </div>
-      {/* the two things to set, stacked: the focus multiple, and under it the clock-out time */}
-      <div className="px-sr-edits">
+      {/* what to set, in a tight 2×2: the multiple and what it counts, the clock-out time and Clear */}
+      <div className="px-sr-adjust">
         <FocusStepper
           prefix="sr"
           id={s.entry.id}
@@ -143,8 +142,11 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           onStep={step}
           onCommit={commit}
         />
+        <span className="px-sr-counted px-num" data-testid={`sr-counted-${s.entry.id}`} title="Logged time × focus multiple">
+          {formatMinutes(minutes * shown)} counted
+        </span>
         <span className="px-sr-out">
-          <span className="px-sr-out-lbl" aria-hidden="true">out</span>
+          <span className="px-sr-out-lbl" aria-hidden="true">clocked out</span>
           <input
             type="text"
             inputMode="numeric"
@@ -173,15 +175,12 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
               }
             }}
           />
-          {nextDay && <span className="px-sr-nextday">next day</span>}
+          {nextDay && <span className="px-sr-nextday" title="The session ran past midnight">+1 day</span>}
         </span>
+        <button className="px-btn px-btn--sm px-btn--primary px-sr-clear" data-testid={`sr-clear-${s.entry.id}`} disabled={busy || endProblem !== null} onClick={() => void clear()}>
+          Clear
+        </button>
       </div>
-      <span className="px-cl-counted px-num" data-testid={`sr-counted-${s.entry.id}`} title="Logged time × focus multiple">
-        {formatMinutes(minutes * shown)} counted
-      </span>
-      <button className="px-btn px-btn--sm px-btn--primary" data-testid={`sr-clear-${s.entry.id}`} disabled={busy || endProblem !== null} onClick={() => void clear()}>
-        Clear
-      </button>
     </li>
   );
 }
