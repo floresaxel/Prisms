@@ -280,6 +280,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   const halfH = (await listState(page, 'worklist')).maxH;
   expect(halfH).toBeGreaterThanOrEqual(120);
   await page.setViewportSize({ width: 1280, height: 200 });
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeLessThan(halfH);
+  await page.getByTestId('worklist').evaluate((ul) => { ul.scrollTop = 0; });
   await expect.poll(async () => (await listState(page, 'worklist')).whole).toBeGreaterThanOrEqual(3);
   const minH = (await listState(page, 'worklist')).maxH;
   expect(minH).toBeLessThanOrEqual(halfH);
