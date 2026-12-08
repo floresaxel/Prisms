@@ -49,6 +49,7 @@ import {
   type MyDayItem,
   type PromoteTarget,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { ON_BREAK_TITLE } from '../break';
@@ -193,10 +194,10 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Tasks</h1>
         <span className="px-page-sub">every task in one list — captures stay Unassigned until they get a project</span>
-      </div>
+      </PageHead>
 
       <form className="px-capture" onSubmit={capture}>
         <input

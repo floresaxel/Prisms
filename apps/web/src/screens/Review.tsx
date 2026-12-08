@@ -23,6 +23,7 @@ import {
   type CommandContext,
   type ReviewItemView,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { LongSessionRow } from '../components/LongSessionRow';
 import { SessionReviewRow } from '../components/SessionReviewRow';
@@ -106,10 +107,10 @@ export function Review({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section data-testid="review-inbox">
-      <div className="px-page-head">
+      <PageHead>
         <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
         <span className="px-page-sub">everything that needs a human decision — conflicts, rejections, automation notices</span>
-      </div>
+      </PageHead>
 
       <div className="px-rv-filters">
         {pills.map((p) => (

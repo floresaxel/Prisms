@@ -57,6 +57,7 @@ import {
   type PrismsCommands,
   type PromoteTarget,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DoneCollapse } from '../components/DoneCollapse';
@@ -660,7 +661,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
       {/* the day's numbers sit in the heading as plain text, not chips: they are read, not pressed */}
-      <div className="px-page-head px-page-head--stats">
+      <PageHead className="px-page-head--stats">
         <h1>My Day</h1>
         <span className="px-page-sub">{dateLabel}</span>
         <span className="px-head-stats">
@@ -676,7 +677,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
         <div className="px-head-actions">
           <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> Open agenda</button>
         </div>
-      </div>
+      </PageHead>
 
       <div
         ref={colsRef}

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Ic, IconSprite, type IconName } from './icons';
 import { ThresholdMark } from './Mark';
+import { PageHeadSlot } from './PageHead';
 
 export interface NavItemSpec {
   /** Stable semantic id — drives `data-testid="nav-<key>"` (e2e nav helper). */
@@ -295,6 +296,8 @@ function useScrollFade(deps: readonly unknown[]) {
 export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
   const { rail, forced, pinned, peeking, togglePin, setHovering, setFocused } = useSidebar();
+  // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   /**
    * Can the mark still OPEN something? Only while the sidebar is shut by choice.
    * A rail the window forced cannot be opened at all, so offering to would be a
@@ -424,6 +427,9 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         <header className="px-topbar">
           {/* the collapse control used to live here; it belongs to the thing it
               collapses, so it now sits in the sidebar's own brand row. */}
+          {/* The page's own title row is portalled in here (PageHead); the
+              breadcrumb is only the fallback for a screen that has none. */}
+          <div className="px-topbar-head" ref={setHeadSlot} />
           <div className="px-crumb">
             <span>{breadcrumb.section}</span>
             <span className="px-crumb-sep">/</span>
@@ -436,7 +442,9 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
             {/* no avatar here: the account lives in the sidebar's foot, once */}
           </div>
         </header>
-        <main className="px-content">{children}</main>
+        <main className="px-content">
+          <PageHeadSlot.Provider value={headSlot}>{children}</PageHeadSlot.Provider>
+        </main>
       </div>
     </div>
   );

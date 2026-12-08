@@ -52,6 +52,7 @@ import {
   type CommandContext,
   type VisionColor,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
@@ -195,9 +196,9 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     if (!hydrated) return <Skeleton testId="roadmap-skeleton" rows={4} />;
     return (
       <section>
-        <div className="px-page-head">
+        <PageHead>
           <h1>Roadmap</h1>
-        </div>
+        </PageHead>
         <div className="px-rm-empty" data-testid="roadmap-empty">
           <p>
             {visions.length === 0

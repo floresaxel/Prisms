@@ -12,6 +12,7 @@ import { HabitReviewCard } from '../components/HabitReviewCard';
 import { LoggedTimeCard } from '../components/LoggedTimeCard';
 import { ProjectCompletionCard } from '../components/ProjectCompletionCard';
 import { Ic, useDashboard, useDecisionBoards, useDecisionsHydrated, useHabits, useHabitsHydrated, useIsHydrated, useNodeTree } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 function Burndown({ value }: { value: BurndownValue }) {
   const days = value.days;
@@ -58,13 +59,13 @@ export function Dashboard() {
 
   return (
     <section data-testid="dashboard">
-      <div className="px-page-head">
+      <PageHead>
         <h1>Dashboard</h1>
         {/* Vision angles (max 4, I2). Visions are made on the Vision screen. */}
         <span className="px-page-sub" data-testid="visions">
           Vision angles <span data-testid="vision-count">({visions.length})</span>: {visions.map((v) => v.title).join(', ') || 'none yet'}
         </span>
-      </div>
+      </PageHead>
 
       <div className="px-dash">
         <LoggedTimeCard now={now} tree={tree} />

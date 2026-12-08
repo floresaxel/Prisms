@@ -63,6 +63,7 @@ import {
   type BlockTagView,
   type CommandContext,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
@@ -1083,7 +1084,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Agenda</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
@@ -1135,7 +1136,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <button className="px-btn" data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
           <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
         </div>
-      </div>
+      </PageHead>
 
       <div
         className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${side ? ' px-agenda--side' : ''}`}

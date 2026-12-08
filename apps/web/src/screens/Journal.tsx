@@ -30,6 +30,7 @@ import {
   useJournalMonths,
   type CommandContext,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { prefersReducedMotion } from '../agenda-motion';
 import { DayJournalPanel } from '../components/DayJournal';
@@ -506,10 +507,10 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section className="px-journal-view">
-      <div className="px-page-head">
+      <PageHead>
         <h1>Journal</h1>
         <span className="px-page-sub">one note per day · markdown</span>
-      </div>
+      </PageHead>
 
       <div className="px-jn-bar" data-testid="journal-bar" role="toolbar" aria-label="Journal view and filters">
         <div className="px-seg" role="group" aria-label="Group notes by">
