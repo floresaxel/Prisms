@@ -567,6 +567,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: 'todo cal' 'note cal';
   align-items: stretch;
+  /* the calendar's RESTING height (set by the screen), not whatever it measures
+     mid-motion: a span change grows and shrinks its rows for a moment, and the
+     note under the list must not stretch and snap back with them */
+  height: var(--px-cal-h, auto);
 }
 .px-agenda--side .px-agenda-cal { grid-area: cal; align-self: start; }
 .px-agenda--side .px-agenda-todo { grid-area: todo; align-self: start; }
@@ -582,7 +586,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-agenda--side .px-agenda-journal .px-journal,
 .px-agenda--side .px-agenda-journal .px-journal-rich-wrap { flex: 1 0 auto; display: flex; flex-direction: column; }
 .px-agenda--side .px-agenda-journal .px-jn-field { flex: 1 0 auto; min-height: 96px; }
-/* The three-column views (1–5 days): the note, with its day log, may not run
+/* The three-column views (1–5 days): the note may not run
    past the calendar's end either — `--px-cal-h` is the calendar's height, set by
    the screen — so a long day scrolls inside its card instead of the page. */
 .px-agenda:not(.px-agenda--stack):not(.px-agenda--side) .px-agenda-journal { max-height: var(--px-cal-h, none); overflow-y: auto; overscroll-behavior: contain; }

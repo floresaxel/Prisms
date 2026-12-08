@@ -4,8 +4,8 @@
  * limited, scrolling list whose title is a dropdown of which tasks it shows — To
  * schedule (unplaced tasks, the default), Available now, All tasks, Unassigned or
  * one project's. In the week views (7 days, 2 weeks) both panels share ONE
- * column on the left instead — the list on top, the note (without its day log)
- * under it. The hour height shrinks as needed so the whole page fits the window.
+ * column on the left instead — the list on top, the note under it. The note is
+ * the writing field alone in every view; its day log belongs to the Journal tab. The hour height shrinks as needed so the whole page fits the window.
  * Hairline-separated rows, each with a three-dot grip at its
  * trailing edge to say it picks up. Every row drags onto the week: while dragging,
  * the valid time windows (core `validWindowsFor`, greedy mode) light up and
@@ -195,6 +195,90 @@ function listRowsBeside(calHeight: number, side: boolean): number {
   return Math.max(3, Math.floor(room / LIST_ROW_PX));
 }
 
+/** How long a side card takes to move and resize into a new arrangement. */
+const PANEL_MOVE_MS = 360;
+
+/**
+ * Plays each side card from the box it had into the one it has now: it slides
+ * there while its width and height ease to the new size, its content clipped
+ * to the shrinking or growing card. Positions only — a scale would squash the
+ * text. Skipped for reduced motion and for a card that did not move.
+ *
+ * The new boxes are not always final on the first frame: the list re-measures
+ * its rows once it has its new width (a ResizeObserver, after this frame's
+ * layout), and the note under it fills whatever the list leaves. So for the
+ * first few frames the move looks again at where the cards really end — every
+ * card's animation lifted off TOGETHER (the note's end depends on the list's
+ * real height, not its height mid-move) and put back within one frame, nothing
+ * painted in between — and a card whose end has changed carries on from where
+ * it is now to the new end in the time that is left.
+ */
+type Box = { left: number; top: number; width: number; height: number };
+const sameBox = (a: Box, b: Box) =>
+  Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
+const PANEL_FOLLOW_FRAMES = 12;
+const PANEL_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+
+const panelFrames = (a: Box, b: Box): Keyframe[] => [
+  { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, width: `${a.width}px`, height: `${a.height}px` },
+  { transform: 'translate(0, 0)', width: `${b.width}px`, height: `${b.height}px` },
+];
+
+function playPanelMoves(moves: Array<[HTMLElement, Box]>): void {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  interface Move {
+    el: HTMLElement;
+    to: Box;
+    keyframes: Keyframe[];
+    duration: number;
+    anim: Animation;
+  }
+  const play = (m: Move, time = 0) => {
+    const a = m.el.animate(m.keyframes, { duration: m.duration, easing: PANEL_EASE });
+    a.currentTime = time;
+    a.onfinish = a.oncancel = () => {
+      m.el.style.removeProperty('overflow');
+    };
+    return a;
+  };
+  const live: Move[] = [];
+  for (const [el, from] of moves) {
+    if (typeof el.animate !== 'function') continue;
+    const to: Box = el.getBoundingClientRect();
+    if (sameBox(from, to)) continue;
+    for (const a of el.getAnimations()) a.cancel();
+    el.style.overflow = 'hidden';
+    const m = { el, to, keyframes: panelFrames(from, to), duration: PANEL_MOVE_MS } as Move;
+    m.anim = play(m);
+    live.push(m);
+  }
+  if (live.length === 0) return;
+  let checks = 0;
+  const follow = () => {
+    const running = live.filter((m) => m.anim.playState === 'running');
+    if (running.length === 0 || ++checks > PANEL_FOLLOW_FRAMES) return;
+    const now = running.map((m) => m.el.getBoundingClientRect() as Box);
+    const times = running.map((m) => Number(m.anim.currentTime ?? 0));
+    for (const m of running) {
+      m.anim.onfinish = m.anim.oncancel = null;
+      m.anim.cancel();
+    }
+    const ends = running.map((m) => m.el.getBoundingClientRect() as Box);
+    running.forEach((m, k) => {
+      const end = ends[k]!;
+      if (sameBox(end, m.to)) {
+        m.anim = play(m, times[k]);
+        return;
+      }
+      m.to = end;
+      m.keyframes = panelFrames(now[k]!, end);
+      m.duration = Math.max(80, m.duration - times[k]!);
+      m.anim = play(m);
+    });
+    requestAnimationFrame(follow);
+  };
+  requestAnimationFrame(follow);
+}
 function fmtHour(h: number): string {
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
@@ -437,9 +521,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setPageOffset(target);
   };
 
+  // The two side cards move with a span change rather than jumping: the five-
+  // day view has them either side of the week, the week views stack them on
+  // the left. Where each card IS is read here, before the change; once React
+  // has laid out the new arrangement — and the hours have been refitted, a
+  // render later — each card is played from its old box into its new one.
+  const journalRef = useRef<HTMLDivElement | null>(null);
+  const todoRef = useRef<HTMLDivElement | null>(null);
+  const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
+  useLayoutEffect(() => {
+    const from = panelsFrom.current;
+    panelsFrom.current = null;
+    if (!from) return;
+    // a frame later the refit (a second, synchronous render) has landed, and
+    // nothing has been painted yet
+    const raf = requestAnimationFrame(() => {
+      playPanelMoves(from);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [span]);
+
   const chooseSpan = (value: number) => {
     if (value === span) return;
     const next = agendaLayout(width, value);
+    panelsFrom.current = [journalRef.current, todoRef.current]
+      .filter((el): el is HTMLDivElement => el !== null)
+      .map((el) => [el, el.getBoundingClientRect()]);
     // pages are span-sized, so the old offset means something else: back to today
     startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount)));
     setRangeDir(null);
@@ -863,10 +970,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         data-hour-px={hourPx}
         style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* journal / scheduled-task tags panel (left). In the week views it is
-            the lower half of the left column, under the list: the note alone,
-            without the day's clocked log, and it scrolls inside its card. */}
-        <div className="px-agenda-journal">
+        {/* journal / scheduled-task tags panel (left). The note alone — the day's
+            clocked log is the Journal tab's — and in the week views it is the
+            lower half of the left column, under the list, scrolling in its card. */}
+        <div className="px-agenda-journal" ref={journalRef}>
           {selectedBlock ? (
             <>
               <div className="px-why-inline" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -881,7 +988,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // (export, delete) belongs to the Journal screen. NoteSwap holds the
             // outgoing day on screen long enough to fade it out.
             <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={!side} />
+              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
             </NoteSwap>
           )}
         </div>
@@ -1188,7 +1295,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
         {/* the task list (right; top-left in the week views): its title picks which list — every row drags onto the week */}
-        <div className="px-agenda-todo">
+        <div className="px-agenda-todo" ref={todoRef}>
           <AgendaTaskList
             rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
             todo={agenda.todo}
