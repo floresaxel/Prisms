@@ -65,8 +65,19 @@ export function weekNumberOf(isoDate: string, format: WeekFormat = DEFAULT_WEEK_
 /** Compact week badge for a `YYYY-MM-DD` date, e.g. `'W49'`. Returns `''` for invalid dates. */
 export function formatWeekNumber(isoDate: string, format: WeekFormat = DEFAULT_WEEK_FORMAT): string {
   const { week } = weekNumberOf(isoDate, format);
-  if (week <= 0) return '';
-  return `W${String(week).padStart(2, '0')}`;
+  return week > 0 ? `W${week}` : '';
+}
+
+/**
+ * Compact week range identifier for an inclusive `from`–`to` span (`'W49'` when
+ * both ends fall in the same week, `'W49–W50'` when they span multiple weeks).
+ */
+export function formatWeekRange(from: string, to: string, format: WeekFormat = DEFAULT_WEEK_FORMAT): string {
+  const a = weekNumberOf(from, format);
+  const b = weekNumberOf(to, format);
+  if (a.week <= 0 || b.week <= 0) return '';
+  if (a.year === b.year && a.week === b.week) return `W${a.week}`;
+  return `W${a.week}–W${b.week}`;
 }
 
 const store = createLocalPref(WEEK_FORMAT_KEY, DEFAULT_WEEK_FORMAT, isWeekFormat);

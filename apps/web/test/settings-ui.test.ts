@@ -220,7 +220,7 @@ describe('Settings screen — Week format & Country preset bundle', () => {
     render(createElement(Settings, { ctx: CTX }));
 
     const weekSelect = screen.getByTestId('settings-week-format') as HTMLSelectElement;
-    const todaySample = /^W\d{2}$/;
+    const todaySample = /^W\d{1,2}$/;
     const optionTexts = Array.from(weekSelect.options).map((o) => o.textContent ?? '');
     expect(optionTexts[0]).toContain('ISO (Mon–Sun)');
     expect(optionTexts[1]).toContain('US (Sun–Sat)');

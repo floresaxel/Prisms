@@ -90,6 +90,12 @@ describe('week number', () => {
     // Greenwich. If that crept in, this Monday would report the previous week.
     expect(isoWeek('2026-08-17')).toBe(34);
   });
+
+  it('honours US (Sun–Sat) week numbering when asked', () => {
+    // Sun 2026-12-06 .. Sat 2026-12-12 is one US week (W50), whereas in ISO Sunday ends W49.
+    expect(fmt('2026-12-06', '2026-12-12', 'week', 'iso')).toBe('Weeks 49–50');
+    expect(fmt('2026-12-06', '2026-12-12', 'week', 'us')).toBe('Week 50');
+  });
 });
 
 describe('dates — what the header used to say', () => {
