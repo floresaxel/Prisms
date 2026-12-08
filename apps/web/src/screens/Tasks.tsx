@@ -195,7 +195,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
       <div className="px-page-head">
         <h1>Tasks</h1>
-        <span className="px-page-sub">every task in one list — captures stay Unassigned until they get a project</span>
       </div>
 
       <form className="px-capture" onSubmit={capture}>
