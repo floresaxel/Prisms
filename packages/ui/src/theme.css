@@ -2403,7 +2403,35 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 .px-shape-cell--task { --px-shape-mix: 6%; }
 .px-shape-cell--done { --px-shape-mix: 22%; }
 .px-shape-cell--off { opacity: 0; pointer-events: none; }
-.px-shape-t { display: block; font-size: 12px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Progressive Vision Shape: when lower layers are missing, blur only the root
+   bar's shape/edges via ::before so the label stays crisp and readable. */
+.px-shape-cell--soft {
+  background: transparent;
+  overflow: visible;
+}
+.px-shape-cell--soft::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--px-shape-c) var(--px-shape-mix), var(--px-surface));
+  filter: blur(var(--px-shape-blur, 0px));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--px-shape-c) 22%, transparent);
+  pointer-events: none;
+  z-index: 0;
+  transition: filter 280ms ease-out, opacity 280ms ease-out, box-shadow 280ms ease-out;
+}
+.px-shape-cell--stage-0::before { opacity: 0.78; }
+.px-shape-cell--stage-1::before { opacity: 0.87; }
+.px-shape-cell--stage-2::before { opacity: 0.94; }
+.px-shape-cell--soft .px-shape-t,
+.px-shape-cell--soft .px-shape-s,
+.px-shape-cell--soft .px-shape-bar { position: relative; z-index: 1; }
+.px-shape-cell--or-alt {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--px-shape-c) 45%, transparent);
+  opacity: 0.82;
+}
+.px-shape-t { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 560; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-shape-cell--vision .px-shape-t { font-weight: 640; }
 .px-shape-cell--done .px-shape-t::before { content: '✓ '; color: var(--px-shape-c); }
 .px-shape-s { display: block; font-size: 10.5px; color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
@@ -2411,13 +2439,23 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 .px-shape-cell--tight { padding: 0; }
 .px-shape-cell--tight .px-shape-t, .px-shape-cell--tight .px-shape-s { display: none; }
 @keyframes px-shape-in { from { opacity: 0; } }
+.px-shape-layerbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  margin-top: 12px; padding: 9px 12px; border-radius: 9px;
+  background: color-mix(in srgb, var(--px-shape-c) 6%, var(--px-surface));
+  border: 1px dashed color-mix(in srgb, var(--px-shape-c) 32%, var(--px-border));
+  font-size: 12px; color: var(--px-text-dim);
+}
+.px-shape-layer-msg { flex: 1 1 200px; line-height: 1.45; }
+.px-shape-addform { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.px-shape-add-in { padding: 4px 9px; font-size: 12.5px; min-width: 170px; border-radius: 7px; }
 .px-shape-detail { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px; border-radius: 9px; background: var(--px-surface-2); font-size: 12.5px; min-height: 46px; }
 .px-shape-kind { font-size: 10.5px; font-weight: 640; letter-spacing: 0.5px; text-transform: uppercase; color: var(--px-shape-c); }
 .px-shape-name { font-weight: 600; }
 .px-shape-nums { color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
 .px-shape-open { margin-left: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .px-shape-cell, .px-shape-bar { transition: none; animation: none; }
+  .px-shape-cell, .px-shape-cell--soft::before, .px-shape-bar { transition: none; animation: none; }
 }
 
 /* The Shape card's sunburst view (components/VisionSunburst.tsx), cut from the
@@ -2458,7 +2496,13 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 .px-sun-lbl { font-size: 11px; font-weight: 560; fill: var(--px-text); pointer-events: none; user-select: none; transition: opacity 260ms 60ms; }
 .px-sun-node--roadmap .px-sun-lbl { font-weight: 620; }
 .px-sun-svg[data-moving] .px-sun-lbl { opacity: 0; transition: opacity 80ms; }
+.px-sun-core-group { transition: opacity 260ms ease-out; }
+.px-sun-core-halo { fill: color-mix(in srgb, var(--px-shape-c) 14%, var(--px-surface)); opacity: 0.75; }
 .px-sun-core { fill: color-mix(in srgb, var(--px-shape-c) 9%, var(--px-surface)); transition: fill 150ms; }
+.px-sun-core-group--soft .px-sun-core { fill: color-mix(in srgb, var(--px-shape-c) 22%, var(--px-surface)); }
+.px-sun-node--or-alt .px-sun-seg { stroke-dasharray: 4 3; opacity: 0.8; }
+.px-sun-side-empty { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--px-text-dim); }
+.px-sun-row--or-alt .px-sun-track i { opacity: 0.65; }
 .px-sun-chart:has(.px-sun-center--up:hover) .px-sun-core,
 .px-sun-chart:has(.px-sun-center--up:focus-visible) .px-sun-core { fill: color-mix(in srgb, var(--px-shape-c) 18%, var(--px-surface)); }
 .px-sun-core-track { fill: color-mix(in srgb, var(--px-shape-c) 16%, var(--px-surface)); fill-rule: evenodd; }
@@ -2500,7 +2544,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 .px-sun-track i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--px-shape-c) 55%, var(--px-surface)); transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1); animation: px-sun-bar-in 520ms cubic-bezier(0.4, 0, 0.2, 1) 120ms backwards; }
 .px-sun-row-pc { width: 64px; font-size: 10.5px; color: var(--px-faint); font-variant-numeric: tabular-nums; text-align: right; }
 @media (prefers-reduced-motion: reduce) {
-  .px-sun-node, .px-sun-seg, .px-sun-lbl, .px-sun-center-in, .px-sun-row, .px-sun-track i { transition: none; animation: none; }
+  .px-sun-node, .px-sun-seg, .px-sun-lbl, .px-sun-center-in, .px-sun-row, .px-sun-track i, .px-sun-core-group { transition: none; animation: none; }
 }
 
 /* ── Plan › Roadmap (screens/Roadmap.tsx + components/RoadmapViews.tsx). The
@@ -2989,9 +3033,39 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-vd-preview { font-size: 13px; font-weight: 560; }
 .px-vd-err { color: var(--px-danger); font-size: 12px; margin: 8px 0 0; }
 
-/* a roadmap chip (Plan › Vision's Roadmaps card) */
-.px-rm-chip { font: inherit; font-size: 12px; font-weight: 560; border: 1px solid; border-radius: 20px; padding: 3px 11px; cursor: pointer; }
-.px-rm-chip--on { font-weight: 640; }
+/* a roadmap chip (Plan › Vision's Roadmaps card) and OR-plan branches */
+.px-mgr-roadmaps { display: flex; flex-direction: column; gap: 10px; }
+.px-rm-chip-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.px-rm-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; font-weight: 560; border: 1px solid; border-radius: 20px; padding: 3px 11px; cursor: pointer; }
+.px-rm-chip--on, .px-rm-chip--lead { font-weight: 640; }
+.px-rm-chip-pct { font-size: 11px; opacity: 0.78; font-variant-numeric: tabular-nums; }
+.px-rm-alt-btn {
+  font: inherit; font-size: 10.5px; font-weight: 600; color: var(--px-text-dim);
+  background: var(--px-surface); border: 1px dashed var(--px-border-2); border-radius: 999px;
+  padding: 2px 7px; cursor: pointer; white-space: nowrap;
+}
+.px-rm-alt-btn:hover:not(:disabled) { border-style: solid; border-color: var(--px-accent); color: var(--px-accent); background: var(--px-blue-bg); }
+.px-rm-alt-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.px-or-badge {
+  display: inline-flex; align-items: center; flex: none;
+  font-size: 10px; font-weight: 640; letter-spacing: 0.3px; text-transform: uppercase;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--px-surface-2); color: var(--px-text-dim); border: 1px solid var(--px-border);
+}
+.px-or-badge--lead { background: var(--px-green-bg); color: var(--px-green); border-color: var(--px-green-brd); }
+.px-or-group {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--px-surface-2); border: 1px solid var(--px-border);
+}
+.px-or-group-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.px-or-group-note { font-size: 11.5px; color: var(--px-text-dim); }
+.px-or-group-chips { align-items: center; }
+.px-or-branch { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.px-or-sep {
+  font-size: 10.5px; font-weight: 650; letter-spacing: 0.5px; color: var(--px-faint);
+  padding: 1px 6px; border-radius: 999px; background: var(--px-surface); border: 1px solid var(--px-border);
+}
 
 /* inline create-a-roadmap / create-a-vision forms */
 .px-rm-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 14px; background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow); }

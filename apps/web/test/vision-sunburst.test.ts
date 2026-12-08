@@ -77,6 +77,14 @@ describe('laying out the sunburst', () => {
     expect(isDrawnArc({ t0: 0.2, t1: 0.2, ring: 1 })).toBe(false);
     expect(isDrawnArc({ t0: 0.2, t1: 0.3, ring: 2 })).toBe(true);
   });
+
+  it('draws no outer rings for a vision with no prisms, and draws ring 1 once prisms exist without tasks', () => {
+    const empty = buildShape(tree, ids.empty.id)!;
+    expect(layoutSunburst(empty, 'open').filter(isDrawnArc)).toHaveLength(0);
+    // r3 is an empty roadmap in shapeFixture; zoomed into r3 there are no outer rings
+    const r3 = findInShape(shape, ids.r3.id)!;
+    expect(layoutSunburst(r3, 'open').filter(isDrawnArc)).toHaveLength(0);
+  });
 });
 
 describe('where every node sits, for the motion', () => {

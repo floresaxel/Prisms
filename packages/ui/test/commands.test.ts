@@ -232,4 +232,57 @@ describe('createCommands — special cases', () => {
     expect(commands[0]).toMatchObject({ name: 'score.set', payload: { id: SCORE, criterion_id: CRITERION, project_id: PROJECT, score: 4 } });
     expect(effects[0]).toMatchObject({ table: 'decision_scores', row_id: SCORE, op: 'insert' });
   });
+
+  it('createRoadmap & createMilestone preserve descriptions and attributes, and copyRoadmapExtras copies steps and positions', async () => {
+    const { store, commands, effects } = captureStore();
+    store.replicaRows = async (table) => {
+      if (table === 'task_steps') {
+        return [
+          { id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd', user_id: 'u1', task_id: TASK, title: 'Step 1', done: 1, sort_order: 'a0', deleted_at: null },
+        ];
+      }
+      if (table === 'diagram_layouts') {
+        return [
+          { id: LAYOUT, user_id: 'u1', diagram_id: DIAGRAM, node_id: PROJECT, x: 120, y: 80, group_id: null, collapsed: 0, deleted_at: null },
+        ];
+      }
+      return [];
+    };
+
+    const cmds = createCommands(store, ctx, deps());
+    const rmId = await cmds.createRoadmap({
+      visionId: PARENT,
+      title: 'Alt plan',
+      sortOrder: 'a1',
+      description: 'Desc',
+      attributes: { or_group_id: 'g1', alternate_of_id: DIAGRAM },
+    });
+    const msId = await cmds.createMilestone({ projectId: PROJECT, title: 'M1', sortOrder: 'a0', description: 'Check' });
+    const newTaskId = 'eeeeeeee-eeee-7eee-8eee-eeeeeeeeeeee';
+    const newProjId = 'ffffffff-ffff-7fff-8fff-ffffffffffff';
+    await cmds.createTask({ id: newTaskId, parentId: msId, title: 'T1', sortOrder: 'a0', description: 'Notes', startDate: '2026-07-01', dueDate: '2026-07-05' });
+    await cmds.copyRoadmapExtras(DIAGRAM, rmId, new Map([[TASK, newTaskId], [PROJECT, newProjId]]));
+
+    expect(commands[0]).toMatchObject({
+      name: 'node.create',
+      payload: { id: rmId, node_type: 'roadmap', description: 'Desc', attributes: { or_group_id: 'g1', alternate_of_id: DIAGRAM } },
+    });
+    expect(commands[1]).toMatchObject({
+      name: 'node.create',
+      payload: { id: msId, parent_id: PROJECT, node_type: 'milestone', description: 'Check' },
+    });
+    expect(commands[2]).toMatchObject({
+      name: 'node.create',
+      payload: { id: newTaskId, parent_id: msId, node_type: 'task', start_date: '2026-07-01', due_date: '2026-07-05' },
+    });
+    expect(commands[3]).toMatchObject({
+      name: 'step.add',
+      payload: { task_id: newTaskId, title: 'Step 1', sort_order: 'a0' },
+    });
+    expect(commands[4]).toMatchObject({
+      name: 'layout.set_position',
+      payload: { diagram_id: rmId, node_id: newProjId, x: 120, y: 80 },
+    });
+    expect(effects.some((e) => e.table === 'nodes' && e.row_id === rmId)).toBe(true);
+  });
 });

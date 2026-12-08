@@ -10,6 +10,7 @@
  */
 import { createElement } from 'react';
 
+import { buildTreeIndex, SYNC_ROW_DEFAULTS, type Node, type TreeIndex } from '@prisms/core';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,10 +21,21 @@ import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
 
-function mount(visionId = ids.v.id) {
+function mount(
+  visionId = ids.v.id,
+  opts: { tree?: TreeIndex; onAddPrism?: (title: string) => void | Promise<void> } = {},
+) {
   const onNavigate = vi.fn();
-  render(createElement(VisionShape, { tree, visionId, color: '#4f46e5', onNavigate }));
-  return { onNavigate };
+  const result = render(
+    createElement(VisionShape, {
+      tree: opts.tree ?? tree,
+      visionId,
+      color: '#4f46e5',
+      onNavigate,
+      onAddPrism: opts.onAddPrism,
+    }),
+  );
+  return { onNavigate, ...result };
 }
 
 const cell = (id: string) => screen.queryByTestId(`shape-cell-${id}`);
@@ -140,10 +152,100 @@ describe('the Shape card', () => {
     expect(detail()).toContain('Write ch. 11');
   });
 
-  it('explains itself instead of drawing an empty chart', () => {
-    mount(ids.empty.id);
-    expect(screen.getByTestId('shape-empty').textContent).toContain('Nothing to chart yet');
-    expect(screen.queryByTestId('shape-trail')).toBeNull();
+  it('always draws the Vision Shape chart with soft/blurry edges and inline Add prism when layers are missing', () => {
+    const onAddPrism = vi.fn();
+    mount(ids.empty.id, { onAddPrism });
+    expect(screen.queryByTestId('shape-empty')).toBeNull();
+    expect(screen.getByTestId('shape-trail')).not.toBeNull();
+    expect(screen.getByTestId('vis-shape').dataset.shapeStage).toBe('0');
+
+    // Icicle root bar is rendered with soft/blurry edges and no outer rows
+    const rootCell = cell(ids.empty.id)!;
+    expect(rootCell.className).toContain('px-shape-cell--soft');
+    expect(Number(rootCell.dataset.blur)).toBeGreaterThan(0);
+
+    // Switch to Sunburst: center pentagon has SVG blur and no outer rings
+    fireEvent.click(screen.getByTestId('shape-view-sunburst'));
+    const core = screen.getByTestId('shape-sunburst-core');
+    expect(core.dataset.stage).toBe('0');
+    expect(Number(core.dataset.blur)).toBeGreaterThan(0);
+    expect(core.getAttribute('filter')).toMatch(/^url\(#/);
+    expect(screen.getByTestId('shape-sunburst-empty-side')).not.toBeNull();
+
+    // Inline "Add prism" action right inside the Shape card
+    fireEvent.click(screen.getByTestId('shape-add-prism'));
+    const input = screen.getByTestId('shape-add-prism-input');
+    fireEvent.change(input, { target: { value: 'First prism' } });
+    fireEvent.click(screen.getByTestId('shape-add-prism-submit'));
+    expect(onAddPrism).toHaveBeenCalledWith('First prism');
+  });
+
+  it('progressively sharpens the center pentagon / root bar as prisms, projects, and tasks are added', () => {
+    const T0 = '2026-01-01T00:00:00Z';
+    const u = (n: number) => `00000000-0000-4000-7000-${n.toString().padStart(12, '0')}`;
+    const mk = (id: number, node_type: Node['node_type'], title: string, parent_id: string | null): Node => ({
+      id: u(id), user_id: u(0), created_at: T0, updated_at: T0, deleted_at: null, ...SYNC_ROW_DEFAULTS,
+      parent_id, node_type, title, description: '', sort_order: `a${id}`,
+      start_date: null, due_date: null, estimate_minutes: node_type === 'task' ? 60 : null,
+      completed_at: null, completion_disposition: null, completed_in_block_id: null, habit_id: null, attributes: {},
+    });
+    const v = mk(1, 'vision', 'V', null);
+    const r = mk(2, 'roadmap', 'R1', v.id);
+    const p = mk(3, 'project', 'P1', r.id);
+    const t = mk(4, 'task', 'T1', p.id);
+
+    const { rerender } = mount(v.id, { tree: buildTreeIndex([v]) });
+    fireEvent.click(screen.getByTestId('shape-view-sunburst'));
+    const blur0 = Number(screen.getByTestId('shape-sunburst-core').dataset.blur);
+    expect(screen.queryByTestId(`shape-arc-${r.id}`)).toBeNull();
+
+    rerender(createElement(VisionShape, { tree: buildTreeIndex([v, r]), visionId: v.id, color: '#4f46e5', onNavigate: vi.fn() }));
+    const blur1 = Number(screen.getByTestId('shape-sunburst-core').dataset.blur);
+    expect(blur1).toBeLessThan(blur0);
+    expect(screen.getByTestId(`shape-arc-${r.id}`)).not.toBeNull();
+
+    rerender(createElement(VisionShape, { tree: buildTreeIndex([v, r, p]), visionId: v.id, color: '#4f46e5', onNavigate: vi.fn() }));
+    const blur2 = Number(screen.getByTestId('shape-sunburst-core').dataset.blur);
+    expect(blur2).toBeLessThan(blur1);
+    expect(screen.getByTestId(`shape-arc-${p.id}`)).not.toBeNull();
+
+    rerender(createElement(VisionShape, { tree: buildTreeIndex([v, r, p, t]), visionId: v.id, color: '#4f46e5', onNavigate: vi.fn() }));
+    const core3 = screen.getByTestId('shape-sunburst-core');
+    expect(Number(core3.dataset.blur)).toBe(0);
+    expect(core3.getAttribute('filter')).toBeNull();
+    expect(screen.queryByTestId('shape-missing-bar')).toBeNull();
+  });
+
+  it('indicates OR-plan branches and the leading OR path in Icicle, Sunburst, and Detail', () => {
+    const T0 = '2026-01-01T00:00:00Z';
+    const u = (n: number) => `00000000-0000-4000-6000-${n.toString().padStart(12, '0')}`;
+    const mk = (id: number, node_type: Node['node_type'], title: string, parent_id: string | null, extra: Partial<Node> = {}): Node => ({
+      id: u(id), user_id: u(0), created_at: T0, updated_at: T0, deleted_at: null, ...SYNC_ROW_DEFAULTS,
+      parent_id, node_type, title, description: '', sort_order: `a${id}`,
+      start_date: null, due_date: null, estimate_minutes: node_type === 'task' ? 60 : null,
+      completed_at: null, completion_disposition: null, completed_in_block_id: null, habit_id: null, attributes: {}, ...extra,
+    });
+    const v = mk(1, 'vision', 'Ship book', null);
+    const r1 = mk(2, 'roadmap', 'Traditional', v.id, { attributes: { or_group_id: 'g1' } });
+    const p1 = mk(3, 'project', 'Query', r1.id);
+    const t1 = mk(4, 'task', 'Done task', p1.id, { completed_at: T0, completion_disposition: 'completed' });
+    const t2 = mk(5, 'task', 'Open task', p1.id);
+    const r2 = mk(6, 'roadmap', 'Self-publish', v.id, { attributes: { or_group_id: 'g1', alternate_of_id: r1.id } });
+    const p2 = mk(7, 'project', 'Format', r2.id);
+    const t3 = mk(8, 'task', 'Layout', p2.id);
+
+    mount(v.id, { tree: buildTreeIndex([v, r1, p1, t1, t2, r2, p2, t3]) });
+    expect(cell(r1.id)!.dataset.orLeading).toBe('true');
+    expect(cell(r2.id)!.dataset.orLeading).toBe('false');
+    expect(cell(r1.id)!.textContent).toContain('OR · Leading');
+    expect(detail()).toContain('50% complete');
+
+    fireEvent.mouseEnter(cell(r1.id)!);
+    expect(screen.getByTestId('shape-detail-or').textContent).toContain('Leading');
+
+    fireEvent.click(screen.getByTestId('shape-view-sunburst'));
+    expect(screen.getByTestId('shape-center').textContent).toContain('50%');
+    expect(screen.getByTestId(`shape-row-${r1.id}`).textContent).toContain('OR · Leading');
   });
 
   it('draws nothing for a vision that is not in the tree', () => {
