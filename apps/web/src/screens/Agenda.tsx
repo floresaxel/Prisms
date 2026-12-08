@@ -69,7 +69,7 @@ import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
-import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from '../components/pentagon';
+import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -85,12 +85,21 @@ const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SPAN_KEY = 'prisms.agenda.span';
 
 /**
- * The now line's leading mark: the app's pentagon, point up. The viewBox is
- * centred on the pentagon's middle (not its circumcentre) so CSS can centre the
- * box on the line and the shape sits visually on it.
+ * The now line's leading mark: the app's pentagon turned on its side — a point
+ * to the LEFT, a flat vertical face to the right where the line begins (the
+ * point-up pentagon mirrored across its diagonal, so its flat base becomes that
+ * face). Corners are rounded by a round-joined stroke of the same red; the
+ * viewBox carries the stroke's half-width all round, so its right edge IS the
+ * face's outer edge and its vertical middle IS the line.
  */
-const NOW_MARK_PATH = pentagonRing(1);
-const NOW_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} ${-1} ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
+const NOW_MARK_ROUND = 0.28; // corner radius, in circumradius units
+const NOW_MARK_PATH = `M${PENTAGON_VERTICES.map(([x, y]) => `${y.toFixed(4)} ${x.toFixed(4)}`).join('L')}Z`;
+const NOW_MARK_VIEWBOX = [
+  -1 - NOW_MARK_ROUND,
+  -PENTAGON_WIDTH / 2 - NOW_MARK_ROUND,
+  1 + PENTAGON_INRADIUS + 2 * NOW_MARK_ROUND,
+  PENTAGON_WIDTH + 2 * NOW_MARK_ROUND,
+].join(' ');
 
 interface DragState {
   taskId: string;
@@ -863,7 +872,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     style={{ top: (nowMin / 60) * HOUR_PX }}
                   >
                     <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
-                      <path d={NOW_MARK_PATH} />
+                      <path d={NOW_MARK_PATH} strokeWidth={2 * NOW_MARK_ROUND} strokeLinejoin="round" />
                     </svg>
                   </div>
                 )}

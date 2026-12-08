@@ -662,7 +662,10 @@ describe('the now line', () => {
     mount();
     const mark = screen.getByTestId('now-mark');
     expect(screen.getByTestId('now-line').contains(mark)).toBe(true);
-    expect(mark.querySelector('path')!.getAttribute('d')!.match(/[ML]/g)).toHaveLength(5); // five corners
+    const d = mark.querySelector('path')!.getAttribute('d')!;
+    expect(d.match(/[ML]/g)).toHaveLength(5); // five corners
+    expect(d.startsWith('M-1.0000 0.0000')).toBe(true); // a point to the left, so a flat face meets the line
+    expect(mark.querySelector('path')!.getAttribute('stroke-linejoin')).toBe('round'); // rounded corners
   });
 
   it('steps when the clock’s minute does', () => {
