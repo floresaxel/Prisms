@@ -301,9 +301,20 @@ function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: strin
 
 export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
+  // Ticks ON the minute (first tick at the next :00 seconds, then every 60 s),
+  // so the now line steps when the clock's minute does rather than up to a
+  // minute late.
   useEffect(() => {
-    const t = setInterval(() => setNow(asEpochMillis(Date.now())), 60_000);
-    return () => clearInterval(t);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(asEpochMillis(Date.now()));
+    const first = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000));
+    return () => {
+      clearTimeout(first);
+      if (interval !== undefined) clearInterval(interval);
+    };
   }, []);
 
   const [pageOffset, setPageOffset] = useState(0);
@@ -450,6 +461,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // fixed — independent of the browsed week.
   const todayDate = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
   const journalDay = selectedDay ?? todayDate;
+
+  /**
+   * The current time as minutes from the top of the grid, for the now line on
+   * today's column — null outside the hours the grid shows.
+   */
+  const nowMin = useMemo(() => {
+    const min = (now - localInstant(todayDate, GRID_START_HOUR, tz)) / MS_PER_MIN;
+    return min >= 0 && min <= BODY_MINUTES ? min : null;
+  }, [now, todayDate, tz]);
 
   // §7.3/D3: hold the visible week's month(s) — a week can span two, so subscribe
   // BOTH — so the day-header note dots reflect synced notes. Lazy: nothing outside
@@ -931,6 +951,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
                   <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
                 ))}
+
+                {/* the current time, calendar-style: a red rule with a dot at
+                    its leading edge, over today's column only. It sits above the
+                    blocks but takes no pointer, so it never blocks a click. */}
+                {date === todayDate && nowMin !== null && (
+                  <div
+                    className="px-cal-now"
+                    data-testid={tid('now-line')}
+                    data-now-min={Math.floor(nowMin)}
+                    role="img"
+                    aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
+                    style={{ top: (nowMin / 60) * HOUR_PX }}
+                  />
+                )}
 
                 {/* history layer: past time entries */}
                 {agenda.entries.map((e) => {

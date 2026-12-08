@@ -672,3 +672,37 @@ describe('adding a task by clicking an empty slot', () => {
     expect(draft()).toBeNull();
   });
 });
+
+describe('the now line', () => {
+  const ALL_TIMERS = { toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] } as const;
+
+  it('crosses today’s column, and only today’s, at the current minute', () => {
+    mount();
+    const line = screen.getByTestId('now-line');
+    expect(screen.getByTestId('day-body-0').contains(line)).toBe(true); // col 0 is today
+    expect(document.querySelectorAll('.px-cal-now')).toHaveLength(1);
+    expect(line.dataset.nowMin).toBe('360'); // noon, 6 hours into the 6am grid
+    expect(line.style.top).toBe(`${px(12)}px`);
+    expect(line.getAttribute('aria-label')).toBe('Now, 12pm');
+  });
+
+  it('steps when the clock’s minute does', () => {
+    vi.useRealTimers();
+    vi.useFakeTimers(ALL_TIMERS);
+    vi.setSystemTime(new Date('2026-05-08T12:00:30.000Z'));
+    mount();
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('360');
+    act(() => void vi.advanceTimersByTime(30_000)); // 12:01:00 on the dot
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('361');
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('362');
+  });
+
+  it('is not drawn outside the hours the grid shows', () => {
+    vi.useRealTimers();
+    vi.useFakeTimers(ALL_TIMERS);
+    vi.setSystemTime(new Date('2026-05-08T23:15:00.000Z'));
+    mount();
+    expect(screen.queryByTestId('now-line')).toBeNull();
+  });
+});

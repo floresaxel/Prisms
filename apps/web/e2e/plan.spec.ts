@@ -70,25 +70,23 @@ test('Plan › Vision manages one vision at a time: create, rename, edit, reorde
   // --- the nav item exists, in the Plan group, ABOVE Projects ---
   await goto(page, 'vision');
   await expect(page.getByTestId('vis-detail')).toHaveAttribute('data-vision', ids.v, { timeout: 30_000 });
-  await expect(page.getByTestId('vis-title')).toHaveValue('Build a company');
+  await expect(page.getByTestId('vis-title')).toHaveText('Build a company');
   await expect(page.getByTestId('vis-description')).toHaveText('the original description');
   await expect(page.getByTestId('vis-swatch')).toHaveAttribute('data-color', 'blue');
   await expect(page.getByTestId('vis-stats')).toContainText('3 years');
 
-  // --- rename in place ---
-  await page.getByTestId('vis-title').fill('Build a studio');
-  await page.getByTestId('vis-title').press('Enter');
-  // The list renders the STORED node; the dialog below opens on it, so wait for
-  // the rename to land there rather than racing it.
-  await expect(page.getByTestId(`vis-item-${ids.v}`)).toContainText('Build a studio');
-  // …and for the server to take it, so the dialog does not open across the
+  // --- the name is NOT editable in place: it is a heading, not a field ---
+  await expect(page.getByTestId('vis-detail').locator('input')).toHaveCount(0);
+  // Let the seed reach the server, so the dialog does not open across the
   // handoff from the local copy to the synced one.
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
 
-  // --- everything else through the vision's ⋯ menu → Edit…, which opens on its values ---
+  // --- every edit goes through the vision's ⋯ menu → Refine…, which opens on its values ---
   await page.getByTestId(`vis-menu-${ids.v}`).click();
-  await page.getByTestId('vis-menu-edit').click();
-  await expect(page.getByTestId('vision-dialog-title')).toHaveValue('Build a studio');
+  await expect(page.getByTestId('vis-menu-refine')).toHaveText('Refine…');
+  await page.getByTestId('vis-menu-refine').click();
+  await expect(page.getByTestId('vision-dialog-title')).toHaveValue('Build a company');
+  await page.getByTestId('vision-dialog-title').fill('Build a studio');
   await expect(page.getByTestId('vision-dialog-description')).toHaveValue('the original description');
   await expect(page.getByTestId('vision-dialog-color')).toHaveText('Blue');
   await expect(page.getByTestId('vision-dialog-horizon')).toHaveText('3 years');
@@ -115,13 +113,15 @@ test('Plan › Vision manages one vision at a time: create, rename, edit, reorde
   // verify (it once landed ~60ms after the click, before the command reached
   // SQLite, and the edit was simply gone).
   await expect(page.getByTestId('vis-stats')).toContainText('9 months');
+  await expect(page.getByTestId('vis-title')).toHaveText('Build a studio');
+  await expect(page.getByTestId(`vis-item-${ids.v}`)).toContainText('Build a studio');
   await expect(page.getByTestId('vis-swatch')).toHaveAttribute('data-color', 'emerald');
   await expect(page.getByTestId('vis-description')).toHaveText('A studio that ships one good thing a year.');
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
 
   // --- all four survive a reload: the server took them, nothing rolled back ---
   await page.reload();
-  await expect(page.getByTestId('vis-title')).toHaveValue('Build a studio', { timeout: 30_000 });
+  await expect(page.getByTestId('vis-title')).toHaveText('Build a studio', { timeout: 30_000 });
   await expect(page.getByTestId('vis-description')).toHaveText('A studio that ships one good thing a year.');
   await expect(page.getByTestId('vis-swatch')).toHaveAttribute('data-color', 'emerald');
   await expect(page.getByTestId('vis-stats')).toContainText('9 months');
@@ -134,7 +134,7 @@ test('Plan › Vision manages one vision at a time: create, rename, edit, reorde
   await page.getByTestId('vision-dialog-unit-decades').click();
   await page.getByTestId('vision-dialog-create').click();
   await expect(page.getByTestId('vis-count')).toHaveText('2 of 10');
-  await expect(page.getByTestId('vis-title')).toHaveValue('Stay healthy');
+  await expect(page.getByTestId('vis-title')).toHaveText('Stay healthy');
   await expect(page.getByTestId('vis-no-roadmaps')).toBeVisible(); // brand new: nothing under it yet
 
   // --- the menu moves a vision: the new one (last) up above the first ---

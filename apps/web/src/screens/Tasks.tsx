@@ -73,6 +73,7 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
+import { useCaptureTargets } from '../recent-projects';
 import { newestFirst } from '../myday-lists';
 import { useTypeToCapture } from '../type-to-capture';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
@@ -117,6 +118,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     [activities],
   );
   const targets = usePromoteTargets();
+  // the capture bar lists projects last clocked into first (recent-projects.ts)
+  const captureTargets = useCaptureTargets();
   const newProject = useNewProject(commands);
   const tree = useNodeTree();
   const groups = useTasksByProject(now);
@@ -197,7 +200,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <span className="px-capture-to">
           <ProjectPicker
             variant="field"
-            targets={targets}
+            targets={captureTargets}
             value={captureTarget?.id ?? ''}
             onChange={pickCaptureTo}
             testId="capture-project"

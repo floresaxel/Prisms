@@ -7,9 +7,9 @@
  * be set at creation, from a tab inside Projects; this screen is their home —
  * pick a vision on the left, see where its work sits on the right.
  *
- * Each vision in the list has a ⋯ menu: Edit… (the create dialog, opened on that
+ * Each vision in the list has a ⋯ menu: Refine… (the create dialog, opened on that
  * vision: name, description, timeline, colour), Move up / Move down, and Delete.
- * The name can also be renamed in place on the detail card. Every save writes
+ * That menu is the ONLY way to edit a vision; the detail card is read-only. Every save writes
  * one command per CHANGED field, so an edit survives offline and reconciles like
  * any other (§7.2).
  *
@@ -272,7 +272,6 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
             tree={tree}
             vision={active}
             counts={countsFor(tree, active.id)}
-            commands={commands}
             onNavigate={onNavigate}
           />
         )}
@@ -283,60 +282,31 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   );
 }
 
-/** The selected vision, editable field by field. Each edit is its own command. */
+/** The selected vision, read-only: every edit goes through the ⋯ menu → Refine…. */
 function VisionDetail({
   tree,
   vision,
   counts,
-  commands,
   onNavigate,
 }: {
   tree: TreeIndex;
   vision: Node;
   counts: VisionCounts;
-  commands: ReturnType<typeof useCommands>;
   onNavigate: (href: string) => void;
 }) {
   const color = visionColorOf(vision);
   const horizon = readVisionHorizon(vision.attributes);
   const detail = useTaskDetail();
 
-  const [title, setTitle] = useState(vision.title);
-  // The name can also change from the Edit dialog (or another device): adopt it,
-  // unless the user is mid-rename here.
-  const typing = useRef(false);
-  useEffect(() => {
-    if (!typing.current) setTitle(vision.title);
-  }, [vision.title]);
-
-  function commitTitle() {
-    typing.current = false;
-    const t = title.trim();
-    if (t === '' || t === vision.title) {
-      setTitle(vision.title); // an empty name is not a rename — put the old one back
-      return;
-    }
-    void commands.rename(vision.id, t);
-  }
-
   return (
     <div className="px-mgr-detail" data-testid="vis-detail" data-vision={vision.id}>
       <div className="px-mgr-card" style={{ borderTopColor: solid(color), borderTopWidth: 3 }}>
         <div className="px-mgr-head">
           <VisionMark hex={solid(color)} color={color} testId="vis-swatch" />
-          <input
-            className="px-mgr-title-input"
-            data-testid="vis-title"
-            aria-label="vision name"
-            value={title}
-            onFocus={() => (typing.current = true)}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-              if (e.key === 'Escape') setTitle(vision.title);
-            }}
-          />
+          {/* Read-only: the name is changed from the vision's ⋯ menu → Refine…. */}
+          <h2 className="px-mgr-title" data-testid="vis-title">
+            {vision.title}
+          </h2>
         </div>
 
         {/* What it means, read-only here: it is edited from the vision's ⋯ menu. */}
@@ -477,8 +447,8 @@ function VisionMenu({
       </button>
       {open && (
         <div className="px-menu-pop" role="menu" data-testid="vis-menu-pop">
-          <button className="px-menu-item" role="menuitem" data-testid="vis-menu-edit" onClick={pick(onEdit)}>
-            <Ic name="pen" /> Edit…
+          <button className="px-menu-item" role="menuitem" data-testid="vis-menu-refine" onClick={pick(onEdit)}>
+            <Ic name="pen" /> Refine…
           </button>
           <button className="px-menu-item" role="menuitem" data-testid="vis-menu-up" disabled={!canUp} onClick={pick(onUp)}>
             <Ic name="chevd" style={{ transform: 'rotate(180deg)' }} /> Move up
