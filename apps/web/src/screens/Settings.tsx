@@ -1,24 +1,27 @@
 /**
  * Settings (§6.0 user_settings): the configurable day-reset hour + timezone
- * that drive every "today/daily" computation (§7.2). Writes settings.update;
- * a fresh account has no row yet, so the first save inserts one (id = user_id,
- * which the server upserts on).
+ * that drive every "today/daily" computation (§7.2), plus per-device time,
+ * region, week, and date formatting preferences.
  *
- * Not everything here is account data: the agenda snap grid is a property of
- * the pointer in front of you, and the agenda's date-range label is a property
- * of the screen you are reading it on, so both are stored per device and apply
- * the moment they are picked — no Save, nothing to sync. Their rows say so. The
- * task due-date format (`20/Nov` by default) and the 12/24-hour clock are stored
- * the same way.
+ * Every change saves automatically as soon as it is picked or committed — there
+ * is no Save button. Account settings (`day_reset_hour`, `timezone`,
+ * `timezone_follow_device`) write commands (`settings.update` / `timezone.change`,
+ * inserting on the first write when `hasRow` is false); per-device preferences
+ * write to localStorage and update mounted readers immediately.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { usePowerSync } from '@powersync/react';
 import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/core';
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
 
 import { DEFAULT_SPAN } from '../agenda-layout';
+import { formatAgendaRange, RANGE_FORMATS, setRangeFormatPref, useRangeFormatPref } from '../agenda-range';
+import { setSnapPref, SNAP_OPTIONS, useSnapPref } from '../agenda-snap';
 import { CLOCK_FORMATS, formatClock, setClockFormatPref, useClockFormatPref } from '../clock-format';
+import { useTabSwap } from '../components/tabSwap';
+import { applyCountryPreset, COUNTRY_PRESETS, detectCountryPreset } from '../country-format';
+import { isDesktop } from '../desktop';
 import { DUE_DATE_FORMATS, formatDueDate, setDueDateFormatPref, useDueDateFormatPref } from '../due-date-format';
 import {
   formatNoteDate,
@@ -29,12 +32,12 @@ import {
   useNoteDateFormatPref,
   useNoteTitleFormatPref,
 } from '../note-date-format';
-import { formatAgendaRange, RANGE_FORMATS, setRangeFormatPref, useRangeFormatPref } from '../agenda-range';
-import { setSnapPref, SNAP_OPTIONS, useSnapPref } from '../agenda-snap';
-import { useTabSwap } from '../components/tabSwap';
-import { isDesktop } from '../desktop';
 import { downloadExport, downloadJournalArchive, dryRunImport, fetchExport, readImportFile, restoreImport } from '../portability';
+import { formatHour } from '../time-format';
 import { allTimezones, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
+import { formatWeekNumber, setWeekFormatPref, useWeekFormatPref, WEEK_FORMATS } from '../week-format';
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 export function Settings({ ctx }: { ctx: CommandContext }) {
   // §7.14: settings come from the warm shared read layer, not a screen-local
@@ -44,11 +47,22 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
   const hasRow = settings.hasRow;
 
   const snap = useSnapPref();
-  const clockFormat = useClockFormatPref();
+  const timeFormat = useClockFormatPref();
+  const weekFormat = useWeekFormatPref();
   const rangeFormat = useRangeFormatPref();
   const dueFormat = useDueDateFormatPref();
   const noteFormat = useNoteDateFormatPref();
   const noteTitleFormat = useNoteTitleFormatPref();
+
+  const countryPreset = detectCountryPreset({
+    dueDate: dueFormat,
+    noteDate: noteFormat,
+    noteTitle: noteTitleFormat,
+    agendaRange: rangeFormat,
+    weekFormat,
+    timeFormat,
+  });
+
   /**
    * The options are labelled with what they would ACTUALLY say, over the days
    * the Agenda would open on — today, forward by the default span. A live
@@ -57,48 +71,102 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
    * inside one month repeats it, and what happens when it straddles two weeks.
    */
   const sample = useMemo(() => {
-    const from = bucketDate(asEpochMillis(Date.now()), 0, settings.timezone);
-    return { from, to: addDays(from, DEFAULT_SPAN - 1) };
+    const now = asEpochMillis(Date.now());
+    const from = bucketDate(now, 0, settings.timezone);
+    return { now: new Date(now), from, to: addDays(from, DEFAULT_SPAN - 1) };
   }, [settings.timezone]);
-  const [hour, setHour] = useState(String(settings.dayResetHour));
+
+  const zones = useMemo(() => allTimezones(), []);
+  const zoneSet = useMemo(() => new Set(zones), [zones]);
+
+  const [hour, setHour] = useState(settings.dayResetHour);
   const [tz, setTz] = useState(settings.timezone);
   const [tzError, setTzError] = useState('');
+  const lastCommittedTz = useRef(settings.timezone);
   const device = useMemo(() => deviceTimezone(), []);
   const follow = settings.timezoneFollowDevice;
+
   const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<number | null>(null);
+  const flashSaved = useCallback(() => {
+    setSaved(true);
+    if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => {
+      savedTimer.current = null;
+      setSaved(false);
+    }, 2000);
+  }, []);
+  useEffect(() => () => {
+    if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
+  }, []);
+
   const [tab, setTab] = useState<'general' | 'data' | 'account'>('general');
   const [panelRef, swap] = useTabSwap();
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
 
-  // keep inputs in sync if settings arrive after mount
+  // keep inputs in sync if settings arrive or change elsewhere (e.g. topbar clock)
   useEffect(() => {
-    setHour(String(settings.dayResetHour));
-    setTz(settings.timezone);
-  }, [settings.dayResetHour, settings.timezone]);
+    setHour(settings.dayResetHour);
+  }, [settings.dayResetHour]);
 
-  async function save() {
-    const day_reset_hour = Math.min(23, Math.max(0, Number(hour) || 0));
-    const timezone = tz.trim() || 'America/New_York';
+  useEffect(() => {
+    setTz(settings.timezone);
+    setTzError('');
+    lastCommittedTz.current = settings.timezone;
+  }, [settings.timezone]);
+
+  async function saveHour(nextHour: number) {
+    if (!Number.isInteger(nextHour) || nextHour < 0 || nextHour > 23) return;
+    setHour(nextHour);
+    const activeTimezone = !follow && isValidTimezone(lastCommittedTz.current) ? lastCommittedTz.current : settings.timezone;
+    if (hasRow) await commands.updateSettings({ day_reset_hour: nextHour });
+    else await commands.insertSettings({ day_reset_hour: nextHour, timezone: activeTimezone });
+    flashSaved();
+  }
+
+  async function commitTimezone(raw: string) {
+    if (follow) return;
+    const timezone = raw.trim();
+    if (!timezone) {
+      setTzError('Pick a timezone from the list.');
+      return;
+    }
     // An unknown zone makes every Intl call throw — refuse it here, not later.
     if (!isValidTimezone(timezone)) {
       setTzError(`“${timezone}” is not a timezone this browser knows. Pick one from the list.`);
       return;
     }
     setTzError('');
-    // a new zone goes through timezone.change, so the journal day log records it (while
-    // following the device the field is locked, and the zone is the device's business)
-    if (!follow && timezone !== settings.timezone) await commands.changeTimezone({ from: settings.timezone, to: timezone, cause: 'manual' });
-    if (hasRow) await commands.updateSettings({ day_reset_hour });
-    else await commands.insertSettings({ day_reset_hour, timezone });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    if (timezone === lastCommittedTz.current) return;
+    const prev = lastCommittedTz.current;
+    lastCommittedTz.current = timezone;
+    try {
+      // a new zone goes through timezone.change, so the journal day log records it
+      await commands.changeTimezone({ from: prev, to: timezone, cause: 'manual' });
+      flashSaved();
+    } catch (err) {
+      lastCommittedTz.current = prev;
+      throw err;
+    }
   }
+
+  async function toggleFollow() {
+    await commands.updateSettings({ timezone_follow_device: !follow });
+    flashSaved();
+  }
+
+  const weekDesc = WEEK_FORMATS.find((o) => o.value === weekFormat)?.description ?? '';
 
   return (
     <section>
       <div className="px-page-head">
         <h1>Settings</h1>
         <span className="px-page-sub">workspace preferences, backup, and account</span>
+        {saved && (
+          <span className="px-set-saved" data-testid="settings-saved" role="status" aria-live="polite">
+            <Ic name="check" size={12} /> Saved
+          </span>
+        )}
       </div>
 
       <div className="px-tabs" role="tablist">
@@ -115,214 +183,321 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
       <div ref={panelRef} role="tabpanel">
         {tab === 'general' && (
-          <div className="px-set-grid">
-            <div className="px-set-row">
-              <div className="px-set-lbl"><b>Day-reset hour</b><span>When your day flips for “today/daily” computations (§7.2). 0–23.</span></div>
-              <div className="px-set-ctl">
-                <input className="px-input" type="number" min={0} max={23} data-testid="settings-hour" value={hour} onChange={(e) => setHour(e.target.value)} style={{ width: 120 }} />
+          <div className="px-set-sections">
+            <section className="px-card" aria-labelledby="settings-time-heading" data-testid="settings-section-time">
+              <div className="px-card-h">
+                <Ic name="clock" />
+                <span id="settings-time-heading">Time &amp; schedule</span>
+                <span className="px-hint">Saves automatically</span>
               </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Timezone</b>
-                <span>
-                  The clock in the top bar shows this zone, and you can also change it by clicking the clock. By default it follows this device; turn that off to keep one zone (IANA name, e.g. America/New_York) wherever you are.
-                </span>
-              </div>
-              <div className="px-set-ctl">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={follow}
-                  className={`px-switch px-set-follow${follow ? ' px-switch--on' : ''}`}
-                  data-testid="settings-tz-follow"
-                  style={{ marginBottom: 10 }}
-                  onClick={() => void commands.updateSettings({ timezone_follow_device: !follow })}
-                >
-                  <span className="px-switch-knob" />
-                  <span className="px-switch-lbl">
-                    Use this device’s timezone
-                    {device && <small>{device}</small>}
-                  </span>
-                </button>
-                <input
-                  className="px-input"
-                  data-testid="settings-tz"
-                  list="px-tz-options"
-                  value={tz}
-                  disabled={follow}
-                  title={follow ? 'Following this device — turn that off to pick a zone' : undefined}
-                  onChange={(e) => { setTz(e.target.value); setTzError(''); }}
-                />
-                <datalist id="px-tz-options">
-                  {allTimezones().map((z) => <option key={z} value={z} />)}
-                </datalist>
-                {isValidTimezone(tz.trim()) && (
-                  <div className="px-muted" data-testid="settings-tz-place" style={{ marginTop: 6 }}>{timezoneTitle(tz.trim())}</div>
-                )}
-                {tzError && <div className="px-tz-err" data-testid="settings-tz-error" style={{ marginTop: 6 }}>{tzError}</div>}
-              </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl" />
-              <div className="px-set-ctl">
-                <button className="px-btn px-btn--primary" data-testid="settings-save" onClick={() => void save()}>Save</button>
-                {saved && <span className="px-muted" data-testid="settings-saved" style={{ marginLeft: 10 }}>Saved ✓</span>}
-              </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Clock</b>
-                <span>How times of day are written and typed — 9:10 PM or 21:10. This device only — it applies straight away.</span>
-              </div>
-              <div className="px-set-ctl">
-                <div className="px-seg" role="group" aria-label="clock format" data-testid="settings-clock">
-                  {CLOCK_FORMATS.map((o) => (
-                    <button
-                      key={o.value}
-                      className={`px-seg-btn${clockFormat === o.value ? ' px-seg-btn--on' : ''}`}
-                      data-testid={`clock-${o.value}`}
-                      aria-pressed={clockFormat === o.value}
-                      title={`${o.label} — ${formatClock('21:10', o.value)}`}
-                      onClick={() => setClockFormatPref(o.value)}
+              <div className="px-set-grid">
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Day-reset hour</b>
+                    <span>When your day flips for &ldquo;today/daily&rdquo; computations (§7.2).</span>
+                  </div>
+                  <div className="px-set-ctl px-set-ctl--narrow">
+                    <select
+                      className="px-select"
+                      data-testid="settings-hour"
+                      aria-label="day-reset hour"
+                      value={String(hour)}
+                      onChange={(e) => void saveHour(Number(e.target.value))}
                     >
-                      {formatClock('21:10', o.value)}
+                      {HOURS.map((h) => (
+                        <option key={h} value={String(h)}>
+                          {formatHour(h, timeFormat)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Timezone</b>
+                    <span>
+                      The clock in the top bar shows this zone, and you can also change it by clicking the clock. By default it follows this device; turn that off to keep one zone (IANA name, e.g. America/New_York) wherever you are.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={follow}
+                      className={`px-switch px-set-follow${follow ? ' px-switch--on' : ''}`}
+                      data-testid="settings-tz-follow"
+                      style={{ marginBottom: 10 }}
+                      onClick={() => void toggleFollow()}
+                    >
+                      <span className="px-switch-knob" />
+                      <span className="px-switch-lbl">
+                        Use this device’s timezone
+                        {device && <small>{device}</small>}
+                      </span>
                     </button>
-                  ))}
+                    <input
+                      className="px-input"
+                      data-testid="settings-tz"
+                      list="px-tz-options"
+                      value={tz}
+                      disabled={follow}
+                      title={follow ? 'Following this device — turn that off to pick a zone' : undefined}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setTz(next);
+                        setTzError('');
+                        const trimmed = next.trim();
+                        if (zoneSet.has(trimmed)) void commitTimezone(trimmed);
+                      }}
+                      onBlur={() => {
+                        if (follow) return;
+                        if (!tz.trim()) {
+                          setTz(lastCommittedTz.current);
+                          setTzError('');
+                          return;
+                        }
+                        void commitTimezone(tz);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void commitTimezone(tz);
+                        }
+                      }}
+                    />
+                    <datalist id="px-tz-options">
+                      {zones.map((z) => <option key={z} value={z} />)}
+                    </datalist>
+                    {isValidTimezone(tz.trim()) && (
+                      <div className="px-muted" data-testid="settings-tz-place" style={{ marginTop: 6 }}>{timezoneTitle(tz.trim())}</div>
+                    )}
+                    {tzError && <div className="px-tz-err" data-testid="settings-tz-error" style={{ marginTop: 6 }}>{tzError}</div>}
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Agenda snap</b>
+                    <span>The grid a dragged task snaps to on the Agenda. This device only — it applies straight away.</span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <div className="px-seg" role="group" aria-label="agenda snap interval" data-testid="settings-snap">
+                      {SNAP_OPTIONS.map((o) => (
+                        <button
+                          key={o.value}
+                          className={`px-seg-btn${snap === o.value ? ' px-seg-btn--on' : ''}`}
+                          data-testid={`snap-${o.value}`}
+                          aria-pressed={snap === o.value}
+                          title={o.label}
+                          onClick={() => { setSnapPref(o.value); flashSaved(); }}
+                        >
+                          {o.short}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Clock</b>
+                    <span>How times of day are written and typed — 9:10 PM or 21:10. This device only — it applies straight away.</span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <div className="px-seg" role="group" aria-label="clock format" data-testid="settings-clock">
+                      {CLOCK_FORMATS.map((o) => (
+                        <button
+                          key={o.value}
+                          type="button"
+                          className={`px-seg-btn${timeFormat === o.value ? ' px-seg-btn--on' : ''}`}
+                          data-testid={`clock-${o.value}`}
+                          aria-pressed={timeFormat === o.value}
+                          title={`${o.label} — ${formatClock('21:10', o.value)}`}
+                          onClick={() => { setClockFormatPref(o.value); flashSaved(); }}
+                        >
+                          {formatClock('21:10', o.value)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Agenda snap</b>
-                <span>The grid a dragged task snaps to on the Agenda. This device only — it applies straight away.</span>
+            </section>
+
+            <section className="px-card" aria-labelledby="settings-formats-heading" data-testid="settings-section-formats">
+              <div className="px-card-h">
+                <Ic name="cal" />
+                <span id="settings-formats-heading">Region &amp; date/week formats</span>
+                <span className="px-hint">This device only</span>
               </div>
-              <div className="px-set-ctl">
-                <div className="px-seg" role="group" aria-label="agenda snap interval" data-testid="settings-snap">
-                  {SNAP_OPTIONS.map((o) => (
-                    <button
-                      key={o.value}
-                      className={`px-seg-btn${snap === o.value ? ' px-seg-btn--on' : ''}`}
-                      data-testid={`snap-${o.value}`}
-                      aria-pressed={snap === o.value}
-                      title={o.label}
-                      onClick={() => setSnapPref(o.value)}
+              <div className="px-set-grid">
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Country / region</b>
+                    <span>Sets all date, week, and time formats below to a regional bundle at once.</span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-country-preset"
+                      aria-label="country or region preset"
+                      value={countryPreset}
+                      onChange={(e) => {
+                        if (applyCountryPreset(e.target.value)) flashSaved();
+                      }}
                     >
-                      {o.short}
-                    </button>
-                  ))}
+                      {COUNTRY_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                      <option value="custom" disabled>
+                        Custom
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Week format</b>
+                    <span>
+                      How week numbers and week boundaries are counted across the app. Each option is shown with today&rsquo;s week number.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-week-format"
+                      aria-label="week format"
+                      value={weekFormat}
+                      onChange={(e) => { setWeekFormatPref(e.target.value); flashSaved(); }}
+                    >
+                      {WEEK_FORMATS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} — {formatWeekNumber(sample.from, o.value)}
+                        </option>
+                      ))}
+                    </select>
+                    {weekDesc && <div className="px-set-hint" data-testid="settings-week-desc">{weekDesc}</div>}
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Agenda date range</b>
+                    <span>
+                      How the Agenda names the days it is showing. Each option is shown as it would read for the days ahead of you.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-range"
+                      aria-label="agenda date range format"
+                      value={rangeFormat}
+                      onChange={(e) => { setRangeFormatPref(e.target.value); flashSaved(); }}
+                    >
+                      {RANGE_FORMATS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} — {formatAgendaRange(sample.from, sample.to, o.value)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Task due date</b>
+                    <span>
+                      How a task&rsquo;s due date is written in your lists, next to its calendar icon. Each option is shown with today&rsquo;s date.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-due-format"
+                      aria-label="task due date format"
+                      value={dueFormat}
+                      onChange={(e) => { setDueDateFormatPref(e.target.value); flashSaved(); }}
+                    >
+                      {DUE_DATE_FORMATS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} — {formatDueDate(sample.from, o.value)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Note date display</b>
+                    <span>
+                      How a note&rsquo;s day is written in the caption under its title. Each option is shown with today&rsquo;s date.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-note-date-format"
+                      aria-label="note date format"
+                      value={noteFormat}
+                      onChange={(e) => { setNoteDateFormatPref(e.target.value); flashSaved(); }}
+                    >
+                      {NOTE_DATE_FORMATS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} — {formatNoteDate(sample.from, o.value)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Default note title</b>
+                    <span>
+                      The date in the title an untitled note gets (&ldquo;Note · date&rdquo;). A note you have renamed keeps its own title.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <select
+                      className="px-select"
+                      data-testid="settings-note-title-format"
+                      aria-label="default note title date format"
+                      value={noteTitleFormat}
+                      onChange={(e) => { setNoteTitleFormatPref(e.target.value); flashSaved(); }}
+                    >
+                      {NOTE_DATE_FORMATS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label} — {noteHeadingOf(sample.from, o.value)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Agenda date range</b>
-                <span>
-                  How the Agenda names the days it is showing. This device only — it applies straight away.
-                  Each option is shown as it would read for the days ahead of you.
-                </span>
-              </div>
-              <div className="px-set-ctl">
-                <select
-                  className="px-select"
-                  data-testid="settings-range"
-                  aria-label="agenda date range format"
-                  value={rangeFormat}
-                  onChange={(e) => setRangeFormatPref(e.target.value)}
-                >
-                  {RANGE_FORMATS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label} — {formatAgendaRange(sample.from, sample.to, o.value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Task due date</b>
-                <span>
-                  How a task&rsquo;s due date is written in your lists, next to its calendar icon. This device only — it applies
-                  straight away. Each option is shown with today&rsquo;s date.
-                </span>
-              </div>
-              <div className="px-set-ctl">
-                <select
-                  className="px-select"
-                  data-testid="settings-due-format"
-                  aria-label="task due date format"
-                  value={dueFormat}
-                  onChange={(e) => setDueDateFormatPref(e.target.value)}
-                >
-                  {DUE_DATE_FORMATS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label} — {formatDueDate(sample.from, o.value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Note date display</b>
-                <span>
-                  How a note&rsquo;s day is written in the caption under its title. This device only — it applies straight away.
-                  Each option is shown with today&rsquo;s date.
-                </span>
-              </div>
-              <div className="px-set-ctl">
-                <select
-                  className="px-select"
-                  data-testid="settings-note-date-format"
-                  aria-label="note date format"
-                  value={noteFormat}
-                  onChange={(e) => setNoteDateFormatPref(e.target.value)}
-                >
-                  {NOTE_DATE_FORMATS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label} — {formatNoteDate(sample.from, o.value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="px-set-row">
-              <div className="px-set-lbl">
-                <b>Default note title</b>
-                <span>
-                  The date in the title an untitled note gets (&ldquo;Note · date&rdquo;). A note you have renamed keeps its own
-                  title. This device only — it applies straight away.
-                </span>
-              </div>
-              <div className="px-set-ctl">
-                <select
-                  className="px-select"
-                  data-testid="settings-note-title-format"
-                  aria-label="default note title date format"
-                  value={noteTitleFormat}
-                  onChange={(e) => setNoteTitleFormatPref(e.target.value)}
-                >
-                  {NOTE_DATE_FORMATS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label} — {noteHeadingOf(sample.from, o.value)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            </section>
           </div>
         )}
 
         {tab === 'data' && <Portability timezone={settings.timezone} />}
 
         {tab === 'account' && (
-          <div className="px-set-grid">
-            <div className="px-set-row">
-              <div className="px-set-lbl"><b>Account</b><span>This account&rsquo;s session on this device.</span></div>
-              <div className="px-set-ctl px-muted" style={{ lineHeight: 1.5 }}>
-                Sign out from the sidebar. On a shared device, signing out wipes this account&rsquo;s local replica and command queue so nothing survives for the next login (§13.2).
+          <div className="px-set-sections">
+            <section className="px-card">
+              <div className="px-set-grid">
+                <div className="px-set-row">
+                  <div className="px-set-lbl"><b>Account</b><span>This account&rsquo;s session on this device.</span></div>
+                  <div className="px-set-ctl px-muted" style={{ lineHeight: 1.5 }}>
+                    Sign out from the sidebar. On a shared device, signing out wipes this account&rsquo;s local replica and command queue so nothing survives for the next login (§13.2).
+                  </div>
+                </div>
               </div>
-            </div>
+            </section>
           </div>
         )}
       </div>

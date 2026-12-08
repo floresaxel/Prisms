@@ -57,10 +57,9 @@ test('timezone clock: hover names the zone, click changes it, Settings agrees', 
 
   // and Settings can change it back; junk is refused
   await page.getByTestId('settings-tz').fill('Mars/Olympus');
-  await page.getByTestId('settings-save').click();
+  await page.getByTestId('settings-tz').press('Enter');
   await expect(page.getByTestId('settings-tz-error')).toBeVisible();
   await page.getByTestId('settings-tz').fill('Europe/Paris');
-  await page.getByTestId('settings-save').click();
   await expect(page.getByTestId('settings-saved')).toBeVisible();
   await expect(clock).toHaveAttribute('title', /Paris, Europe.*\(Europe\/Paris\)/);
 
