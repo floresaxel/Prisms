@@ -54,14 +54,35 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
   const run = (name: Parameters<typeof exec.execute>[0], payload: Record<string, unknown>, opts?: Parameters<typeof exec.execute>[2]) =>
     exec.execute(name, payload, opts);
 
+  const clockOut = async (entryId: string, endedAt?: string): Promise<void> => {
+    let end = endedAt ?? iso(ctx);
+    // The computer's clock can move while a timer runs (a time resync, a manual
+    // change, DST mistakes). An end at or before the start breaks I6 and the
+    // server would refuse it — leaving the timer impossible to stop. The session
+    // can't have ended before it began, so floor the end at start + 1 s.
+    const entry = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+    const started = entry ? Date.parse(String(entry['started_at'])) : NaN;
+    if (Number.isFinite(started) && !(Date.parse(end) > started)) end = new Date(started + 1000).toISOString();
+    await run('timer.clock_out', { entry_id: entryId, ended_at: end });
+  };
+
   return {
+    /**
+     * Check a task off. A done task can't be clocked into (I8), so any timer still
+     * running on it — on this device or another — stops at the same instant.
+     */
     async checkOff(taskId: string, opts?: { disposition?: 'completed' | 'obsolete'; completedInBlockId?: string | null }): Promise<void> {
+      const at = iso(ctx);
       await run('node.check_off', {
         id: taskId,
-        completed_at: iso(ctx),
+        completed_at: at,
         ...(opts?.disposition ? { disposition: opts.disposition } : {}),
         ...(opts && 'completedInBlockId' in opts ? { completed_in_block_id: opts.completedInBlockId ?? null } : {}),
       });
+      const running = (await readMergedRows(store, 'time_entries')).filter(
+        (r) => r['task_id'] === taskId && r['ended_at'] == null && r['deleted_at'] == null,
+      );
+      for (const r of running) await clockOut(String(r['id']), at);
     },
     async uncheck(taskId: string): Promise<void> {
       await run('node.uncheck', { id: taskId });
@@ -293,17 +314,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       return id;
     },
     /** Clock out now, or at a chosen past time (`endedAt`, long-session review). */
-    async clockOut(entryId: string, endedAt?: string): Promise<void> {
-      let end = endedAt ?? iso(ctx);
-      // The computer's clock can move while a timer runs (a time resync, a manual
-      // change, DST mistakes). An end at or before the start breaks I6 and the
-      // server would refuse it — leaving the timer impossible to stop. The session
-      // can't have ended before it began, so floor the end at start + 1 s.
-      const entry = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
-      const started = entry ? Date.parse(String(entry['started_at'])) : NaN;
-      if (Number.isFinite(started) && !(Date.parse(end) > started)) end = new Date(started + 1000).toISOString();
-      await run('timer.clock_out', { entry_id: entryId, ended_at: end });
-    },
+    clockOut,
     /**
      * Record a finished break (`break.log`): the journal's day log shows it on the
      * day it started — it is never written into the note's text.
