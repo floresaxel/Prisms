@@ -14,11 +14,51 @@
  * keeps the ones already made, and `preload` waits for the ones a subtree needs.
  */
 
-export function parseColor(c: string): [number, number, number, number] | null {
-  const m = c.match(/rgba?\(([^)]+)\)/);
-  if (!m) return null;
-  const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
-  return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+type Rgba = [number, number, number, number];
+
+/** Colours in another notation, as the browser itself draws them (see `parseColor`). */
+const resolved = new Map<string, Rgba | null>();
+let probe: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * A computed colour as [r, g, b, a] (0–255, alpha 0–1), or null if it isn't one.
+ *
+ * Not only `rgb()`: a `color-mix()` computes to `color(srgb r g b / a)` (the
+ * Agenda's today column is one), and a theme may use `oklch()`. Read as "not a
+ * colour" those were treated as invisible, and the glass ends left them out of the
+ * picture: the today tint stopped dead where the glass began. Anything that is
+ * not plain rgb is drawn onto a one-pixel canvas and read back.
+ */
+export function parseColor(c: string): Rgba | null {
+  const m = c.match(/^rgba?\(([^)]+)\)$/);
+  if (m) {
+    const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+    return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+  }
+  if (!c || c === 'none') return null;
+  if (resolved.has(c)) return resolved.get(c)!;
+  if (probe === undefined) {
+    const cv = typeof document === 'undefined' ? null : document.createElement('canvas');
+    if (cv) cv.width = cv.height = 1;
+    probe = cv?.getContext('2d', { willReadFrequently: true }) ?? null;
+  }
+  let out: Rgba | null = null;
+  if (probe) {
+    // a string the canvas doesn't take leaves fillStyle as it was: start from a sentinel to tell
+    probe.fillStyle = '#010203';
+    probe.fillStyle = c;
+    if (probe.fillStyle !== '#010203') {
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillRect(0, 0, 1, 1);
+      // 8 bits a channel, so a faint tint comes back a touch rounded — close enough
+      // to say whether it shows and how dark it is; the painter itself fills with the
+      // original string
+      const d = probe.getImageData(0, 0, 1, 1).data;
+      out = [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+    }
+  }
+  resolved.set(c, out);
+  return out;
 }
 
 export const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
