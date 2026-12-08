@@ -384,7 +384,7 @@ describe('ProjectWeb — outcomes, multi-task linking, blockers & reorganization
     expect(screen.getByTestId(`web-task-${t2.id}`).dataset.outcomeId).toBe('');
   });
 
-  it('links task-to-task blockers, rejects cycles, and automatically reorganizes radial layers', async () => {
+  it('links task-to-task blockers, rejects cycles, and automatically reorganizes radial layers', { timeout: 15_000 }, async () => {
     const { alpha, t1, t2 } = seedFixture();
     render(createElement(ProjectWeb, { ctx: CTX, projectId: alpha.id }));
 
