@@ -157,18 +157,43 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       return [del('edges', id)];
 
     // --- schedule blocks ----------------------------------------------------
-    case 'block.create':
+    case 'block.create': {
+      const taskId = (p['task_id'] as string | null | undefined) ?? null;
+      const kind = (p['block_kind'] as string | undefined) ?? (taskId ? 'task' : 'timeblock');
       return [
         ins('schedule_blocks', p['id'], {
-          task_id: p['task_id'],
+          task_id: kind === 'task' ? taskId : null,
           starts_at: p['starts_at'],
           ends_at: p['ends_at'],
           anchor_type: p['anchor_type'] ?? 'none',
+          block_kind: kind,
+          title: kind === 'task' ? null : (p['title'] ?? (kind === 'break' ? 'Break' : null)),
+          note: p['note'] ?? '',
+          blocks_others: b(p['blocks_others'] ?? false),
+          planned_minutes: p['planned_minutes'] ?? null,
           status: 'committed',
         }),
       ];
+    }
     case 'block.move':
       return [upd('schedule_blocks', id, { starts_at: p['starts_at'], ends_at: p['ends_at'] })];
+    case 'block.update': {
+      const fields: Record<string, unknown> = {};
+      if ('block_kind' in p) fields['block_kind'] = p['block_kind'];
+      if ('task_id' in p) fields['task_id'] = p['task_id'];
+      if (p['block_kind'] === 'task') {
+        fields['title'] = null;
+      } else {
+        if (p['block_kind'] !== undefined && !('task_id' in p)) fields['task_id'] = null;
+        if ('title' in p) fields['title'] = p['title'];
+      }
+      if ('note' in p) fields['note'] = p['note'];
+      if ('blocks_others' in p) fields['blocks_others'] = b(p['blocks_others']);
+      if ('starts_at' in p) fields['starts_at'] = p['starts_at'];
+      if ('ends_at' in p) fields['ends_at'] = p['ends_at'];
+      if ('anchor_type' in p) fields['anchor_type'] = p['anchor_type'];
+      return Object.keys(fields).length > 0 ? [upd('schedule_blocks', id, fields)] : [];
+    }
     case 'block.set_anchor':
       return [upd('schedule_blocks', id, { anchor_type: p['anchor_type'] })];
     case 'block.delete':
@@ -195,8 +220,30 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
     case 'timer.clock_out':
     case 'timer.adjust':
       return [upd('time_entries', p['entry_id'], { ended_at: p['ended_at'] })];
-    case 'break.log':
-      return [ins('breaks', p['id'], { started_at: p['started_at'], ended_at: p['ended_at'], planned_minutes: p['planned_minutes'] })];
+    case 'break.log': {
+      const startIso = String(p['started_at']);
+      const endIso = String(p['ended_at']);
+      const startMs = Date.parse(startIso);
+      const endMs = Date.parse(endIso);
+      const endsAt =
+        Number.isFinite(startMs) && Number.isFinite(endMs) && endMs === startMs
+          ? new Date(startMs + 1000).toISOString()
+          : endIso;
+      return [
+        ins('schedule_blocks', p['id'], {
+          task_id: null,
+          starts_at: startIso,
+          ends_at: endsAt,
+          anchor_type: 'none',
+          block_kind: 'break',
+          title: 'Break',
+          note: '',
+          blocks_others: 0,
+          planned_minutes: p['planned_minutes'],
+          status: 'committed',
+        }),
+      ];
+    }
     case 'timezone.change':
       // the record of the change, and the account's zone itself (settings row id = user id)
       return [
@@ -417,7 +464,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
 /** The block fields the §7.5 accept mirror reads (the merged-read row subset). */
 export interface AcceptSuggestionBlock {
   id: string;
-  task_id: string;
+  task_id: string | null;
   status: string;
   starts_at: string;
   ends_at: string;
@@ -461,7 +508,7 @@ export function buildAcceptSuggestionEffects(
   const startMs = Date.parse(block.starts_at);
   const endMs = Date.parse(block.ends_at);
   for (const o of blocks) {
-    if (o.id === id || o.task_id !== block.task_id) continue;
+    if (o.id === id || !block.task_id || o.task_id !== block.task_id) continue;
     if (o.status !== 'suggested' || o.deleted_at !== null || o.superseded_at !== null) continue;
     if (Date.parse(o.starts_at) < endMs && startMs < Date.parse(o.ends_at)) {
       effects.push({ table: 'schedule_blocks', row_id: o.id, op: 'update', fields: { superseded_at: now } });

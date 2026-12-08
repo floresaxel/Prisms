@@ -845,8 +845,158 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-block-actions .px-btn { padding: 1px 6px; font-size: 11px; }
 .px-cal-block--suggested { background: transparent; border-style: dashed; }
 .px-cal-block--unjustified { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
+.px-cal-block--blocking { border-left: 3px solid var(--px-accent); padding-left: 5px; }
+.px-cal-block--timeblock {
+  background: var(--px-surface);
+  border-color: var(--px-border-2);
+  color: var(--px-text);
+}
+.px-cal-block--blocked-off {
+  background-color: var(--px-surface-2);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(100, 110, 125, 0.08) 6px,
+    rgba(100, 110, 125, 0.08) 12px
+  );
+  border-color: var(--px-border-2);
+  border-left: 3px solid var(--px-slate);
+  padding-left: 5px;
+  color: var(--px-text);
+}
+.px-cal-block--break {
+  background: var(--px-amber-bg);
+  border-color: var(--px-amber-brd);
+  color: var(--px-amber);
+}
+.px-cal-block-kind-ic { display: inline-flex; align-items: center; margin-right: 4px; vertical-align: -1px; }
+.px-cal-block-kind-ic .px-ic { width: 11px; height: 11px; }
 .px-cal-block--anchored { border-color: var(--px-ok); }
 .px-cal-block--superseded { opacity: 0.5; border-style: dotted; text-decoration: line-through; }
+
+/* Timeblock creation popover & inspector card */
+.px-tb-popover {
+  position: absolute;
+  top: 0;
+  z-index: 20;
+  width: 288px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--px-surface);
+  border: 1px solid var(--px-border-2);
+  box-shadow: 0 12px 32px -12px rgba(16, 24, 40, 0.24), 0 2px 6px rgba(16, 24, 40, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--px-text);
+}
+.px-tb-popover--right { left: calc(100% + 8px); }
+.px-tb-popover--left { right: calc(100% + 8px); }
+.px-tb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--px-surface);
+  border: 1px solid var(--px-border);
+}
+.px-tb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.px-tb-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.px-tb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--px-blue-bg);
+  color: var(--px-blue-deep);
+  border: 1px solid var(--px-blue-brd);
+}
+.px-tb-badge .px-ic { width: 11px; height: 11px; }
+.px-tb-badge[data-kind='blocked'] { background: var(--px-surface-2); color: var(--px-slate); border-color: var(--px-border-2); }
+.px-tb-badge[data-kind='timeblock'] { background: var(--px-surface); color: var(--px-text-dim); border-color: var(--px-border-2); }
+.px-tb-badge[data-kind='break'] { background: var(--px-amber-bg); color: var(--px-amber); border-color: var(--px-amber-brd); }
+.px-tb-close { padding: 3px; line-height: 0; }
+.px-tb-title-input { width: 100%; font-weight: 550; }
+.px-tb-task-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.px-tb-task-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--px-text); }
+.px-tb-open-task { flex: none; font-size: 11.5px; padding: 3px 8px; }
+.px-tb-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.px-tb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  border: 1px solid var(--px-border-2);
+  background: var(--px-surface);
+  color: var(--px-text-dim);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.px-tb-toggle .px-ic { width: 12px; height: 12px; }
+.px-tb-toggle--on {
+  background: var(--px-blue-bg);
+  border-color: var(--px-accent);
+  color: var(--px-blue-deep);
+}
+.px-tb-toggle--block.px-tb-toggle--on {
+  background: var(--px-amber-bg);
+  border-color: var(--px-amber-brd);
+  color: var(--px-amber);
+}
+.px-tb-hint { font-size: 11.5px; color: var(--px-text-dim); line-height: 1.35; }
+.px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
+.px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
+.px-tb-select { width: 100%; font-size: 12px; }
+.px-tb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.px-tb-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--px-border);
+  background: var(--px-surface-2);
+  color: var(--px-text-dim);
+  cursor: pointer;
+}
+.px-tb-chip--on {
+  background: var(--px-blue-bg);
+  border-color: var(--px-blue-brd);
+  color: var(--px-blue-deep);
+  font-weight: 600;
+}
+.px-tb-note { resize: vertical; min-height: 46px; font-size: 12px; font-family: inherit; }
+.px-tb-actions { display: flex; align-items: center; gap: 6px; }
+.px-tb-actions--footer { padding-top: 6px; border-top: 1px solid var(--px-border); }
+.px-daylog-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--px-border-2);
+  flex: none;
+  margin: 0 3px;
+}
+.px-daylog-dot--blocked { background: var(--px-slate); }
+.px-daylog-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--px-surface-2);
+  color: var(--px-slate);
+  border: 1px solid var(--px-border-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-tb-toggle { transition: none; }
+}
 .px-cal-block-stale { font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--px-amber); }
 /* A placement is never refused now, so a block can legitimately overlap or sit
    outside your hours: it says so in its own top-right corner instead. The title
@@ -881,6 +1031,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   background: color-mix(in srgb, var(--px-accent) 14%, var(--px-surface));
   border: 1.5px solid var(--px-accent); color: var(--px-blue-deep);
   box-shadow: 0 4px 14px -6px rgba(16,24,40,0.28);
+}
+.px-cal-draft--naming { overflow: visible; z-index: 15; }
+.px-cal-draft--blocked {
+  background-color: var(--px-surface-2);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(100, 110, 125, 0.1) 6px,
+    rgba(100, 110, 125, 0.1) 12px
+  );
+  border-color: var(--px-slate);
+  color: var(--px-text);
 }
 .px-cal-draft-time { font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .px-cal-draft-input {

@@ -97,6 +97,7 @@ export function topoOrder(
 export function committedSpans(input: SchedulerInput): Map<Uuid, Interval> {
   const spans = new Map<Uuid, Interval>();
   for (const block of input.committed) {
+    if (!block.taskId) continue;
     const existing = spans.get(block.taskId);
     if (!existing) {
       spans.set(block.taskId, { start: block.startsAt, end: block.endsAt });
@@ -169,7 +170,7 @@ export function buildPlacementContext(input: SchedulerInput): PlacementContext {
   }
   const scheduledIds = new Set(schedulable.map((t) => t.id));
   const occupiedSeed: Interval[] = input.committed
-    .filter((b) => b.anchored || !scheduledIds.has(b.taskId))
+    .filter((b) => Boolean(b.blocksOthers) && (b.anchored || !b.taskId || !scheduledIds.has(b.taskId)))
     .map((b) => ({ start: b.startsAt, end: b.endsAt }))
     .sort((a, b) => a.start - b.start);
   return {

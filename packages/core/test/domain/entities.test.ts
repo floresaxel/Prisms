@@ -65,6 +65,11 @@ const validRows: { [K in EntityTable]: unknown } = {
     starts_at: T1,
     ends_at: T2,
     anchor_type: 'none',
+    block_kind: 'task',
+    title: null,
+    note: '',
+    blocks_others: false,
+    planned_minutes: null,
     rrule: null,
     status: 'suggested',
     suggestion_reason: 'past_due_reschedule',
@@ -236,6 +241,22 @@ describe('entity schemas reject DDL CHECK violations', () => {
   it('edges: fractional lag', () => reject('edges', { lag_minutes: 1.5 }));
   it('blocks: bad anchor_type', () => reject('schedule_blocks', { anchor_type: 'middle' }));
   it('blocks: bad status', () => reject('schedule_blocks', { status: 'draft' }));
+  it('blocks: bad block_kind', () => reject('schedule_blocks', { block_kind: 'event' }));
+  it('blocks: planned_minutes out of range', () => reject('schedule_blocks', { block_kind: 'break', task_id: null, planned_minutes: 0 }));
+  it('blocks: accepts non-task blocked timeblock', () => {
+    const parsed = entitySchemas.schedule_blocks.safeParse({
+      ...(validRows.schedule_blocks as Record<string, unknown>),
+      task_id: null,
+      block_kind: 'timeblock',
+      title: 'Dentist appointment',
+      note: 'Across town',
+      blocks_others: true,
+      status: 'committed',
+      suggestion_reason: null,
+      computed_at: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
   it('entries: focus_factor below 0', () => reject('time_entries', { focus_factor: -0.1 }));
   it('entries: focus_factor above 1.0', () => reject('time_entries', { focus_factor: 1.5 }));
   it('entries: bad device id', () => reject('time_entries', { device_id: 'has spaces!' }));

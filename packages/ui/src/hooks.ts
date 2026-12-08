@@ -74,6 +74,7 @@ import {
   type Node,
   type OverlayEffect,
   type PracticeValue,
+  type BlockKind,
   type ProgressValue,
   type ScheduleBlock,
   type SchedulableTask,
@@ -393,6 +394,7 @@ export function useWorklist(now: Instant): WorklistItem[] {
     const entries = entryRows.map(toTimeEntry);
     const blocksByTask = new Map<string, ScheduleBlock[]>();
     for (const b of blockRows.map(toScheduleBlock)) {
+      if (b.task_id === null) continue;
       const list = blocksByTask.get(b.task_id);
       if (list) list.push(b);
       else blocksByTask.set(b.task_id, [b]);
@@ -438,10 +440,10 @@ export function useTimeBlocksForDay(now: Instant): TimeBlockOption[] {
     const today = bucketDate(now, ctx.dayResetHour, ctx.timezone);
     return blockRows
       .map(toScheduleBlock)
-      .filter((b) => bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today)
+      .filter((b) => b.task_id !== null && bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today)
       .map((b) => ({
         id: b.id,
-        title: ctx.tree.byId.get(b.task_id)?.title ?? 'Block',
+        title: (b.task_id ? ctx.tree.byId.get(b.task_id)?.title : b.title) ?? 'Block',
         startsAt: isoToEpochMillis(b.starts_at),
         endsAt: isoToEpochMillis(b.ends_at),
       }))
@@ -733,14 +735,18 @@ export function useNextBlockMinutes(now: Instant, taskId?: string): number | nul
 
 export interface AgendaBlock {
   id: string;
-  taskId: string;
+  taskId: string | null;
+  blockKind: BlockKind;
   title: string;
+  note: string;
+  blocksOthers: boolean;
+  plannedMinutes: number | null;
   startsAt: Instant;
   endsAt: Instant;
   status: 'committed' | 'suggested';
   /** anchor_type != 'none' (I7): immovable, shows a lock glyph. */
   anchored: boolean;
-  /** §12.2: ancestry reaches no vision/habit → render dark grey. */
+  /** §12.2: ancestry reaches no vision/habit → render dark grey (non-task timeblocks are always justified). */
   justified: boolean;
   suggestionReason: string | null;
   /** §7.5: a newer batch superseded this suggestion — stale, reflected in the UI. */
@@ -814,6 +820,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
   const entryRows = rows.time_entries;
   const sprintRows = rows.sprints;
   const membershipRows = rows.sprint_memberships;
+  const legacyBreaks = useBreaks();
 
   return useMemo(() => {
     const tree = ctx.tree;
@@ -857,6 +864,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         startsAt: isoToEpochMillis(b.starts_at),
         endsAt: isoToEpochMillis(b.ends_at),
         anchored: b.anchor_type !== 'none',
+        blocksOthers: b.blocks_others,
       }));
 
     const input: SchedulerInput = {
@@ -868,25 +876,69 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
       mode: 'greedy',
     };
 
-    const blocks: AgendaBlock[] = blocksRaw.map((b) => ({
-      id: b.id,
-      taskId: b.task_id,
-      title: tree.byId.get(b.task_id)?.title ?? 'Task',
-      startsAt: isoToEpochMillis(b.starts_at),
-      endsAt: isoToEpochMillis(b.ends_at),
-      status: b.status,
-      anchored: b.anchor_type !== 'none',
-      justified: isJustified(tree, b.task_id),
-      suggestionReason: b.suggestion_reason,
-      superseded: b.superseded_at !== null,
-      provenance: {
-        source_kind: b.source_kind,
-        source_id: b.source_id,
-        source_detail: b.source_detail,
-        created_by_command_id: b.created_by_command_id,
-        last_modified_by_command_id: b.last_modified_by_command_id,
-      },
-    }));
+    const blocks: AgendaBlock[] = blocksRaw.map((b) => {
+      const kind: BlockKind = b.block_kind ?? (b.task_id ? 'task' : 'timeblock');
+      const taskTitle = b.task_id ? tree.byId.get(b.task_id)?.title : undefined;
+      return {
+        id: b.id,
+        taskId: b.task_id,
+        blockKind: kind,
+        title:
+          kind === 'task'
+            ? (taskTitle ?? 'Task')
+            : kind === 'break'
+              ? (b.title ?? 'Break')
+              : (b.title ?? 'Timeblock'),
+        note: b.note ?? '',
+        blocksOthers: b.blocks_others,
+        plannedMinutes: b.planned_minutes,
+        startsAt: isoToEpochMillis(b.starts_at),
+        endsAt: isoToEpochMillis(b.ends_at),
+        status: b.status,
+        anchored: b.anchor_type !== 'none',
+        justified: kind === 'task' && b.task_id !== null ? isJustified(tree, b.task_id) : true,
+        suggestionReason: b.suggestion_reason,
+        superseded: b.superseded_at !== null,
+        provenance: {
+          source_kind: b.source_kind,
+          source_id: b.source_id,
+          source_detail: b.source_detail,
+          created_by_command_id: b.created_by_command_id,
+          last_modified_by_command_id: b.last_modified_by_command_id,
+        },
+      };
+    });
+
+    // Surface pre-0024 legacy breaks on Agenda too (deduplicated against unified schedule_blocks).
+    const blockIds = new Set(blocks.map((b) => b.id));
+    for (const br of legacyBreaks) {
+      if (br.deleted_at !== null || blockIds.has(br.id)) continue;
+      const startMs = isoToEpochMillis(br.started_at);
+      const rawEndMs = isoToEpochMillis(br.ended_at);
+      blocks.push({
+        id: br.id,
+        taskId: null,
+        blockKind: 'break',
+        title: 'Break',
+        note: '',
+        blocksOthers: false,
+        plannedMinutes: br.planned_minutes,
+        startsAt: startMs,
+        endsAt: rawEndMs > startMs ? rawEndMs : asEpochMillis(startMs + 1000),
+        status: 'committed',
+        anchored: false,
+        justified: true,
+        suggestionReason: null,
+        superseded: false,
+        provenance: {
+          source_kind: 'user',
+          source_id: null,
+          source_detail: {},
+          created_by_command_id: null,
+          last_modified_by_command_id: null,
+        },
+      });
+    }
 
     const entries: AgendaEntry[] = entryRows
       .map(toTimeEntry)
@@ -899,7 +951,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         endsAt: isoToEpochMillis(e.ended_at as string),
       }));
 
-    const scheduledTaskIds = new Set(committed.map((b) => b.taskId));
+    const scheduledTaskIds = new Set(committed.map((b) => b.taskId).filter((id): id is string => id !== null));
 
     // The full list. Two things `tasks` above deliberately excludes have to come
     // back here, because both are things the user thinks of as "my tasks":
@@ -939,7 +991,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
     const todo: AgendaTask[] = allTasks.filter((t) => !t.scheduled);
 
     return { input, tasksById, blocks, entries, todo, allTasks };
-  }, [ctx, edgeRows, blockRows, entryRows, sprintRows, membershipRows, now, horizonDays]);
+  }, [ctx, edgeRows, blockRows, entryRows, sprintRows, membershipRows, legacyBreaks, now, horizonDays]);
 }
 
 export interface HabitView {
@@ -1408,7 +1460,7 @@ export function useTodayItinerary(now: Instant): TodayItinerary {
     const doneTaskIds = new Set<string>();
     const habitTaskIds = new Set<string>();
     for (const b of agenda.blocks) {
-      if (projectIdByTask.has(b.taskId)) continue;
+      if (b.taskId === null || projectIdByTask.has(b.taskId)) continue;
       const node = ctx.tree.byId.get(b.taskId);
       const project = ancestorsOf(ctx.tree, b.taskId).find((a) => a.node_type === 'project');
       projectIdByTask.set(b.taskId, project?.id ?? null);
@@ -1652,7 +1704,7 @@ export function useGantt(projectId: string | null, now: Instant): GanttView {
     // committed-block span per task
     const span = new Map<string, { start: IsoDate; end: IsoDate }>();
     for (const b of blockRows.map(toScheduleBlock)) {
-      if (b.status !== 'committed' || !taskIds.has(b.task_id)) continue;
+      if (b.status !== 'committed' || b.task_id === null || !taskIds.has(b.task_id)) continue;
       const s = bucketDate(b.starts_at, dr, tz);
       const e = bucketDate(b.ends_at, dr, tz);
       const cur = span.get(b.task_id);

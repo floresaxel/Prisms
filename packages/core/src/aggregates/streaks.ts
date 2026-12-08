@@ -139,7 +139,7 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
 
     for (const block of inputs.schedule_blocks ?? []) {
       if (block.deleted_at !== null || block.status !== 'committed') continue;
-      if (!tasks.has(block.task_id)) continue;
+      if (block.task_id === null || !tasks.has(block.task_id)) continue;
       const day = bucketDate(
         isoToEpochMillis(block.starts_at),
         inputs.settings.day_reset_hour,

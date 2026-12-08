@@ -119,8 +119,9 @@ export function buildItinerary(args: {
 
   for (const block of today) {
     // Suggestions are not part of the itinerary — they live in the day panel
-    // (T3), where they can be accepted or rejected.
-    if (block.status !== 'committed') continue;
+    // (T3), where they can be accepted or rejected. Non-task timeblocks/breaks
+    // don't participate in task clock-in / check-off actions here.
+    if (block.status !== 'committed' || block.taskId === null) continue;
 
     const projectId = args.projectIdByTask.get(block.taskId) ?? null;
     const blockMinutes = Math.max(0, Math.round((block.endsAt - block.startsAt) / 60_000));

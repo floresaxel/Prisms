@@ -64,7 +64,7 @@ describe('earliest-fit placement (§10)', () => {
   });
 
   it('confines a window-restricted task to its window, overflowing to the next day', () => {
-    // an anchored block fills the entire first-day morning
+    // an anchored blocking block fills the entire first-day morning
     const committed: CommittedBlock[] = [
       {
         id: idOf(90),
@@ -72,6 +72,7 @@ describe('earliest-fit placement (§10)', () => {
         startsAt: iso('2026-06-15T09:00:00.000Z'),
         endsAt: iso('2026-06-15T12:00:00.000Z'),
         anchored: true,
+        blocksOthers: true,
       },
     ];
     const out = scheduleGreedy(
@@ -85,8 +86,8 @@ describe('earliest-fit placement (§10)', () => {
   });
 });
 
-describe('anchored blocks (I7/I9)', () => {
-  it('never overlaps an anchored block — fits the task after it', () => {
+describe('anchored & blocking blocks (I7/I9 + blocksOthers)', () => {
+  it('never overlaps an anchored blocking block — fits the task after it', () => {
     const committed: CommittedBlock[] = [
       {
         id: idOf(90),
@@ -94,6 +95,7 @@ describe('anchored blocks (I7/I9)', () => {
         startsAt: iso('2026-06-15T09:00:00.000Z'),
         endsAt: iso('2026-06-15T10:00:00.000Z'),
         anchored: true,
+        blocksOthers: true,
       },
     ];
     const out = scheduleGreedy(
@@ -102,7 +104,46 @@ describe('anchored blocks (I7/I9)', () => {
     expect(isoOf(out.proposals[0]!.startsAt)).toBe('2026-06-15T10:00:00.000Z');
   });
 
-  it('an anchored block is an obstacle even for its own task (cannot be moved)', () => {
+  it('does NOT block other tasks or drag windows when blocksOthers is false/omitted', () => {
+    const committed: CommittedBlock[] = [
+      {
+        id: idOf(90),
+        taskId: idOf(90),
+        startsAt: iso('2026-06-15T09:00:00.000Z'),
+        endsAt: iso('2026-06-15T12:00:00.000Z'),
+        anchored: true,
+        blocksOthers: false,
+      },
+    ];
+    const out = scheduleGreedy(
+      input({ committed, tasks: [{ id: idOf(1), estimateMinutes: 60, allowedWindowIds: ['morning'] }] }),
+    );
+    expect(isoOf(out.proposals[0]!.startsAt)).toBe('2026-06-15T09:00:00.000Z');
+    const windows = validWindowsFor(
+      { id: idOf(1), estimateMinutes: 60, allowedWindowIds: ['morning'] },
+      input({ committed, tasks: [] }),
+    );
+    expect(isoOf(windows[0]!.start)).toBe('2026-06-15T09:00:00.000Z');
+  });
+
+  it('a non-task blocked-off timeblock (taskId: null, blocksOthers: true) blocks windows and scheduling', () => {
+    const committed: CommittedBlock[] = [
+      {
+        id: idOf(91),
+        taskId: null,
+        startsAt: iso('2026-06-15T09:00:00.000Z'),
+        endsAt: iso('2026-06-15T10:30:00.000Z'),
+        anchored: false,
+        blocksOthers: true,
+      },
+    ];
+    const out = scheduleGreedy(
+      input({ committed, tasks: [{ id: idOf(1), estimateMinutes: 60, allowedWindowIds: ['morning'] }] }),
+    );
+    expect(isoOf(out.proposals[0]!.startsAt)).toBe('2026-06-15T10:30:00.000Z');
+  });
+
+  it('an anchored blocking block is an obstacle even for its own task (cannot be moved)', () => {
     const committed: CommittedBlock[] = [
       {
         id: idOf(1),
@@ -110,6 +151,7 @@ describe('anchored blocks (I7/I9)', () => {
         startsAt: iso('2026-06-15T09:00:00.000Z'),
         endsAt: iso('2026-06-15T10:00:00.000Z'),
         anchored: true,
+        blocksOthers: true,
       },
     ];
     // rescheduling task 1 must not place over its own anchored block
@@ -215,8 +257,8 @@ describe('unplaceable reasons (DoD)', () => {
   it('horizon_full: no free window occurrence remains', () => {
     // one-day horizon whose only morning window is fully anchored, afternoon too
     const committed: CommittedBlock[] = [
-      { id: idOf(90), taskId: idOf(90), startsAt: iso('2026-06-15T09:00:00.000Z'), endsAt: iso('2026-06-15T12:00:00.000Z'), anchored: true },
-      { id: idOf(91), taskId: idOf(91), startsAt: iso('2026-06-15T13:00:00.000Z'), endsAt: iso('2026-06-15T17:00:00.000Z'), anchored: true },
+      { id: idOf(90), taskId: idOf(90), startsAt: iso('2026-06-15T09:00:00.000Z'), endsAt: iso('2026-06-15T12:00:00.000Z'), anchored: true, blocksOthers: true },
+      { id: idOf(91), taskId: idOf(91), startsAt: iso('2026-06-15T13:00:00.000Z'), endsAt: iso('2026-06-15T17:00:00.000Z'), anchored: true, blocksOthers: true },
     ];
     const out = scheduleGreedy(
       input({
@@ -261,7 +303,7 @@ describe('unplaceable reasons (DoD)', () => {
 describe('validWindowsFor — drag hints (§10)', () => {
   it('returns the free regions, clamped past an anchored collision', () => {
     const committed: CommittedBlock[] = [
-      { id: idOf(90), taskId: idOf(90), startsAt: iso('2026-06-15T09:00:00.000Z'), endsAt: iso('2026-06-15T10:00:00.000Z'), anchored: true },
+      { id: idOf(90), taskId: idOf(90), startsAt: iso('2026-06-15T09:00:00.000Z'), endsAt: iso('2026-06-15T10:00:00.000Z'), anchored: true, blocksOthers: true },
     ];
     const regions = validWindowsFor(
       { id: idOf(1), estimateMinutes: 60, allowedWindowIds: ['morning'] },

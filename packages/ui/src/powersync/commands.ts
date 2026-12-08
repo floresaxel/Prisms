@@ -225,13 +225,60 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('timer.review', { entry_id: input.entryId, focus_factor: input.focusFactor, completed_session: input.completedSession }, { extraEffects });
     },
     // --- schedule blocks (agenda, §10/§12.2) --------------------------------
-    async createBlock(input: { id?: string; taskId: string; startsAt: string; endsAt: string; anchorType?: 'none' | 'start' | 'end' | 'both' }): Promise<string> {
+    async createBlock(input: {
+      id?: string;
+      taskId?: string | null;
+      startsAt: string;
+      endsAt: string;
+      anchorType?: 'none' | 'start' | 'end' | 'both';
+      blockKind?: 'task' | 'timeblock' | 'break';
+      title?: string | null;
+      note?: string;
+      blocksOthers?: boolean;
+      plannedMinutes?: number | null;
+    }): Promise<string> {
       const id = input.id ?? newId();
-      await run('block.create', { id, task_id: input.taskId, starts_at: input.startsAt, ends_at: input.endsAt, ...(input.anchorType ? { anchor_type: input.anchorType } : {}) });
+      const taskId = input.taskId ?? null;
+      const kind = input.blockKind ?? (taskId ? 'task' : 'timeblock');
+      await run('block.create', {
+        id,
+        task_id: kind === 'task' ? taskId : null,
+        starts_at: input.startsAt,
+        ends_at: input.endsAt,
+        ...(input.anchorType ? { anchor_type: input.anchorType } : {}),
+        block_kind: kind,
+        ...(kind !== 'task' && input.title !== undefined ? { title: input.title } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
+        ...(input.plannedMinutes !== undefined ? { planned_minutes: input.plannedMinutes } : {}),
+      });
       return id;
     },
     async moveBlock(id: string, startsAt: string, endsAt: string): Promise<void> {
       await run('block.move', { id, starts_at: startsAt, ends_at: endsAt });
+    },
+    async updateBlock(input: {
+      id: string;
+      taskId?: string | null;
+      blockKind?: 'task' | 'timeblock' | 'break';
+      title?: string | null;
+      note?: string;
+      blocksOthers?: boolean;
+      startsAt?: string;
+      endsAt?: string;
+      anchorType?: 'none' | 'start' | 'end' | 'both';
+    }): Promise<void> {
+      await run('block.update', {
+        id: input.id,
+        ...(input.taskId !== undefined ? { task_id: input.taskId } : {}),
+        ...(input.blockKind !== undefined ? { block_kind: input.blockKind } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
+        ...(input.startsAt !== undefined ? { starts_at: input.startsAt } : {}),
+        ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
+        ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
+      });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {
       await run('block.set_anchor', { id, anchor_type: anchorType });
@@ -252,7 +299,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const rows = (await readMergedRows(store, 'schedule_blocks')) as Record<string, unknown>[];
       const blocks: AcceptSuggestionBlock[] = rows.map((r) => ({
         id: String(r['id']),
-        task_id: String(r['task_id']),
+        task_id: r['task_id'] == null ? null : String(r['task_id']),
         status: String(r['status']),
         starts_at: String(r['starts_at']),
         ends_at: String(r['ends_at']),

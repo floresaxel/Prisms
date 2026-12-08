@@ -18,8 +18,12 @@ const at = (hh: number, mm = 0, dayOffset = 0) => asEpochMillis(Date.UTC(2026, 6
 const todaysWindows = (): ConcreteWindow[] =>
   expandWindows(DEFAULT_WINDOWS, TZ, { from: at(0), to: at(0, 0, 1) });
 
-const block = (over: Partial<AgendaBlock> & { id: string; taskId: string }): AgendaBlock => ({
-  title: `Task ${over.taskId}`,
+const block = (over: Partial<AgendaBlock> & { id: string; taskId: string | null }): AgendaBlock => ({
+  blockKind: over.taskId === null ? 'timeblock' : 'task',
+  title: over.taskId ? `Task ${over.taskId}` : 'Blocked time',
+  note: '',
+  blocksOthers: false,
+  plannedMinutes: null,
   startsAt: at(9),
   endsAt: at(10),
   status: 'committed',
