@@ -14,7 +14,7 @@
  * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
  * completes it at once, as on Tasks — no confirmation.
  */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import {
   ancestorsOf,
@@ -82,7 +82,7 @@ import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { useLinger } from '../linger';
-import { useCaptureTargets } from '../recent-projects';
+import { useCaptureTargets, useLastClockInByTask } from '../recent-projects';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -389,7 +389,10 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
     setListKey(key);
     saveList(key);
   };
-  const lists = buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate });
+  // Started: tasks with time logged (last clock-in) or a step ticked off
+  const lastClockIn = useLastClockInByTask();
+  const stepsDone = useMemo(() => new Set([...stepsByTask].filter(([, steps]) => steps.some((s) => s.done)).map(([id]) => id)), [stepsByTask]);
+  const lists = buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate, lastClockIn, stepsDone });
   // pins live on the task (attributes.myday_pins), so they follow you to every device
   useMigrateLocalPins(hydrated, ctxFacts.tree, commands);
   const listRows = pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey));
