@@ -1863,6 +1863,13 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-cl-focus { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .px-cl-x { color: var(--px-text-dim); font-size: 13px; }
 .px-cl-in { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+/* a session review's clock-out time: reads as part of the time line, editable in place */
+.px-sr-span { display: inline-flex; align-items: center; gap: 4px; }
+.px-sr-end { font: inherit; font-size: inherit; color: var(--px-text); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 1px 4px; margin: -2px 0; font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color 0.12s ease, background 0.12s ease; }
+.px-sr-end:hover { border-color: var(--px-border); background: var(--px-surface); }
+.px-sr-end:focus { outline: none; border-color: var(--px-blue-brd); background: var(--px-surface); cursor: text; }
+.px-sr-end::-webkit-calendar-picker-indicator { display: none; }
+.px-sr-end.px-sr-end--changed { color: var(--px-blue-deep); background: var(--px-blue-bg); }
 .px-cl-counted { flex: none; min-width: 104px; text-align: right; font-size: 12px; color: var(--px-text-dim); }
 .px-td-date { display: inline-flex; align-items: center; gap: 2px; }
 /* a field's remove button: pushed to the far end of its row / heading */
