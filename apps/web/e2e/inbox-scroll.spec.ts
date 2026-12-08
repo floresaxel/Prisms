@@ -269,11 +269,21 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toHaveCount(0);
   expect((await listState(page, 'worklist')).client).toBe(maxH);
 
-  // ── half the height: half the room; a very short window: never under 3 rows' worth ──
+  // ── maximised: fits inside the viewport with no outer page scroll ──
+  const pageOverflow = () =>
+    page.locator('.px-content').evaluate((el) => el.scrollHeight - el.clientHeight);
+  await expect.poll(pageOverflow).toBeLessThanOrEqual(1);
+
+  // ── half the height: shrinks to fit the viewport; a very short window: never under 3 rows' worth ──
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeCloseTo(maxH / 2, -0.5);
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeLessThan(maxH - 100);
+  const halfH = (await listState(page, 'worklist')).maxH;
+  expect(halfH).toBeGreaterThanOrEqual(120);
   await page.setViewportSize({ width: 1280, height: 200 });
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeCloseTo((maxH * 3) / 10, -0.5);
+  await expect.poll(async () => (await listState(page, 'worklist')).whole).toBeGreaterThanOrEqual(3);
+  const minH = (await listState(page, 'worklist')).maxH;
+  expect(minH).toBeLessThanOrEqual(halfH);
+  expect(minH).toBeGreaterThanOrEqual(120);
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
   await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
 

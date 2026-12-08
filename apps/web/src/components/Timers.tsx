@@ -44,6 +44,7 @@ import {
 } from '../break';
 import { formatElapsed } from '../format';
 import { FOCUS_MAX, FOCUS_POPUP_MIN } from '../focus-factor';
+import { markClockedIn } from '../row-exit';
 import { StepSlider } from './StepSlider';
 import { Unfold } from './Unfold';
 import { useSecondClock } from './useSecondClock';
@@ -146,7 +147,10 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
           if (!running || running.id !== b.id) return;
           // They were running before the break: a task that has since become blocked
           // is taken back up as it was (force); one that is done or gone is skipped.
-          for (const t of running.tasks) await commands.clockIn(t.taskId, { force: true }).catch(() => undefined);
+          for (const t of running.tasks) {
+            markClockedIn(t.taskId);
+            await commands.clockIn(t.taskId, { force: true }).catch(() => undefined);
+          }
         }
         const closed = takeBreak(ctx.userId, b.id);
         if (!closed) return;
@@ -189,7 +193,10 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   );
 
   const start = useCallback(
-    (taskId: string, force: boolean) => commands.clockIn(taskId, force ? { force: true } : undefined).catch(() => undefined),
+    (taskId: string, force: boolean) => {
+      markClockedIn(taskId);
+      return commands.clockIn(taskId, force ? { force: true } : undefined).catch(() => undefined);
+    },
     [commands],
   );
 

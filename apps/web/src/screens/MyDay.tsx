@@ -14,7 +14,7 @@
  * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
  * completes it at once, as on Tasks — no confirmation.
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 
 import {
   ancestorsOf,
@@ -59,6 +59,7 @@ import {
 } from '@prisms/ui';
 
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
+import { DoneCollapse } from '../components/DoneCollapse';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { ListPicker } from '../components/ListPicker';
@@ -66,7 +67,7 @@ import { PinButton } from '../components/PinButton';
 import { ProjectDot } from '../components/ProjectDot';
 import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
 import { ProjectPicker } from '../components/ProjectPicker';
-import { ScrollRows } from '../components/ScrollRows';
+import { ScrollRows, twoLineRow, type ScrollResizeAnim } from '../components/ScrollRows';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
 import { RunMark } from '../components/RunMark';
 import { useSecondClock } from '../components/useSecondClock';
@@ -80,11 +81,20 @@ import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
-import { listLayoutClass } from '../list-layout';
+import { listLayout, listLayoutClass } from '../list-layout';
+import {
+  fitMyDayLists,
+  MYDAY_DEFAULT_ROW_PX,
+  MYDAY_DONE_MIN_ROWS,
+  MYDAY_RESIZE_EASE,
+  MYDAY_RESIZE_MS,
+  MYDAY_WORK_MIN_ROWS,
+  type MyDayFitResult,
+} from '../myday-fit';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, isUniversallyPinned, MYDAY_LIST_LABEL, pinnedFirst, pinnedNodesFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { useLinger } from '../linger';
 import { useCaptureTargets, useLastClockInByTask } from '../recent-projects';
-import { markCompleted, markReopened } from '../row-exit';
+import { CARD_ENTER_MS, markCompleted, markReopened, ROW_ENTER_CLASS } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
 
@@ -238,7 +248,7 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
   const hasSteps = steps.length > 0;
   return (
     <>
-    <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
+    <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-flip-id={id} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
       <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
       <div className="px-t-main">
         <div className="px-t-title">
@@ -261,7 +271,7 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
       <PinButton id={id} pinned={pinned} onToggle={onPin} />
     </li>
     {hasSteps && stepsOpen && (
-      <li className="px-sub-wrap">
+      <li className="px-sub-wrap" data-flip-id={`sub-${id}`}>
         <SubstepPanel taskId={id} steps={steps} commands={commands} />
       </li>
     )}
@@ -276,7 +286,7 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
 function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
   const id = b.task.id;
   return (
-    <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-project={projectId ?? ''} {...detail.rowProps(id)}>
+    <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-flip-id={id} data-project={projectId ?? ''} {...detail.rowProps(id)}>
       <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
       <div className="px-t-main">
         <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
@@ -464,6 +474,171 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   }
 
   const [doneCollapsed, toggleDone] = useCollapsed('prisms.myday.done');
+  const { stacked } = listLayout(viewWidth);
+  const doneOpen = showDone && !doneCollapsed;
+  const filteredIds = filtered.map((r) => r.task.id);
+
+  // ── fit the viewport without outer page scrolling when side-by-side ──
+  const colsRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  const bannerListRef = useRef<HTMLDivElement>(null);
+  const runStackRef = useRef<HTMLDivElement>(null);
+  const workCardRef = useRef<HTMLDivElement>(null);
+  const workListRef = useRef<HTMLUListElement>(null);
+  const doneWrapRef = useRef<HTMLDivElement>(null);
+  const doneCardRef = useRef<HTMLDivElement>(null);
+  const doneListRef = useRef<HTMLUListElement>(null);
+
+  interface MyDayFitState extends MyDayFitResult {
+    doneOpen: boolean;
+    resizeAnim: ScrollResizeAnim;
+    doneResizeAnim: ScrollResizeAnim;
+  }
+
+  const [fit, setFit] = useState<MyDayFitState | null>(null);
+  const fitRef = useRef<MyDayFitState | null>(null);
+  fitRef.current = fit;
+  const prevFitCtx = useRef({ hydrated, timersCount: runningTimers.length, viewWidth, contentH: 0 });
+
+  const recomputeFit = (trigger: 'layout' | 'resize') => {
+    const cols = colsRef.current;
+    const left = leftRef.current;
+    if (stacked || !cols || !left) {
+      if (fitRef.current !== null) setFit(null);
+      return;
+    }
+    const content = cols.closest<HTMLElement>('.px-content');
+    if (!content) {
+      if (fitRef.current !== null) setFit(null);
+      return;
+    }
+    const padBot = parseFloat(getComputedStyle(content).paddingBottom) || 0;
+    const top = cols.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+    const availPx = content.clientHeight - top - padBot;
+
+    const animDelta = (container: HTMLElement | null): number => {
+      if (!container) return 0;
+      let delta = 0;
+      for (const child of Array.from(container.children)) {
+        if (!(child instanceof HTMLElement)) continue;
+        if (child.classList.contains('px-row-ghost')) {
+          const cs = getComputedStyle(child);
+          delta -= child.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+        } else if (child.classList.contains(ROW_ENTER_CLASS)) {
+          const curH = child.getBoundingClientRect().height;
+          const fullH = child.scrollHeight;
+          if (fullH > curH) delta += fullH - curH;
+        }
+      }
+      return delta;
+    };
+
+    const rowHeightOf = (ul: HTMLUListElement | null, card: HTMLDivElement | null): number => {
+      if (!ul || !card) return MYDAY_DEFAULT_ROW_PX;
+      const first = Array.from(ul.children).find(
+        (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('px-trow') && !el.classList.contains('px-row-ghost') && !el.classList.contains(ROW_ENTER_CLASS),
+      );
+      const h = first ? twoLineRow(first, card) : NaN;
+      return h > 0 ? h : MYDAY_DEFAULT_ROW_PX;
+    };
+
+    const workCard = workCardRef.current;
+    const workUl = workListRef.current;
+    const doneWrap = doneWrapRef.current;
+    const doneCard = doneCardRef.current;
+    const doneUl = doneListRef.current;
+    const workBorder = workCard ? workCard.offsetHeight - workCard.clientHeight : 0;
+    const doneBorder = doneOpen && doneCard ? doneCard.offsetHeight - doneCard.clientHeight : 0;
+    const leftBase = left.offsetHeight - (workCard?.offsetHeight ?? 0) - (doneWrap?.offsetHeight ?? 0);
+    const chromePx = Math.max(0, leftBase + workBorder + doneBorder + animDelta(runStackRef.current) + animDelta(bannerListRef.current));
+
+    const result = fitMyDayLists({
+      availPx,
+      chromePx,
+      workNaturalPx: workUl ? workUl.scrollHeight : 0,
+      workMinPx: MYDAY_WORK_MIN_ROWS * rowHeightOf(workUl, workCard),
+      doneOpen,
+      doneNaturalPx: doneUl ? doneUl.scrollHeight : 0,
+      doneMinPx: MYDAY_DONE_MIN_ROWS * rowHeightOf(doneUl, doneCard),
+    });
+
+    const prev = fitRef.current;
+    const ctxPrev = prevFitCtx.current;
+    const contentH = content.clientHeight;
+    let resizeAnim: ScrollResizeAnim;
+    if (
+      trigger === 'resize' ||
+      !ctxPrev.hydrated ||
+      !hydrated ||
+      prev === null ||
+      viewWidth !== ctxPrev.viewWidth ||
+      Math.abs(contentH - ctxPrev.contentH) >= 1
+    ) {
+      resizeAnim = { kind: 'none' };
+    } else if (runningTimers.length < ctxPrev.timersCount) {
+      resizeAnim = { kind: 'timer-exit' };
+    } else if (runningTimers.length > ctxPrev.timersCount) {
+      resizeAnim = { kind: 'timer-enter', duration: CARD_ENTER_MS, easing: MYDAY_RESIZE_EASE };
+    } else {
+      resizeAnim = { kind: 'smooth', duration: MYDAY_RESIZE_MS, easing: MYDAY_RESIZE_EASE };
+    }
+    prevFitCtx.current = { hydrated, timersCount: runningTimers.length, viewWidth, contentH };
+
+    if (!result) {
+      if (prev !== null) setFit(null);
+      return;
+    }
+    const doneJustOpened = doneOpen && prev !== null && !prev.doneOpen;
+    const doneResizeAnim: ScrollResizeAnim = doneJustOpened ? { kind: 'none' } : resizeAnim;
+    if (
+      prev !== null &&
+      prev.workMaxPx === result.workMaxPx &&
+      prev.doneMaxPx === result.doneMaxPx &&
+      prev.railMaxPx === result.railMaxPx &&
+      prev.doneOpen === doneOpen
+    ) {
+      return;
+    }
+    setFit({ ...result, doneOpen, resizeAnim, doneResizeAnim });
+  };
+
+  const latestRecomputeFit = useRef(recomputeFit);
+  latestRecomputeFit.current = recomputeFit;
+
+  useLayoutEffect(() => {
+    latestRecomputeFit.current('layout');
+  }, [
+    stacked,
+    viewWidth,
+    hydrated,
+    runningTimers.length,
+    splitWays,
+    onBreak,
+    doneOpen,
+    showDone,
+    capturedToday.length,
+    openSteps.size,
+    listKey,
+    filtered.length,
+    done.length,
+    projectChips.length,
+    activeFilter,
+  ]);
+
+  useEffect(() => {
+    if (stacked) return undefined;
+    const onResize = () => latestRecomputeFit.current('resize');
+    window.addEventListener('resize', onResize);
+    const content = colsRef.current?.closest<HTMLElement>('.px-content') ?? null;
+    const ro = content && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    if (ro && content) ro.observe(content);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+    };
+  }, [stacked]);
+
+  const doneReady = fit === null || fit.doneOpen === doneOpen;
 
   const plannedMin = timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0);
   const dateLabel = new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
@@ -496,19 +671,31 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
         </div>
       </div>
 
-      <div className="px-day-cols">
-        <div className="px-day-left">
-          {splitWays > 1 && (
-            <div className="px-split-note" data-testid="split-note">
-              <b>Split focus</b> · {splitWays} timers running — each task logs 1/{splitWays} of the time while they overlap
-              {atLimit && ` · ${MAX_OPEN_TIMERS} is the most at once`}
-            </div>
-          )}
-          {onBreak && <BreakCard now={now} />}
+      <div
+        ref={colsRef}
+        className="px-day-cols"
+        style={!stacked && fit ? ({ '--px-day-avail': `${fit.railMaxPx}px` } as CSSProperties) : undefined}
+      >
+        <div ref={leftRef} className="px-day-left">
+          <div ref={bannerListRef} data-banner-list>
+            {splitWays > 1 && (
+              <div className="px-day-banner">
+                <div className="px-split-note" data-testid="split-note">
+                  <b>Split focus</b> · {splitWays} timers running — each task logs 1/{splitWays} of the time while they overlap
+                  {atLimit && ` · ${MAX_OPEN_TIMERS} is the most at once`}
+                </div>
+              </div>
+            )}
+            {onBreak && (
+              <div className="px-day-banner">
+                <BreakCard now={now} />
+              </div>
+            )}
+          </div>
           {/* cards arrive and depart with an animation (row-exit.ts). The stack mounts
               once data is in, so a timer already running does not "arrive" on load. */}
           {hydrated && (
-            <div data-card-list data-testid="run-stack">
+            <div ref={runStackRef} data-card-list data-testid="run-stack">
               {runningTimers.map((t) => {
                 const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
                 const taskId = t.entry.task_id;
@@ -575,7 +762,16 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             )}
             <span className="px-sec-ln" />
           </div>
-          <ScrollRows testId="worklist" maxRows={availableRows} swapKey={listKey}>
+          <ScrollRows
+            testId="worklist"
+            maxRows={availableRows}
+            maxHeightPx={fit?.workMaxPx ?? null}
+            resizeAnim={fit?.resizeAnim ?? null}
+            swapKey={listKey}
+            flipOrder={filteredIds}
+            cardRef={workCardRef}
+            listRef={workListRef}
+          >
             {filtered.length === 0 &&
               (hydrated ? (
                 <li className="px-trow px-muted">{emptyText(listKey)}</li>
@@ -671,11 +867,20 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 <Ic name="chevd" className="px-ic px-sec-cv" /> Done today <span className="px-sec-cnt">· {done.length}</span><span className="px-sec-ln" />
               </button>
               {/* as tall as Available now at most, scrolling (with its glass ends) for the rest */}
-              <ScrollRows testId="done-list" maxRows={availableRows} className={doneCollapsed ? 'px-hide' : undefined}>
-                {done.map((d) => (
-                  <DoneRow key={d.task.id} item={d} tree={ctxFacts.tree} commands={commands} detail={detail} />
-                ))}
-              </ScrollRows>
+              <DoneCollapse open={!doneCollapsed} ready={doneReady} testId="done-collapse" wrapRef={doneWrapRef}>
+                <ScrollRows
+                  testId="done-list"
+                  maxRows={availableRows}
+                  maxHeightPx={fit?.doneMaxPx ?? null}
+                  resizeAnim={fit?.doneResizeAnim ?? null}
+                  cardRef={doneCardRef}
+                  listRef={doneListRef}
+                >
+                  {done.map((d) => (
+                    <DoneRow key={d.task.id} item={d} tree={ctxFacts.tree} commands={commands} detail={detail} />
+                  ))}
+                </ScrollRows>
+              </DoneCollapse>
             </>
           )}
         </div>

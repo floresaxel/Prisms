@@ -1670,6 +1670,14 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 @keyframes px-ckb-erase { to { stroke-dashoffset: 24; } }
 /* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
 .px-row-in { overflow: hidden; box-sizing: border-box; }
+/* a row sliding to a new rank on pin/unpin (row-flip.ts): opaque paper so neighbors don't bleed through */
+.px-trow--flipping { position: relative; z-index: 1; background: var(--px-surface); will-change: transform; }
+.px-trow--flip-lead { position: relative; z-index: 2; background: var(--px-surface); box-shadow: 0 4px 14px rgba(16, 24, 40, 0.08); will-change: transform; }
+.px-rows--muted .px-trow--flipping,
+.px-rows--muted .px-trow--flip-lead { background: var(--px-surface-2); }
+@media (prefers-reduced-motion: reduce) {
+  .px-trow--flipping, .px-trow--flip-lead { will-change: auto; box-shadow: none; }
+}
 .px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }
 .px-trow:last-child { border-bottom: none; }
 .px-trow:hover { background: #fafbfc; }
@@ -1878,10 +1886,17 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-trail-lvl { font-size: 10.5px; font-weight: 640; letter-spacing: 0.6px; text-transform: uppercase; color: var(--px-text-dim); }
 .px-trail-name { font-size: 13px; font-weight: 520; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* My Day banners (split-focus note, break card): same flow-root wrapper as .px-run-card for smooth grow/collapse */
+.px-day-banner { display: flow-root; margin: 6px 0 2px; transform-origin: 50% 0; }
+.px-day-banner:has(> .px-break-banner) { margin: 6px 0 4px; }
+.px-day-banner > .px-split-note,
+.px-day-banner > .px-run-banner { margin: 0; }
 /* two-column day layout + right rail */
 .px-day-cols { display: flex; gap: 18px; align-items: flex-start; }
 .px-day-left { flex: 1; min-width: 0; }
 .px-day-rail { width: 292px; flex: none; display: flex; flex-direction: column; gap: 14px; }
+/* When side-by-side, hold the right rail to the viewport's remaining height so it scrolls internally instead of pushing the page. */
+.px-list:not(.px-list--stack) .px-day-rail { max-height: var(--px-day-avail, none); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 2px; }
 /* the running task's mark: a solid circle in its project's colour, breathing — "this is
    live". The core dips and swells; as it swells back a single ring leaves it and
    fades. The colour comes from the .px-pdot--<tone> classes (no clip). */

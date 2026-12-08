@@ -506,6 +506,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
   const tree = useNodeTree();
   const hydrated = useIsHydrated();
   const rows = useMemo(() => byDateRows(tree, deleted, mode), [tree, deleted, mode]);
+  const rowIds = useMemo(() => rows.map((r) => r.task.id), [rows]);
   const todayDate = useTodayDate();
   const nowMs = Date.now();
   const [failed, setFailed] = useState<string | null>(null);
@@ -534,7 +535,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
     );
     if (r.state === 'deleted') {
       return (
-        <li className="px-trow px-trow--deleted" key={id} data-testid={`bydate-${id}`}>
+        <li className="px-trow px-trow--deleted" key={id} data-testid={`bydate-${id}`} data-flip-id={id}>
           <span className="px-deleted-ic"><Ic name="trash" /></span>
           <div className="px-t-main"><div className="px-t-title">{r.task.title}</div>{meta}</div>
           <span className="px-tag px-tag--grey">deleted</span>
@@ -544,7 +545,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
     }
     const capture = r.task.node_type === 'activity';
     return (
-      <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.state === 'done' ? ' px-trow--done' : ''}`} key={id} data-testid={`bydate-${id}`} {...detail.rowProps(id)}>
+      <li className={`px-trow${r.pinned ? ' px-trow--pinned' : ''}${r.state === 'done' ? ' px-trow--done' : ''}`} key={id} data-testid={`bydate-${id}`} data-flip-id={id} {...detail.rowProps(id)}>
         {mode === 'open' &&
           (capture ? (
             <InboxCheck activity={r.task} onComplete={() => onCompleteCapture(r.task)} />
@@ -569,7 +570,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
         {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
       </div>
       <div ref={listAnchorRef} className="px-bydate-fit" data-testid="bydate-fit">
-        <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} maxHeightPx={fittedHeight} fillHeight={fittedHeight !== undefined} swapKey={mode}>
+        <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} maxHeightPx={fittedHeight} fillHeight={fittedHeight !== undefined} swapKey={mode} flipOrder={rowIds}>
           {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
           {rows.map(row)}
         </ScrollRows>
