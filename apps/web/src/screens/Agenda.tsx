@@ -69,6 +69,7 @@ import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
+import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from '../components/pentagon';
 import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -82,6 +83,14 @@ const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const SPAN_KEY = 'prisms.agenda.span';
+
+/**
+ * The now line's leading mark: the app's pentagon, point up. The viewBox is
+ * centred on the pentagon's middle (not its circumcentre) so CSS can centre the
+ * box on the line and the shape sits visually on it.
+ */
+const NOW_MARK_PATH = pentagonRing(1);
+const NOW_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} ${-1} ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
 
 interface DragState {
   taskId: string;
@@ -840,9 +849,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   <div key={i} className="px-cal-line" style={{ top: i * HOUR_PX }} />
                 ))}
 
-                {/* the current time, calendar-style: a red rule with a dot at
-                    its leading edge, over today's column only. It sits above the
-                    blocks but takes no pointer, so it never blocks a click. */}
+                {/* the current time, calendar-style: a red rule over today's
+                    column, led by a softly pulsing pentagon centred on the
+                    column's left edge. It sits above the blocks but takes no
+                    pointer, so it never blocks a click. */}
                 {date === todayDate && nowMin !== null && (
                   <div
                     className="px-cal-now"
@@ -851,7 +861,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     role="img"
                     aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
                     style={{ top: (nowMin / 60) * HOUR_PX }}
-                  />
+                  >
+                    <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
+                      <path d={NOW_MARK_PATH} />
+                    </svg>
+                  </div>
                 )}
 
                 {/* history layer: past time entries */}
