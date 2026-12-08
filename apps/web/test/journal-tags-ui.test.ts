@@ -13,7 +13,7 @@
 import { createElement } from 'react';
 
 import { computeDayLog, type DayLogEntries } from '@prisms/core';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface FakeEntry {
@@ -29,6 +29,7 @@ const state = {
   entry: null as null | Partial<FakeEntry>,
   months: [] as FakeEntry[],
   logs: new Map<string, DayLogEntries>(),
+  heldMonths: [] as string[],
 };
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
 const command = (name: string) => {
@@ -43,7 +44,10 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     ...actual,
     useCommands: () => commands,
     useJournalDay: () => ({ entry: state.entry, isLoading: false, isSettled: true }),
-    useJournalMonths: () => ({ entries: state.months, isLoading: false, isSettled: true }),
+    useJournalMonths: (months: string[]) => {
+      state.heldMonths = months;
+      return { entries: state.months, isLoading: false, isSettled: true };
+    },
     useDayLog: () => null,
     useDayLogsByDate: () => state.logs,
     useFactContext: () => ({ today: () => '2026-06-20', timezone: 'UTC' }),
@@ -68,6 +72,7 @@ import { NoteTags } from '../src/components/NoteTags';
 import { DayLogSection } from '../src/components/DayLogSection';
 import { resetJournalFilterForTests } from '../src/journal-filter';
 import { Journal } from '../src/screens/Journal';
+import { setWeekFormatPref } from '../src/week-format';
 import { installMemoryStorage } from './util/memory-storage';
 
 const store = installMemoryStorage();
@@ -79,6 +84,7 @@ afterEach(() => {
   state.entry = null;
   state.months = [];
   state.logs = new Map();
+  state.heldMonths = [];
   commandFns.clear();
   store.clear();
 });
@@ -480,5 +486,130 @@ describe('Journal screen — sort by tag and filters', () => {
     fireEvent.change(screen.getByTestId('journal-filter-tag'), { target: { value: 'work' } });
     fireEvent.change(screen.getByTestId('journal-filter-project'), { target: { value: 'p1' } });
     expect(screen.getByTestId('journal-empty').textContent).toContain('No notes match');
+  });
+
+  it('shows non-collapsible faint week number identifiers inside expanded month groups and updates with week format', () => {
+    state.months = [
+      note('2026-06-19', []), // Fri W25 (ISO & US)
+      note('2026-06-15', []), // Mon W25 (ISO & US)
+      note('2026-06-14', []), // Sun: W24 in ISO, W25 in US
+      note('2026-06-13', []), // Sat W24 (ISO & US)
+    ];
+    mount();
+
+    const week25 = screen.getByTestId('journal-week-2026-06-2026-W25');
+    const week24 = screen.getByTestId('journal-week-2026-06-2026-W24');
+    expect(week25.textContent).toBe('W25');
+    expect(week24.textContent).toBe('W24');
+    // Faint grey label inside the expanded month — NOT a collapsible button
+    expect(week25.className).toContain('px-jn-week');
+    expect(week25.tagName).not.toBe('BUTTON');
+    expect(week25.getAttribute('aria-expanded')).toBeNull();
+
+    // Under ISO, Sun 2026-06-14 follows the W24 label (after 06-15 under W25)
+    const daysContainer = week25.parentElement!;
+    const childrenIso = [...daysContainer.children].map((c) => c.getAttribute('data-testid'));
+    expect(childrenIso).toEqual([
+      'journal-week-2026-06-2026-W25',
+      'journal-day-2026-06-19',
+      'journal-day-2026-06-15',
+      'journal-week-2026-06-2026-W24',
+      'journal-day-2026-06-14',
+      'journal-day-2026-06-13',
+    ]);
+
+    // Switching to US Sun–Sat moves Sun 2026-06-14 into W25
+    act(() => setWeekFormatPref('us'));
+    const childrenUs = [...daysContainer.children].map((c) => c.getAttribute('data-testid'));
+    expect(childrenUs).toEqual([
+      'journal-week-2026-06-2026-W25',
+      'journal-day-2026-06-19',
+      'journal-day-2026-06-15',
+      'journal-day-2026-06-14',
+      'journal-week-2026-06-2026-W24',
+      'journal-day-2026-06-13',
+    ]);
+  });
+
+  it('keeps lazy month subscriptions intact and animates month expand and collapse', () => {
+    const animateCalls: { el: HTMLElement; keyframes: unknown }[] = [];
+    (Element.prototype as unknown as { animate: unknown }).animate = function (this: HTMLElement, keyframes: unknown) {
+      const anim = { cancel: vi.fn(), onfinish: null as null | (() => void), oncancel: null as null | (() => void) };
+      animateCalls.push({ el: this, keyframes });
+      return anim;
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const h = this.classList.contains('px-jn-days') ? 120 : 0;
+      return { top: 0, left: 0, right: 280, bottom: h, width: 280, height: h, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+
+    try {
+      load();
+      mount();
+      // Initially only the current month is subscribed
+      expect(state.heldMonths).toEqual(['2026-06']);
+      expect(animateCalls).toHaveLength(0);
+
+      // Expanding May subscribes May lazily and animates .px-jn-days open from 0px
+      fireEvent.click(screen.getByTestId('journal-month-2026-05'));
+      expect(state.heldMonths).toEqual(['2026-06', '2026-05']);
+      expect(animateCalls).toHaveLength(1);
+      expect(animateCalls[0]!.keyframes).toEqual([
+        expect.objectContaining({ height: '0px', opacity: 0 }),
+        expect.objectContaining({ height: '120px', opacity: 1 }),
+      ]);
+
+      // Collapsing May immediately releases its subscription, unmounts real rows,
+      // and animates an inert aria-hidden ghost closed to 0px
+      fireEvent.click(screen.getByTestId('journal-month-2026-05'));
+      expect(state.heldMonths).toEqual(['2026-06']);
+      expect(screen.queryByTestId('journal-day-2026-05-30')).toBeNull();
+      expect(animateCalls).toHaveLength(2);
+      const ghost = animateCalls[1]!.el;
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost.hasAttribute('inert')).toBe(true);
+      expect(animateCalls[1]!.keyframes).toEqual([
+        expect.objectContaining({ height: '120px', opacity: 1 }),
+        expect.objectContaining({ height: '0px', opacity: 0 }),
+      ]);
+    } finally {
+      rectSpy.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it('skips month expand/collapse animations under prefers-reduced-motion: reduce', () => {
+    const animateCalls: unknown[] = [];
+    (Element.prototype as unknown as { animate: unknown }).animate = function (keyframes: unknown) {
+      animateCalls.push(keyframes);
+      return { cancel: vi.fn(), onfinish: null, oncancel: null };
+    };
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const h = this.classList.contains('px-jn-days') ? 120 : 0;
+      return { top: 0, left: 0, right: 280, bottom: h, width: 280, height: h, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+
+    try {
+      load();
+      mount();
+      fireEvent.click(screen.getByTestId('journal-month-2026-05'));
+      fireEvent.click(screen.getByTestId('journal-month-2026-05'));
+      expect(animateCalls).toHaveLength(0);
+    } finally {
+      window.matchMedia = prevMatchMedia;
+      rectSpy.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
   });
 });

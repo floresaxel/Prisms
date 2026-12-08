@@ -22,6 +22,8 @@
  */
 import { useSyncExternalStore } from 'react';
 
+import { DEFAULT_WEEK_FORMAT, weekNumberOf, type WeekFormat } from './week-format';
+
 export const RANGE_KEY = 'prisms.agenda.range';
 
 export type RangeFormat = 'month-days' | 'month' | 'week' | 'dates';
@@ -70,13 +72,7 @@ function parts(iso: string): Parts | null {
  * across a boundary and change the answer.
  */
 export function isoWeek(iso: string): number {
-  const p = parts(iso);
-  if (!p) return 0;
-  const day = new Date(Date.UTC(p.y, p.m - 1, p.d));
-  const weekday = day.getUTCDay() || 7; // Mon 1 … Sun 7, rather than JS's Sun 0
-  day.setUTCDate(day.getUTCDate() + 4 - weekday); // hop to this week's Thursday
-  const jan1 = Date.UTC(day.getUTCFullYear(), 0, 1);
-  return Math.floor((day.getTime() - jan1) / 86_400_000 / 7) + 1;
+  return weekNumberOf(iso, 'iso').week;
 }
 
 /** "August 16" / "August 16, 2026" — the year only when asked for. */
@@ -88,7 +84,12 @@ const monthDay = (p: Parts, withYear: boolean): string =>
  * `YYYY-MM-DD`, inclusive). Returns the ISO pair for anything it cannot parse,
  * so a bad date shows as itself rather than as a confident wrong month.
  */
-export function formatAgendaRange(from: string, to: string, format: RangeFormat): string {
+export function formatAgendaRange(
+  from: string,
+  to: string,
+  format: RangeFormat,
+  weekFormat: WeekFormat = DEFAULT_WEEK_FORMAT,
+): string {
   const a = parts(from);
   const b = parts(to);
   if (!a || !b) return from === to ? from : `${from} – ${to}`;
@@ -101,9 +102,11 @@ export function formatAgendaRange(from: string, to: string, format: RangeFormat)
       return sameDay ? from : `${from} – ${to}`;
 
     case 'week': {
-      const first = isoWeek(from);
-      const last = isoWeek(to);
-      return first === last ? `Week ${first}` : `Weeks ${first}–${last}`;
+      const first = weekNumberOf(from, weekFormat);
+      const last = weekNumberOf(to, weekFormat);
+      return first.year === last.year && first.week === last.week
+        ? `Week ${first.week}`
+        : `Weeks ${first.week}–${last.week}`;
     }
 
     case 'month': {

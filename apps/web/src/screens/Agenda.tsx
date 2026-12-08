@@ -68,6 +68,7 @@ import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpa
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
@@ -516,6 +517,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    */
   const snap = useSnapPref();
   const rangeFormat = useRangeFormatPref();
+  const weekFormat = useWeekFormatPref();
   const [previewCol, setPreviewCol] = useState<number | null>(null);
   const [previewMin, setPreviewMin] = useState<number | null>(null);
   const clearPreview = () => {
@@ -1010,11 +1012,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         <h1>Agenda</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
-          const range = formatAgendaRange(days[0] ?? '', days.at(-1) ?? '', rangeFormat);
+          const from = days[0] ?? '';
+          const to = days.at(-1) ?? '';
+          const range = formatAgendaRange(from, to, rangeFormat, weekFormat);
+          const weekRange = formatWeekRange(from, to, weekFormat);
           return (
-            <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
-              {range}
-            </span>
+            <>
+              <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
+                {range}
+              </span>
+              {weekRange && rangeFormat !== 'week' && (
+                <span key={weekRange} className={`px-tag px-tag--grey px-ag-week${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="agenda-week">
+                  {weekRange}
+                </span>
+              )}
+            </>
           );
         })()}
         {shownDays < span && (

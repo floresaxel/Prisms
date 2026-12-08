@@ -646,6 +646,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    in-flow layer is pushed down. Putting it on `.px-note-layer` gives both copies
    the same offset by construction, since both ARE that element. */
 .px-note-swap { position: relative; }
+.px-note-swap--anim { overflow-y: clip; }
 .px-note-layer { padding-top: 16px; }
 @keyframes px-note-out { from { opacity: 1; } to { opacity: 0; } }
 /* `top/left/right` rather than `inset: 0`: with `bottom` also pinned the ghost's
@@ -801,6 +802,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-days--moving { grid-template-columns: repeat(var(--px-days), calc(100% / var(--px-per))); }
 /* the date range in the page head drifts in from the side the days came from */
 .px-ag-range { display: inline-block; }
+.px-ag-week { font-variant-numeric: tabular-nums; }
 .px-ag-range--next { animation: px-ag-range-in-next 340ms cubic-bezier(.22,.8,.26,1); }
 .px-ag-range--prev { animation: px-ag-range-in-prev 340ms cubic-bezier(.22,.8,.26,1); }
 @keyframes px-ag-range-in-next { from { opacity: 0; transform: translateX(10px); } }
@@ -1091,10 +1093,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    own axis; aligning to the block's top edge instead left it riding above the
    text, because the block is two lines tall (title + date caption). */
 .px-jn-titlerow { display: flex; align-items: center; gap: 8px; }
+/* Only show the edit bubble outline when clicked/focused to edit — never on hover. */
 .px-jn-title { font: inherit; font-size: 15px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
-.px-jn-title:hover:not(:disabled) { border-color: var(--px-border); }
 .px-jn-title:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
-.px-jn-title:disabled { color: var(--px-text); opacity: 1; }
+.px-jn-title:disabled { color: var(--px-text); opacity: 1; cursor: default; }
 /* The generated heading is ghost text in the empty field: light grey, a cue that
    the user is expected to write their own. */
 .px-jn-title::placeholder { color: var(--px-faint); opacity: 1; }
@@ -2299,8 +2301,15 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 .px-jn-mh { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; font: inherit; font-weight: 600; font-size: 13px; color: var(--px-text); padding: 9px 6px; cursor: pointer; text-align: left; }
 .px-jn-mh:hover { color: var(--px-accent); }
 .px-jn-mh .px-ic { width: 14px; height: 14px; color: var(--px-faint); flex: none; }
+.px-jn-mh .px-jn-mh-chev { transition: transform 194ms cubic-bezier(0.4, 0, 0.2, 1); }
+.px-jn-mh[aria-expanded='false'] .px-jn-mh-chev { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .px-jn-mh .px-jn-mh-chev { transition: none; } }
 .px-jn-mh-label { flex: 1; }
 .px-jn-days { display: flex; flex-direction: column; gap: 2px; padding: 0 4px 8px; }
+.px-jn-days--anim { overflow: hidden; }
+.px-jn-days--ghost { pointer-events: none; }
+.px-jn-week { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--px-faint); font-variant-numeric: tabular-nums; padding: 6px 9px 2px; user-select: none; }
+.px-jn-week:first-child { padding-top: 2px; }
 .px-jn-empty { font-size: 12px; padding: 2px 6px 6px; margin: 0; }
 .px-jn-d { display: flex; flex-direction: column; gap: 1px; align-items: flex-start; width: 100%; text-align: left; background: none; border: none; border-radius: 7px; padding: 6px 9px; cursor: pointer; font: inherit; color: var(--px-text); }
 .px-jn-d:hover { background: var(--px-surface-2); }
