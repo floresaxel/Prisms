@@ -1359,7 +1359,16 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-page-head h1 { font-family: var(--px-font-display); font-size: 21px; font-weight: 500; letter-spacing: -0.01em; margin: 0; }
 .px-page-sub { color: var(--px-faint); font-size: 12.5px; }
 .px-head-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-.px-hdr-chips { display: flex; gap: 8px; margin: 10px 0 18px; flex-wrap: wrap; }
+/* My Day: the day's numbers inline after the date, as plain text */
+.px-page-head.px-page-head--stats { margin-bottom: 18px; }
+.px-head-stats { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-left: 6px; font-size: 12.5px; color: var(--px-faint); }
+/* inline text (not flex), so each stat sits on the same baseline as "My Day" and the date */
+.px-head-stat { display: inline; white-space: nowrap; }
+.px-head-stat .px-ic { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
+.px-head-stat b { color: var(--px-text); font-weight: 600; }
+button.px-head-stat { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.px-head-stat--warn, .px-head-stat--warn b { color: var(--px-red); }
+button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--px-text-dim); background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 7px; padding: 4px 9px; }
 .px-chip .px-ic { width: 13px; height: 13px; color: var(--px-faint); }
 .px-chip b { color: var(--px-text); font-weight: 600; }
