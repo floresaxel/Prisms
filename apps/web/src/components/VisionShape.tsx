@@ -31,6 +31,7 @@ import {
   rowLabels,
   SHAPE_METRICS,
   SHAPE_VIEWS,
+  shapeDefinition,
   shapeValue,
   trailOf,
   typeLabel,
@@ -56,6 +57,8 @@ export function VisionShape({
   color,
   onNavigate,
   onOpenTask,
+  onAddPrism,
+  addingPrism = false,
 }: {
   tree: TreeIndex;
   visionId: string;
@@ -64,10 +67,15 @@ export function VisionShape({
   onNavigate: (href: string) => void;
   /** Open a task's details card; clicking a task block also does this. */
   onOpenTask?: (taskId: string) => void;
+  /** Inline "Add prism" callback when layers/prisms are missing. */
+  onAddPrism?: (title: string) => void | Promise<void>;
+  addingPrism?: boolean;
 }) {
   const shape = useMemo(() => buildShape(tree, visionId), [tree, visionId]);
   const [metric, setMetricState] = useState<ShapeMetric>('open');
   const [view, setViewState] = useState<ShapeView>(readShapeView);
+  const [addingOpen, setAddingOpen] = useState(false);
+  const [prismTitle, setPrismTitle] = useState('');
   // The chart blurs out and back in on a view or metric switch (tabSwap.ts).
   const [chartRef, swapChart] = useTabSwap();
   const setView = (v: ShapeView) => {
@@ -171,98 +179,189 @@ export function VisionShape({
     </div>
   );
 
-  if (shape.tasks === 0) {
-    return (
-      <div className="px-mgr-card" data-testid="vis-shape">
-        <div className="px-shape-head">
-          <b>Shape</b>
-        </div>
-        <p className="px-muted" data-testid="shape-empty" style={{ margin: 0, fontSize: 12.5 }}>
-          Nothing to chart yet. The shape appears once this vision&apos;s projects have tasks.
-        </p>
-      </div>
-    );
-  }
-
+  const rootDef = shapeDefinition(shape);
+  const focusDef = shapeDefinition(focus);
   const cells = layoutShape(focus, metric);
   const rows = rowLabels(cells);
   const style = { '--px-shape-c': color } as CSSProperties;
 
+  async function submitPrism() {
+    const trimmed = prismTitle.trim();
+    if (!trimmed || addingPrism || !onAddPrism) return;
+    await onAddPrism(trimmed);
+    setPrismTitle('');
+    setAddingOpen(false);
+  }
+
   return (
-    <div className="px-mgr-card px-shape" data-testid="vis-shape" style={style} onKeyDown={onKeyDown}>
+    <div
+      className="px-mgr-card px-shape"
+      data-testid="vis-shape"
+      data-shape-stage={rootDef.stage}
+      style={style}
+      onKeyDown={onKeyDown}
+    >
       {head}
 
       <Trail focus={focus} onZoom={zoomTo} />
       <div ref={chartRef}>
-      <Note focus={focus} metric={metric} sizeWord={sizeWord} />
+        <Note focus={focus} metric={metric} sizeWord={sizeWord} />
 
-      {view === 'sunburst' ? (
-        <VisionSunburst
-          focus={focus}
-          metric={metric}
-          hovered={hovered}
-          pinned={pinned}
-          onSlice={onCell}
-          onHover={setHoverId}
-        />
-      ) : (
-      <div className="px-shape-body">
-        <div className="px-shape-gutter" aria-hidden="true" style={{ height: rows.length * ROW - 4 }}>
-          {rows.map((label, i) => (
-            <span key={i} style={{ top: i * ROW }}>
-              {label}
-            </span>
-          ))}
-        </div>
-        <div
-          ref={measure}
-          className="px-shape-chart"
-          role="group"
-          aria-label={`Shape of ${focus.node.title}`}
-          style={{ height: rows.length * ROW - 4 }}
-        >
-          {cells.map(({ item, x, w, row }) => {
-            const n = item.node;
-            // The focus is drawn even when it is worth nothing under this metric,
-            // so a fully-done branch still says what it is.
-            const off = w <= 0 && item !== focus;
-            const tight = chartW > 0 && w * chartW < TIGHT_PX;
-            const stat = cellStat(item, metric);
-            const done = n.node_type === 'task' && n.completed_at !== null;
-            return (
+        {view === 'sunburst' ? (
+          <VisionSunburst
+            focus={focus}
+            metric={metric}
+            hovered={hovered}
+            pinned={pinned}
+            onSlice={onCell}
+            onHover={setHoverId}
+          />
+        ) : (
+          <div className="px-shape-body">
+            <div className="px-shape-gutter" aria-hidden="true" style={{ height: rows.length * ROW - 4 }}>
+              {rows.map((label, i) => (
+                <span key={i} style={{ top: i * ROW }}>
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div
+              ref={measure}
+              className="px-shape-chart"
+              role="group"
+              aria-label={`Shape of ${focus.node.title}`}
+              style={{ height: rows.length * ROW - 4 }}
+            >
+              {cells.map(({ item, x, w, row }) => {
+                const n = item.node;
+                // The focus is drawn even when it is worth nothing under this metric,
+                // so a fully-done branch still says what it is.
+                const off = w <= 0 && item !== focus;
+                const tight = chartW > 0 && w * chartW < TIGHT_PX;
+                const stat = cellStat(item, metric);
+                const done = n.node_type === 'task' && n.completed_at !== null;
+                const softRoot = item === focus && focusDef.stage < 3;
+                const cellStyle: CSSProperties = {
+                  left: `${x * 100}%`,
+                  width: `max(0px, calc(${w * 100}% - 2px))`,
+                  top: row * ROW,
+                  ...(softRoot ? ({ '--px-shape-blur': `${focusDef.icicleBlur}px` } as CSSProperties) : {}),
+                };
+                const orSuffix = item.or ? (item.or.leading ? ' (OR plan, leading)' : ' (OR plan, alternate)') : '';
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={
+                      `px-shape-cell px-shape-cell--${n.node_type}` +
+                      (done ? ' px-shape-cell--done' : '') +
+                      (softRoot ? ` px-shape-cell--soft px-shape-cell--stage-${focusDef.stage}` : '') +
+                      (item.or ? ' px-shape-cell--or' + (item.or.leading ? ' px-shape-cell--or-lead' : ' px-shape-cell--or-alt') : '') +
+                      (tight ? ' px-shape-cell--tight' : '') +
+                      (off ? ' px-shape-cell--off' : '') +
+                      (pinned === item ? ' px-shape-cell--pinned' : '')
+                    }
+                    data-testid={`shape-cell-${n.id}`}
+                    data-row={row}
+                    data-stage={softRoot ? focusDef.stage : undefined}
+                    data-blur={softRoot ? focusDef.icicleBlur : undefined}
+                    data-or-group={item.or?.groupId}
+                    data-or-leading={item.or ? String(item.or.leading) : undefined}
+                    tabIndex={off ? -1 : undefined}
+                    aria-hidden={off || undefined}
+                    aria-label={`${typeLabel(n.node_type)} ${n.title}: ${stat}${orSuffix}`}
+                    title={n.title}
+                    style={cellStyle}
+                    onClick={() => onCell(item)}
+                    onMouseEnter={() => setHoverId(n.id)}
+                    onMouseLeave={() => setHoverId(null)}
+                    onFocus={() => setHoverId(n.id)}
+                    onBlur={() => setHoverId(null)}
+                  >
+                    <span className="px-shape-t">
+                      {item.or && (
+                        <span className={item.or.leading ? 'px-or-badge px-or-badge--lead' : 'px-or-badge'}>
+                          {item.or.leading ? 'OR · Leading' : 'OR'}
+                        </span>
+                      )}
+                      {n.title}
+                    </span>
+                    <span className="px-shape-s">{stat}</span>
+                    <span className="px-shape-bar" style={{ width: `${donePercent(item)}%` }} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {rootDef.stage < 3 && (
+        <div className="px-shape-layerbar" data-testid="shape-missing-bar">
+          <span className="px-shape-layer-msg">
+            {rootDef.stage === 0
+              ? 'No prisms yet — the vision shape sharpens as you add prisms, projects, and tasks.'
+              : rootDef.stage === 1
+                ? 'Prisms added — add projects and tasks to sharpen further.'
+                : 'Projects added — add tasks inside a project for full definition.'}
+          </span>
+          {addingOpen && onAddPrism ? (
+            <div className="px-shape-addform" data-testid="shape-add-prism-form">
+              <input
+                className="px-input px-shape-add-in"
+                data-testid="shape-add-prism-input"
+                placeholder="Prism name…"
+                aria-label="New prism name"
+                autoFocus
+                value={prismTitle}
+                onChange={(e) => setPrismTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void submitPrism();
+                  } else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setAddingOpen(false);
+                    setPrismTitle('');
+                  }
+                }}
+              />
               <button
-                key={n.id}
                 type="button"
-                className={
-                  `px-shape-cell px-shape-cell--${n.node_type}` +
-                  (done ? ' px-shape-cell--done' : '') +
-                  (tight ? ' px-shape-cell--tight' : '') +
-                  (off ? ' px-shape-cell--off' : '') +
-                  (pinned === item ? ' px-shape-cell--pinned' : '')
-                }
-                data-testid={`shape-cell-${n.id}`}
-                data-row={row}
-                tabIndex={off ? -1 : undefined}
-                aria-hidden={off || undefined}
-                aria-label={`${typeLabel(n.node_type)} ${n.title}: ${stat}`}
-                title={n.title}
-                style={{ left: `${x * 100}%`, width: `max(0px, calc(${w * 100}% - 2px))`, top: row * ROW }}
-                onClick={() => onCell(item)}
-                onMouseEnter={() => setHoverId(n.id)}
-                onMouseLeave={() => setHoverId(null)}
-                onFocus={() => setHoverId(n.id)}
-                onBlur={() => setHoverId(null)}
+                className="px-btn px-btn--sm px-btn--primary"
+                data-testid="shape-add-prism-submit"
+                disabled={addingPrism || prismTitle.trim() === ''}
+                onClick={() => void submitPrism()}
               >
-                <span className="px-shape-t">{n.title}</span>
-                <span className="px-shape-s">{stat}</span>
-                <span className="px-shape-bar" style={{ width: `${donePercent(item)}%` }} />
+                Add
               </button>
-            );
-          })}
+              <button
+                type="button"
+                className="px-btn px-btn--sm"
+                data-testid="shape-add-prism-cancel"
+                onClick={() => {
+                  setAddingOpen(false);
+                  setPrismTitle('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="px-btn px-btn--sm"
+              data-testid="shape-add-prism"
+              onClick={() => {
+                if (onAddPrism) setAddingOpen(true);
+                else onNavigate('/roadmap');
+              }}
+            >
+              <Ic name="plus" /> Add prism
+            </button>
+          )}
         </div>
-      </div>
       )}
-      </div>
 
       <Detail item={shown} onNavigate={onNavigate} />
     </div>
@@ -306,13 +405,32 @@ function Trail({ focus, onZoom }: { focus: ShapeNode; onZoom: (item: ShapeNode) 
  * A line under the path ONLY when the chart cannot show something on its own:
  * open tasks with no estimate under "Time left", or nothing left to draw.
  */
-function Note({ focus, metric, sizeWord }: { focus: ShapeNode; metric: ShapeMetric; sizeWord: string }) {
+function Note({
+  focus,
+  metric,
+  sizeWord,
+}: {
+  focus: ShapeNode;
+  metric: ShapeMetric;
+  sizeWord: string;
+}) {
   let text: string | null = null;
-  if (shapeValue(focus, metric) <= 0) {
-    text =
-      metric === 'time' && focus.openTasks > 0
-        ? 'None of the open tasks here has an estimate yet, so there is no time to show.'
-        : 'Everything here is done.';
+  if (focus.tasks === 0) {
+    if (focus.parent && focus.children.length === 0) {
+      text =
+        focus.node.node_type === 'roadmap'
+          ? 'This prism has no projects yet.'
+          : 'No tasks inside this branch yet.';
+    }
+  } else if (shapeValue(focus, metric) <= 0) {
+    const childrenTotal = focus.children.reduce((s, c) => s + shapeValue(c, metric), 0);
+    if (metric === 'time' && focus.openTasks > 0) {
+      text = 'None of the open tasks here has an estimate yet, so there is no time to show.';
+    } else if (focus.node.node_type === 'vision' && focus.openTasks === 0 && childrenTotal > 0) {
+      text = 'The leading OR path is complete; alternate OR paths still have open work.';
+    } else {
+      text = 'Everything here is done.';
+    }
   } else if (metric === 'time' && focus.openUnestimated > 0) {
     const n = focus.openUnestimated;
     text = `${plural(n, 'open task')} ${n === 1 ? 'has' : 'have'} no estimate, so ${n === 1 ? 'it is' : 'they are'} not shown at this ${sizeWord}.`;
@@ -327,10 +445,19 @@ function Note({ focus, metric, sizeWord }: { focus: ShapeNode; metric: ShapeMetr
 /** The strip under the chart: whatever is hovered, else pinned, else in focus. */
 function Detail({ item, onNavigate }: { item: ShapeNode; onNavigate: (href: string) => void }) {
   const n = item.node;
+  const def = shapeDefinition(item);
   let nums: string;
   if (n.node_type === 'task') {
     const est = n.estimate_minutes === null ? 'no estimate' : `${formatMinutes(n.estimate_minutes)} estimated`;
     nums = `${n.completed_at !== null ? 'Done' : 'Open'} · ${est}`;
+  } else if (item.tasks === 0) {
+    const parts =
+      n.node_type === 'vision'
+        ? [plural(def.roadmaps, 'prism'), plural(def.projects, 'project'), '0 tasks']
+        : n.node_type === 'roadmap'
+          ? [plural(def.projects, 'project'), '0 tasks']
+          : ['0 tasks'];
+    nums = parts.join(' · ');
   } else {
     const parts = [
       plural(item.tasks, 'task'),
@@ -346,6 +473,14 @@ function Detail({ item, onNavigate }: { item: ShapeNode; onNavigate: (href: stri
     <div className="px-shape-detail" data-testid="shape-detail">
       <span className="px-shape-kind">{typeLabel(n.node_type)}</span>
       <span className="px-shape-name">{n.title}</span>
+      {item.or && (
+        <span
+          className={item.or.leading ? 'px-or-badge px-or-badge--lead' : 'px-or-badge'}
+          data-testid="shape-detail-or"
+        >
+          {item.or.leading ? 'OR · Leading path' : 'OR · Alternate path'}
+        </span>
+      )}
       <span className="px-shape-nums">{nums}</span>
       {roadmap && (
         <button

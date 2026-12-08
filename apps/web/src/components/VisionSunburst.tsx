@@ -29,6 +29,7 @@ import {
   PENTAGON_DROP,
   ringRadii,
   SHAPE_METRICS,
+  shapeDefinition,
   shapeValue,
   sunburstSlots,
   trailOf,
@@ -115,7 +116,8 @@ export function VisionSunburst({
 
   useSunburstMotion(svgRef, GEO, slots, Math.max(1, rings), donePercent(focus) / 100, done, root.node.id);
 
-  const total = shapeValue(focus, metric);
+  const def = shapeDefinition(focus);
+  const missingLabel = !def.hasRoadmaps ? 'no prisms' : !def.hasProjects ? 'no projects' : 'no tasks';
   const measure = SHAPE_METRICS.find((m) => m.value === metric)!.label.toLowerCase();
 
   // The child of the focus that the hovered slice sits under, so its row lights up too.
@@ -131,6 +133,8 @@ export function VisionSunburst({
 
   const kids = focus.children;
   const kidTypes = [...new Set(kids.map((k) => k.node.node_type))];
+  const structural = focus.tasks === 0 && kids.every((k) => k.tasks === 0);
+  const childrenTotal = kids.reduce((s, c) => s + shapeValue(c, metric), 0);
   const { cx, cy, coreR, coreEdge } = GEO;
 
   return (
@@ -143,10 +147,31 @@ export function VisionSunburst({
           aria-label={`Sunburst of ${focus.node.title}`}
           className={hovered ? 'px-sun-svg px-sun-svg--hovering' : 'px-sun-svg'}
         >
-          <g aria-hidden="true">
+          {def.sunburstBlur > 0 && (
+            <defs>
+              <filter id={`${uid}-core-blur`} x="-45%" y="-45%" width="190%" height="190%">
+                <feGaussianBlur stdDeviation={def.sunburstBlur} />
+              </filter>
+            </defs>
+          )}
+          <g
+            aria-hidden="true"
+            className={def.stage < 3 ? 'px-sun-core-group px-sun-core-group--soft' : 'px-sun-core-group'}
+            data-testid="shape-sunburst-core"
+            data-stage={def.stage}
+            data-blur={def.sunburstBlur}
+            filter={def.sunburstBlur > 0 ? `url(#${uid}-core-blur)` : undefined}
+          >
+            {def.stage < 3 && (
+              <path className="px-sun-core-halo" d={pentagonBandPath(cx, cy, 0, 1, 0, coreR + 8)} />
+            )}
             <path className="px-sun-core" d={pentagonBandPath(cx, cy, 0, 1, 0, coreR)} />
-            <path className="px-sun-core-track" d={pentagonBandPath(cx, cy, 0, 1, coreR - coreEdge, coreR)} />
-            <path className="px-sun-core-done" />
+            {def.stage === 3 && (
+              <>
+                <path className="px-sun-core-track" d={pentagonBandPath(cx, cy, 0, 1, coreR - coreEdge, coreR)} />
+                <path className="px-sun-core-done" />
+              </>
+            )}
           </g>
           {nodes.map((item) => {
             const n = item.node;
@@ -155,6 +180,7 @@ export function VisionSunburst({
             const cls =
               `px-sun-node px-sun-node--${n.node_type}` +
               (isDone ? ' px-sun-node--done' : '') +
+              (item.or ? ' px-sun-node--or' + (item.or.leading ? ' px-sun-node--or-lead' : ' px-sun-node--or-alt') : '') +
               (hovered === item ? ' px-sun-node--hot px-sun-node--lift' : '') +
               (hovered && hovered !== item && (isUnder(item, hovered) || isUnder(hovered, item)) ? ' px-sun-node--lit' : '') +
               (pinned === item ? ' px-sun-node--pinned' : '');
@@ -170,20 +196,28 @@ export function VisionSunburst({
             }
             const band = radii[arc.ring - 1]!;
             const stat = cellStat(item, metric);
+            const orSuffix = item.or ? (item.or.leading ? ' (OR plan, leading)' : ' (OR plan, alternate)') : '';
             // A label on the slice's longest straight stretch, when the band and the slice can hold one.
             const title = (isDone ? '✓ ' : '') + n.title;
             const line = band.r1 - band.r0 < 20 ? null : pentagonLabelPath(cx, cy, arc.t0, arc.t1, (band.r0 + band.r1) / 2, 7);
             const label = line ? fitLabel(title, Math.floor((line.length - 2) / CHAR)) : '';
             const pathId = `${uid}-lbl-${n.id}`;
             return (
-              <g key={n.id} data-node={n.id} className={cls}>
+              <g
+                key={n.id}
+                data-node={n.id}
+                data-or-group={item.or?.groupId}
+                data-or-leading={item.or ? String(item.or.leading) : undefined}
+                className={cls}
+              >
                 <path
                   className="px-sun-seg"
                   role="button"
                   tabIndex={0}
-                  aria-label={`${typeLabel(n.node_type)} ${n.title}: ${stat}`}
+                  aria-label={`${typeLabel(n.node_type)} ${n.title}: ${stat}${orSuffix}`}
                   data-testid={`shape-arc-${n.id}`}
                   data-ring={arc.ring}
+                  data-or-leading={item.or ? String(item.or.leading) : undefined}
                   onClick={() => onSlice(item)}
                   onKeyDown={key(item)}
                   onMouseEnter={() => onHover(n.id)}
@@ -191,7 +225,7 @@ export function VisionSunburst({
                   onFocus={() => onHover(n.id)}
                   onBlur={() => onHover(null)}
                 >
-                  <title>{`${n.title} · ${stat}`}</title>
+                  <title>{`${n.title} · ${stat}${orSuffix}`}</title>
                 </path>
                 <path className="px-sun-edge" />
                 {line && label && (
@@ -214,61 +248,87 @@ export function VisionSunburst({
           className={`px-sun-center${focus.parent ? ' px-sun-center--up' : ''}`}
           style={{ top: `${(cy / SIZE) * 100}%` }}
           data-testid="shape-center"
-          aria-label={`${typeLabel(focus.node.node_type)} ${focus.node.title}: ${donePercentLabel(focus)}% done${focus.parent ? `. Back to ${focus.parent.node.title}` : ''}`}
+          aria-label={
+            focus.tasks > 0
+              ? `${typeLabel(focus.node.node_type)} ${focus.node.title}: ${donePercentLabel(focus)}% done${focus.parent ? `. Back to ${focus.parent.node.title}` : ''}`
+              : `${typeLabel(focus.node.node_type)} ${focus.node.title}: ${missingLabel}${focus.parent ? `. Back to ${focus.parent.node.title}` : ''}`
+          }
           disabled={!focus.parent}
           onClick={() => onSlice(focus)}
         >
           {/* keyed by the focus, so a zoom swaps the words in */}
           <span key={focus.node.id} className="px-sun-center-in">
             <span className="px-sun-center-k">{typeLabel(focus.node.node_type)}</span>
-            <span className="px-sun-center-p">{donePercentLabel(focus)}%</span>
-            <span className="px-sun-center-d">done</span>
+            <span className="px-sun-center-p">{focus.tasks > 0 ? `${donePercentLabel(focus)}%` : '—'}</span>
+            <span className="px-sun-center-d">{focus.tasks > 0 ? 'done' : missingLabel}</span>
             {focus.parent && <span className="px-sun-center-u">↑ {focus.parent.node.title}</span>}
           </span>
         </button>
       </div>
 
       <div className="px-sun-side">
-        <div className="px-sun-side-h">
-          {kidTypes.map((t) => PLURAL_TYPE[t] ?? t).join(' · ')} · share of {measure}
-        </div>
-        {/* keyed by the focus, so a zoom brings the new rows in */}
-        <div className="px-sun-rows" key={focus.node.id}>
-          {kids.map((c, i) => {
-            const v = shapeValue(c, metric);
-            const share = total > 0 ? (v / total) * 100 : 0;
-            const n = c.node;
-            const isTask = n.node_type === 'task';
-            const isDone = isTask && n.completed_at !== null;
-            return (
-              <button
-                key={n.id}
-                type="button"
-                className={
-                  'px-sun-row' + (share <= 0 ? ' px-sun-row--zero' : '') + (hotRow === c ? ' px-sun-row--hot' : '')
-                }
-                style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
-                data-testid={`shape-row-${n.id}`}
-                onClick={() => onSlice(c)}
-                onMouseEnter={() => onHover(n.id)}
-                onMouseLeave={() => onHover(null)}
-                onFocus={() => onHover(n.id)}
-                onBlur={() => onHover(null)}
-              >
-                <span className="px-sun-row-top">
-                  <span className="px-sun-row-t">{(isDone ? '✓ ' : '') + n.title}</span>
-                  <span className="px-sun-row-v">{cellStat(c, metric).replace(/^\d+% done · /, '')}</span>
-                </span>
-                <span className="px-sun-row-bot">
-                  <span className="px-sun-track">
-                    <i style={{ width: `${share}%` }} />
-                  </span>
-                  <span className="px-sun-row-pc">{isTask ? `${Math.round(share)}%` : `${donePercentLabel(c)}% done`}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {kids.length === 0 ? (
+          <p className="px-sun-side-empty" data-testid="shape-sunburst-empty-side">
+            {focus.node.node_type === 'vision'
+              ? 'No prisms yet — add a prism to start forming outer layers around this vision.'
+              : focus.node.node_type === 'roadmap'
+                ? 'No projects in this prism yet.'
+                : 'No tasks in this project yet.'}
+          </p>
+        ) : (
+          <>
+            <div className="px-sun-side-h">
+              {kidTypes.map((t) => PLURAL_TYPE[t] ?? t).join(' · ')} · {structural ? 'equal layers' : `share of ${measure}`}
+            </div>
+            {/* keyed by the focus, so a zoom brings the new rows in */}
+            <div className="px-sun-rows" key={focus.node.id}>
+              {kids.map((c, i) => {
+                const v = shapeValue(c, metric);
+                const share = structural ? 100 / kids.length : childrenTotal > 0 ? (v / childrenTotal) * 100 : 0;
+                const n = c.node;
+                const isTask = n.node_type === 'task';
+                const isDone = isTask && n.completed_at !== null;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={
+                      'px-sun-row' +
+                      (share <= 0 ? ' px-sun-row--zero' : '') +
+                      (hotRow === c ? ' px-sun-row--hot' : '') +
+                      (c.or && !c.or.leading ? ' px-sun-row--or-alt' : '')
+                    }
+                    style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
+                    data-testid={`shape-row-${n.id}`}
+                    onClick={() => onSlice(c)}
+                    onMouseEnter={() => onHover(n.id)}
+                    onMouseLeave={() => onHover(null)}
+                    onFocus={() => onHover(n.id)}
+                    onBlur={() => onHover(null)}
+                  >
+                    <span className="px-sun-row-top">
+                      <span className="px-sun-row-t">{(isDone ? '✓ ' : '') + n.title}</span>
+                      {c.or && (
+                        <span className={c.or.leading ? 'px-or-badge px-or-badge--lead' : 'px-or-badge'}>
+                          {c.or.leading ? 'OR · Leading' : 'OR'}
+                        </span>
+                      )}
+                      <span className="px-sun-row-v">{cellStat(c, metric).replace(/^\d+% done · /, '')}</span>
+                    </span>
+                    <span className="px-sun-row-bot">
+                      <span className="px-sun-track">
+                        <i style={{ width: `${share}%` }} />
+                      </span>
+                      <span className="px-sun-row-pc">
+                        {isTask ? `${Math.round(share)}%` : c.tasks > 0 ? `${donePercentLabel(c)}% done` : '—'}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

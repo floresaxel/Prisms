@@ -235,7 +235,7 @@ async function automationSpawnEffects(name: CommandName, p: Record<string, unkno
 }
 
 /** §7.2e (S7-F5): a payload row-id inserted by a still-pending command is a causal dependency. */
-const DEP_FK_FIELDS = ['parent_id', 'new_parent_id', 'task_id', 'predecessor_id', 'successor_id', 'node_id', 'block_id', 'tag_id', 'placement_id', 'board_id', 'criterion_id', 'project_id', 'vision_id', 'sprint_id', 'group_id', 'habit_id', 'replaces_block_id'];
+const DEP_FK_FIELDS = ['parent_id', 'new_parent_id', 'task_id', 'predecessor_id', 'successor_id', 'diagram_id', 'node_id', 'block_id', 'tag_id', 'placement_id', 'board_id', 'criterion_id', 'project_id', 'vision_id', 'sprint_id', 'group_id', 'habit_id', 'replaces_block_id'];
 const DEP_SOURCE_TABLES = ['nodes', 'edges', 'schedule_blocks', 'tags', 'tag_placements', 'diagram_groups', 'decision_boards', 'decision_criteria', 'sprints', 'habits'];
 async function deriveDependsOn(p: Record<string, unknown>, store: OverlayStore): Promise<string[]> {
   const ownId = p['id'];

@@ -27,21 +27,28 @@ import {
   descendantsOf,
   initialSortOrder,
   MAX_VISIONS,
+  readRoadmapOrGroupId,
   sortOrderBetween,
+  visionCompletion,
+  type Edge,
   type Node,
   type TreeIndex,
 } from '@prisms/core';
 import {
   formatHorizon,
   Ic,
+  Modal,
+  newId,
   readVisionHorizon,
   Skeleton,
   useCommands,
+  useDependencyEdges,
   useIsHydrated,
   useNodeTree,
   visionColorOf,
   visionHex,
   type CommandContext,
+  type PrismsCommands,
   type VisionColor,
 } from '@prisms/ui';
 
@@ -49,11 +56,30 @@ import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDi
 import { useTaskDetail } from '../components/TaskDetail';
 import { VisionMark } from '../components/VisionMark';
 import { VisionShape } from '../components/VisionShape';
+import { buildShape, donePercentLabel, nextAlternateTitle, planRoadmapClone } from '../vision-shape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const solid = (c: VisionColor) => visionHex(c);
 const soft = (c: VisionColor) => `color-mix(in srgb, ${visionHex(c)} 10%, var(--px-surface))`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
+  const last = childrenOf(tree, parentId).at(-1)?.sort_order ?? null;
+  return last === null ? initialSortOrder() : sortOrderBetween(last, null);
+}
+
+function sortOrderAfter(siblings: readonly Node[], afterId: string): string {
+  const idx = siblings.findIndex((s) => s.id === afterId);
+  const current = idx >= 0 ? siblings[idx] : siblings.at(-1);
+  const next = idx >= 0 ? siblings[idx + 1] : undefined;
+  if (!current) return initialSortOrder();
+  if (next && current.sort_order < next.sort_order) {
+    return sortOrderBetween(current.sort_order, next.sort_order);
+  }
+  const last = siblings.at(-1)!;
+  return sortOrderBetween(last.sort_order, null);
+}
 
 /** What a vision owns, for the list line, the stats and the delete warning. */
 interface VisionCounts {
@@ -74,6 +100,7 @@ function countsFor(tree: TreeIndex, visionId: string): VisionCounts {
 
 export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (href: string) => void }) {
   const tree = useNodeTree();
+  const edges = useDependencyEdges();
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
 
@@ -270,8 +297,10 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
           <VisionDetail
             key={active.id}
             tree={tree}
+            edges={edges}
             vision={active}
             counts={countsFor(tree, active.id)}
+            commands={commands}
             onNavigate={onNavigate}
           />
         )}
@@ -285,18 +314,197 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
 /** The selected vision, read-only: every edit goes through the ⋯ menu → Refine…. */
 function VisionDetail({
   tree,
+  edges,
   vision,
   counts,
+  commands,
   onNavigate,
 }: {
   tree: TreeIndex;
+  edges: readonly Edge[];
   vision: Node;
   counts: VisionCounts;
+  commands: PrismsCommands;
   onNavigate: (href: string) => void;
 }) {
   const color = visionColorOf(vision);
   const horizon = readVisionHorizon(vision.attributes);
   const detail = useTaskDetail();
+  const shape = useMemo(() => buildShape(tree, vision.id), [tree, vision.id]);
+  const vc = useMemo(() => visionCompletion(vision.id, tree), [tree, vision.id]);
+  const completionPct = shape && shape.tasks > 0 ? donePercentLabel(shape) : 0;
+
+  const [addingPrism, setAddingPrism] = useState(false);
+  const [orSourceId, setOrSourceId] = useState<string | null>(null);
+  const [cloning, setCloning] = useState(false);
+
+  async function addPrism(title: string) {
+    const trimmed = title.trim();
+    if (!trimmed || addingPrism) return;
+    setAddingPrism(true);
+    try {
+      await commands.createRoadmap({
+        visionId: vision.id,
+        title: trimmed,
+        sortOrder: nextSortOrder(tree, vision.id),
+      });
+    } finally {
+      setAddingPrism(false);
+    }
+  }
+
+  async function createAlternateRoadmap(sourceId: string, title: string) {
+    const trimmed = title.trim();
+    if (!trimmed || cloning) return;
+    const source = tree.byId.get(sourceId);
+    if (!source || source.node_type !== 'roadmap') return;
+    setCloning(true);
+    try {
+      const existingGroupId = readRoadmapOrGroupId(source);
+      const groupMembers = existingGroupId
+        ? counts.roadmaps.filter((r) => readRoadmapOrGroupId(r) === existingGroupId)
+        : [source];
+      const anchor = groupMembers.at(-1) ?? source;
+      const plan = planRoadmapClone(tree, edges, sourceId, {
+        title: trimmed,
+        sortOrder: sortOrderAfter(counts.roadmaps, anchor.id),
+        mintId: newId,
+      });
+      if (!plan) return;
+
+      if (plan.needsSourceGroupUpdate) {
+        await commands.setNodeAttributes(plan.sourceRoadmap.id, plan.sourceUpdatedAttributes);
+      }
+
+      for (const spec of plan.nodes) {
+        if (spec.nodeType === 'roadmap') {
+          await commands.createRoadmap({
+            id: spec.id,
+            visionId: spec.parentId,
+            title: spec.title,
+            sortOrder: spec.sortOrder,
+            description: spec.description || undefined,
+            attributes: spec.attributes,
+          });
+        } else if (spec.nodeType === 'project') {
+          await commands.createProject({
+            id: spec.id,
+            roadmapId: spec.parentId,
+            title: spec.title,
+            sortOrder: spec.sortOrder,
+            description: spec.description || undefined,
+            startDate: spec.startDate,
+            dueDate: spec.dueDate,
+            attributes: spec.attributes,
+          });
+        } else if (spec.nodeType === 'milestone') {
+          await commands.createMilestone({
+            id: spec.id,
+            projectId: spec.parentId,
+            title: spec.title,
+            sortOrder: spec.sortOrder,
+            description: spec.description || undefined,
+            startDate: spec.startDate,
+            dueDate: spec.dueDate,
+            attributes: spec.attributes,
+          });
+        } else {
+          await commands.createTask({
+            id: spec.id,
+            parentId: spec.parentId,
+            title: spec.title,
+            sortOrder: spec.sortOrder,
+            description: spec.description || undefined,
+            startDate: spec.startDate,
+            dueDate: spec.dueDate,
+            estimateMinutes: spec.estimateMinutes ?? undefined,
+            attributes: spec.attributes,
+          });
+        }
+      }
+
+      for (const e of plan.edges) {
+        await commands.createEdge({
+          id: e.id,
+          predecessorId: e.predecessorId,
+          successorId: e.successorId,
+          edgeType: e.edgeType,
+          lagMinutes: e.lagMinutes,
+        });
+      }
+
+      await commands.copyRoadmapExtras?.(plan.sourceRoadmap.id, plan.newRoadmapId, plan.nodeIdMap);
+      setOrSourceId(null);
+    } finally {
+      setCloning(false);
+    }
+  }
+
+  // Group roadmaps for display: multi-roadmap OR groups render together with "OR"
+  // separators and a "Leading" indicator; standalone roadmaps stay inline.
+  const roadmapEntries = useMemo(() => {
+    const groupById = new Map(vc.orGroups.map((g) => [g.groupId, g]));
+    const seenGroups = new Set<string>();
+    const entries: Array<
+      | { kind: 'single'; roadmap: Node }
+      | { kind: 'or'; groupId: string; roadmaps: readonly Node[]; leadingId: string }
+    > = [];
+    for (const r of counts.roadmaps) {
+      const gid = readRoadmapOrGroupId(r);
+      const group = gid ? groupById.get(gid) : undefined;
+      if (group) {
+        if (seenGroups.has(group.groupId)) continue;
+        seenGroups.add(group.groupId);
+        entries.push({ kind: 'or', groupId: group.groupId, roadmaps: group.roadmaps, leadingId: group.leadingId });
+      } else {
+        entries.push({ kind: 'single', roadmap: r });
+      }
+    }
+    return entries;
+  }, [counts.roadmaps, vc.orGroups]);
+
+  const roadmapPctById = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!shape) return m;
+    for (const c of shape.children) {
+      if (c.node.node_type === 'roadmap') m.set(c.node.id, c.tasks > 0 ? donePercentLabel(c) : 0);
+    }
+    return m;
+  }, [shape]);
+
+  const renderRoadmapChip = (r: Node, opts?: { leading?: boolean; showPct?: boolean }) => {
+    const pct = roadmapPctById.get(r.id) ?? 0;
+    return (
+      <span key={r.id} className="px-rm-chip-wrap">
+        <button
+          type="button"
+          className={`px-rm-chip${opts?.leading ? ' px-rm-chip--lead' : ''}`}
+          data-testid={`vis-roadmap-${r.id}`}
+          style={{ background: soft(color), borderColor: solid(color), color: solid(color) }}
+          onClick={() => onNavigate(`/roadmap#${r.id}`)}
+        >
+          <span>{r.title}</span>
+          {opts?.showPct && <span className="px-rm-chip-pct">{pct}%</span>}
+          {opts?.leading && (
+            <span className="px-or-badge px-or-badge--lead" data-testid={`vis-roadmap-leading-${r.id}`}>
+              Leading
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="px-rm-alt-btn"
+          data-testid={`vis-alt-roadmap-${r.id}`}
+          title={`Create alternate roadmap (OR plan) from ${r.title}`}
+          aria-label={`Create alternate roadmap (OR plan) from ${r.title}`}
+          disabled={cloning}
+          onClick={() => setOrSourceId(r.id)}
+        >
+          + OR
+        </button>
+      </span>
+    );
+  };
 
   return (
     <div className="px-mgr-detail" data-testid="vis-detail" data-vision={vision.id}>
@@ -326,26 +534,41 @@ function VisionDetail({
           <span className="px-mgr-stat">
             <b>{counts.tasks}</b> tasks
           </span>
+          <span className="px-mgr-stat" data-testid="vis-completion">
+            <b>{completionPct}%</b> complete
+          </span>
           <span className="px-mgr-stat">
             <b>{formatHorizon(horizon) || '—'}</b> horizon
           </span>
         </div>
       </div>
 
-      {/* Where the work under this vision sits. Read-only: edits stay on the
-          screen that owns each level, which the detail line links to. */}
+      {/* Where the work under this vision sits. */}
       <VisionShape
         tree={tree}
         visionId={vision.id}
         color={solid(color)}
         onNavigate={onNavigate}
         onOpenTask={detail.open}
+        onAddPrism={addPrism}
+        addingPrism={addingPrism}
       />
 
       <div className="px-mgr-card">
         <div className="px-mgr-head" style={{ marginBottom: 10 }}>
           <b style={{ fontSize: 13 }}>Roadmaps</b>
           <div className="px-head-actions">
+            {counts.roadmaps.length > 0 && (
+              <button
+                type="button"
+                className="px-btn px-btn--sm"
+                data-testid="vis-create-or"
+                disabled={cloning}
+                onClick={() => setOrSourceId(counts.roadmaps[0]!.id)}
+              >
+                <Ic name="plus" /> Create alternate roadmap
+              </button>
+            )}
             <button className="px-btn px-btn--sm" data-testid="vis-manage-roadmaps" onClick={() => onNavigate('/roadmap')}>
               <Ic name="route" /> Manage roadmaps
             </button>
@@ -356,22 +579,164 @@ function VisionDetail({
             No roadmaps under this vision yet — a roadmap is what holds its projects.
           </p>
         ) : (
-          <div className="px-mgr-chips">
-            {counts.roadmaps.map((r) => (
-              <button
-                key={r.id}
-                className="px-rm-chip"
-                data-testid={`vis-roadmap-${r.id}`}
-                style={{ background: soft(color), borderColor: solid(color), color: solid(color) }}
-                onClick={() => onNavigate(`/roadmap#${r.id}`)}
-              >
-                {r.title}
-              </button>
-            ))}
+          <div className="px-mgr-roadmaps">
+            {roadmapEntries.map((entry) =>
+              entry.kind === 'single' ? (
+                <div key={entry.roadmap.id} className="px-mgr-chips">
+                  {renderRoadmapChip(entry.roadmap)}
+                </div>
+              ) : (
+                <div key={entry.groupId} className="px-or-group" data-testid={`vis-or-group-${entry.groupId}`}>
+                  <div className="px-or-group-head">
+                    <span className="px-or-badge px-or-badge--lead">OR paths</span>
+                    <span className="px-or-group-note">Furthest path counts toward vision progress</span>
+                  </div>
+                  <div className="px-mgr-chips px-or-group-chips">
+                    {entry.roadmaps.map((r, i) => (
+                      <span key={r.id} className="px-or-branch">
+                        {i > 0 && <span className="px-or-sep" aria-hidden="true">OR</span>}
+                        {renderRoadmapChip(r, { leading: r.id === entry.leadingId, showPct: true })}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>
+
+      <AlternateRoadmapDialog
+        open={orSourceId !== null}
+        tree={tree}
+        edges={edges}
+        roadmaps={counts.roadmaps}
+        initialSourceId={orSourceId ?? ''}
+        busy={cloning}
+        onClose={() => setOrSourceId(null)}
+        onCreate={(sourceId, title) => void createAlternateRoadmap(sourceId, title)}
+      />
     </div>
+  );
+}
+
+/** Duplicate an existing roadmap into an alternate OR plan under the same vision. */
+function AlternateRoadmapDialog({
+  open,
+  tree,
+  edges,
+  roadmaps,
+  initialSourceId,
+  busy,
+  onClose,
+  onCreate,
+}: {
+  open: boolean;
+  tree: TreeIndex;
+  edges: readonly Edge[];
+  roadmaps: readonly Node[];
+  initialSourceId: string;
+  busy: boolean;
+  onClose: () => void;
+  onCreate: (sourceId: string, title: string) => void;
+}) {
+  const [sourceId, setSourceId] = useState(initialSourceId);
+  const [title, setTitle] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const picked = roadmaps.find((r) => r.id === initialSourceId) ?? roadmaps[0];
+    if (!picked) return;
+    setSourceId(picked.id);
+    setTitle(nextAlternateTitle(picked.title, roadmaps));
+  }, [open, initialSourceId, roadmaps]);
+
+  const preview = useMemo(() => {
+    if (!open || !sourceId) return null;
+    let seq = 0;
+    return planRoadmapClone(tree, edges, sourceId, {
+      title: title.trim() || 'Alternate',
+      sortOrder: 'a0',
+      mintId: () => `preview-${++seq}`,
+    });
+  }, [open, tree, edges, sourceId, title]);
+
+  const canSubmit = !busy && sourceId !== '' && title.trim() !== '';
+
+  return (
+    <Modal
+      open={open}
+      size="card"
+      title="Create alternate roadmap (OR plan)"
+      subtitle="Duplicates all projects, milestones, tasks, dependency links, and outcomes as an alternate path under this vision. Vision progress follows whichever OR path is furthest."
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="px-btn" data-testid="vis-or-cancel" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="px-btn px-btn--primary"
+            data-testid="vis-or-submit"
+            disabled={!canSubmit}
+            onClick={() => onCreate(sourceId, title.trim())}
+          >
+            Create alternate roadmap
+          </button>
+        </>
+      }
+    >
+      <div data-testid="vis-or-dialog">
+        <div className="px-vd-field">
+          <label className="px-vd-lbl" htmlFor="vis-or-source">
+            Duplicate from roadmap
+          </label>
+          <select
+            id="vis-or-source"
+            className="px-vd-input"
+            data-testid="vis-or-source"
+            value={sourceId}
+            onChange={(e) => {
+              const next = roadmaps.find((r) => r.id === e.target.value);
+              setSourceId(e.target.value);
+              if (next) setTitle(nextAlternateTitle(next.title, roadmaps));
+            }}
+          >
+            {roadmaps.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="px-vd-field" style={{ marginBottom: 8 }}>
+          <label className="px-vd-lbl" htmlFor="vis-or-title">
+            Alternate roadmap name
+          </label>
+          <input
+            id="vis-or-title"
+            className="px-vd-input"
+            data-testid="vis-or-title"
+            placeholder="e.g. Self-publish (OR)"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && canSubmit) onCreate(sourceId, title.trim());
+            }}
+          />
+        </div>
+
+        {preview && (
+          <p className="px-vd-hint" data-testid="vis-or-preview">
+            Copies {plural(preview.counts.projects, 'project')}, {plural(preview.counts.milestones, 'milestone')},{' '}
+            {plural(preview.counts.tasks, 'task')}, {plural(preview.counts.edges, 'dependency link')}, and{' '}
+            {plural(preview.counts.outcomes, 'outcome')}.
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
 
