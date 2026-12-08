@@ -2154,19 +2154,19 @@ export function useJournalMonths(monthKeys: readonly string[]): JournalMonthsRea
    * caught by the offline e2e. The title no longer needs that gate anyway: it is
    * blank until the ENTRY exists, which is a fact the local read establishes.
    */
-  const sql = key.length
-    ? `SELECT * FROM journal_entries WHERE deleted_at IS NULL AND month_key IN (${key.map(() => '?').join(',')})`
-    : 'SELECT * FROM journal_entries WHERE 0';
-  const read = useRowsRead(sql, key);
-  const entries = useMemo(
-    () =>
-      read.data
-        .map(toJournalEntry)
-        .filter((e) => e.deleted_at === null && key.includes(e.month_key))
-        .sort((a, b) => (a.entry_date < b.entry_date ? -1 : a.entry_date > b.entry_date ? 1 : 0)),
-    [read.data, key],
-  );
-  return { entries, isLoading: read.isLoading, isSettled: read.isSettled };
+  // The rows come from the provider's one journal read, opened at boot — not a
+  // watch of this hook's own, which queued behind every read already open and
+  // kept the note on "Loading…" for seconds (see `journalQ` in the provider).
+  const { journal, overlay } = usePrismsData();
+  const effects = overlay.byTable.get('journal_entries') ?? EMPTY_EFFECTS;
+  const entries = useMemo(() => {
+    const rows = effects.length === 0 ? journal.rows : (mergeTable(journal.rows, effects) as Row[]);
+    return rows
+      .map(toJournalEntry)
+      .filter((e) => e.deleted_at === null && key.includes(e.month_key))
+      .sort((a, b) => (a.entry_date < b.entry_date ? -1 : a.entry_date > b.entry_date ? 1 : 0));
+  }, [journal.rows, effects, key]);
+  return { entries, isLoading: journal.isLoading, isSettled: !journal.isLoading && !overlay.isLoading };
 }
 
 export interface JournalDayRead {

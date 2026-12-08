@@ -74,15 +74,18 @@ describe('§7.14 persistent read layer — shared subscriptions live only in the
     ).toBe(false);
   });
 
-  it('the provider subscribes exactly the 9 shared base tables (one each) + one overlay read', () => {
+  it('the provider subscribes exactly the 9 shared base tables (one each) + the journal notes + one overlay read', () => {
     for (const t of SHARED) {
       const re = new RegExp(`useQuery<[^>]*>\\([^)]*\\bfrom\\s+${t}\\b`, 'i');
       expect(re.test(providerSrc), `provider is missing the shared subscription for "${t}"`).toBe(true);
     }
     expect(/useQuery<[^>]*>\([^)]*from\s+overlay_effects\b/i.test(providerSrc), 'provider must read overlay_effects once').toBe(true);
-    // exactly 10 useQuery calls in the provider: 9 base + 1 overlay.
+    // the journal notes too, opened at boot so the day's note is not queued
+    // behind every screen-local read (see `journalQ`)
+    expect(/useQuery<[^>]*>\([^)]*from\s+journal_entries\b/i.test(providerSrc), 'provider must read journal_entries once').toBe(true);
+    // exactly 11 useQuery calls in the provider: 9 base + journal + 1 overlay.
     const providerQueries = providerSrc.match(/useQuery</g) ?? [];
-    expect(providerQueries.length).toBe(10);
+    expect(providerQueries.length).toBe(11);
   });
 
   it('screen-local tables still read through useRows in hooks.ts (not accidentally hoisted)', () => {

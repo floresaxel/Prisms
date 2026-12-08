@@ -527,15 +527,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-btn:disabled:hover { border-color: var(--px-border); }
 
 /* agenda (§12.2) — 3-panel re-skin: journal · week grid · to-schedule (W6) */
-.px-ag-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 2px 0 14px; }
-.px-ag-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; font-size: 11px; color: var(--px-text-dim); }
-.px-ag-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid var(--px-border-2); flex: none; }
-.px-ag-sw--committed { background: var(--px-blue-bg); border-color: var(--px-blue-brd); }
-.px-ag-sw--anchored { background: var(--px-surface); border-color: var(--px-ok); }
-.px-ag-sw--suggested { background: var(--px-surface); border: 1.5px dashed var(--px-blue); }
-.px-ag-sw--novision { background: var(--px-slate-bg); border-color: var(--px-border-2); }
-.px-ag-sw--history { background: var(--px-surface-2); border: 1px dashed var(--px-border-2); }
-.px-ag-sw-ic { width: 12px; height: 12px; flex: none; color: var(--px-amber); stroke-width: 2.4; }
 
 /* Column order: note (left) · week grid · to-schedule (right). The widths belong
    to the panels, not to the sides, so the note keeps the wider 286px it needs to
@@ -567,6 +558,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: 'todo cal' 'note cal';
   align-items: stretch;
+  /* the calendar's RESTING height (set by the screen), not whatever it measures
+     mid-motion: a span change grows and shrinks its rows for a moment, and the
+     note under the list must not stretch and snap back with them */
+  height: var(--px-cal-h, auto);
 }
 .px-agenda--side .px-agenda-cal { grid-area: cal; align-self: start; }
 .px-agenda--side .px-agenda-todo { grid-area: todo; align-self: start; }
@@ -582,10 +577,13 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-agenda--side .px-agenda-journal .px-journal,
 .px-agenda--side .px-agenda-journal .px-journal-rich-wrap { flex: 1 0 auto; display: flex; flex-direction: column; }
 .px-agenda--side .px-agenda-journal .px-jn-field { flex: 1 0 auto; min-height: 96px; }
-/* The three-column views (1–5 days): the note, with its day log, may not run
+/* The three-column views (1–5 days): the note may not run
    past the calendar's end either — `--px-cal-h` is the calendar's height, set by
    the screen — so a long day scrolls inside its card instead of the page. */
 .px-agenda:not(.px-agenda--stack):not(.px-agenda--side) .px-agenda-journal { max-height: var(--px-cal-h, none); overflow-y: auto; overscroll-behavior: contain; }
+/* the copy of a side card shrinking away where it used to sit (Agenda.tsx
+   `shrinkAway`): above the week, inert, clipped to the card it pictures */
+.px-panel-ghost { z-index: 3; pointer-events: none; overflow: hidden; }
 .px-agenda-cal { min-width: 0; }
 /* multi-row spans (2 weeks) stack their grids */
 .px-cal-rows { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -617,6 +615,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-note-in { from { opacity: 0; } to { opacity: 1; } }
 .px-agenda-journal .px-journal--ready,
 .px-jn-editor .px-journal--ready { animation: px-note-in 200ms ease-out; }
+/* A day NOT yet read when the panel mounted (a cold start, the local database
+   still opening) is the note itself, blurred, a touch small and inert — no
+   "Loading…" line for the note to replace with a jump. When the day lands it
+   sharpens and grows into place, from the top so nothing below it is pushed. */
+.px-agenda-journal .px-journal--loading,
+.px-jn-editor .px-journal--loading { filter: blur(6px); opacity: 0.5; transform: scale(0.96); transform-origin: 50% 0; pointer-events: none; user-select: none; }
+@keyframes px-note-grow {
+  from { filter: blur(6px); opacity: 0.5; transform: scale(0.96); }
+  to { filter: blur(0); opacity: 1; transform: none; }
+}
+.px-agenda-journal .px-journal--arrived,
+.px-jn-editor .px-journal--arrived { animation: px-note-grow 280ms cubic-bezier(0.2, 0, 0, 1); transform-origin: 50% 0; }
 
 /* Leaving the other way: the day you came FROM fades out over the top of the one
    you moved to, so the two overlap rather than one replacing the other. The
@@ -648,7 +658,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @media (prefers-reduced-motion: reduce) { .px-note-layer--out { animation: none; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .px-agenda-journal .px-journal--ready,
-  .px-jn-editor .px-journal--ready { animation: none; }
+  .px-jn-editor .px-journal--ready,
+  .px-agenda-journal .px-journal--arrived,
+  .px-jn-editor .px-journal--arrived { animation: none; }
+  .px-agenda-journal .px-journal--loading,
+  .px-jn-editor .px-journal--loading { transform: none; }
 }
 /* The task list (AgendaTaskList.tsx): a title that is a dropdown of which list,
    its count, then ONE limited, scrolling list (ScrollRows) bled out to the
@@ -792,7 +806,14 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-ag-range-in-next { from { opacity: 0; transform: translateX(10px); } }
 @keyframes px-ag-range-in-prev { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .px-ag-range--next, .px-ag-range--prev { animation: none; } }
-.px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); margin-top: 28px; }
+.px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); }
+/* A row of the calendar: the day headers on top, fixed, then the whole day
+   under them in a window of its own that scrolls (CalScroll in Agenda.tsx) —
+   no scroll bar, the list's glass (or fade and blur) at the end with more of
+   the day behind it. The corner sits over the hour gutter, beside the headers. */
+.px-cal-corner { border-right: 1px solid var(--px-border); border-bottom: 1px solid var(--px-border); background: var(--px-surface); }
+.px-cal-scroll-card { grid-column: 1 / -1; min-width: 0; }
+.px-cal-body-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; }
 .px-cal-hour-label { position: absolute; right: 6px; font-size: 10px; color: var(--px-text-dim); transform: translateY(-6px); }
 .px-cal-col { border-right: 1px solid var(--px-border); }
 .px-cal-col:last-child { border-right: none; }
@@ -1169,7 +1190,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    — so recolour that existing line rather than adding a second one beside it. */
 .px-cal-col-head--sel { color: var(--px-blue-deep); background: var(--px-blue-bg); font-weight: 620; box-shadow: inset 0 -2px 0 var(--px-blue); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
-.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
+.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child), .px-cal-corner:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */
 .px-cal-col--sel:last-child { box-shadow: inset -1px 0 0 var(--px-blue); }
 /* Today: a small dot + bolder label in the header and a barely-there tint down the

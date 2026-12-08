@@ -37,9 +37,9 @@ const BUSY_COL = 4;
 const CLASH_COL = 5;
 
 const HOUR_PX = 44; // must match the Agenda's own grid
-const GRID_START_HOUR = 6;
+const GRID_START_HOUR = 0; // the grid shows the whole day (and scrolls)
 /** Pixels down the column body for a wall-clock time on the grid. */
-const px = (hour: number, minute = 0) => ((hour - GRID_START_HOUR) * 60 + minute) * (HOUR_PX / 60);
+const px = (hour: number, minute = 0) => (((hour - GRID_START_HOUR) * 60 + minute) * HOUR_PX) / 60;
 
 const at = (date: string, hour: number, minute = 0): Instant => localInstant(date, GRID_START_HOUR, TZ, (hour - GRID_START_HOUR) * 60 + minute);
 
@@ -100,7 +100,7 @@ const CLASH_B = block('b3', 't3', 'Design review', CLASH_DAY, 10.5, 11.5);
 /** …and one dropped before the day's hours open. */
 const DAWN = block('b4', 't3', 'Dawn patrol', CLASH_DAY, 6.5, 7.5);
 const BLOCKS = [MOVABLE, CLASH_A, CLASH_B, DAWN];
-/** Logged time from before the grid's first hour: one running into it, one wholly before it. */
+/** Logged time in the small hours: the grid shows the whole day, so both are drawn. */
 const EARLY_ENTRIES: AgendaEntry[] = [
   { id: 'e1', taskId: 't3', title: 'Night shift', startsAt: at(FREE_DAY, 2), endsAt: at(FREE_DAY, 8) },
   { id: 'e2', taskId: 't3', title: 'Insomnia', startsAt: at(FREE_DAY, 2), endsAt: at(FREE_DAY, 4) },
@@ -205,6 +205,8 @@ const ghostTime = () => screen.queryByTestId('drag-ghost-time')?.textContent ?? 
  * pointer sits half an hour (HALF px) below the top of the slot it would fill.
  */
 const HALF = HOUR_PX / 2;
+/** A pointer spot between snap lines: 204.5 minutes past 6am. */
+const Y = px(6) + 150;
 
 /** Grab a to-do row and hold it so the slot it would fill starts at `top` in column `n`. */
 function dragTodoOver(n: number, top: number, testId = 'todo-t1') {
@@ -212,13 +214,13 @@ function dragTodoOver(n: number, top: number, testId = 'todo-t1') {
   fireEvent.mouseMove(col(n), { clientY: top + HALF });
 }
 
-describe('time from before the first hour', () => {
-  it('is clipped to the grid instead of drawing up over the day header', () => {
+describe('time in the small hours', () => {
+  it('is on the grid, which runs from midnight', () => {
     mount();
     const shown = [...screen.getByTestId(`day-${FREE_COL}`).querySelectorAll<HTMLElement>('.px-cal-entry')];
-    expect(shown.map((e) => e.textContent)).toEqual(['Night shift']); // the 2–4am one has nothing on the grid
-    expect(shown[0]!.style.top).toBe('0px');
-    expect(shown[0]!.style.height).toBe(`${px(8)}px`);
+    expect(shown.map((e) => e.textContent)).toEqual(['Night shift', 'Insomnia']);
+    expect(shown[0]!.style.top).toBe(`${px(2)}px`);
+    expect(shown[0]!.style.height).toBe(`${px(8) - px(2)}px`);
   });
 });
 
@@ -262,18 +264,18 @@ describe('where the item does not fit', () => {
     mount();
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     const shapes = blockedShapes(FREE_COL);
-    // 6–8am and 8–10pm around the 8am–8pm day: ONE shape per stretch
-    expect(shapes.map((el) => el.dataset.spanMin)).toEqual(['120', '120']);
+    // midnight–8am and 8pm–midnight around the 8am–8pm day: ONE shape per stretch
+    expect(shapes.map((el) => el.dataset.spanMin)).toEqual(['480', '240']);
     expect(shapes[0]!.style.top).toBe('0px');
     expect(shapes[1]!.style.top).toBe(`${px(20)}px`);
-    expect(shapes[1]!.style.height).toBe(`${px(22) - px(20)}px`);
+    expect(shapes[1]!.style.height).toBe(`${px(24) - px(20)}px`);
   });
 
   it('stripes the hour another scheduled task already holds', () => {
     mount();
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     const spans = blockedShapes(BUSY_COL).map((el) => el.dataset.spanMin);
-    expect(spans).toEqual(['120', '60', '120']); // 6–8am, the 9am block, 8–10pm
+    expect(spans).toEqual(['480', '60', '240']); // to 8am, the 9am block, from 8pm
   });
 
   it('no longer outlines the stretches it does fit', () => {
@@ -308,7 +310,7 @@ describe('the outline where the drop would land', () => {
     mount();
     dragTodoOver(FREE_COL, px(9, 30));
     const el = preview(FREE_COL)!;
-    expect(el.dataset.startMin).toBe('210'); // 9:30, as minutes past the 6am grid start
+    expect(el.dataset.startMin).toBe('570'); // 9:30, as minutes past midnight
     expect(el.style.height).toBe(`${HOUR_PX}px`); // its real duration, not a stub
     expect(el.style.top).toBe(`${px(9, 30)}px`);
     // the floating block says when — the outline is only the outline
@@ -326,7 +328,7 @@ describe('the outline where the drop would land', () => {
     mount();
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     fireEvent.mouseMove(col(FREE_COL), { clientY: px(10) }); // pointer at 10am, an hour-long task
-    expect(preview(FREE_COL)!.dataset.startMin).toBe('210'); // so it would fill 9:30–10:30
+    expect(preview(FREE_COL)!.dataset.startMin).toBe('570'); // so it would fill 9:30–10:30
   });
 
   it('follows the pointer across columns without leaving a trail', () => {
@@ -337,7 +339,7 @@ describe('the outline where the drop would land', () => {
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(14) + HALF });
     fireEvent.mouseLeave(col(FREE_COL));
     expect(preview(FREE_COL)).toBeNull();
-    expect(preview(BUSY_COL)!.dataset.startMin).toBe('480'); // 2pm
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('840'); // 2pm
     expect(document.querySelectorAll('.px-cal-preview')).toHaveLength(1);
   });
 
@@ -353,20 +355,20 @@ describe('the outline where the drop would land', () => {
 });
 
 describe('the snap grid', () => {
-  // One pointer position, five preferences. 150px is 204.5 minutes past 6am —
+  // One pointer position, five preferences. Y is 204.5 minutes past 6am —
   // deliberately between lines, so each grid has to round it differently.
   const CASES: [number, string, string][] = [
-    [5, '205', '9:25am'],
-    [10, '200', '9:20am'],
-    [15, '210', '9:30am'],
-    [30, '210', '9:30am'],
-    [60, '180', '9am'],
+    [5, '565', '9:25am'],
+    [10, '560', '9:20am'],
+    [15, '570', '9:30am'],
+    [30, '570', '9:30am'],
+    [60, '540', '9am'],
   ];
 
   it.each(CASES)('snaps to %i-minute steps', (minutes, startMin, label) => {
     storage.setItem(SNAP_KEY, String(minutes));
     mount();
-    dragTodoOver(FREE_COL, 150);
+    dragTodoOver(FREE_COL, Y);
     const el = preview(FREE_COL)!;
     expect(el.dataset.startMin).toBe(startMin);
     expect(ghostTime()).toContain(label);
@@ -374,18 +376,18 @@ describe('the snap grid', () => {
 
   it('is 15 minutes when nothing has been chosen', () => {
     mount();
-    dragTodoOver(FREE_COL, 150);
-    expect(preview(FREE_COL)!.dataset.startMin).toBe('210');
+    dragTodoOver(FREE_COL, Y);
+    expect(preview(FREE_COL)!.dataset.startMin).toBe('570');
   });
 });
 
 describe('the drop', () => {
   it('writes the minute the outline promised, not the hour it sits in', async () => {
     mount();
-    dragTodoOver(FREE_COL, 150);
+    dragTodoOver(FREE_COL, Y);
     expect(ghostTime()).toContain('9:30am');
     await act(async () => {
-      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 + HALF });
+      fireEvent.mouseUp(col(FREE_COL), { clientY: Y + HALF });
     });
     expect(command('createBlock')).toHaveBeenCalledWith({
       taskId: 't1',
@@ -397,9 +399,9 @@ describe('the drop', () => {
   it('places at a finer minute when the grid is finer', async () => {
     storage.setItem(SNAP_KEY, '5');
     mount();
-    dragTodoOver(FREE_COL, 150);
+    dragTodoOver(FREE_COL, Y);
     await act(async () => {
-      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 + HALF });
+      fireEvent.mouseUp(col(FREE_COL), { clientY: Y + HALF });
     });
     expect(command('createBlock')).toHaveBeenCalledWith({
       taskId: 't1',
@@ -518,7 +520,7 @@ describe('moving a block that is already placed', () => {
     mount();
     grabMidBlock();
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(9, 30) }); // held still
-    expect(preview(BUSY_COL)!.dataset.startMin).toBe('180'); // still 9am, where it already is
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('540'); // still 9am, where it already is
   });
 
   it('does not count the place it is leaving as a clash with itself', () => {
@@ -532,7 +534,7 @@ describe('moving a block that is already placed', () => {
     mount();
     grabMidBlock();
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) }); // an hour down
-    expect(preview(BUSY_COL)!.dataset.startMin).toBe('240'); // 10am
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('600'); // 10am
     expect(ghostTime()).toContain('10am – 11am');
   });
 
@@ -605,8 +607,8 @@ describe('adding a task by clicking an empty slot', () => {
     fireEvent.mouseDown(body(FREE_COL), { clientY: px(9, 40), button: 0 });
     fireEvent.mouseUp(window);
     const d = draft()!;
-    expect(d.dataset.startMin).toBe('210'); // the 9:30 slot the pointer was in
-    expect(d.dataset.endMin).toBe('270');
+    expect(d.dataset.startMin).toBe('570'); // the 9:30 slot the pointer was in
+    expect(d.dataset.endMin).toBe('630');
     expect(d.textContent).toContain('9:30am – 10:30am');
     expect(document.activeElement).toBe(screen.getByTestId('slot-draft-title'));
   });
@@ -635,8 +637,8 @@ describe('adding a task by clicking an empty slot', () => {
     fireEvent.mouseMove(window, { clientY: px(10, 50) });
     expect(draft()!.textContent).toContain('9am – 11am'); // the slot under the pointer is included
     fireEvent.mouseUp(window);
-    expect(draft()!.dataset.startMin).toBe('180');
-    expect(draft()!.dataset.endMin).toBe('300');
+    expect(draft()!.dataset.startMin).toBe('540');
+    expect(draft()!.dataset.endMin).toBe('660');
   });
 
   it('can be dragged upward too', () => {
@@ -681,7 +683,7 @@ describe('the now line', () => {
     const line = screen.getByTestId('now-line');
     expect(screen.getByTestId('day-body-0').contains(line)).toBe(true); // col 0 is today
     expect(document.querySelectorAll('.px-cal-now')).toHaveLength(1);
-    expect(line.dataset.nowMin).toBe('360'); // noon, 6 hours into the 6am grid
+    expect(line.dataset.nowMin).toBe('720'); // noon, as minutes past midnight
     expect(line.style.top).toBe(`${px(12)}px`);
     expect(line.getAttribute('aria-label')).toBe('Now, 12pm');
   });
@@ -701,18 +703,18 @@ describe('the now line', () => {
     vi.useFakeTimers(ALL_TIMERS);
     vi.setSystemTime(new Date('2026-05-08T12:00:30.000Z'));
     mount();
-    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('360');
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('720');
     act(() => void vi.advanceTimersByTime(30_000)); // 12:01:00 on the dot
-    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('361');
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('721');
     act(() => void vi.advanceTimersByTime(60_000));
-    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('362');
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('722');
   });
 
-  it('is not drawn outside the hours the grid shows', () => {
+  it('is drawn late at night too, now the grid runs to midnight', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
     vi.setSystemTime(new Date('2026-05-08T23:15:00.000Z'));
     mount();
-    expect(screen.queryByTestId('now-line')).toBeNull();
+    expect(screen.getByTestId('now-line').dataset.nowMin).toBe('1395');
   });
 });

@@ -62,7 +62,7 @@ const LOCK_ANIM_MS = 194;
  * still on its way. Comfortably longer than the arrival it covers (~80ms
  * measured, worst case a few hundred), and short enough that a day whose note
  * has gone missing settles into the truth quickly rather than sitting on a
- * memory. A slower arrival than this shows "Loading…" anyway.
+ * memory. A slower arrival than this shows the note blurred until it lands.
  */
 const LOCK_HINT_MS = 600;
 
@@ -114,6 +114,13 @@ export function DayJournalPanel({
   actions?: 'menu' | 'lock';
 }) {
   const { entry, isLoading, isSettled } = useJournalDay(date);
+  /**
+   * The day was NOT yet read when this panel mounted (a cold start: the local
+   * database is still opening). It then shows blurred and inert, and sharpens and
+   * grows into place when the day lands — rather than a "Loading…" line that the
+   * note replaces with a jump. A day already read mounts sharp and only fades.
+   */
+  const [arrives] = useState(isLoading);
   const commands = useCommands(ctx);
   // Annex L: derived at render from the warm provider — null when the built-in
   // automation is off or the day holds nothing.
@@ -468,7 +475,7 @@ export function DayJournalPanel({
   return (
     /* `--ready` marks the day as READ, not merely mounted — the Agenda fades the
        panel in on it. Keyed off loading rather than mount so the fade belongs to
-       the note arriving; fading a panel in while it still says "Loading…" would
+       the note arriving; fading a panel in while it is still blurred would
        animate the wrong moment, and the day's real content would then pop in
        afterwards with no transition at all. */
     /* No margin of its own: the gap above the note belongs to `.px-note-swap`
@@ -476,8 +483,12 @@ export function DayJournalPanel({
        the absolutely-positioned outgoing one, so the two cross-fade layers landed
        16px apart — the note visibly jumped as you moved between days. */
     <div
-      className={`px-journal${isLoading ? '' : ' px-journal--ready'}`}
+      className={`px-journal${isLoading ? ' px-journal--loading' : ' px-journal--ready'}${arrives && !isLoading ? ' px-journal--arrived' : ''}`}
       data-testid={`journal-${date}`}
+      // not a field to type into until the day is known: a keystroke now would be
+      // overwritten by the note arriving
+      inert={isLoading || undefined}
+      aria-busy={isLoading || undefined}
     >
       {/* The title is editable; the DATE moves below it, so renaming a note
           never costs you the day it belongs to. The action sits ON the title's
@@ -635,18 +646,14 @@ export function DayJournalPanel({
           up to the last line of text — and none of that can be animated by an
           element that unmounts. The sanitized renderer is handed down rather than
           imported there, so D2 stays this file's business. */}
-      {isLoading ? (
-        <p className="px-muted" data-testid="journal-loading">Loading…</p>
-      ) : (
-        <RichJournalEditor
-          value={draft}
-          onChange={change}
-          onBlur={flush}
-          locked={preview}
-          animate={lockWorked}
-          renderLocked={(markdown) => <MarkdownView markdown={markdown} />}
-        />
-      )}
+      <RichJournalEditor
+        value={draft}
+        onChange={change}
+        onBlur={flush}
+        locked={preview}
+        animate={lockWorked}
+        renderLocked={(markdown) => <MarkdownView markdown={markdown} />}
+      />
 
       {/* OUTSIDE the editor and the preview, in both modes — never part of the
           document the user types into. */}

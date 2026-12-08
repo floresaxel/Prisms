@@ -4,8 +4,8 @@
  * limited, scrolling list whose title is a dropdown of which tasks it shows — To
  * schedule (unplaced tasks, the default), Available now, All tasks, Unassigned or
  * one project's. In the week views (7 days, 2 weeks) both panels share ONE
- * column on the left instead — the list on top, the note (without its day log)
- * under it. The hour height shrinks as needed so the whole page fits the window.
+ * column on the left instead — the list on top, the note under it. The note is
+ * the writing field alone in every view; its day log belongs to the Journal tab. The hour height shrinks as needed so the whole page fits the window.
  * Hairline-separated rows, each with a three-dot grip at its
  * trailing edge to say it picks up. Every row drags onto the week: while dragging,
  * the valid time windows (core `validWindowsFor`, greedy mode) light up and
@@ -31,7 +31,7 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import {
   addDays,
@@ -64,7 +64,7 @@ import {
 } from '@prisms/ui';
 
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
-import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitHourPx, isDaySpan, itemTextFit, MAX_HOUR_PX } from '../agenda-layout';
+import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
@@ -73,12 +73,15 @@ import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
+import { useScrollFade } from '../components/useScrollFade';
 import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
+import { attachGlassEdges } from '../glass-edges';
 import { useMeasuredWidth } from '../use-measured-width';
 
-const GRID_START_HOUR = 6;
-const GRID_END_HOUR = 22;
+// The whole day: the grid scrolls (CalScroll) rather than leaving hours out.
+const GRID_START_HOUR = 0;
+const GRID_END_HOUR = 24;
 const HOURS = GRID_END_HOUR - GRID_START_HOUR;
 const MS_PER_MIN = 60_000;
 const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
@@ -163,36 +166,108 @@ interface DraftSlot {
 }
 
 /**
- * An hour's height on the grid, sized so the whole calendar — every row of it —
- * ends at the bottom of the window rather than below it (agenda-layout
- * `fitHourPx`). Measured off the page: how far down the scrolling content the
- * calendar starts, and what a grid holds that is not hours (its day header and
+ * How tall each row's window onto the day is, so the whole calendar — every
+ * row of it — ends at the bottom of the window rather than below it
+ * (agenda-layout `fitViewportPx`); the rest of the day is a scroll away.
+ * Measured off the page: how far down the scrolling content the calendar
+ * starts, and what a grid holds besides its scrolling hours (day header,
  * borders, the gap between rows). Remeasured when the window or the layout
- * changes; outside the app shell (unit tests) it stays at the natural size.
+ * changes; outside the app shell (unit tests) it shows the whole day.
  */
-function useFitHourPx(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number): number {
-  const [hourPx, setHourPx] = useState(MAX_HOUR_PX);
-  const current = useRef(hourPx);
-  current.current = hourPx;
+function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number, full: number): number {
+  const [viewport, setViewport] = useState(full);
   useLayoutEffect(() => {
     const fit = () => {
       const cal = calRef.current;
       const content = cal?.closest<HTMLElement>('.px-content');
       const grid = cal?.querySelector<HTMLElement>('.px-cal-grid');
-      if (!cal || !content || !grid) return;
-      const perRow = grid.offsetHeight - HOURS * current.current; // header + borders
+      const scroll = grid?.querySelector<HTMLElement>('.px-cal-scroll');
+      if (!cal || !content || !grid || !scroll) return;
+      const perRow = grid.offsetHeight - scroll.offsetHeight; // header + borders
       const gap = parseFloat(getComputedStyle(grid.parentElement ?? grid).rowGap) || 0;
       const top = cal.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
       const avail = content.clientHeight - top - (parseFloat(getComputedStyle(content).paddingBottom) || 0);
-      setHourPx(fitHourPx(avail, rows, HOURS, rows * perRow + (rows - 1) * gap));
+      setViewport(fitViewportPx(avail, rows, rows * perRow + (rows - 1) * gap, full));
     };
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [calRef, rows, width]);
-  return hourPx;
+  }, [calRef, rows, width, full]);
+  return viewport;
 }
 
+/** What the scrolling rows share: each other (they scroll together), and where a new one starts. */
+interface CalScrollSync {
+  all: Set<HTMLElement>;
+  /** The scrollTop a row opens at when no other row is there to match. */
+  top: () => number;
+  /** The user has scrolled the hours themselves: stop re-opening them. */
+  touched: boolean;
+}
+
+/**
+ * One row's hours, scrolled inside a window `height` tall — with no scroll bar,
+ * the same ends as the task list (ScrollRows): the edge with more of the day
+ * behind it is drawn as glass, magnified and softened (glass-edges.ts), or,
+ * without WebGL, fades and blurs (useScrollFade + `.px-rows--scroll`). The two
+ * rows of the two-week view scroll as one, so an hour is level across both.
+ */
+function CalScroll({ height, sync, testId, children }: { height: number; sync: CalScrollSync; testId: string; children: ReactNode }) {
+  const card = useRef<HTMLDivElement | null>(null);
+  const list = useScrollFade<HTMLDivElement>(72, card);
+  // join the others (or open where the day is), and keep them level
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return undefined;
+    const other = [...sync.all][0];
+    el.scrollTop = other ? other.scrollTop : sync.top();
+    sync.all.add(el);
+    const level = () => {
+      for (const o of sync.all) if (o !== el && Math.abs(o.scrollTop - el.scrollTop) > 0.5) o.scrollTop = el.scrollTop;
+    };
+    el.addEventListener('scroll', level, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', level);
+      sync.all.delete(el);
+    };
+  }, [list, sync]);
+  // the window settles its size over the first frames (the page measures, the
+  // span changes): until the user takes over, keep opening where the day is
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && !sync.touched) el.scrollTop = sync.top();
+  }, [list, sync, height]);
+  useEffect(() => {
+    const c = card.current;
+    if (!c) return undefined;
+    const take = () => {
+      sync.touched = true;
+    };
+    const kinds = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const k of kinds) c.addEventListener(k, take, { passive: true, capture: true });
+    return () => {
+      for (const k of kinds) c.removeEventListener(k, take, { capture: true });
+    };
+  }, [sync]);
+  // glass ends where WebGL is there (the CSS fade otherwise) — after the line
+  // above, so the glass starts from where the row opened
+  useLayoutEffect(() => {
+    const c = card.current;
+    const l = list.current;
+    if (!c || !l) return undefined;
+    return attachGlassEdges(c, l);
+  }, [list]);
+  return (
+    <div ref={card} className="px-rows--scroll px-cal-scroll-card">
+      <div ref={list} className="px-rows-scroll px-cal-scroll" data-testid={testId} style={{ height }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Where the day opens when today is not in view, or now is already on screen there. */
+const OPEN_AT_HOUR = 6;
 /** A grid's day header plus its borders, and the gap between two grids (theme.css). */
 const COL_CHROME_PX = 30;
 const ROW_GAP_PX = 12;
@@ -213,6 +288,66 @@ function listRowsBeside(calHeight: number, side: boolean): number {
   return Math.max(3, Math.floor(room / LIST_ROW_PX));
 }
 
+/**
+ * The side cards change places without travelling: switching between the
+ * five-day arrangement (note | week | list) and the week views (list over note
+ * on the left), each card SHRINKS AWAY where it was and GROWS IN where it now
+ * is. Only opacity and transform are animated — both run on the compositor, so
+ * nothing is laid out again frame by frame and the switch costs no lag.
+ *
+ * The card that leaves is a still copy (`cloneNode`) laid over the spot the
+ * real one just left, inert, removed when it has faded; the real card is
+ * already in its new place and plays the arrival. The two overlap a little,
+ * so the change reads as one gesture rather than out-then-in.
+ */
+const PANEL_OUT_MS = 140;
+const PANEL_IN_MS = 220;
+const PANEL_IN_DELAY_MS = 60;
+const PANEL_SCALE = 0.94;
+
+/** A still copy of `el` laid over `box`, fading out as it shrinks, then removed. */
+function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
+  const ghost = el.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute('id');
+  for (const n of ghost.querySelectorAll('[id],[data-testid]')) {
+    n.removeAttribute('id');
+    n.removeAttribute('data-testid');
+  }
+  ghost.removeAttribute('data-testid');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  ghost.classList.add('px-panel-ghost');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    margin: '0',
+  });
+  host.appendChild(ghost);
+  const a = ghost.animate(
+    [
+      { opacity: 1, transform: 'scale(1)' },
+      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
+    ],
+    { duration: PANEL_OUT_MS, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+  );
+  a.onfinish = a.oncancel = () => ghost.remove();
+  return ghost;
+}
+
+/** The real card, in its new place, growing in from a little smaller and clear. */
+function growIn(el: HTMLElement): void {
+  for (const a of el.getAnimations()) a.cancel();
+  el.animate(
+    [
+      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
+      { opacity: 1, transform: 'scale(1)' },
+    ],
+    { duration: PANEL_IN_MS, delay: PANEL_IN_DELAY_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
+  );
+}
 function fmtHour(h: number): string {
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
@@ -354,10 +489,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   const [viewRef, width] = useMeasuredWidth();
   const { stacked, narrow, perRow, rowCount, shownDays, side } = agendaLayout(width, span);
-  const hourPx = useFitHourPx(calRef, rowCount, width);
+  const hourPx = HOUR_PX;
   const bodyHeight = HOURS * hourPx;
+  /** How tall each row's scrolling window onto the day is: what fits the screen. */
+  const viewportPx = useFitViewport(calRef, rowCount, width, bodyHeight);
   /** The whole calendar's height: what the panels beside it are held to. */
-  const calHeight = rowCount * (bodyHeight + COL_CHROME_PX) + (rowCount - 1) * ROW_GAP_PX;
+  const calHeight = rowCount * (viewportPx + COL_CHROME_PX) + (rowCount - 1) * ROW_GAP_PX;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
@@ -455,9 +592,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setPageOffset(target);
   };
 
+  // The two side cards change places with a span change by shrinking away
+  // where they were and growing in where they land (see `shrinkAway`). Where
+  // each one IS is read in `chooseSpan`, before the change; the swap plays
+  // once React has laid the new arrangement out, before it is painted.
+  const journalRef = useRef<HTMLDivElement | null>(null);
+  const todoRef = useRef<HTMLDivElement | null>(null);
+  const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
+  const panelGhosts = useRef<HTMLElement[]>([]);
+  useLayoutEffect(() => {
+    const from = panelsFrom.current;
+    panelsFrom.current = null;
+    if (!from) return;
+    const host = viewRef.current as HTMLElement | null;
+    if (!host || typeof host.animate !== 'function') return;
+    for (const g of panelGhosts.current) g.remove(); // a switch still playing gives way
+    panelGhosts.current = from.map(([el, box]) => shrinkAway(el, box, host));
+    for (const [el] of from) growIn(el);
+  }, [span]);
   const chooseSpan = (value: number) => {
     if (value === span) return;
     const next = agendaLayout(width, value);
+    // only when the cards change places — 7 days ↔ 2 weeks keeps them where they are
+    const moves = next.side !== side || next.stacked !== stacked || next.narrow !== narrow;
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    panelsFrom.current =
+      moves && !calm
+        ? [journalRef.current, todoRef.current].filter((el): el is HTMLDivElement => el !== null).map((el) => [el, el.getBoundingClientRect()])
+        : null;
     // pages are span-sized, so the old offset means something else: back to today
     startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount)));
     setRangeDir(null);
@@ -488,6 +650,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const min = (now - localInstant(todayDate, GRID_START_HOUR, tz)) / MS_PER_MIN;
     return min >= 0 && min <= BODY_MINUTES ? min : null;
   }, [now, todayDate, tz]);
+
+  /**
+   * Where the hours open: at OPEN_AT_HOUR, unless today is in view with now off
+   * that screen — then with now a third of the way down. Read only when a row
+   * first appears with no other to match; after that the scroll is the user's.
+   */
+  const openTop = useRef<() => number>(() => 0);
+  openTop.current = () => {
+    const shownHours = viewportPx / hourPx;
+    let at = OPEN_AT_HOUR;
+    if (nowMin !== null && days.includes(todayDate)) {
+      const nowH = nowMin / 60;
+      if (nowH < at + 0.5 || nowH > at + shownHours - 1) at = nowH - shownHours / 3;
+    }
+    return Math.max(0, Math.min(HOURS - shownHours, at)) * hourPx;
+  };
+  const calSync = useMemo<CalScrollSync>(() => ({ all: new Set(), top: () => openTop.current(), touched: false }), []);
 
   // §7.3/D3: hold the visible week's month(s) — a week can span two, so subscribe
   // BOTH — so the day-header note dots reflect synced notes. Lazy: nothing outside
@@ -862,18 +1041,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-      <div className="px-ag-bar">
-        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — time it can't take is striped. Drag a task by its top to move it, by its bottom edge to change how long.</span>
-        <div className="px-ag-legend">
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--committed" />Committed</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--anchored" />Anchored 🔒</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--suggested" />Suggested</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--novision" />No vision</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--history" />History</span>
-          <span className="px-lg"><Ic name="alert" className="px-ag-sw-ic" />Clash</span>
-        </div>
-      </div>
-
       <div
         className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${side ? ' px-agenda--side' : ''}`}
         data-testid="agenda-layout"
@@ -881,10 +1048,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         data-hour-px={hourPx}
         style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* journal / scheduled-task tags panel (left). In the week views it is
-            the lower half of the left column, under the list: the note alone,
-            without the day's clocked log, and it scrolls inside its card. */}
-        <div className="px-agenda-journal">
+        {/* journal / scheduled-task tags panel (left). The note alone — the day's
+            clocked log is the Journal tab's — and in the week views it is the
+            lower half of the left column, under the list, scrolling in its card. */}
+        <div className="px-agenda-journal" ref={journalRef}>
           {selectedBlock ? (
             <>
               <div className="px-why-inline" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -899,7 +1066,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // (export, delete) belongs to the Journal screen. NoteSwap holds the
             // outgoing day on screen long enough to fade it out.
             <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={!side} />
+              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
             </NoteSwap>
           )}
         </div>
@@ -908,35 +1075,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         {/* one grid per row — a span over a week wraps, and a narrow window
             simply gets fewer columns rather than a sideways scrollbar. */}
         <div className="px-cal-rows">
-        {shownRows.map((rowDays, r) => (
+        {shownRows.map((rowDays, r) => {
+        // A day of the resting page has its index; a day only passing through a
+        // motion has none — it wears no test ids and takes no drop.
+        const stripStyle = { '--px-days': rowDays.length, '--px-per': motion?.kind === 'slide' ? motion.perRow : rowDays.length } as CSSProperties;
+        const stripClass = `px-cal-days${motion?.kind === 'slide' ? ' px-cal-days--moving' : ''}`;
+        const colClass = (date: string) => `px-cal-col${selectedDay === date ? ' px-cal-col--sel' : ''}${date === todayDate ? ' px-cal-col--today' : ''}`;
+        return (
         <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
-          <div className="px-cal-gutter" style={{ height: bodyHeight }}>
-            {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
-              <div key={i} className="px-cal-hour-label" style={{ top: i * hourPx }}>{fmtHour(GRID_START_HOUR + i)}</div>
-            ))}
-          </div>
-
-          <div
-            className={`px-cal-days${motion?.kind === 'slide' ? ' px-cal-days--moving' : ''}`}
-            style={{ '--px-days': rowDays.length, '--px-per': motion?.kind === 'slide' ? motion.perRow : rowDays.length } as CSSProperties}
-          >
+          {/* the day headers stay put; only the hours under them scroll */}
+          <div className="px-cal-corner" />
+          <div className={`${stripClass} px-cal-days--head`} data-row={r} style={stripStyle}>
           {rowDays.map((date) => {
-            // A day of the resting page has its index; a day only passing
-            // through a motion has none — it wears no test ids and takes no drop.
             const col = days.indexOf(date);
-            const live = col >= 0;
-            const tid = (id: string) => (live ? id : undefined);
-            // The drop preview belongs to whichever column the pointer is over:
-            // minutes from the top of the grid, and the hour that contains them.
-            const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
+            const tid = (id: string) => (col >= 0 ? id : undefined);
             return (
-            <div
-              key={date}
-              className={`px-cal-col${selectedDay === date ? ' px-cal-col--sel' : ''}${date === todayDate ? ' px-cal-col--today' : ''}`}
-              data-testid={tid(`day-${col}`)}
-              data-selected={selectedDay === date ? 'true' : undefined}
-              data-today={date === todayDate ? 'true' : undefined}
-            >
+            <div key={date} className={colClass(date)}>
               <div
                 className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
@@ -958,6 +1112,36 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   </span>
                 )}
               </div>
+            </div>
+            );
+          })}
+          </div>
+
+          <CalScroll height={viewportPx} sync={calSync} testId={`cal-scroll-${r}`}>
+          <div className="px-cal-body-row">
+          <div className="px-cal-gutter" style={{ height: bodyHeight }}>
+            {/* from 1am: midnight's label would sit on the very top edge */}
+            {Array.from({ length: HOURS - 1 }, (_, i) => (
+              <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1)}</div>
+            ))}
+          </div>
+
+          <div className={stripClass} data-row={r} style={stripStyle}>
+          {rowDays.map((date) => {
+            const col = days.indexOf(date);
+            const live = col >= 0;
+            const tid = (id: string) => (live ? id : undefined);
+            // The drop preview belongs to whichever column the pointer is over:
+            // minutes from the top of the grid, and the hour that contains them.
+            const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
+            return (
+            <div
+              key={date}
+              className={colClass(date)}
+              data-testid={tid(`day-${col}`)}
+              data-selected={selectedDay === date ? 'true' : undefined}
+              data-today={date === todayDate ? 'true' : undefined}
+            >
               <div
                 className="px-cal-col-body"
                 data-testid={tid(`day-body-${col}`)}
@@ -1205,13 +1389,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             );
           })}
           </div>
+          </div>
+          </CalScroll>
         </div>
-        ))}
+        );
+        })}
         </div>
       </div>
 
         {/* the task list (right; top-left in the week views): its title picks which list — every row drags onto the week */}
-        <div className="px-agenda-todo">
+        <div className="px-agenda-todo" ref={todoRef}>
           <AgendaTaskList
             rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
             todo={agenda.todo}

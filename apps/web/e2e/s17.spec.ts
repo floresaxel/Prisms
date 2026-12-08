@@ -48,13 +48,26 @@ async function readHourPx(page: Page): Promise<void> {
   expect(hourPx).toBeGreaterThan(0);
 }
 /**
- * Pixels down a column body for a wall-clock time, on the calendar's 6am–10pm
- * grid. The drop overlay covers exactly that body, so a
+ * Pixels down a column body for a wall-clock time, on the calendar's
+ * midnight-to-midnight grid. The drop overlay covers exactly that body, so a
  * `hover({ position })` on it lands the pointer at a known minute — and unlike
  * a raw `mouse.move` to a `boundingBox`, hover scrolls the point into view
  * first (the grid is routinely scrolled off-screen by the preceding steps).
  */
-const gridY = (hour: number, minute = 0) => (hour - 6) * hourPx + minute * (hourPx / 60);
+const gridY = (hour: number, minute = 0) => hour * hourPx + minute * (hourPx / 60);
+/**
+ * The day scrolls inside the calendar, which only shows a window of it. Bring
+ * `hour` to a third of the way down that window (every row scrolls together),
+ * so a hover aimed at it — and an hour or two below — is on screen.
+ */
+async function showHour(page: Page, hour: number): Promise<void> {
+  await page.evaluate(
+    ([h, px]) => {
+      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - el.clientHeight / 3);
+    },
+    [hour, hourPx] as const,
+  );
+}
 /**
  * A held task is centred on the cursor, so to aim an hour-long one's TOP at a
  * time the pointer goes half an hour below it.
@@ -166,9 +179,10 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
     // 9am hour, which the default 15-minute grid rounds to 9:15 — the outline
     // sits there, and the floating block says so, before the drop.
     await readHourPx(page);
+    await showHour(page, 9);
     await grid.hover({ position: { x: 20, y: gridY(9, 10) + held() } });
     const outline = page.getByTestId('drop-preview-5');
-    await expect(outline).toHaveAttribute('data-start-min', '195');
+    await expect(outline).toHaveAttribute('data-start-min', '555');
     await expect(outline).toHaveAttribute('data-conflict', 'false');
     await expect(page.getByTestId('drag-ghost-time')).toContainText('9:15am – 10:15am');
     await expect(page.locator('.px-cal-hot')).toHaveCount(0); // the outline is the only mark
@@ -240,6 +254,7 @@ test('agenda: a committed block moves to another day and resizes (block.move)', 
   await block.hover();
   await page.mouse.down();
   await readHourPx(page);
+  await showHour(page, 9);
   await page.getByTestId('drop-col-5').hover({ position: { x: 20, y: gridY(9) + held() } });
   await expect(page.getByTestId('drop-preview-5')).toHaveAttribute('data-conflict', 'false');
   await page.mouse.up();
@@ -304,6 +319,7 @@ test('agenda: a clashing drop is accepted, flagged, and drawn beside what it cla
     await page.getByTestId(`todo-${taskId}`).hover();
     await page.mouse.down();
     await readHourPx(page);
+    await showHour(page, hour);
     await page.getByTestId('drop-col-5').hover({ position: { x: 20, y: gridY(hour, minute) + held() } });
     const problems = await page.getByTestId('drop-preview-5').getAttribute('data-problems');
     await page.mouse.up();
@@ -377,6 +393,7 @@ test('agenda: the drop preview snaps to the interval chosen in Settings', async 
     await page.getByTestId(`todo-${ids.task}`).hover();
     await page.mouse.down();
     await readHourPx(page);
+    await showHour(page, 9);
     await page.getByTestId('drop-col-5').hover({ position: { x: 20, y: gridY(9, 10) + held() } });
     const min = await page.getByTestId('drop-preview-5').getAttribute('data-start-min');
     await page.mouse.move(4, 4); // off the calendar, so the release drops nothing
@@ -385,7 +402,7 @@ test('agenda: the drop preview snaps to the interval chosen in Settings', async 
   }
 
   // default: a quarter-hour grid rounds 9:10 up to 9:15
-  expect(await previewStartMin()).toBe('195');
+  expect(await previewStartMin()).toBe('555');
 
   await goto(page, 'settings');
   await page.getByTestId('snap-60').click();
@@ -393,13 +410,13 @@ test('agenda: the drop preview snaps to the interval chosen in Settings', async 
 
   // hourly: the same pixel now means 9:00
   await goto(page, 'agenda');
-  expect(await previewStartMin()).toBe('180');
+  expect(await previewStartMin()).toBe('540');
 
   // and a 5-minute grid keeps the minute the pointer is actually on
   await goto(page, 'settings');
   await page.getByTestId('snap-5').click();
   await goto(page, 'agenda');
-  expect(await previewStartMin()).toBe('190');
+  expect(await previewStartMin()).toBe('550');
 
   // nothing was committed by any of that — the drops all landed off-calendar
   await expect(page.getByTestId(`todo-${ids.task}`)).toBeVisible();
