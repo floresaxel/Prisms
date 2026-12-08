@@ -476,23 +476,23 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
-      <div className="px-page-head">
+      {/* the day's numbers sit in the heading as plain text, not chips: they are read, not pressed */}
+      <div className="px-page-head px-page-head--stats">
         <h1>My Day</h1>
         <span className="px-page-sub">{dateLabel}</span>
+        <span className="px-head-stats">
+          <span className="px-head-stat"><Ic name="clock" /> Time left today <b className="px-num" data-testid="day-left">{formatMinutes(dayLeft)}</b></span>
+          <span className="px-head-stat"><Ic name="cal" /> Planned <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b></span>
+          <span className="px-head-stat"><Ic name="check" /> Done <b data-testid="chip-done">{done.length}</b></span>
+          {blocked.length > 0 && (
+            <button type="button" className="px-head-stat px-head-stat--warn" title="Show the blocked tasks" onClick={() => chooseList('blocked')}>
+              <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
+            </button>
+          )}
+        </span>
         <div className="px-head-actions">
           <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> Open agenda</button>
         </div>
-      </div>
-
-      <div className="px-hdr-chips">
-        <span className="px-chip"><Ic name="clock" /> Time left today <b className="px-num" data-testid="day-left">{formatMinutes(dayLeft)}</b></span>
-        <span className="px-chip"><Ic name="cal" /> Planned <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b></span>
-        <span className="px-chip"><Ic name="check" /> Done <b data-testid="chip-done">{done.length}</b></span>
-        {blocked.length > 0 && (
-          <button type="button" className="px-chip px-chip--warn px-chip--btn" title="Show the blocked tasks" onClick={() => chooseList('blocked')}>
-            <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
-          </button>
-        )}
       </div>
 
       <div className="px-day-cols">
