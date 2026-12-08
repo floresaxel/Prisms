@@ -962,7 +962,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     data-now-min={Math.floor(nowMin)}
                     role="img"
                     aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
-                    style={{ top: (nowMin / 60) * HOUR_PX }}
+                    style={{ top: (nowMin / 60) * hourPx }}
                   />
                 )}
 
