@@ -13,6 +13,7 @@ export type IconName =
   | 'x' | 'chevd' | 'chevl' | 'chevr' | 'play' | 'stop' | 'down' | 'up' | 'info'
   | 'alert' | 'flame' | 'trash' | 'cols' | 'gantt' | 'net' | 'scale' | 'list' | 'pen'
   | 'dots' | 'route' | 'note' | 'tasklist' | 'eye' | 'lockbody' | 'lockshackle' | 'pin'
+  | 'pentagon'
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
@@ -80,6 +81,8 @@ export function IconSprite() {
       {/* a pushpin seen head-on: cap, tapering body, needle. Drawn upright so it
           reads the same pressed or not — the sidebar's "keep this open". */}
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6" /><path d="M10 3v6l-3 4h10l-3-4V3" /><path d="M12 13v8" /></symbol>
+      {/* rounded regular pentagon (Threshold brand geometry): outline by default, solid with .px-ic--solid */}
+      <symbol id="i-pentagon" viewBox="0 0 24 24"><path d="M 13.41 4.12 L 19.62 8.64 A 2.4 2.4 0 0 1 20.50 11.32 L 18.12 18.63 A 2.4 2.4 0 0 1 15.84 20.29 L 8.16 20.29 A 2.4 2.4 0 0 1 5.88 18.63 L 3.50 11.32 A 2.4 2.4 0 0 1 4.38 8.64 L 10.59 4.12 A 2.4 2.4 0 0 1 13.41 4.12 Z" /></symbol>
       {/* a page with two lines of writing — legible down to ~11px, where a
           book/journal glyph turns to mush. */}
       <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" /></symbol>

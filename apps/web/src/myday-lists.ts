@@ -191,6 +191,38 @@ export function pinnedFirst<T extends { task: Node }>(rows: readonly T[], isPinn
 
 /** The task attribute that holds the My Day lists a task is pinned in. */
 export const PINS_ATTR = 'myday_pins';
+/** The task attribute that pins a task to the top of EVERY list it appears in. */
+export const UNIVERSAL_PIN_ATTR = 'pinned';
+
+/** True when the task has the universal pin (`attributes.pinned`) set. */
+export function isUniversallyPinned(task: Node): boolean {
+  return Boolean(task.attributes?.[UNIVERSAL_PIN_ATTR]);
+}
+
+/**
+ * Partition plain Node rows (e.g. Unassigned activities) so pinned items lead,
+ * preserving relative order inside each group.
+ */
+export function pinnedNodesFirst<T extends Node>(
+  items: readonly T[],
+  isPinned: (node: T) => boolean,
+): T[] {
+  const pinned: T[] = [];
+  const rest: T[] = [];
+  for (const item of items) (isPinned(item) ? pinned : rest).push(item);
+  return [...pinned, ...rest];
+}
+
+/**
+ * The task's attribute bag with its universal pin set or cleared — the whole bag,
+ * since `node.set_attributes` replaces it. Unpinning drops the key cleanly.
+ */
+export function withUniversalPin(task: Node, pinned: boolean): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...task.attributes };
+  if (pinned) next[UNIVERSAL_PIN_ATTR] = true;
+  else delete next[UNIVERSAL_PIN_ATTR];
+  return next;
+}
 
 /** The lists `task` is pinned in (anything malformed in the bag reads as none). */
 export function pinnedLists(task: Node): MyDayListKey[] {
@@ -199,13 +231,14 @@ export function pinnedLists(task: Node): MyDayListKey[] {
 }
 
 export function isPinnedIn(task: Node, list: MyDayListKey): boolean {
-  return pinnedLists(task).includes(list);
+  return isUniversallyPinned(task) || pinnedLists(task).includes(list);
 }
 
 /**
  * The task's attribute bag with it pinned in (or unpinned from) `list` — the
  * whole bag, since `node.set_attributes` replaces it. The key is dropped once
  * no list is left, so an unpinned task's bag is back to what it was.
+ * Unpinning also clears a universal pin so row unpin always unpins here.
  */
 export function withPin(task: Node, list: MyDayListKey, pinned: boolean): Record<string, unknown> {
   const lists = pinnedLists(task).filter((l) => l !== list);
@@ -213,5 +246,6 @@ export function withPin(task: Node, list: MyDayListKey, pinned: boolean): Record
   const next: Record<string, unknown> = { ...task.attributes };
   if (lists.length > 0) next[PINS_ATTR] = MYDAY_LIST_KEYS.filter((k) => lists.includes(k));
   else delete next[PINS_ATTR];
+  if (!pinned) delete next[UNIVERSAL_PIN_ATTR];
   return next;
 }

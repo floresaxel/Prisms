@@ -898,6 +898,19 @@ describe('closing', () => {
     await act(async () => fireEvent.blur(input('td-hours')));
     expect(screen.getByTestId('td-error').textContent).toContain('already done');
   });
+
+  it('toggles universal pin with rounded pentagon icon (outline -> solid) via setNodeAttributes', async () => {
+    world({ attributes: { location: 'Studio' } });
+    mount();
+    openCard();
+
+    const pinBtn = screen.getByTestId('td-pin');
+    expect(pinBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(pinBtn.querySelector('svg')?.classList.contains('px-ic--solid')).toBe(false);
+
+    await act(async () => fireEvent.click(pinBtn));
+    expect(command('setNodeAttributes')).toHaveBeenCalledWith(task.id, { location: 'Studio', pinned: true });
+  });
 });
 
 describe('hours ↔ minutes', () => {
