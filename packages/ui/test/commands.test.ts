@@ -232,4 +232,35 @@ describe('createCommands — special cases', () => {
     expect(commands[0]).toMatchObject({ name: 'score.set', payload: { id: SCORE, criterion_id: CRITERION, project_id: PROJECT, score: 4 } });
     expect(effects[0]).toMatchObject({ table: 'decision_scores', row_id: SCORE, op: 'insert' });
   });
+
+  it('createTask forwards attributes when provided and omits empty attributes', async () => {
+    const a = captureStore();
+    await createCommands(a.store, ctx, deps()).createTask({
+      id: TASK,
+      parentId: PARENT,
+      title: 'Linked task',
+      sortOrder: '00000001',
+      attributes: { outcome_id: 'out-1' },
+    });
+    expect(a.commands[0]).toMatchObject({
+      name: 'node.create',
+      payload: { id: TASK, parent_id: PARENT, node_type: 'task', title: 'Linked task', attributes: { outcome_id: 'out-1' } },
+    });
+    expect(a.effects[0]).toMatchObject({
+      table: 'nodes',
+      row_id: TASK,
+      op: 'insert',
+      fields: expect.objectContaining({ attributes: JSON.stringify({ outcome_id: 'out-1' }) }),
+    });
+
+    const b = captureStore();
+    await createCommands(b.store, ctx, deps()).createTask({
+      id: NODE,
+      parentId: PARENT,
+      title: 'Plain task',
+      sortOrder: '00000002',
+      attributes: {},
+    });
+    expect(Object.keys(b.commands[0]!.payload as object)).not.toContain('attributes');
+  });
 });
