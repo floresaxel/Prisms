@@ -1,5 +1,5 @@
 /**
- * A `long_session` review item (> 6 h clocked in, or auto clocked out at 24 h).
+ * A `long_session` review item (> 6 h clocked in, or auto clocked out at 12 h).
  * The user either confirms the time was real, or fixes it — by how long they
  * actually worked, or by the exact time they stopped. Both edit the SAME end
  * instant: a still-running timer is clocked out at it (`timer.clock_out`), a

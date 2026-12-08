@@ -8,6 +8,7 @@
  * against Postgres); this file is just the plumbing.
  */
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { AUTO_CLOCK_OUT_HOURS } from '@prisms/core';
 import { PgBoss, type Job } from 'pg-boss';
 import postgres from 'postgres';
 
@@ -109,7 +110,7 @@ export async function startJobs(connectionString: string, options: StartJobsOpti
         userId: n.userId,
         notification:
           n.kind === 'auto_clock_out'
-            ? { title: 'Clocked out automatically', body: `"${n.title}" ran for 24 hours — check the time in Review`, data: { taskId: n.taskId } }
+            ? { title: 'Clocked out automatically', body: `"${n.title}" ran for ${AUTO_CLOCK_OUT_HOURS} hours — check the time in Review`, data: { taskId: n.taskId } }
             : { title: 'Still clocked in?', body: `"${n.title}" has been running for over 6 hours`, data: { taskId: n.taskId } },
       }),
     );
