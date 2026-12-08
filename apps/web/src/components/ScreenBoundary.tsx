@@ -10,7 +10,13 @@
  */
 import { Component, Suspense, type ReactNode } from 'react';
 
-import { Skeleton } from '@prisms/ui';
+import { Skeleton, useHoldReady } from '@prisms/ui';
+
+/** Suspense fallback: holds the page readiness gate while a lazy screen chunk suspends. */
+function Suspending() {
+  useHoldReady(true);
+  return <Skeleton rows={4} testId="screen-loading" />;
+}
 
 interface State {
   failed: boolean;
@@ -34,6 +40,6 @@ export class ScreenBoundary extends Component<{ children: ReactNode }, State> {
         </div>
       );
     }
-    return <Suspense fallback={<Skeleton rows={4} testId="screen-loading" />}>{this.props.children}</Suspense>;
+    return <Suspense fallback={<Suspending />}>{this.props.children}</Suspense>;
   }
 }

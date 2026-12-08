@@ -29,15 +29,26 @@ function useCompletion(tree: TreeIndex, projectId: string | null): number {
  * `projectId` may be null (a row whose project is unknown): that keeps the old
  * neutral tone, like every other pentagon that has no vision to take a colour from.
  */
-export function ProjectDot({ tree, projectId }: { tree: TreeIndex; projectId: string | null }) {
+export function ProjectDot({
+  tree,
+  projectId,
+  testId,
+}: {
+  tree: TreeIndex;
+  projectId: string | null;
+  testId?: string | null;
+}) {
   const hex = projectId === null ? null : projectVisionHex(tree, projectId);
   const percent = useCompletion(tree, projectId);
+  const resolvedTestId = testId === undefined
+    ? (projectId === null ? undefined : `project-dot-${projectId}`)
+    : (testId ?? undefined);
   return (
     <Pentagon
       tone={hex ? undefined : projectTone(projectId)}
       hex={hex ?? undefined}
       percent={percent}
-      testId={projectId === null ? undefined : `project-dot-${projectId}`}
+      testId={resolvedTestId}
     />
   );
 }

@@ -242,6 +242,12 @@ export interface PrismsData {
    * not stick on one. Exposed here; consumed by the screens in M12 (Fix C).
    */
   isHydrated: boolean;
+  /**
+   * Every provider-owned local read (the 9 base tables + journal + overlay) has
+   * produced its initial result. Used by initial boot reveal so blur-in waits
+   * briefly for all shared tables rather than streaming them in after nodes.
+   */
+  isReady: boolean;
 }
 
 const PrismsDataContext = createContext<PrismsData | null>(null);
@@ -371,6 +377,18 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
     rows.sprints.length > 0 ||
     rows.blocker_rules.length > 0;
   const isHydrated = firstResult && (status.hasSynced === true || anyRow);
+  const isReady =
+    !overlayQ.isLoading &&
+    !journalQ.isLoading &&
+    !nodesQ.isLoading &&
+    !edgesQ.isLoading &&
+    !entriesQ.isLoading &&
+    !blocksQ.isLoading &&
+    !sprintsQ.isLoading &&
+    !membershipsQ.isLoading &&
+    !blockersQ.isLoading &&
+    !factsQ.isLoading &&
+    !settingsQ.isLoading;
 
   const overlay = useMemo<OverlayRead>(
     () => ({ byTable: overlayByTable, isLoading: overlayQ.isLoading, isFetching: overlayQ.isFetching }),
@@ -378,8 +396,8 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PrismsData>(
-    () => ({ factContext, tree: factContext.tree, rows, overlay, journal, isFetching, isHydrated }),
-    [factContext, rows, overlay, journal, isFetching, isHydrated],
+    () => ({ factContext, tree: factContext.tree, rows, overlay, journal, isFetching, isHydrated, isReady }),
+    [factContext, rows, overlay, journal, isFetching, isHydrated, isReady],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;

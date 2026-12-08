@@ -133,12 +133,35 @@ describe('Structured (the default)', () => {
     expect(screen.getByTestId('rf-cap-o-cover').textContent).toContain('Nothing delivers this');
   });
 
-  it('lists the gaps, and a project gap picks the project', () => {
+  it('collapses warnings by default into a floating dropdown with Escape, outside-click, and action dismissal', () => {
     setup();
-    const gaps = screen.getByTestId('rf-gaps');
-    expect(gaps.textContent).toContain('“A cover people pick up” has nothing delivering it');
-    expect(gaps.textContent).toContain('“Beta readers” doesn’t deliver an outcome');
-    fireEvent.click(within(gaps).getByText('“Beta readers” doesn’t deliver an outcome'));
+    const trigger = screen.getByTestId('rf-gaps');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.textContent).toContain('warnings');
+    expect(screen.queryByTestId('rf-gaps-menu')).toBeNull();
+
+    // Expand floating dropdown
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const menu = screen.getByTestId('rf-gaps-menu');
+    expect(menu.textContent).toContain('“A cover people pick up” has nothing delivering it');
+    expect(menu.textContent).toContain('“Beta readers” doesn’t deliver an outcome');
+
+    // Escape closes it without clearing selection
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('rf-gaps-menu')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    // Outside click closes it
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('rf-gaps-menu')).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('rf-gaps-menu')).toBeNull();
+
+    // Clicking a project gap picks the project and closes the menu
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByTestId('rf-gaps-menu')).getByText('“Beta readers” doesn’t deliver an outcome'));
+    expect(screen.queryByTestId('rf-gaps-menu')).toBeNull();
     expect(panel().dataset.kind).toBe('project');
     expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Beta readers');
   });
@@ -327,5 +350,81 @@ describe('free flow', () => {
     await flush();
     const placed = (actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
     expect(new Set(placed)).toEqual(new Set([ids.p1.id, ids.p2.id, ids.p3.id, ids.p4.id, ids.p5.id, ids.p6.id, ids.p7.id]));
+  });
+});
+
+describe('roadmap milestones & per-milestone blocking toggle', () => {
+  it('creates a milestone, blocks downstream projects when blocking=true, and unblocks when toggled off directly on the roadmap', async () => {
+    const fx = roadmapFixture();
+    const { ids } = fx;
+    let rows: Node[] = fx.rows.map((r) => {
+      if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES } };
+      if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
+      return r;
+    });
+    const onNavigate = vi.fn();
+    const renderCurrent = () => {
+      const tree = buildTreeIndex(rows);
+      const model = buildRoadmapModel(tree, fx.edges, ids.r.id)!;
+      return createElement(RoadmapFlow, {
+        model,
+        roadmap: tree.byId.get(ids.r.id)!,
+        vision: tree.byId.get(ids.v.id)!,
+        layouts: new Map(),
+        actions,
+        onNavigate,
+      });
+    };
+    const actions: FlowActions = {
+      createProject: vi.fn(async () => 'new-project'),
+      rename: vi.fn(async () => undefined),
+      setAttributes: vi.fn(async (id, attrs) => {
+        rows = rows.map((r) => (r.id === id ? { ...r, attributes: attrs as Node['attributes'] } : r));
+        rendered.rerender(renderCurrent());
+      }),
+      createLink: vi.fn(async () => undefined),
+      deleteLink: vi.fn(async () => undefined),
+      setPosition: vi.fn(async () => undefined),
+      deleteProject: vi.fn(async () => undefined),
+      newId: () => 'ms-1',
+      confirm: vi.fn(() => true),
+    };
+    const rendered = render(renderCurrent());
+
+    // Create a new milestone from the toolbar
+    fireEvent.click(screen.getByTestId('rf-add-milestone'));
+    await flush();
+    expect(panel().dataset.kind).toBe('milestone');
+
+    // Add p2 (incomplete) as member and p6 (previously unblocked) as downstream
+    fireEvent.change(screen.getByTestId('rf-m-add-project'), { target: { value: ids.p2.id } });
+    await flush();
+    fireEvent.change(screen.getByTestId('rf-m-add-after'), { target: { value: ids.p6.id } });
+    await flush();
+
+    // Blocking ON by default -> p6 is now waiting/blocked by the milestone
+    const msBar = screen.getByTestId('rf-milestones');
+    const toggle = within(msBar).getByTestId('rf-ms-toggle-ms-1');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Waits on 1');
+
+    // Toggle blocking OFF directly on the roadmap -> p6 becomes unblocked immediately
+    fireEvent.click(toggle);
+    await flush();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Ready');
+
+    // Toggle back ON -> p6 is blocked again
+    fireEvent.click(toggle);
+    await flush();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Waits on 1');
+  });
+
+  it('calls project-level sub-groups "Task groups" rather than "Milestones" in the project panel', () => {
+    const { ids } = setup();
+    fireEvent.click(body(ids.p1.id));
+    expect(panel().textContent).toContain('Task groups');
+    expect(panel().textContent).not.toMatch(/\bMilestones\b/);
   });
 });

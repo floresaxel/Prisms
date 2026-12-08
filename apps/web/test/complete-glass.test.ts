@@ -146,6 +146,37 @@ describe('the ding', () => {
     expect(made[0]!.resumes).toBe(1);
     expect(starts).toHaveLength(0); // ready, silent
   });
+
+  it('coordinates cold-start animation with audio resume via whenCompleteSoundReady', async () => {
+    let finishResume!: () => void;
+    const { primeCompleteSound: prime, whenCompleteSoundReady } = await fresh('suspended');
+    // Simulate real browser cold-start where AudioContext.resume() resolves asynchronously
+    const orig = w.AudioContext as typeof FakeAudio;
+    w.AudioContext = class DeferredAudio extends orig {
+      override resume = () => {
+        this.resumes++;
+        return new Promise<void>((res) => {
+          finishResume = () => {
+            this.state = 'running';
+            res();
+          };
+        });
+      };
+    };
+    prime();
+    let ran = 0;
+    whenCompleteSoundReady(() => { ran += 1; }, 100);
+    // Suspended cold start waits for resume() instead of firing synchronously before audio is awake
+    expect(ran).toBe(0);
+    finishResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ran).toBe(1);
+
+    // Subsequent calls run synchronously once running and warmed
+    whenCompleteSoundReady(() => { ran += 1; }, 100);
+    expect(ran).toBe(2);
+  });
 });
 
 describe('without WebGL or Web Audio', () => {

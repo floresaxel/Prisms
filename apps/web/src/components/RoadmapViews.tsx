@@ -281,10 +281,22 @@ function Strip({
 const titles = (model: RoadmapModel, ids: readonly string[]) =>
   ids.map((id) => model.byId.get(id)?.node.title ?? '').join(', ');
 
+const blockerNames = (model: RoadmapModel, p: RoadmapProject): string => {
+  const parts: string[] = [];
+  for (const id of p.blockedBy) {
+    const t = model.byId.get(id)?.node.title;
+    if (t) parts.push(t);
+  }
+  for (const m of p.blockedByMilestones) {
+    parts.push(`Milestone: ${m.name || 'Untitled'}`);
+  }
+  return parts.join(', ');
+};
+
 /** The line under a project's name, saying where it stands. */
 function standing(model: RoadmapModel, p: RoadmapProject): { text: string; tone: 'blocked' | 'ready' | 'done' | 'plain' } {
   if (p.state === 'done') return { text: '✓ finished', tone: 'done' };
-  if (p.state === 'blocked') return { text: `blocked by ${titles(model, p.blockedBy)}`, tone: 'blocked' };
+  if (p.state === 'blocked') return { text: `blocked by ${blockerNames(model, p)}`, tone: 'blocked' };
   if (p.waitsOn.length > 0 && p.state === 'todo') return { text: 'ready to start', tone: 'ready' };
   if (p.shape.tasks === 0) return { text: 'no tasks yet', tone: 'plain' };
   return { text: `${p.shape.openTasks} open · ${shortMinutes(p.shape.openMinutes)} left`, tone: 'plain' };
@@ -559,7 +571,7 @@ function MindMap({
                   data-testid={`rm-fold-${pl.id}`}
                   aria-expanded={!folded.has(pl.id)}
                   aria-label={`${folded.has(pl.id) ? 'Show' : 'Hide'} what is in ${p.node.title}`}
-                  title={`${folded.has(pl.id) ? 'Show' : 'Hide'} its milestones and tasks`}
+                  title={`${folded.has(pl.id) ? 'Show' : 'Hide'} its task groups and tasks`}
                   style={{ left: pl.side === 'right' ? pl.x + T.PROJ_W + 4 : pl.x - 22, top: pl.y }}
                   onClick={() => onFold(pl.id)}
                 >
@@ -685,7 +697,7 @@ function OutlineView({ model, selectedId, onPick, todayDate }: { model: RoadmapM
         <td className="px-rm-num">{p.shape.openTasks}</td>
         <td className="px-rm-num">{shortMinutes(p.shape.openMinutes)}</td>
         <td><Due date={p.node.due_date} done={p.state === 'done'} todayDate={todayDate} /></td>
-        <td>{p.blockedBy.length > 0 && <span className="px-rm-tag px-rm-tag--b">⏳ {titles(model, p.blockedBy)}</span>}</td>
+        <td>{(p.blockedBy.length > 0 || p.blockedByMilestones.length > 0) && <span className="px-rm-tag px-rm-tag--b">⏳ {blockerNames(model, p)}</span>}</td>
       </tr>,
     );
     if (isOpen) for (const c of p.shape.children) itemRow(c, 1);
@@ -756,7 +768,7 @@ function ListView({ model, selectedId, onPick, todayDate }: { model: RoadmapMode
           ) : (
             g.items.map((p) => {
               let why: ReactNode = null;
-              if (p.state === 'blocked') why = <span className="px-rm-tag px-rm-tag--b">⏳ blocked by {titles(model, p.blockedBy)}</span>;
+              if (p.state === 'blocked') why = <span className="px-rm-tag px-rm-tag--b">⏳ blocked by {blockerNames(model, p)}</span>;
               else if (p.state === 'done') why = <span className="px-rm-tag">✓ all tasks done</span>;
               else if (p.unblocks.length > 0) why = <span className="px-rm-tag">unblocks {titles(model, p.unblocks)}</span>;
               return (

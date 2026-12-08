@@ -106,7 +106,11 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await nameField.fill('Craft');
   await nameField.press('Enter');
   await expect(flow.getByTestId('rf-outcomes')).toContainText('Craft');
-  await expect(flow.getByTestId('rf-gaps')).toContainText('doesn’t deliver an outcome');
+  await expect(flow.getByTestId('rf-gaps')).toHaveAttribute('aria-expanded', 'false');
+  await flow.getByTestId('rf-gaps').click();
+  await expect(flow.getByTestId('rf-gaps-menu')).toContainText('doesn’t deliver an outcome');
+  await page.keyboard.press('Escape');
+  await expect(flow.getByTestId('rf-gaps-menu')).toHaveCount(0);
 
   // --- say what each project delivers ---
   const outcomeIds = await flow.locator('[data-testid^="rf-ochip-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('rf-ochip-', '')));

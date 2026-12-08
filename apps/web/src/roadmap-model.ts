@@ -17,7 +17,14 @@
  * predecessor has STARTED, and the two share a step. A rolled-up link counts as
  * SS only when every edge behind it is such a project-to-project SS edge.
  */
-import type { Edge, Node, TreeIndex } from '@prisms/core';
+import {
+  buildEdgeIndex,
+  evaluateRoadmapMilestones,
+  type Edge,
+  type Node,
+  type RoadmapMilestone,
+  type TreeIndex,
+} from '@prisms/core';
 
 import { buildShape, donePercentLabel, type ShapeNode } from './vision-shape';
 
@@ -37,9 +44,26 @@ export interface RoadmapLink {
   readonly inner: boolean;
 }
 
+/** One Roadmap Milestone (element/project group) evaluated against live projects. */
+export interface RoadmapMilestoneModel {
+  readonly id: string;
+  readonly name: string;
+  readonly blocking: boolean;
+  /** Valid live member projects of this milestone. */
+  readonly projectIds: readonly string[];
+  /** Downstream IDs (projects or milestones) explicitly placed after this milestone. */
+  readonly afterIds: readonly string[];
+  readonly completedCount: number;
+  readonly totalCount: number;
+  readonly satisfied: boolean;
+  readonly currentlyBlocking: boolean;
+  readonly downstreamProjectIds: readonly string[];
+  readonly milestone: RoadmapMilestone;
+}
+
 export interface RoadmapProject {
   readonly node: Node;
-  /** The project's own roll-up, and its milestones and tasks as children. */
+  /** The project's own roll-up, and its task groups and tasks as children. */
   readonly shape: ShapeNode;
   /** Whole-number % done that never reads 100 while a task is open. */
   readonly pct: number;
@@ -47,6 +71,8 @@ export interface RoadmapProject {
   readonly waitsOn: readonly string[];
   /** The ones of those still unfinished. */
   readonly blockedBy: readonly string[];
+  /** Roadmap milestones currently blocking this project (blocking=true and unsatisfied). */
+  readonly blockedByMilestones: readonly RoadmapMilestoneModel[];
   /** Projects waiting on this one. */
   readonly unblocks: readonly string[];
   readonly state: ProjectState;
@@ -58,6 +84,9 @@ export interface RoadmapModel {
   readonly roadmap: Node;
   readonly projects: readonly RoadmapProject[];
   readonly byId: ReadonlyMap<string, RoadmapProject>;
+  /** Roadmap milestones defined on this roadmap, in order. */
+  readonly milestones: readonly RoadmapMilestoneModel[];
+  readonly milestoneById: ReadonlyMap<string, RoadmapMilestoneModel>;
   /** Linked projects by step: what has to finish before what. */
   readonly steps: readonly (readonly RoadmapProject[])[];
   /** Projects no dependency touches: they can happen any time. */
@@ -111,6 +140,38 @@ export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadm
   const kindOf = (from: string, to: string): LinkKind => (pairs.get(`${from}>${to}`)?.allSS ? 'SS' : 'FS');
   const inOrder = (ids: Set<string> | undefined) => [...(ids ?? [])].sort((a, b) => order.get(a)! - order.get(b)!);
 
+  // Evaluate Roadmap Milestones via the shared core evaluator so Roadmap and
+  // task-level status derivation always agree.
+  const msEval = evaluateRoadmapMilestones(tree, buildEdgeIndex(edges), roadmap);
+  const milestones: RoadmapMilestoneModel[] = msEval.milestones.map((ev) => ({
+    id: ev.milestone.id,
+    name: ev.milestone.name,
+    blocking: ev.milestone.blocking,
+    projectIds: ev.memberProjectIds,
+    afterIds: ev.milestone.afterIds,
+    completedCount: ev.completedMemberIds.length,
+    totalCount: ev.memberProjectIds.length,
+    satisfied: ev.satisfied,
+    currentlyBlocking: ev.currentlyBlocking,
+    downstreamProjectIds: ev.downstreamProjectIds,
+    milestone: ev.milestone,
+  }));
+  const milestoneById = new Map(milestones.map((m) => [m.id, m]));
+
+  // Structural precedence from milestones (member projects -> downstream projects)
+  // so Structured Flow and Order place downstream projects after the milestone's members.
+  const msPrev = new Map<string, Set<string>>();
+  const msTouched = new Set<string>();
+  for (const m of milestones) {
+    if (m.projectIds.length === 0 || m.downstreamProjectIds.length === 0) continue;
+    for (const pid of m.projectIds) msTouched.add(pid);
+    for (const dpid of m.downstreamProjectIds) {
+      msTouched.add(dpid);
+      const set = msPrev.get(dpid) ?? msPrev.set(dpid, new Set()).get(dpid)!;
+      for (const pid of m.projectIds) if (pid !== dpid) set.add(pid);
+    }
+  }
+
   // Step = the longest chain of prerequisites in front of a project; an SS link
   // shares its predecessor's step. A rolled-up cycle (A's task waits on B's,
   // B's on A's) is cut where it closes.
@@ -122,6 +183,7 @@ export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadm
     onPath.add(id);
     let d = 0;
     for (const p of waits.get(id) ?? []) if (!onPath.has(p)) d = Math.max(d, stepOf(p) + (kindOf(p, id) === 'SS' ? 0 : 1));
+    for (const p of msPrev.get(id) ?? []) if (!onPath.has(p)) d = Math.max(d, stepOf(p) + 1);
     onPath.delete(id);
     depth.set(id, d);
     return d;
@@ -134,10 +196,13 @@ export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadm
     const waitsOn = inOrder(waits.get(id));
     // FS waits for the predecessor to finish; SS only for it to start.
     const blockedBy = waitsOn.filter((p) => (kindOf(p, id) === 'SS' ? !started.get(p) : !finished.get(p)));
-    const linked = waitsOn.length > 0 || (unblocks.get(id)?.size ?? 0) > 0;
+    const blockedByMilestones = (msEval.blockingByProjectId.get(id) ?? [])
+      .map((m) => milestoneById.get(m.id))
+      .filter((m): m is RoadmapMilestoneModel => m !== undefined);
+    const linked = waitsOn.length > 0 || (unblocks.get(id)?.size ?? 0) > 0 || msTouched.has(id);
     const state: ProjectState = finished.get(id)
       ? 'done'
-      : blockedBy.length > 0
+      : blockedBy.length > 0 || blockedByMilestones.length > 0
         ? 'blocked'
         : shape.tasks - shape.openTasks > 0
           ? 'progress'
@@ -148,6 +213,7 @@ export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadm
       pct: donePercentLabel(shape),
       waitsOn,
       blockedBy,
+      blockedByMilestones,
       unblocks: inOrder(unblocks.get(id)),
       state,
       step: linked ? stepOf(id) : null,
@@ -168,6 +234,8 @@ export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadm
     roadmap,
     projects,
     byId: new Map(projects.map((p) => [p.node.id, p])),
+    milestones,
+    milestoneById,
     steps: steps.filter(Boolean),
     free: projects.filter((p) => p.step === null),
     links,

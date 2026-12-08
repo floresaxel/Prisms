@@ -340,6 +340,13 @@ test('agenda: a clashing drop is accepted, flagged, and drawn beside what it cla
   expect(await dropAt(ids.a, 9)).toBe('');
   await expect(page.locator('.px-cal-block[data-conflict="true"]')).toHaveCount(0);
 
+  // scheduled tasks don't block others unless "Blocks other items" is turned on
+  await page.getByTestId('day-5').locator('.px-cal-block').first().click();
+  await expect(page.getByTestId('timeblock-card')).toBeVisible();
+  await page.getByTestId('tb-toggle-blocks').click();
+  await expect(page.getByTestId('tb-toggle-blocks')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('tb-close').click();
+
   // …then one straight on top of it: warned about, and accepted anyway
   expect(await dropAt(ids.b, 9, 15)).toBe('overlap');
   const clashing = page.locator('.px-cal-block[data-conflict="true"]');

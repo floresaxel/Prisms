@@ -60,6 +60,7 @@ export * from './commands/invariants';
 export * from './commands/timer-merge';
 export * from './commands/long-session';
 export * from './status/context';
+export * from './status/milestones';
 export * from './status/phase';
 export * from './status/predicate';
 export * from './status/status';

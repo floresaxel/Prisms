@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COMPLETE_TOTAL_MS } from '../src/complete-glass';
-import { CARD_ENTER_MS, CARD_EXIT_MS, CARD_RING_MS, COMPLETE_EXIT_MS, COMPLETE_HOLD_MS, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
+import { CARD_ENTER_MS, CARD_EXIT_MS, CARD_RING_MS, COMPLETE_EXIT_MS, COMPLETE_HOLD_MS, markClockedIn, markCompleted, ROW_ENTER_CLASS, ROW_ENTER_END, ROW_ENTER_MS, ROW_ENTER_TINT_MS, ROW_EXIT_MS, watchRowExits } from '../src/row-exit';
 
 interface FakeAnim {
   onfinish: (() => void) | null;
@@ -296,6 +296,65 @@ describe('watchRowExits', () => {
     root.querySelector('[data-card-list]')!.append(...cards);
     await flush();
     expect(new Set(anims.map((a) => a.el))).toEqual(new Set(cards));
+  });
+
+  it('markClockedIn lets a newly clocked-in card arrive even before ROW_ENTER_SETTLED_MS', async () => {
+    document.body.innerHTML = '<div id="page"></div>';
+    const root = document.getElementById('page')!;
+    stop = watchRowExits(root);
+    const stack = document.createElement('div');
+    stack.setAttribute('data-card-list', '');
+    root.append(stack);
+    await flush(); // stack just appeared: not settled yet
+
+    markClockedIn('task-fast');
+    const card = document.createElement('div');
+    card.className = 'px-run-card';
+    card.setAttribute('data-testid', 'run-card-fast');
+    card.innerHTML = '<div class="px-run-banner" data-task="task-fast">Fast</div>';
+    card.getBoundingClientRect = () => ({ height: 60 }) as DOMRect;
+    stack.append(card);
+    await flush();
+
+    expect(anims.map((a) => a.el)).toEqual([card, card, card.firstElementChild]);
+    expect(anims[0]!.opts.duration).toBe(CARD_ENTER_MS);
+  });
+
+  it('My Day status banners (.px-day-banner) grow in without a ring and depart cleanly', async () => {
+    document.body.innerHTML = '<div id="page"><div data-banner-list></div></div>';
+    const root = document.getElementById('page')!;
+    const host = root.querySelector('[data-banner-list]')!;
+    stop = watchRowExits(root);
+
+    const banner = document.createElement('div');
+    banner.className = 'px-day-banner';
+    banner.innerHTML = '<div class="px-split-note" data-testid="split-note">Split</div>';
+    banner.getBoundingClientRect = () => ({ height: 34 }) as DOMRect;
+    host.append(banner);
+    await flush();
+
+    expect(anims.map((a) => a.el)).toEqual([banner, banner]); // grow + fade, no ring
+    expect(anims[0]!.opts.duration).toBe(CARD_ENTER_MS);
+
+    banner.remove();
+    await flush();
+    const ghost = host.querySelector<HTMLElement>('.px-row-ghost')!;
+    expect(ghost.classList.contains('px-day-banner')).toBe(true);
+    expect(ghost.querySelector('[data-testid]')).toBeNull();
+    expect(anims[2]!.el).toBe(ghost);
+    expect(anims[2]!.opts.duration).toBe(CARD_EXIT_MS);
+  });
+
+  it('strips FLIP classes from a row ghost if checked off mid-reposition', async () => {
+    const { root, list } = page();
+    stop = watchRowExits(root);
+    const b = list.querySelector('[data-testid="row-b"]')!;
+    b.classList.add('px-trow--flipping', 'px-trow--flip-lead');
+    b.remove();
+    await flush();
+    const ghost = list.querySelector('.px-row-ghost')!;
+    expect(ghost.classList.contains('px-trow--flipping')).toBe(false);
+    expect(ghost.classList.contains('px-trow--flip-lead')).toBe(false);
   });
 
   it('stops watching when told to', async () => {

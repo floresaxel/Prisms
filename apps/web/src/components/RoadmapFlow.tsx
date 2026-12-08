@@ -28,7 +28,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import type { Node } from '@prisms/core';
+import { readRoadmapMilestones, withRoadmapMilestones, type Node, type RoadmapMilestone } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
 import { loggedText } from '../format';
@@ -62,7 +62,7 @@ import {
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
-import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapModel, type RoadmapView } from '../roadmap-model';
+import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
@@ -97,7 +97,12 @@ export interface FlowActions {
   confirm(message: string): boolean;
 }
 
-type Sel = { kind: 'roadmap' } | { kind: 'project'; id: string } | { kind: 'outcome'; id: string } | { kind: 'link'; key: string };
+type Sel =
+  | { kind: 'roadmap' }
+  | { kind: 'project'; id: string }
+  | { kind: 'outcome'; id: string }
+  | { kind: 'milestone'; id: string }
+  | { kind: 'link'; key: string };
 type Editing = { id: string; kind: 'project' | 'outcome'; draft: string };
 type Drag =
   | { kind: 'scard'; id: string; start: Point; off: Point; moved: boolean; shift: boolean; x?: number; y?: number; lane?: string | null }
@@ -198,11 +203,14 @@ export function RoadmapFlow({
   const [drag, setDrag] = useState<Drag | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [gapsOpen, setGapsOpen] = useState(false);
   /** First placements have no optimistic row: hold them here until they sync back. */
   const [pending, setPending] = useState<ReadonlyMap<string, Point>>(new Map());
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const gapsRef = useRef<HTMLDivElement | null>(null);
+  const gapsBtnRef = useRef<HTMLButtonElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
@@ -224,6 +232,27 @@ export function RoadmapFlow({
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
+  useEffect(() => {
+    if (flow.gaps.length === 0 && gapsOpen) setGapsOpen(false);
+  }, [flow.gaps.length, gapsOpen]);
+  useEffect(() => {
+    if (!gapsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!gapsRef.current?.contains(e.target as globalThis.Node)) setGapsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setGapsOpen(false);
+      gapsBtnRef.current?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [gapsOpen]);
 
   const saved = useMemo(() => {
     const m = new Map<string, Point>();
@@ -256,6 +285,8 @@ export function RoadmapFlow({
   }, [roadmap, model]);
   /** The outcomes as this view last wrote them (see `written`). */
   const outcomesNow = () => readOutcomes(attrsOf(roadmap.id, roadmap.attributes));
+  /** The roadmap milestones as this view last wrote them (see `written`). */
+  const milestonesNow = () => readRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes));
 
   const say = useCallback((msg: string) => {
     setToast(msg);
@@ -281,12 +312,13 @@ export function RoadmapFlow({
   const outcomeById = (id: string | null) => (id ? outcomes.find((o) => o.id === id) : undefined);
   const selP = sel.kind === 'project' ? card(sel.id) : undefined;
   const selO = sel.kind === 'outcome' ? outcomeById(sel.id) : undefined;
+  const selM = sel.kind === 'milestone' ? model.milestoneById.get(sel.id) : undefined;
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
   const multiOn = multi.length > 1;
-  // A new project or outcome is named in the details panel: once its panel is up,
+  // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
-  const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' } | null>(null);
-  const shownId = selP?.id ?? selO?.id ?? null;
+  const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
+  const shownId = selP?.id ?? selO?.id ?? selM?.id ?? null;
   useEffect(() => {
     if (!focusReq || focusReq.id !== shownId) return;
     const el = document.getElementById(focusReq.el) as HTMLInputElement | null;
@@ -312,6 +344,45 @@ export function RoadmapFlow({
   // --- writes --------------------------------------------------------------------------
   const saveOutcomes = (next: readonly FlowOutcome[]) =>
     safe('save the outcomes', () => writeAttrs(roadmap.id, withOutcomes(attrsOf(roadmap.id, roadmap.attributes), next)));
+  const saveMilestones = (next: readonly RoadmapMilestone[]) =>
+    safe('save the milestones', () => writeAttrs(roadmap.id, withRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes), next)));
+  const addMilestone = async (members: readonly string[] = []) => {
+    const m: RoadmapMilestone = {
+      id: actions.newId(),
+      name: 'New milestone',
+      blocking: true,
+      projectIds: [...members],
+      afterIds: [],
+    };
+    await saveMilestones([...milestonesNow(), m]);
+    setMulti([]);
+    setSel({ kind: 'milestone', id: m.id });
+    setFocusReq({ id: m.id, el: 'rf-m-name' });
+  };
+  const patchMilestone = (id: string, patch: Partial<RoadmapMilestone>) =>
+    saveMilestones(milestonesNow().map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  const toggleMilestoneBlocking = async (id: string) => {
+    const cur = milestonesNow().find((m) => m.id === id);
+    if (!cur) return;
+    const nextBlocking = !cur.blocking;
+    await patchMilestone(id, { blocking: nextBlocking });
+    say(
+      nextBlocking
+        ? `“${cur.name || 'Milestone'}” now blocks downstream items until complete.`
+        : `“${cur.name || 'Milestone'}” is now a non-blocking checkpoint.`,
+    );
+  };
+  const deleteMilestone = async (id: string) => {
+    const cur = milestonesNow().find((m) => m.id === id);
+    if (!cur) return;
+    if (!actions.confirm(`Delete milestone “${cur.name || 'Untitled milestone'}”? Its projects stay untouched.`)) return;
+    await saveMilestones(
+      milestonesNow()
+        .filter((m) => m.id !== id)
+        .map((m) => (m.afterIds.includes(id) ? { ...m, afterIds: m.afterIds.filter((a) => a !== id) } : m)),
+    );
+    if (sel.kind === 'milestone' && sel.id === id) clearSel();
+  };
   const setExtras = (id: string, patch: Parameters<typeof withExtras>[1]) => {
     const c = card(id);
     if (!c) return Promise.resolve(undefined);
@@ -391,7 +462,7 @@ export function RoadmapFlow({
   const deleteProjects = async (ids: readonly string[]) => {
     if (ids.length === 0) return;
     const what = ids.length === 1 ? `“${title(ids[0]!)}”` : `${ids.length} projects`;
-    if (!actions.confirm(`Delete ${what}? Everything inside ${ids.length === 1 ? 'it' : 'them'} — milestones and tasks — goes too.`)) return;
+    if (!actions.confirm(`Delete ${what}? Everything inside ${ids.length === 1 ? 'it' : 'them'} — task groups and tasks — goes too.`)) return;
     for (const id of ids) await safe('delete the project', () => actions.deleteProject(id));
     clearSel();
   };
@@ -1406,6 +1477,60 @@ export function RoadmapFlow({
             <button type="button" className="px-rb-btn" data-testid="rf-add-outcome" onClick={() => void addOutcome(multiOn ? multi : [])}>
               <Ic name="plus" /> {multiOn ? 'Group as outcome' : 'Outcome'}
             </button>
+            <button type="button" className="px-rb-btn" data-testid="rf-add-milestone" onClick={() => void addMilestone(multiOn ? multi : [])}>
+              <Ic name="plus" /> {multiOn ? 'Group as milestone' : 'Milestone'}
+            </button>
+            {flow.gaps.length > 0 && (
+              <div className="px-rf-gaps-wrap" ref={gapsRef}>
+                <button
+                  ref={gapsBtnRef}
+                  type="button"
+                  className="px-rf-gaps-btn"
+                  data-testid="rf-gaps"
+                  aria-expanded={gapsOpen}
+                  aria-haspopup="true"
+                  aria-controls="rf-gaps-menu"
+                  onClick={() => setGapsOpen((o) => !o)}
+                >
+                  <Warn size={14} />
+                  <span>{plural(flow.gaps.length, 'warning')}</span>
+                  <Ic name="chevd" />
+                </button>
+                {gapsOpen && (
+                  <div
+                    id="rf-gaps-menu"
+                    className="px-rf-gaps-pop"
+                    role="dialog"
+                    aria-label="Roadmap warnings"
+                    data-testid="rf-gaps-menu"
+                  >
+                    <div className="px-rf-gaps-pop-h">
+                      <Warn size={14} />
+                      <span>
+                        <b>{plural(flow.gaps.length, 'gap')}</b> between this roadmap and its vision
+                      </span>
+                    </div>
+                    <div className="px-rf-gaps-list">
+                      {flow.gaps.map((g) => (
+                        <button
+                          key={g.key}
+                          type="button"
+                          className="px-rf-gap"
+                          onClick={() => {
+                            setGapsOpen(false);
+                            if (g.kind === 'outcome') void addProject({ outcomeId: g.id });
+                            else pick(g.id);
+                          }}
+                        >
+                          <span>{g.text}</span>
+                          <span className="px-rf-gap-act">{g.kind === 'outcome' ? 'Add a project' : 'Assign'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             {view === 'flow' && (
               <button type="button" className="px-rb-btn px-rf-toggle" data-testid="rf-chain" aria-pressed={chain} onClick={() => setChain(!chain)}>
                 <span className="px-rf-sw" aria-hidden="true" /> Longest chain
@@ -1463,21 +1588,72 @@ export function RoadmapFlow({
             </div>
           )}
 
-          {flow.gaps.length > 0 && (
-            <div className="px-rf-gaps" role="status" data-testid="rf-gaps">
-              <Warn size={14} />
-              <b>{plural(flow.gaps.length, 'gap')}</b> between this roadmap and its vision:
-              {flow.gaps.map((g) => (
-                <button
-                  key={g.key}
-                  type="button"
-                  className="px-rf-gap"
-                  onClick={() => (g.kind === 'outcome' ? void addProject({ outcomeId: g.id }) : pick(g.id))}
-                >
-                  <span>{g.text}</span>
-                  <span className="px-rf-gap-act">{g.kind === 'outcome' ? 'Add a project' : 'Assign'}</span>
-                </button>
-              ))}
+          {model.milestones.length > 0 && (
+            <div className="px-rf-ms-bar" data-testid="rf-milestones" aria-label="Roadmap milestones">
+              <span className="px-rf-ms-bar-lbl">Milestones</span>
+              <div className="px-rf-ms-cards">
+                {model.milestones.map((m) => {
+                  const isSel = sel.kind === 'milestone' && sel.id === m.id;
+                  const statusLabel = m.totalCount === 0
+                    ? 'Empty'
+                    : m.satisfied
+                      ? 'Satisfied'
+                      : m.blocking
+                        ? 'Blocking'
+                        : 'Checkpoint';
+                  const statusTone = m.totalCount === 0
+                    ? 'plain'
+                    : m.satisfied
+                      ? 'done'
+                      : m.blocking
+                        ? 'blocking'
+                        : 'checkpoint';
+                  return (
+                    <div
+                      key={m.id}
+                      className={`px-rf-ms-card${isSel ? ' px-rf-ms-card--sel' : ''}${m.currentlyBlocking ? ' px-rf-ms-card--blocking' : ''}`}
+                      data-testid={`rf-ms-${m.id}`}
+                      data-blocking={m.blocking ? 'true' : 'false'}
+                    >
+                      <button
+                        type="button"
+                        className="px-rf-ms-card-main"
+                        aria-pressed={isSel}
+                        onClick={() => {
+                          setSel({ kind: 'milestone', id: m.id });
+                          setMulti([]);
+                        }}
+                      >
+                        <span className="px-rf-ms-diamond" aria-hidden="true">◆</span>
+                        <span className="px-rf-ms-card-info">
+                          <span className="px-rf-ms-card-name">{m.name || 'Untitled milestone'}</span>
+                          <span className="px-rf-ms-card-meta">
+                            {m.totalCount > 0 ? `${m.completedCount}/${m.totalCount} done` : 'No projects'}
+                            {m.downstreamProjectIds.length > 0 ? ` · ${m.downstreamProjectIds.length} after` : ''}
+                          </span>
+                        </span>
+                        <span className={`px-rf-ms-pill px-rf-ms-pill--${statusTone}`}>{statusLabel}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={m.blocking}
+                        aria-label={`Block downstream items for ${m.name || 'Untitled milestone'}`}
+                        data-testid={`rf-ms-toggle-${m.id}`}
+                        className={`px-rf-ms-toggle${m.blocking ? ' px-rf-ms-toggle--on' : ''}`}
+                        title={m.blocking ? 'Blocking downstream projects & tasks — click to make non-blocking' : 'Non-blocking checkpoint — click to block downstream items'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void toggleMilestoneBlocking(m.id);
+                        }}
+                      >
+                        <span className="px-rf-sw" aria-hidden="true" />
+                        <span>{m.blocking ? 'Blocks after' : 'Non-blocking'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           {flow.cards.length === 0 && (
@@ -1513,6 +1689,7 @@ export function RoadmapFlow({
               say(`${plural(multi.length, 'project')} now ${oid ? `deliver “${outcomeById(oid)?.name || 'that outcome'}”` : 'deliver no outcome'}.`);
             }}
             onGroup={() => void addOutcome(multi)}
+            onMilestone={() => void addMilestone(multi)}
             onChain={() => void chainProjects(multi)}
             onDelete={() => void deleteProjects(multi)}
           />
@@ -1525,6 +1702,10 @@ export function RoadmapFlow({
             maxStep={flow.maxStep}
             loggedMinutes={logged?.get(selP.id) ?? 0}
             onPick={pick}
+            onPickMilestone={(id) => {
+              setSel({ kind: 'milestone', id });
+              setMulti([]);
+            }}
             onClose={clearSel}
             onRename={(t) => void safe('rename it', () => actions.rename(selP.id, t))}
             onOutcome={(oid) => void setOutcome(selP.id, oid)}
@@ -1563,12 +1744,34 @@ export function RoadmapFlow({
             onMove={(dir) => moveOutcome(selO.id, dir)}
             onDelete={() => void deleteOutcome(selO.id)}
           />
+        ) : selM ? (
+          <MilestonePanel
+            key={selM.id}
+            m={selM}
+            flow={flow}
+            milestones={model.milestones}
+            onPick={pick}
+            onPickMilestone={(id) => {
+              setSel({ kind: 'milestone', id });
+              setMulti([]);
+            }}
+            onClose={clearSel}
+            onPatch={(patch) => void patchMilestone(selM.id, patch)}
+            onToggleBlocking={() => void toggleMilestoneBlocking(selM.id)}
+            onDelete={() => void deleteMilestone(selM.id)}
+          />
         ) : (
           <RoadmapPanel
             vision={vision}
             caps={flow.caps}
+            milestones={model.milestones}
             onOutcome={(id) => setSel({ kind: 'outcome', id })}
             onAddOutcome={() => void addOutcome()}
+            onMilestone={(id) => {
+              setSel({ kind: 'milestone', id });
+              setMulti([]);
+            }}
+            onAddMilestone={() => void addMilestone()}
             onEditVision={() => onNavigate('/vision')}
           />
         )}
@@ -1748,6 +1951,7 @@ function ProjectPanel({
   maxStep,
   loggedMinutes,
   onPick,
+  onPickMilestone,
   onClose,
   onRename,
   onOutcome,
@@ -1766,6 +1970,7 @@ function ProjectPanel({
   maxStep: number;
   loggedMinutes: number;
   onPick: (id: string) => void;
+  onPickMilestone: (id: string) => void;
   onClose: () => void;
   onRename: (t: string) => void;
   onOutcome: (id: string | null) => void;
@@ -1784,6 +1989,10 @@ function ProjectPanel({
   const before = flow.cards.filter((q) => q.id !== c.id && !p.waitsOn.includes(q.id) && !reaches(flow.links, c.id, q.id));
   const after = flow.cards.filter((q) => q.id !== c.id && !p.unblocks.includes(q.id) && !reaches(flow.links, q.id, c.id));
   const milestones = p.shape.children.filter((x) => x.node.node_type === 'milestone');
+  const blockerParts = [
+    ...p.blockedBy.map((b) => flow.byId.get(b)?.title ?? '').filter(Boolean),
+    ...p.blockedByMilestones.map((m) => `Milestone: ${m.name || 'Untitled'}`),
+  ];
   const stateText =
     c.state === 'done'
       ? 'Done — every task in it is finished.'
@@ -1793,7 +2002,7 @@ function ProjectPanel({
           ? p.waitsOn.length
             ? 'Ready to start — everything before it is done.'
             : 'Ready to start — nothing has to come first.'
-          : `Waiting on ${p.blockedBy.map((b) => flow.byId.get(b)?.title ?? '').join(' and ')}`;
+          : `Waiting on ${blockerParts.join(' and ')}`;
   const hasOutcomes = outcomes.length > 0;
   return (
     <>
@@ -1804,6 +2013,20 @@ function ProjectPanel({
           <Door state={c.state} pct={c.pct} size={12} />
           <span>{stateText}</span>
         </div>
+        {p.blockedByMilestones.length > 0 && (
+          <div className="px-rf-ms-blockers" data-testid="rf-p-milestone-blockers">
+            {p.blockedByMilestones.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="px-rf-ms-blocker-chip"
+                onClick={() => onPickMilestone(m.id)}
+              >
+                ◆ Blocked by {m.name || 'Untitled milestone'} ({m.completedCount}/{m.totalCount})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {flow.onChain.has(c.id) && c.state !== 'done' && <div className="px-rf-note">On the longest chain. A slip here pushes back the whole roadmap.</div>}
       {hasOutcomes && !c.outcomeId && (
@@ -1891,7 +2114,7 @@ function ProjectPanel({
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Milestones</span>
+          <span>Task groups</span>
           <span className="px-rf-n">{milestones.length ? `${milestones.filter(itemDone).length} of ${milestones.length}` : ''}</span>
         </div>
         {milestones.map((m) => (
@@ -1900,9 +2123,9 @@ function ProjectPanel({
             <span>{m.node.title}</span>
           </div>
         ))}
-        {milestones.length === 0 && <p className="px-rf-empty">No milestones yet.</p>}
+        {milestones.length === 0 && <p className="px-rf-empty">No task groups yet.</p>}
         <p className="px-rf-hint">
-          {p.shape.tasks ? `${plural(p.shape.tasks, 'task')} live inside the project — ${p.shape.openTasks} open. This view never shows them.` : 'No tasks yet. Add milestones and tasks in Projects when it gets closer.'}
+          {p.shape.tasks ? `${plural(p.shape.tasks, 'task')} live inside the project — ${p.shape.openTasks} open. This view never shows them.` : 'No tasks yet. Add task groups and tasks in Projects when it gets closer.'}
         </p>
       </div>
       <div className="px-rf-foot">
@@ -2089,6 +2312,7 @@ function MultiPanel({
   onClose,
   onDeliver,
   onGroup,
+  onMilestone,
   onChain,
   onDelete,
 }: {
@@ -2098,6 +2322,7 @@ function MultiPanel({
   onClose: () => void;
   onDeliver: (outcomeId: string | null) => void;
   onGroup: () => void;
+  onMilestone: () => void;
   onChain: () => void;
   onDelete: () => void;
 }) {
@@ -2143,6 +2368,9 @@ function MultiPanel({
         <p className="px-rf-hint">In free flow this is the same as dragging them into a group.</p>
       </div>
       <div className="px-rf-foot">
+        <button type="button" className="px-btn px-btn--sm" data-testid="rf-multi-milestone" onClick={onMilestone}>
+          Group as milestone
+        </button>
         <button type="button" className="px-btn px-btn--sm" data-testid="rf-multi-chain" onClick={onChain}>
           Link left to right
         </button>
@@ -2155,17 +2383,189 @@ function MultiPanel({
   );
 }
 
+function MilestonePanel({
+  m,
+  flow,
+  milestones,
+  onPick,
+  onPickMilestone,
+  onClose,
+  onPatch,
+  onToggleBlocking,
+  onDelete,
+}: {
+  m: RoadmapMilestoneModel;
+  flow: FlowModel;
+  milestones: readonly RoadmapMilestoneModel[];
+  onPick: (id: string) => void;
+  onPickMilestone: (id: string) => void;
+  onClose: () => void;
+  onPatch: (patch: Partial<RoadmapMilestone>) => void;
+  onToggleBlocking: () => void;
+  onDelete: () => void;
+}) {
+  const memberSet = new Set(m.projectIds);
+  const afterSet = new Set(m.afterIds);
+  const addableMembers = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id));
+  const addableAfterProjects = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id));
+  const addableAfterMilestones = milestones.filter((o) => o.id !== m.id && !afterSet.has(o.id));
+
+  return (
+    <>
+      <PanelHead eyebrow="Milestone" chip={m.blocking ? 'Blocks after' : 'Checkpoint'} onClose={onClose} />
+      <div className="px-rf-stack">
+        <CommitText
+          id="rf-m-name"
+          className="px-rf-title-input"
+          value={m.name}
+          label="Milestone name"
+          placeholder="Milestone name…"
+          onCommit={(t) => t.trim() && onPatch({ name: t.trim() })}
+        />
+        <div className="px-rf-ms-toggle-row">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={m.blocking}
+            data-testid="rf-m-blocking"
+            className={`px-rf-ms-toggle${m.blocking ? ' px-rf-ms-toggle--on' : ''}`}
+            onClick={onToggleBlocking}
+          >
+            <span className="px-rf-sw" aria-hidden="true" />
+            <span>Block downstream items</span>
+          </button>
+        </div>
+        <p className="px-rf-hint">
+          {m.blocking
+            ? 'Projects and tasks after this milestone stay blocked until every project in this milestone finishes.'
+            : 'Non-blocking checkpoint — projects and tasks after this milestone can move forward freely.'}
+        </p>
+      </div>
+      <div className="px-rf-sec">
+        <div className="px-rf-sec-head">
+          <span>Projects in this milestone</span>
+          <span className="px-rf-n">{m.totalCount ? `${m.completedCount} of ${m.totalCount}` : '0'}</span>
+        </div>
+        {m.projectIds.map((pid) => {
+          const c = flow.byId.get(pid);
+          if (!c) return null;
+          return (
+            <div key={pid} className="px-rf-dep">
+              <button type="button" className="px-rf-dep-name" onClick={() => onPick(pid)}>
+                <Door state={c.state} pct={c.pct} />
+                <span>{c.title}</span>
+              </button>
+              <button
+                type="button"
+                className="px-rf-dep-x"
+                aria-label={`Remove ${c.title} from milestone`}
+                onClick={() => onPatch({ projectIds: m.projectIds.filter((id) => id !== pid) })}
+              >
+                <Ic name="x" />
+              </button>
+            </div>
+          );
+        })}
+        {m.projectIds.length === 0 && <p className="px-rf-empty">Add the projects that must finish for this milestone to be complete.</p>}
+        <select
+          className="px-rf-add"
+          data-testid="rf-m-add-project"
+          aria-label="Add project to milestone"
+          value=""
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v) onPatch({ projectIds: [...m.projectIds, v] });
+          }}
+        >
+          <option value="">+ Add project to milestone…</option>
+          {addableMembers.map((q) => (
+            <option key={q.id} value={q.id}>
+              {q.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="px-rf-sec">
+        <div className="px-rf-sec-head">
+          <span>Comes after this milestone</span>
+          <span className="px-rf-n">{m.afterIds.length}</span>
+        </div>
+        {m.afterIds.map((aid) => {
+          const c = flow.byId.get(aid);
+          const otherMs = milestones.find((o) => o.id === aid);
+          if (!c && !otherMs) return null;
+          return (
+            <div key={aid} className="px-rf-dep">
+              <button
+                type="button"
+                className="px-rf-dep-name"
+                onClick={() => (c ? onPick(c.id) : onPickMilestone(otherMs!.id))}
+              >
+                {c ? <Door state={c.state} pct={c.pct} /> : <span className="px-rf-ms-diamond" aria-hidden="true">◆</span>}
+                <span>{c ? c.title : otherMs!.name || 'Untitled milestone'}</span>
+              </button>
+              <button
+                type="button"
+                className="px-rf-dep-x"
+                aria-label={`Remove ${c ? c.title : otherMs!.name} from downstream`}
+                onClick={() => onPatch({ afterIds: m.afterIds.filter((id) => id !== aid) })}
+              >
+                <Ic name="x" />
+              </button>
+            </div>
+          );
+        })}
+        {m.afterIds.length === 0 && <p className="px-rf-empty">Nothing placed after this milestone yet.</p>}
+        <select
+          className="px-rf-add"
+          data-testid="rf-m-add-after"
+          aria-label="Add item after this milestone"
+          value=""
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v) onPatch({ afterIds: [...m.afterIds, v] });
+          }}
+        >
+          <option value="">+ Add project or milestone after…</option>
+          {addableAfterProjects.map((q) => (
+            <option key={q.id} value={q.id}>
+              {q.title}
+            </option>
+          ))}
+          {addableAfterMilestones.map((o) => (
+            <option key={o.id} value={o.id}>
+              ◆ {o.name || 'Untitled milestone'}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="px-rf-foot">
+        <span style={{ flex: '1 1 auto' }} />
+        <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-m-delete" onClick={onDelete}>
+          <Ic name="trash" /> Delete
+        </button>
+      </div>
+    </>
+  );
+}
+
 function RoadmapPanel({
   vision,
   caps,
+  milestones,
   onOutcome,
   onAddOutcome,
+  onMilestone,
+  onAddMilestone,
   onEditVision,
 }: {
   vision?: Node;
   caps: FlowModel['caps'];
+  milestones: readonly RoadmapMilestoneModel[];
   onOutcome: (id: string) => void;
   onAddOutcome: () => void;
+  onMilestone: (id: string) => void;
+  onAddMilestone: () => void;
   onEditVision: () => void;
 }) {
   return (
@@ -2199,6 +2599,23 @@ function RoadmapPanel({
         {caps.length === 0 && <p className="px-rf-empty">No outcomes yet. Add the few things that have to be true — each becomes a row of the flow.</p>}
         <button type="button" className="px-rf-addbtn" data-testid="rf-panel-add-outcome" onClick={onAddOutcome}>
           <Ic name="plus" /> Add an outcome
+        </button>
+      </div>
+      <div className="px-rf-sec">
+        <div className="px-rf-sec-head">
+          <span>Milestones</span>
+          <span className="px-rf-n">{milestones.length}</span>
+        </div>
+        {milestones.map((m) => (
+          <button key={m.id} type="button" className="px-rf-orow" onClick={() => onMilestone(m.id)}>
+            <span className="px-rf-ms-diamond" aria-hidden="true">◆</span>
+            <span>{m.name || 'Untitled milestone'}</span>
+            <span className="px-rf-n">{m.blocking ? 'blocks' : 'checkpoint'}</span>
+          </button>
+        ))}
+        {milestones.length === 0 && <p className="px-rf-empty">No milestones yet. Group projects into a milestone to gate downstream work or mark a checkpoint.</p>}
+        <button type="button" className="px-rf-addbtn" data-testid="rf-panel-add-milestone" onClick={onAddMilestone}>
+          <Ic name="plus" /> Add a milestone
         </button>
       </div>
       <div className="px-rf-sec">

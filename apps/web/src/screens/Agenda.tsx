@@ -43,6 +43,7 @@ import {
   localInstant,
   sortOrderBetween,
   validWindowsFor,
+  type BlockKind,
   type Instant,
   type Interval,
   type SchedulableTask,
@@ -68,13 +69,15 @@ import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpa
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
+import { useOptionalTaskDetail } from '../components/TaskDetail';
+import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
 import { useScrollFade } from '../components/useScrollFade';
-import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
 import { useMeasuredWidth } from '../use-measured-width';
@@ -107,7 +110,8 @@ const NOW_MARK_VIEWBOX = [
 ].join(' ');
 
 interface DragState {
-  taskId: string;
+  taskId: string | null;
+  blockKind: BlockKind;
   durationMs: number;
   /** Set when moving an existing block rather than placing a new one. */
   blockId?: string;
@@ -214,7 +218,7 @@ interface CalScrollSync {
  */
 function CalScroll({ height, sync, testId, children }: { height: number; sync: CalScrollSync; testId: string; children: ReactNode }) {
   const card = useRef<HTMLDivElement | null>(null);
-  const list = useScrollFade<HTMLDivElement>(72, card);
+  const list = useScrollFade<HTMLDivElement>(72, card, { handoff: true });
   // join the others (or open where the day is), and keep them level
   useLayoutEffect(() => {
     const el = list.current;
@@ -497,6 +501,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const calHeight = rowCount * (viewportPx + COL_CHROME_PX) + (rowCount - 1) * ROW_GAP_PX;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
+  const detail = useOptionalTaskDetail();
   const hydrated = useIsHydrated();
   const running = useRunningTaskIds(); // tasks with a live timer: a pulsing dot before the title in the lists
   const tz = agenda.input.timezone;
@@ -516,6 +521,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    */
   const snap = useSnapPref();
   const rangeFormat = useRangeFormatPref();
+  const weekFormat = useWeekFormatPref();
   const [previewCol, setPreviewCol] = useState<number | null>(null);
   const [previewMin, setPreviewMin] = useState<number | null>(null);
   const clearPreview = () => {
@@ -710,6 +716,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const ghostW = dayColumnWidth();
     setDrag({
       taskId: task.id,
+      blockKind: 'task',
       durationMs: task.estimateMinutes * MS_PER_MIN,
       valid: validWindowsFor(task, agenda.input),
       title,
@@ -740,17 +747,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   function startBlockDrag(block: AgendaBlock, e: ReactMouseEvent) {
     if (block.anchored) return; // I7: anchored blocks refuse the drag
-    const task = schedulableById.get(block.taskId);
-    if (!task) return;
+    const task = block.taskId ? schedulableById.get(block.taskId) : undefined;
+    if (block.blockKind === 'task' && block.taskId !== null && !task) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     // the block's OWN length: a block resized to 2h stays 2h when moved,
     // rather than snapping back to the task's estimate
     const durationMs = block.endsAt - block.startsAt;
     setDrag({
       taskId: block.taskId,
+      blockKind: block.blockKind,
       blockId: block.id,
       durationMs,
-      valid: validWindowsFor(task, agenda.input),
+      valid: task ? validWindowsFor(task, agenda.input) : [],
       title: block.title,
       originX: e.clientX,
       originY: e.clientY,
@@ -800,11 +808,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [agenda.input.windows, tz, days],
   );
 
-  /** Committed blocks are what a placement can collide with. */
-  const committedSpans = useMemo(
+  /** Only committed timeblocks marked as blocking (`blocksOthers`) count as busy/occupied. */
+  const blockingSpans = useMemo(
     () =>
       agenda.blocks
-        .filter((b) => b.status === 'committed')
+        .filter((b) => b.status === 'committed' && b.blocksOthers)
         .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })),
     [agenda.blocks],
   );
@@ -812,16 +820,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /**
    * §I7-adjacent: a drop is no longer refused, so what used to be an invalid
    * region is now merely a clash — computed once per block and worn as a
-   * caution glyph. Excludes the block itself; a block cannot clash with itself.
+   * caution glyph. Only timeblocks with `blocksOthers` create overlap clashes;
+   * non-task timeblocks and breaks are not restricted to task scheduling hours.
    */
   const problemsByBlock = useMemo(() => {
     const map = new Map<string, FitProblem[]>();
+    const committedSpans = agenda.blocks
+      .filter((b) => b.status === 'committed')
+      .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }));
     for (const b of agenda.blocks) {
-      const others = committedSpans.filter((s) => s.id !== b.id);
-      map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, dayHours));
+      const others = (b.blocksOthers ? committedSpans : blockingSpans).filter((s) => s.id !== b.id);
+      const hours = b.blockKind === 'task' ? dayHours : [];
+      map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, hours));
     }
     return map;
-  }, [agenda.blocks, committedSpans, dayHours]);
+  }, [agenda.blocks, blockingSpans, dayHours]);
 
   /** Overlapping blocks share the column instead of hiding one another. */
   const lanes = useMemo(
@@ -862,8 +875,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const problemsAt = (start: Instant, d: DragState): FitProblem[] =>
     fitProblems(
       { start, end: start + d.durationMs },
-      committedSpans.filter((s) => s.id !== d.blockId),
-      dayHours,
+      blockingSpans.filter((s) => s.id !== d.blockId),
+      d.blockKind === 'task' ? dayHours : [],
     );
 
   /** A drop is never refused (§12.2): anywhere is allowed, a clash is flagged. */
@@ -882,22 +895,37 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const startsAt = epochMillisToIso(cellStart);
     const endsAt = epochMillisToIso(asEpochMillis(cellStart + d.durationMs));
     if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
-    else await commands.createBlock({ taskId: d.taskId, startsAt, endsAt });
+    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt });
     setDrag(null);
     clearPreview();
   }
 
-  // --- a new scheduled task, drawn straight onto an empty slot -------------
+  // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
+  const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
+    title: '',
+    isTask: true,
+    blocksOthers: false,
+    anchored: false,
+    note: '',
+    linkedTaskId: null,
+  };
   const [draft, setDraftState] = useState<DraftSlot | null>(null);
-  const [draftTitle, setDraftTitle] = useState('');
+  const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
   // Refs mirror the state so commit/cancel are idempotent: Enter commits, and
   // the field's blur as it unmounts must not commit a second time.
   const draftRef = useRef<DraftSlot | null>(null);
-  const draftTitleRef = useRef('');
-  draftTitleRef.current = draftTitle;
+  const draftFieldsRef = useRef<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
+  const createCardRef = useRef<HTMLDivElement | null>(null);
   const setDraft = (next: DraftSlot | null) => {
     draftRef.current = next;
     setDraftState(next);
+  };
+  const setDraftFields = (next: CreateDraftFields) => {
+    draftFieldsRef.current = next;
+    setDraftFieldsState(next);
+  };
+  const patchDraftFields = (patch: Partial<CreateDraftFields>) => {
+    setDraftFields({ ...draftFieldsRef.current, ...patch });
   };
   /** Where the press began, for the sizing drag. */
   const draftPress = useRef<{ anchorMin: number; bodyTop: number; startY: number; moved: boolean } | null>(null);
@@ -912,25 +940,74 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return last;
   }, [agenda.allTasks]);
 
-  /** Make the drafted task: an Inbox item, already scheduled where it was drawn. */
+  /** Make the drafted timeblock (scheduled task or non-task timeblock / blocked-off time). */
   async function commitDraft() {
     const d = draftRef.current;
-    const title = draftTitleRef.current.trim();
+    const f = draftFieldsRef.current;
     setDraft(null);
-    setDraftTitle('');
-    if (!d || d.phase !== 'naming' || title === '') return;
-    const sortOrder = lastInboxSort === null ? initialSortOrder() : sortOrderBetween(lastInboxSort, null);
-    const taskId = await commands.createActivity({ title, sortOrder });
+    setDraftFields(INITIAL_DRAFT_FIELDS);
+    if (!d || d.phase !== 'naming') return;
+    const startsAt = epochMillisToIso(instantAt(d.date, d.startMin));
+    const endsAt = epochMillisToIso(instantAt(d.date, d.endMin));
+    const anchorType = f.anchored ? ('both' as const) : undefined;
+    const trimmedNote = f.note.trim();
+
+    if (f.isTask) {
+      if (f.linkedTaskId) {
+        await commands.createBlock({
+          taskId: f.linkedTaskId,
+          startsAt,
+          endsAt,
+          ...(anchorType ? { anchorType } : {}),
+          ...(f.blocksOthers ? { blocksOthers: true } : {}),
+          ...(trimmedNote ? { note: trimmedNote } : {}),
+        });
+        return;
+      }
+      const title = f.title.trim();
+      if (title === '') return;
+      const sortOrder = lastInboxSort === null ? initialSortOrder() : sortOrderBetween(lastInboxSort, null);
+      const taskId = await commands.createActivity({ title, sortOrder });
+      await commands.createBlock({
+        taskId,
+        startsAt,
+        endsAt,
+        ...(anchorType ? { anchorType } : {}),
+        ...(f.blocksOthers ? { blocksOthers: true } : {}),
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+      return;
+    }
+
+    const title = f.title.trim();
+    if (title === '') return;
     await commands.createBlock({
-      taskId,
-      startsAt: epochMillisToIso(instantAt(d.date, d.startMin)),
-      endsAt: epochMillisToIso(instantAt(d.date, d.endMin)),
+      taskId: null,
+      blockKind: 'timeblock',
+      title,
+      startsAt,
+      endsAt,
+      ...(anchorType ? { anchorType } : {}),
+      blocksOthers: f.blocksOthers,
+      ...(trimmedNote ? { note: trimmedNote } : {}),
     });
   }
 
   function cancelDraft() {
     setDraft(null);
-    setDraftTitle('');
+    setDraftFields(INITIAL_DRAFT_FIELDS);
+  }
+
+  /** One-click shortcut in the toolbar to create Blocked-off time with a reason. */
+  function openBlockOffDraft() {
+    const todayDate = bucketDate(now, 0, tz);
+    const col = Math.max(0, days.indexOf(todayDate));
+    const date = days[col] ?? todayDate;
+    const nowMin = Math.round((now - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN);
+    const startMin = Math.max(8 * 60, Math.min(BODY_MINUTES - 60, Math.ceil(Math.max(0, nowMin) / snap) * snap));
+    setSelectedBlockId(null);
+    setDraftFields({ ...INITIAL_DRAFT_FIELDS, isTask: false, blocksOthers: true });
+    setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
   }
 
   /**
@@ -1010,11 +1087,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         <h1>Agenda</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
-          const range = formatAgendaRange(days[0] ?? '', days.at(-1) ?? '', rangeFormat);
+          const from = days[0] ?? '';
+          const to = days.at(-1) ?? '';
+          const range = formatAgendaRange(from, to, rangeFormat, weekFormat);
+          const weekRange = formatWeekRange(from, to, weekFormat);
           return (
-            <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
-              {range}
-            </span>
+            <>
+              <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
+                {range}
+              </span>
+              {weekRange && rangeFormat !== 'week' && (
+                <span key={weekRange} className={`px-tag px-tag--grey px-ag-week${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="agenda-week">
+                  {weekRange}
+                </span>
+              )}
+            </>
           );
         })()}
         {shownDays < span && (
@@ -1035,6 +1122,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="px-btn"
+            data-testid="agenda-block-time"
+            title="Block off time with a reason"
+            onClick={openBlockOffDraft}
+          >
+            <Ic name="plus" /> Block off time
+          </button>
           <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
           <button className="px-btn" data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
           <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
@@ -1054,10 +1150,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         <div className="px-agenda-journal" ref={journalRef}>
           {selectedBlock ? (
             <>
-              <div className="px-why-inline" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="px-muted">{selectedBlock.status === 'suggested' ? 'Suggested time' : 'Scheduled task'}</span>
-                <WhyButton row={selectedBlock.provenance} suggestionReason={selectedBlock.suggestionReason} testId={`why-block-${selectedBlock.id}`} />
-              </div>
+              <TimeblockEditCard
+                block={selectedBlock}
+                allTasks={agenda.allTasks}
+                commands={commands}
+                dateOf={(inst) => bucketDate(inst, 0, tz)}
+                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
+                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
+                onOpenTask={(taskId) => detail?.open(taskId)}
+                onClose={() => setSelectedBlockId(null)}
+              />
               <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
             </>
           ) : (
@@ -1206,6 +1308,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     b.status === 'suggested' ? 'px-cal-block--suggested' : '',
                     b.superseded ? 'px-cal-block--superseded' : '',
                     !b.justified ? 'px-cal-block--unjustified' : '',
+                    b.blockKind === 'task' && b.blocksOthers ? 'px-cal-block--blocking' : '',
+                    b.blockKind === 'timeblock' && !b.blocksOthers ? 'px-cal-block--timeblock' : '',
+                    b.blockKind === 'timeblock' && b.blocksOthers ? 'px-cal-block--blocked-off' : '',
+                    b.blockKind === 'break' ? 'px-cal-block--break' : '',
                     b.anchored ? 'px-cal-block--anchored' : '',
                     clash ? 'px-cal-block--clash' : '',
                     fit !== 'full' ? 'px-cal-block--compact' : '',
@@ -1215,6 +1321,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       key={b.id}
                       className={cls}
                       data-testid={tid(`block-${b.id}`)}
+                      data-block-kind={b.blockKind}
+                      data-blocking={b.blocksOthers ? 'true' : 'false'}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
                       data-text-fit={fit}
@@ -1259,7 +1367,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         </span>
                       )}
                       {fit !== 'none' && (
-                        <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
+                        <span className="px-cal-block-title">
+                          {b.blockKind === 'break' && (
+                            <span className="px-cal-block-kind-ic" aria-hidden="true">
+                              <Ic name="coffee" />
+                            </span>
+                          )}
+                          {b.anchored && <span aria-label="anchored">🔒 </span>}
+                          {b.title}
+                        </span>
                       )}
                       {b.superseded && fit !== 'none' && (
                         <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
@@ -1292,42 +1408,40 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   );
                 })}
 
-                {/* a new scheduled task being drawn here: its time while sized,
-                    then a title field — Enter makes it, Esc throws it away */}
+                {/* a new timeblock being drawn here: its time while sized,
+                    then the TimeblockCreateCard popover beside the slot */}
                 {draft && draft.col === col && (
                   <div
-                    className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}`}
+                    className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
                     data-testid="slot-draft"
                     data-start-min={draft.startMin}
                     data-end-min={draft.endMin}
                     style={{
                       top: (draft.startMin / 60) * hourPx,
-                      height: Math.max(draft.phase === 'naming' ? 40 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
+                      height: Math.max(draft.phase === 'naming' ? 32 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
                     }}
                   >
                     <span className="px-cal-draft-time">
                       {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
                     </span>
                     {draft.phase === 'naming' && (
-                      <input
-                        className="px-cal-draft-input"
-                        data-testid="slot-draft-title"
-                        aria-label="New task title"
-                        placeholder="Add a task"
-                        autoFocus
-                        value={draftTitle}
-                        onChange={(e) => setDraftTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void commitDraft();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            cancelDraft();
-                          }
+                      <TimeblockCreateCard
+                        startMinOfDay={GRID_START_HOUR * 60 + draft.startMin}
+                        endMinOfDay={GRID_START_HOUR * 60 + draft.endMin}
+                        fields={draftFields}
+                        availableTasks={agenda.todo}
+                        cardRef={createCardRef}
+                        placement={col >= days.length - 1 && days.length > 1 ? 'left' : 'right'}
+                        onChangeFields={patchDraftFields}
+                        onChangeTimes={(nextStart, nextEnd) => {
+                          setDraft({
+                            ...draft,
+                            startMin: Math.max(0, nextStart - GRID_START_HOUR * 60),
+                            endMin: Math.min(DAY_END_MINUTES, nextEnd - GRID_START_HOUR * 60),
+                          });
                         }}
-                        // clicking away keeps what was typed (and drops an empty draft)
-                        onBlur={() => void commitDraft()}
+                        onCommit={() => void commitDraft()}
+                        onCancel={cancelDraft}
                       />
                     )}
                   </div>
@@ -1406,7 +1520,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             now={now}
             hydrated={hydrated}
             running={running}
-            draggingId={drag?.taskId}
+            draggingId={drag?.taskId ?? undefined}
             onGrab={grabRow}
           />
         </div>

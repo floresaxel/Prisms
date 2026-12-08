@@ -26,6 +26,7 @@ import {
   checkAdjustEntry,
   checkBlockCreate,
   checkBlockMove,
+  checkBlockUpdate,
   checkClockOut,
   checkCompletion,
   checkEdgeCreate,
@@ -177,6 +178,7 @@ const CONTEXT_WRITES: Partial<Record<CommandName, readonly ContextTable[]>> = {
   'edge.delete': ['edges'],
   'block.create': ['schedule_blocks'],
   'block.move': ['schedule_blocks'],
+  'block.update': ['schedule_blocks'],
   'block.set_anchor': ['schedule_blocks'],
   'block.delete': ['schedule_blocks'],
   'block.accept_suggestion': ['schedule_blocks'],
@@ -185,8 +187,8 @@ const CONTEXT_WRITES: Partial<Record<CommandName, readonly ContextTable[]>> = {
   'timer.clock_out': ['time_entries'],
   'timer.review': ['time_entries'],
   'timer.adjust': ['time_entries'],
-  // a break is not a context table (it is shown only in the journal's day log)
-  'break.log': [],
+  // logged breaks live in schedule_blocks so agenda + journal share one model
+  'break.log': ['schedule_blocks'],
   // the account's zone moves every "today" — the record itself is not a context table
   'timezone.change': ['user_settings'],
   'settings.update': ['user_settings'],
@@ -825,18 +827,29 @@ export function createDispatcher(
         const p = payload as Payload<'block.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(schedule_blocks).where(eq(schedule_blocks.id, p.id)).limit(1)), 'block', p.id);
         if (conv) return conv;
-        const task = await loadNodeRow(tx, p.task_id);
-        const own = ownershipReject('task', p.task_id, task, userId);
-        if (own) return own;
-        const bad = fromCheck(checkBlockCreate(task as CoreNode, p.task_id, p));
+        const kind = p.block_kind ?? (p.task_id ? 'task' : 'timeblock');
+        let task: CoreNode | undefined;
+        if (kind === 'task') {
+          if (!p.task_id) return reject('E_NOT_FOUND', 'task not found');
+          const loaded = await loadNodeRow(tx, p.task_id);
+          const own = ownershipReject('task', p.task_id, loaded, userId);
+          if (own) return own;
+          task = loaded as CoreNode;
+        }
+        const bad = fromCheck(checkBlockCreate(task, p.task_id ?? null, p));
         if (bad) return bad;
         await tx.insert(schedule_blocks).values({
           id: p.id,
           user_id: userId,
-          task_id: p.task_id,
+          task_id: kind === 'task' ? p.task_id! : null,
           starts_at: p.starts_at,
           ends_at: p.ends_at,
           anchor_type: p.anchor_type ?? 'none',
+          block_kind: kind,
+          title: kind === 'task' ? null : (p.title?.trim() ?? (kind === 'break' ? 'Break' : null)),
+          note: p.note ?? '',
+          blocks_others: p.blocks_others ?? false,
+          planned_minutes: p.planned_minutes ?? null,
           status: 'committed',
           ...born,
         });
@@ -848,11 +861,54 @@ export function createDispatcher(
         const block = await one(tx.select().from(schedule_blocks).where(eq(schedule_blocks.id, p.id)).limit(1));
         const own = ownershipReject('block', p.id, block, userId);
         if (own) return own;
-        const task = await loadNodeRow(tx, block!.task_id);
+        const task = block!.task_id ? await loadNodeRow(tx, block!.task_id) : undefined;
         const bad = fromCheck(checkBlockMove(block!, p.id, task as CoreNode | undefined, p));
         if (bad) return bad;
         const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, { starts_at: p.starts_at, ends_at: p.ends_at });
         if (Object.keys(win).length > 0) await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));
+        return applied();
+      }
+      case 'block.update': {
+        const p = payload as Payload<'block.update'>;
+        const block = await one(tx.select().from(schedule_blocks).where(eq(schedule_blocks.id, p.id)).limit(1));
+        const own = ownershipReject('block', p.id, block, userId);
+        if (own) return own;
+        const nextKind =
+          p.block_kind ??
+          (p.task_id !== undefined ? (p.task_id ? 'task' : 'timeblock') : block!.block_kind);
+        const nextTaskId =
+          p.task_id !== undefined ? p.task_id : nextKind !== 'task' ? null : block!.task_id;
+        let targetTask: CoreNode | undefined;
+        if (nextKind === 'task' && nextTaskId) {
+          const loaded = await loadNodeRow(tx, nextTaskId);
+          const taskOwn = ownershipReject('task', nextTaskId, loaded, userId);
+          if (taskOwn) return taskOwn;
+          targetTask = loaded as CoreNode;
+        }
+        const bad = fromCheck(checkBlockUpdate(block!, p.id, targetTask, p));
+        if (bad) return bad;
+        const candidate: Record<string, unknown> = {};
+        if (p.block_kind !== undefined || p.task_id !== undefined) {
+          candidate['block_kind'] = nextKind;
+          candidate['task_id'] = nextTaskId;
+          if (nextKind === 'task') {
+            candidate['title'] = null;
+          } else if (p.title !== undefined) {
+            candidate['title'] = p.title?.trim() ?? null;
+          }
+        } else if (p.title !== undefined) {
+          candidate['title'] = block!.block_kind === 'task' ? null : (p.title?.trim() ?? null);
+        }
+        if (p.note !== undefined) candidate['note'] = p.note;
+        if (p.blocks_others !== undefined) candidate['blocks_others'] = p.blocks_others;
+        if (p.starts_at !== undefined) candidate['starts_at'] = p.starts_at;
+        if (p.ends_at !== undefined) candidate['ends_at'] = p.ends_at;
+        if (p.anchor_type !== undefined) candidate['anchor_type'] = p.anchor_type;
+        const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, candidate);
+        if (Object.keys(win).length > 0) {
+          await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));
+          rec('schedule_blocks', p.id, 'update', Object.keys(win));
+        }
         return applied();
       }
       case 'block.set_anchor': {
@@ -885,8 +941,10 @@ export function createDispatcher(
         // already committed ⇒ converged no-op (idempotent accept).
         if (block!.status !== 'suggested') return applied();
         // the task must not be done (I8).
-        const task = await loadNodeRow(tx, block!.task_id);
-        if (task && task.completed_at !== null) return reject('E_DONE_IMMUTABLE', `task ${block!.task_id} is done (I8)`);
+        if (block!.task_id !== null) {
+          const task = await loadNodeRow(tx, block!.task_id);
+          if (task && task.completed_at !== null) return reject('E_DONE_IMMUTABLE', `task ${block!.task_id} is done (I8)`);
+        }
         // normalize timestamptz strings the way timer.clock_in does (postgres-js
         // returns "YYYY-MM-DD HH:MM:SS+00"); compare numerically.
         const toMs = (s: string) => new Date(s).getTime();
@@ -917,22 +975,24 @@ export function createDispatcher(
           .set({ status: 'committed', suggestion_reason: null, suggestion_batch_id: null, replaces_block_id: null, superseded_at: null, ...sys })
           .where(eq(schedule_blocks.id, block!.id));
         // supersede other live suggestions for the same task that overlap it.
-        const siblings = await tx
-          .select()
-          .from(schedule_blocks)
-          .where(
-            and(
-              eq(schedule_blocks.user_id, userId),
-              eq(schedule_blocks.task_id, block!.task_id),
-              eq(schedule_blocks.status, 'suggested'),
-              isNull(schedule_blocks.deleted_at),
-              isNull(schedule_blocks.superseded_at),
-            ),
-          );
-        for (const o of siblings) {
-          if (o.id === block!.id) continue;
-          if (overlaps(o.starts_at, o.ends_at)) {
-            await tx.update(schedule_blocks).set({ superseded_at: now, ...sys }).where(eq(schedule_blocks.id, o.id));
+        if (block!.task_id !== null) {
+          const siblings = await tx
+            .select()
+            .from(schedule_blocks)
+            .where(
+              and(
+                eq(schedule_blocks.user_id, userId),
+                eq(schedule_blocks.task_id, block!.task_id),
+                eq(schedule_blocks.status, 'suggested'),
+                isNull(schedule_blocks.deleted_at),
+                isNull(schedule_blocks.superseded_at),
+              ),
+            );
+          for (const o of siblings) {
+            if (o.id === block!.id) continue;
+            if (overlaps(o.starts_at, o.ends_at)) {
+              await tx.update(schedule_blocks).set({ superseded_at: now, ...sys }).where(eq(schedule_blocks.id, o.id));
+            }
           }
         }
         return applied();
@@ -1500,13 +1560,38 @@ export function createDispatcher(
 
       // --- task steps (checklist on a task, W3/D4) --------------------------
       case 'break.log': {
-        // A finished break, written once. Idempotent by id (a replay converges).
+        // A finished break recorded as a unified non-task timeblock (block_kind='break').
+        // Check both schedule_blocks and legacy breaks for idempotent replay convergence.
         const p = payload as Payload<'break.log'>;
-        const conv = convergeOrOwn(await one(tx.select({ user_id: breaks.user_id }).from(breaks).where(eq(breaks.id, p.id)).limit(1)), 'break', p.id);
+        const existingBlock = await one(
+          tx.select({ user_id: schedule_blocks.user_id }).from(schedule_blocks).where(eq(schedule_blocks.id, p.id)).limit(1),
+        );
+        const existingLegacy = existingBlock
+          ? undefined
+          : await one(tx.select({ user_id: breaks.user_id }).from(breaks).where(eq(breaks.id, p.id)).limit(1));
+        const conv = convergeOrOwn(existingBlock ?? existingLegacy, 'break', p.id);
         if (conv) return conv;
-        if (Date.parse(p.ended_at) < Date.parse(p.started_at)) return reject('E_INVALID_INTERVAL', 'a break cannot end before it starts');
-        await tx.insert(breaks).values({ id: p.id, user_id: userId, started_at: p.started_at, ended_at: p.ended_at, planned_minutes: p.planned_minutes, ...born });
-        rec('breaks', p.id, 'insert');
+        const startMs = Date.parse(p.started_at);
+        const endMs = Date.parse(p.ended_at);
+        if (endMs < startMs) return reject('E_INVALID_INTERVAL', 'a break cannot end before it starts');
+        // schedule_blocks enforces ends_at > starts_at (I6); keep zero-length instant breaks valid
+        const storedEndsAt = endMs === startMs ? new Date(startMs + 1000).toISOString() : p.ended_at;
+        await tx.insert(schedule_blocks).values({
+          id: p.id,
+          user_id: userId,
+          task_id: null,
+          starts_at: p.started_at,
+          ends_at: storedEndsAt,
+          anchor_type: 'none',
+          block_kind: 'break',
+          title: 'Break',
+          note: '',
+          blocks_others: false,
+          planned_minutes: p.planned_minutes,
+          status: 'committed',
+          ...born,
+        });
+        rec('schedule_blocks', p.id, 'insert');
         return applied();
       }
       case 'timezone.change': {

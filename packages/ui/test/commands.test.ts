@@ -126,14 +126,76 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
     expect(commands[0]).toMatchObject({ payload: { ended_at: '2026-06-28T00:00:00.000Z' } });
   });
 
-  it('logBreak → break.log; the overlay inserts the break row (the day log reads it, the note is untouched)', async () => {
+  it('logBreak → break.log; the overlay inserts a unified break timeblock on schedule_blocks (the day log + agenda read it, the note is untouched)', async () => {
     const { store, commands, effects } = captureStore();
     const id = await createCommands(store, ctx, deps()).logBreak({ startedAt: '2026-06-28T10:26:00.000Z', endedAt: '2026-06-28T10:40:00.000Z', plannedMinutes: 10 });
     expect(commands[0]).toMatchObject({ name: 'break.log', payload: { id, started_at: '2026-06-28T10:26:00.000Z', ended_at: '2026-06-28T10:40:00.000Z', planned_minutes: 10 } });
     expect(effects).toEqual([
-      expect.objectContaining({ table: 'breaks', row_id: id, op: 'insert', fields: expect.objectContaining({ started_at: '2026-06-28T10:26:00.000Z', planned_minutes: 10 }) }),
+      expect.objectContaining({
+        table: 'schedule_blocks',
+        row_id: id,
+        op: 'insert',
+        fields: expect.objectContaining({
+          task_id: null,
+          block_kind: 'break',
+          title: 'Break',
+          starts_at: '2026-06-28T10:26:00.000Z',
+          ends_at: '2026-06-28T10:40:00.000Z',
+          planned_minutes: 10,
+          blocks_others: 0,
+        }),
+      }),
     ]);
     expect(effects.some((e) => e.table === 'journal_entries')).toBe(false);
+  });
+
+  it('createBlock supports non-task blocked-off timeblocks and updateBlock toggles blocking/notes/kind', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const id = await api.createBlock({
+      taskId: null,
+      blockKind: 'timeblock',
+      title: 'Dentist appointment',
+      note: 'Downtown clinic',
+      blocksOthers: true,
+      startsAt: '2026-06-28T14:00:00.000Z',
+      endsAt: '2026-06-28T15:00:00.000Z',
+    });
+    expect(commands[0]).toMatchObject({
+      name: 'block.create',
+      payload: {
+        id,
+        task_id: null,
+        block_kind: 'timeblock',
+        title: 'Dentist appointment',
+        note: 'Downtown clinic',
+        blocks_others: true,
+      },
+    });
+    expect(effects[0]).toMatchObject({
+      table: 'schedule_blocks',
+      row_id: id,
+      op: 'insert',
+      fields: expect.objectContaining({
+        task_id: null,
+        block_kind: 'timeblock',
+        title: 'Dentist appointment',
+        note: 'Downtown clinic',
+        blocks_others: 1,
+      }),
+    });
+
+    await api.updateBlock({ id, blocksOthers: false, note: 'Rescheduled' });
+    expect(commands[1]).toMatchObject({
+      name: 'block.update',
+      payload: { id, blocks_others: false, note: 'Rescheduled' },
+    });
+    expect(effects[1]).toMatchObject({
+      table: 'schedule_blocks',
+      row_id: id,
+      op: 'update',
+      fields: { blocks_others: 0, note: 'Rescheduled' },
+    });
   });
   it('updateSettings carries "Use this device’s timezone" to the server and the overlay (0/1)', async () => {
     const { store, commands, effects } = captureStore();
@@ -231,5 +293,89 @@ describe('createCommands — special cases', () => {
     await createCommands(store, ctx, deps()).setScore({ existingId: SCORE, criterionId: CRITERION, projectId: PROJECT, score: 4 });
     expect(commands[0]).toMatchObject({ name: 'score.set', payload: { id: SCORE, criterion_id: CRITERION, project_id: PROJECT, score: 4 } });
     expect(effects[0]).toMatchObject({ table: 'decision_scores', row_id: SCORE, op: 'insert' });
+  });
+
+  it('createTask forwards attributes when provided and omits empty attributes', async () => {
+    const a = captureStore();
+    await createCommands(a.store, ctx, deps()).createTask({
+      id: TASK,
+      parentId: PARENT,
+      title: 'Linked task',
+      sortOrder: '00000001',
+      attributes: { outcome_id: 'out-1' },
+    });
+    expect(a.commands[0]).toMatchObject({
+      name: 'node.create',
+      payload: { id: TASK, parent_id: PARENT, node_type: 'task', title: 'Linked task', attributes: { outcome_id: 'out-1' } },
+    });
+    expect(a.effects[0]).toMatchObject({
+      table: 'nodes',
+      row_id: TASK,
+      op: 'insert',
+      fields: expect.objectContaining({ attributes: JSON.stringify({ outcome_id: 'out-1' }) }),
+    });
+
+    const b = captureStore();
+    await createCommands(b.store, ctx, deps()).createTask({
+      id: NODE,
+      parentId: PARENT,
+      title: 'Plain task',
+      sortOrder: '00000002',
+      attributes: {},
+    });
+    expect(Object.keys(b.commands[0]!.payload as object)).not.toContain('attributes');
+  });
+
+  it('createRoadmap & createMilestone preserve descriptions and attributes, and copyRoadmapExtras copies steps and positions', async () => {
+    const { store, commands, effects } = captureStore();
+    store.replicaRows = async (table) => {
+      if (table === 'task_steps') {
+        return [
+          { id: 'dddddddd-dddd-7ddd-8ddd-dddddddddddd', user_id: 'u1', task_id: TASK, title: 'Step 1', done: 1, sort_order: 'a0', deleted_at: null },
+        ];
+      }
+      if (table === 'diagram_layouts') {
+        return [
+          { id: LAYOUT, user_id: 'u1', diagram_id: DIAGRAM, node_id: PROJECT, x: 120, y: 80, group_id: null, collapsed: 0, deleted_at: null },
+        ];
+      }
+      return [];
+    };
+
+    const cmds = createCommands(store, ctx, deps());
+    const rmId = await cmds.createRoadmap({
+      visionId: PARENT,
+      title: 'Alt plan',
+      sortOrder: 'a1',
+      description: 'Desc',
+      attributes: { or_group_id: 'g1', alternate_of_id: DIAGRAM },
+    });
+    const msId = await cmds.createMilestone({ projectId: PROJECT, title: 'M1', sortOrder: 'a0', description: 'Check' });
+    const newTaskId = 'eeeeeeee-eeee-7eee-8eee-eeeeeeeeeeee';
+    const newProjId = 'ffffffff-ffff-7fff-8fff-ffffffffffff';
+    await cmds.createTask({ id: newTaskId, parentId: msId, title: 'T1', sortOrder: 'a0', description: 'Notes', startDate: '2026-07-01', dueDate: '2026-07-05' });
+    await cmds.copyRoadmapExtras(DIAGRAM, rmId, new Map([[TASK, newTaskId], [PROJECT, newProjId]]));
+
+    expect(commands[0]).toMatchObject({
+      name: 'node.create',
+      payload: { id: rmId, node_type: 'roadmap', description: 'Desc', attributes: { or_group_id: 'g1', alternate_of_id: DIAGRAM } },
+    });
+    expect(commands[1]).toMatchObject({
+      name: 'node.create',
+      payload: { id: msId, parent_id: PROJECT, node_type: 'milestone', description: 'Check' },
+    });
+    expect(commands[2]).toMatchObject({
+      name: 'node.create',
+      payload: { id: newTaskId, parent_id: msId, node_type: 'task', start_date: '2026-07-01', due_date: '2026-07-05' },
+    });
+    expect(commands[3]).toMatchObject({
+      name: 'step.add',
+      payload: { task_id: newTaskId, title: 'Step 1', sort_order: 'a0' },
+    });
+    expect(commands[4]).toMatchObject({
+      name: 'layout.set_position',
+      payload: { diagram_id: rmId, node_id: newProjId, x: 120, y: 80 },
+    });
+    expect(effects.some((e) => e.table === 'nodes' && e.row_id === rmId)).toBe(true);
   });
 });

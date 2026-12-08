@@ -8,6 +8,8 @@
  * runtime; the pure helpers (applyMarkdownEdit / journalDayFilename / truncatePlain)
  * stay REAL. `createElement` (no JSX in the test) matches the repo's screen-test setup.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createElement } from 'react';
 
 import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
@@ -108,8 +110,10 @@ vi.mock('../src/components/RichJournalEditor', async () => {
 
 // Imported AFTER the mock (vitest hoists vi.mock).
 import { DayJournalPanel, MarkdownView } from '../src/components/DayJournal';
+import { setRangeFormatPref } from '../src/agenda-range';
 import { Agenda } from '../src/screens/Agenda';
 import { downloadJournalArchive } from '../src/portability';
+import { setWeekFormatPref } from '../src/week-format';
 import { installMemoryStorage } from './util/memory-storage';
 
 const store = installMemoryStorage();
@@ -776,6 +780,11 @@ describe('DayJournalPanel — editor', () => {
     expect(command('writeJournal')).toHaveBeenCalledWith({ existingId: 'j1', entryDate: '2026-06-11', content: 'start + more' });
     expect(command('writeJournal')).toHaveBeenCalledTimes(1); // exactly once — no double-write
   });
+  it('the title edit bubble is shown only on focus, with no hover border rule in theme.css', () => {
+    const css = readFileSync(resolve(__dirname, '../../../packages/ui/src/theme.css'), 'utf8');
+    expect(css).not.toMatch(/\.px-jn-title:hover/);
+    expect(css).toMatch(/\.px-jn-title:focus\s*\{[^}]*border-color:/);
+  });
 });
 
 describe('Agenda — journal integration', () => {
@@ -796,6 +805,43 @@ describe('Agenda — journal integration', () => {
     // clicking another day header swaps the panel to that day
     fireEvent.click(screen.getByTestId('day-head-1'));
     expect(screen.getByTestId(`journal-${tomorrow}`)).toBeTruthy();
+  });
+
+  it('displays the week number identifier across spans and updates with the week format setting', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Sun 2026-12-06: W49 in ISO (Mon–Sun), W50 in US (Sun–Sat)
+    vi.setSystemTime(new Date('2026-12-06T12:00:00.000Z'));
+    try {
+      render(createElement(Agenda, { ctx: CTX }));
+
+      // Default 7-day rolling view from Sun 2026-12-06..Sat 2026-12-12 spans W49–W50 in ISO
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W50');
+
+      // 1-day view shows single week
+      fireEvent.click(screen.getByTestId('span-1'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W49');
+
+      // 3-day view (Dec 6..8) spans W49–W50 in ISO
+      fireEvent.click(screen.getByTestId('span-3'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W50');
+
+      // 2-week view (Dec 6..19) spans W49–W51 in ISO
+      fireEvent.click(screen.getByTestId('span-14'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W51');
+
+      // Switching to US (Sun–Sat): Dec 6..19 becomes W50–W51; 7-day Dec 6..12 becomes W50
+      act(() => setWeekFormatPref('us'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W50–W51');
+      fireEvent.click(screen.getByTestId('span-7'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W50');
+
+      // When Agenda range format is already 'week', avoid duplicating the week badge
+      act(() => setRangeFormatPref('week'));
+      expect(screen.getByTestId('week-range').textContent).toBe('Week 50');
+      expect(screen.queryByTestId('agenda-week')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

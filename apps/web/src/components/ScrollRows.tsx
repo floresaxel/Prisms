@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 import { attachGlassEdges } from '../glass-edges';
-import { ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
+import { CARD_EXIT_MS, CARD_FADE_AT, ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
+import { FlipRows } from '../row-flip';
 import { useScrollFade } from './useScrollFade';
 
 /**
- * A card of rows (`.px-rows`) that shows at most `maxRows` and scrolls the rest.
+ * A card of rows (`.px-rows`) that shows at most `maxRows` (or `maxHeightPx`
+ * when fitted to the viewport) and scrolls the rest.
  *
  * No scroll bar: the edge with more behind it fades out inside the card
  * (`useScrollFade`) and goes out of focus as it does (a blur strip over that
@@ -21,12 +23,14 @@ import { useScrollFade } from './useScrollFade';
  * fade. The limit is written straight onto the list's style during layout, so
  * the card's height is final before anything paints.
  *
- * A "row" is an `li.px-trow`; the first one sets what a line is (see twoLineRow).
- *
  * `swapKey` names what the card is showing. When it changes — another list put
  * in its place — the card grows or shrinks from its old height to its new one
  * rather than jumping (its overflow is already hidden, so the rows are clipped
- * while it moves).
+ * while it moves). Passing `resizeAnim` lets dynamic viewport-fit changes
+ * animate the same way.
+ *
+ * `flipOrder`, when provided, FLIP-animates existing rows whenever their
+ * rendered order changes (pinning / unpinning).
  *
  * `testId` goes on the `<ul>`, where the rows are — the same element the tests
  * and the `li` locators have always used.
@@ -70,7 +74,7 @@ if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loading
  * title over a meta line budgets exactly such rows, padding, chips and gaps and
  * all, and a list of bare titles budgets them a second line each.
  */
-function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
+export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
   const rowH = row.getBoundingClientRect().height;
   if (!(rowH > 0)) return NaN; // not laid out (a folded list): measured again once it shows
   const title = row.querySelector<HTMLElement>('.px-t-title, .px-ag-row-title');
@@ -83,6 +87,13 @@ function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
 
 /** How long the card takes to grow or shrink to a swapped-in list. */
 export const SWAP_GROW_MS = 280;
+const SWAP_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+
+export type ScrollResizeAnim =
+  | { kind: 'none' }
+  | { kind: 'smooth'; duration?: number; easing?: string }
+  | { kind: 'timer-enter'; duration?: number; easing?: string }
+  | { kind: 'timer-exit'; duration?: number; easing?: string };
 
 function canAnimate(el: HTMLElement): boolean {
   if (typeof el.animate !== 'function') return false;
@@ -92,76 +103,172 @@ function canAnimate(el: HTMLElement): boolean {
 export function ScrollRows({
   testId,
   id,
-  maxRows,
+  maxRows = 10,
+  maxHeightPx,
+  fillHeight = false,
+  resizeAnim,
   swapKey,
+  flipOrder,
   className,
   listClassName,
   rowExit = true,
+  cardRef: extCardRef,
+  listRef: extListRef,
   children,
 }: {
   testId: string;
   /** The list's DOM id (what a fold button's `aria-controls` points at). */
   id?: string;
-  maxRows: number;
+  maxRows?: number;
+  /** Explicit height cap in px (e.g. viewport-fitted); when > 0, overrides `maxRows`. */
+  maxHeightPx?: number | null;
+  /** When true alongside `maxHeightPx`, also sets `height` so the card bottom sits at the fitted edge. */
+  fillHeight?: boolean;
+  /** Controls how `maxHeightPx` changes animate; omit to animate only on `swapKey`. */
+  resizeAnim?: ScrollResizeAnim | null;
   swapKey?: string;
+  /** Rendered row IDs in order; when supplied, order changes (e.g. pin/unpin) FLIP-animate. */
+  flipOrder?: readonly string[];
   /** Added to the card (`px-rows--flush` — no border of its own, inside a panel; `px-rows--muted`; `px-hide` while folded). */
   className?: string;
   /** Added to the list (`<ul>`). */
   listClassName?: string;
   /** false while the whole list is being replaced: its old rows go without an exit each. */
   rowExit?: boolean;
+  cardRef?: RefObject<HTMLDivElement | null>;
+  listRef?: RefObject<HTMLUListElement | null>;
   children: ReactNode;
 }) {
   // the fade lengths live on the card: its list masks itself by them and its two
   // blur strips (CSS ::before / ::after) are as tall as them
   const card = useRef<HTMLDivElement>(null);
-  const ref = useScrollFade<HTMLUListElement>(72, card);
+  const ref = useScrollFade<HTMLUListElement>(72, card, { handoff: true });
   // the card's height as last laid out, the key it was showing, and its grow/shrink
   const lastH = useRef<number | null>(null);
   const lastKey = useRef(swapKey);
+  const lastMaxH = useRef<string | null>(null);
+  const targetWant = useRef('');
   const grow = useRef<Animation | null>(null);
 
-  const measure = () => {
+  const growing = () => {
+    const a = grow.current;
+    return a !== null && a.playState !== 'finished' && a.playState !== 'idle';
+  };
+
+  const computeWant = (): string | null => {
     const ul = ref.current;
-    if (!ul) return;
+    if (!ul) return null;
+    if (maxHeightPx != null && maxHeightPx > 0) return `${Math.round(maxHeightPx)}px`;
     const kids = Array.from(ul.children);
     const first = kids.find(isSettledRow) as HTMLElement | undefined;
     // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
-    if (!first && kids.some(isRow)) return;
+    if (!first && kids.some(isRow)) return null;
     // room for maxRows two-line rows, whatever the rows there now happen to be
     const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
     // no rows, or nothing to measure them by (jsdom): no limit
-    const want = h > 0 ? `${h}px` : '';
-    if (ul.style.maxHeight !== want) ul.style.maxHeight = want;
+    return h > 0 ? `${h}px` : '';
   };
 
-  const growing = () => grow.current !== null && grow.current.playState === 'running';
+  const applySizing = (ul: HTMLUListElement, want: string) => {
+    if (ul.style.maxHeight !== want) ul.style.maxHeight = want;
+    const wantH = fillHeight && maxHeightPx != null && maxHeightPx > 0 ? want : '';
+    if (ul.style.height !== wantH) ul.style.height = wantH;
+  };
 
-  // The latest `measure`, for the observer below, which is set up once.
-  const latest = useRef(measure);
-  latest.current = measure;
+  const startGrow = (from: number | null, to: number, spec: Exclude<ScrollResizeAnim, { kind: 'none' }>, want: string) => {
+    const c = card.current;
+    const ul = ref.current;
+    if (!c || !ul || from === null || Math.abs(from - to) < 1 || !canAnimate(c)) return;
+    targetWant.current = want;
+    // While the card resizes, let the list fill the card's animated height so
+    // shrinking never exposes a blank white band above the bottom border.
+    if (want !== '') ul.style.maxHeight = '100%';
+    const anim =
+      spec.kind === 'timer-exit'
+        ? c.animate([{ height: `${from}px` }, { height: `${from}px`, offset: CARD_FADE_AT }, { height: `${to}px` }], {
+            duration: spec.duration ?? CARD_EXIT_MS,
+            easing: spec.easing ?? 'cubic-bezier(0.4, 0, 0.2, 1)',
+          })
+        : c.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+            duration: spec.duration ?? SWAP_GROW_MS,
+            easing: spec.easing ?? SWAP_EASE,
+          });
+    grow.current = anim;
+    const finish = () => {
+      if (grow.current !== anim) return;
+      grow.current = null;
+      if (ref.current) applySizing(ref.current, targetWant.current);
+    };
+    anim.onfinish = finish;
+    anim.oncancel = finish;
+  };
+
+  const applySettled = () => {
+    const ul = ref.current;
+    const c = card.current;
+    if (!ul || !c) return;
+    const want = computeWant();
+    if (growing()) {
+      if (want !== null) targetWant.current = want;
+      return;
+    }
+    if (want !== null) {
+      applySizing(ul, want);
+      lastMaxH.current = want;
+    }
+    lastH.current = c.offsetHeight;
+  };
+
+  // The latest `applySettled`, for the observer below, which is set up once.
+  const latest = useRef(applySettled);
+  latest.current = applySettled;
 
   // after every render: the rows, or the limit, may just have changed
   useLayoutEffect(() => {
-    measure();
     const c = card.current;
-    if (!c) return;
-    if (swapKey === lastKey.current) {
-      if (!growing()) lastH.current = c.offsetHeight;
+    const ul = ref.current;
+    if (!c || !ul) return;
+
+    const want = computeWant();
+    const swapChanged = swapKey !== lastKey.current;
+    const maxChanged = want !== null && lastMaxH.current !== null && want !== lastMaxH.current;
+
+    if (swapChanged) {
+      lastKey.current = swapKey;
+      const from = growing() ? c.getBoundingClientRect().height : lastH.current;
+      grow.current?.cancel();
+      grow.current = null;
+      if (want !== null) {
+        applySizing(ul, want);
+        lastMaxH.current = want;
+      }
+      const to = c.offsetHeight;
+      lastH.current = to;
+      startGrow(from, to, { kind: 'smooth', duration: SWAP_GROW_MS, easing: SWAP_EASE }, want ?? ul.style.maxHeight);
       return;
     }
-    // another list: grow or shrink to it, from wherever the card is right now
-    lastKey.current = swapKey;
-    const from = growing() ? c.getBoundingClientRect().height : lastH.current;
-    grow.current?.cancel();
-    grow.current = null;
-    const to = c.offsetHeight;
-    lastH.current = to;
-    if (from === null || Math.abs(from - to) < 1 || !canAnimate(c)) return;
-    grow.current = c.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-      duration: SWAP_GROW_MS,
-      easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
-    });
+
+    if (maxChanged && resizeAnim) {
+      const from = growing() ? c.getBoundingClientRect().height : lastH.current;
+      grow.current?.cancel();
+      grow.current = null;
+      applySizing(ul, want);
+      lastMaxH.current = want;
+      const to = c.offsetHeight;
+      lastH.current = to;
+      if (resizeAnim.kind !== 'none') startGrow(from, to, resizeAnim, want);
+      return;
+    }
+
+    if (!growing()) {
+      if (want !== null) {
+        applySizing(ul, want);
+        lastMaxH.current = want;
+      }
+      lastH.current = c.offsetHeight;
+    } else if (want !== null) {
+      targetWant.current = want;
+    }
   });
   // and when the card's width changes — rows wrap onto more or fewer lines
   useEffect(() => {
@@ -172,7 +279,6 @@ export function ScrollRows({
       if (ul.clientWidth !== width) {
         width = ul.clientWidth;
         latest.current();
-        if (card.current && !growing()) lastH.current = card.current.offsetHeight;
       }
     });
     ro.observe(ul);
@@ -200,16 +306,27 @@ export function ScrollRows({
   }, [ref]);
 
   return (
-    <div ref={card} className={`px-rows px-rows--scroll${className ? ` ${className}` : ''}`}>
-      <ul
-        ref={ref}
-        id={id}
-        className={`px-rows-scroll${listClassName ? ` ${listClassName}` : ''}`}
-        data-testid={testId}
-        data-row-exit={rowExit ? undefined : 'off'}
-      >
-        {children}
-      </ul>
+    <div
+      ref={(el) => {
+        card.current = el;
+        if (extCardRef) extCardRef.current = el;
+      }}
+      className={`px-rows px-rows--scroll${className ? ` ${className}` : ''}`}
+    >
+      <FlipRows enabled={flipOrder !== undefined} orderIds={flipOrder} swapKey={swapKey} listRef={ref}>
+        <ul
+          ref={(el) => {
+            ref.current = el;
+            if (extListRef) extListRef.current = el;
+          }}
+          id={id}
+          className={`px-rows-scroll${listClassName ? ` ${listClassName}` : ''}`}
+          data-testid={testId}
+          data-row-exit={rowExit ? undefined : 'off'}
+        >
+          {children}
+        </ul>
+      </FlipRows>
     </div>
   );
 }

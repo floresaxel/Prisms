@@ -26,7 +26,7 @@ export type DayMapState = 'done' | 'live' | 'upcoming' | 'suggested';
 
 export interface DayMapSegment {
   blockId: string;
-  taskId: string;
+  taskId: string | null;
   title: string;
   /** Minutes from the day's midnight, on the fixed 0–1440 scale. */
   startMin: number;
@@ -124,7 +124,9 @@ export function buildDayMap(args: {
     // selector is meant to prevent. It lands in the bottom sliver instead.
     const startMin = Math.max(0, Math.min(DAY_MINUTES - MIN_SEGMENT_MINUTES, rawStart));
     const endMin = Math.min(DAY_MINUTES, Math.max(rawEnd, startMin + MIN_SEGMENT_MINUTES));
-    const projectId = args.projectIdByTask.get(block.taskId) ?? null;
+    const projectId = block.taskId ? (args.projectIdByTask.get(block.taskId) ?? null) : null;
+    const isDone = block.taskId ? args.doneTaskIds.has(block.taskId) : false;
+    const isLive = block.taskId !== null && block.taskId === args.runningTaskId;
 
     segments.push({
       blockId: block.id,
@@ -138,13 +140,13 @@ export function buildDayMap(args: {
       state:
         block.status === 'suggested'
           ? 'suggested'
-          : args.doneTaskIds.has(block.taskId)
+          : isDone
             ? 'done'
-            : block.taskId === args.runningTaskId
+            : isLive
               ? 'live'
               : 'upcoming',
       anchored: block.anchored,
-      loggedMinutes: args.loggedMinutesByTask.get(block.taskId) ?? 0,
+      loggedMinutes: block.taskId ? (args.loggedMinutesByTask.get(block.taskId) ?? 0) : 0,
     });
   }
   segments.sort((a, b) =>

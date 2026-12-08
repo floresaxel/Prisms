@@ -93,11 +93,12 @@ export function makeEntry(
 export function makeBlock(
   overrides: Partial<ScheduleBlock> & {
     id: Uuid;
-    task_id: Uuid;
+    task_id: Uuid | null;
     starts_at: string;
     ends_at: string;
   },
 ): ScheduleBlock {
+  const kind = overrides.block_kind ?? (overrides.task_id === null ? 'timeblock' : 'task');
   return {
     user_id: TEST_USER,
     created_at: T0,
@@ -105,6 +106,11 @@ export function makeBlock(
     deleted_at: null,
     ...SYNC_ROW_DEFAULTS,
     anchor_type: 'none',
+    block_kind: kind,
+    title: kind === 'task' ? null : kind === 'break' ? 'Break' : 'Blocked time',
+    note: '',
+    blocks_others: false,
+    planned_minutes: null,
     rrule: null,
     status: 'committed',
     suggestion_reason: null,

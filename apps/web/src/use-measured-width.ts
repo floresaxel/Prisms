@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 /**
  * An element's own width, observed — for screens that reflow with the room they
@@ -12,6 +12,10 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 export function useMeasuredWidth(): [RefObject<HTMLElement | null>, number] {
   const ref = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && el.clientWidth > 0) setWidth(el.clientWidth);
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

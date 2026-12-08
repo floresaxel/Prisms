@@ -90,6 +90,7 @@ export async function loadSchedulerInput(
       startsAt: asEpochMillis(new Date(b.starts_at).getTime()),
       endsAt: asEpochMillis(new Date(b.ends_at).getTime()),
       anchored: b.anchor_type !== 'none',
+      blocksOthers: b.blocks_others,
     }));
 
   return {

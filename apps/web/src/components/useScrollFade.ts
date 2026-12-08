@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { attachScrollHandoff } from '../scroll-handoff';
+
 /**
  * A scroller with no scroll bar says "there is more this way" itself: the edge
  * with more behind it fades out and blurs. Sets, straight on the element — or on
@@ -27,7 +29,12 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
  */
 const MAX_SHARE = 0.3;
 
-export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObject<HTMLElement | null>) {
+export function useScrollFade<T extends HTMLElement>(
+  fadePx = 72,
+  host?: RefObject<HTMLElement | null>,
+  options?: { handoff?: boolean },
+) {
+  const handoff = options?.handoff ?? false;
   const ref = useRef<T>(null);
   // before paint, so the first frame already has its fade (not one frame without it)
   useLayoutEffect(() => {
@@ -49,6 +56,9 @@ export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObje
     update();
     el.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
+    const stopHandoff = handoff
+      ? attachScrollHandoff(el, () => host?.current?.classList.contains('px-rows--glass') ?? false)
+      : undefined;
 
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     const watchRows = () => {
@@ -63,11 +73,12 @@ export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObje
     mo?.observe(el, { childList: true });
 
     return () => {
+      stopHandoff?.();
       el.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [fadePx, host]);
+  }, [fadePx, host, handoff]);
   return ref;
 }

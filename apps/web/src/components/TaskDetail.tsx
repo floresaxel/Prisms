@@ -83,6 +83,7 @@ import {
 import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
 import { formatMinutes, rejectionMessage } from '../format';
+import { isUniversallyPinned, withUniversalPin } from '../myday-lists';
 import { markCompleted, markReopened } from '../row-exit';
 import { DetailsMark } from './DetailsMark';
 import { ProjectDot } from './ProjectDot';
@@ -707,6 +708,12 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
     }
   }
 
+  const universallyPinned = isUniversallyPinned(node);
+  function toggleUniversalPin() {
+    const fresh = facts.tree.byId.get(node.id) ?? node;
+    void run(() => commands.setNodeAttributes(node.id, withUniversalPin(fresh, !universallyPinned)));
+  }
+
   return (
     <div ref={pinned} className="px-td-body" data-testid="td-dialog" data-task={node.id}>
       <div className="px-td-kicker">
@@ -719,7 +726,20 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
         )}
         {done && <span className="px-tag px-tag--green" data-testid="td-status"><Ic name="check" />{node.completion_disposition === 'obsolete' ? 'obsolete' : 'done'}</span>}
         {status === 'blocked' && <span className="px-tag px-tag--red" data-testid="td-status"><Ic name="alert" />blocked</span>}
-        <button type="button" className="px-td-x" aria-label="Close" onClick={onClose}><Ic name="x" /></button>
+        <span className="px-td-kicker-acts">
+          <button
+            type="button"
+            className={universallyPinned ? 'px-td-pin px-td-pin--on' : 'px-td-pin'}
+            data-testid="td-pin"
+            aria-pressed={universallyPinned}
+            aria-label={universallyPinned ? 'Unpin from top of lists' : 'Pin to top of lists'}
+            title={universallyPinned ? 'Unpin from top of lists' : 'Pin to top of lists'}
+            onClick={toggleUniversalPin}
+          >
+            <Ic name="pentagon" className={universallyPinned ? 'px-ic px-ic--solid' : 'px-ic'} />
+          </button>
+          <button type="button" className="px-td-x" aria-label="Close" onClick={onClose}><Ic name="x" /></button>
+        </span>
       </div>
 
       {/* a one-row textarea that grows to fit, so a long title shows in full over
@@ -962,7 +982,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
   const label = (t: PromoteTarget) => {
     if (t.type !== 'milestone') return t.title;
     const parent = facts.tree.byId.get(facts.tree.byId.get(t.id)?.parent_id ?? '');
-    return parent ? `${parent.title} › ${t.title}` : `${t.title} (milestone)`;
+    return parent ? `${parent.title} › ${t.title}` : `${t.title} (task group)`;
   };
   const sorted = [...targets].sort((a, b) => label(a).localeCompare(label(b)));
 

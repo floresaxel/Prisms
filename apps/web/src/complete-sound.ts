@@ -21,6 +21,8 @@ type AudioCtor = typeof AudioContext;
 
 let ac: AudioContext | null = null;
 let out: GainNode | null = null;
+let pipelineWarmed = false;
+const tapBuffers = new WeakMap<AudioContext, AudioBuffer>();
 
 function audio(): AudioContext | null {
   if (ac) return ac;
@@ -47,7 +49,11 @@ function audio(): AudioContext | null {
   const b = ac.createBuffer(2, n, ac.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = b.getChannelData(ch);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 5);
+    for (let i = 0; i < n; i++) {
+      const k = 1 - i / n;
+      const k2 = k * k;
+      d[i] = (Math.random() * 2 - 1) * k2 * k2 * k;
+    }
   }
   verb.buffer = b;
   const hp = ac.createBiquadFilter();
@@ -61,6 +67,21 @@ function audio(): AudioContext | null {
   verb.connect(wet);
   wet.connect(comp);
   return ac;
+}
+
+/**
+ * Push one silent sample through the audio graph once the context is running,
+ * so the convolver, compressor and OS output stream are active before the first
+ * task is checked off or reopened.
+ */
+function warmPipeline(): void {
+  if (pipelineWarmed || !ac || !out || ac.state !== 'running') return;
+  pipelineWarmed = true;
+  const silent = ac.createBuffer(1, 1, ac.sampleRate);
+  const src = ac.createBufferSource();
+  src.buffer = silent;
+  src.connect(out);
+  src.start(ac.currentTime);
 }
 
 function env(g: GainNode, t: number, a: number, attack: number, decay: number): void {
@@ -99,11 +120,18 @@ function ding(ctx: AudioContext, dest: AudioNode, t: number, f: number, a: numbe
     o.start(t);
     o.stop(t + dec + 0.03);
   }
-  // the tap
-  const n = Math.floor(ctx.sampleRate * 0.004);
-  const b = ctx.createBuffer(1, n, ctx.sampleRate);
-  const d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  // the tap (cached per context so reopens allocate nothing extra)
+  let b = tapBuffers.get(ctx);
+  if (!b) {
+    const n = Math.floor(ctx.sampleRate * 0.004);
+    b = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) {
+      const k = 1 - i / n;
+      d[i] = (Math.random() * 2 - 1) * k * k * k;
+    }
+    tapBuffers.set(ctx, b);
+  }
   const src = ctx.createBufferSource();
   src.buffer = b;
   const bp = ctx.createBiquadFilter();
@@ -132,7 +160,36 @@ const MIN_LEAD_S = 0.005;
  */
 export function primeCompleteSound(): void {
   const ctx = audio();
-  if (ctx && ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+  if (!ctx) return;
+  if (ctx.state === 'running') {
+    if (!pipelineWarmed) queueMicrotask(warmPipeline);
+    return;
+  }
+  if (ctx.state === 'suspended') {
+    void ctx.resume().then(warmPipeline, () => undefined);
+  }
+}
+
+/**
+ * Run `run` once audio is running (synchronously when it already is, or when
+ * Web Audio isn't available). When a cold-start context is still waking up, wait
+ * up to `maxWaitMs` so the visual check animation and its sound start together.
+ */
+export function whenCompleteSoundReady(run: () => void, maxWaitMs = 250): void {
+  const ctx = ac;
+  if (!ctx || ctx.state === 'running') {
+    run();
+    return;
+  }
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    run();
+  };
+  const timer = setTimeout(finish, maxWaitMs);
+  void ctx.resume().then(finish, finish);
 }
 
 let warming = false;
@@ -140,15 +197,25 @@ let warming = false;
 export function warmCompleteSoundOnFirstGesture(): void {
   if (warming || typeof window === 'undefined') return;
   warming = true;
+  const detach = () => {
+    window.removeEventListener('pointerdown', warm, true);
+    window.removeEventListener('keydown', warm, true);
+    window.removeEventListener('touchstart', warm, true);
+  };
   const warm = () => {
     primeCompleteSound();
-    if (ac && ac.state !== 'suspended') {
-      window.removeEventListener('pointerdown', warm, true);
-      window.removeEventListener('keydown', warm, true);
+    if (!ac) return;
+    if (ac.state !== 'suspended') {
+      detach();
+      return;
     }
+    void ac.resume().then(() => {
+      if (ac && ac.state !== 'suspended') detach();
+    }, () => undefined);
   };
   window.addEventListener('pointerdown', warm, true);
   window.addEventListener('keydown', warm, true);
+  window.addEventListener('touchstart', warm, true);
 }
 
 /**
@@ -184,6 +251,7 @@ function scheduleSound(inMs: number, peakS: number, make: (ctx: AudioContext, de
   const dest = out;
   const due = performance.now() + inMs;
   const strike = () => {
+    pipelineWarmed = true;
     const latency = (ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0);
     const lead = (due - performance.now()) / 1000 - peakS - latency;
     make(ctx, dest, ctx.currentTime + Math.max(MIN_LEAD_S, lead));
@@ -199,8 +267,8 @@ function scheduleSound(inMs: number, peakS: number, make: (ctx: AudioContext, de
  */
 export const RISE_HZ: readonly [number, number] = [1318.5, 1760];
 /** The gap between the two notes (s), and how long after the second note starts it is at its fullest. */
-export const RISE_GAP_S = 0.07;
-const RISE_SWELL_S = 0.02;
+export const RISE_GAP_S = 0.045;
+const RISE_SWELL_S = 0.015;
 export const RISE_PEAK_S = RISE_GAP_S + RISE_SWELL_S;
 export const RISE_RING_S = 0.35;
 

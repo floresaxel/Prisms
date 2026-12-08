@@ -75,11 +75,13 @@ export interface SchedulableTask {
 /** An existing schedule_block in the planning context. */
 export interface CommittedBlock {
   id: Uuid;
-  taskId: Uuid;
+  taskId: Uuid | null;
   startsAt: Instant;
   endsAt: Instant;
-  /** anchor_type != 'none' (I7): immovable, always an obstacle even when its task is replanned. */
+  /** anchor_type != 'none' (I7): immovable, preserved when replanning. */
   anchored: boolean;
+  /** True when this block marks its window busy/unavailable for other items & scheduling. */
+  blocksOthers?: boolean;
 }
 
 export interface BlockProposal {

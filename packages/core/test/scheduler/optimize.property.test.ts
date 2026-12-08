@@ -43,6 +43,7 @@ const anchorArb = (seq: number) =>
         startsAt: asEpochMillis(start),
         endsAt: asEpochMillis(start + durationH * 3_600_000),
         anchored: true,
+        blocksOthers: true,
       };
     });
 

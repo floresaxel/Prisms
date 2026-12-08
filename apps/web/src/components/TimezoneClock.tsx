@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useCommands, useUserSettings, type CommandContext } from '@prisms/ui';
 
+import { formatClockParts, useTimeFormatPref } from '../time-format';
 import { allTimezones, clockInZone, describeTimezone, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
 
 const MAX_SHOWN = 40;
@@ -72,8 +73,9 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
     await commands.changeTimezone({ from: tz, to: next, cause: 'manual' });
   }
 
+  const timeFormat = useTimeFormatPref();
   const current = describeTimezone(tz, now);
-  const [hh = '', mm = ''] = clockInZone(tz, now).split(':');
+  const { hour: hh, minute: mm, suffix } = formatClockParts(clockInZone(tz, now), timeFormat);
   // Start the cycle at the top of a wall-clock second (a negative delay rewinds it).
   const blinkPhase = useMemo(() => -(Date.now() % 1000), []);
 
@@ -96,6 +98,7 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
           {/* one-second blink, phased to the real second so it lines up with the digits changing */}
           <span className="px-now-colon" data-testid="now-colon" style={{ animationDelay: `${blinkPhase}ms` }}>:</span>
           {mm}
+          {suffix}
         </span>
       </button>
       {open && (

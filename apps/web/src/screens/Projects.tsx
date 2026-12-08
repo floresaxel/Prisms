@@ -1,8 +1,8 @@
 /**
- * Projects hub (web redesign W1/W5) — one screen hosting Board / Timeline /
- * Graph / Decisions under hash tabs (`#board|#timeline|#graph|#decisions`). W5
- * adds a SHARED scope picker (a project, or "All projects"): it filters the
- * Board (Kanban), and scopes the Timeline (Gantt) + Graph (Flowchart) to that
+ * Projects hub (web redesign W1/W5) — one screen hosting Web / Board /
+ * Timeline / Graph / Decisions under hash tabs (`#web|#board|#timeline|#graph|#decisions`).
+ * W5 adds a SHARED scope picker (a project, or "All projects"): it focuses Web,
+ * filters Board (Kanban), and scopes Timeline (Gantt) + Graph (Flowchart) to that
  * project; Decisions is scope-independent, so the picker hides there. Old flat
  * routes redirect into these hashes on boot (App.tsx).
  *
@@ -18,8 +18,10 @@ import { DecisionBoard } from './DecisionBoard';
 import { Flowchart } from './Flowchart';
 import { Gantt } from './Gantt';
 import { Kanban } from './Kanban';
+import { ProjectWeb } from './ProjectWeb';
 
 const TABS: readonly TabSpec[] = [
+  { key: 'web', label: 'Web', icon: 'web' },
   { key: 'board', label: 'Board', icon: 'cols' },
   { key: 'timeline', label: 'Timeline', icon: 'gantt' },
   { key: 'graph', label: 'Graph', icon: 'net' },
@@ -30,7 +32,7 @@ const TABS: readonly TabSpec[] = [
 const UNSCOPED = new Set(['decisions']);
 
 export function Projects({ ctx }: { ctx: CommandContext }) {
-  const [tab, select, panelRef] = useHashTab(TABS, 'board');
+  const [tab, select, panelRef] = useHashTab(TABS, 'web');
   const tree = useNodeTree();
   const projects = useMemo(
     () => [...tree.byId.values()].filter((n) => n.node_type === 'project').sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)),
@@ -58,6 +60,7 @@ export function Projects({ ctx }: { ctx: CommandContext }) {
       <TabBar tabs={TABS} active={tab} onSelect={select} />
 
       <div ref={panelRef} role="tabpanel">
+        {tab === 'web' && <ProjectWeb ctx={ctx} projectId={scope || null} onSelectProject={setScope} />}
         {tab === 'board' && <Kanban ctx={ctx} projectId={scope || null} />}
         {tab === 'timeline' && <Gantt projectId={scope || null} />}
         {tab === 'graph' && <Flowchart ctx={ctx} rootId={scope || null} />}
