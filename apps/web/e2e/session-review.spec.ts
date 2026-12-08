@@ -18,6 +18,11 @@ import { goto } from './util/nav';
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 /** HH:MM of an instant in New York, the zone the e2e browser + accounts are in. */
 const nyClock = (ms: number): string => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+/** "9:10 PM" — the same, as a 12-hour Clock setting writes it. */
+const nyClock12 = (ms: number): string => {
+  const [h, m] = nyClock(ms).split(':').map(Number) as [number, number];
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -194,8 +199,28 @@ test('the clock-out time of a session under review can be changed; Clear saves i
   const item = page.getByTestId(`session-review-${entry}`);
   await expect(item).toBeVisible({ timeout: 30_000 });
   const endField = page.getByTestId(`sr-end-${entry}`);
-  await expect(endField).toHaveValue(nyClock(end));
+  // the e2e browser is en-US, so until Settings says otherwise the clock is 12-hour
+  await expect(endField).toHaveValue(nyClock12(end));
+  await expect(page.getByTestId(`sr-when-${entry}`)).toContainText(/AM|PM/);
   await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 0m logged');
+  // ↑ moves it a minute (a bare hour typed into a 12-hour field keeps its half of the day)
+  await endField.press('ArrowUp');
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 1m logged');
+  await endField.press('Escape');
+  await expect(endField).toHaveValue(nyClock12(end));
+  // something that is not a time can't be saved
+  await endField.fill('soon');
+  await expect(page.getByTestId(`sr-error-${entry}`)).toContainText('isn’t a time');
+  await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
+  await endField.press('Escape');
+
+  // Settings › Clock › 24-hour: the time line and the field follow it
+  await goto(page, 'settings');
+  await page.getByTestId('clock-24h').click();
+  await goto(page, 'review');
+  await expect(item).toBeVisible({ timeout: 30_000 });
+  await expect(endField).toHaveValue(nyClock(end));
+  await expect(page.getByTestId(`sr-when-${entry}`)).not.toContainText(/AM|PM/);
 
   // stopped 20 minutes earlier: logged + counted follow it at once (×0.5 → 20m)
   await endField.fill(nyClock(end - 20 * 60_000));
