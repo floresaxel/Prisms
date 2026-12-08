@@ -116,7 +116,7 @@ function NavLink({ item, active, onNavigate, rail }: { item: NavItemSpec; active
  *  the starting pin for anyone who has no pin stored yet — never written. */
 const RAIL_KEY = 'prisms.sidebar.collapsed';
 const PIN_KEY = 'prisms.sidebar.pinned';
-/** Below this the sidebar is a rail regardless of preference — a 176px nav on a
+/** Below this the sidebar is a rail regardless of preference — a 211px nav on a
  *  narrow window costs more than it gives. */
 const RAIL_FORCE_W = 900;
 /** How long the pointer must rest on the rail before it opens itself. */

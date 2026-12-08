@@ -90,7 +90,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar {
   --px-rail-ms: 140ms;
   --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  width: 176px; flex: none; display: flex; flex-direction: column;
+  width: 211px; flex: none; display: flex; flex-direction: column;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
   transition: width var(--px-rail-ms) var(--px-rail-ease);
@@ -142,7 +142,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-email {
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis; /* the 176px sidebar cuts a long email short */
+  text-overflow: ellipsis; /* the 211px sidebar cuts a long email short */
   max-width: 200px;
   transition: opacity var(--px-rail-ms) var(--px-rail-ease), max-width var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
 }
@@ -324,7 +324,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* main column: topbar over a scrolling content area */
 .px-shell { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-topbar { height: 38px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 20px; }
+.px-topbar { height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 20px; }
 /* The breadcrumb is the ONLY thing in the bar allowed to give way. Without
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
@@ -433,7 +433,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-pill-out { to { opacity: 0; transform: translateY(-3px); } }
 @keyframes px-pill-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 .px-timer-pill svg { flex: none; }
-/* the bar is 38px: the pill's marks and icons run at 14px, not the app's 16px */
+/* the bar is 42px: the pill's marks and icons run at 14px, not the app's 16px */
 .px-timer-pill .px-run-mark, .px-timer-pill .px-ic { width: 14px; height: 14px; }
 .px-timer-pill .px-timer-stop .px-ic, .px-timer-pill .px-timer-caret { width: 11px; height: 11px; }
 @keyframes px-pulse { 50% { opacity: 0.35; } }
@@ -2906,7 +2906,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
   --px-rf-sel: var(--px-accent);
   --px-rf-sel-bg: color-mix(in srgb, var(--px-accent) 9%, var(--px-surface));
   /* bleeds to the edges of .px-content (padding 20px 26px 40px) so the details column reaches them */
-  position: relative; display: flex; flex-wrap: wrap; align-items: stretch; margin: -20px -26px -40px; min-height: calc(100vh - 38px);
+  position: relative; display: flex; flex-wrap: wrap; align-items: stretch; margin: -20px -26px -40px; min-height: calc(100vh - 42px);
 }
 .px-rb-main { flex: 999 1 600px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 28px 26px; }
 .px-rb-insp { flex: 1 1 320px; min-width: 0; max-width: 100%; box-sizing: border-box; border-left: 1px solid var(--px-border); background: var(--px-surface); }
@@ -2914,7 +2914,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 @media (min-width: 1100px) {
   .px-rb-insp { max-width: 380px; }
   /* stays in view while the page scrolls under it */
-  .px-rb-insp-in { position: sticky; top: 0; max-height: calc(100vh - 38px); overflow-y: auto; }
+  .px-rb-insp-in { position: sticky; top: 0; max-height: calc(100vh - 42px); overflow-y: auto; }
 }
 
 /* the header card: vision, name, what it is realized by, where it stands */
