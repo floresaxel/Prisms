@@ -685,14 +685,6 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       >
         <div ref={leftRef} className="px-day-left">
           <div ref={bannerListRef} data-banner-list>
-            {splitWays > 1 && (
-              <div className="px-day-banner">
-                <div className="px-split-note" data-testid="split-note">
-                  <b>Split focus</b> · {splitWays} timers running — each task logs 1/{splitWays} of the time while they overlap
-                  {atLimit && ` · ${MAX_OPEN_TIMERS} is the most at once`}
-                </div>
-              </div>
-            )}
             {onBreak && (
               <div className="px-day-banner">
                 <BreakCard now={now} />
