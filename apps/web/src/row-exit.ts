@@ -30,7 +30,7 @@
  */
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
-import { playCompleteSound, playReopenSound, primeCompleteSound, whenCompleteSoundReady } from './complete-sound';
+import { playCompleteSound, playReopenSound, primeCompleteSound } from './complete-sound';
 
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
@@ -214,30 +214,17 @@ export function markReopened(taskId: string): void {
   reopening.mark(taskId);
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check, with the check-off sound peaking as it fills. */
+/** Dress a ghost as a completed task: a filled, drawn check, with the check-off sound peaking as it fills. (The glass runs once it is in place.) */
 function celebrate(ghost: HTMLElement, ding: boolean): void {
-  const run = () => {
-    if (!ghost.isConnected) return;
-    ghost.classList.add(DONE_CLASS);
-    ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
-    if (ding) playCompleteSound(CHECK_FULL_MS);
-    runGlass(ghost);
-    collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-  };
-  if (ding && typeof whenCompleteSoundReady === 'function') whenCompleteSoundReady(run);
-  else run();
+  ghost.classList.add(DONE_CLASS);
+  ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
+  if (ding) playCompleteSound(CHECK_FULL_MS);
 }
 
 /** Dress a reopened task's done-row ghost: its check drains, with the reopen sound peaking as it empties. */
 function uncelebrate(ghost: HTMLElement, sound: boolean): void {
-  const run = () => {
-    if (!ghost.isConnected) return;
-    ghost.classList.add(UNDONE_CLASS);
-    if (sound) playReopenSound(CHECK_EMPTY_MS);
-    collapse(ghost, REOPEN_HOLD_MS);
-  };
-  if (sound && typeof whenCompleteSoundReady === 'function') whenCompleteSoundReady(run);
-  else run();
+  ghost.classList.add(UNDONE_CLASS);
+  if (sound) playReopenSound(CHECK_EMPTY_MS);
 }
 
 function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
@@ -456,10 +443,14 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         // a reopened task's DONE row (the one with the green check) is the one that drains
         const reopened = !done && node.querySelector('.px-ckb--done') ? reopening.take(node) : null;
         const ghost = ghostOf(node);
-        insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
         if (completion) celebrate(ghost, completion.ding);
-        else if (reopened) uncelebrate(ghost, reopened.sound);
-        else if (ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS)) depart(ghost);
+        if (reopened) uncelebrate(ghost, reopened.sound);
+        insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
+        if (done) {
+          runGlass(ghost);
+          collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
+        } else if (ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS)) depart(ghost);
+        else if (reopened) collapse(ghost, REOPEN_HOLD_MS);
         else collapse(ghost);
       });
     }
