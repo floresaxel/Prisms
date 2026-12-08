@@ -86,11 +86,11 @@ const SPAN_KEY = 'prisms.agenda.span';
 
 /**
  * The now line's leading mark: the app's pentagon turned on its side — a point
- * to the LEFT, a flat vertical face to the right where the line begins (the
- * point-up pentagon mirrored across its diagonal, so its flat base becomes that
- * face). Corners are rounded by a round-joined stroke of the same red; the
- * viewBox carries the stroke's half-width all round, so its right edge IS the
- * face's outer edge and its vertical middle IS the line.
+ * to the LEFT, a flat vertical face to the right (the point-up pentagon mirrored
+ * across its diagonal). The line starts at its CENTRE (the path's origin; CSS
+ * puts that on the column edge). Corners are rounded by a round-joined stroke of
+ * the same red; the viewBox carries the stroke's half-width all round and its
+ * vertical middle IS the line.
  */
 const NOW_MARK_ROUND = 0.28; // corner radius, in circumradius units
 const NOW_MARK_PATH = `M${PENTAGON_VERTICES.map(([x, y]) => `${y.toFixed(4)} ${x.toFixed(4)}`).join('L')}Z`;

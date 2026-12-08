@@ -1125,24 +1125,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    just INSIDE the column: the column clips, so an overhanging dot showed as a
    half-disc. */
 .px-cal-now { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--px-red); z-index: 3; pointer-events: none; }
-/* The leading mark: a small rounded pentagon pointing LEFT, sitting just outside
-   today's column so its flat right face meets the start of the line (1px of
-   overlap, so no hairline shows between them). It breathes gently from that
-   face (transform only, on its own layer, so the pulse never repaints the grid)
-   — the face stays on the line while the point swells. Box = viewBox ratio
-   2.369 : 2.462. */
+/* The leading mark: a small rounded pentagon pointing LEFT whose CENTRE sits on
+   today's column's left edge, so the line runs into the middle of it. The
+   pentagon's centre is 54.03% across its box (1.28 of the viewBox's 2.369 —
+   the point side is longer than the face side), hence left = −0.5403 × 9.6px.
+   It breathes gently about that centre (transform only, on its own layer, so
+   the pulse never repaints the grid). Box = viewBox ratio 2.369 : 2.462. */
 .px-cal-now-mark {
-  position: absolute; left: -8.6px; top: 50%; width: 9.6px; height: 10px; margin-top: -5px;
+  position: absolute; left: -5.19px; top: 50%; width: 9.6px; height: 10px; margin-top: -5px;
   fill: var(--px-red); stroke: var(--px-red); overflow: visible;
-  transform-origin: 100% 50%; will-change: transform;
+  transform-origin: 54.03% 50%; will-change: transform;
   animation: px-now-pulse 2.4s ease-in-out infinite;
 }
 @keyframes px-now-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) { .px-cal-now-mark { animation: none; } }
-/* At rest the days strip lets that mark overhang into the hour gutter (≈12px at
+/* At rest the days strip lets that mark overhang into the hour gutter (≈6px at
    the top of its pulse); while a page slides it clips hard again, so passing days
    never bleed past it. */
-.px-cal-days:not(.px-cal-days--moving) { overflow: clip; overflow-clip-margin: 14px; }
+.px-cal-days:not(.px-cal-days--moving) { overflow: clip; overflow-clip-margin: 10px; }
 /* "this day has a note" marker in a day header */
 .px-note-ic { display: inline-flex; align-items: center; color: var(--px-accent); flex: none; }
 .px-note-ic .px-ic { width: 11px; height: 11px; }
