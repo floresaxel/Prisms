@@ -11,7 +11,6 @@ vi.mock('../src/complete-sound', () => ({
   playCompleteSound: vi.fn(),
   playReopenSound: vi.fn(),
   primeCompleteSound: vi.fn(),
-  whenCompleteSoundReady: (run: () => void) => run(),
 }));
 
 import { playCompleteSound, playReopenSound, primeCompleteSound } from '../src/complete-sound';

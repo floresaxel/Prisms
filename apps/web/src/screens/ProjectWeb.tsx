@@ -48,6 +48,7 @@ import { pentagonPath, projectVisionHex } from '../components/ProjectDot';
 import { RunMark } from '../components/RunMark';
 import { useOptionalTaskDetail } from '../components/TaskDetail';
 import { formatMinutes } from '../format';
+import { markCompleted, markReopened } from '../row-exit';
 import {
   arrowTrianglePoints,
   buildProjectWebModel,
@@ -1292,8 +1293,13 @@ export function ProjectWeb({
                         data-testid={`web-task-toggle-${task.id}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (task.isDone) void commands.uncheck(task.id);
-                          else void commands.checkOff(task.id);
+                          if (task.isDone) {
+                            markReopened(task.id);
+                            void commands.uncheck(task.id);
+                          } else {
+                            markCompleted(task.id);
+                            void commands.checkOff(task.id);
+                          }
                         }}
                       >
                         {task.isDone && <Ic name="check" size={11} />}

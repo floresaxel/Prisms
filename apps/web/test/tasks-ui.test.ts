@@ -25,16 +25,14 @@ const soundMocks = vi.hoisted(() => ({
   primeCompleteSound: vi.fn(),
   playCompleteSound: vi.fn(),
   playReopenSound: vi.fn(),
-  whenCompleteSoundReady: vi.fn((run: () => void) => run()),
 }));
 
 vi.mock('../src/complete-sound', () => ({
   primeCompleteSound: soundMocks.primeCompleteSound,
   playCompleteSound: soundMocks.playCompleteSound,
   playReopenSound: soundMocks.playReopenSound,
-  whenCompleteSoundReady: soundMocks.whenCompleteSoundReady,
   DING_RING_S: 0.68,
-  RISE_PEAK_S: 0.06,
+  RISE_PEAK_S: 0.09,
   RISE_RING_S: 0.34,
 }));
 

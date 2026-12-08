@@ -147,35 +147,57 @@ describe('the ding', () => {
     expect(starts).toHaveLength(0); // ready, silent
   });
 
-  it('coordinates cold-start animation with audio resume via whenCompleteSoundReady', async () => {
-    let finishResume!: () => void;
-    const { primeCompleteSound: prime, whenCompleteSoundReady } = await fresh('suspended');
-    // Simulate real browser cold-start where AudioContext.resume() resolves asynchronously
+  it('recreates a closed AudioContext and guards non-finite reported latencies', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { playCompleteSound: playCheck, playReopenSound: playReopen } = await fresh('running', { base: Number.NaN, output: Number.NaN });
+    playCheck(91);
+    await Promise.resolve();
+    expect(made).toHaveLength(1);
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts.every((t) => Number.isFinite(t))).toBe(true);
+
+    // Simulate browser closing an idle/interrupted AudioContext
+    made[0]!.state = 'closed';
+    FakeAudio.latency = { base: 0.01, output: 0.01 };
+    playReopen(91);
+    await Promise.resolve();
+    expect(made).toHaveLength(2);
+    expect(starts.at(-1)).toBeCloseTo(5 + 0.091 - 0.003 - 0.02, 6);
+  });
+
+  it('ignores touchstart, unlocks on pointerdown/keydown/click, and retries on click if still suspended', async () => {
+    const { warmCompleteSoundOnFirstGesture } = await fresh('suspended');
     const orig = w.AudioContext as typeof FakeAudio;
-    w.AudioContext = class DeferredAudio extends orig {
+    let staySuspended = true;
+    w.AudioContext = class StaysSuspendedAudio extends orig {
       override resume = () => {
         this.resumes++;
-        return new Promise<void>((res) => {
-          finishResume = () => {
-            this.state = 'running';
-            res();
-          };
-        });
+        if (!staySuspended) this.state = 'running';
+        return Promise.resolve();
       };
     };
-    prime();
-    let ran = 0;
-    whenCompleteSoundReady(() => { ran += 1; }, 100);
-    // Suspended cold start waits for resume() instead of firing synchronously before audio is awake
-    expect(ran).toBe(0);
-    finishResume();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(ran).toBe(1);
 
-    // Subsequent calls run synchronously once running and warmed
-    whenCompleteSoundReady(() => { ran += 1; }, 100);
-    expect(ran).toBe(2);
+    warmCompleteSoundOnFirstGesture();
+    window.dispatchEvent(new Event('touchstart'));
+    expect(made).toHaveLength(0);
+
+    // First pointerdown finds context still suspended -> listener stays armed for click fallback
+    window.dispatchEvent(new Event('pointerdown'));
+    await Promise.resolve();
+    expect(made).toHaveLength(1);
+    expect(made[0]!.resumes).toBe(1);
+
+    // Click succeeds in waking audio and detaches gesture listeners
+    staySuspended = false;
+    window.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    expect(made[0]!.resumes).toBe(2);
+    expect(made[0]!.state).toBe('running');
+
+    // Subsequent keydown no longer calls resume()
+    window.dispatchEvent(new Event('keydown'));
+    await Promise.resolve();
+    expect(made[0]!.resumes).toBe(2);
   });
 });
 
