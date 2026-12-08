@@ -349,6 +349,19 @@ export function TasksByProjectView({
   });
 
   const filterActive = filter.kind !== 'all';
+  // The filter lives in the legend card, so the card stays up while a
+  // filter hides every project — otherwise there'd be no way to clear it.
+  const showLegend = displayedGroups.length > 0 || liveProjects.length > 0 || filterActive;
+  const filterPicker = (placement: 'rail' | 'bar') => (
+    <ProjectFilterPicker
+      placement={placement}
+      tree={tree}
+      liveProjects={liveProjects}
+      visions={visions}
+      filter={filter}
+      onChange={setFilter}
+    />
+  );
 
   return (
     <div
@@ -357,13 +370,6 @@ export function TasksByProjectView({
       data-layout={layout}
     >
       <div className="px-byproj-bar" data-testid="byproject-toolbar">
-        <ProjectFilterPicker
-          tree={tree}
-          liveProjects={liveProjects}
-          visions={visions}
-          filter={filter}
-          onChange={setFilter}
-        />
         <div className="px-byproj-views" role="group" aria-label="By project layout">
           <button
             type="button"
@@ -458,7 +464,7 @@ export function TasksByProjectView({
             })}
           </div>
 
-          {displayedGroups.length > 0 && (
+          {showLegend && (
             <ProjectLegend
               variant="rail"
               tree={tree}
@@ -466,12 +472,13 @@ export function TasksByProjectView({
               unassignedCount={activities.length}
               highlightedId={highlightedId}
               onJump={jumpToTarget}
+              filter={filterPicker('rail')}
             />
           )}
         </div>
       ) : (
         <>
-          {displayedGroups.length > 0 && (
+          {showLegend && (
             <ProjectLegend
               variant="bar"
               tree={tree}
@@ -479,6 +486,7 @@ export function TasksByProjectView({
               unassignedCount={activities.length}
               highlightedId={highlightedId}
               onJump={jumpToTarget}
+              filter={filterPicker('bar')}
             />
           )}
           <div ref={colsRef} className="px-proj-cols" data-testid="byproject-columns">
@@ -571,12 +579,15 @@ export function TasksByProjectView({
 }
 
 function ProjectFilterPicker({
+  placement,
   tree,
   liveProjects,
   visions,
   filter,
   onChange,
 }: {
+  /** Which legend card it sits in: the List rail (full-width row) or the Columns bar. */
+  placement: 'rail' | 'bar';
   tree: TreeIndex;
   liveProjects: readonly Node[];
   visions: readonly ReturnType<typeof visionOptionsForProjects>[number][];
@@ -616,7 +627,7 @@ function ProjectFilterPicker({
   };
 
   return (
-    <div ref={wrapRef} className="px-pfilter">
+    <div ref={wrapRef} className={`px-pfilter px-pfilter--${placement}`}>
       <button
         type="button"
         className={`px-pfilter-btn${filter.kind !== 'all' ? ' px-pfilter-btn--on' : ''}`}
@@ -728,6 +739,7 @@ function ProjectLegend({
   unassignedCount,
   highlightedId,
   onJump,
+  filter,
 }: {
   variant: 'rail' | 'bar';
   tree: TreeIndex;
@@ -735,6 +747,8 @@ function ProjectLegend({
   unassignedCount: number;
   highlightedId: string | null;
   onJump: (targetId: string) => void;
+  /** The project filter, shown in the card's head (outside the scroller so its menu isn't clipped). */
+  filter: ReactNode;
 }) {
   if (variant === 'bar') {
     const flatGroups = sections.flatMap((s) => s.groups);
@@ -745,6 +759,7 @@ function ProjectLegend({
         data-testid="project-legend"
       >
         <span className="px-proj-legend-lbl">Projects</span>
+        {filter}
         <div className="px-proj-legend-bar-items">
           <button
             type="button"
@@ -775,8 +790,11 @@ function ProjectLegend({
 
   return (
     <aside className="px-proj-legend-wrap" aria-label="Project legend">
-      <nav className="px-proj-legend px-proj-legend--rail" data-testid="project-legend">
+      <div className="px-proj-legend-head">
         <div className="px-proj-legend-hd">Projects</div>
+        {filter}
+      </div>
+      <nav className="px-proj-legend px-proj-legend--rail" data-testid="project-legend">
         <button
           type="button"
           className={`px-proj-legend-item${highlightedId === 'unassigned' ? ' px-proj-legend-item--on' : ''}`}
