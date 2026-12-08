@@ -1472,6 +1472,11 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
    itself in that mode (wheel and touch move it in the same frame the glass is drawn), so its
    overflow is hidden to the browser — still a scroll container — and the mask and strips are off. */
 .px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; touch-action: pan-x pinch-zoom; overscroll-behavior: contain; }
+/* …and is its own stacking context, so NOTHING in it rises above the glass. Without
+   this a child with a z-index of its own (the Agenda's now line is z-index 3)
+   escaped the list and was drawn over the canvas — next to the glass's magnified
+   picture of it, so the line showed twice in the band. */
+.px-rows--glass > .px-rows-scroll { isolation: isolate; }
 .px-rows--glass::before,
 .px-rows--glass::after { display: none; }
 .px-rows-glass { position: absolute; pointer-events: none; z-index: 1; }

@@ -149,7 +149,10 @@ export class Icons {
   async preload(root: Element): Promise<void> {
     for (const svg of root.querySelectorAll('svg')) {
       const b = svg.getBoundingClientRect();
-      if (b.width > 0 && b.height > 0) this.get(svg, b.width, b.height);
+      if (!(b.width > 0 && b.height > 0)) continue;
+      // the laid-out size, as `paintTree` asks for it
+      const cs = getComputedStyle(svg);
+      this.get(svg, parseFloat(cs.width) || b.width, parseFloat(cs.height) || b.height);
     }
     await Promise.all(this.making.values());
   }
@@ -185,7 +188,11 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     const cs = getComputedStyle(el);
     let r = outer;
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
-      const b = el.getBoundingClientRect();
+      let b = el.getBoundingClientRect();
+      // `overflow: clip` may let things overhang by a margin (the Agenda's now mark
+      // sits half outside today's column): clip where the browser does, not flush
+      const m = cs.overflowX === 'clip' || cs.overflowY === 'clip' ? parseFloat(cs.getPropertyValue('overflow-clip-margin')) || 0 : 0;
+      if (m > 0) b = new DOMRect(b.left - m, b.top - m, b.width + 2 * m, b.height + 2 * m);
       r = outer
         ? new DOMRect(Math.max(b.left, outer.left), Math.max(b.top, outer.top), Math.min(b.right, outer.right) - Math.max(b.left, outer.left), Math.min(b.bottom, outer.bottom) - Math.max(b.top, outer.top))
         : b;
@@ -313,7 +320,13 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (b) {
       if (shown && b.width > 0 && b.height > 0) {
         if (el instanceof SVGSVGElement) {
-          const img = o.icons.get(el, b.width, b.height);
+          // made at its LAID-OUT size and drawn into the box it has now: an icon
+          // scaled by a running animation (the now mark's pulse) has a new box every
+          // frame, and keying the image on that asked for a fresh one each repaint
+          // — never ready in time, so the icon was never drawn
+          const lw = parseFloat(cs.width) || b.width;
+          const lh = parseFloat(cs.height) || b.height;
+          const img = o.icons.get(el, lw, lh);
           if (img) withClip(el, () => { c.globalAlpha = a; c.drawImage(img, b.left - ox, b.top - oy, b.width, b.height); c.globalAlpha = 1; });
           return;
         }
