@@ -8,7 +8,8 @@
  * the pointer in front of you, and the agenda's date-range label is a property
  * of the screen you are reading it on, so both are stored per device and apply
  * the moment they are picked — no Save, nothing to sync. Their rows say so. The
- * task due-date format (`20/Nov` by default) is stored the same way.
+ * task due-date format (`20/Nov` by default) and the 12/24-hour clock are stored
+ * the same way.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -17,6 +18,7 @@ import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/c
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
 
 import { DEFAULT_SPAN } from '../agenda-layout';
+import { CLOCK_FORMATS, formatClock, setClockFormatPref, useClockFormatPref } from '../clock-format';
 import { DUE_DATE_FORMATS, formatDueDate, setDueDateFormatPref, useDueDateFormatPref } from '../due-date-format';
 import {
   formatNoteDate,
@@ -42,6 +44,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
   const hasRow = settings.hasRow;
 
   const snap = useSnapPref();
+  const clockFormat = useClockFormatPref();
   const rangeFormat = useRangeFormatPref();
   const dueFormat = useDueDateFormatPref();
   const noteFormat = useNoteDateFormatPref();
@@ -165,6 +168,28 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
               <div className="px-set-ctl">
                 <button className="px-btn px-btn--primary" data-testid="settings-save" onClick={() => void save()}>Save</button>
                 {saved && <span className="px-muted" data-testid="settings-saved" style={{ marginLeft: 10 }}>Saved ✓</span>}
+              </div>
+            </div>
+            <div className="px-set-row">
+              <div className="px-set-lbl">
+                <b>Clock</b>
+                <span>How times of day are written and typed — 9:10 PM or 21:10. This device only — it applies straight away.</span>
+              </div>
+              <div className="px-set-ctl">
+                <div className="px-seg" role="group" aria-label="clock format" data-testid="settings-clock">
+                  {CLOCK_FORMATS.map((o) => (
+                    <button
+                      key={o.value}
+                      className={`px-seg-btn${clockFormat === o.value ? ' px-seg-btn--on' : ''}`}
+                      data-testid={`clock-${o.value}`}
+                      aria-pressed={clockFormat === o.value}
+                      title={`${o.label} — ${formatClock('21:10', o.value)}`}
+                      onClick={() => setClockFormatPref(o.value)}
+                    >
+                      {formatClock('21:10', o.value)}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
             <div className="px-set-row">
