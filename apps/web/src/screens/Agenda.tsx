@@ -72,6 +72,7 @@ import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
+import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { useScrollFade } from '../components/useScrollFade';
 import { WhyButton } from '../components/Why';
 import { usePersistedText } from '../drafts';
@@ -87,6 +88,23 @@ const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const SPAN_KEY = 'prisms.agenda.span';
+
+/**
+ * The now line's leading mark: the app's pentagon turned on its side — a point
+ * to the LEFT, a flat vertical face to the right (the point-up pentagon mirrored
+ * across its diagonal). The line starts at its CENTRE (the path's origin; CSS
+ * puts that on the column edge). Corners are rounded by a round-joined stroke of
+ * the same red; the viewBox carries the stroke's half-width all round and its
+ * vertical middle IS the line.
+ */
+const NOW_MARK_ROUND = 0.28; // corner radius, in circumradius units
+const NOW_MARK_PATH = `M${PENTAGON_VERTICES.map(([x, y]) => `${y.toFixed(4)} ${x.toFixed(4)}`).join('L')}Z`;
+const NOW_MARK_VIEWBOX = [
+  -1 - NOW_MARK_ROUND,
+  -PENTAGON_WIDTH / 2 - NOW_MARK_ROUND,
+  1 + PENTAGON_INRADIUS + 2 * NOW_MARK_ROUND,
+  PENTAGON_WIDTH + 2 * NOW_MARK_ROUND,
+].join(' ');
 
 interface DragState {
   taskId: string;
@@ -1148,9 +1166,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
                 ))}
 
-                {/* the current time, calendar-style: a red rule with a dot at
-                    its leading edge, over today's column only. It sits above the
-                    blocks but takes no pointer, so it never blocks a click. */}
+                {/* the current time, calendar-style: a red rule over today's
+                    column, led by a softly pulsing pentagon centred on the
+                    column's left edge. It sits above the blocks but takes no
+                    pointer, so it never blocks a click. */}
                 {date === todayDate && nowMin !== null && (
                   <div
                     className="px-cal-now"
@@ -1159,7 +1178,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     role="img"
                     aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
                     style={{ top: (nowMin / 60) * hourPx }}
-                  />
+                  >
+                    <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
+                      <path d={NOW_MARK_PATH} strokeWidth={2 * NOW_MARK_ROUND} strokeLinejoin="round" />
+                    </svg>
+                  </div>
                 )}
 
                 {/* history layer: past time entries */}
