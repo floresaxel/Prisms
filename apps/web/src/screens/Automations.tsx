@@ -27,7 +27,6 @@ export function Automations({ ctx }: { ctx: CommandContext }) {
     <section>
       <PageHead>
         <h1>Automations</h1>
-        <span className="px-page-sub">rules spawn tasks; blockers gate them</span>
       </PageHead>
       <TabBar tabs={TABS} active={tab} onSelect={select} />
       <div ref={panelRef} role="tabpanel">

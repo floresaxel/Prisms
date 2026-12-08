@@ -297,7 +297,8 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId(`clockin-stop-${ids.a}`)).toBeChecked();
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
-  await expect(page.getByTestId('split-note')).toContainText('2 timers');
+  // no "Split focus" banner — the per-task cards say "logging 1/2"
+  await expect(page.getByTestId('split-note')).toHaveCount(0);
   await expect(page.getByTestId('timer-more')).toHaveText('+1');
   // the bubble leads with the longest-running task (Alpha, clocked in first)
   await expect(page.getByTestId('timer-menu-toggle')).toContainText('Alpha Task');
@@ -330,7 +331,6 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await page.getByTestId('review-save').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(1);
   await expect(page.getByTestId('run-banner')).toContainText('Beta Task');
-  await expect(page.getByTestId('split-note')).toHaveCount(0);
 
   // ── switch: clock in to Alpha again, keep Beta ticked → Beta stops, Alpha runs ──
   await page.getByTestId(`clock-in-${ids.a}`).click();

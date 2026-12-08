@@ -109,7 +109,6 @@ export function Review({ ctx }: { ctx: CommandContext }) {
     <section data-testid="review-inbox">
       <PageHead>
         <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
-        <span className="px-page-sub">everything that needs a human decision — conflicts, rejections, automation notices</span>
       </PageHead>
 
       <div className="px-rv-filters">
