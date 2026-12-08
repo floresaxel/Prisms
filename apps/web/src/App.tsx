@@ -285,7 +285,7 @@ function Shell({
         '/vision': <Vision ctx={ctx} onNavigate={navigate} />,
         '/roadmap': <Roadmap ctx={ctx} onNavigate={navigate} />,
         '/projects': <Projects ctx={ctx} />,
-        '/dashboard': <Dashboard ctx={ctx} />,
+        '/dashboard': <Dashboard />,
         '/automations': <Automations ctx={ctx} />,
         '/review': <Review ctx={ctx} />,
         '/settings': <Settings ctx={ctx} />,
