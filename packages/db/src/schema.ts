@@ -38,6 +38,7 @@ import {
 import type {
   AnchorType,
   AutomationTrigger,
+  BlockKind,
   BlockStatus,
   CommandResult,
   CompletionDisposition,
@@ -169,12 +170,15 @@ export const schedule_blocks = pgTable(
   'schedule_blocks',
   {
     ...baseColumns,
-    task_id: uuid('task_id')
-      .notNull()
-      .references(() => nodes.id),
+    task_id: uuid('task_id').references(() => nodes.id),
     starts_at: timestamptz('starts_at').notNull(),
     ends_at: timestamptz('ends_at').notNull(),
     anchor_type: text('anchor_type').$type<AnchorType>().notNull().default('none'),
+    block_kind: text('block_kind').$type<BlockKind>().notNull().default('task'),
+    title: text('title'),
+    note: text('note').notNull().default(''),
+    blocks_others: boolean('blocks_others').notNull().default(false),
+    planned_minutes: smallint('planned_minutes'),
     // recurrence (habit-generated blocks)
     rrule: text('rrule'),
     status: text('status').$type<BlockStatus>().notNull().default('committed'),
@@ -195,6 +199,15 @@ export const schedule_blocks = pgTable(
       sql`${t.anchor_type} IN ('none','start','end','both')`,
     ),
     check('blocks_status_check', sql`${t.status} IN ('committed','suggested')`),
+    check('blocks_kind_check', sql`${t.block_kind} IN ('task','timeblock','break')`),
+    check(
+      'blocks_kind_task_check',
+      sql`(${t.block_kind} = 'task' AND ${t.task_id} IS NOT NULL) OR (${t.block_kind} <> 'task' AND ${t.task_id} IS NULL)`,
+    ),
+    check(
+      'blocks_planned_minutes_check',
+      sql`${t.planned_minutes} IS NULL OR (${t.planned_minutes} BETWEEN 1 AND 240)`,
+    ),
     // §6.7 I6
     check('blocks_interval_check', sql`${t.ends_at} > ${t.starts_at}`),
     index('blocks_time')

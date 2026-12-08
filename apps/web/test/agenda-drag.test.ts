@@ -63,15 +63,20 @@ const task = (id: string, title: string, minutes: number, scheduled = false): Ag
 
 const block = (
   id: string,
-  taskId: string,
+  taskId: string | null,
   title: string,
   date: string,
   fromHour: number,
   toHour: number,
+  opts: { blockKind?: 'task' | 'timeblock' | 'break'; blocksOthers?: boolean; note?: string; plannedMinutes?: number | null } = {},
 ): AgendaBlock => ({
   id,
   taskId,
+  blockKind: opts.blockKind ?? (taskId === null ? 'timeblock' : 'task'),
   title,
+  note: opts.note ?? '',
+  blocksOthers: opts.blocksOthers ?? true,
+  plannedMinutes: opts.plannedMinutes ?? null,
   startsAt: at(date, Math.floor(fromHour), Math.round((fromHour % 1) * 60)),
   endsAt: at(date, Math.floor(toHour), Math.round((toHour % 1) * 60)),
   status: 'committed',
@@ -106,12 +111,22 @@ const EARLY_ENTRIES: AgendaEntry[] = [
   { id: 'e2', taskId: 't3', title: 'Insomnia', startsAt: at(FREE_DAY, 2), endsAt: at(FREE_DAY, 4) },
 ];
 
+let extraBlocks: AgendaBlock[] = [];
+
 function agendaData(): AgendaData {
   const now = asEpochMillis(Date.parse(NOW));
+  const allBlocks = [...BLOCKS, ...extraBlocks];
   return {
     input: {
       tasks: [TODO.schedulable, PLACED.schedulable, OTHER.schedulable],
-      committed: BLOCKS.map((b) => ({ id: b.id, taskId: b.taskId, startsAt: b.startsAt, endsAt: b.endsAt, anchored: false })),
+      committed: allBlocks.map((b) => ({
+        id: b.id,
+        taskId: b.taskId,
+        startsAt: b.startsAt,
+        endsAt: b.endsAt,
+        anchored: b.anchored,
+        blocksOthers: b.blocksOthers,
+      })),
       // the app's own default window: 8am–8pm, so 7am is genuinely out of hours
       windows: [{ id: 'day', startMinute: 8 * 60, endMinute: 20 * 60 }],
       timezone: TZ,
@@ -119,7 +134,7 @@ function agendaData(): AgendaData {
       mode: 'greedy',
     },
     tasksById: new Map([TODO, PLACED, OTHER].map((t) => [t.task.id, t.schedulable])),
-    blocks: BLOCKS,
+    blocks: allBlocks,
     entries: EARLY_ENTRIES,
     todo: [TODO],
     allTasks: [TODO, PLACED, OTHER],
@@ -482,7 +497,7 @@ describe('the caution a placed block wears', () => {
 
   it('says what is wrong in words, not just in colour', () => {
     mount();
-    expect(screen.getByTestId('conflict-b2').textContent).toContain('overlaps another scheduled task');
+    expect(screen.getByTestId('conflict-b2').textContent).toContain('overlaps a blocking timeblock');
     expect(screen.getByTestId('conflict-b4').textContent).toContain('outside your scheduling hours');
   });
 
@@ -716,5 +731,131 @@ describe('the now line', () => {
     vi.setSystemTime(new Date('2026-05-08T23:15:00.000Z'));
     mount();
     expect(screen.getByTestId('now-line').dataset.nowMin).toBe('1395');
+  });
+});
+
+describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
+  afterEach(() => {
+    extraBlocks = [];
+  });
+
+  it('a non-blocking scheduled task does NOT trigger overlap cautions or block drag windows', () => {
+    extraBlocks = [
+      block('nb1', 't2', 'Flexible focus', FREE_DAY, 10, 11, { blocksOthers: false }),
+      block('nb2', 't3', 'Shared slot', FREE_DAY, 10.5, 11.5, { blocksOthers: false }),
+    ];
+    mount();
+    expect(screen.getByTestId('block-nb1').dataset.conflict).toBe('false');
+    expect(screen.getByTestId('block-nb2').dataset.conflict).toBe('false');
+    expect(screen.queryByTestId('conflict-nb1')).toBeNull();
+    expect(screen.queryByTestId('conflict-nb2')).toBeNull();
+    // Dragging a task onto 10:30 over the non-blocking tasks shows NO overlap clash
+    dragTodoOver(FREE_COL, px(10, 30));
+    expect(preview(FREE_COL)!.dataset.conflict).toBe('false');
+  });
+
+  it('deselecting Task on a new slot creates Blocked-off time without creating a fake task node', async () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId(`day-body-${FREE_COL}`), { button: 0, clientY: px(14) });
+    fireEvent.mouseUp(window, { clientY: px(14) });
+
+    // Default is Task=ON, Blocks=OFF
+    expect(screen.getByTestId('tb-toggle-task').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('tb-toggle-blocks').getAttribute('aria-pressed')).toBe('false');
+
+    // Toggle Task OFF -> Blocks automatically flips ON for effortless Blocked-off time
+    fireEvent.click(screen.getByTestId('tb-toggle-task'));
+    expect(screen.getByTestId('tb-toggle-task').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('tb-toggle-blocks').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.change(screen.getByTestId('slot-draft-title'), { target: { value: 'Dentist appointment' } });
+    fireEvent.change(screen.getByTestId('tb-note'), { target: { value: 'Downtown clinic' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('tb-save'));
+    });
+
+    expect(command('createActivity')).not.toHaveBeenCalled();
+    expect(command('createBlock')).toHaveBeenCalledWith({
+      taskId: null,
+      blockKind: 'timeblock',
+      title: 'Dentist appointment',
+      startsAt: `${FREE_DAY}T14:00:00.000Z`,
+      endsAt: `${FREE_DAY}T15:00:00.000Z`,
+      blocksOthers: true,
+      note: 'Downtown clinic',
+    });
+  });
+
+  it('toolbar Block off time button opens a blocked-off timeblock card with quick reason chips', async () => {
+    mount();
+    fireEvent.click(screen.getByTestId('agenda-block-time'));
+    expect(screen.getByTestId('timeblock-create-card')).toBeTruthy();
+    expect(screen.getByTestId('tb-toggle-task').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('tb-toggle-blocks').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('tb-reason-commute'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('tb-save'));
+    });
+
+    expect(command('createActivity')).not.toHaveBeenCalled();
+    expect(command('createBlock')).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: null,
+        blockKind: 'timeblock',
+        title: 'Commute',
+        blocksOthers: true,
+      }),
+    );
+  });
+
+  it('clicking an existing timeblock opens the edit card with blocking, task, lock, note, and unschedule controls', async () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('block-b1'), { button: 0, clientX: 50, clientY: px(9, 30) });
+    await act(async () => {
+      fireEvent.mouseUp(col(BUSY_COL), { clientX: 50, clientY: px(9, 30) });
+    });
+
+    expect(screen.getByTestId('timeblock-card')).toBeTruthy();
+    // Toggle Blocks other items OFF
+    fireEvent.click(screen.getByTestId('tb-toggle-blocks'));
+    expect(command('updateBlock')).toHaveBeenCalledWith({ id: 'b1', blocksOthers: false });
+
+    // Deselect Task -> converts to non-task timeblock
+    fireEvent.click(screen.getByTestId('tb-toggle-task'));
+    expect(command('updateBlock')).toHaveBeenCalledWith({
+      id: 'b1',
+      blockKind: 'timeblock',
+      taskId: null,
+      title: 'Ship the fix',
+    });
+
+    // Lock toggle
+    fireEvent.click(screen.getByTestId('tb-toggle-anchor'));
+    expect(command('setBlockAnchor')).toHaveBeenCalledWith('b1', 'both');
+
+    // Unschedule / Delete
+    fireEvent.click(screen.getByTestId('tb-delete'));
+    expect(command('deleteBlock')).toHaveBeenCalledWith('b1');
+  });
+
+  it('renders unified break timeblocks on the Agenda grid and displays break metadata in the edit card', async () => {
+    extraBlocks = [
+      block('brk1', null, 'Break', FREE_DAY, 11, 11.25, {
+        blockKind: 'break',
+        blocksOthers: false,
+        plannedMinutes: 10,
+      }),
+    ];
+    mount();
+    const tile = screen.getByTestId('block-brk1');
+    expect(tile.dataset.blockKind).toBe('break');
+    expect(tile.className).toContain('px-cal-block--break');
+
+    fireEvent.mouseDown(tile, { button: 0, clientX: 40, clientY: px(11, 5) });
+    await act(async () => {
+      fireEvent.mouseUp(col(FREE_COL), { clientX: 40, clientY: px(11, 5) });
+    });
+    expect(screen.getByTestId('tb-break-meta').textContent).toContain('15m taken (10m planned)');
   });
 });

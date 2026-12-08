@@ -54,7 +54,7 @@ export type DayLogRef = z.infer<typeof dayLogRefSchema>;
 
 export const dayLogScheduledEntrySchema = z.strictObject({
   block_id: uuidSchema,
-  task_id: uuidSchema,
+  task_id: uuidSchema.nullable(),
   title: z.string(),
   project: dayLogRefSchema.nullable(),
   vision: dayLogRefSchema.nullable(),
@@ -62,6 +62,8 @@ export const dayLogScheduledEntrySchema = z.strictObject({
   ends_at: isoDateTimeSchema,
   /** The task is complete RIGHT NOW (any day) — not "completed inside this block". */
   done: z.boolean(),
+  /** Present and true for blocked-off non-task timeblocks. */
+  blocks_others: z.boolean().optional(),
 });
 export type DayLogScheduledEntry = z.infer<typeof dayLogScheduledEntrySchema>;
 
@@ -172,7 +174,8 @@ export type DayLogNode = Pick<
 export type DayLogBlock = Pick<
   ScheduleBlock,
   'id' | 'task_id' | 'status' | 'starts_at' | 'ends_at' | 'superseded_at' | 'deleted_at'
->;
+> &
+  Partial<Pick<ScheduleBlock, 'block_kind' | 'title' | 'blocks_others' | 'planned_minutes'>>;
 
 export type DayLogTimeEntry = Pick<
   TimeEntry,
@@ -331,33 +334,81 @@ function collect(
     return found;
   };
 
-  // Pass 1 — live committed blocks, joined to their live node.
+  // Pass 1 — live committed blocks, joined to their live node (or recorded as
+  // non-task timeblocks / unified breaks).
+  const seenBreakIds = new Set<Uuid>();
   for (const block of facts.blocks) {
     if (!block) continue;
     if (block.status !== 'committed' || block.superseded_at !== null || block.deleted_at !== null) {
       continue;
     }
     const blockId = idOf(block.id);
-    const taskId = idOf(block.task_id);
-    if (blockId === null || taskId === null) continue;
+    if (blockId === null) continue;
     const startsMs = epochOf(block.starts_at);
-    if (startsMs === null || epochOf(block.ends_at) === null) continue;
+    const endsMs = epochOf(block.ends_at);
+    if (startsMs === null || endsMs === null || endsMs < startsMs) continue;
     const date = bucketOf(startsMs);
     if (onlyDate !== null && date !== onlyDate) continue;
-    const node = liveNodes.get(taskId);
-    if (node === undefined) continue;
-    const target = draftFor(date);
-    target.plannedTaskIds.add(taskId);
-    target.scheduled.push({
+
+    const kind = block.block_kind ?? (block.task_id ? 'task' : 'timeblock');
+    if (kind === 'break') {
+      if (seenBreakIds.has(blockId)) continue;
+      seenBreakIds.add(blockId);
+      const planned =
+        typeof block.planned_minutes === 'number' &&
+        Number.isInteger(block.planned_minutes) &&
+        block.planned_minutes > 0
+          ? block.planned_minutes
+          : Math.max(1, Math.round((endsMs - startsMs) / 60_000));
+      draftFor(date).breaks.push({
+        ms: startsMs,
+        entry: {
+          break_id: blockId,
+          started_at: block.starts_at,
+          ended_at: block.ends_at,
+          minutes: Math.round((endsMs - startsMs) / 60_000),
+          planned_minutes: planned,
+        },
+      });
+      continue;
+    }
+
+    if (kind === 'task') {
+      const taskId = idOf(block.task_id);
+      if (taskId === null) continue;
+      const node = liveNodes.get(taskId);
+      if (node === undefined) continue;
+      const target = draftFor(date);
+      target.plannedTaskIds.add(taskId);
+      target.scheduled.push({
+        ms: startsMs,
+        entry: {
+          block_id: blockId,
+          task_id: taskId,
+          title: textOf(node.title),
+          ...refsOf(taskId),
+          starts_at: block.starts_at,
+          ends_at: block.ends_at,
+          done: node.completed_at !== null,
+        },
+      });
+      continue;
+    }
+
+    const customTitle =
+      typeof block.title === 'string' && block.title.trim().length > 0 ? block.title.trim() : 'Timeblock';
+    draftFor(date).scheduled.push({
       ms: startsMs,
       entry: {
         block_id: blockId,
-        task_id: taskId,
-        title: textOf(node.title),
-        ...refsOf(taskId),
+        task_id: null,
+        title: customTitle,
+        project: null,
+        vision: null,
         starts_at: block.starts_at,
         ends_at: block.ends_at,
-        done: node.completed_at !== null,
+        done: false,
+        ...(block.blocks_others ? { blocks_others: true } : {}),
       },
     });
   }
@@ -398,7 +449,8 @@ function collect(
   for (const b of facts.breaks ?? []) {
     if (!b || b.deleted_at !== null) continue;
     const breakId = idOf(b.id);
-    if (breakId === null) continue;
+    if (breakId === null || seenBreakIds.has(breakId)) continue;
+    seenBreakIds.add(breakId);
     const startMs = epochOf(b.started_at);
     const endMs = epochOf(b.ended_at);
     if (startMs === null || endMs === null || endMs < startMs) continue;
@@ -706,7 +758,12 @@ export function renderDayLogMarkdown(
     lines.push('', '**Scheduled**', '');
     for (const s of entries.scheduled) {
       const range = `${formatDayLogTime(s.starts_at, tz)}–${formatDayLogTime(s.ends_at, tz)}`;
-      lines.push(`- [${s.done ? 'x' : ' '}] ${range} ${inlineTitle(s.title)}`);
+      if (s.task_id === null) {
+        const suffix = s.blocks_others ? ' (blocked)' : '';
+        lines.push(`- ${range} ${inlineTitle(s.title)}${suffix}`);
+      } else {
+        lines.push(`- [${s.done ? 'x' : ' '}] ${range} ${inlineTitle(s.title)}`);
+      }
     }
     if (dropped && dropped.scheduled > 0) lines.push(`- +${dropped.scheduled} more`);
   }

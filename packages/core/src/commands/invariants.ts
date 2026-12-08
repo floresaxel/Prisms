@@ -9,7 +9,7 @@
  * the S7 validator. What lives here is the per-command wiring: which checks a
  * verb runs and against which candidate values.
  */
-import type { AutomationRule, Node, NodeType } from '../domain/entities';
+import type { AutomationRule, BlockKind, Node, NodeType } from '../domain/entities';
 import { domainError } from '../domain/errors';
 import { minutesBetween, MS_PER_MINUTE } from '../time/duration';
 import type { IsoDateTime, Uuid } from '../domain/primitives';
@@ -173,17 +173,21 @@ function intervalOk(starts: IsoDateTime, ends: IsoDateTime): boolean {
 
 export function checkBlockCreate(
   task: Node | undefined,
-  taskId: Uuid,
-  payload: { starts_at: IsoDateTime; ends_at: IsoDateTime },
+  taskId: Uuid | null | undefined,
+  payload: { starts_at: IsoDateTime; ends_at: IsoDateTime; block_kind?: BlockKind },
 ): Result<void> {
-  if (!task) return notFound('task', taskId);
-  if (task.completed_at !== null) return doneImmutable(taskId); // I8
+  const kind = payload.block_kind ?? (taskId ? 'task' : 'timeblock');
+  if (kind === 'task') {
+    if (!taskId) return notFound('task', 'missing');
+    if (!task) return notFound('task', taskId);
+    if (task.completed_at !== null) return doneImmutable(taskId); // I8
+  }
   if (!intervalOk(payload.starts_at, payload.ends_at)) return badInterval; // I6
   return ok(undefined);
 }
 
 export function checkBlockMove(
-  block: { anchor_type: string; task_id: Uuid } | undefined,
+  block: { anchor_type: string; task_id: Uuid | null } | undefined,
   blockId: Uuid,
   task: Node | undefined,
   payload: { starts_at: IsoDateTime; ends_at: IsoDateTime },
@@ -192,8 +196,64 @@ export function checkBlockMove(
   if (block.anchor_type !== 'none') {
     return err(domainError('E_ANCHORED_IMMUTABLE', 'an anchored block cannot be moved (I7)'));
   }
-  if (task && task.completed_at !== null) return doneImmutable(block.task_id); // I8
+  if (block.task_id && task && task.completed_at !== null) return doneImmutable(block.task_id); // I8
   if (!intervalOk(payload.starts_at, payload.ends_at)) return badInterval; // I6
+  return ok(undefined);
+}
+
+export function checkBlockUpdate(
+  block:
+    | {
+        anchor_type: string;
+        task_id: Uuid | null;
+        block_kind: BlockKind;
+        title: string | null;
+        starts_at: IsoDateTime;
+        ends_at: IsoDateTime;
+      }
+    | undefined,
+  blockId: Uuid,
+  targetTask: Node | undefined,
+  payload: {
+    task_id?: Uuid | null;
+    block_kind?: BlockKind;
+    title?: string | null;
+    starts_at?: IsoDateTime;
+    ends_at?: IsoDateTime;
+    anchor_type?: string;
+  },
+): Result<void> {
+  if (!block) return notFound('block', blockId);
+
+  const nextStarts = payload.starts_at ?? block.starts_at;
+  const nextEnds = payload.ends_at ?? block.ends_at;
+  const timeChanged =
+    (payload.starts_at !== undefined && payload.starts_at !== block.starts_at) ||
+    (payload.ends_at !== undefined && payload.ends_at !== block.ends_at);
+  const effectiveAnchor = payload.anchor_type ?? block.anchor_type;
+  if (timeChanged && block.anchor_type !== 'none' && effectiveAnchor !== 'none') {
+    return err(domainError('E_ANCHORED_IMMUTABLE', 'an anchored block cannot be moved (I7)'));
+  }
+  if ((payload.starts_at !== undefined || payload.ends_at !== undefined) && !intervalOk(nextStarts, nextEnds)) {
+    return badInterval; // I6
+  }
+
+  const nextKind =
+    payload.block_kind ??
+    (payload.task_id !== undefined ? (payload.task_id ? 'task' : 'timeblock') : block.block_kind);
+  const nextTaskId =
+    payload.task_id !== undefined ? payload.task_id : nextKind !== 'task' ? null : block.task_id;
+
+  if (nextKind === 'task') {
+    if (!nextTaskId) return notFound('task', 'missing');
+    if (!targetTask) return notFound('task', nextTaskId);
+    if (targetTask.completed_at !== null) return doneImmutable(nextTaskId); // I8
+  } else {
+    const nextTitle = payload.title !== undefined ? payload.title : block.title;
+    if (nextKind === 'timeblock' && (!nextTitle || nextTitle.trim().length === 0)) {
+      return badInterval; // schema superRefine guards when explicit; fallback rejects blank title
+    }
+  }
   return ok(undefined);
 }
 

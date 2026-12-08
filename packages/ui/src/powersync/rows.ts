@@ -125,26 +125,41 @@ export const toTimeEntry = (r: Row): TimeEntry => ({
   ...syncFields(r),
 });
 
-export const toScheduleBlock = (r: Row): ScheduleBlock => ({
-  id: String(r['id']),
-  user_id: String(r['user_id']),
-  task_id: String(r['task_id']),
-  starts_at: String(r['starts_at']),
-  ends_at: String(r['ends_at']),
-  anchor_type: r['anchor_type'] as ScheduleBlock['anchor_type'],
-  rrule: str(r['rrule']),
-  status: r['status'] as ScheduleBlock['status'],
-  suggestion_reason: str(r['suggestion_reason']),
-  computed_at: str(r['computed_at']),
-  external_event_id: str(r['external_event_id']),
-  suggestion_batch_id: str(r['suggestion_batch_id']),
-  replaces_block_id: str(r['replaces_block_id']),
-  superseded_at: str(r['superseded_at']),
-  created_at: String(r['created_at'] ?? ''),
-  updated_at: String(r['updated_at'] ?? ''),
-  deleted_at: str(r['deleted_at']),
-  ...syncFields(r),
-});
+export const toScheduleBlock = (r: Row): ScheduleBlock => {
+  const taskId = str(r['task_id']);
+  const rawKind = r['block_kind'];
+  const blockKind: ScheduleBlock['block_kind'] =
+    rawKind === 'task' || rawKind === 'timeblock' || rawKind === 'break'
+      ? rawKind
+      : taskId !== null
+        ? 'task'
+        : 'timeblock';
+  return {
+    id: String(r['id']),
+    user_id: String(r['user_id']),
+    task_id: taskId,
+    starts_at: String(r['starts_at']),
+    ends_at: String(r['ends_at']),
+    anchor_type: (r['anchor_type'] as ScheduleBlock['anchor_type']) ?? 'none',
+    block_kind: blockKind,
+    title: str(r['title']),
+    note: String(r['note'] ?? ''),
+    blocks_others: bool(r['blocks_others']),
+    planned_minutes: r['planned_minutes'] == null ? null : Number(r['planned_minutes']),
+    rrule: str(r['rrule']),
+    status: r['status'] as ScheduleBlock['status'],
+    suggestion_reason: str(r['suggestion_reason']),
+    computed_at: str(r['computed_at']),
+    external_event_id: str(r['external_event_id']),
+    suggestion_batch_id: str(r['suggestion_batch_id']),
+    replaces_block_id: str(r['replaces_block_id']),
+    superseded_at: str(r['superseded_at']),
+    created_at: String(r['created_at'] ?? ''),
+    updated_at: String(r['updated_at'] ?? ''),
+    deleted_at: str(r['deleted_at']),
+    ...syncFields(r),
+  };
+};
 
 export const toSprint = (r: Row): Sprint => ({
   id: String(r['id']),

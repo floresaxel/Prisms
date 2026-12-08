@@ -758,7 +758,7 @@ function TodayPlan({
       <div style={{ padding: '4px 0 6px' }}>
         {blocks.length === 0 && <div className="px-rail-block" style={{ borderStyle: 'dashed' }}><span className="px-grow px-muted">Nothing planned yet.</span></div>}
         {blocks.map((b) => {
-          const node = ctxFacts.tree.byId.get(b.taskId);
+          const node = b.taskId ? ctxFacts.tree.byId.get(b.taskId) : undefined;
           const isHabit = node?.habit_id != null;
           const now2 = b.startsAt <= now && now <= b.endsAt;
           const tone = b.status === 'suggested' ? 'sugg' : b.anchored ? 'anchored' : isHabit ? 'habit' : 'committed';

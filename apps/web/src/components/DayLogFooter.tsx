@@ -60,19 +60,34 @@ export function DayLogFooter({
           <ul className="px-daylog-list">
             {scheduled.map((s) => (
               <li key={s.block_id} className="px-daylog-row" data-testid={`daylog-sched-${s.block_id}`}>
-                <span
-                  className={`px-daylog-box${s.done ? ' px-daylog-box--on' : ''}`}
-                  role="img"
-                  aria-label={s.done ? 'done' : 'not done'}
-                />
+                {s.task_id !== null ? (
+                  <span
+                    className={`px-daylog-box${s.done ? ' px-daylog-box--on' : ''}`}
+                    role="img"
+                    aria-label={s.done ? 'done' : 'not done'}
+                  />
+                ) : (
+                  <span
+                    className={`px-daylog-dot${s.blocks_others ? ' px-daylog-dot--blocked' : ''}`}
+                    role="img"
+                    aria-label={s.blocks_others ? 'blocked-off time' : 'timeblock'}
+                  />
+                )}
                 <span className="px-daylog-time px-num">{at(s.starts_at)}–{at(s.ends_at)}</span>
-                <TaskOpenLink
-                  taskId={s.task_id}
-                  className={`px-daylog-title${s.done ? ' px-daylog-title--done' : ''}`}
-                  testId={`daylog-sched-open-${s.block_id}`}
-                >
-                  {s.title}
-                </TaskOpenLink>
+                {s.task_id !== null ? (
+                  <TaskOpenLink
+                    taskId={s.task_id}
+                    className={`px-daylog-title${s.done ? ' px-daylog-title--done' : ''}`}
+                    testId={`daylog-sched-open-${s.block_id}`}
+                  >
+                    {s.title}
+                  </TaskOpenLink>
+                ) : (
+                  <span className="px-daylog-title">
+                    {s.title}
+                    {s.blocks_others && <span className="px-daylog-tag">Blocked</span>}
+                  </span>
+                )}
                 <Context project={s.project} vision={s.vision} />
               </li>
             ))}

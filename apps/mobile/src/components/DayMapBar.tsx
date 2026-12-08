@@ -71,7 +71,7 @@ export function DayMapBar({
       testID={testID}
       accessible
       accessibilityRole={onPress === undefined ? 'image' : 'button'}
-      accessibilityLabel={`Day map, ${map.segments.length} event${map.segments.length === 1 ? '' : 's'}`}
+      accessibilityLabel={`Day map, ${map.segments.length} timeblock${map.segments.length === 1 ? '' : 's'}`}
       accessibilityHint={onPress === undefined ? undefined : 'Tap to open the full day calendar'}
       onAccessibilityTap={onPress}
     >

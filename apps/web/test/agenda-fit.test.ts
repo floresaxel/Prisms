@@ -93,10 +93,10 @@ describe('what is wrong with a placement', () => {
 
   it('describes itself in one line, or says nothing at all', () => {
     expect(conflictMessage([])).toBeNull();
-    expect(conflictMessage(['overlap'])).toContain('overlaps another scheduled task');
+    expect(conflictMessage(['overlap'])).toContain('overlaps a blocking timeblock');
     expect(conflictMessage(['outside-hours'])).toContain('outside your scheduling hours');
     const both = conflictMessage(['overlap', 'outside-hours'])!;
-    expect(both).toContain('overlaps another scheduled task');
+    expect(both).toContain('overlaps a blocking timeblock');
     expect(both).toContain('outside your scheduling hours');
   });
 });

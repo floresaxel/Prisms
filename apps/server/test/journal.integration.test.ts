@@ -129,8 +129,10 @@ describe.skipIf(!adminUrl)('J2 journal dispatcher + export', () => {
       expect(r!.result).toBe('applied');
       const again = ok(await logBreak(user, id, '2026-11-24T10:26:00.000Z', '2026-11-24T10:40:00.000Z', 10));
       expect(again[0]!.result).toBe('applied');
-      const rows = await sql`SELECT planned_minutes, started_at, ended_at FROM breaks WHERE user_id = ${user}`;
+      const rows = await sql`SELECT block_kind, title, planned_minutes, starts_at, ends_at FROM schedule_blocks WHERE user_id = ${user}`;
       expect(rows).toHaveLength(1);
+      expect(rows[0]!['block_kind']).toBe('break');
+      expect(rows[0]!['title']).toBe('Break');
       expect(rows[0]!['planned_minutes']).toBe(10);
       expect(await sql`SELECT 1 FROM journal_entries WHERE user_id = ${user}`).toHaveLength(0);
     });

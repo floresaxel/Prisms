@@ -126,14 +126,76 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
     expect(commands[0]).toMatchObject({ payload: { ended_at: '2026-06-28T00:00:00.000Z' } });
   });
 
-  it('logBreak → break.log; the overlay inserts the break row (the day log reads it, the note is untouched)', async () => {
+  it('logBreak → break.log; the overlay inserts a unified break timeblock on schedule_blocks (the day log + agenda read it, the note is untouched)', async () => {
     const { store, commands, effects } = captureStore();
     const id = await createCommands(store, ctx, deps()).logBreak({ startedAt: '2026-06-28T10:26:00.000Z', endedAt: '2026-06-28T10:40:00.000Z', plannedMinutes: 10 });
     expect(commands[0]).toMatchObject({ name: 'break.log', payload: { id, started_at: '2026-06-28T10:26:00.000Z', ended_at: '2026-06-28T10:40:00.000Z', planned_minutes: 10 } });
     expect(effects).toEqual([
-      expect.objectContaining({ table: 'breaks', row_id: id, op: 'insert', fields: expect.objectContaining({ started_at: '2026-06-28T10:26:00.000Z', planned_minutes: 10 }) }),
+      expect.objectContaining({
+        table: 'schedule_blocks',
+        row_id: id,
+        op: 'insert',
+        fields: expect.objectContaining({
+          task_id: null,
+          block_kind: 'break',
+          title: 'Break',
+          starts_at: '2026-06-28T10:26:00.000Z',
+          ends_at: '2026-06-28T10:40:00.000Z',
+          planned_minutes: 10,
+          blocks_others: 0,
+        }),
+      }),
     ]);
     expect(effects.some((e) => e.table === 'journal_entries')).toBe(false);
+  });
+
+  it('createBlock supports non-task blocked-off timeblocks and updateBlock toggles blocking/notes/kind', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const id = await api.createBlock({
+      taskId: null,
+      blockKind: 'timeblock',
+      title: 'Dentist appointment',
+      note: 'Downtown clinic',
+      blocksOthers: true,
+      startsAt: '2026-06-28T14:00:00.000Z',
+      endsAt: '2026-06-28T15:00:00.000Z',
+    });
+    expect(commands[0]).toMatchObject({
+      name: 'block.create',
+      payload: {
+        id,
+        task_id: null,
+        block_kind: 'timeblock',
+        title: 'Dentist appointment',
+        note: 'Downtown clinic',
+        blocks_others: true,
+      },
+    });
+    expect(effects[0]).toMatchObject({
+      table: 'schedule_blocks',
+      row_id: id,
+      op: 'insert',
+      fields: expect.objectContaining({
+        task_id: null,
+        block_kind: 'timeblock',
+        title: 'Dentist appointment',
+        note: 'Downtown clinic',
+        blocks_others: 1,
+      }),
+    });
+
+    await api.updateBlock({ id, blocksOthers: false, note: 'Rescheduled' });
+    expect(commands[1]).toMatchObject({
+      name: 'block.update',
+      payload: { id, blocks_others: false, note: 'Rescheduled' },
+    });
+    expect(effects[1]).toMatchObject({
+      table: 'schedule_blocks',
+      row_id: id,
+      op: 'update',
+      fields: { blocks_others: 0, note: 'Rescheduled' },
+    });
   });
   it('updateSettings carries "Use this device’s timezone" to the server and the overlay (0/1)', async () => {
     const { store, commands, effects } = captureStore();

@@ -69,6 +69,7 @@ export async function runPastdueScan(
   const hasFutureCommitted = new Set<string>();
   const hasPastDueSuggestion = new Set<string>();
   for (const block of blockRows) {
+    if (block.task_id === null) continue;
     if (block.status === 'committed' && new Date(block.ends_at).getTime() > now) hasFutureCommitted.add(block.task_id);
     if (block.status === 'suggested' && block.suggestion_reason === PAST_DUE_RESCHEDULE) hasPastDueSuggestion.add(block.task_id);
   }

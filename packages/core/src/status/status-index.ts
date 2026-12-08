@@ -347,7 +347,7 @@ export class StatusIndex {
 
   private addBlock(block: ScheduleBlock): void {
     this.blocks.set(block.id, block);
-    if (block.status === 'committed') {
+    if (block.status === 'committed' && block.task_id !== null) {
       const ends = this.committedEndsByTask.get(block.task_id) ?? new Map<Uuid, number>();
       ends.set(block.id, isoToEpochMillis(block.ends_at));
       this.committedEndsByTask.set(block.task_id, ends);
@@ -358,7 +358,9 @@ export class StatusIndex {
     const block = this.blocks.get(id);
     if (!block) return undefined;
     this.blocks.delete(id);
-    this.committedEndsByTask.get(block.task_id)?.delete(id);
+    if (block.task_id !== null) {
+      this.committedEndsByTask.get(block.task_id)?.delete(id);
+    }
     return block;
   }
 
@@ -660,7 +662,7 @@ export class StatusIndex {
     };
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const removed = this.removeBlock(effect.row_id);
-      if (removed) markTask(removed.task_id);
+      if (removed && removed.task_id !== null) markTask(removed.task_id);
       return;
     }
     const existing = this.blocks.get(effect.row_id);
@@ -671,7 +673,10 @@ export class StatusIndex {
     if (existing) this.removeBlock(effect.row_id);
     const block = { id: effect.row_id, ...(existing ?? {}), ...effect.fields } as unknown as ScheduleBlock;
     this.addBlock(block);
-    markTask(block.task_id);
+    if (existing && existing.task_id !== null && existing.task_id !== block.task_id) {
+      markTask(existing.task_id);
+    }
+    if (block.task_id !== null) markTask(block.task_id);
   }
 
   private applyMembership(effect: StatusEffect, dirty: Set<Uuid>): void {

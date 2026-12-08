@@ -44,7 +44,7 @@ export async function runScheduleOptimize(db: PostgresJsDatabase, userId: string
   // replaced.
   const replaceableByTask = new Map<string, { id: string; startsAt: number }>();
   for (const b of input.committed) {
-    if (b.anchored) continue;
+    if (b.anchored || !b.taskId) continue;
     const prev = replaceableByTask.get(b.taskId);
     if (prev === undefined || b.startsAt < prev.startsAt) {
       replaceableByTask.set(b.taskId, { id: b.id, startsAt: b.startsAt });
