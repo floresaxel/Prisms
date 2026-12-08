@@ -1,8 +1,8 @@
 /**
  * A session closed with "Review later" as a regular review item on the Review
- * tab: the task, then — on the right, with the other things to set — when it
- * ran and for how long, the clock-out time, the focus multiple (counting at 1.0
- * until then) and Clear, which saves them (a changed clock-out through
+ * tab: the task, then — on the right — when it started and for how long, the
+ * two things to set stacked (the focus multiple, counting at 1.0 until then,
+ * and under it the clock-out time) and Clear, which saves them (a changed clock-out through
  * `timer.adjust`, the multiple through `timer.review`) and so takes the item off
  * the list. Changing either does NOT clear the item: both are kept in the row
  * until Clear, so the review can be taken a step at a time.
@@ -126,7 +126,25 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
       <div className="px-sr-meta">
         <span className="px-sr-kind">Session review</span>
         <span className="px-sr-span">
-          <span data-testid={`sr-when-${s.entry.id}`}>{sessionStamp(s.entry.started_at, timezone, clock)}</span> –
+          <span data-testid={`sr-when-${s.entry.id}`}>Started {sessionStamp(s.entry.started_at, timezone, clock)}</span>
+          <span className="px-sr-logged" data-testid={`sr-logged-${s.entry.id}`}>{formatMinutes(minutes)} logged</span>
+        </span>
+      </div>
+      {/* the two things to set, stacked: the focus multiple, and under it the clock-out time */}
+      <div className="px-sr-edits">
+        <FocusStepper
+          prefix="sr"
+          id={s.entry.id}
+          label={`Focus multiple for ${s.taskTitle}`}
+          draft={draft}
+          setDraft={setDraft}
+          shown={shown}
+          stored={value}
+          onStep={step}
+          onCommit={commit}
+        />
+        <span className="px-sr-out">
+          <span className="px-sr-out-lbl" aria-hidden="true">out</span>
           <input
             type="text"
             inputMode="numeric"
@@ -155,21 +173,9 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
               }
             }}
           />
-          {nextDay && <span className="px-muted">next day</span>}
-          <span className="px-sr-logged" data-testid={`sr-logged-${s.entry.id}`}>{formatMinutes(minutes)} logged</span>
+          {nextDay && <span className="px-sr-nextday">next day</span>}
         </span>
       </div>
-      <FocusStepper
-        prefix="sr"
-        id={s.entry.id}
-        label={`Focus multiple for ${s.taskTitle}`}
-        draft={draft}
-        setDraft={setDraft}
-        shown={shown}
-        stored={value}
-        onStep={step}
-        onCommit={commit}
-      />
       <span className="px-cl-counted px-num" data-testid={`sr-counted-${s.entry.id}`} title="Logged time × focus multiple">
         {formatMinutes(minutes * shown)} counted
       </span>
