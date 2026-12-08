@@ -426,9 +426,10 @@ interface ReviewTarget {
 }
 
 /**
- * Clocking in while timers already run (split focus): tick the running tasks to
- * stop and switch, or keep them all and split the logged time equally. At
- * MAX_OPEN_TIMERS "run together" is off. A custom card rather than `Alert`,
+ * Clocking in while timers already run (split focus): a tick means STAY clocked
+ * in (all ticked at first). Split stops the unticked ones and runs the ticked
+ * ones with this one, sharing the logged time equally (off with nothing ticked,
+ * or with MAX_OPEN_TIMERS still ticked); Clock out & switch stops every timer. A custom card rather than `Alert`,
  * which silently drops buttons past three and can't hold a checklist.
  */
 function ClockInChoice({
@@ -449,22 +450,23 @@ function ClockInChoice({
   useEffect(() => {
     if (ask !== null) setUnticked(new Set());
   }, [ask]);
-  const stop = useMemo(() => new Set(timers.map((t) => t.entry.id).filter((id) => !unticked.has(id))), [timers, unticked]);
+  const keep = useMemo(() => new Set(timers.map((t) => t.entry.id).filter((id) => !unticked.has(id))), [timers, unticked]);
 
   if (ask === null) return null;
-  const atLimit = timers.length >= MAX_OPEN_TIMERS;
-  const ticked = timers.filter((t) => stop.has(t.entry.id));
+  const kept = timers.filter((t) => keep.has(t.entry.id)).length;
+  const atLimit = kept >= MAX_OPEN_TIMERS;
+  const cannotSplit = atLimit || kept === 0;
 
   return (
     <View style={s.reviewScrim} testID="today-clockin-choice" accessibilityViewIsModal>
       <View style={s.reviewCard}>
         <Text style={s.reviewTitle}>Clock in to “{ask.title}”</Text>
         <Text style={s.reviewTask}>
-          {timers.length === 1 ? 'A timer is already running.' : `${timers.length} timers are already running.`} Stop the ticked
-          ones and switch, or keep them and split your focus — the logged time is shared equally.
+          {timers.length === 1 ? 'A timer is already running.' : `${timers.length} timers are already running.`} Ticked ones keep
+          running and share the logged time equally with this one; the rest are clocked out.
         </Text>
         {timers.map((t) => {
-          const on = stop.has(t.entry.id);
+          const on = keep.has(t.entry.id);
           return (
             <Pressable
               key={t.entry.id}
@@ -478,37 +480,35 @@ function ClockInChoice({
               }
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
-              testID={`today-clockin-stop-${t.entry.task_id}`}
+              testID={`today-clockin-keep-${t.entry.task_id}`}
               style={[s.reviewChip, on && s.reviewChipOn]}
             >
               <Text style={[s.reviewChipText, on && s.reviewChipTextOn]} numberOfLines={1}>
-                {on ? '✓ ' : ''}Stop {t.task?.title ?? 'running task'}
+                {on ? '✓ ' : ''}{t.task?.title ?? 'running task'}
               </Text>
             </Pressable>
           );
         })}
-        {atLimit && <Text style={s.reviewLabel}>{MAX_OPEN_TIMERS} timers are the most at once — stop at least one.</Text>}
+        {atLimit && <Text style={s.reviewLabel}>{MAX_OPEN_TIMERS} timers are the most at once — untick at least one.</Text>}
         <View style={s.reviewRow}>
           <Pressable onPress={onCancel} testID="today-clockin-cancel" style={s.reviewChip}>
             <Text style={s.reviewChipText}>Cancel</Text>
           </Pressable>
           <Pressable
-            onPress={() => void onConfirm([])}
-            disabled={atLimit}
-            accessibilityState={{ disabled: atLimit }}
+            onPress={() => void onConfirm(timers.filter((t) => !keep.has(t.entry.id)))}
+            disabled={cannotSplit}
+            accessibilityState={{ disabled: cannotSplit }}
             testID="today-clockin-split"
-            style={[s.reviewChip, atLimit && s.disabled]}
+            style={[s.reviewChip, cannotSplit && s.disabled]}
           >
-            <Text style={s.reviewChipText}>Split {timers.length + 1} ways</Text>
+            <Text style={s.reviewChipText}>Split {kept + 1} ways</Text>
           </Pressable>
           <Pressable
-            onPress={() => void onConfirm(ticked)}
-            disabled={ticked.length === 0}
-            accessibilityState={{ disabled: ticked.length === 0 }}
+            onPress={() => void onConfirm(timers)}
             testID="today-clockin-switch"
-            style={[s.reviewChip, s.reviewSave, ticked.length === 0 && s.disabled]}
+            style={[s.reviewChip, s.reviewSave]}
           >
-            <Text style={[s.reviewChipText, s.reviewSaveText]}>Stop {ticked.length} & switch</Text>
+            <Text style={[s.reviewChipText, s.reviewSaveText]}>Clock out & switch</Text>
           </Pressable>
         </View>
       </View>
