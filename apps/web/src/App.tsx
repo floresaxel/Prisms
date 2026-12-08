@@ -16,19 +16,24 @@ import type { PowerSyncDatabase } from '@powersync/web';
 import { PowerSyncContext } from '@powersync/react';
 import {
   clearReadCaches,
+  createReadinessGate,
   getDeviceId,
   Layout,
   loadImportedHlcFloor,
   PrismsDataProvider,
+  ReadinessProvider,
   useActivityInbox,
+  useGatePending,
   useHabitAutoComplete,
   useIsHydrated,
+  usePrismsData,
   useReviewInbox,
   type BreadcrumbSpec,
   type CommandContext,
   type CommandRejection,
   type NavGroupSpec,
   type NavItemSpec,
+  type ReadinessGate,
 } from '@prisms/ui';
 
 import { checkSession, signOut, type SessionUser } from './auth';
@@ -157,13 +162,17 @@ const BOOT_MAX_WAIT_MS = 700;
 
 /**
  * First load — a reload, or the first screen after signing in: the page area
- * starts hidden and blurred, and blurs in once the first screen's chunk is here
- * and the local data has hydrated, so what blurs in is the page itself rather
- * than a skeleton. A first sign-in can wait seconds on its first sync, so after
- * BOOT_MAX_WAIT_MS it blurs in regardless. The sidebar is never held.
+ * starts hidden and blurred, and blurs in once the first screen's chunk is here,
+ * the local shared data has hydrated, and any screen-local reads inside `#px-page`
+ * have settled, so what blurs in is the fully drawn page rather than a skeleton
+ * or elements streaming top-to-bottom. A first sign-in can wait seconds on its
+ * first sync, so after BOOT_MAX_WAIT_MS it blurs in regardless. The sidebar is
+ * never held.
  */
-function useBootReveal(route: Route): (el: HTMLDivElement | null) => void {
+function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivElement | null) => void {
   const hydrated = useIsHydrated();
+  const sharedReady = usePrismsData().isReady;
+  const gatePending = useGatePending(pageGate);
   const pageRef = useRef<HTMLDivElement | null>(null);
   // a ref callback runs at commit, before the first paint
   const holdRef = useCallback((el: HTMLDivElement | null) => {
@@ -190,17 +199,20 @@ function useBootReveal(route: Route): (el: HTMLDivElement | null) => void {
   }, [firstRoute]);
   useEffect(() => {
     const el = pageRef.current;
-    if (!el || !(capped || (chunkReady && hydrated))) return;
-    // two frames: a screen that suspended on its first render commits before the reveal
+    const ready = chunkReady && hydrated && sharedReady && gatePending === 0;
+    if (!el || !(capped || ready)) return;
+    // two frames: post-hydration effects, ResizeObservers and layout settle before reveal
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => revealPage(el));
+      second = requestAnimationFrame(() => {
+        if (capped || pageGate.pending() === 0) revealPage(el);
+      });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [capped, chunkReady, hydrated]);
+  }, [capped, chunkReady, hydrated, sharedReady, gatePending, pageGate]);
   return holdRef;
 }
 
@@ -211,6 +223,7 @@ function Shell({
   route,
   navRoute,
   navigate,
+  pageGate,
   ctx,
   connected,
   rejections,
@@ -223,6 +236,7 @@ function Shell({
    *  `route` (the screen) follows when the page swap has blurred the old one out. */
   navRoute: Route;
   navigate: (href: string) => void;
+  pageGate: ReadinessGate;
   ctx: CommandContext;
   connected: boolean;
   rejections: CommandRejection[];
@@ -232,7 +246,7 @@ function Shell({
   const inboxCount = useActivityInbox().length;
   // the inbox plus the sessions put off with "Review later"
   const reviewCount = useReviewInbox().length + usePendingSessionReviews().length;
-  const pageRef = useBootReveal(route);
+  const pageRef = useBootReveal(route, pageGate);
   // the account's timezone follows the device's ("Use this device's timezone", logged in the day log)
   useFollowDeviceTimezone(ctx);
   // a habit whose time goal the clock meets checks itself off, on any screen
@@ -285,7 +299,7 @@ function Shell({
         '/vision': <Vision ctx={ctx} onNavigate={navigate} />,
         '/roadmap': <Roadmap ctx={ctx} onNavigate={navigate} />,
         '/projects': <Projects ctx={ctx} />,
-        '/dashboard': <Dashboard ctx={ctx} />,
+        '/dashboard': <Dashboard />,
         '/automations': <Automations ctx={ctx} />,
         '/review': <Review ctx={ctx} />,
         '/settings': <Settings ctx={ctx} />,
@@ -334,8 +348,10 @@ function Shell({
           the old page out and the new one in (navigate → swapPage). */}
       {/* data-route: the screen actually shown (it lags navRoute during a swap) */}
       <div id={PAGE_SWAP_ID} data-route={route} ref={pageRef}>
-        {/* keyed by route: a screen that failed to load does not take the next one down with it */}
-        <ScreenBoundary key={route}>{screen}</ScreenBoundary>
+        <ReadinessProvider gate={pageGate}>
+          {/* keyed by route: a screen that failed to load does not take the next one down with it */}
+          <ScreenBoundary key={route}>{screen}</ScreenBoundary>
+        </ReadinessProvider>
       </div>
     </Layout>
     </TaskDetailProvider>
@@ -426,6 +442,7 @@ function AuthedApp({
   const [navRoute, setNavRoute] = useState<Route>(route);
   const navRef = useRef(route);
   const swapSeq = useRef(0);
+  const pageGate = useMemo(() => createReadinessGate(), []);
   const navigate = useCallback((href: string) => {
     window.history.pushState({}, '', href);
     const next = (href.split('#')[0] || '/') as Route;
@@ -433,8 +450,14 @@ function AuthedApp({
     navRef.current = next;
     setNavRoute(next);
     const seq = ++swapSeq.current;
-    void swapPage(document.getElementById(PAGE_SWAP_ID), loadScreen(next), () => seq === swapSeq.current, () => setRoute(next));
-  }, []);
+    void swapPage(
+      document.getElementById(PAGE_SWAP_ID),
+      loadScreen(next),
+      () => seq === swapSeq.current,
+      () => setRoute(next),
+      { gate: pageGate },
+    );
+  }, [pageGate]);
 
   // Once the first screen is up and the browser has a quiet moment, fetch the
   // others, so moving between screens never waits on a chunk.
@@ -453,6 +476,7 @@ function AuthedApp({
           route={route}
           navRoute={navRoute}
           navigate={navigate}
+          pageGate={pageGate}
           ctx={ctx}
           connected={connected}
           rejections={rejections}

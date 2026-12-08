@@ -1,7 +1,7 @@
 /** The long-session card's time math: duration ⇄ exact end, in the user's timezone. */
 import { describe, expect, it } from 'vitest';
 
-import { endError, endFromDuration, formatDuration, fromLocalInput, splitDuration, toLocalInput } from '../src/long-session-edit';
+import { endError, endFromClockTime, endFromDuration, formatDuration, fromLocalInput, splitDuration, toLocalInput } from '../src/long-session-edit';
 
 const H = 3_600_000;
 const START = Date.parse('2026-11-16T14:05:00.000Z'); // 09:05 in New York (EST)
@@ -36,5 +36,17 @@ describe('long-session edit helpers', () => {
     expect(endError(START, START, now)).toMatch(/after it started/);
     expect(endError(now + 10 * 60_000, START, now)).toMatch(/future/);
     expect(endError(null, START, now)).toMatch(/valid/);
+  });
+  it('turns a clock-out wall time into the first such instant after the start', () => {
+    // same day, in the user's zone
+    expect(endFromClockTime(START, '10:35', TZ)).toBe(START + 1.5 * H);
+    expect(endFromClockTime(START, '09:06', TZ)).toBe(START + 60_000);
+    // at or before the start: the session ran past midnight → the next day
+    expect(endFromClockTime(START, '09:05', TZ)).toBe(START + 24 * H);
+    expect(endFromClockTime(START, '01:00', TZ)).toBe(Date.parse('2026-11-17T06:00:00.000Z'));
+    // read in the user's zone, not the browser's
+    expect(endFromClockTime(START, '23:30', 'Asia/Tokyo')).toBe(START + 25 * 60_000);
+    expect(endFromClockTime(START, '', TZ)).toBeNull();
+    expect(endFromClockTime(START, '25:00', TZ)).toBeNull();
   });
 });

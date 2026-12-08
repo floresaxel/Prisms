@@ -209,6 +209,19 @@ export interface OverlayRead {
   isFetching: boolean;
 }
 
+/**
+ * Every journal note on this device, as the provider's one `journal_entries` read
+ * has it (replica rows only; `useJournalMonths` merges the overlay and filters to
+ * its months). Only the months something has held are synced down, so this stays
+ * small.
+ */
+export interface JournalRead {
+  rows: Row[];
+  /** No result yet this session. */
+  isLoading: boolean;
+  isFetching: boolean;
+}
+
 export interface PrismsData {
   /** The session-scoped fact context (built once, memoized on the shared rows). */
   factContext: FactContext;
@@ -218,6 +231,8 @@ export interface PrismsData {
   rows: SharedRows;
   /** The shared overlay read, for the screen-local merges in `hooks.ts`. */
   overlay: OverlayRead;
+  /** The journal notes, read at boot (see `journalQ`). */
+  journal: JournalRead;
   /** A shared subscription is refetching (any base table). */
   isFetching: boolean;
   /**
@@ -227,6 +242,12 @@ export interface PrismsData {
    * not stick on one. Exposed here; consumed by the screens in M12 (Fix C).
    */
   isHydrated: boolean;
+  /**
+   * Every provider-owned local read (the 9 base tables + journal + overlay) has
+   * produced its initial result. Used by initial boot reveal so blur-in waits
+   * briefly for all shared tables rather than streaming them in after nodes.
+   */
+  isReady: boolean;
 }
 
 const PrismsDataContext = createContext<PrismsData | null>(null);
@@ -247,6 +268,21 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
     }
     return m;
   }, [overlayRows]);
+
+  /**
+   * The journal notes, read HERE rather than by the screen that shows them. Every
+   * watched query is a turn on the database worker's one connection, and they are
+   * served in the order they were opened, a few hundred milliseconds apart while
+   * sync is connecting. Opened by the Agenda's note panel on mount, this read
+   * queued behind every screen-local read the shell had already opened, and the
+   * note sat on "Loading…" for seconds after the calendar had drawn — an empty
+   * day included. Opened second, it lands with the calendar's own data.
+   */
+  const journalQ = useQuery<Row>('SELECT * FROM journal_entries WHERE deleted_at IS NULL');
+  const journal = useMemo<JournalRead>(
+    () => ({ rows: journalQ.isLoading ? [] : (journalQ.data ?? []), isLoading: journalQ.isLoading, isFetching: journalQ.isFetching }),
+    [journalQ.data, journalQ.isLoading, journalQ.isFetching],
+  );
 
   // The 9 provider-shared base subscriptions. `nodes` is unfiltered (tombstones
   // included for Dashboard); the rest match the v1.0 per-hook active filters.
@@ -341,6 +377,18 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
     rows.sprints.length > 0 ||
     rows.blocker_rules.length > 0;
   const isHydrated = firstResult && (status.hasSynced === true || anyRow);
+  const isReady =
+    !overlayQ.isLoading &&
+    !journalQ.isLoading &&
+    !nodesQ.isLoading &&
+    !edgesQ.isLoading &&
+    !entriesQ.isLoading &&
+    !blocksQ.isLoading &&
+    !sprintsQ.isLoading &&
+    !membershipsQ.isLoading &&
+    !blockersQ.isLoading &&
+    !factsQ.isLoading &&
+    !settingsQ.isLoading;
 
   const overlay = useMemo<OverlayRead>(
     () => ({ byTable: overlayByTable, isLoading: overlayQ.isLoading, isFetching: overlayQ.isFetching }),
@@ -348,8 +396,8 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PrismsData>(
-    () => ({ factContext, tree: factContext.tree, rows, overlay, isFetching, isHydrated }),
-    [factContext, rows, overlay, isFetching, isHydrated],
+    () => ({ factContext, tree: factContext.tree, rows, overlay, journal, isFetching, isHydrated, isReady }),
+    [factContext, rows, overlay, journal, isFetching, isHydrated, isReady],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;

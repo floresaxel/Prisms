@@ -93,21 +93,21 @@ export function agendaLayout(width: number, span: number): AgendaLayout {
   return { stacked, narrow, perRow, rowCount, shownDays: perRow * rowCount, side: sideMode && !stacked };
 }
 
-/** An hour's height on the grid when there is room: the grid's natural size. */
-export const MAX_HOUR_PX = 44;
-/** …and the least it shrinks to; below this the page scrolls instead. */
-export const MIN_HOUR_PX = 20;
+/** An hour's height on the grid. The day is never squeezed to fit: it scrolls. */
+export const HOUR_PX = 44;
+/** The least a row's scrolling window onto the day is, however short the screen. */
+export const MIN_VIEW_PX = 220;
 
 /**
- * The hour height that lets the whole calendar fit the window without the page
- * scrolling: `avail` px from the calendar's top to the bottom of the screen,
- * `rows` grids of `hours` hours each, `chrome` px of everything in them that
- * is not hours (day headers, borders, the gaps between rows). Whole pixels, so
- * the hour lines stay crisp; never above `MAX_HOUR_PX`, never below `MIN_HOUR_PX`.
+ * How tall each row's window onto the day is, so the whole calendar fits the
+ * screen without the page scrolling: `avail` px from the calendar's top to the
+ * bottom of the screen, `rows` grids, `chrome` px of everything in them that
+ * does not scroll (day headers, borders, the gaps between rows). Never taller
+ * than the whole day (`full`), never shorter than `MIN_VIEW_PX`; whole pixels.
  */
-export function fitHourPx(avail: number, rows: number, hours: number, chrome: number): number {
-  if (!(avail > 0) || rows < 1 || hours < 1) return MAX_HOUR_PX;
-  return clamp(Math.floor((avail - chrome) / (rows * hours)), MIN_HOUR_PX, MAX_HOUR_PX);
+export function fitViewportPx(avail: number, rows: number, chrome: number, full: number): number {
+  if (!(avail > 0) || rows < 1) return full;
+  return clamp(Math.floor((avail - chrome) / rows), Math.min(MIN_VIEW_PX, full), full);
 }
 /**
  * Text metrics of an item on the grid (theme.css `.px-cal-block`): its padding

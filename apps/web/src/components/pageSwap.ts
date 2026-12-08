@@ -1,13 +1,13 @@
 /**
  * Moving between screens: the whole page area blurs out, the next screen's
- * chunk is made ready meanwhile, and the new screen blurs in already drawn.
+ * chunk is made ready meanwhile, the new screen commits behind the blur while
+ * its local reads and layout settle, and then it blurs in already drawn.
  *
- * Plain CSS classes on the page wrapper (`.px-page--out` / `.px-page--in` in
- * theme.css), not a View Transition: the out phase has to WAIT for the next
- * screen (its chunk, on a first visit), and only the real page — never the
- * Suspense skeleton — may be what blurs in. `screens.ts` makes a screen whose
- * chunk is here render without suspending, so the commit below draws the page
- * itself.
+ * Plain CSS classes on the page wrapper (`.px-page--out` / `.px-page--hold` /
+ * `.px-page--in` in theme.css), not a View Transition: the out phase has to
+ * WAIT for the next screen (its chunk, on a first visit), and the hold phase
+ * lets post-commit effects, screen-local reads and layout settle before
+ * blurring in so elements never appear top-to-bottom mid-fade.
  *
  * The very first screen — after a reload, or signing in — blurs in the same
  * way: `holdPage` keeps the page hidden and blurred from its first paint, and
@@ -18,36 +18,97 @@
  */
 import { flushSync } from 'react-dom';
 
+import type { ReadinessGate } from '@prisms/ui';
+
 /** Matches `px-page-out` in theme.css. */
 export const PAGE_OUT_MS = 112;
+/** Longest a screen swap waits for incoming content to settle before blurring in anyway. */
+export const PAGE_SETTLE_MAX_MS = 300;
 /** Matches `px-page-in` in theme.css (plus slack), for when animationend never comes. */
 const PAGE_IN_MS = 200;
 
-function skipMotion(): boolean {
+export function skipMotion(): boolean {
   return typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else window.setTimeout(resolve, 0);
+  });
+
+/**
+ * Wait briefly after a synchronous commit (`flushSync`) until:
+ *   1. one animation frame has run (flushing `useEffect`s, ResizeObservers, and
+ *      any screen-local queries they start);
+ *   2. every hold in `gate` (cold local queries, Suspense fallbacks, post-mount
+ *      syncs) has released; and
+ *   3. one final paint frame has run on the settled DOM.
+ * Always bounded by `maxWaitMs` so slow or offline screens never hang.
+ */
+export async function settleForSwap(
+  gate: ReadinessGate | null | undefined,
+  maxWaitMs: number,
+  isCurrent: () => boolean = () => true,
+): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  const firstBudget = Math.max(0, deadline - Date.now());
+  if (firstBudget <= 0) return;
+  await Promise.race([nextFrame(), wait(firstBudget)]);
+  while (isCurrent()) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    if (gate && gate.pending() > 0) {
+      await gate.whenReady(left);
+      if (!isCurrent()) return;
+    }
+    const rem = deadline - Date.now();
+    if (rem <= 0) break;
+    await Promise.race([nextFrame(), wait(rem)]);
+    if (!gate || gate.pending() === 0) break;
+  }
+}
+
+export interface PageSwapOptions {
+  /** Readiness gate scoped to `#px-page` so blur-in waits for screen-local reads. */
+  gate?: ReadinessGate | null;
+  /** Safety timeout (ms) for the post-commit settle wait. Defaults to `PAGE_SETTLE_MAX_MS`. */
+  settleMaxMs?: number;
+}
+
 /**
  * Blur `page` out, wait for `ready` (the next screen's chunk) and the out
- * phase, then `commit` (set the route) and blur the new screen in.
+ * phase, then `commit` (set the route), wait briefly for the incoming screen to
+ * settle while held blurred, and blur the new screen in.
  * `isCurrent` says whether this is still the latest navigation: a newer one
  * takes over from wherever this one is, and this one bows out.
  */
-export async function swapPage(page: HTMLElement | null, ready: Promise<unknown>, isCurrent: () => boolean, commit: () => void): Promise<void> {
+export async function swapPage(
+  page: HTMLElement | null,
+  ready: Promise<unknown>,
+  isCurrent: () => boolean,
+  commit: () => void,
+  options?: PageSwapOptions,
+): Promise<void> {
   if (!page || skipMotion()) {
     commit();
     return;
   }
   // a swap started before the first reveal also ends the boot state
-  page.classList.remove('px-page--in', 'px-page--boot');
+  page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold');
   page.classList.add('px-page--out');
   await Promise.all([ready.catch(() => undefined), wait(PAGE_OUT_MS)]);
   if (!isCurrent()) return;
 
-  flushSync(commit);
   page.classList.remove('px-page--out');
+  page.classList.add('px-page--hold');
+  flushSync(commit);
+  await settleForSwap(options?.gate, options?.settleMaxMs ?? PAGE_SETTLE_MAX_MS, isCurrent);
+  if (!isCurrent()) return;
+
+  page.classList.remove('px-page--hold');
   playIn(page, isCurrent);
 }
 
@@ -87,5 +148,5 @@ export function holdPage(page: HTMLElement): void {
 export function revealPage(page: HTMLElement): void {
   if (!page.classList.contains('px-page--boot')) return;
   page.classList.remove('px-page--boot');
-  playIn(page, () => !page.classList.contains('px-page--out'));
+  playIn(page, () => !page.classList.contains('px-page--out') && !page.classList.contains('px-page--hold'));
 }

@@ -22,7 +22,7 @@
  * its ends fade and blur while there is more that way (PopCard). Clicks inside stay off the
  * row (they never open the card).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Ic, type PromoteTarget } from '@prisms/ui';
@@ -31,6 +31,12 @@ import type { NewProjectApi } from './useNewProject';
 import { useScrollFade } from './useScrollFade';
 
 const POP_MAX_W = 380;
+/** How long the shrink-closed animation runs: matches `px-ppick-out` in theme.css. */
+export const POP_EXIT_MS = 140;
+
+function skipMotion(): boolean {
+  return typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /**
  * The popover (the card: border, shadow, blur strips) and its scrolling list. No
@@ -60,6 +66,24 @@ function PopCard({
     return () => cancelAnimationFrame(id);
   }, [popRef]);
   const ref = useScrollFade<HTMLDivElement>(40, popRef);
+  // Trap wheel scroll at either end of the dropdown list (paired with
+  // `overscroll-behavior: contain` in theme.css) so scrolling inside the open
+  // menu never scrolls the page behind it.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 1) return;
+      const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+      if ((d < 0 && el.scrollTop <= 0) || (d > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1)) {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [ref]);
   return (
     <div ref={popRef} {...rest}>
       <div ref={ref} className="px-rows-scroll px-ppick-list">
@@ -109,12 +133,14 @@ export function ProjectPicker({
   const nameOf = (t: PromoteTarget) => (labelOf ? labelOf(t) : t.title);
   const isMilestone = (t: PromoteTarget) => !labelOf && t.type === 'milestone';
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   // the "+ New project" form, shown in place of the list
   const [making, setMaking] = useState(false);
   const [name, setName] = useState('');
   const [roadmapId, setRoadmapId] = useState('');
   const [creating, setCreating] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  const focusOnOpen = useRef<'first' | 'last' | null>(null);
   // `top` opens it downward; `bottom` (from the viewport's bottom edge) opens it upward,
   // so it grows away from the trigger. `maxHeight` only when the room is tighter than the CSS cap.
   const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight?: number } | null>(null);
@@ -130,17 +156,79 @@ export function ProjectPicker({
     trigger.current?.focus();
   }
 
-  // every opening starts on the list, with a clean form
+  // Keep the popover mounted for POP_EXIT_MS on close so it can smoothly shrink
+  // back toward the trigger before unmounting (unless reduced motion is asked for).
   useEffect(() => {
-    if (!open) {
+    if (open) {
+      setMounted(true);
+      // every opening starts on the list, with a clean form
+      setMaking(false);
+      setName('');
+      return undefined;
+    }
+    if (skipMotion()) {
+      setMounted(false);
+      setPos(null);
+      return undefined;
+    }
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setPos(null);
+    }, POP_EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  // Clear form state once fully unmounted too (never mid-exit, so closing from
+  // "+ New project" keeps showing the form while shrinking).
+  useEffect(() => {
+    if (!mounted) {
       setMaking(false);
       setName('');
     }
-  }, [open]);
+  }, [mounted]);
 
   useEffect(() => {
     if (making) nameInput.current?.focus();
   }, [making]);
+
+  function focusItem(which: 'first' | 'last' | 'selected') {
+    const items = [...(pop.current?.querySelectorAll<HTMLButtonElement>('[role="option"], .px-ppick-add') ?? [])];
+    if (items.length === 0) return;
+    const target =
+      which === 'last'
+        ? items.at(-1)
+        : which === 'selected'
+          ? (items.find((el) => el.getAttribute('aria-selected') === 'true') ?? items[0])
+          : items[0];
+    target?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (!open || !pos || !focusOnOpen.current || !pop.current) return;
+    const dir = focusOnOpen.current;
+    focusOnOpen.current = null;
+    focusItem(dir === 'last' ? 'last' : 'selected');
+  }, [open, pos]);
+
+  function onMenuKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!open || making) return;
+    const items = [...(pop.current?.querySelectorAll<HTMLButtonElement>('[role="option"], .px-ppick-add') ?? [])];
+    if (items.length === 0) return;
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    const to =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight'
+        ? i < 0 ? 0 : Math.min(items.length - 1, i + 1)
+        : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+          ? i < 0 ? items.length - 1 : Math.max(0, i - 1)
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? items.length - 1
+              : null;
+    if (to === null) return;
+    e.preventDefault();
+    items[to]?.focus();
+  }
 
   async function make() {
     const t = name.trim();
@@ -170,7 +258,7 @@ export function ProjectPicker({
   // that fits stays below, and nothing flashes. The "+ New project" form can grow it,
   // so that is measured again too.
   useLayoutEffect(() => {
-    if (!pos || pos.top === undefined || !pop.current || !trigger.current) return;
+    if (!open || !pos || pos.top === undefined || !pop.current || !trigger.current) return;
     const r = trigger.current.getBoundingClientRect();
     const h = pop.current.offsetHeight;
     const below = window.innerHeight - r.bottom - 4 - EDGE;
@@ -181,7 +269,7 @@ export function ProjectPicker({
       return;
     }
     setPos({ left: pos.left, width: pos.width, bottom: window.innerHeight - r.top + 4, ...(h > above ? { maxHeight: above } : {}) });
-  }, [pos, making]);
+  }, [open, pos, making, targets.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -217,6 +305,9 @@ export function ProjectPicker({
     };
   }, [open]);
 
+  const show = (open || (mounted && !skipMotion())) && pos !== null;
+  const closing = !open;
+
   return (
     <>
       <button
@@ -232,28 +323,42 @@ export function ProjectPicker({
         disabled={disabled}
         title={title ?? (current ? nameOf(current) : undefined)}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          if (!open) {
+            focusOnOpen.current = e.key === 'ArrowUp' ? 'last' : 'first';
+            setOpen(true);
+          } else {
+            focusItem(e.key === 'ArrowUp' ? 'last' : 'selected');
+          }
+        }}
       >
         {current ? (
           <span className="px-ppick-tag">
             <span className="px-ppick-name">{nameOf(current)}</span>
-            {isMilestone(current) && <span className="px-ppick-kind">milestone</span>}
+            {isMilestone(current) && <span className="px-ppick-kind">task group</span>}
           </span>
         ) : (
           <span className="px-ppick-empty">{disabled ? emptyLabel : placeholder}</span>
         )}
         <Ic name="chevd" />
       </button>
-      {open &&
-        pos &&
+      {show &&
         createPortal(
           <PopCard
             popRef={pop}
-            className="px-ppick-pop px-rows--scroll"
+            className={`px-ppick-pop px-rows--scroll${closing ? ' px-ppick-pop--out' : ''}`}
             role={making ? 'group' : 'listbox'}
             aria-label={making ? 'New project' : 'Project'}
+            aria-hidden={closing || undefined}
+            inert={closing}
             data-side={pos.bottom !== undefined ? 'up' : 'down'}
+            data-align={variant === 'field' ? 'start' : 'end'}
+            data-state={closing ? 'closing' : 'open'}
             style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width, maxHeight: pos.maxHeight }}
-            onClick={(e) => e.stopPropagation()}
+            onClick={closing ? undefined : (e) => e.stopPropagation()}
+            onKeyDown={onMenuKeyDown}
           >
             {making && roadmap && newProject ? (
               <div className="px-ppick-new" data-testid={testId ? `${testId}-new` : undefined}>
@@ -272,9 +377,13 @@ export function ProjectPicker({
                     void make();
                   }}
                 />
-                {newProject.roadmaps.length > 1 && (
-                  <div className="px-ppick-new-rm" role="radiogroup" aria-label="In roadmap">
-                    <span className="px-ppick-new-lbl">In roadmap</span>
+                {newProject.roadmaps.length > 1 && (() => {
+                  const allVisions = newProject.roadmaps.every((r) => r.kind === 'vision');
+                  const allRoadmaps = newProject.roadmaps.every((r) => r.kind !== 'vision');
+                  const destLabel = allVisions ? 'In vision' : allRoadmaps ? 'In roadmap' : 'Place in';
+                  return (
+                  <div className="px-ppick-new-rm" role="radiogroup" aria-label={destLabel}>
+                    <span className="px-ppick-new-lbl">{destLabel}</span>
                     {newProject.roadmaps.map((r) => (
                       <button
                         key={r.id}
@@ -288,7 +397,8 @@ export function ProjectPicker({
                       </button>
                     ))}
                   </div>
-                )}
+                  );
+                })()}
                 <div className="px-ppick-new-act">
                   <button type="button" className="px-btn px-btn--sm" onClick={() => setMaking(false)}>
                     Back
@@ -329,7 +439,7 @@ export function ProjectPicker({
                     onClick={() => pick(t.id)}
                   >
                     <span className="px-ppick-name">{nameOf(t)}</span>
-                    {isMilestone(t) && <span className="px-ppick-kind">milestone</span>}
+                    {isMilestone(t) && <span className="px-ppick-kind">task group</span>}
                   </button>
                 ))}
                 {newProject && (

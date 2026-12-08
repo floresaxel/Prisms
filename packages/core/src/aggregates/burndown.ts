@@ -123,7 +123,7 @@ export function canonicalBurndown(inputs: BurndownInputs): BurndownValue {
 
   const scheduled = new Map<IsoDate, number>();
   for (const block of inputs.schedule_blocks ?? []) {
-    if (block.deleted_at !== null || block.status !== 'committed') continue;
+    if (block.deleted_at !== null || block.status !== 'committed' || block.task_id === null) continue;
     const day = bucketOf(block.starts_at, settings);
     scheduled.set(
       day,
@@ -168,6 +168,7 @@ export function incrementalBurndown(
 
   if (fact.kind === 'block') {
     const block = fact.row;
+    if (block.task_id === null) return prev;
     if (block.deleted_at !== null || block.status !== 'committed') {
       return canonicalBurndown(inputs);
     }

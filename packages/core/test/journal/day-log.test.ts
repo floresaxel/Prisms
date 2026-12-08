@@ -761,3 +761,72 @@ describe('timezone changes — a note beside the day, never time', () => {
     expect(md).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 });
+
+describe('unified timeblocks & breaks in day log', () => {
+  const day = '2026-05-08';
+
+  it('reads unified break timeblocks from schedule_blocks and deduplicates against legacy breaks rows', () => {
+    const unifiedBreak = makeBlock({
+      id: idOf(9001),
+      task_id: null,
+      block_kind: 'break',
+      title: 'Break',
+      planned_minutes: 10,
+      starts_at: '2026-05-08T18:26:00.000Z',
+      ends_at: '2026-05-08T18:40:00.000Z',
+    });
+    const legacyDuplicate = {
+      id: idOf(9001),
+      started_at: '2026-05-08T18:26:00.000Z',
+      ended_at: '2026-05-08T18:40:00.000Z',
+      planned_minutes: 10,
+      deleted_at: null,
+    };
+    const log = computeDayLog({
+      date: day,
+      nodes: [],
+      blocks: [unifiedBreak],
+      breaks: [legacyDuplicate],
+      ...settings,
+    })!;
+    expect(log.breaks).toHaveLength(1);
+    expect(log.breaks![0]).toEqual({
+      break_id: unifiedBreak.id,
+      started_at: unifiedBreak.starts_at,
+      ended_at: unifiedBreak.ends_at,
+      minutes: 14,
+      planned_minutes: 10,
+    });
+    expect(log.scheduled).toHaveLength(0);
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+  });
+
+  it('includes non-task blocked-off timeblocks in scheduled log with task_id: null and renders cleanly in markdown', () => {
+    const blocked = makeBlock({
+      id: idOf(9002),
+      task_id: null,
+      block_kind: 'timeblock',
+      title: 'Dentist appointment',
+      blocks_others: true,
+      starts_at: '2026-05-08T14:00:00.000Z',
+      ends_at: '2026-05-08T15:00:00.000Z',
+    });
+    const log = computeDayLog({
+      date: day,
+      nodes: [],
+      blocks: [blocked],
+      ...settings,
+    })!;
+    expect(log.scheduled).toHaveLength(1);
+    expect(log.scheduled[0]).toMatchObject({
+      block_id: blocked.id,
+      task_id: null,
+      title: 'Dentist appointment',
+      blocks_others: true,
+      done: false,
+    });
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+    const md = renderDayLogMarkdown(log, { timezone: NY });
+    expect(md).toContain('- 10:00–11:00 Dentist appointment (blocked)');
+  });
+});

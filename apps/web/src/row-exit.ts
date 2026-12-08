@@ -30,16 +30,18 @@
  */
 
 import { COMPLETE_CLOSE_AT_MS, COMPLETE_CLOSE_MS, runGlass } from './complete-glass';
-import { playCompleteSound, playReopenSound, primeCompleteSound } from './complete-sound';
+import { playCompleteSound, playReopenSound, primeCompleteSound, whenCompleteSoundReady } from './complete-sound';
 
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
 
 const CARD_CLASS = 'px-run-card';
-const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}`;
-/** Containers whose children can animate in: lists, and the stack of running cards. */
-const LIST_SELECTOR = 'ul, ol, [data-card-list]';
+const BANNER_CLASS = 'px-day-banner';
+const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}, .${BANNER_CLASS}`;
+/** Containers whose children can animate in: lists, the stack of running cards, and My Day status banners. */
+const LIST_SELECTOR = 'ul, ol, [data-card-list], [data-banner-list]';
 const GHOST_CLASS = 'px-row-ghost';
+export const CARD_FADE_AT = 0.45;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -64,7 +66,7 @@ function ghostOf(row: HTMLElement): HTMLElement {
       (dst as HTMLTextAreaElement | HTMLSelectElement).value = src.value;
     }
   });
-  ghost.classList.remove(ROW_ENTER_CLASS);
+  ghost.classList.remove(ROW_ENTER_CLASS, 'px-trow--flipping', 'px-trow--flip-lead');
   ghost.classList.add(GHOST_CLASS);
   ghost.setAttribute('aria-hidden', 'true');
   ghost.setAttribute('inert', '');
@@ -153,6 +155,31 @@ function soundMarks(play: () => void) {
 }
 
 const completing = soundMarks(() => playCompleteSound());
+const clockingIn = new Map<string, number>();
+
+/**
+ * Call right before clocking into a task so its running-timer card still
+ * animates into My Day's card stack even when clocked in right after navigating.
+ */
+export function markClockedIn(taskId: string): void {
+  clockingIn.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
+}
+
+function takeClockIn(card: HTMLElement): boolean {
+  if (clockingIn.size === 0) return false;
+  const now = Date.now();
+  for (const [id, until] of clockingIn) {
+    if (until < now) {
+      clockingIn.delete(id);
+      continue;
+    }
+    if (card.querySelector(`[data-task="${id}"], [data-testid="run-clock-out-${id}"]`)) {
+      clockingIn.delete(id);
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Call from the click that checks a task off: its row leaves with the completion
@@ -187,17 +214,30 @@ export function markReopened(taskId: string): void {
   reopening.mark(taskId);
 }
 
-/** Dress a ghost as a completed task: a filled, drawn check, with the check-off sound peaking as it fills. (The glass runs once it is in place.) */
+/** Dress a ghost as a completed task: a filled, drawn check, with the check-off sound peaking as it fills. */
 function celebrate(ghost: HTMLElement, ding: boolean): void {
-  ghost.classList.add(DONE_CLASS);
-  ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
-  if (ding) playCompleteSound(CHECK_FULL_MS);
+  const run = () => {
+    if (!ghost.isConnected) return;
+    ghost.classList.add(DONE_CLASS);
+    ghost.querySelector('.px-ckb')?.classList.add('px-ckb--done');
+    if (ding) playCompleteSound(CHECK_FULL_MS);
+    runGlass(ghost);
+    collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
+  };
+  if (ding && typeof whenCompleteSoundReady === 'function') whenCompleteSoundReady(run);
+  else run();
 }
 
 /** Dress a reopened task's done-row ghost: its check drains, with the reopen sound peaking as it empties. */
 function uncelebrate(ghost: HTMLElement, sound: boolean): void {
-  ghost.classList.add(UNDONE_CLASS);
-  if (sound) playReopenSound(CHECK_EMPTY_MS);
+  const run = () => {
+    if (!ghost.isConnected) return;
+    ghost.classList.add(UNDONE_CLASS);
+    if (sound) playReopenSound(CHECK_EMPTY_MS);
+    collapse(ghost, REOPEN_HOLD_MS);
+  };
+  if (sound && typeof whenCompleteSoundReady === 'function') whenCompleteSoundReady(run);
+  else run();
 }
 
 function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
@@ -224,14 +264,13 @@ export const CARD_ENTER_MS = 380;
 export const CARD_RING_MS = 900;
 /** Clocked out, it lets go: fades and draws back first, then the space closes. */
 export const CARD_EXIT_MS = 360;
-const CARD_FADE_AT = 0.45;
 
 function boxOf(cs: CSSStyleDeclaration, h: number): Keyframe {
   return { height: `${h}px`, marginTop: cs.marginTop, marginBottom: cs.marginBottom };
 }
 const NO_BOX: Keyframe = { height: '0px', marginTop: '0px', marginBottom: '0px' };
 
-function arrive(card: HTMLElement): void {
+function arrive(card: HTMLElement, withRing = true): void {
   const h = card.getBoundingClientRect().height;
   if (!(h > 0)) return;
   const cs = getComputedStyle(card);
@@ -248,6 +287,7 @@ function arrive(card: HTMLElement): void {
   const done = () => card.classList.remove(ROW_ENTER_CLASS);
   grow.onfinish = done;
   grow.oncancel = done;
+  if (!withRing) return;
   const banner = card.firstElementChild;
   if (!(banner instanceof HTMLElement)) return;
   const own = getComputedStyle(banner);
@@ -309,7 +349,7 @@ export const ROW_ENTER_MAX = 3;
 export const ROW_ENTER_CLASS = 'px-row-in';
 export const ROW_ENTER_END = 'px-row-in-end';
 
-const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}`;
+const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}, .${BANNER_CLASS}`;
 
 /** Open `row` into its list; false when it can't (not laid out: a folded list). */
 function open(row: HTMLElement): boolean {
@@ -371,18 +411,27 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       });
     }
     for (const [list, rows] of added) {
+      const isCardStack = list.hasAttribute('data-card-list');
+      const isBannerList = list.hasAttribute('data-banner-list');
       // (a break resumed brings every card back at once, and each of them should arrive)
-      if (list.dataset.rowExit === 'off' || (rows.length > ROW_ENTER_MAX && !list.hasAttribute('data-card-list'))) continue;
-      if (!(now - (seen.get(list) ?? now) >= ROW_ENTER_SETTLED_MS)) continue;
+      if (list.dataset.rowExit === 'off' || (rows.length > ROW_ENTER_MAX && !isCardStack)) continue;
+      const settled = now - (seen.get(list) ?? now) >= (isBannerList ? 100 : ROW_ENTER_SETTLED_MS);
       const gone = left.get(list);
       for (const row of rows) {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
         if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
         if (row.classList.contains(CARD_CLASS)) {
-          arrive(row);
+          if (!settled && !takeClockIn(row)) continue;
+          arrive(row, true);
           continue;
         }
+        if (row.classList.contains(BANNER_CLASS)) {
+          if (!settled) continue;
+          arrive(row, false);
+          continue;
+        }
+        if (!settled) continue;
         open(row);
       }
     }
@@ -407,14 +456,10 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         // a reopened task's DONE row (the one with the green check) is the one that drains
         const reopened = !done && node.querySelector('.px-ckb--done') ? reopening.take(node) : null;
         const ghost = ghostOf(node);
-        if (completion) celebrate(ghost, completion.ding);
-        if (reopened) uncelebrate(ghost, reopened.sound);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
-        if (done) {
-          runGlass(ghost);
-          collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-        } else if (ghost.classList.contains(CARD_CLASS)) depart(ghost);
-        else if (reopened) collapse(ghost, REOPEN_HOLD_MS);
+        if (completion) celebrate(ghost, completion.ding);
+        else if (reopened) uncelebrate(ghost, reopened.sound);
+        else if (ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS)) depart(ghost);
         else collapse(ghost);
       });
     }

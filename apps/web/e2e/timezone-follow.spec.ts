@@ -53,10 +53,16 @@ test('the account follows the device’s timezone mid-session; logged time stays
 
   const [v, r, p, task, entry] = Array.from({ length: 5 }, () => randomUUID());
   const startedAt = new Date(Date.now() - 90 * 60_000).toISOString(); // clocked in 90 minutes ago
+  // The journal day rolls at the day-reset hour (4am by default) in the zone the log is
+  // read in — Los Angeles. Between 4:00 and 5:30 there the session would start in
+  // YESTERDAY's day and today's log would have none; roll the day 2 h before now instead,
+  // so the session and the zone change both land in today's log whatever the time.
+  const laHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(Date.now() - 2 * 3_600_000));
   const res = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
+        cmd('settings.update', { day_reset_hour: laHour }),
         cmd('node.create', { id: v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
         cmd('node.create', { id: r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: v }),
         cmd('node.create', { id: p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: r }),

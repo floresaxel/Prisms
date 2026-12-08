@@ -96,7 +96,7 @@ export function buildFactContext(rows: FactRows): FactContext {
   // not facts — they never make a task `scheduled`)
   const committedEndsMs = new Map<Uuid, number[]>();
   for (const block of live(rows.schedule_blocks)) {
-    if (block.status !== 'committed') continue;
+    if (block.status !== 'committed' || block.task_id === null) continue;
     const ends = isoToEpochMillis(block.ends_at);
     const list = committedEndsMs.get(block.task_id);
     if (list) list.push(ends);

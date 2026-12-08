@@ -163,7 +163,7 @@ test('take a break from the clock-out review, get asked back, and it is logged',
       .toEqual([ids.a, ids.b].sort());
     // recorded as a break: ~6 min (5 planned + ~1 over) — and NOT as note text
     const breakMinutes = async () =>
-      (await sql`SELECT round(extract(epoch FROM ended_at - started_at) / 60)::int AS m, planned_minutes AS p FROM breaks WHERE user_id = ${userId} AND deleted_at IS NULL ORDER BY started_at`).map((r) => `m${r['m']}/p${r['p']}`);
+      (await sql`SELECT round(extract(epoch FROM ends_at - starts_at) / 60)::int AS m, planned_minutes AS p FROM schedule_blocks WHERE user_id = ${userId} AND block_kind = 'break' AND deleted_at IS NULL ORDER BY starts_at`).map((r) => `m${r['m']}/p${r['p']}`);
     await expect.poll(breakMinutes, { timeout: 20_000 }).toEqual(['m6/p5']);
     expect((await sql`SELECT count(*)::int AS n FROM journal_entries WHERE user_id = ${userId}`)[0]!['n']).toBe(0);
 

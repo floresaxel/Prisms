@@ -15,6 +15,7 @@ import { addMinutes } from '../time/duration';
 import type { Instant } from '../time/instant';
 
 import type { FactContext } from './context';
+import { taskBlockedByRoadmapMilestone } from './milestones';
 import { evaluateBlockerRules, type PredicateInterpolation } from './predicate';
 
 export type TaskStatus =
@@ -85,7 +86,7 @@ export function dependencyBlocked(
       return true;
     }
   }
-  return false;
+  return taskBlockedByRoadmapMilestone(task, ctx.tree, ctx.edgeIndex);
 }
 
 /** §7.1 isBlocked: dependency gate, then declarative blocker rules (§9.2). */

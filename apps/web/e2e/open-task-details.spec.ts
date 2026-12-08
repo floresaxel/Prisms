@@ -2,8 +2,8 @@
  * Places that only MENTION a task open its details card when the task is clicked:
  *   - a "Review later" session on the Review tab (its task's name, `sr-open-<entry>`);
  *   - the journal's day log — a Scheduled block's name (`daylog-sched-open-<block>`)
- *     and a Clocked task row (`daylog-clock-task-<task>`) — on the Journal screen
- *     and in the Agenda's note panel.
+ *     and a Clocked task row (`daylog-clock-task-<task>`) — on the Journal screen.
+ *     The Agenda's note panel is the note alone: no day log there.
  * Closing the card leaves the page as it was (the review item is still there).
  *
  * Requires the live stack (see playwright.config.ts).
@@ -90,17 +90,9 @@ test('a task named in a review item or the day log opens its details card', asyn
   await page.getByTestId(`daylog-clock-task-${clocked}`).click();
   await cardShows(page, 'Long run');
 
-  // ── Agenda's note panel: the same day log, the same links ──
-  // (its note is the CALENDAR day; between midnight and the 4 AM reset that is
-  // not the day the session landed on, so only check it past that)
-  const localHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(Date.now()));
-  if (localHour >= 5) {
-    await goto(page, 'agenda');
-    const row = page.getByTestId(`daylog-clock-task-${clocked}`);
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await row.click();
-    await cardShows(page, 'Long run');
-    await page.getByTestId(`daylog-sched-open-${block}`).click();
-    await cardShows(page, 'Stretch routine');
-  }
+  // ── Agenda's note panel: the note alone — the day log is the Journal tab's ──
+  await goto(page, 'agenda');
+  await expect(page.getByTestId('journal-title')).toBeVisible({ timeout: 30_000 }); // the note is up
+  await expect(page.getByTestId('daylog')).toHaveCount(0);
+  await expect(page.getByTestId(`daylog-clock-task-${clocked}`)).toHaveCount(0);
 });

@@ -4,7 +4,8 @@
 import { buildTreeIndex, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
-import { ALL_TASKS_PIN_ATTR, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin } from '../src/all-tasks';
+import { ALL_TASKS_PIN_ATTR, BY_DATE_MIN_HEIGHT_PX, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin } from '../src/all-tasks';
+import { UNIVERSAL_PIN_ATTR } from '../src/myday-lists';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -66,5 +67,18 @@ describe('modes and the pin', () => {
     expect(isPinnedOnAllTasks(pinned)).toBe(true);
     expect(pinned.attributes).toEqual({ location: 'Desk', myday_pins: ['available'], [ALL_TASKS_PIN_ATTR]: true });
     expect(withAllTasksPin(pinned, false)).toEqual(task.attributes);
+  });
+
+  it('treats universal attributes.pinned as pinned on By date and clears it on unpin', () => {
+    const uni = { ...ids.t2, attributes: { location: 'Studio', [UNIVERSAL_PIN_ATTR]: true } } as Node;
+    expect(isPinnedOnAllTasks(uni)).toBe(true);
+    expect(withAllTasksPin(uni, false)).toEqual({ location: 'Studio' });
+  });
+
+  it('fits By date height dynamically to available space with a safe floor', () => {
+    expect(fitByDateHeightPx(640)).toBe(640);
+    expect(fitByDateHeightPx(640.7, 20)).toBe(620);
+    expect(fitByDateHeightPx(90)).toBe(BY_DATE_MIN_HEIGHT_PX);
+    expect(fitByDateHeightPx(Number.NaN)).toBeUndefined();
   });
 });

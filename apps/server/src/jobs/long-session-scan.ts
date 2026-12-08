@@ -1,12 +1,12 @@
 /**
  * timer.long_session_scan (cron 15 min): flag sessions that ran past 6 h and
- * clock out ones still running past 24 h — the decision is core's pure
+ * clock out ones still running past 12 h — the decision is core's pure
  * `planLongSessionScan`; this module only loads the facts and applies it.
  *
  * - > 6 h  → a `long_session` review item (kind over_6h, warning) asking the
  *            user to confirm the time, plus one push notification while the
  *            timer is still running.
- * - > 24 h → the entry is closed at exactly started_at + 24 h, a review item
+ * - > 12 h → the entry is closed at exactly started_at + 12 h, a review item
  *            (kind auto_clock_out) says so, and an open over_6h item for the
  *            same entry is dismissed (superseded).
  *

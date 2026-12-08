@@ -16,7 +16,18 @@
  * - "% done" is weighted by estimate_minutes, an unestimated task weighing 1.
  * Habit-spawned tasks are parentless (I3), so they never sit under a vision.
  */
-import { childrenOf, taskWeight, type Node, type NodeType, type TreeIndex } from '@prisms/core';
+import {
+  childrenOf,
+  descendantsOf,
+  isImplicitDefaultRoadmap,
+  readRoadmapOrGroupId,
+  taskWeight,
+  visionCompletion,
+  type Edge,
+  type Node,
+  type NodeType,
+  type TreeIndex,
+} from '@prisms/core';
 
 /** What a block's WIDTH stands for. Its progress bar is always "% done". */
 export const SHAPE_METRICS = [
@@ -25,6 +36,43 @@ export const SHAPE_METRICS = [
   { value: 'all', label: 'All tasks' },
 ] as const;
 export type ShapeMetric = (typeof SHAPE_METRICS)[number]['value'];
+
+export interface ShapeOrInfo {
+  readonly groupId: string;
+  readonly leading: boolean;
+  readonly count: number;
+}
+
+export type ShapeStage = 0 | 1 | 2 | 3;
+
+export interface ShapeDefinition {
+  /**
+   * How many child layers beneath this node are populated (0..3):
+   * 0 = vision only (no prisms/roadmaps)
+   * 1 = prisms present, missing projects and tasks
+   * 2 = projects present, missing tasks
+   * 3 = tasks populated (crisp full definition)
+   */
+  readonly stage: ShapeStage;
+  /** Normalized definition 0..1 (`stage / 3`). */
+  readonly sharpness: number;
+  /** SVG Gaussian blur stdDeviation for the sunburst centre pentagon (0 = crisp). */
+  readonly sunburstBlur: number;
+  /** CSS blur in px for the icicle root shape/bar (0 = crisp). */
+  readonly icicleBlur: number;
+  readonly roadmaps: number;
+  readonly projects: number;
+  readonly hasRoadmaps: boolean;
+  readonly hasProjects: boolean;
+  readonly hasTasks: boolean;
+}
+
+const STAGE_BLUR: Record<ShapeStage, { sunburst: number; icicle: number }> = {
+  0: { sunburst: 9, icicle: 7 },
+  1: { sunburst: 5, icicle: 4 },
+  2: { sunburst: 2, icicle: 1.75 },
+  3: { sunburst: 0, icicle: 0 },
+};
 
 export interface ShapeNode {
   readonly node: Node;
@@ -42,6 +90,8 @@ export interface ShapeNode {
   /** Completion weights, as aggregates/completion defines them. */
   readonly doneWeight: number;
   readonly totalWeight: number;
+  /** Present on roadmap nodes belonging to a multi-roadmap OR group. */
+  readonly or?: ShapeOrInfo | null;
 }
 
 /** Built bottom-up, so the totals are written once while the node is still private. */
@@ -51,6 +101,15 @@ type Growing = { -readonly [K in keyof ShapeNode]: ShapeNode[K] } & { children: 
 export function buildShape(tree: TreeIndex, visionId: string): ShapeNode | null {
   const root = tree.byId.get(visionId);
   return root ? grow(tree, root, null, 0) : null;
+}
+
+function addTotals(target: Growing, child: ShapeNode): void {
+  target.tasks += child.tasks;
+  target.openTasks += child.openTasks;
+  target.openMinutes += child.openMinutes;
+  target.openUnestimated += child.openUnestimated;
+  target.doneWeight += child.doneWeight;
+  target.totalWeight += child.totalWeight;
 }
 
 function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: number): ShapeNode {
@@ -80,18 +139,90 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
     }
     return self;
   }
+
+  const orById = new Map<string, ShapeOrInfo>();
+  if (node.node_type === 'vision') {
+    const vc = visionCompletion(node.id, tree);
+    for (const g of vc.orGroups) {
+      for (const r of g.roadmaps) {
+        orById.set(r.id, { groupId: g.groupId, leading: r.id === g.leadingId, count: g.roadmaps.length });
+      }
+    }
+  }
+
   for (const child of childrenOf(tree, node.id)) {
     if (child.node_type === 'task' && child.completion_disposition === 'obsolete') continue;
+    // Collapse auto-created hidden default roadmaps so direct projects sit straight under their vision.
+    if (node.node_type === 'vision' && isImplicitDefaultRoadmap(child)) {
+      for (const directChild of childrenOf(tree, child.id)) {
+        const c = grow(tree, directChild, self, depth + 1);
+        self.children.push(c);
+        self.tasks += c.tasks;
+        self.openTasks += c.openTasks;
+        self.openMinutes += c.openMinutes;
+        self.openUnestimated += c.openUnestimated;
+        self.doneWeight += c.doneWeight;
+        self.totalWeight += c.totalWeight;
+      }
+      continue;
+    }
     const c = grow(tree, child, self, depth + 1);
+    const orInfo = orById.get(child.id);
+    if (orInfo) (c as Growing).or = orInfo;
     self.children.push(c);
-    self.tasks += c.tasks;
-    self.openTasks += c.openTasks;
-    self.openMinutes += c.openMinutes;
-    self.openUnestimated += c.openUnestimated;
-    self.doneWeight += c.doneWeight;
-    self.totalWeight += c.totalWeight;
+    // Vision totals count standalone roadmaps + only the leading path of each OR group.
+    if (node.node_type === 'vision' && orInfo && !orInfo.leading) continue;
+    addTotals(self, c);
   }
   return self;
+}
+
+/** Layer completeness & visual sharpness for `item` (0 = unformed vision only → 3 = full crisp definition). */
+export function shapeDefinition(item: ShapeNode): ShapeDefinition {
+  const type = item.node.node_type;
+  let roadmaps = 0;
+  let projects = 0;
+  let hasRoadmaps = false;
+  let hasProjects = false;
+  let hasTasks = item.tasks > 0;
+  let stage: ShapeStage = 3;
+
+  if (type === 'vision') {
+    const rmNodes = item.children.filter((c) => c.node.node_type === 'roadmap');
+    const directProjects = item.children.filter((c) => c.node.node_type === 'project');
+    roadmaps = rmNodes.length;
+    projects = directProjects.length;
+    for (const r of rmNodes) projects += r.children.filter((p) => p.node.node_type === 'project').length;
+    hasRoadmaps = roadmaps > 0 || projects > 0;
+    hasProjects = projects > 0;
+    hasTasks = item.tasks > 0 || item.children.some((c) => c.tasks > 0);
+    stage = hasTasks ? 3 : hasProjects ? 2 : hasRoadmaps ? 1 : 0;
+  } else if (type === 'roadmap') {
+    roadmaps = 1;
+    projects = item.children.filter((c) => c.node.node_type === 'project').length;
+    hasRoadmaps = true;
+    hasProjects = projects > 0;
+    stage = !hasProjects ? 1 : !hasTasks ? 2 : 3;
+  } else if (type === 'project' || type === 'milestone') {
+    roadmaps = 1;
+    projects = 1;
+    hasRoadmaps = true;
+    hasProjects = true;
+    stage = !hasTasks ? 2 : 3;
+  }
+
+  const blur = STAGE_BLUR[stage];
+  return {
+    stage,
+    sharpness: stage / 3,
+    sunburstBlur: blur.sunburst,
+    icicleBlur: blur.icicle,
+    roadmaps,
+    projects,
+    hasRoadmaps,
+    hasProjects,
+    hasTasks,
+  };
 }
 
 export function shapeValue(item: ShapeNode, metric: ShapeMetric): number {
@@ -137,8 +268,22 @@ export interface ShapeCell {
  */
 export function layoutShape(focus: ShapeNode, metric: ShapeMetric): ShapeCell[] {
   const cells: ShapeCell[] = [];
+  // When no tasks exist yet under `focus`, lay out existing structural layers
+  // (prisms, projects, milestones) equally so outer layers appear immediately.
+  const structural = focus.tasks === 0 && focus.children.every((c) => c.tasks === 0);
   const place = (item: ShapeNode, x: number, w: number, row: number) => {
     cells.push({ item, x, w, row });
+    if (structural) {
+      const count = item.children.length;
+      if (count === 0) return;
+      const cw = w / count;
+      let cx = x;
+      for (const c of item.children) {
+        place(c, cx, cw, row + 1);
+        cx += cw;
+      }
+      return;
+    }
     let total = 0;
     for (const c of item.children) total += shapeValue(c, metric);
     let cx = x;
@@ -156,7 +301,7 @@ const PLURAL: Record<NodeType, string> = {
   vision: 'Visions',
   roadmap: 'Roadmaps',
   project: 'Projects',
-  milestone: 'Milestones',
+  milestone: 'Task groups',
   task: 'Tasks',
   activity: 'Activities',
 };
@@ -164,7 +309,7 @@ const SINGULAR: Record<NodeType, string> = {
   vision: 'Vision',
   roadmap: 'Roadmap',
   project: 'Project',
-  milestone: 'Milestone',
+  milestone: 'Task group',
   task: 'Task',
   activity: 'Activity',
 };
@@ -448,6 +593,19 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     if (n.completed_at !== null) return 'done';
     return n.estimate_minutes === null ? 'no estimate' : `${shortMinutes(n.estimate_minutes)} est.`;
   }
+  if (item.tasks === 0) {
+    const def = shapeDefinition(item);
+    if (n.node_type === 'vision') {
+      if (!def.hasRoadmaps) return 'No prisms yet';
+      if (!def.hasProjects) return `${def.roadmaps} prism${def.roadmaps === 1 ? '' : 's'} · no projects yet`;
+      return `${def.projects} project${def.projects === 1 ? '' : 's'} · no tasks yet`;
+    }
+    if (n.node_type === 'roadmap') {
+      if (!def.hasProjects) return 'No projects yet';
+      return `${def.projects} project${def.projects === 1 ? '' : 's'} · no tasks yet`;
+    }
+    return 'No tasks yet';
+  }
   const pct = `${donePercentLabel(item)}% done`;
   switch (metric) {
     case 'open':
@@ -457,4 +615,207 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     case 'all':
       return `${pct} · ${item.tasks} task${item.tasks === 1 ? '' : 's'}`;
   }
+}
+
+// --- alternate OR-plan roadmap cloning --------------------------------------
+
+export interface ClonedNodeSpec {
+  readonly sourceId: string;
+  readonly id: string;
+  readonly parentId: string;
+  readonly nodeType: 'roadmap' | 'project' | 'milestone' | 'task';
+  readonly title: string;
+  readonly description: string;
+  readonly sortOrder: string;
+  readonly startDate: string | null;
+  readonly dueDate: string | null;
+  readonly estimateMinutes: number | null;
+  readonly attributes: Record<string, unknown>;
+}
+
+export interface ClonedEdgeSpec {
+  readonly id: string;
+  readonly predecessorId: string;
+  readonly successorId: string;
+  readonly edgeType: Edge['edge_type'];
+  readonly lagMinutes: number;
+}
+
+export interface RoadmapClonePlan {
+  readonly sourceRoadmap: Node;
+  readonly visionId: string;
+  readonly orGroupId: string;
+  readonly needsSourceGroupUpdate: boolean;
+  readonly sourceUpdatedAttributes: Record<string, unknown>;
+  readonly newRoadmapId: string;
+  readonly nodes: readonly ClonedNodeSpec[];
+  readonly edges: readonly ClonedEdgeSpec[];
+  readonly nodeIdMap: ReadonlyMap<string, string>;
+  readonly counts: {
+    readonly projects: number;
+    readonly milestones: number;
+    readonly tasks: number;
+    readonly edges: number;
+    readonly outcomes: number;
+  };
+}
+
+/** Suggest a non-colliding "(OR)" title for an alternate roadmap under the same vision. */
+export function nextAlternateTitle(sourceTitle: string, siblings: readonly Pick<Node, 'title'>[]): string {
+  const base = sourceTitle.replace(/\s*\(OR(?:\s+\d+)?\)\s*$/, '').trim() || sourceTitle.trim();
+  const taken = new Set(siblings.map((s) => s.title.trim().toLowerCase()));
+  const first = `${base} (OR)`;
+  if (!taken.has(first.toLowerCase())) return first;
+  for (let n = 2; n < 100; n += 1) {
+    const candidate = `${base} (OR ${n})`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${base} (OR ${siblings.length + 1})`;
+}
+
+function cloneRoadmapAttributes(
+  sourceAttrs: Record<string, unknown>,
+  sourceRoadmapId: string,
+  orGroupId: string,
+  mintId: () => string,
+): { attributes: Record<string, unknown>; outcomeIdMap: Map<string, string>; outcomesCount: number } {
+  const outcomeIdMap = new Map<string, string>();
+  const rawOutcomes = sourceAttrs['outcomes'];
+  let clonedOutcomes: Record<string, unknown>[] | undefined;
+  if (Array.isArray(rawOutcomes)) {
+    clonedOutcomes = [];
+    for (const item of rawOutcomes) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const oldId = typeof obj['id'] === 'string' ? obj['id'] : '';
+      const freshId = mintId();
+      if (oldId) outcomeIdMap.set(oldId, freshId);
+      clonedOutcomes.push({ ...obj, id: freshId });
+    }
+  }
+  const attributes: Record<string, unknown> = {
+    ...sourceAttrs,
+    or_group_id: orGroupId,
+    alternate_of_id: sourceRoadmapId,
+    ...(clonedOutcomes !== undefined ? { outcomes: clonedOutcomes } : {}),
+  };
+  return { attributes, outcomeIdMap, outcomesCount: clonedOutcomes?.length ?? 0 };
+}
+
+/**
+ * Plan a complete offline-first duplication of `sourceRoadmapId` as an alternate
+ * OR plan under the same vision: roadmap + outcomes/attributes, projects (with
+ * remapped `outcome_id`), milestones, non-obsolete tasks (starting open), and
+ * internal dependency edges.
+ */
+export function planRoadmapClone(
+  tree: TreeIndex,
+  edges: readonly Edge[],
+  sourceRoadmapId: string,
+  opts: { title: string; sortOrder: string; mintId: () => string },
+): RoadmapClonePlan | null {
+  const source = tree.byId.get(sourceRoadmapId);
+  if (!source || source.node_type !== 'roadmap' || !source.parent_id) return null;
+
+  const existingGroup = readRoadmapOrGroupId(source);
+  const orGroupId = existingGroup ?? opts.mintId();
+  const needsSourceGroupUpdate = existingGroup === null;
+  const sourceUpdatedAttributes: Record<string, unknown> = {
+    ...source.attributes,
+    or_group_id: orGroupId,
+  };
+
+  const newRoadmapId = opts.mintId();
+  const { attributes: roadmapAttrs, outcomeIdMap, outcomesCount } = cloneRoadmapAttributes(
+    source.attributes,
+    source.id,
+    orGroupId,
+    opts.mintId,
+  );
+
+  const nodeIdMap = new Map<string, string>([[source.id, newRoadmapId]]);
+  const nodes: ClonedNodeSpec[] = [
+    {
+      sourceId: source.id,
+      id: newRoadmapId,
+      parentId: source.parent_id,
+      nodeType: 'roadmap',
+      title: opts.title,
+      description: source.description,
+      sortOrder: opts.sortOrder,
+      startDate: null,
+      dueDate: null,
+      estimateMinutes: null,
+      attributes: roadmapAttrs,
+    },
+  ];
+
+  let projects = 0;
+  let milestones = 0;
+  let tasks = 0;
+
+  // `descendantsOf` visits depth-first pre-order (parents strictly before children).
+  for (const n of descendantsOf(tree, source.id)) {
+    if (n.node_type === 'task' && n.completion_disposition === 'obsolete') continue;
+    if (n.node_type !== 'project' && n.node_type !== 'milestone' && n.node_type !== 'task') continue;
+    const mappedParent = n.parent_id ? nodeIdMap.get(n.parent_id) : undefined;
+    if (!mappedParent) continue;
+
+    const copyId = opts.mintId();
+    nodeIdMap.set(n.id, copyId);
+
+    const attrs: Record<string, unknown> = { ...n.attributes };
+    if (n.node_type === 'project' && typeof attrs['outcome_id'] === 'string') {
+      const mappedOutcome = outcomeIdMap.get(attrs['outcome_id']);
+      if (mappedOutcome) attrs['outcome_id'] = mappedOutcome;
+    }
+
+    if (n.node_type === 'project') projects += 1;
+    else if (n.node_type === 'milestone') milestones += 1;
+    else tasks += 1;
+
+    nodes.push({
+      sourceId: n.id,
+      id: copyId,
+      parentId: mappedParent,
+      nodeType: n.node_type,
+      title: n.title,
+      description: n.description,
+      sortOrder: n.sort_order,
+      startDate: n.start_date,
+      dueDate: n.due_date,
+      estimateMinutes: n.estimate_minutes !== null && n.estimate_minutes > 0 ? n.estimate_minutes : null,
+      attributes: attrs,
+    });
+  }
+
+  const clonedEdges: ClonedEdgeSpec[] = [...edges]
+    .filter((e) => e.deleted_at === null && nodeIdMap.has(e.predecessor_id) && nodeIdMap.has(e.successor_id))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((e) => ({
+      id: opts.mintId(),
+      predecessorId: nodeIdMap.get(e.predecessor_id)!,
+      successorId: nodeIdMap.get(e.successor_id)!,
+      edgeType: e.edge_type,
+      lagMinutes: e.lag_minutes,
+    }));
+
+  return {
+    sourceRoadmap: source,
+    visionId: source.parent_id,
+    orGroupId,
+    needsSourceGroupUpdate,
+    sourceUpdatedAttributes,
+    newRoadmapId,
+    nodes,
+    edges: clonedEdges,
+    nodeIdMap,
+    counts: {
+      projects,
+      milestones,
+      tasks,
+      edges: clonedEdges.length,
+      outcomes: outcomesCount,
+    },
+  };
 }

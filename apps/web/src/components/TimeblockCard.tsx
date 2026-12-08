@@ -1,0 +1,625 @@
+/**
+ * Reimagined Timeblock creation popover & edit inspector card for the Agenda.
+ *
+ * Supports:
+ * - Task timeblocks (default non-blocking, optional "Blocks other items")
+ * - Non-task timeblocks & Blocked-off time with a reason (never creates a fake task node)
+ * - Logged breaks (rendered in the same unified timeblock model)
+ * - Start/end time & quick duration chips, lock/anchor, optional note, quick-open Task Details, unschedule/delete
+ */
+import { useEffect, useState, type RefObject } from 'react';
+
+import type { Instant } from '@prisms/core';
+import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
+
+import { WhyButton } from './Why';
+
+const QUICK_DURATIONS = [
+  { label: '15m', minutes: 15 },
+  { label: '30m', minutes: 30 },
+  { label: '1h', minutes: 60 },
+  { label: '2h', minutes: 120 },
+] as const;
+
+const QUICK_REASONS = ['Appointment', 'Commute', 'Lunch', 'Focus buffer'] as const;
+
+/** Format minutes-from-midnight (0..1439) as "HH:MM" for `<input type="time">`. */
+export function minsToTimeInput(mins: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** Parse "HH:MM" to minutes-from-midnight, or null if malformed. */
+export function parseTimeInput(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+export interface CreateDraftFields {
+  title: string;
+  isTask: boolean;
+  blocksOthers: boolean;
+  anchored: boolean;
+  note: string;
+  linkedTaskId: string | null;
+}
+
+export interface TimeblockCreateCardProps {
+  /** Minutes from midnight for start and end. */
+  startMinOfDay: number;
+  endMinOfDay: number;
+  fields: CreateDraftFields;
+  availableTasks: readonly AgendaTask[];
+  cardRef: RefObject<HTMLDivElement | null>;
+  placement: 'right' | 'left';
+  onChangeFields: (patch: Partial<CreateDraftFields>) => void;
+  onChangeTimes: (startMinOfDay: number, endMinOfDay: number) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * Floating creation card anchored beside a drafted slot on the Agenda grid.
+ * Preserves keyboard-first speed (title auto-focused, Enter saves, Esc cancels)
+ * while making Blocked-off time and Task timeblock parameters 1 click away.
+ */
+export function TimeblockCreateCard({
+  startMinOfDay,
+  endMinOfDay,
+  fields,
+  availableTasks,
+  cardRef,
+  placement,
+  onChangeFields,
+  onChangeTimes,
+  onCommit,
+  onCancel,
+}: TimeblockCreateCardProps) {
+  const duration = Math.max(15, endMinOfDay - startMinOfDay);
+  const modeSummary = fields.isTask
+    ? fields.blocksOthers
+      ? 'Scheduled task · blocks other items & scheduler'
+      : 'Scheduled task · flexible (does not block other items)'
+    : fields.blocksOthers
+      ? 'Blocked-off time · marks this window unavailable'
+      : 'Timeblock · note on schedule (non-blocking)';
+
+  const handleToggleTask = () => {
+    const nextIsTask = !fields.isTask;
+    onChangeFields({
+      isTask: nextIsTask,
+      linkedTaskId: nextIsTask ? fields.linkedTaskId : null,
+      // Deselecting Task defaults blocking ON for effortless Blocked-off time;
+      // selecting Task defaults blocking OFF per user preference.
+      blocksOthers: !nextIsTask,
+    });
+  };
+
+  return (
+    <div
+      ref={cardRef}
+      className={`px-tb-popover px-tb-popover--${placement}`}
+      data-testid="timeblock-create-card"
+      role="dialog"
+      aria-label="New timeblock"
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+    >
+      <div className="px-tb-head">
+        <span className="px-tb-badge" data-kind={fields.isTask ? 'task' : fields.blocksOthers ? 'blocked' : 'timeblock'}>
+          {fields.isTask ? 'Task timeblock' : fields.blocksOthers ? 'Blocked-off time' : 'Timeblock'}
+        </span>
+        <button
+          type="button"
+          className="px-btn px-btn--ghost px-tb-close"
+          data-testid="tb-cancel"
+          aria-label="Cancel timeblock"
+          onClick={onCancel}
+        >
+          <Ic name="x" />
+        </button>
+      </div>
+
+      <input
+        className="px-input px-tb-title-input"
+        data-testid="slot-draft-title"
+        aria-label={fields.isTask ? 'New task title' : 'Timeblock title or reason'}
+        placeholder={fields.isTask ? 'Add a task' : 'Reason (e.g., Appointment, Commute, Lunch)'}
+        autoFocus
+        value={fields.title}
+        onChange={(e) => onChangeFields({ title: e.target.value, linkedTaskId: null })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onCommit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (next && cardRef.current?.contains(next)) return;
+          onCommit();
+        }}
+      />
+
+      {!fields.isTask && (
+        <div className="px-tb-chips" aria-label="Quick reasons">
+          {QUICK_REASONS.map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              className={`px-tb-chip${fields.title === reason ? ' px-tb-chip--on' : ''}`}
+              data-testid={`tb-reason-${reason.toLowerCase().replace(/\s+/g, '-')}`}
+              onClick={() => onChangeFields({ title: reason })}
+            >
+              {reason}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {fields.isTask && availableTasks.length > 0 && (
+        <label className="px-tb-field">
+          <span className="px-tb-lbl">Or schedule existing task</span>
+          <select
+            className="px-select px-tb-select"
+            data-testid="tb-existing-task"
+            value={fields.linkedTaskId ?? ''}
+            onChange={(e) => {
+              const id = e.target.value || null;
+              const picked = id ? availableTasks.find((t) => t.task.id === id) : null;
+              onChangeFields({
+                linkedTaskId: id,
+                title: picked ? picked.task.title : fields.title,
+              });
+            }}
+          >
+            <option value="">Create new task from title above</option>
+            {availableTasks.map((t) => (
+              <option key={t.task.id} value={t.task.id}>
+                {t.task.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <div className="px-tb-toggles">
+        <button
+          type="button"
+          className={`px-tb-toggle${fields.isTask ? ' px-tb-toggle--on' : ''}`}
+          data-testid="tb-toggle-task"
+          aria-pressed={fields.isTask}
+          onClick={handleToggleTask}
+        >
+          <Ic name="tasklist" />
+          <span>Task</span>
+        </button>
+        <button
+          type="button"
+          className={`px-tb-toggle${fields.blocksOthers ? ' px-tb-toggle--on px-tb-toggle--block' : ''}`}
+          data-testid="tb-toggle-blocks"
+          aria-pressed={fields.blocksOthers}
+          onClick={() => onChangeFields({ blocksOthers: !fields.blocksOthers })}
+        >
+          <Ic name="alert" />
+          <span>Blocks other items</span>
+        </button>
+        <button
+          type="button"
+          className={`px-tb-toggle${fields.anchored ? ' px-tb-toggle--on' : ''}`}
+          data-testid="tb-toggle-anchor"
+          aria-pressed={fields.anchored}
+          onClick={() => onChangeFields({ anchored: !fields.anchored })}
+          title="Lock time so this timeblock stays put"
+        >
+          <Ic name="lock" />
+          <span>Lock</span>
+        </button>
+      </div>
+      <div className="px-tb-hint">{modeSummary}</div>
+
+      <div className="px-tb-times">
+        <label className="px-tb-time-field">
+          <span className="px-tb-lbl">Start</span>
+          <input
+            type="time"
+            className="px-input px-num"
+            data-testid="tb-start"
+            value={minsToTimeInput(startMinOfDay)}
+            onChange={(e) => {
+              const nextStart = parseTimeInput(e.target.value);
+              if (nextStart === null) return;
+              const nextEnd = Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration));
+              onChangeTimes(nextStart, nextEnd);
+            }}
+          />
+        </label>
+        <label className="px-tb-time-field">
+          <span className="px-tb-lbl">End</span>
+          <input
+            type="time"
+            className="px-input px-num"
+            data-testid="tb-end"
+            value={minsToTimeInput(endMinOfDay)}
+            onChange={(e) => {
+              const nextEnd = parseTimeInput(e.target.value);
+              if (nextEnd === null || nextEnd <= startMinOfDay) return;
+              onChangeTimes(startMinOfDay, nextEnd);
+            }}
+          />
+        </label>
+      </div>
+
+      <div className="px-tb-chips" aria-label="Quick duration">
+        {QUICK_DURATIONS.map((d) => (
+          <button
+            key={d.minutes}
+            type="button"
+            className={`px-tb-chip${duration === d.minutes ? ' px-tb-chip--on' : ''}`}
+            data-testid={`tb-dur-${d.minutes}`}
+            onClick={() => onChangeTimes(startMinOfDay, Math.min(24 * 60 - 1, startMinOfDay + d.minutes))}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+
+      <label className="px-tb-field">
+        <span className="px-tb-lbl">Note</span>
+        <textarea
+          className="px-input px-tb-note"
+          data-testid="tb-note"
+          rows={2}
+          placeholder="Optional note or details"
+          value={fields.note}
+          onChange={(e) => onChangeFields({ note: e.target.value })}
+        />
+      </label>
+
+      <div className="px-tb-actions">
+        <button
+          type="button"
+          className="px-btn px-btn--primary"
+          data-testid="tb-save"
+          disabled={fields.title.trim() === '' && !fields.linkedTaskId}
+          onClick={onCommit}
+        >
+          {fields.isTask ? 'Schedule task' : fields.blocksOthers ? 'Block off time' : 'Save timeblock'}
+        </button>
+        <button type="button" className="px-btn px-btn--ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export interface TimeblockEditCardProps {
+  block: AgendaBlock;
+  allTasks: readonly AgendaTask[];
+  commands: PrismsCommands;
+  dateOf: (instant: Instant) => string;
+  minutesOf: (instant: Instant) => number;
+  toIso: (date: string, minutesFromMidnight: number) => string;
+  onOpenTask: (taskId: string) => void;
+  onClose: () => void;
+}
+
+/**
+ * Inspector card for an existing Agenda timeblock (task, blocked-off, custom, or break).
+ */
+export function TimeblockEditCard({
+  block,
+  allTasks,
+  commands,
+  dateOf,
+  minutesOf,
+  toIso,
+  onOpenTask,
+  onClose,
+}: TimeblockEditCardProps) {
+  const isTask = block.blockKind === 'task' && block.taskId !== null;
+  const isBreak = block.blockKind === 'break';
+
+  const [titleDraft, setTitleDraft] = useState(block.title);
+  const [noteDraft, setNoteDraft] = useState(block.note);
+  const [pickingTask, setPickingTask] = useState(false);
+
+  useEffect(() => {
+    setTitleDraft(block.title);
+    setNoteDraft(block.note);
+    setPickingTask(false);
+  }, [block.id, block.title, block.note]);
+
+  const date = dateOf(block.startsAt);
+  const startMin = minutesOf(block.startsAt);
+  const endMin = Math.max(startMin + 1, minutesOf(block.endsAt));
+  const duration = Math.max(1, Math.round((block.endsAt - block.startsAt) / 60_000));
+
+  const kindLabel =
+    block.status === 'suggested'
+      ? 'Suggested timeblock'
+      : isBreak
+        ? 'Break'
+        : isTask
+          ? block.blocksOthers
+            ? 'Blocking task timeblock'
+            : 'Task timeblock'
+          : block.blocksOthers
+            ? 'Blocked-off time'
+            : 'Timeblock';
+
+  const commitTitle = () => {
+    const trimmed = titleDraft.trim();
+    if (!trimmed || trimmed === block.title) {
+      setTitleDraft(block.title);
+      return;
+    }
+    void commands.updateBlock({ id: block.id, title: trimmed });
+  };
+
+  const commitNote = () => {
+    if (noteDraft === block.note) return;
+    void commands.updateBlock({ id: block.id, note: noteDraft });
+  };
+
+  const applyTimes = (nextStart: number, nextEnd: number) => {
+    if (block.anchored || nextEnd <= nextStart) return;
+    void commands.moveBlock(block.id, toIso(date, nextStart), toIso(date, nextEnd));
+  };
+
+  return (
+    <div className="px-tb-card" data-testid="timeblock-card" data-block-id={block.id}>
+      <div className="px-tb-head">
+        <div className="px-tb-head-left">
+          <span
+            className="px-tb-badge"
+            data-kind={isBreak ? 'break' : isTask ? 'task' : block.blocksOthers ? 'blocked' : 'timeblock'}
+          >
+            {isBreak && <Ic name="coffee" />}
+            {kindLabel}
+          </span>
+          <WhyButton
+            row={block.provenance}
+            suggestionReason={block.suggestionReason}
+            testId={`why-block-${block.id}`}
+          />
+        </div>
+        <button
+          type="button"
+          className="px-btn px-btn--ghost px-tb-close"
+          data-testid="tb-close"
+          aria-label="Close timeblock details"
+          onClick={onClose}
+        >
+          <Ic name="x" />
+        </button>
+      </div>
+
+      {isTask ? (
+        <div className="px-tb-task-title-row">
+          <h3 className="px-tb-task-title">{block.title}</h3>
+          {block.taskId && (
+            <button
+              type="button"
+              className="px-btn px-btn--ghost px-tb-open-task"
+              data-testid="tb-open-task"
+              onClick={() => onOpenTask(block.taskId!)}
+            >
+              Open task
+            </button>
+          )}
+        </div>
+      ) : (
+        <input
+          className="px-input px-tb-title-input"
+          data-testid="tb-title"
+          aria-label="Timeblock title or reason"
+          value={titleDraft}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitTitle();
+            }
+          }}
+        />
+      )}
+
+      {isBreak && block.plannedMinutes !== null && (
+        <div className="px-tb-hint" data-testid="tb-break-meta">
+          Logged break · {duration}m taken ({block.plannedMinutes}m planned)
+        </div>
+      )}
+
+      <div className="px-tb-toggles">
+        {!isBreak && (
+          <button
+            type="button"
+            className={`px-tb-toggle${isTask || pickingTask ? ' px-tb-toggle--on' : ''}`}
+            data-testid="tb-toggle-task"
+            aria-pressed={isTask}
+            onClick={() => {
+              if (isTask) {
+                void commands.updateBlock({
+                  id: block.id,
+                  blockKind: 'timeblock',
+                  taskId: null,
+                  title: block.title || 'Timeblock',
+                });
+              } else {
+                setPickingTask((v) => !v);
+              }
+            }}
+          >
+            <Ic name="tasklist" />
+            <span>Task</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`px-tb-toggle${block.blocksOthers ? ' px-tb-toggle--on px-tb-toggle--block' : ''}`}
+          data-testid="tb-toggle-blocks"
+          aria-pressed={block.blocksOthers}
+          onClick={() => void commands.updateBlock({ id: block.id, blocksOthers: !block.blocksOthers })}
+        >
+          <Ic name="alert" />
+          <span>Blocks other items</span>
+        </button>
+        <button
+          type="button"
+          className={`px-tb-toggle${block.anchored ? ' px-tb-toggle--on' : ''}`}
+          data-testid="tb-toggle-anchor"
+          aria-pressed={block.anchored}
+          onClick={() => void commands.setBlockAnchor(block.id, block.anchored ? 'none' : 'both')}
+          title={block.anchored ? 'Unlock timeblock' : 'Lock timeblock in place'}
+        >
+          <Ic name="lock" />
+          <span>{block.anchored ? 'Locked' : 'Lock'}</span>
+        </button>
+      </div>
+
+      {pickingTask && !isTask && (
+        <label className="px-tb-field">
+          <span className="px-tb-lbl">Link to a task</span>
+          <select
+            className="px-select px-tb-select"
+            data-testid="tb-task-picker"
+            defaultValue=""
+            onChange={(e) => {
+              const id = e.target.value;
+              if (!id) return;
+              setPickingTask(false);
+              void commands.updateBlock({ id: block.id, blockKind: 'task', taskId: id });
+            }}
+          >
+            <option value="">Choose a task…</option>
+            {allTasks.map((t) => (
+              <option key={t.task.id} value={t.task.id}>
+                {t.task.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <div className="px-tb-times">
+        <label className="px-tb-time-field">
+          <span className="px-tb-lbl">Start</span>
+          <input
+            type="time"
+            className="px-input px-num"
+            data-testid="tb-start"
+            disabled={block.anchored}
+            value={minsToTimeInput(startMin)}
+            onChange={(e) => {
+              const nextStart = parseTimeInput(e.target.value);
+              if (nextStart === null) return;
+              const nextEnd = Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration));
+              applyTimes(nextStart, nextEnd);
+            }}
+          />
+        </label>
+        <label className="px-tb-time-field">
+          <span className="px-tb-lbl">End</span>
+          <input
+            type="time"
+            className="px-input px-num"
+            data-testid="tb-end"
+            disabled={block.anchored}
+            value={minsToTimeInput(endMin)}
+            onChange={(e) => {
+              const nextEnd = parseTimeInput(e.target.value);
+              if (nextEnd === null || nextEnd <= startMin) return;
+              applyTimes(startMin, nextEnd);
+            }}
+          />
+        </label>
+      </div>
+
+      {block.anchored ? (
+        <div className="px-tb-hint">Time is locked. Unlock above to change start or end time.</div>
+      ) : (
+        <div className="px-tb-chips" aria-label="Quick duration">
+          {QUICK_DURATIONS.map((d) => (
+            <button
+              key={d.minutes}
+              type="button"
+              className={`px-tb-chip${duration === d.minutes ? ' px-tb-chip--on' : ''}`}
+              data-testid={`tb-dur-${d.minutes}`}
+              onClick={() => applyTimes(startMin, Math.min(24 * 60 - 1, startMin + d.minutes))}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <label className="px-tb-field">
+        <span className="px-tb-lbl">Note</span>
+        <textarea
+          className="px-input px-tb-note"
+          data-testid="tb-note"
+          rows={2}
+          placeholder="Add a note or reason…"
+          value={noteDraft}
+          onChange={(e) => setNoteDraft(e.target.value)}
+          onBlur={commitNote}
+        />
+      </label>
+
+      {block.status === 'suggested' && (
+        <div className="px-tb-actions">
+          <button
+            type="button"
+            className="px-btn px-btn--primary"
+            onClick={() => void commands.acceptSuggestion(block.id)}
+          >
+            Accept timeblock
+          </button>
+          <button
+            type="button"
+            className="px-btn px-btn--danger"
+            onClick={() => {
+              void commands.rejectSuggestion(block.id);
+              onClose();
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="px-tb-actions px-tb-actions--footer">
+        <button
+          type="button"
+          className="px-btn px-btn--danger"
+          data-testid="tb-delete"
+          onClick={() => {
+            void commands.deleteBlock(block.id);
+            onClose();
+          }}
+        >
+          <Ic name="trash" />
+          <span>{isTask ? 'Unschedule' : 'Delete timeblock'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

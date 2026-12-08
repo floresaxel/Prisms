@@ -23,7 +23,17 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { childrenOf, descendantsOf, initialSortOrder, sortOrderBetween, type Node, type TreeIndex } from '@prisms/core';
+import {
+  childrenOf,
+  descendantsOf,
+  IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  initialSortOrder,
+  isImplicitDefaultRoadmap,
+  sortOrderBetween,
+  withoutImplicitDefault,
+  type Node,
+  type TreeIndex,
+} from '@prisms/core';
 import {
   formatHorizon,
   Ic,
@@ -45,6 +55,7 @@ import {
 
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
+import { ensureDirectRoadmap } from '../components/useNewProject';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
@@ -79,6 +90,10 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         .filter((n) => n.node_type === 'roadmap')
         .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id)),
     [tree],
+  );
+  const explicitRoadmaps = useMemo(
+    () => roadmaps.filter((r) => !isImplicitDefaultRoadmap(r)),
+    [roadmaps],
   );
   /** Each roadmap's project count and % done, for the strip. */
   const totals = useMemo(
@@ -117,6 +132,17 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
       select(id);
       setRmTitle('');
       setCreatingIn(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startDirect(visionId: string) {
+    if (!visionId || busy) return;
+    setBusy(true);
+    try {
+      const id = await ensureDirectRoadmap(tree, commands, visionId);
+      select(id);
     } finally {
       setBusy(false);
     }
@@ -176,30 +202,72 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           <p>
             {visions.length === 0
               ? 'A roadmap belongs to a vision, and there is no vision yet. Start one in Plan › Vision — every roadmap under it carries its colour.'
-              : 'No roadmaps yet. A roadmap holds your projects; it takes the colour of the vision you put it under.'}
+              : 'No roadmaps yet. Create a named roadmap, or start adding projects directly under a vision — roadmaps are optional.'}
           </p>
           {visions.length === 0 ? (
             <button className="px-btn px-btn--primary" data-testid="rm-go-vision" onClick={() => onNavigate('/vision')}>
               <Ic name="eye" /> Go to Vision
             </button>
           ) : (
-            roadmapForm
+            <>
+              {roadmapForm}
+              <div className="px-rm-empty-alt">
+                <button
+                  type="button"
+                  className="px-btn"
+                  data-testid="rm-start-direct"
+                  disabled={busy || !formVision}
+                  onClick={() => void startDirect(formVision)}
+                >
+                  <Ic name="plus" /> Add projects without a roadmap
+                </button>
+              </div>
+            </>
           )}
         </div>
       </section>
     );
   }
 
+  const implicitOnly = explicitRoadmaps.length === 0 && roadmaps.length === 1 && isImplicitDefaultRoadmap(roadmaps[0]);
+
   /** Every vision (an empty one still gets its "+"); orphaned roadmaps last. */
   const groups = [
-    ...visions.map((v) => ({ vision: v as Node | undefined, items: roadmaps.filter((r) => r.parent_id === v.id) })),
+    ...visions.map((v) => ({
+      vision: v as Node | undefined,
+      items: roadmaps.filter(
+        (r) =>
+          r.parent_id === v.id &&
+          (!isImplicitDefaultRoadmap(r) || r.id === activeId || (totals.get(r.id)?.projects ?? 0) > 0),
+      ),
+    })),
     { vision: undefined, items: roadmaps.filter((r) => !r.parent_id || !tree.byId.get(r.parent_id)) },
   ].filter((g) => g.vision || g.items.length > 0);
 
   // The picker: every roadmap as a pill, in a row grouped by its vision, with a
-  // "+" per vision. It sits at the top of the builder's main column, so the
-  // details column runs the full height beside it.
-  const picker = (
+  // "+" per vision. Hidden to a minimal bar when only an auto-created hidden
+  // default roadmap exists, so roadmaps stay optional without extra chrome.
+  const picker = implicitOnly ? (
+    <>
+      <h1 className="px-sr-only">Roadmap</h1>
+      <nav className="px-rm-strip px-rm-strip--quiet" data-testid="rm-list" aria-label="Roadmaps">
+        {visions[0] && (
+          <button
+            type="button"
+            className="px-btn px-btn--sm"
+            data-testid={`rm-add-${visions[0].id}`}
+            onClick={() => {
+              setRmTitle('');
+              setCreatingIn(creatingIn === visions[0]!.id ? null : visions[0]!.id);
+            }}
+          >
+            <Ic name="plus" /> New roadmap
+          </button>
+        )}
+      </nav>
+      {creatingIn !== null && roadmapForm}
+    </>
+  ) : (
     <>
       <h1 className="px-sr-only">Roadmap</h1>
       <nav className="px-rm-strip" data-testid="rm-list" aria-label="Roadmaps">
@@ -215,17 +283,18 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
               </span>
               {g.items.map((r) => {
                 const { projects, pct } = totals.get(r.id) ?? { projects: 0, pct: 0 };
+                const label = isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title;
                 return (
                   <button
                     key={r.id}
-                    className={`px-rm-pick${r.id === activeId ? ' px-rm-pick--on' : ''}`}
+                    className={`px-rm-pick${r.id === activeId ? ' px-rm-pick--on' : ''}${isImplicitDefaultRoadmap(r) ? ' px-rm-pick--implicit' : ''}`}
                     data-testid={`rm-item-${r.id}`}
                     data-color={color}
                     aria-current={r.id === activeId}
                     title={`${plural(projects, 'project')} · ${pct}% done`}
                     onClick={() => select(r.id)}
                   >
-                    <b>{r.title}</b>
+                    <b>{label}</b>
                     <span>{pct}%</span>
                   </button>
                 );
@@ -248,7 +317,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           );
         })}
         <span className="px-rm-count" data-testid="rm-count">
-          {plural(roadmaps.length, 'roadmap')} across {plural(visions.length, 'vision')}
+          {plural(explicitRoadmaps.length, 'roadmap')} across {plural(visions.length, 'vision')}
         </span>
       </nav>
       {creatingIn !== null && roadmapForm}
@@ -352,9 +421,12 @@ function RoadmapDetail({
     void commands.softDelete(roadmap.id);
   }
 
+  const implicit = isImplicitDefaultRoadmap(roadmap);
+
   /** Write only what the Edit dialog changed, one command per field. */
   function save(values: { title: string; description: string; visionId: string }) {
     if (values.title !== roadmap.title) void commands.rename(roadmap.id, values.title);
+    if (implicit) void commands.setNodeAttributes(roadmap.id, withoutImplicitDefault(roadmap.attributes));
     if (values.description !== roadmap.description) void commands.setDescription(roadmap.id, values.description);
     // Re-parent onto another vision: the whole subtree re-tints with it.
     if (values.visionId && values.visionId !== roadmap.parent_id) {
@@ -378,27 +450,37 @@ function RoadmapDetail({
         visionColor={{ name: color, hex: solid(color) }}
         logged={logged}
         titleSlot={
-          <input
-            className="px-rb-title"
-            data-testid="rm-title"
-            aria-label="roadmap name"
-            value={title}
-            onFocus={() => (typing.current = true)}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-              if (e.key === 'Escape') setTitle(roadmap.title);
-            }}
-          />
+          implicit ? (
+            <div className="px-rb-title-direct" data-testid="rm-direct-title">
+              <span className="px-rb-title-static">{vision ? `${vision.title} projects` : IMPLICIT_DEFAULT_ROADMAP_TITLE}</span>
+              <button type="button" className="px-btn px-btn--sm" data-testid="rm-promote-roadmap" onClick={() => setEditing(true)}>
+                Name as roadmap
+              </button>
+            </div>
+          ) : (
+            <input
+              className="px-rb-title"
+              data-testid="rm-title"
+              aria-label="roadmap name"
+              value={title}
+              onFocus={() => (typing.current = true)}
+              onChange={(e) => setTitle(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') setTitle(roadmap.title);
+              }}
+            />
+          )
         }
-        menuSlot={<RoadmapMenu roadmap={roadmap} onEdit={() => setEditing(true)} onVisions={() => onNavigate('/vision')} onDelete={remove} />}
+        menuSlot={<RoadmapMenu roadmap={roadmap} implicit={implicit} onEdit={() => setEditing(true)} onVisions={() => onNavigate('/vision')} onDelete={remove} />}
         renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} todayDate={todayDate} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
       />
 
       <RoadmapDialog
         open={editing}
         roadmap={roadmap}
+        implicit={implicit}
         visions={visions}
         onClose={() => setEditing(false)}
         onSave={save}
@@ -410,11 +492,13 @@ function RoadmapDetail({
 /** The roadmap's ⋯ menu: edit it, go to its visions, delete it. */
 function RoadmapMenu({
   roadmap,
+  implicit,
   onEdit,
   onVisions,
   onDelete,
 }: {
   roadmap: Node;
+  implicit: boolean;
   onEdit: () => void;
   onVisions: () => void;
   onDelete: () => void;
@@ -459,7 +543,7 @@ function RoadmapMenu({
       {open && (
         <div className="px-menu-pop" role="menu">
           <button className="px-menu-item" role="menuitem" data-testid="rm-menu-edit" onClick={pick(onEdit)}>
-            <Ic name="pen" /> Edit…
+            <Ic name="pen" /> {implicit ? 'Name as roadmap…' : 'Edit…'}
           </button>
           <button className="px-menu-item" role="menuitem" data-testid="rm-manage-vision" onClick={pick(onVisions)}>
             <Ic name="eye" /> Manage visions
@@ -478,12 +562,14 @@ function RoadmapMenu({
 function RoadmapDialog({
   open,
   roadmap,
+  implicit,
   visions,
   onClose,
   onSave,
 }: {
   open: boolean;
   roadmap: Node;
+  implicit: boolean;
   visions: readonly Node[];
   onClose: () => void;
   onSave: (values: { title: string; description: string; visionId: string }) => void;
@@ -497,28 +583,32 @@ function RoadmapDialog({
   const edited = useRef(new Set<'title' | 'description' | 'vision'>());
   useEffect(() => {
     if (!open) return;
-    setTitle(ref.current.title);
+    setTitle(implicit ? '' : ref.current.title);
     setDescription(ref.current.description);
     setVisionId(ref.current.parent_id ?? '');
     edited.current = new Set();
-  }, [open]);
+  }, [open, implicit]);
   // A field the user has not changed yet follows the stored roadmap while the
   // dialog is open: a just-written edit can read back stale for a moment as its
   // synced copy replaces the local one. A field the user has typed in is theirs.
   useEffect(() => {
     if (!open) return;
-    if (!edited.current.has('title')) setTitle(roadmap.title);
+    if (!edited.current.has('title')) setTitle(implicit ? '' : roadmap.title);
     if (!edited.current.has('description')) setDescription(roadmap.description);
     if (!edited.current.has('vision')) setVisionId(roadmap.parent_id ?? '');
-  }, [open, roadmap.title, roadmap.description, roadmap.parent_id]);
+  }, [open, implicit, roadmap.title, roadmap.description, roadmap.parent_id]);
   const ok = title.trim() !== '';
   const color = visionColorOf(visions.find((v) => v.id === visionId));
   return (
     <Modal
       open={open}
       size="card"
-      title="Edit roadmap"
-      subtitle="Its name, what it is for, and the vision it belongs to. Moving it re-tints everything under it."
+      title={implicit ? 'Name as roadmap' : 'Edit roadmap'}
+      subtitle={
+        implicit
+          ? 'Give these direct projects a named roadmap to organize them alongside other roadmaps.'
+          : 'Its name, what it is for, and the vision it belongs to. Moving it re-tints everything under it.'
+      }
       onClose={onClose}
       actions={
         <>
@@ -531,7 +621,7 @@ function RoadmapDialog({
             disabled={!ok}
             onClick={() => onSave({ title: title.trim(), description, visionId })}
           >
-            Save changes
+            {implicit ? 'Create roadmap' : 'Save changes'}
           </button>
         </>
       }
@@ -540,7 +630,7 @@ function RoadmapDialog({
         <label className="px-vd-lbl" htmlFor="rm-d-title">
           Name
         </label>
-        <input id="rm-d-title" className="px-vd-input" data-testid="rm-dialog-title" value={title} onChange={(e) => { edited.current.add('title'); setTitle(e.target.value); }} />
+        <input id="rm-d-title" className="px-vd-input" data-testid="rm-dialog-title" placeholder={implicit ? 'Roadmap name…' : undefined} value={title} onChange={(e) => { edited.current.add('title'); setTitle(e.target.value); }} />
       </div>
       <div className="px-vd-field">
         <label className="px-vd-lbl" htmlFor="rm-d-desc">

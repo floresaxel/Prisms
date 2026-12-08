@@ -20,6 +20,7 @@ import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './dele
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
 import { createExecuteCommand, type ExecuteDeps } from './execute';
 import { readMergedRows, type OverlayStore } from './overlay-store';
+import { toDiagramLayout, toTaskStep } from './rows';
 
 export interface CommandContext {
   userId: string;
@@ -35,6 +36,18 @@ export interface LocalStores {
   /** Tasks › Recently deleted: what this device deleted (deleted-snapshots.ts). */
   snapshots?: DeletedSnapshotStore;
 }
+
+const nodeExtras = (input: {
+  description?: string;
+  startDate?: string | null;
+  dueDate?: string | null;
+  attributes?: Record<string, unknown>;
+}): Record<string, unknown> => ({
+  ...(input.description ? { description: input.description } : {}),
+  ...(input.startDate !== undefined ? { start_date: input.startDate } : {}),
+  ...(input.dueDate !== undefined ? { due_date: input.dueDate } : {}),
+  ...(input.attributes && Object.keys(input.attributes).length > 0 ? { attributes: input.attributes } : {}),
+});
 
 export function createCommands(store: OverlayStore, ctx: CommandContext, deps: ExecuteDeps = {}, local: LocalStores = {}) {
   const exec = createExecuteCommand(store, { userId: ctx.userId, deviceId: ctx.deviceId }, deps);
@@ -150,7 +163,16 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * A project under a roadmap (I1: `project`'s only legal parent). Roadmap tab.
      * `attributes` lets Plan › Roadmap › Flow create it already delivering an outcome.
      */
-    async createProject(input: { id?: string; roadmapId: string; title: string; sortOrder: string; attributes?: Record<string, unknown> }): Promise<string> {
+    async createProject(input: {
+      id?: string;
+      roadmapId: string;
+      title: string;
+      sortOrder: string;
+      description?: string;
+      startDate?: string | null;
+      dueDate?: string | null;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
       const id = input.id ?? newId();
       await run('node.create', {
         id,
@@ -158,17 +180,63 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         node_type: 'project',
         title: input.title,
         sort_order: input.sortOrder,
-        ...(input.attributes && Object.keys(input.attributes).length > 0 ? { attributes: input.attributes } : {}),
+        ...nodeExtras(input),
+      });
+      return id;
+    },
+    /** A milestone under a project (I1: `milestone`'s only legal parent). */
+    async createMilestone(input: {
+      id?: string;
+      projectId: string;
+      title: string;
+      sortOrder: string;
+      description?: string;
+      startDate?: string | null;
+      dueDate?: string | null;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
+      const id = input.id ?? newId();
+      await run('node.create', {
+        id,
+        parent_id: input.projectId,
+        node_type: 'milestone',
+        title: input.title,
+        sort_order: input.sortOrder,
+        ...nodeExtras(input),
       });
       return id;
     },
     /** A roadmap under a vision (I1: `roadmap`'s only legal parent). */
-    async createRoadmap(input: { id?: string; visionId: string; title: string; sortOrder: string }): Promise<string> {
+    async createRoadmap(input: {
+      id?: string;
+      visionId: string;
+      title: string;
+      sortOrder: string;
+      description?: string;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
       const id = input.id ?? newId();
-      await run('node.create', { id, parent_id: input.visionId, node_type: 'roadmap', title: input.title, sort_order: input.sortOrder });
+      await run('node.create', {
+        id,
+        parent_id: input.visionId,
+        node_type: 'roadmap',
+        title: input.title,
+        sort_order: input.sortOrder,
+        ...nodeExtras(input),
+      });
       return id;
     },
-    async createTask(input: { id?: string; parentId: string; title: string; sortOrder: string; estimateMinutes?: number; dueDate?: string }): Promise<string> {
+    async createTask(input: {
+      id?: string;
+      parentId: string;
+      title: string;
+      sortOrder: string;
+      estimateMinutes?: number;
+      description?: string;
+      startDate?: string | null;
+      dueDate?: string | null;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
       const id = input.id ?? newId();
       await run('node.create', {
         id,
@@ -176,10 +244,47 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         node_type: 'task',
         title: input.title,
         sort_order: input.sortOrder,
-        ...(input.estimateMinutes !== undefined ? { estimate_minutes: input.estimateMinutes } : {}),
-        ...(input.dueDate ? { due_date: input.dueDate } : {}),
+        ...(input.estimateMinutes !== undefined && input.estimateMinutes > 0 ? { estimate_minutes: input.estimateMinutes } : {}),
+        ...nodeExtras(input),
       });
       return id;
+    },
+    /**
+     * Copy checklist steps and saved free-flow positions when duplicating a roadmap
+     * into an alternate OR path. Uses merged local rows so offline creations copy too.
+     */
+    async copyRoadmapExtras(
+      sourceRoadmapId: string,
+      newRoadmapId: string,
+      nodeIdMap: ReadonlyMap<string, string>,
+    ): Promise<void> {
+      if (nodeIdMap.size === 0) return;
+      const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const [stepRows, layoutRows] = await Promise.all([
+        readMergedRows(store, 'task_steps'),
+        readMergedRows(store, 'diagram_layouts'),
+      ]);
+      const steps = stepRows
+        .map(toTaskStep)
+        .filter((s) => s.deleted_at === null && nodeIdMap.has(s.task_id))
+        .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id));
+      for (const s of steps) {
+        const mappedTaskId = nodeIdMap.get(s.task_id);
+        if (!mappedTaskId) continue;
+        await run('step.add', { id: newId(), task_id: mappedTaskId, title: s.title, sort_order: s.sort_order });
+      }
+      const layouts = layoutRows
+        .map(toDiagramLayout)
+        .filter((l) => l.deleted_at === null && l.diagram_id === sourceRoadmapId && nodeIdMap.has(l.node_id));
+      for (const l of layouts) {
+        const mappedNodeId = nodeIdMap.get(l.node_id);
+        if (!mappedNodeId) continue;
+        await run(
+          'layout.set_position',
+          { diagram_id: newRoadmapId, node_id: mappedNodeId, x: l.x, y: l.y },
+          { effects: [] },
+        );
+      }
     },
     /** Clock in (§8). `force` overrides the blocked-task guard; the open entry then makes the task `ongoing`. */
     async clockIn(taskId: string, opts?: { force?: boolean }): Promise<string> {
@@ -225,13 +330,60 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('timer.review', { entry_id: input.entryId, focus_factor: input.focusFactor, completed_session: input.completedSession }, { extraEffects });
     },
     // --- schedule blocks (agenda, §10/§12.2) --------------------------------
-    async createBlock(input: { id?: string; taskId: string; startsAt: string; endsAt: string; anchorType?: 'none' | 'start' | 'end' | 'both' }): Promise<string> {
+    async createBlock(input: {
+      id?: string;
+      taskId?: string | null;
+      startsAt: string;
+      endsAt: string;
+      anchorType?: 'none' | 'start' | 'end' | 'both';
+      blockKind?: 'task' | 'timeblock' | 'break';
+      title?: string | null;
+      note?: string;
+      blocksOthers?: boolean;
+      plannedMinutes?: number | null;
+    }): Promise<string> {
       const id = input.id ?? newId();
-      await run('block.create', { id, task_id: input.taskId, starts_at: input.startsAt, ends_at: input.endsAt, ...(input.anchorType ? { anchor_type: input.anchorType } : {}) });
+      const taskId = input.taskId ?? null;
+      const kind = input.blockKind ?? (taskId ? 'task' : 'timeblock');
+      await run('block.create', {
+        id,
+        task_id: kind === 'task' ? taskId : null,
+        starts_at: input.startsAt,
+        ends_at: input.endsAt,
+        ...(input.anchorType ? { anchor_type: input.anchorType } : {}),
+        block_kind: kind,
+        ...(kind !== 'task' && input.title !== undefined ? { title: input.title } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
+        ...(input.plannedMinutes !== undefined ? { planned_minutes: input.plannedMinutes } : {}),
+      });
       return id;
     },
     async moveBlock(id: string, startsAt: string, endsAt: string): Promise<void> {
       await run('block.move', { id, starts_at: startsAt, ends_at: endsAt });
+    },
+    async updateBlock(input: {
+      id: string;
+      taskId?: string | null;
+      blockKind?: 'task' | 'timeblock' | 'break';
+      title?: string | null;
+      note?: string;
+      blocksOthers?: boolean;
+      startsAt?: string;
+      endsAt?: string;
+      anchorType?: 'none' | 'start' | 'end' | 'both';
+    }): Promise<void> {
+      await run('block.update', {
+        id: input.id,
+        ...(input.taskId !== undefined ? { task_id: input.taskId } : {}),
+        ...(input.blockKind !== undefined ? { block_kind: input.blockKind } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
+        ...(input.startsAt !== undefined ? { starts_at: input.startsAt } : {}),
+        ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
+        ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
+      });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {
       await run('block.set_anchor', { id, anchor_type: anchorType });
@@ -252,7 +404,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const rows = (await readMergedRows(store, 'schedule_blocks')) as Record<string, unknown>[];
       const blocks: AcceptSuggestionBlock[] = rows.map((r) => ({
         id: String(r['id']),
-        task_id: String(r['task_id']),
+        task_id: r['task_id'] == null ? null : String(r['task_id']),
         status: String(r['status']),
         starts_at: String(r['starts_at']),
         ends_at: String(r['ends_at']),

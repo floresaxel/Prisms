@@ -13,13 +13,13 @@ import { describe, expect, it } from 'vitest';
 import {
   agendaLayout,
   DAY_SPANS,
-  fitHourPx,
+  fitViewportPx,
   GUTTER_W,
   isDaySpan,
   itemTextFit,
-  MAX_HOUR_PX,
+  HOUR_PX,
   MIN_DAY_W,
-  MIN_HOUR_PX,
+  MIN_VIEW_PX,
   NARROW_W,
   panelWidthFor,
   rowLengthOf,
@@ -160,26 +160,28 @@ describe('the columns always fit — the no-horizontal-scroll guarantee', () => 
   });
 });
 
-describe('the hour height that fits the page in the window', () => {
-  it('is the natural 44px when there is room for it', () => {
-    expect(fitHourPx(2000, 1, 16, 30)).toBe(MAX_HOUR_PX);
+describe('the scrolling window onto the day that fits the page in the window', () => {
+  const FULL = 24 * HOUR_PX; // the whole day
+
+  it('shows the whole day when there is room for it', () => {
+    expect(fitViewportPx(5000, 1, 30, FULL)).toBe(FULL);
   });
 
   it('shrinks so every row ends on screen', () => {
-    // a two-week view in ~750px: two grids of 16 hours, 72px of headers + gap
-    const px = fitHourPx(750, 2, 16, 72);
-    expect(px).toBe(21);
-    expect(2 * 16 * px + 72).toBeLessThanOrEqual(750);
+    // a two-week view in ~750px: two rows, 72px of headers + gap
+    const px = fitViewportPx(750, 2, 72, FULL);
+    expect(px).toBe(339);
+    expect(2 * px + 72).toBeLessThanOrEqual(750);
   });
 
   it('is whole pixels, and never below the readable minimum', () => {
-    expect(Number.isInteger(fitHourPx(613, 1, 16, 30))).toBe(true);
-    expect(fitHourPx(200, 2, 16, 72)).toBe(MIN_HOUR_PX);
+    expect(Number.isInteger(fitViewportPx(613, 1, 30, FULL))).toBe(true);
+    expect(fitViewportPx(200, 2, 72, FULL)).toBe(MIN_VIEW_PX);
   });
 
-  it('keeps the natural size when nothing was measured', () => {
-    expect(fitHourPx(0, 1, 16, 30)).toBe(MAX_HOUR_PX);
-    expect(fitHourPx(Number.NaN, 1, 16, 30)).toBe(MAX_HOUR_PX);
+  it('shows the whole day when nothing was measured', () => {
+    expect(fitViewportPx(0, 1, 30, FULL)).toBe(FULL);
+    expect(fitViewportPx(Number.NaN, 1, 30, FULL)).toBe(FULL);
   });
 });
 

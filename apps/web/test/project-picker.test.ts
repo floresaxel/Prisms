@@ -6,10 +6,10 @@
  */
 import { createElement } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProjectPicker } from '../src/components/ProjectPicker';
+import { POP_EXIT_MS, ProjectPicker } from '../src/components/ProjectPicker';
 
 const targets = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, title: `Project ${i}`, type: 'project' as const }));
 
@@ -116,5 +116,151 @@ describe('the project dropdown', () => {
     expect(screen.queryByRole('listbox')).not.toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  describe('grow/shrink animation and keyboard navigation', () => {
+    const realMatchMedia = window.matchMedia;
+    function stubMotion(reduce: boolean) {
+      window.matchMedia = ((q: string) => ({ matches: reduce && q.includes('reduce'), media: q })) as unknown as typeof window.matchMedia;
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      window.matchMedia = realMatchMedia;
+      vi.restoreAllMocks();
+    });
+
+    it('stays mounted while shrinking closed, inert, then unmounts after POP_EXIT_MS', () => {
+      stubMotion(false);
+      render(
+        createElement(
+          'div',
+          null,
+          createElement('div', { 'data-testid': 'page' }),
+          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp', variant: 'field' }),
+        ),
+      );
+      fireEvent.click(screen.getByTestId('pp'));
+      const pop = document.querySelector('.px-ppick-pop') as HTMLElement;
+      expect(pop.dataset.state).toBe('open');
+      expect(pop.dataset.side).toBe('down');
+      expect(pop.dataset.align).toBe('start');
+      expect(pop.classList.contains('px-ppick-pop--out')).toBe(false);
+      expect(pop.hasAttribute('inert')).toBe(false);
+
+      fireEvent.pointerDown(screen.getByTestId('page'));
+      expect(pop.dataset.state).toBe('closing');
+      expect(pop.dataset.side).toBe('down');
+      expect(pop.classList.contains('px-ppick-pop--out')).toBe(true);
+      expect(pop.hasAttribute('inert')).toBe(true);
+      expect(pop.getAttribute('aria-hidden')).toBe('true');
+
+      act(() => {
+        vi.advanceTimersByTime(POP_EXIT_MS);
+      });
+      expect(document.querySelector('.px-ppick-pop')).toBeNull();
+    });
+
+    it('reopens cleanly in the middle of shrinking closed', () => {
+      stubMotion(false);
+      render(
+        createElement(
+          'div',
+          null,
+          createElement('div', { 'data-testid': 'page' }),
+          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+        ),
+      );
+      fireEvent.click(screen.getByTestId('pp'));
+      fireEvent.pointerDown(screen.getByTestId('page'));
+      act(() => {
+        vi.advanceTimersByTime(POP_EXIT_MS / 2);
+      });
+      fireEvent.click(screen.getByTestId('pp'));
+      act(() => {
+        vi.advanceTimersByTime(POP_EXIT_MS * 2);
+      });
+      const pop = document.querySelector('.px-ppick-pop') as HTMLElement;
+      expect(pop).not.toBeNull();
+      expect(pop.dataset.state).toBe('open');
+      expect(pop.classList.contains('px-ppick-pop--out')).toBe(false);
+      expect(pop.hasAttribute('inert')).toBe(false);
+    });
+
+    it('unmounts immediately under prefers-reduced-motion: reduce', () => {
+      stubMotion(true);
+      render(
+        createElement(
+          'div',
+          null,
+          createElement('div', { 'data-testid': 'page' }),
+          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+        ),
+      );
+      fireEvent.click(screen.getByTestId('pp'));
+      expect(document.querySelector('.px-ppick-pop')).not.toBeNull();
+      fireEvent.pointerDown(screen.getByTestId('page'));
+      expect(document.querySelector('.px-ppick-pop')).toBeNull();
+    });
+
+    it('supports ArrowDown/ArrowUp/Home/End navigation and restores focus on Escape', () => {
+      stubMotion(true);
+      render(createElement(ProjectPicker, { targets: targets.slice(0, 3), value: 'p1', onChange: () => undefined, testId: 'pp' }));
+      const trigger = screen.getByTestId('pp');
+      trigger.focus();
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p1'));
+      const listbox = screen.getByRole('listbox');
+      fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p2'));
+      fireEvent.keyDown(listbox, { key: 'Home' });
+      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p0'));
+      fireEvent.keyDown(listbox, { key: 'End' });
+      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p2'));
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(document.activeElement).toBe(trigger);
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('traps wheel scroll at the top and bottom of its own list without scrolling the page', () => {
+      stubMotion(true);
+      render(
+        createElement(
+          'div',
+          { 'data-testid': 'content', style: { overflowY: 'auto' } },
+          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+        ),
+      );
+      const content = screen.getByTestId('content');
+      Object.defineProperty(content, 'clientHeight', { configurable: true, value: 400 });
+      Object.defineProperty(content, 'scrollHeight', { configurable: true, value: 1200 });
+      content.scrollTop = 200;
+
+      fireEvent.click(screen.getByTestId('pp'));
+      const list = document.querySelector('.px-ppick-list') as HTMLElement;
+      Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+      Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 600 });
+
+      // At top, wheeling up is trapped
+      list.scrollTop = 0;
+      const up = new WheelEvent('wheel', { deltaY: -80, cancelable: true, bubbles: true });
+      list.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(true);
+      expect(content.scrollTop).toBe(200);
+
+      // In the middle, wheeling is not prevented (native menu scroll runs)
+      list.scrollTop = 100;
+      const mid = new WheelEvent('wheel', { deltaY: 80, cancelable: true, bubbles: true });
+      list.dispatchEvent(mid);
+      expect(mid.defaultPrevented).toBe(false);
+
+      // At bottom, wheeling down is trapped
+      list.scrollTop = 400;
+      const down = new WheelEvent('wheel', { deltaY: 80, cancelable: true, bubbles: true });
+      list.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      expect(content.scrollTop).toBe(200);
+    });
   });
 });

@@ -40,7 +40,7 @@ export function validWindowsFor(task: SchedulableTask, input: SchedulerInput): I
   if (task.done || !(task.estimateMinutes > 0)) return [];
   const durationMs = task.estimateMinutes * MS_PER_MINUTE;
   const occupied: Interval[] = input.committed
-    .filter((b) => b.anchored || b.taskId !== task.id)
+    .filter((b) => Boolean(b.blocksOthers) && (b.anchored || b.taskId !== task.id))
     .map((b) => ({ start: b.startsAt, end: b.endsAt }))
     .sort((a, b) => a.start - b.start);
   const allWindows = expandWindows(input.windows, input.timezone, input.horizon);

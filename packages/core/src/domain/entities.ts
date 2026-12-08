@@ -143,12 +143,26 @@ export const BLOCK_STATUSES = ['committed', 'suggested'] as const;
 export const blockStatusSchema = z.enum(BLOCK_STATUSES);
 export type BlockStatus = z.infer<typeof blockStatusSchema>;
 
+export const BLOCK_KINDS = ['task', 'timeblock', 'break'] as const;
+export const blockKindSchema = z.enum(BLOCK_KINDS);
+export type BlockKind = z.infer<typeof blockKindSchema>;
+
 export const scheduleBlockSchema = z.strictObject({
   ...baseRow,
-  task_id: uuidSchema,
+  task_id: uuidSchema.nullable(),
   starts_at: isoDateTimeSchema,
   ends_at: isoDateTimeSchema,
   anchor_type: anchorTypeSchema,
+  /** Kind of timeblock: scheduled task, non-task timeblock (blocked/custom), or logged break. */
+  block_kind: blockKindSchema,
+  /** Custom title / reason for non-task timeblocks (null for task timeblocks). */
+  title: z.string().nullable(),
+  /** Optional note/reason on any timeblock. */
+  note: z.string(),
+  /** True when this timeblock blocks other items and scheduling windows. */
+  blocks_others: z.boolean(),
+  /** Planned duration in minutes when block_kind === 'break'. */
+  planned_minutes: z.number().int().min(1).max(240).nullable(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,
@@ -506,7 +520,7 @@ export const REVIEW_ITEM_TYPES = [
   'schema_version_block',
   'import_warning',
   'sync_warning',
-  'long_session', // a timer ran > 6 h (confirm it) or > 24 h (auto clocked out)
+  'long_session', // a timer ran > 6 h (confirm it) or > 12 h (auto clocked out)
 ] as const;
 export const reviewItemTypeSchema = z.enum(REVIEW_ITEM_TYPES);
 export type ReviewItemType = z.infer<typeof reviewItemTypeSchema>;

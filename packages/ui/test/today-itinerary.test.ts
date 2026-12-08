@@ -18,8 +18,12 @@ const TODAY = '2026-07-26' as IsoDate;
 /** 2026-07-26T{hh}:{mm}Z, or a day offset for cross-reset cases. */
 const at = (hh: number, mm = 0, dayOffset = 0) => asEpochMillis(Date.UTC(2026, 6, 26 + dayOffset, hh, mm));
 
-const block = (over: Partial<AgendaBlock> & { id: string; taskId: string }): AgendaBlock => ({
-  title: `Task ${over.taskId}`,
+const block = (over: Partial<AgendaBlock> & { id: string; taskId: string | null }): AgendaBlock => ({
+  blockKind: over.taskId === null ? 'timeblock' : 'task',
+  title: over.taskId ? `Task ${over.taskId}` : 'Blocked time',
+  note: '',
+  blocksOthers: false,
+  plannedMinutes: null,
   startsAt: at(9),
   endsAt: at(10),
   status: 'committed',

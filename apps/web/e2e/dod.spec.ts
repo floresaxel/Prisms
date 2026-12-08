@@ -1,7 +1,11 @@
 /**
  * S15 DoD e2e (Playwright). Register → seed data renders from local SQLite
- * (PowerSync sync-down) → airplane-mode reload still works → an optimistic
- * edit the server rejects (one vision past the I2 quota) visibly rolls back.
+ * (PowerSync sync-down) → airplane-mode reload still works.
+ *
+ * The optimistic-rollback step (one vision past the I2 quota) clicked the
+ * Dashboard's "New vision" button, which is gone; the Vision screen's button
+ * stops at the quota, so no UI path overflows it any more. The server's
+ * E_MAX_VISIONS rejection is covered in apps/server dispatcher tests.
  *
  * Requires the live stack (see playwright.config.ts).
  */
@@ -21,7 +25,7 @@ const cmd = (name: string, payload: unknown) => ({
   schema_version: 1, // R6: clients emit the §7.11 version (absent = below-floor rejection)
 });
 
-test('login → seed renders, airplane reload, optimistic rollback', async ({ page, context }) => {
+test('login → seed renders, airplane reload',async ({ page, context }) => {
   const email = `e2e-${Date.now()}@prisms.test`;
 
   // --- register through the UI -------------------------------------------
@@ -36,7 +40,6 @@ test('login → seed renders, airplane reload, optimistic rollback', async ({ pa
   await expect(page.getByTestId('sync-state')).toBeVisible();
 
   // --- seed this user's data via the command API (shares the cookie) -----
-  // Fill the I2 quota exactly, so the click below is the one that overflows it.
   const visionIds = Array.from({ length: MAX_VISIONS }, () => randomUUID());
   const ids = {
     v2: visionIds[1]!,
@@ -68,13 +71,7 @@ test('login → seed renders, airplane reload, optimistic rollback', async ({ pa
   await expect(page.getByText('Task One')).toBeVisible({ timeout: 20_000 });
   await context.setOffline(false);
 
-  // --- DoD 3: an optimistic edit rejected by the server rolls back -------
+  // --- the seeded visions show on the Dashboard --------------------------
   await goto(page, 'dashboard');
-  await expect(page.getByTestId('vision-count')).toHaveText(`(${MAX_VISIONS})`);
-  await page.getByTestId('new-vision').click();
-  // the optimistic insert briefly shows one over; the server rejects
-  // (E_MAX_VISIONS) and the unchanged truth syncs back → reverts to the limit,
-  // with a rejection toast.
-  await expect(page.getByTestId('rejection-toast')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('vision-count')).toHaveText(`(${MAX_VISIONS})`);
 });

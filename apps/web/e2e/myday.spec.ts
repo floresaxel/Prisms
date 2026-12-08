@@ -209,13 +209,16 @@ test('My Day: the capture bar captures into a project, and a capture checks off 
   const title = page.getByTestId('myday-capture-title');
   const pick = page.getByTestId('myday-capture-project');
   await expect(pick).toContainText('Unassigned — assign later');
+  await expect(page.getByTestId('worklist-skeleton')).toHaveCount(0);
 
   // ── at the bottom of the window, the dropdown opens upward ──
   await pick.scrollIntoViewIfNeeded();
   let box = (await pick.boundingBox())!;
   const vp = page.viewportSize()!;
-  if (box.y + box.height < vp.height - 60) {
-    await page.setViewportSize({ width: vp.width, height: Math.round(box.y + box.height + 30) });
+  let curH = vp.height;
+  for (let i = 0; i < 3 && curH - (box.y + box.height) >= 48; i += 1) {
+    curH = Math.max(180, Math.round(box.y + box.height + 24));
+    await page.setViewportSize({ width: vp.width, height: curH });
     await pick.evaluate((el) => el.scrollIntoView({ block: 'end' }));
     box = (await pick.boundingBox())!;
   }
@@ -224,6 +227,7 @@ test('My Day: the capture bar captures into a project, and a capture checks off 
   await expect(opt).toBeVisible({ timeout: 30_000 });
   const pop = page.locator('.px-ppick-pop');
   await expect(pop).toHaveAttribute('data-side', 'up');
+  await expect(pop).toHaveCSS('transform', 'none');
   const popBox = (await pop.boundingBox())!;
   expect(popBox.y).toBeGreaterThanOrEqual(0);
   expect(popBox.y + popBox.height).toBeLessThanOrEqual(box.y); // above the trigger, not over it
@@ -293,7 +297,8 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId(`clockin-stop-${ids.a}`)).toBeChecked();
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
-  await expect(page.getByTestId('split-note')).toContainText('2 timers');
+  // no "Split focus" banner — the per-task cards say "logging 1/2"
+  await expect(page.getByTestId('split-note')).toHaveCount(0);
   await expect(page.getByTestId('timer-more')).toHaveText('+1');
   // the bubble leads with the longest-running task (Alpha, clocked in first)
   await expect(page.getByTestId('timer-menu-toggle')).toContainText('Alpha Task');
@@ -326,7 +331,6 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await page.getByTestId('review-save').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(1);
   await expect(page.getByTestId('run-banner')).toContainText('Beta Task');
-  await expect(page.getByTestId('split-note')).toHaveCount(0);
 
   // ── switch: clock in to Alpha again, keep Beta ticked → Beta stops, Alpha runs ──
   await page.getByTestId(`clock-in-${ids.a}`).click();
@@ -410,8 +414,9 @@ test('My Day: the running task has its own Clock out, which opens the session re
   // the topbar pill wears the very same pulsing circle (white): same size, same ring
   await expect(page.getByTestId('timer-mark')).toBeVisible();
   await expect(page.getByTestId('timer-mark').locator('.px-run-wave')).toHaveCount(1);
-  // the topbar pill grows in as it appears (scale 0.86 → 1); measure once it has settled
+  // the topbar pill and run card grow in as they appear; measure once both have settled
   await expect(page.getByTestId('running-timer')).toHaveCSS('transform', 'none');
+  await expect(page.locator('.px-run-card').first()).toHaveCSS('transform', 'none');
   const sizeOf = (id: string) => page.getByTestId(id).evaluate((el) => `${el.getBoundingClientRect().width}x${el.getBoundingClientRect().height}`);
   expect(await sizeOf('timer-mark')).toBe(await sizeOf('run-mark'));
   // …and both counters read the same time

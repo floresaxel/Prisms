@@ -105,6 +105,7 @@ export { uploadClientCommands, UploadClientError, MAX_UPLOAD_BATCH, type UploadC
 
 // persistent client read layer (1.4 §7.14, Fix A) — M11
 export { PrismsDataProvider, usePrismsData, toOverlayEffect, type OverlayRead, type PrismsData, type SharedRows } from './powersync/data-provider';
+export { createReadinessGate, ReadinessProvider, useReadinessGate, useHoldReady, useGatePending, type ReadinessGate } from './readiness';
 export { tablesFromSql, watchTablesFromSql, type ResolvesTables } from './powersync/watched-tables';
 
 // sync-stream tiers — lazy Tier 2 (1.3 §7.3) — M14; lazy journal months (D3) — J3

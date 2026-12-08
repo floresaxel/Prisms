@@ -45,6 +45,7 @@ export function minutesUntilNextBlock(
   let nextStart: number | null = null;
   for (const block of blocks) {
     if (block.deleted_at !== null || block.status !== 'committed') continue;
+    if (taskId === undefined && block.block_kind === 'break') continue;
     if (taskId !== undefined && block.task_id !== taskId) continue;
     const start = isoToEpochMillis(block.starts_at);
     if (start <= now) continue;

@@ -11,11 +11,11 @@
  * cycle; `validateNodeMove` still guards the move endpoint explicitly so a
  * single command can never introduce one.
  */
-import type { NodeType } from '../domain/entities';
+import type { Node, NodeType } from '../domain/entities';
 import { domainError } from '../domain/errors';
-import type { Uuid } from '../domain/primitives';
+import type { JsonObject, Uuid } from '../domain/primitives';
 import { err, ok, type Result } from '../domain/result';
-import { getNode, subtreeOf, type TreeIndex } from './tree';
+import { childrenOf, getNode, subtreeOf, type TreeIndex } from './tree';
 
 /** I1 matrix: which parent types are legal for each child type. */
 export const ALLOWED_PARENT_TYPES: Record<NodeType, readonly NodeType[]> = {
@@ -121,4 +121,48 @@ export function validateVisionLimit(index: TreeIndex): Result<void> {
     );
   }
   return ok(undefined);
+}
+
+/** Attribute key marking an auto-created hidden default roadmap under a vision. */
+export const IMPLICIT_DEFAULT_ROADMAP_KEY = 'implicit_default' as const;
+
+/** Internal fallback title for auto-created default roadmaps (never shown as chrome when implicit-only). */
+export const IMPLICIT_DEFAULT_ROADMAP_TITLE = 'Direct projects';
+
+/** Whether `node` is an auto-created implicit default roadmap wrapping direct vision projects. */
+export function isImplicitDefaultRoadmap(
+  node: Pick<Node, 'node_type' | 'attributes'> | undefined | null,
+): boolean {
+  return Boolean(
+    node &&
+      node.node_type === 'roadmap' &&
+      node.attributes[IMPLICIT_DEFAULT_ROADMAP_KEY] === true,
+  );
+}
+
+/** Finds the live implicit default roadmap under `visionId`, in sibling order. */
+export function findImplicitDefaultRoadmap(
+  index: TreeIndex,
+  visionId: Uuid,
+): Node | undefined {
+  for (const child of childrenOf(index, visionId)) {
+    if (isImplicitDefaultRoadmap(child)) return child;
+  }
+  return undefined;
+}
+
+/** Returns a shallow copy of `attributes` with `implicit_default` removed (promoting to an explicit roadmap). */
+export function withoutImplicitDefault(
+  attributes: Readonly<Record<string, unknown>>,
+): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  delete next[IMPLICIT_DEFAULT_ROADMAP_KEY];
+  return next as JsonObject;
+}
+
+/** Returns a shallow copy of `attributes` marked as an implicit default roadmap. */
+export function withImplicitDefault(
+  attributes: Readonly<Record<string, unknown>> = {},
+): JsonObject {
+  return { ...attributes, [IMPLICIT_DEFAULT_ROADMAP_KEY]: true } as JsonObject;
 }

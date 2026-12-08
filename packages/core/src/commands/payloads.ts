@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { isSupportedHabitRrule } from '../aggregates/occurrences';
 import {
   anchorTypeSchema,
+  blockKindSchema,
   completionDispositionSchema,
   edgeTypeSchema,
   focusFactorSchema,
@@ -140,18 +141,103 @@ export const edgeDeleteSchema = idOnly;
 
 // --- schedule blocks --------------------------------------------------------
 
-export const blockCreateSchema = z.strictObject({
-  id: uuidSchema,
-  task_id: uuidSchema,
-  starts_at: isoDateTimeSchema,
-  ends_at: isoDateTimeSchema,
-  anchor_type: anchorTypeSchema.optional(),
-});
+const blockNoteSchema = z.string().max(10_000);
+const blockTitleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
+
+export const blockCreateSchema = z
+  .strictObject({
+    id: uuidSchema,
+    task_id: uuidSchema.nullable().optional(),
+    starts_at: isoDateTimeSchema,
+    ends_at: isoDateTimeSchema,
+    anchor_type: anchorTypeSchema.optional(),
+    block_kind: blockKindSchema.optional(),
+    title: blockTitleSchema.nullable().optional(),
+    note: blockNoteSchema.optional(),
+    blocks_others: z.boolean().optional(),
+    planned_minutes: z.number().int().min(1).max(240).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
+    if (kind === 'task') {
+      if (!data.task_id) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['task_id'],
+          message: 'a task timeblock requires task_id',
+        });
+      }
+      if (data.title != null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['title'],
+          message: 'a task timeblock derives its title from the task',
+        });
+      }
+      return;
+    }
+    if (data.task_id != null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task_id'],
+        message: 'non-task timeblocks cannot link a task_id',
+      });
+    }
+    if (kind === 'timeblock' && (!data.title || data.title.trim().length === 0)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'non-task timeblock requires a title or reason',
+      });
+    }
+  });
 export const blockMoveSchema = z.strictObject({
   id: uuidSchema,
   starts_at: isoDateTimeSchema,
   ends_at: isoDateTimeSchema,
 });
+export const blockUpdateSchema = z
+  .strictObject({
+    id: uuidSchema,
+    task_id: uuidSchema.nullable().optional(),
+    block_kind: blockKindSchema.optional(),
+    title: blockTitleSchema.nullable().optional(),
+    note: blockNoteSchema.optional(),
+    blocks_others: z.boolean().optional(),
+    starts_at: isoDateTimeSchema.optional(),
+    ends_at: isoDateTimeSchema.optional(),
+    anchor_type: anchorTypeSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.block_kind === 'task' && data.task_id === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task_id'],
+        message: 'switching to a task timeblock requires task_id',
+      });
+    }
+    if (data.block_kind && data.block_kind !== 'task' && data.task_id != null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['task_id'],
+        message: 'non-task timeblocks cannot set task_id',
+      });
+    }
+    if (data.block_kind === 'timeblock' && data.title === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['title'],
+        message: 'non-task timeblock requires a title or reason',
+      });
+    }
+    if ((data.starts_at === undefined) !== (data.ends_at === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['starts_at'],
+        message: 'starts_at and ends_at must be supplied together when updating times',
+      });
+    }
+  });
 export const blockSetAnchorSchema = z.strictObject({ id: uuidSchema, anchor_type: anchorTypeSchema });
 export const blockDeleteSchema = idOnly;
 export const blockAcceptSuggestionSchema = idOnly;
@@ -498,6 +584,7 @@ export const COMMAND_SCHEMAS = {
   'edge.delete': edgeDeleteSchema,
   'block.create': blockCreateSchema,
   'block.move': blockMoveSchema,
+  'block.update': blockUpdateSchema,
   'block.set_anchor': blockSetAnchorSchema,
   'block.delete': blockDeleteSchema,
   'block.accept_suggestion': blockAcceptSuggestionSchema,

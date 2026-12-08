@@ -14,11 +14,51 @@
  * keeps the ones already made, and `preload` waits for the ones a subtree needs.
  */
 
-export function parseColor(c: string): [number, number, number, number] | null {
-  const m = c.match(/rgba?\(([^)]+)\)/);
-  if (!m) return null;
-  const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
-  return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+type Rgba = [number, number, number, number];
+
+/** Colours in another notation, as the browser itself draws them (see `parseColor`). */
+const resolved = new Map<string, Rgba | null>();
+let probe: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * A computed colour as [r, g, b, a] (0–255, alpha 0–1), or null if it isn't one.
+ *
+ * Not only `rgb()`: a `color-mix()` computes to `color(srgb r g b / a)` (the
+ * Agenda's today column is one), and a theme may use `oklch()`. Read as "not a
+ * colour" those were treated as invisible, and the glass ends left them out of the
+ * picture: the today tint stopped dead where the glass began. Anything that is
+ * not plain rgb is drawn onto a one-pixel canvas and read back.
+ */
+export function parseColor(c: string): Rgba | null {
+  const m = c.match(/^rgba?\(([^)]+)\)$/);
+  if (m) {
+    const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+    return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+  }
+  if (!c || c === 'none') return null;
+  if (resolved.has(c)) return resolved.get(c)!;
+  if (probe === undefined) {
+    const cv = typeof document === 'undefined' ? null : document.createElement('canvas');
+    if (cv) cv.width = cv.height = 1;
+    probe = cv?.getContext('2d', { willReadFrequently: true }) ?? null;
+  }
+  let out: Rgba | null = null;
+  if (probe) {
+    // a string the canvas doesn't take leaves fillStyle as it was: start from a sentinel to tell
+    probe.fillStyle = '#010203';
+    probe.fillStyle = c;
+    if (probe.fillStyle !== '#010203') {
+      probe.clearRect(0, 0, 1, 1);
+      probe.fillRect(0, 0, 1, 1);
+      // 8 bits a channel, so a faint tint comes back a touch rounded — close enough
+      // to say whether it shows and how dark it is; the painter itself fills with the
+      // original string
+      const d = probe.getImageData(0, 0, 1, 1).data;
+      out = [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+    }
+  }
+  resolved.set(c, out);
+  return out;
 }
 
 export const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
@@ -109,7 +149,10 @@ export class Icons {
   async preload(root: Element): Promise<void> {
     for (const svg of root.querySelectorAll('svg')) {
       const b = svg.getBoundingClientRect();
-      if (b.width > 0 && b.height > 0) this.get(svg, b.width, b.height);
+      if (!(b.width > 0 && b.height > 0)) continue;
+      // the laid-out size, as `paintTree` asks for it
+      const cs = getComputedStyle(svg);
+      this.get(svg, parseFloat(cs.width) || b.width, parseFloat(cs.height) || b.height);
     }
     await Promise.all(this.making.values());
   }
@@ -145,7 +188,11 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     const cs = getComputedStyle(el);
     let r = outer;
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
-      const b = el.getBoundingClientRect();
+      let b = el.getBoundingClientRect();
+      // `overflow: clip` may let things overhang by a margin (the Agenda's now mark
+      // sits half outside today's column): clip where the browser does, not flush
+      const m = cs.overflowX === 'clip' || cs.overflowY === 'clip' ? parseFloat(cs.getPropertyValue('overflow-clip-margin')) || 0 : 0;
+      if (m > 0) b = new DOMRect(b.left - m, b.top - m, b.width + 2 * m, b.height + 2 * m);
       r = outer
         ? new DOMRect(Math.max(b.left, outer.left), Math.max(b.top, outer.top), Math.min(b.right, outer.right) - Math.max(b.left, outer.left), Math.min(b.bottom, outer.bottom) - Math.max(b.top, outer.top))
         : b;
@@ -273,7 +320,13 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (b) {
       if (shown && b.width > 0 && b.height > 0) {
         if (el instanceof SVGSVGElement) {
-          const img = o.icons.get(el, b.width, b.height);
+          // made at its LAID-OUT size and drawn into the box it has now: an icon
+          // scaled by a running animation (the now mark's pulse) has a new box every
+          // frame, and keying the image on that asked for a fresh one each repaint
+          // — never ready in time, so the icon was never drawn
+          const lw = parseFloat(cs.width) || b.width;
+          const lh = parseFloat(cs.height) || b.height;
+          const img = o.icons.get(el, lw, lh);
           if (img) withClip(el, () => { c.globalAlpha = a; c.drawImage(img, b.left - ox, b.top - oy, b.width, b.height); c.globalAlpha = 1; });
           return;
         }

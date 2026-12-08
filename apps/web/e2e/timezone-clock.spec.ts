@@ -16,9 +16,9 @@ test('timezone clock: hover names the zone, click changes it, Settings agrees', 
 
   const clock = page.getByTestId('now-clock');
   await expect(clock).toBeVisible();
-  // no clock glyph next to the time
+  // no clock glyph next to the time (12h on en-US by default, 24h elsewhere)
   await expect(clock.locator('svg')).toHaveCount(0);
-  await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(clock).toHaveText(/^(\d{2}:\d{2}|\d{1,2}:\d{2} [ap]m)$/);
 
   // the colon blinks on a cycle of exactly one second, and the digits do not move
   const colon = page.getByTestId('now-colon');
@@ -57,12 +57,15 @@ test('timezone clock: hover names the zone, click changes it, Settings agrees', 
 
   // and Settings can change it back; junk is refused
   await page.getByTestId('settings-tz').fill('Mars/Olympus');
-  await page.getByTestId('settings-save').click();
+  await page.getByTestId('settings-tz').press('Enter');
   await expect(page.getByTestId('settings-tz-error')).toBeVisible();
   await page.getByTestId('settings-tz').fill('Europe/Paris');
-  await page.getByTestId('settings-save').click();
   await expect(page.getByTestId('settings-saved')).toBeVisible();
   await expect(clock).toHaveAttribute('title', /Paris, Europe.*\(Europe\/Paris\)/);
+
+  // Settings › Clock › 24-hour updates the topbar clock to HH:MM
+  await page.getByTestId('clock-24h').click();
+  await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
 
   // turning "Use this device's timezone" back on snaps the zone to the device's (New
   // York here) at once, locks the field, and the day log records it as the device's

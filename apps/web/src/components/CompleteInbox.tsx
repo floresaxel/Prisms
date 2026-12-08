@@ -5,11 +5,12 @@
  * project yet: either give it one (promote, then check off — it becomes an
  * ordinary completed task) or complete it as it is, an unfocused task.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Node } from '@prisms/core';
 import { Ic, Modal, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
 
+import { primeCompleteSound } from '../complete-sound';
 import { markCompleted } from '../row-exit';
 import { ProjectPicker } from './ProjectPicker';
 import type { NewProjectApi } from './useNewProject';
@@ -28,19 +29,26 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
   // Like the Inbox row: nothing preselected, so the dialog opens on "Complete as unfocused task".
   const [parentId, setParentId] = useState('');
   const selected = targets.some((t) => t.id === parentId) ? parentId : '';
-  const [busy, setBusy] = useState(false);
+  const submittedRef = useRef(false);
 
-  async function finish(withProject: boolean) {
-    if (!activity || busy) return;
-    setBusy(true);
-    try {
-      markCompleted(activity.id); // before the assign: that already takes it out of Unassigned
-      if (withProject) await commands.promoteActivity(activity.id, { parentId: selected });
-      await commands.checkOff(activity.id);
-      setParentId('');
-      onClose();
-    } finally {
-      setBusy(false);
+  useEffect(() => {
+    if (activity) submittedRef.current = false;
+    else setParentId('');
+  }, [activity]);
+
+  function finish(withProject: boolean) {
+    if (!activity || submittedRef.current) return;
+    submittedRef.current = true;
+    const id = activity.id;
+    const targetParent = selected;
+    primeCompleteSound();
+    setParentId('');
+    onClose();
+    markCompleted(id); // before the assign: that already takes it out of Unassigned
+    if (withProject) {
+      void commands.promoteActivity(id, { parentId: targetParent }).then(() => commands.checkOff(id));
+    } else {
+      void commands.checkOff(id);
     }
   }
 
@@ -54,11 +62,11 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
           <button className="px-btn" onClick={onClose}>Cancel</button>
           {/* One button: unfocused until a project is picked, then the blue "Assign & complete". */}
           {selected === '' ? (
-            <button className="px-btn" data-testid="inbox-complete-unfocused" disabled={busy} onClick={() => void finish(false)}>
+            <button className="px-btn" data-testid="inbox-complete-unfocused" onClick={() => finish(false)}>
               Complete as unfocused task
             </button>
           ) : (
-            <button className="px-btn px-btn--primary" data-testid="inbox-complete-promote" disabled={busy} onClick={() => void finish(true)}>
+            <button className="px-btn px-btn--primary" data-testid="inbox-complete-promote" onClick={() => finish(true)}>
               Assign &amp; complete
             </button>
           )}

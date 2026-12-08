@@ -1,5 +1,5 @@
 /**
- * Long sessions: the pure scan decision (> 6 h flag, > 24 h auto clock-out) and
+ * Long sessions: the pure scan decision (> 6 h flag, > 12 h auto clock-out) and
  * the timer.adjust check the client and server both run.
  */
 import { describe, expect, it } from 'vitest';
@@ -53,11 +53,24 @@ describe('planLongSessionScan', () => {
     expect(planLongSessionScan([entry('old', 80, 72)], [], NOW).flag).toEqual([]);
   });
 
-  it('auto clocks out a session past 24 h at exactly start + 24 h, flags it, and supersedes the open 6 h item', () => {
+  it('warns a session between 6 h and 12 h, but does not clock it out yet', () => {
+    const plan = planLongSessionScan([entry('a', 11.9)], [], NOW);
+    expect(plan.autoClose).toEqual([]);
+    expect(plan.flag.map((f) => f.kind)).toEqual(['over_6h']);
+  });
+
+  it('auto clocks out a session at 13 h (past 12 h) — the case that used to run on to 24 h', () => {
+    const e = entry('a', 13);
+    const plan = planLongSessionScan([e], [], NOW);
+    expect(plan.autoClose).toEqual([{ entryId: 'a', endedAt: at(1) }]);
+    expect(plan.flag.map((f) => f.kind)).toEqual(['auto_clock_out']);
+  });
+
+  it('auto clocks out a session past 12 h at exactly start + 12 h, flags it, and supersedes the open 6 h item', () => {
     const e = entry('a', 30);
     const plan = planLongSessionScan([e], [item('i6', e, 'over_6h')], NOW);
     expect(plan.autoClose).toEqual([{ entryId: 'a', endedAt: autoClockOutAt(e.started_at) }]);
-    expect(isoToEpochMillis(plan.autoClose[0]!.endedAt) - isoToEpochMillis(e.started_at)).toBe(24 * H);
+    expect(isoToEpochMillis(plan.autoClose[0]!.endedAt) - isoToEpochMillis(e.started_at)).toBe(12 * H);
     expect(plan.flag).toEqual([{ kind: 'auto_clock_out', entry_id: 'a', task_id: 'task-a', started_at: e.started_at, ended_at: plan.autoClose[0]!.endedAt }]);
     expect(plan.supersede).toEqual(['i6']);
   });
@@ -69,8 +82,8 @@ describe('planLongSessionScan', () => {
     expect(plan.flag).toEqual([]);
   });
 
-  it('an auto-closed session (now closed at 24 h) is not flagged again as over_6h', () => {
-    const e = entry('a', 25, 1); // closed by a previous scan at start + 24 h
+  it('an auto-closed session (now closed at 12 h) is not flagged again as over_6h', () => {
+    const e = entry('a', 14, 2); // closed by a previous scan at start + 12 h
     expect(planLongSessionScan([e], [item('i24', e, 'auto_clock_out')], NOW).flag).toEqual([]);
   });
 });

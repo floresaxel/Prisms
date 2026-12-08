@@ -1,6 +1,6 @@
 /**
  * Long sessions vs real Postgres: timer.long_session_scan flags > 6 h sessions
- * (running or closed), clocks out > 24 h ones at exactly start + 24 h, is
+ * (running or closed), clocks out > 12 h ones at exactly start + 12 h, is
  * idempotent, supersedes the 6 h item on auto clock-out; timer.adjust fixes a
  * closed session's end and refuses a running one.
  *
@@ -33,7 +33,7 @@ const cmd = (name: string, payload: unknown, id = randomUUID()) => ({
   schema_version: 1,
 });
 
-describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 24 h auto clock-out)', () => {
+describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)', () => {
   const dbName = `prisms_longsess_${Date.now().toString(36)}`;
   let url: string;
   let sql: postgres.Sql;
@@ -91,7 +91,7 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 24 h auto clock-out)'
     await admin.end();
   });
 
-  it('flags > 6 h, auto clocks out > 24 h at start + 24 h, notifies only when it still matters, and is idempotent', async () => {
+  it('flags > 6 h, auto clocks out > 12 h at start + 12 h, notifies only when it still matters, and is idempotent', async () => {
     const { user, tasks: [t0, t1, t2, t3] } = await tasks(4);
     const [e0, e1, e2, e3] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await apply(user, [
@@ -106,7 +106,7 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 24 h auto clock-out)'
     const first = await runLongSessionScan(db, user, { now: () => NOW_MS }, (n) => pushed.push(n));
     expect(first).toEqual({ flagged: 3, autoClosed: 1, superseded: 0 });
 
-    expect(await endOf(e1)).toBe(new Date(Date.parse(ago(30)) + 24 * H).toISOString());
+    expect(await endOf(e1)).toBe(new Date(Date.parse(ago(30)) + 12 * H).toISOString());
     expect(await endOf(e0)).toBeNull();
     expect(await endOf(e3)).toBeNull();
 
@@ -123,10 +123,10 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 24 h auto clock-out)'
     // idempotent: nothing new on a re-scan
     expect(await runLongSessionScan(db, user, { now: () => NOW_MS })).toEqual({ flagged: 0, autoClosed: 0, superseded: 0 });
 
-    // still running 20 h later → auto clock-out, and the open 6 h item is superseded
-    const later = await runLongSessionScan(db, user, { now: () => NOW_MS + 20 * H });
+    // still running 6 h later (13 h in) → auto clock-out, and the open 6 h item is superseded
+    const later = await runLongSessionScan(db, user, { now: () => NOW_MS + 6 * H });
     expect(later).toMatchObject({ autoClosed: 1, superseded: 1 });
-    expect(await endOf(e0)).toBe(new Date(Date.parse(ago(7)) + 24 * H).toISOString());
+    expect(await endOf(e0)).toBe(new Date(Date.parse(ago(7)) + 12 * H).toISOString());
     const after = await items(user);
     const e0Items = after.filter((r) => (r['detail'] as { entry_id: string }).entry_id === e0);
     expect(e0Items.map((r) => `${(r['detail'] as { kind: string }).kind}:${r['status']}`).sort()).toEqual(['auto_clock_out:open', 'over_6h:dismissed']);

@@ -70,6 +70,10 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
     .select({
       id: schedule_blocks.id,
       task_id: schedule_blocks.task_id,
+      block_kind: schedule_blocks.block_kind,
+      title: schedule_blocks.title,
+      blocks_others: schedule_blocks.blocks_others,
+      planned_minutes: schedule_blocks.planned_minutes,
       status: schedule_blocks.status,
       starts_at: schedule_blocks.starts_at,
       ends_at: schedule_blocks.ends_at,
@@ -118,7 +122,11 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
   const logs = computeDayLogsByDate(
     {
       nodes: factNodes,
-      blocks,
+      blocks: blocks.map((b) => ({
+        ...b,
+        starts_at: new Date(b.starts_at).toISOString(),
+        ends_at: new Date(b.ends_at).toISOString(),
+      })),
       timeEntries: timeEntryRows,
       // ISO instants, as the day-log entry schema declares (the driver hands back Postgres' text form)
       breaks: breakRows.map((b) => ({ ...b, started_at: new Date(b.started_at).toISOString(), ended_at: new Date(b.ended_at).toISOString() })),

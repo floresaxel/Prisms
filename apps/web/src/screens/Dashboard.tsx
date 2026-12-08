@@ -11,7 +11,7 @@ import { asEpochMillis, type BurndownValue, type Instant } from '@prisms/core';
 import { HabitReviewCard } from '../components/HabitReviewCard';
 import { LoggedTimeCard } from '../components/LoggedTimeCard';
 import { ProjectCompletionCard } from '../components/ProjectCompletionCard';
-import { Ic, useCommands, useDashboard, useDecisionBoards, useDecisionsHydrated, useHabits, useHabitsHydrated, useIsHydrated, useNodeTree, type CommandContext } from '@prisms/ui';
+import { Ic, useDashboard, useDecisionBoards, useDecisionsHydrated, useHabits, useHabitsHydrated, useIsHydrated, useNodeTree } from '@prisms/ui';
 
 function Burndown({ value }: { value: BurndownValue }) {
   const days = value.days;
@@ -35,7 +35,7 @@ function Burndown({ value }: { value: BurndownValue }) {
   );
 }
 
-export function Dashboard({ ctx }: { ctx: CommandContext }) {
+export function Dashboard() {
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
     const t = setInterval(() => setNow(asEpochMillis(Date.now())), 60_000);
@@ -46,7 +46,6 @@ export function Dashboard({ ctx }: { ctx: CommandContext }) {
   const boards = useDecisionBoards();
   const habits = useHabits(now);
   const tree = useNodeTree();
-  const commands = useCommands(ctx);
   const priority = boards[0]?.ranking ?? [];
   // §7.15: each panel gates its own empty branch — completion on the shared base
   // tables, priority on the decision-board read, streaks on the habits read.
@@ -61,13 +60,10 @@ export function Dashboard({ ctx }: { ctx: CommandContext }) {
     <section data-testid="dashboard">
       <div className="px-page-head">
         <h1>Dashboard</h1>
-        {/* Vision angles (max 4, I2). New-vision doubles as the optimistic-rollback demo. */}
+        {/* Vision angles (max 4, I2). Visions are made on the Vision screen. */}
         <span className="px-page-sub" data-testid="visions">
           Vision angles <span data-testid="vision-count">({visions.length})</span>: {visions.map((v) => v.title).join(', ') || 'none yet'}
         </span>
-        <div className="px-head-actions">
-          <button className="px-btn px-btn--sm" data-testid="new-vision" onClick={() => void commands.createVision('New Angle')}>New vision</button>
-        </div>
       </div>
 
       <div className="px-dash">

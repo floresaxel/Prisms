@@ -12,6 +12,7 @@ import {
   checkActivityPromote,
   checkBlockCreate,
   checkBlockMove,
+  checkBlockUpdate,
   checkClockIn,
   checkClockOut,
   checkCompletion,
@@ -34,7 +35,8 @@ import { idOf, makeEdge, makeEntry, makeNode } from '../helpers/fixtures';
 
 describe('catalog completeness + strictness (DoD schema test)', () => {
   it('registers all 50 §8.1 verbs (incl. layout.renormalize_order) + 7 tag + 2 review + 6 journal + 5 step verbs + timer.adjust + node.restore + break.log + timezone.change and resolves names', () => {
-    expect(COMMAND_NAMES.length).toBe(75);
+    expect(COMMAND_NAMES.length).toBe(76);
+    expect(isCommandName('block.update')).toBe(true);
     expect(isCommandName('timezone.change')).toBe(true); // the account's zone moves; the day log records it
     expect(isCommandName('break.log')).toBe(true); // a finished break, shown in the journal's day log
     expect(isCommandName('journal.append')).toBe(true); // a break's log line, appended server-side
@@ -353,5 +355,87 @@ describe('checkCompletion — §7.6 completion gates', () => {
   it('SS does not gate completion, and a task with no predecessors completes freely', () => {
     expect(checkCompletion(succ, ctx([proj, pred, succ], [edge('SS')]), NOW).ok).toBe(true);
     expect(checkCompletion(succ, ctx([proj, succ], []), NOW).ok).toBe(true);
+  });
+});
+
+describe('non-task timeblocks & block.update invariants', () => {
+  it('block.create accepts non-task blocked-off timeblocks and rejects missing title or mismatched task_id', () => {
+    const okNonTask = COMMAND_SCHEMAS['block.create'].safeParse({
+      id: idOf(90),
+      task_id: null,
+      block_kind: 'timeblock',
+      title: 'Dentist appointment',
+      note: 'Downtown',
+      blocks_others: true,
+      starts_at: '2026-06-13T10:00:00.000Z',
+      ends_at: '2026-06-13T11:00:00.000Z',
+    });
+    expect(okNonTask.success).toBe(true);
+
+    const blankTitle = COMMAND_SCHEMAS['block.create'].safeParse({
+      id: idOf(91),
+      task_id: null,
+      block_kind: 'timeblock',
+      title: '   ',
+      starts_at: '2026-06-13T10:00:00.000Z',
+      ends_at: '2026-06-13T11:00:00.000Z',
+    });
+    expect(blankTitle.success).toBe(false);
+
+    const badCombo = COMMAND_SCHEMAS['block.create'].safeParse({
+      id: idOf(92),
+      task_id: idOf(1),
+      block_kind: 'timeblock',
+      title: 'Nope',
+      starts_at: '2026-06-13T10:00:00.000Z',
+      ends_at: '2026-06-13T11:00:00.000Z',
+    });
+    expect(badCombo.success).toBe(false);
+  });
+
+  it('checkBlockCreate allows non-task timeblocks without a task node and still enforces I6', () => {
+    expect(
+      checkBlockCreate(undefined, null, {
+        block_kind: 'timeblock',
+        starts_at: '2026-06-13T10:00:00.000Z',
+        ends_at: '2026-06-13T11:00:00.000Z',
+      }).ok,
+    ).toBe(true);
+    const bad = checkBlockCreate(undefined, null, {
+      block_kind: 'timeblock',
+      starts_at: '2026-06-13T11:00:00.000Z',
+      ends_at: '2026-06-13T10:00:00.000Z',
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.code).toBe('E_INVALID_INTERVAL');
+  });
+
+  it('checkBlockUpdate enforces I7 on anchored time changes and I8 when linking a done task', () => {
+    const base = {
+      anchor_type: 'both',
+      task_id: null,
+      block_kind: 'timeblock' as const,
+      title: 'Commute',
+      starts_at: '2026-06-13T08:00:00.000Z',
+      ends_at: '2026-06-13T09:00:00.000Z',
+    };
+    const anchoredMove = checkBlockUpdate(base, idOf(50), undefined, {
+      starts_at: '2026-06-13T09:00:00.000Z',
+      ends_at: '2026-06-13T10:00:00.000Z',
+    });
+    expect(anchoredMove.ok).toBe(false);
+    if (!anchoredMove.ok) expect(anchoredMove.error.code).toBe('E_ANCHORED_IMMUTABLE');
+
+    // Toggling blocks_others or title without moving times is allowed even when anchored
+    expect(checkBlockUpdate(base, idOf(50), undefined, { title: 'Morning commute' }).ok).toBe(true);
+
+    // Linking to a done task violates I8
+    const doneTask = makeNode({ id: idOf(8), node_type: 'task', completed_at: '2026-06-13T07:00:00.000Z' });
+    const linkDone = checkBlockUpdate(base, idOf(50), doneTask, {
+      block_kind: 'task',
+      task_id: doneTask.id,
+    });
+    expect(linkDone.ok).toBe(false);
+    if (!linkDone.ok) expect(linkDone.error.code).toBe('E_DONE_IMMUTABLE');
   });
 });

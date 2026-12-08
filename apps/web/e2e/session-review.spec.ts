@@ -11,8 +11,18 @@
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
+import postgres from 'postgres';
 
 import { goto } from './util/nav';
+
+const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
+/** HH:MM of an instant in New York, the zone the e2e browser + accounts are in. */
+const nyClock = (ms: number): string => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+/** "9:10 PM" — the same, as a 12-hour Clock setting writes it. */
+const nyClock12 = (ms: number): string => {
+  const [h, m] = nyClock(ms).split(':').map(Number) as [number, number];
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -164,4 +174,85 @@ test('a session closed with "Review later" shows up as a review item, and cleari
   await item.locator('[data-testid^="sr-clear-"]').click();
   await expect(item).toHaveCount(0);
   await expect(page.getByTestId('review-empty')).toBeVisible();
+});
+
+test('the clock-out time of a session under review can be changed; Clear saves it', async ({ page }) => {
+  await register(page);
+  const world = await seedWorld(page, ['Writing']);
+  const entry = randomUUID();
+  // a whole-minute session of 60 minutes that ended 5 minutes ago
+  const end = Math.floor((Date.now() - 5 * 60_000) / 60_000) * 60_000;
+  const start = end - 60 * 60_000;
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        ...world.commands,
+        cmd('timer.clock_in', { entry_id: entry, task_id: world.tasks[0], started_at: new Date(start).toISOString() }),
+        cmd('timer.clock_out', { entry_id: entry, ended_at: new Date(end).toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'review');
+  const item = page.getByTestId(`session-review-${entry}`);
+  await expect(item).toBeVisible({ timeout: 30_000 });
+  const endField = page.getByTestId(`sr-end-${entry}`);
+  // the e2e browser is en-US, so until Settings says otherwise the clock is 12-hour
+  await expect(endField).toHaveValue(nyClock12(end));
+  await expect(page.getByTestId(`sr-when-${entry}`)).toContainText(/AM|PM/);
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 0m logged');
+  // ↑ moves it a minute (a bare hour typed into a 12-hour field keeps its half of the day)
+  await endField.press('ArrowUp');
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 1m logged');
+  await endField.press('Escape');
+  await expect(endField).toHaveValue(nyClock12(end));
+  // something that is not a time can't be saved
+  await endField.fill('soon');
+  await expect(page.getByTestId(`sr-error-${entry}`)).toContainText('isn’t a time');
+  await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
+  await endField.press('Escape');
+
+  // Settings › Clock › 24-hour: the time line and the field follow it
+  await goto(page, 'settings');
+  await page.getByTestId('clock-24h').click();
+  await goto(page, 'review');
+  await expect(item).toBeVisible({ timeout: 30_000 });
+  await expect(endField).toHaveValue(nyClock(end));
+  await expect(page.getByTestId(`sr-when-${entry}`)).not.toContainText(/AM|PM/);
+
+  // stopped 20 minutes earlier: logged + counted follow it at once (×0.5 → 20m)
+  await endField.fill(nyClock(end - 20 * 60_000));
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('40m logged');
+  await page.getByTestId(`sr-focus-${entry}`).fill('0.5');
+  await page.getByTestId(`sr-focus-${entry}`).press('Enter');
+  await expect(page.getByTestId(`sr-counted-${entry}`)).toHaveText('20m counted');
+  // a time in the future can't be saved
+  await endField.fill(nyClock(Date.now() + 30 * 60_000));
+  await expect(page.getByTestId(`sr-error-${entry}`)).toContainText('future');
+  await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
+  // Escape puts the recorded time back
+  await endField.press('Escape');
+  await expect(endField).toHaveValue(nyClock(end));
+  await expect(page.getByTestId(`sr-error-${entry}`)).toHaveCount(0);
+
+  await endField.fill(nyClock(end - 20 * 60_000));
+  await page.waitForTimeout(500);
+  await expect(item).toBeVisible(); // still an item until Clear
+  await page.getByTestId(`sr-clear-${entry}`).click();
+  await expect(item).toHaveCount(0);
+
+  // the server has the new end and the multiple
+  const sql = postgres(DB_URL, { max: 1 });
+  try {
+    await expect
+      .poll(async () => {
+        const [row] = await sql`select ended_at, focus_factor from time_entries where id = ${entry}`;
+        return row ? `${new Date(row.ended_at as string).getTime()}|${Number(row.focus_factor)}` : null;
+      }, { timeout: 30_000 })
+      .toBe(`${end - 20 * 60_000}|0.5`);
+  } finally {
+    await sql.end();
+  }
 });

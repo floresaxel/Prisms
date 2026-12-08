@@ -17,7 +17,7 @@
  */
 import { ancestorsOf, type Node, type TreeIndex } from '@prisms/core';
 
-import { newestFirst } from './myday-lists';
+import { isUniversallyPinned, newestFirst, UNIVERSAL_PIN_ATTR } from './myday-lists';
 
 /** The task attribute that marks a task pinned on Tasks › By date. */
 export const ALL_TASKS_PIN_ATTR = 'tasks_pinned';
@@ -48,19 +48,37 @@ export interface DeletedLike {
 }
 
 export function isPinnedOnAllTasks(task: Node): boolean {
-  return task.attributes[ALL_TASKS_PIN_ATTR] === true;
+  return isUniversallyPinned(task) || task.attributes[ALL_TASKS_PIN_ATTR] === true;
 }
 
 /**
  * The task's attribute bag with it pinned (or unpinned) here — the whole bag,
  * since `node.set_attributes` replaces it. Unpinning drops the key, so the bag is
- * back to what it was.
+ * back to what it was (and clears a universal pin too so unpinning from the row works).
  */
 export function withAllTasksPin(task: Node, pinned: boolean): Record<string, unknown> {
   const next: Record<string, unknown> = { ...task.attributes };
   if (pinned) next[ALL_TASKS_PIN_ATTR] = true;
-  else delete next[ALL_TASKS_PIN_ATTR];
+  else {
+    delete next[ALL_TASKS_PIN_ATTR];
+    delete next[UNIVERSAL_PIN_ATTR];
+  }
   return next;
+}
+
+/** Least height (px) for the dynamic Tasks › By date list card. */
+export const BY_DATE_MIN_HEIGHT_PX = 180;
+
+/**
+ * Dynamic max-height (px) for the Tasks › By date list's scrolling `<ul>` so
+ * the bottom of the list card fits cleanly on screen and scales proportionally
+ * with the viewport/container. Returns `undefined` when nothing can be measured
+ * (jsdom / unlaid-out mount) so ScrollRows falls back to its row count limit.
+ */
+export function fitByDateHeightPx(availPx: number, chromePx = 0, minPx = BY_DATE_MIN_HEIGHT_PX): number | undefined {
+  if (!(availPx > 0) || !Number.isFinite(availPx)) return undefined;
+  const c = Number.isFinite(chromePx) && chromePx > 0 ? chromePx : 0;
+  return Math.max(minPx, Math.floor(availPx - c));
 }
 
 /** What `mode` lists, in order: pinned first, then the rest; newest first in each. */

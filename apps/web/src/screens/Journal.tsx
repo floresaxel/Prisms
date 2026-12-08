@@ -18,7 +18,7 @@
  * MONTHS_SHOWN months' subscriptions while it is open; by-date mode still only
  * holds the months you have expanded.
  */
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { asEpochMillis, dayLogRefs, filterDayLog, type DayLogRef, type Instant, type JournalEntry } from '@prisms/core';
 import {
@@ -31,14 +31,33 @@ import {
   type CommandContext,
 } from '@prisms/ui';
 
+import { prefersReducedMotion } from '../agenda-motion';
 import { DayJournalPanel } from '../components/DayJournal';
 import { NoteSwap } from '../components/NoteSwap';
 import { useTabSwap } from '../components/tabSwap';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { noteHeadingOf, useNoteTitleFormatPref } from '../note-date-format';
+import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 
 const MONTHS_SHOWN = 12;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const MONTH_ANIM_MS = 194;
+const MONTH_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
+
+const canAnimate = (el: HTMLElement): boolean =>
+  typeof el.animate === 'function' && !prefersReducedMotion();
+
+function cloneDaysGhost(el: HTMLElement): HTMLElement {
+  const ghost = el.cloneNode(true) as HTMLElement;
+  for (const n of [ghost, ...ghost.querySelectorAll<HTMLElement>('[data-testid], [id]')]) {
+    n.removeAttribute('data-testid');
+    n.removeAttribute('id');
+  }
+  ghost.classList.add('px-jn-days--ghost', 'px-jn-days--anim');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('inert', '');
+  return ghost;
+}
 
 /** Month keys 'YYYY-MM', newest first, from `fromMonth` back `count` months. */
 function monthsBack(fromMonth: string, count: number): string[] {
@@ -171,6 +190,192 @@ function TodayRow({
   );
 }
 
+function MonthSection({
+  month,
+  isOpen,
+  days,
+  selectedDay,
+  filterOn,
+  weekFormat,
+  onToggle,
+  onSelectDay,
+}: {
+  month: string;
+  isOpen: boolean;
+  days: JournalItem[];
+  selectedDay: string;
+  filterOn: boolean;
+  weekFormat: WeekFormat;
+  onToggle: () => void;
+  onSelectDay: (date: string) => void;
+}) {
+  const sectionRef = useRef<HTMLDivElement | null>(null);
+  const daysRef = useRef<HTMLDivElement | null>(null);
+  const animRef = useRef<Animation | null>(null);
+  const ghostRef = useRef<HTMLElement | null>(null);
+  const pendingCollapseRef = useRef<{ ghost: HTMLElement; fromH: number; fromPad: string; fromOpacity: number } | null>(null);
+  const wasOpenRef = useRef<boolean | null>(null);
+  const lastHRef = useRef<number>(0);
+
+  function handleToggle() {
+    const el = daysRef.current;
+    if (isOpen && el && canAnimate(el)) {
+      const fromH = el.getBoundingClientRect().height;
+      const cs = getComputedStyle(el);
+      pendingCollapseRef.current = {
+        ghost: cloneDaysGhost(el),
+        fromH,
+        fromPad: cs.paddingBottom || '8px',
+        fromOpacity: Number(cs.opacity) || 1,
+      };
+      animRef.current?.cancel();
+      animRef.current = null;
+    }
+    onToggle();
+  }
+
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const el = daysRef.current;
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+
+    if (wasOpen === null) {
+      lastHRef.current = isOpen && el ? el.getBoundingClientRect().height : 0;
+      return;
+    }
+
+    if (!isOpen) {
+      const pending = pendingCollapseRef.current;
+      pendingCollapseRef.current = null;
+      animRef.current?.cancel();
+      animRef.current = null;
+      ghostRef.current?.remove();
+      ghostRef.current = null;
+      lastHRef.current = 0;
+
+      if (pending && section && canAnimate(section) && pending.fromH >= 0.5) {
+        const { ghost, fromH, fromPad, fromOpacity } = pending;
+        section.appendChild(ghost);
+        ghostRef.current = ghost;
+        const a = ghost.animate(
+          [
+            { height: `${fromH}px`, paddingBottom: fromPad, opacity: fromOpacity },
+            { height: '0px', paddingBottom: '0px', opacity: 0 },
+          ],
+          { duration: MONTH_ANIM_MS, easing: MONTH_EASE, fill: 'forwards' },
+        );
+        const cleanup = () => {
+          ghost.remove();
+          if (ghostRef.current === ghost) ghostRef.current = null;
+        };
+        a.onfinish = cleanup;
+        a.oncancel = cleanup;
+      }
+      return;
+    }
+
+    if (!el) return;
+    let from = lastHRef.current;
+    let fromPad = from === 0 ? '0px' : '8px';
+    let fromOpacity = from === 0 ? 0 : 1;
+
+    if (!wasOpen) {
+      const ghost = ghostRef.current;
+      if (ghost) {
+        from = ghost.getBoundingClientRect().height;
+        const cs = getComputedStyle(ghost);
+        fromPad = cs.paddingBottom;
+        fromOpacity = Number(cs.opacity) || 1;
+        for (const a of ghost.getAnimations?.() ?? []) a.cancel();
+        ghost.remove();
+        ghostRef.current = null;
+      } else {
+        from = 0;
+        fromPad = '0px';
+        fromOpacity = 0;
+      }
+    } else if (animRef.current) {
+      from = el.getBoundingClientRect().height;
+      const cs = getComputedStyle(el);
+      fromPad = cs.paddingBottom;
+      fromOpacity = Number(cs.opacity) || 1;
+    }
+
+    animRef.current?.cancel();
+    animRef.current = null;
+    const to = el.getBoundingClientRect().height;
+    const toPad = getComputedStyle(el).paddingBottom || '8px';
+    lastHRef.current = to;
+
+    if (Math.abs(to - from) < 0.5 || !canAnimate(el)) {
+      el.classList.remove('px-jn-days--anim');
+      return;
+    }
+
+    el.classList.add('px-jn-days--anim');
+    const a = el.animate(
+      [
+        { height: `${from}px`, paddingBottom: fromPad, opacity: fromOpacity },
+        { height: `${to}px`, paddingBottom: toPad, opacity: 1 },
+      ],
+      { duration: MONTH_ANIM_MS, easing: MONTH_EASE },
+    );
+    animRef.current = a;
+    const done = () => {
+      if (animRef.current !== a) return;
+      animRef.current = null;
+      el.classList.remove('px-jn-days--anim');
+    };
+    a.onfinish = done;
+    a.oncancel = done;
+  }, [isOpen, days, filterOn, weekFormat]);
+
+  useEffect(() => () => {
+    animRef.current?.cancel();
+    animRef.current = null;
+    ghostRef.current?.remove();
+    ghostRef.current = null;
+  }, []);
+
+  return (
+    <div ref={sectionRef} className="px-jn-m">
+      <button
+        className="px-jn-mh"
+        data-testid={`journal-month-${month}`}
+        aria-expanded={isOpen}
+        onClick={handleToggle}
+      >
+        <Ic name="chevd" className="px-ic px-jn-mh-chev" />
+        <span className="px-jn-mh-label">{monthLabel(month)}</span>
+        {isOpen && <span className="px-tag px-tag--grey">{days.length} note{days.length === 1 ? '' : 's'}</span>}
+      </button>
+      {isOpen && (
+        <div ref={daysRef} className="px-jn-days">
+          {days.length === 0 && (
+            <p className="px-muted px-jn-empty">{filterOn ? 'No notes match these filters.' : 'No notes this month.'}</p>
+          )}
+          {days.map((e, i) => {
+            const cur = weekNumberOf(e.date, weekFormat);
+            const prev = i > 0 ? weekNumberOf(days[i - 1]!.date, weekFormat) : null;
+            const showWeek = cur.week > 0 && (!prev || prev.year !== cur.year || prev.week !== cur.week);
+            return (
+              <Fragment key={e.date}>
+                {showWeek && (
+                  <div className="px-jn-week" data-testid={`journal-week-${month}-${cur.year}-W${cur.week}`}>
+                    {formatWeekNumber(e.date, weekFormat)}
+                  </div>
+                )}
+                <DayRow item={e} selected={selectedDay === e.date} onSelect={() => onSelectDay(e.date)} />
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Journal({ ctx }: { ctx: CommandContext }) {
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
   const fc = useFactContext();
@@ -187,6 +392,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     if (v !== view) swapList(() => setViewState(v));
   };
   const { filter, patch, clear } = useJournalFilter();
+  const weekFormat = useWeekFormatPref();
 
   // By date holds only the expanded months (lazy); by tag needs them all. The
   // current month is always held, so the Today row can show today's note even
@@ -396,34 +602,19 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
               ))}
             </div>
           ) : (
-            monthList.map((month) => {
-              const isOpen = expanded.has(month);
-              const days = daysByMonth.get(month) ?? [];
-              return (
-                <div key={month} className="px-jn-m">
-                  <button
-                    className="px-jn-mh"
-                    data-testid={`journal-month-${month}`}
-                    aria-expanded={isOpen}
-                    onClick={() => toggle(month)}
-                  >
-                    <Ic name={isOpen ? 'chevd' : 'chevr'} />
-                    <span className="px-jn-mh-label">{monthLabel(month)}</span>
-                    {isOpen && <span className="px-tag px-tag--grey">{days.length} note{days.length === 1 ? '' : 's'}</span>}
-                  </button>
-                  {isOpen && (
-                    <div className="px-jn-days">
-                      {days.length === 0 && (
-                        <p className="px-muted px-jn-empty">{filterOn ? 'No notes match these filters.' : 'No notes this month.'}</p>
-                      )}
-                      {days.map((e) => (
-                        <DayRow key={e.date} item={e} selected={selectedDay === e.date} onSelect={() => setSelectedDay(e.date)} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
+            monthList.map((month) => (
+              <MonthSection
+                key={month}
+                month={month}
+                isOpen={expanded.has(month)}
+                days={daysByMonth.get(month) ?? []}
+                selectedDay={selectedDay}
+                filterOn={filterOn}
+                weekFormat={weekFormat}
+                onToggle={() => toggle(month)}
+                onSelectDay={setSelectedDay}
+              />
+            ))
           )}
         </div>
 

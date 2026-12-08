@@ -30,6 +30,7 @@
  */
 import { webglAvailable } from './complete-glass';
 import { backdrop, Icons, isDark, paintTree, parseColor } from './glass-paint';
+import { scrollPageFrom, wheelDeltaPx } from './scroll-handoff';
 
 /** How long an end's glass takes to ease in or out (as the CSS transition). */
 export const EDGE_EASE_MS = 240;
@@ -233,8 +234,12 @@ const editable = (el: Element | null) => !!el && (el instanceof HTMLInputElement
  * Give `list` (the scroller inside `card`) glass ends. Does nothing without
  * WebGL; sets nothing up until the list first has something to scroll. Returns
  * what takes it all down again.
+ *
+ * `onMove` hears each scroll position the glass itself sets, in the frame it
+ * sets it — for a list kept level with another (the Agenda's two-week rows),
+ * which would otherwise follow a frame late, on the `scroll` event.
  */
-export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => void {
+export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { onMove?: (top: number) => void } = {}): () => void {
   if (!webglAvailable()) return () => {};
 
   const icons = new Icons();
@@ -258,6 +263,9 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   let last = 0;
 
   const maxPos = () => Math.max(0, list.scrollHeight - list.clientHeight);
+  /** Browser-clamped bottom ceiling (handles subpixel rounding on 125%/150% DPI). */
+  let ceiling: number | null = null;
+  const effMax = () => (ceiling === null ? maxPos() : Math.min(maxPos(), ceiling));
   const scrollable = () => list.scrollHeight - list.clientHeight > 1;
 
   // ── sizes (only when they change: the card growing around the list is no reason to repaint) ──
@@ -407,16 +415,33 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     const dt = last ? Math.min(now - last, 64) : 16;
     last = now;
     let moving = false;
-    const max = maxPos();
+    const max = effMax();
 
-    // 1. where the list is this frame
+    // 1. where the list is this frame. Moved by someone else since the last one
+    // (a row it is kept level with) and the `scroll` event not in yet: take that
+    // as where it is — else this frame would put the old place back.
+    if (!press?.live && Math.abs(list.scrollTop - mine) >= 0.5) {
+      mine = list.scrollTop;
+      s.pos = s.target = mine;
+      s.vel = 0;
+      stale.top = stale.bot = true;
+    }
     if (press?.live) moving = true;
     else moving = stepScroll(s, dt, max) || moving;
     const y = Math.round(s.pos * dpr) / dpr; // on whole device pixels: no shimmer in the text
     if (Math.abs(list.scrollTop - y) > 0.01) {
+      const before = list.scrollTop;
       list.scrollTop = y;
-      mine = list.scrollTop;
-      stale.top = stale.bot = true;
+      const after = list.scrollTop;
+      mine = after;
+      if (Math.abs(after - before) > 0.01) stale.top = stale.bot = true;
+      opts.onMove?.(after);
+      // Subpixel rounding can clamp scrollTop just short of scrollHeight - clientHeight;
+      // remember the true ceiling so wheel/touch at the bottom hands off cleanly.
+      if (y > 0 && after < y - 0.5 && after >= maxPos() - 1.5) {
+        ceiling = after;
+        s.pos = s.target = after;
+      }
     }
 
     // 2. each end's glass, eased in and out
@@ -515,22 +540,37 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     g.cv.addEventListener('webglcontextlost', lost);
     card.appendChild(g.cv);
     void icons.preload(list).then(touched);
-    if (!editable(document.activeElement) || !list.contains(document.activeElement)) setMode(true);
+    if (!typingUnderGlass()) setMode(true);
   };
   icons.onReady = touched;
 
   // ── input ──
   const onWheel = (e: WheelEvent) => {
     if (!on || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * list.clientHeight : e.deltaY;
-    const max = maxPos();
-    // nothing to scroll, or already at that end: the page scrolls on
-    if (max <= 0 || (d < 0 && s.target <= 0) || (d > 0 && s.target >= max)) return;
+    const d = wheelDeltaPx(e, list);
+    if (d === 0) return;
+    const max = effMax();
+    // nothing to scroll, or already at that end: the page scrolls on natively
+    if (max <= 0 || (d < 0 && s.target <= 0.5) || (d > 0 && s.target >= max - 0.5)) {
+      if (max > 0 && d < 0 && s.target > 0) {
+        s.target = 0;
+        if (reducedMotion()) s.pos = 0;
+        kick();
+      } else if (max > 0 && d > 0 && s.target < max) {
+        s.target = max;
+        if (reducedMotion()) s.pos = max;
+        kick();
+      }
+      return;
+    }
     e.preventDefault();
-    s.target = clampTo(s.target + d, max);
+    const prevTarget = s.target;
+    s.target = clampTo(prevTarget + d, max);
     s.vel = 0;
     if (reducedMotion()) s.pos = s.target;
     kick();
+    const leftover = prevTarget + d - s.target;
+    if (Math.abs(leftover) > 0.5) scrollPageFrom(list, leftover);
   };
   const onPointerDown = (e: PointerEvent) => {
     if (!on || e.pointerType === 'mouse' || !e.isPrimary) return;
@@ -555,10 +595,18 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       }
     }
     const dt = Math.max(1, e.timeStamp - press.t);
-    s.vel = 0.8 * (-(e.clientY - press.last) / dt) + 0.2 * s.vel; // px per ms, smoothed
+    const stepY = -(e.clientY - press.last);
+    s.vel = 0.8 * (stepY / dt) + 0.2 * s.vel; // px per ms, smoothed
     press.last = e.clientY;
     press.t = e.timeStamp;
-    s.pos = s.target = clampTo(press.from - (e.clientY - press.y), maxPos());
+    const max = effMax();
+    const next = clampTo(s.pos + stepY, max);
+    const leftover = s.pos + stepY - next;
+    s.pos = s.target = next;
+    if (leftover !== 0) {
+      s.vel = 0;
+      scrollPageFrom(list, leftover);
+    }
     kick();
   };
   const swallowClick = (e: Event) => {
@@ -584,6 +632,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   };
   // a scroll this module didn't make (a row focused into view, rows removed, a test): followed in the same frame
   const onScroll = () => {
+    // a field being typed in scrolled under an end, or out from under it
+    if (g && editable(document.activeElement)) onFocus();
     if (!on || Math.abs(list.scrollTop - mine) < 0.5) return;
     mine = list.scrollTop;
     s.pos = s.target = list.scrollTop;
@@ -597,15 +647,26 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     draw();
     kick();
   };
-  // typing in a field in the list: the picture can't show it — back to the CSS fade until it's left
-  const onFocus = () => {
+  // typing in a field in the list under an end's glass: the picture can't show
+  // what's typed — back to the CSS fade until it's left or out from under it. A
+  // field clear of both ends (the Agenda's schedule card mid-day) keeps the glass.
+  const typingUnderGlass = () => {
     const a = document.activeElement;
-    const typing = !!a && list.contains(a) && editable(a);
-    if (g) setMode(!typing);
+    if (!a || !list.contains(a) || !editable(a)) return false;
+    const e = ends();
+    if (!e) return false;
+    const r = a.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    const len = Math.min(MAX_LEN, list.clientHeight * MAX_SHARE);
+    return (e.top > 0 && r.top < box.top + len && r.bottom > box.top) || (e.bot > 0 && r.bottom > box.bottom - len && r.top < box.bottom);
+  };
+  const onFocus = () => {
+    if (g) setMode(!typingUnderGlass());
   };
   const onFocusOut = () => setTimeout(onFocus, 0);
 
   const onResize = () => {
+    ceiling = null;
     ensure();
     const was = sized;
     size();
@@ -618,6 +679,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     typeof MutationObserver === 'undefined'
       ? null
       : new MutationObserver((records) => {
+          ceiling = null;
           ensure();
           // nothing to scroll any more (a short list swapped in): gone before the new rows are seen
           if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
