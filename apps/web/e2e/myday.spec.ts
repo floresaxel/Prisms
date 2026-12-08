@@ -268,6 +268,53 @@ test('My Day: the capture bar captures into a project, and a capture checks off 
   await expect(page.getByTestId('done-list')).toContainText('Return the ladder');
 });
 
+test('My Day: split focus keeps only the ticked timers and clocks out of the rest', async ({ page }) => {
+  await register(page, 'keep');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID() };
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Keep Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Keep Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Keep Project', sort_order: 'a0', parent_id: ids.r }),
+        cmd('node.create', { id: ids.a, node_type: 'task', title: 'Alpha Task', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 30 }),
+        cmd('node.create', { id: ids.b, node_type: 'task', title: 'Beta Task', sort_order: 'a1', parent_id: ids.p, estimate_minutes: 30 }),
+        cmd('node.create', { id: ids.c, node_type: 'task', title: 'Gamma Task', sort_order: 'a2', parent_id: ids.p, estimate_minutes: 30 }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+  await expect(page.getByTestId(`myday-row-${ids.c}`)).toBeVisible({ timeout: 30_000 });
+
+  // Alpha and Beta run together (both ticked: split every way)
+  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await expect(page.getByTestId('run-banner')).toHaveCount(1);
+  await page.getByTestId(`clock-in-${ids.b}`).click();
+  await page.getByTestId('clockin-split').click();
+  await expect(page.getByTestId('run-banner')).toHaveCount(2);
+
+  // Gamma: untick Alpha → the split button keeps Beta only
+  await page.getByTestId(`clock-in-${ids.c}`).click();
+  await expect(page.getByTestId('clockin-split')).toHaveText('Split 3 ways');
+  await page.getByTestId(`clockin-keep-${ids.a}`).uncheck();
+  await expect(page.getByTestId('clockin-split')).toHaveText('Split 2 ways'); // Beta + Gamma
+  await page.getByTestId('clockin-split').click();
+  await expect(page.getByTestId('review-save')).toBeVisible(); // Alpha, clocked out
+  await page.getByTestId('review-save').click();
+  await expect(page.getByTestId('run-banner')).toHaveCount(2);
+  await expect(page.getByTestId('run-banner').filter({ hasText: 'Alpha Task' })).toHaveCount(0);
+  await expect(page.getByTestId('run-banner').filter({ hasText: 'Beta Task' })).toHaveCount(1);
+  await expect(page.getByTestId('run-banner').filter({ hasText: 'Gamma Task' })).toHaveCount(1);
+
+  // nothing ticked → nothing to keep: only Clock out & switch is left
+  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await page.getByTestId(`clockin-keep-${ids.b}`).uncheck();
+  await page.getByTestId(`clockin-keep-${ids.c}`).uncheck();
+  await expect(page.getByTestId('clockin-split')).toBeDisabled();
+  await expect(page.getByTestId('clockin-switch')).toBeEnabled();
+});
+
 test('My Day: split focus — run two timers together, clock out of one, then switch', async ({ page }) => {
   await register(page, 'split');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID() };
@@ -294,7 +341,7 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   // ── second: the pop-up offers switch or split; split keeps both running ──
   await page.getByTestId(`clock-in-${ids.b}`).click();
   await expect(page.getByTestId('clockin-dialog')).toBeVisible();
-  await expect(page.getByTestId(`clockin-stop-${ids.a}`)).toBeChecked();
+  await expect(page.getByTestId(`clockin-keep-${ids.a}`)).toBeChecked(); // ticked = stays clocked in
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
   await expect(page.getByTestId('split-note')).toContainText('2 timers');
@@ -332,9 +379,9 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await expect(page.getByTestId('run-banner')).toContainText('Beta Task');
   await expect(page.getByTestId('split-note')).toHaveCount(0);
 
-  // ── switch: clock in to Alpha again, keep Beta ticked → Beta stops, Alpha runs ──
+  // ── switch: clock in to Alpha again → every running timer (Beta) stops, Alpha runs ──
   await page.getByTestId(`clock-in-${ids.a}`).click();
-  await expect(page.getByTestId(`clockin-stop-${ids.b}`)).toBeChecked();
+  await expect(page.getByTestId(`clockin-keep-${ids.b}`)).toBeChecked();
   await page.getByTestId('clockin-switch').click();
   await expect(page.getByTestId('review-save')).toBeVisible(); // Beta's review
   await expect(page.getByTestId('review-cancel')).toHaveCount(0); // already stopped by the switch: nothing to cancel

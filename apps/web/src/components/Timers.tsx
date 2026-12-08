@@ -3,10 +3,12 @@
  * controller for every screen, so a clock-in from My Day and a clock-out from
  * the topbar pill go through the same two dialogs:
  *
- *  - CLOCK-IN: when a timer already runs, ask before starting another — clock
- *    out of the ticked running tasks and start this one, or run them all
- *    together and split the logged time equally (`splitConcurrent`). At the
- *    limit, "run together" is off: something has to stop first.
+ *  - CLOCK-IN: when a timer already runs, ask before starting another. A tick
+ *    means STAY clocked in (all ticked at first): Split clocks out of the
+ *    unticked ones and runs the ticked ones with this one, splitting the logged
+ *    time equally (`splitConcurrent`); Clock out & switch stops every running
+ *    timer and starts this one. At the limit, Split is off until enough are
+ *    unticked.
  *  - REVIEW: every clock-out queues the focus review (§1.2) — one at a time,
  *    with "Later for all" when several stopped together.
  *
@@ -17,7 +19,7 @@
  *    itself with the tasks left clocked out. Every break is logged in the day's
  *    journal note.
  *
- * Testids: clockin-dialog, clockin-stop-<taskId>, clockin-switch, clockin-split,
+ * Testids: clockin-dialog, clockin-keep-<taskId>, clockin-switch, clockin-split,
  * plus the review's review-focus / review-completed / review-save (from D7), and
  * review-break, break-minutes, break-start, break-prompt(-countdown|-resume|-end).
  */
@@ -114,7 +116,8 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   const { timers } = useRunningTimers(now);
 
   const [request, setRequest] = useState<ClockInRequest | null>(null);
-  const [toStop, setToStop] = useState<Set<string>>(new Set());
+  /** The running timers the user keeps ticked: the ones to STAY clocked into. */
+  const [toKeep, setToKeep] = useState<Set<string>>(new Set());
   const [reviews, setReviews] = useState<ReviewTarget[]>([]);
   const [focus, setFocus] = useState(1.0);
   const [completed, setCompleted] = useState(false);
@@ -211,7 +214,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
         void start(taskId, opts?.force === true);
         return;
       }
-      setToStop(new Set(timers.map((t) => t.entry.id))); // all ticked by default
+      setToKeep(new Set(timers.map((t) => t.entry.id))); // all kept by default: the split button splits every way
       setRequest({ taskId, force: opts?.force === true });
     },
     [timers, start, activeBreak],
@@ -221,7 +224,9 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     if (!request) return;
     const req = request;
     setRequest(null);
-    if (mode === 'switch') await clockOut(timers.filter((t) => toStop.has(t.entry.id)), { immediate: true });
+    // switch clocks out of every running timer; split clocks out of the unticked ones and keeps the ticked
+    const stop = mode === 'switch' ? timers : timers.filter((t) => !toKeep.has(t.entry.id));
+    if (stop.length > 0) await clockOut(stop, { immediate: true });
     await start(req.taskId, req.force);
   }
 
@@ -279,8 +284,8 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     () => ({ requestClockIn, clockOut, activeBreak, resumeFromBreak, endBreak }),
     [requestClockIn, clockOut, activeBreak, resumeFromBreak, endBreak],
   );
-  const atLimit = timers.length >= MAX_OPEN_TIMERS;
-  const ticked = timers.filter((t) => toStop.has(t.entry.id)).length;
+  const kept = timers.filter((t) => toKeep.has(t.entry.id)).length;
+  const atLimit = kept >= MAX_OPEN_TIMERS;
   const newTitle = request ? (tree.byId.get(request.taskId)?.title ?? 'this task') : '';
   const review = reviews[0] ?? null;
 
@@ -298,23 +303,28 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
             <button
               className="px-btn"
               data-testid="clockin-split"
-              disabled={atLimit}
-              title={atLimit ? `${MAX_OPEN_TIMERS} timers are the most that can run at once` : undefined}
+              disabled={atLimit || kept === 0}
+              title={
+                atLimit
+                  ? `${MAX_OPEN_TIMERS} timers are the most that can run at once`
+                  : kept === 0
+                    ? 'Tick a task to keep it running'
+                    : undefined
+              }
               onClick={() => void confirm('split')}
             >
-              Split {timers.length + 1} ways
+              Split {kept + 1} ways
             </button>
-            <button className="px-btn px-btn--primary" data-testid="clockin-switch" disabled={ticked === 0} onClick={() => void confirm('switch')}>
-              {ticked === timers.length ? 'Clock out & switch' : `Clock out ${ticked} & switch`}
+            <button className="px-btn px-btn--primary" data-testid="clockin-switch" onClick={() => void confirm('switch')}>
+              Clock out & switch
             </button>
           </>
         }
       >
         <div data-testid="clockin-dialog">
           <p className="px-modal-sub">
-            {timers.length === 1 ? 'A timer is already running.' : `${timers.length} timers are already running.`} Clock out of
-            the ticked ones and switch, or keep them running and split your focus — the time logged is shared equally between
-            every running task.
+            {timers.length === 1 ? 'A timer is already running.' : `${timers.length} timers are already running.`} Ticked ones
+            keep running and share the time logged equally with this one; the rest are clocked out.
           </p>
           <ul className="px-clockin-list">
             {timers.map((t) => (
@@ -322,10 +332,10 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
                 <label className="px-clockin-item">
                   <input
                     type="checkbox"
-                    data-testid={`clockin-stop-${t.entry.task_id}`}
-                    checked={toStop.has(t.entry.id)}
+                    data-testid={`clockin-keep-${t.entry.task_id}`}
+                    checked={toKeep.has(t.entry.id)}
                     onChange={(e) =>
-                      setToStop((s) => {
+                      setToKeep((s) => {
                         const next = new Set(s);
                         if (e.target.checked) next.add(t.entry.id);
                         else next.delete(t.entry.id);
