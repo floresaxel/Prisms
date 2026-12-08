@@ -163,9 +163,22 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       return id;
     },
     /** A roadmap under a vision (I1: `roadmap`'s only legal parent). */
-    async createRoadmap(input: { id?: string; visionId: string; title: string; sortOrder: string }): Promise<string> {
+    async createRoadmap(input: {
+      id?: string;
+      visionId: string;
+      title: string;
+      sortOrder: string;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
       const id = input.id ?? newId();
-      await run('node.create', { id, parent_id: input.visionId, node_type: 'roadmap', title: input.title, sort_order: input.sortOrder });
+      await run('node.create', {
+        id,
+        parent_id: input.visionId,
+        node_type: 'roadmap',
+        title: input.title,
+        sort_order: input.sortOrder,
+        ...(input.attributes ? { attributes: input.attributes } : {}),
+      });
       return id;
     },
     async createTask(input: { id?: string; parentId: string; title: string; sortOrder: string; estimateMinutes?: number; dueDate?: string }): Promise<string> {

@@ -7,10 +7,14 @@ import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, type NodeType } from '../../src/domain/entities';
 import {
   countVisions,
+  findImplicitDefaultRoadmap,
+  isImplicitDefaultRoadmap,
   MAX_VISIONS,
   validateNodeMove,
   validateNodeParent,
   validateVisionLimit,
+  withImplicitDefault,
+  withoutImplicitDefault,
 } from '../../src/graph/hierarchy';
 import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeNode } from '../helpers/fixtures';
@@ -125,5 +129,52 @@ describe('I2 — max visions', () => {
     const idx = buildTreeIndex(atLimit);
     expect(countVisions(idx)).toBe(MAX_VISIONS - 1);
     expect(validateVisionLimit(idx).ok).toBe(true);
+  });
+});
+
+describe('implicit default roadmap helpers', () => {
+  it('identifies implicit default roadmaps and ignores other nodes', () => {
+    const vision = makeNode({ id: idOf(200), node_type: 'vision', attributes: { implicit_default: true } });
+    const explicitRm = makeNode({ id: idOf(201), node_type: 'roadmap', parent_id: vision.id });
+    const implicitRm = makeNode({
+      id: idOf(202),
+      node_type: 'roadmap',
+      parent_id: vision.id,
+      attributes: withImplicitDefault({ theme: 'calm' }),
+    });
+    expect(isImplicitDefaultRoadmap(vision)).toBe(false);
+    expect(isImplicitDefaultRoadmap(explicitRm)).toBe(false);
+    expect(isImplicitDefaultRoadmap(implicitRm)).toBe(true);
+    expect(isImplicitDefaultRoadmap(undefined)).toBe(false);
+  });
+
+  it('finds the live implicit default roadmap under a vision and ignores deleted ones', () => {
+    const vision = makeNode({ id: idOf(210), node_type: 'vision' });
+    const deletedImplicit = makeNode({
+      id: idOf(211),
+      node_type: 'roadmap',
+      parent_id: vision.id,
+      attributes: withImplicitDefault(),
+      deleted_at: '2026-06-02T00:00:00.000Z',
+    });
+    const explicitRm = makeNode({ id: idOf(212), node_type: 'roadmap', parent_id: vision.id, sort_order: 'a0' });
+    const implicitRm = makeNode({
+      id: idOf(213),
+      node_type: 'roadmap',
+      parent_id: vision.id,
+      sort_order: 'a1',
+      attributes: withImplicitDefault(),
+    });
+    const idx = buildTreeIndex([vision, deletedImplicit, explicitRm, implicitRm]);
+    expect(findImplicitDefaultRoadmap(idx, vision.id)?.id).toBe(implicitRm.id);
+    expect(findImplicitDefaultRoadmap(idx, idOf(999))).toBeUndefined();
+  });
+
+  it('strips implicit_default without mutating or dropping sibling attributes', () => {
+    const original = withImplicitDefault({ outcomes: ['Ship v1'], milestones: [] });
+    const promoted = withoutImplicitDefault(original);
+    expect(original.implicit_default).toBe(true);
+    expect(promoted).toEqual({ outcomes: ['Ship v1'], milestones: [] });
+    expect('implicit_default' in promoted).toBe(false);
   });
 });

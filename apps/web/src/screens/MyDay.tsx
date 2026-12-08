@@ -21,6 +21,7 @@ import {
   asEpochMillis,
   bucketDate,
   initialSortOrder,
+  isImplicitDefaultRoadmap,
   MAX_OPEN_TIMERS,
   sortOrderBetween,
   type Instant,
@@ -792,7 +793,7 @@ const LAYER_LABEL: Record<NodeType, string> = {
   vision: 'Vision',
   roadmap: 'Roadmap',
   project: 'Project',
-  milestone: 'Milestone',
+  milestone: 'Task group',
   task: 'Task',
   activity: 'Activity',
 };
@@ -807,7 +808,7 @@ const LAYER_LABEL: Record<NodeType, string> = {
 function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
   const self = tree.byId.get(taskId);
   if (!self) return null;
-  const chain = [...ancestorsOf(tree, taskId).reverse(), self];
+  const chain = [...ancestorsOf(tree, taskId).reverse().filter((n) => !isImplicitDefaultRoadmap(n)), self];
   if (chain.length < 2) return null;
   return (
     <div className="px-card" data-testid="why-this-matters">

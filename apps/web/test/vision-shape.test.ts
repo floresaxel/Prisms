@@ -126,7 +126,7 @@ describe('naming the rows', () => {
       'Vision',
       'Roadmaps',
       'Projects',
-      'Milestones · Tasks',
+      'Task groups · Tasks',
       'Tasks',
     ]);
   });
@@ -140,7 +140,7 @@ describe('naming the rows', () => {
     const cells = layoutShape(at(ids.m1.id), 'open').map((c) =>
       c.item.node.id === ids.t6.id ? { ...c, w: 0 } : c,
     );
-    expect(rowLabels(cells)).toEqual(['Milestone']);
+    expect(rowLabels(cells)).toEqual(['Task group']);
   });
 });
 

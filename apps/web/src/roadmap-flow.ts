@@ -305,7 +305,8 @@ export function cardMeta(card: Pick<FlowCard, 'state' | 'pct' | 'step' | 'projec
   if (card.state === 'done') return 'Done';
   if (card.state === 'now') return `${card.pct}%`;
   if (card.state === 'ready') return card.step === null ? 'Any time' : 'Ready';
-  return `Waits on ${card.project.blockedBy.length}`;
+  const count = card.project.blockedBy.length + card.project.blockedByMilestones.length;
+  return `Waits on ${count}`;
 }
 
 export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[]): FlowModel {

@@ -35,6 +35,7 @@ import { bucketDate } from '../time/bucket';
 import { isoToEpochMillis, type Instant } from '../time/instant';
 
 import { DEFAULT_DAY_RESET_HOUR, DEFAULT_TIMEZONE, type FactContext, type FactRows } from './context';
+import { evaluateRoadmapMilestones, readRoadmapMilestones } from './milestones';
 import { blockerScopeSchema, referencesExternalFacts } from './predicate';
 import { taskStatus, type TaskStatus } from './status';
 
@@ -105,7 +106,7 @@ function toNode(id: Uuid, f: Readonly<Record<string, unknown>>): Node {
     completion_disposition: (f['completed_at'] == null ? null : (f['completion_disposition'] ?? 'completed')) as Node['completion_disposition'],
     completed_in_block_id: str(f['completed_in_block_id']),
     habit_id: str(f['habit_id']),
-    attributes: (f['attributes'] ?? {}) as Node['attributes'],
+    attributes: (f['attributes'] == null ? {} : looseJson(f['attributes'])) as Node['attributes'],
     created_at: String(f['created_at'] ?? ''),
     updated_at: String(f['updated_at'] ?? ''),
     deleted_at: str(f['deleted_at']),
@@ -145,6 +146,7 @@ export class StatusIndex {
   private enabledBlockers: BlockerRule[] = [];
   private usesProjectPhase = false;
   private usesWeather = false;
+  private readonly roadmapIdsWithMilestones = new Set<Uuid>();
   // Instrumentation (S2-F5): `update` effects skipped because the row was not in
   // the index. Inserts are the ONLY unknown-row entry path — a stray update must
   // not fabricate a default-stuffed ghost row.
@@ -266,6 +268,7 @@ export class StatusIndex {
     if (list) list.push(stored);
     else this.childrenByParent.set(stored.parent_id, [stored]);
     this.dirtyChildLists.add(stored.parent_id); // new sibling → re-sort on next view
+    this.syncRoadmapMilestoneMembership(stored);
   }
 
   private removeChild(parentId: Uuid | null, id: Uuid): void {
@@ -484,6 +487,62 @@ export class StatusIndex {
     for (const t of this.phaseImpactTaskIds(node)) dirty.add(t);
   }
 
+  private syncRoadmapMilestoneMembership(node: Node): void {
+    if (node.node_type !== 'roadmap') {
+      this.roadmapIdsWithMilestones.delete(node.id);
+      return;
+    }
+    if (readRoadmapMilestones(node.attributes).length > 0) this.roadmapIdsWithMilestones.add(node.id);
+    else this.roadmapIdsWithMilestones.delete(node.id);
+  }
+
+  private containingRoadmapId(node: Node | undefined): Uuid | null {
+    if (!node) return null;
+    if (node.node_type === 'roadmap') return node.id;
+    for (const a of this.ancestorsOf(node.id)) {
+      if (this.nodes.get(a)?.node_type === 'roadmap') return a;
+    }
+    return null;
+  }
+
+  private roadmapTaskIds(roadmapId: Uuid): Uuid[] {
+    const out: Uuid[] = [];
+    for (const d of this.descendantIds(roadmapId)) {
+      if (this.nodes.get(d)?.node_type === 'task') out.push(d);
+    }
+    return out;
+  }
+
+  private roadmapDownstreamTaskIds(roadmapId: Uuid): Uuid[] {
+    const roadmap = this.nodes.get(roadmapId);
+    if (!roadmap || roadmap.node_type !== 'roadmap') return [];
+    const evalResult = evaluateRoadmapMilestones(this.tree, this.edgeIndex, roadmap);
+    const out: Uuid[] = [];
+    const seen = new Set<Uuid>();
+    for (const m of evalResult.milestones) {
+      for (const pid of m.downstreamProjectIds) {
+        if (seen.has(pid)) continue;
+        seen.add(pid);
+        for (const d of this.descendantIds(pid)) {
+          if (this.nodes.get(d)?.node_type === 'task') out.push(d);
+        }
+      }
+    }
+    return out;
+  }
+
+  private dirtyEdgeRoadmapMilestones(edge: Edge, dirty: Set<Uuid>): void {
+    if (this.roadmapIdsWithMilestones.size === 0) return;
+    const touchedRoadmaps = new Set<Uuid>();
+    for (const endpointId of [edge.predecessor_id, edge.successor_id]) {
+      const rid = this.containingRoadmapId(this.nodes.get(endpointId));
+      if (rid && this.roadmapIdsWithMilestones.has(rid)) touchedRoadmaps.add(rid);
+    }
+    for (const rid of touchedRoadmaps) {
+      for (const t of this.roadmapTaskIds(rid)) dirty.add(t);
+    }
+  }
+
   /**
    * §7.12 fan-out scoping (S2-F4). A weather-fact change invalidates only tasks
    * in the SCOPE of a weather-reading blocker rule — a subtree-scoped rule touches
@@ -558,15 +617,24 @@ export class StatusIndex {
     const id = effect.row_id;
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const existed = this.nodes.get(id);
-      // capture the phase impact while the tree is intact (before deletion)
+      // capture impact while the tree is intact (before deletion)
       const phaseTasks = existed ? this.phaseImpactTaskIds(existed) : [];
+      const oldRoadmapId = existed && this.roadmapIdsWithMilestones.size > 0 ? this.containingRoadmapId(existed) : null;
+      const hadRoadmapMilestones = existed?.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existed.id);
+      const milestoneTasks = hadRoadmapMilestones
+        ? this.roadmapTaskIds(existed!.id)
+        : oldRoadmapId && this.roadmapIdsWithMilestones.has(oldRoadmapId)
+          ? this.roadmapDownstreamTaskIds(oldRoadmapId)
+          : [];
       if (existed) {
         this.removeChild(existed.parent_id, id);
         this.nodes.delete(id);
+        this.roadmapIdsWithMilestones.delete(id);
         for (const s of this.successorsOf(id)) dirty.add(s);
       }
       this.statusByNode.delete(id);
       if (this.usesProjectPhase) for (const t of phaseTasks) dirty.add(t);
+      for (const t of milestoneTasks) dirty.add(t);
       return;
     }
     const existing = this.nodes.get(id);
@@ -575,14 +643,37 @@ export class StatusIndex {
         this.unknownUpdateSkips += 1; // S2-F5: never fabricate a ghost from an update
         return;
       }
-      this.addNode(toNode(id, effect.fields));
+      const inserted = toNode(id, effect.fields);
+      this.addNode(inserted);
       dirty.add(id);
+      const stored = this.nodes.get(id)!;
+      if (stored.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(stored.id)) {
+        for (const t of this.roadmapTaskIds(stored.id)) dirty.add(t);
+      } else if (this.roadmapIdsWithMilestones.size > 0) {
+        const rid = this.containingRoadmapId(stored);
+        if (rid && this.roadmapIdsWithMilestones.has(rid)) {
+          for (const t of this.roadmapDownstreamTaskIds(rid)) dirty.add(t);
+        }
+      }
     } else {
       const parentChanged = 'parent_id' in effect.fields && str(effect.fields['parent_id']) !== existing.parent_id;
       const completedChanged = 'completed_at' in effect.fields && str(effect.fields['completed_at']) !== existing.completed_at;
+      const dispositionChanged = 'completion_disposition' in effect.fields && str(effect.fields['completion_disposition']) !== existing.completion_disposition;
       const sortChanged = 'sort_order' in effect.fields && String(effect.fields['sort_order']) !== existing.sort_order;
+      const attrsChanged = 'attributes' in effect.fields;
+      const hadRoadmapMilestones = existing.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existing.id);
+      const preRoadmapTasks = hadRoadmapMilestones && (attrsChanged || parentChanged) ? this.roadmapTaskIds(existing.id) : [];
+      const preMilestoneRoadmapId = this.roadmapIdsWithMilestones.size > 0 ? this.containingRoadmapId(existing) : null;
+      const preMilestoneDownstream =
+        preMilestoneRoadmapId &&
+        this.roadmapIdsWithMilestones.has(preMilestoneRoadmapId) &&
+        (parentChanged || completedChanged || dispositionChanged)
+          ? this.roadmapDownstreamTaskIds(preMilestoneRoadmapId)
+          : [];
+
       if (parentChanged) this.removeChild(existing.parent_id, id);
       Object.assign(existing, this.coerceNode(effect.fields));
+      this.syncRoadmapMilestoneMembership(existing);
       if (parentChanged) {
         const list = this.childrenByParent.get(existing.parent_id);
         if (list) list.push(existing);
@@ -595,15 +686,27 @@ export class StatusIndex {
       dirty.add(id);
       if (completedChanged) for (const s of this.successorsOf(id)) dirty.add(s);
       if (completedChanged) this.dirtyPhaseImpact(existing, dirty);
+
+      if (existing.node_type === 'roadmap' && (hadRoadmapMilestones || this.roadmapIdsWithMilestones.has(existing.id))) {
+        for (const t of preRoadmapTasks) dirty.add(t);
+        for (const t of this.roadmapTaskIds(existing.id)) dirty.add(t);
+      } else if (this.roadmapIdsWithMilestones.size > 0 && (parentChanged || completedChanged || dispositionChanged)) {
+        for (const t of preMilestoneDownstream) dirty.add(t);
+        const postRoadmapId = this.containingRoadmapId(existing);
+        if (postRoadmapId && this.roadmapIdsWithMilestones.has(postRoadmapId)) {
+          for (const t of this.roadmapDownstreamTaskIds(postRoadmapId)) dirty.add(t);
+        }
+      }
     }
   }
 
   /** Coerce only the node columns present in an update's fields. */
   private coerceNode(f: Readonly<Record<string, unknown>>): Partial<Node> {
     const out: Record<string, unknown> = {};
-    for (const key of ['parent_id', 'node_type', 'title', 'description', 'sort_order', 'start_date', 'due_date', 'completed_at', 'completion_disposition', 'completed_in_block_id', 'habit_id', 'attributes', 'deleted_at'] as const) {
+    for (const key of ['parent_id', 'node_type', 'title', 'description', 'sort_order', 'start_date', 'due_date', 'completed_at', 'completion_disposition', 'completed_in_block_id', 'habit_id', 'deleted_at'] as const) {
       if (key in f) out[key] = f[key];
     }
+    if ('attributes' in f) out['attributes'] = f['attributes'] == null ? {} : looseJson(f['attributes']);
     if ('estimate_minutes' in f) out['estimate_minutes'] = f['estimate_minutes'] == null ? null : Number(f['estimate_minutes']);
     // §7.8: propagate provenance/convergence columns present in the update
     // (e.g. a server re-stamp syncing down) — status ignores them, but
@@ -615,13 +718,19 @@ export class StatusIndex {
   private applyEdge(effect: StatusEffect, dirty: Set<Uuid>): void {
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const removed = this.removeEdge(effect.row_id);
-      if (removed) dirty.add(removed.successor_id);
+      if (removed) {
+        dirty.add(removed.successor_id);
+        this.dirtyEdgeRoadmapMilestones(removed, dirty);
+      }
       return;
     }
     const known = this.edgesById.has(effect.row_id);
     if (known) {
       const old = this.removeEdge(effect.row_id);
-      if (old) dirty.add(old.successor_id);
+      if (old) {
+        dirty.add(old.successor_id);
+        this.dirtyEdgeRoadmapMilestones(old, dirty);
+      }
     } else if (effect.op !== 'insert') {
       this.unknownUpdateSkips += 1; // S2-F5
       return;
@@ -629,6 +738,7 @@ export class StatusIndex {
     const edge = { id: effect.row_id, ...effect.fields } as unknown as Edge;
     this.addEdge(edge);
     dirty.add(edge.successor_id);
+    this.dirtyEdgeRoadmapMilestones(edge, dirty);
   }
 
   private applyEntry(effect: StatusEffect, dirty: Set<Uuid>): void {

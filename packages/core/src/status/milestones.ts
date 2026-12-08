@@ -1,0 +1,348 @@
+/**
+ * Roadmap Milestones (§Roadmap): element/project groups within a roadmap that
+ * collectively gate downstream projects and tasks when `blocking` is true.
+ *
+ * Stored in `roadmap.attributes.milestones` so no schema migration or extra
+ * PowerSync table is needed; client and server derive task blocking identically
+ * from synced `nodes` + `edges` rows.
+ *
+ * Note on terminology: project-level `node_type = 'milestone'` nodes remain
+ * task groups within a single project. User-facing "Milestone" refers strictly
+ * to these Roadmap Milestones.
+ */
+import type { Node } from '../domain/entities';
+import type { JsonObject, Uuid } from '../domain/primitives';
+import { outgoingEdges, type EdgeIndex } from '../graph/dag';
+import { childrenOf, descendantsOf, getNode, type TreeIndex } from '../graph/tree';
+
+export const MAX_ROADMAP_MILESTONES = 32;
+const MAX_MILESTONE_REFS = 200;
+const MAX_ID_LEN = 64;
+const MAX_NAME_LEN = 80;
+
+export interface RoadmapMilestone {
+  readonly id: string;
+  readonly name: string;
+  /** When true, downstream projects/milestones/tasks are blocked until all member projects finish. When false, non-blocking checkpoint. */
+  readonly blocking: boolean;
+  /** Project IDs belonging to / feeding into this milestone. */
+  readonly projectIds: readonly Uuid[];
+  /** Downstream item IDs (project IDs or milestone IDs) that come after this milestone. */
+  readonly afterIds: readonly string[];
+  /** Optional Free flow board position. */
+  readonly x?: number;
+  readonly y?: number;
+}
+
+export interface RoadmapMilestoneEval {
+  readonly milestone: RoadmapMilestone;
+  /** Valid live member project IDs belonging to the roadmap. */
+  readonly memberProjectIds: readonly Uuid[];
+  readonly completedMemberIds: readonly Uuid[];
+  readonly incompleteMemberIds: readonly Uuid[];
+  /** True when there are no member projects or every live member project is complete. */
+  readonly satisfied: boolean;
+  /** True when blocking === true and !satisfied. */
+  readonly currentlyBlocking: boolean;
+  /** Live project IDs downstream of this milestone (ordered in roadmap project order). */
+  readonly downstreamProjectIds: readonly Uuid[];
+}
+
+export interface RoadmapMilestoneGraphEval {
+  readonly milestones: readonly RoadmapMilestoneEval[];
+  readonly byMilestoneId: ReadonlyMap<string, RoadmapMilestoneEval>;
+  readonly blockingByProjectId: ReadonlyMap<Uuid, readonly RoadmapMilestone[]>;
+}
+
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+const uniqueStrings = (raw: unknown, maxLen: number): string[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw.slice(0, MAX_MILESTONE_REFS)) {
+    if (typeof item !== 'string' || !item || item.length > maxLen || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+};
+
+/** Parses `attributes.milestones` safely; malformed entries are ignored without throwing. */
+export function readRoadmapMilestones(attributes: unknown): RoadmapMilestone[] {
+  const raw =
+    attributes && typeof attributes === 'object'
+      ? (attributes as Readonly<Record<string, unknown>>)['milestones']
+      : undefined;
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: RoadmapMilestone[] = [];
+  for (const item of raw.slice(0, MAX_ROADMAP_MILESTONES)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Readonly<Record<string, unknown>>;
+    const id = str(obj['id'], MAX_ID_LEN);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const x = num(obj['x']);
+    const y = num(obj['y']);
+    out.push({
+      id,
+      name: str(obj['name'], MAX_NAME_LEN),
+      blocking: obj['blocking'] !== false,
+      projectIds: uniqueStrings(obj['projectIds'], MAX_ID_LEN),
+      afterIds: uniqueStrings(obj['afterIds'], MAX_ID_LEN).filter((a) => a !== id),
+      ...(x !== undefined && y !== undefined ? { x, y } : {}),
+    });
+  }
+  return out;
+}
+
+/** Returns a shallow copy of `attributes` with `milestones` updated (omitting the key when empty). */
+export function withRoadmapMilestones(
+  attributes: Readonly<Record<string, unknown>>,
+  milestones: readonly RoadmapMilestone[],
+): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  if (milestones.length === 0) {
+    delete next['milestones'];
+    return next as JsonObject;
+  }
+  next['milestones'] = milestones.slice(0, MAX_ROADMAP_MILESTONES).map((m) => ({
+    id: m.id,
+    name: m.name,
+    blocking: m.blocking,
+    projectIds: [...new Set(m.projectIds)],
+    afterIds: [...new Set(m.afterIds)].filter((a) => a !== m.id),
+    ...(m.x !== undefined && m.y !== undefined ? { x: Math.round(m.x), y: Math.round(m.y) } : {}),
+  }));
+  return next as JsonObject;
+}
+
+/**
+ * A project is complete iff it has at least one live non-obsolete task
+ * descendant and every such task has `completed_at !== null`.
+ */
+export function isProjectComplete(tree: TreeIndex, projectId: Uuid): boolean {
+  let taskCount = 0;
+  for (const node of descendantsOf(tree, projectId)) {
+    if (node.node_type !== 'task') continue;
+    if (node.completion_disposition === 'obsolete') continue;
+    taskCount += 1;
+    if (node.completed_at === null) return false;
+  }
+  return taskCount > 0;
+}
+
+/** Evaluates all Roadmap Milestones for one roadmap against the live tree and dependency edges. */
+export function evaluateRoadmapMilestones(
+  tree: TreeIndex,
+  edgeIndex: EdgeIndex,
+  roadmapNode: Node,
+): RoadmapMilestoneGraphEval {
+  const milestones = readRoadmapMilestones(roadmapNode.attributes);
+  if (milestones.length === 0) {
+    return {
+      milestones: [],
+      byMilestoneId: new Map(),
+      blockingByProjectId: new Map(),
+    };
+  }
+
+  const liveProjects = childrenOf(tree, roadmapNode.id).filter((n) => n.node_type === 'project');
+  const liveProjectIds = new Set<Uuid>(liveProjects.map((p) => p.id));
+  const projectOrder = new Map<Uuid, number>(liveProjects.map((p, i) => [p.id, i]));
+  const milestoneById = new Map<string, RoadmapMilestone>(milestones.map((m) => [m.id, m]));
+
+  // Map every live node inside this roadmap's projects back to its project so
+  // project-to-project and inner FS/SS edges roll up identically to roadmap-model.
+  const nodeToProject = new Map<Uuid, Uuid>();
+  for (const project of liveProjects) {
+    nodeToProject.set(project.id, project.id);
+    for (const d of descendantsOf(tree, project.id)) {
+      nodeToProject.set(d.id, project.id);
+    }
+  }
+
+  const projectOutgoing = new Map<Uuid, Set<Uuid>>();
+  for (const nid of nodeToProject.keys()) {
+    const from = nodeToProject.get(nid)!;
+    for (const edge of outgoingEdges(edgeIndex, nid)) {
+      if (edge.edge_type !== 'FS' && edge.edge_type !== 'SS') continue;
+      const to = nodeToProject.get(edge.successor_id);
+      if (!to || to === from) continue;
+      let set = projectOutgoing.get(from);
+      if (!set) {
+        set = new Set<Uuid>();
+        projectOutgoing.set(from, set);
+      }
+      set.add(to);
+    }
+  }
+
+  const completedCache = new Map<Uuid, boolean>();
+  const projectDone = (pid: Uuid): boolean => {
+    let done = completedCache.get(pid);
+    if (done === undefined) {
+      done = isProjectComplete(tree, pid);
+      completedCache.set(pid, done);
+    }
+    return done;
+  };
+
+  const memberIdsByMilestone = new Map<string, readonly Uuid[]>();
+  for (const m of milestones) {
+    const members: Uuid[] = [];
+    for (const pid of m.projectIds) {
+      if (liveProjectIds.has(pid)) members.push(pid);
+    }
+    memberIdsByMilestone.set(m.id, members);
+  }
+
+  const computeDownstreamProjects = (m: RoadmapMilestone, memberSet: ReadonlySet<Uuid>): Uuid[] => {
+    const visitedProjects = new Set<Uuid>();
+    const visitedMilestones = new Set<string>([m.id]);
+    const queue: ({ kind: 'project'; id: Uuid } | { kind: 'milestone'; id: string })[] = [];
+
+    const enqueueTarget = (targetId: string) => {
+      if (liveProjectIds.has(targetId)) {
+        if (!memberSet.has(targetId)) queue.push({ kind: 'project', id: targetId });
+      } else if (milestoneById.has(targetId) && !visitedMilestones.has(targetId)) {
+        queue.push({ kind: 'milestone', id: targetId });
+      }
+    };
+
+    for (const targetId of m.afterIds) enqueueTarget(targetId);
+
+    while (queue.length > 0) {
+      const item = queue.shift()!;
+      if (item.kind === 'project') {
+        if (visitedProjects.has(item.id) || memberSet.has(item.id)) continue;
+        visitedProjects.add(item.id);
+        for (const nextPid of projectOutgoing.get(item.id) ?? []) {
+          if (!visitedProjects.has(nextPid) && !memberSet.has(nextPid)) {
+            queue.push({ kind: 'project', id: nextPid });
+          }
+        }
+      } else {
+        if (visitedMilestones.has(item.id)) continue;
+        visitedMilestones.add(item.id);
+        const childMilestone = milestoneById.get(item.id);
+        if (!childMilestone) continue;
+        for (const pid of memberIdsByMilestone.get(childMilestone.id) ?? []) {
+          enqueueTarget(pid);
+        }
+        for (const aid of childMilestone.afterIds) {
+          enqueueTarget(aid);
+        }
+      }
+    }
+
+    return [...visitedProjects].sort((a, b) => (projectOrder.get(a) ?? 0) - (projectOrder.get(b) ?? 0));
+  };
+
+  const evals: RoadmapMilestoneEval[] = [];
+  const byMilestoneId = new Map<string, RoadmapMilestoneEval>();
+  const blockingByProjectId = new Map<Uuid, RoadmapMilestone[]>();
+
+  for (const m of milestones) {
+    const memberProjectIds = memberIdsByMilestone.get(m.id) ?? [];
+    const memberSet = new Set(memberProjectIds);
+    const completedMemberIds: Uuid[] = [];
+    const incompleteMemberIds: Uuid[] = [];
+    for (const pid of memberProjectIds) {
+      if (projectDone(pid)) completedMemberIds.push(pid);
+      else incompleteMemberIds.push(pid);
+    }
+    const satisfied = memberProjectIds.length === 0 || incompleteMemberIds.length === 0;
+    const currentlyBlocking = m.blocking && !satisfied;
+    const downstreamProjectIds = computeDownstreamProjects(m, memberSet);
+
+    const entry: RoadmapMilestoneEval = {
+      milestone: m,
+      memberProjectIds,
+      completedMemberIds,
+      incompleteMemberIds,
+      satisfied,
+      currentlyBlocking,
+      downstreamProjectIds,
+    };
+    evals.push(entry);
+    byMilestoneId.set(m.id, entry);
+
+    if (currentlyBlocking) {
+      for (const pid of downstreamProjectIds) {
+        let list = blockingByProjectId.get(pid);
+        if (!list) {
+          list = [];
+          blockingByProjectId.set(pid, list);
+        }
+        list.push(m);
+      }
+    }
+  }
+
+  return {
+    milestones: evals,
+    byMilestoneId,
+    blockingByProjectId,
+  };
+}
+
+function containingProjectAndRoadmap(
+  tree: TreeIndex,
+  node: Node,
+): { project: Node; roadmap: Node } | null {
+  const seen = new Set<Uuid>([node.id]);
+  let project: Node | null = node.node_type === 'project' ? node : null;
+  let cur: Node | undefined = node;
+  while (cur && cur.parent_id !== null && !seen.has(cur.parent_id)) {
+    const parent = getNode(tree, cur.parent_id);
+    if (!parent) break;
+    seen.add(parent.id);
+    if (!project && parent.node_type === 'project') {
+      project = parent;
+    } else if (project && parent.node_type === 'roadmap') {
+      return { project, roadmap: parent };
+    }
+    cur = parent;
+  }
+  return null;
+}
+
+/** Returns all currently-blocking Roadmap Milestones blocking `projectId` (empty when unblocked). */
+export function blockingMilestonesForProject(
+  tree: TreeIndex,
+  edgeIndex: EdgeIndex,
+  projectId: Uuid,
+): readonly RoadmapMilestone[] {
+  const project = getNode(tree, projectId);
+  if (!project || project.node_type !== 'project' || project.parent_id === null) return [];
+  const roadmap = getNode(tree, project.parent_id);
+  if (!roadmap || roadmap.node_type !== 'roadmap') return [];
+  if (readRoadmapMilestones(roadmap.attributes).length === 0) return [];
+  return evaluateRoadmapMilestones(tree, edgeIndex, roadmap).blockingByProjectId.get(project.id) ?? [];
+}
+
+/** Returns all currently-blocking Roadmap Milestones blocking `task` (empty when unblocked). */
+export function blockingMilestonesForTask(
+  task: Node,
+  tree: TreeIndex,
+  edgeIndex: EdgeIndex,
+): readonly RoadmapMilestone[] {
+  if (task.node_type !== 'task' || task.parent_id === null) return [];
+  const scope = containingProjectAndRoadmap(tree, task);
+  if (!scope) return [];
+  if (readRoadmapMilestones(scope.roadmap.attributes).length === 0) return [];
+  return evaluateRoadmapMilestones(tree, edgeIndex, scope.roadmap).blockingByProjectId.get(scope.project.id) ?? [];
+}
+
+/** Fast boolean check: whether `task` is blocked by an active unsatisfied blocking Roadmap Milestone. */
+export function taskBlockedByRoadmapMilestone(
+  task: Node,
+  tree: TreeIndex,
+  edgeIndex: EdgeIndex,
+): boolean {
+  return blockingMilestonesForTask(task, tree, edgeIndex).length > 0;
+}

@@ -9,6 +9,7 @@ import {
   addDays,
   ancestorsOf,
   asEpochMillis,
+  blockingMilestonesForTask,
   bucketDate,
   buildEdgeIndex,
   canonicalBurndown,
@@ -478,7 +479,8 @@ export function useBlockedTasks(now: Instant): BlockedTask[] {
       if (node.node_type !== 'task' || node.completed_at !== null) continue;
       if (taskStatus(node, ctx, now) !== 'blocked') continue;
       const ev = evaluateBlockerRules(node, ctx, now);
-      out.push({ task: node, blockedBy: ev.blockedBy.map((r) => r.label), unverified: ev.unverified.map((r) => r.label) });
+      const ms = blockingMilestonesForTask(node, ctx.tree, ctx.edgeIndex).map((m) => `Milestone: ${m.name || 'Untitled'}`);
+      out.push({ task: node, blockedBy: [...ms, ...ev.blockedBy.map((r) => r.label)], unverified: ev.unverified.map((r) => r.label) });
     }
     return out.sort((a, b) => (a.task.title < b.task.title ? -1 : a.task.title > b.task.title ? 1 : a.task.id < b.task.id ? -1 : 1));
   }, [ctx, now]);

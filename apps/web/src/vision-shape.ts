@@ -16,7 +16,7 @@
  * - "% done" is weighted by estimate_minutes, an unestimated task weighing 1.
  * Habit-spawned tasks are parentless (I3), so they never sit under a vision.
  */
-import { childrenOf, taskWeight, type Node, type NodeType, type TreeIndex } from '@prisms/core';
+import { childrenOf, isImplicitDefaultRoadmap, taskWeight, type Node, type NodeType, type TreeIndex } from '@prisms/core';
 
 /** What a block's WIDTH stands for. Its progress bar is always "% done". */
 export const SHAPE_METRICS = [
@@ -82,6 +82,20 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
   }
   for (const child of childrenOf(tree, node.id)) {
     if (child.node_type === 'task' && child.completion_disposition === 'obsolete') continue;
+    // Collapse auto-created hidden default roadmaps so direct projects sit straight under their vision.
+    if (node.node_type === 'vision' && isImplicitDefaultRoadmap(child)) {
+      for (const directChild of childrenOf(tree, child.id)) {
+        const c = grow(tree, directChild, self, depth + 1);
+        self.children.push(c);
+        self.tasks += c.tasks;
+        self.openTasks += c.openTasks;
+        self.openMinutes += c.openMinutes;
+        self.openUnestimated += c.openUnestimated;
+        self.doneWeight += c.doneWeight;
+        self.totalWeight += c.totalWeight;
+      }
+      continue;
+    }
     const c = grow(tree, child, self, depth + 1);
     self.children.push(c);
     self.tasks += c.tasks;
@@ -156,7 +170,7 @@ const PLURAL: Record<NodeType, string> = {
   vision: 'Visions',
   roadmap: 'Roadmaps',
   project: 'Projects',
-  milestone: 'Milestones',
+  milestone: 'Task groups',
   task: 'Tasks',
   activity: 'Activities',
 };
@@ -164,7 +178,7 @@ const SINGULAR: Record<NodeType, string> = {
   vision: 'Vision',
   roadmap: 'Roadmap',
   project: 'Project',
-  milestone: 'Milestone',
+  milestone: 'Task group',
   task: 'Task',
   activity: 'Activity',
 };
