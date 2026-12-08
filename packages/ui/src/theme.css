@@ -910,11 +910,21 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-block--superseded { opacity: 0.5; border-style: dotted; text-decoration: line-through; }
 
 /* Timeblock creation popover & inspector card */
+/* portalled to <body> and fixed to the window (TimeblockCard's usePinnedBeside
+   places it), so the Agenda grid's scroll box and glass ends never cut it off */
 .px-tb-popover {
-  position: absolute;
+  position: fixed;
   top: 0;
-  z-index: 20;
+  left: 0;
+  z-index: 55;
   width: 288px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  /* what it used to inherit from the draft slot it sat in */
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: default;
   padding: 12px;
   border-radius: 10px;
   background: var(--px-surface);
@@ -925,8 +935,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   gap: 8px;
   color: var(--px-text);
 }
-.px-tb-popover--right { left: calc(100% + 8px); }
-.px-tb-popover--left { right: calc(100% + 8px); }
 .px-tb-card {
   display: flex;
   flex-direction: column;
