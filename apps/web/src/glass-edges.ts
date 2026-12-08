@@ -540,7 +540,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     g.cv.addEventListener('webglcontextlost', lost);
     card.appendChild(g.cv);
     void icons.preload(list).then(touched);
-    if (!editable(document.activeElement) || !list.contains(document.activeElement)) setMode(true);
+    if (!typingUnderGlass()) setMode(true);
   };
   icons.onReady = touched;
 
@@ -632,6 +632,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   };
   // a scroll this module didn't make (a row focused into view, rows removed, a test): followed in the same frame
   const onScroll = () => {
+    // a field being typed in scrolled under an end, or out from under it
+    if (g && editable(document.activeElement)) onFocus();
     if (!on || Math.abs(list.scrollTop - mine) < 0.5) return;
     mine = list.scrollTop;
     s.pos = s.target = list.scrollTop;
@@ -645,11 +647,21 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     draw();
     kick();
   };
-  // typing in a field in the list: the picture can't show it — back to the CSS fade until it's left
-  const onFocus = () => {
+  // typing in a field in the list under an end's glass: the picture can't show
+  // what's typed — back to the CSS fade until it's left or out from under it. A
+  // field clear of both ends (the Agenda's schedule card mid-day) keeps the glass.
+  const typingUnderGlass = () => {
     const a = document.activeElement;
-    const typing = !!a && list.contains(a) && editable(a);
-    if (g) setMode(!typing);
+    if (!a || !list.contains(a) || !editable(a)) return false;
+    const e = ends();
+    if (!e) return false;
+    const r = a.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    const len = Math.min(MAX_LEN, list.clientHeight * MAX_SHARE);
+    return (e.top > 0 && r.top < box.top + len && r.bottom > box.top) || (e.bot > 0 && r.bottom > box.bottom - len && r.top < box.bottom);
+  };
+  const onFocus = () => {
+    if (g) setMode(!typingUnderGlass());
   };
   const onFocusOut = () => setTimeout(onFocus, 0);
 
