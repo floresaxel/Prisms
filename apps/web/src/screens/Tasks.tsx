@@ -23,7 +23,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -50,19 +50,20 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
-import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
+import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { PinButton } from '../components/PinButton';
-import { PentagonTone, ProjectDot } from '../components/ProjectDot';
+import { PentagonTone } from '../components/ProjectDot';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { ProjectPicker } from '../components/ProjectPicker';
 import { ScrollRows } from '../components/ScrollRows';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, locationOf, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
+import { TasksByProjectView, type RowDragBindings } from '../components/TasksByProjectView';
 import { useTabSwap } from '../components/tabSwap';
 import { useTimers } from '../components/Timers';
 import { UnfocusedTag } from '../components/UnfocusedTag';
@@ -74,7 +75,7 @@ import { formatMinutes } from '../format';
 import { usePersistedText } from '../drafts';
 import { listLayoutClass } from '../list-layout';
 import { useCaptureTargets } from '../recent-projects';
-import { newestFirst } from '../myday-lists';
+import { isUniversallyPinned, newestFirst, pinnedFirst, pinnedNodesFirst } from '../myday-lists';
 import { useTypeToCapture } from '../type-to-capture';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
@@ -114,7 +115,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // Shown newest-first. The hook's sort_order stays oldest-first because capture()
   // appends after its tail, so the display order is derived here, from created_at.
   const inboxNewestFirst = useMemo(
-    () => [...activities].sort(newestFirst),
+    () => pinnedNodesFirst([...activities].sort(newestFirst), isUniversallyPinned),
     [activities],
   );
   const targets = usePromoteTargets();
@@ -125,7 +126,15 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const groups = useTasksByProject(now);
   const stepsByTask = useTaskStepsByTask();
   const available = useMyDayAvailable(now);
+  const availableSorted = useMemo(
+    () => pinnedFirst(available, isUniversallyPinned),
+    [available],
+  );
   const blocked = useBlockedTasks(now);
+  const blockedSorted = useMemo(
+    () => pinnedFirst(blocked, isUniversallyPinned),
+    [blocked],
+  );
   const blockedIds = useMemo(() => new Set(blocked.map((b) => b.task.id)), [blocked]);
   const doneToday = useDoneToday(now);
   // (kept a moment once empty, so the last row reopened still drains and closes)
@@ -233,7 +242,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         </button>
       </div>
 
-      <div ref={panelRef} role="tabpanel" style={{ maxWidth: 900 }}>
+      <div ref={panelRef} role="tabpanel" style={tab === 'byproject' ? undefined : { maxWidth: 900 }}>
         {tab === 'completed' ? (
           <CompletedPanel commands={commands} detail={detail} />
         ) : tab === 'bydate' ? (
@@ -241,66 +250,76 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         ) : tab === 'deleted' ? (
           <DeletedPanel commands={commands} now={now} />
         ) : tab === 'byproject' ? (
-          <>
-            <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length} — no parent yet</span><span className="px-sec-ln" /></div>
-            <ScrollRows testId="inbox" maxRows={inboxRows}>
-              {activities.length === 0 && <li className="px-trow px-muted">{hydrated ? 'Nothing unassigned.' : 'Loading…'}</li>}
-              {inboxNewestFirst.map((a) => (
-                <InboxRow key={a.id} activity={a} todayDate={todayDate} targets={targets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
-              ))}
-            </ScrollRows>
-
-            {groups.map((g) => {
-              const collapsed = projectFolds.isCollapsed(g.project.id);
-              return (
-                <div key={g.project.id}>
-                  <button
-                    type="button"
-                    className="px-sec px-sec--clps"
-                    data-testid={`project-toggle-${g.project.id}`}
-                    aria-expanded={!collapsed}
-                    aria-controls={`project-group-${g.project.id}`}
-                    title={collapsed ? 'Show this project’s tasks' : 'Hide this project’s tasks'}
-                    onClick={() => projectFolds.toggle(g.project.id)}
-                  >
-                    <Ic name="chevd" className="px-ic px-sec-cv" />
-                    <ProjectDot tree={tree} projectId={g.project.id} />
-                    {g.project.title} <span className="px-sec-cnt">· {g.tasks.length}</span><span className="px-sec-ln" />
-                  </button>
-                  <ScrollRows className={collapsed ? 'px-hide' : undefined} id={`project-group-${g.project.id}`} testId={`project-group-${g.project.id}`} maxRows={inboxRows}>
-                    {g.tasks.map((t) => (
-                      <TaskRow key={t.task.id} task={t.task} status={t.status} blockedBy={t.blockedBy} steps={stepsByTask.get(t.task.id) ?? []} running={running.has(t.task.id)} todayDate={todayDate} commands={commands} detail={detail} />
-                    ))}
-                  </ScrollRows>
-                </div>
-              );
-            })}
-          </>
+          <TasksByProjectView
+            tree={tree}
+            hydrated={hydrated}
+            activities={activities}
+            inboxNewestFirst={inboxNewestFirst}
+            inboxRows={inboxRows}
+            activeGroups={groups}
+            isProjectCollapsed={projectFolds.isCollapsed}
+            toggleProjectFold={projectFolds.toggle}
+            expandProjectFold={projectFolds.expand}
+            commands={commands}
+            renderInboxRow={(a, drag) => (
+              <InboxRow
+                key={a.id}
+                activity={a}
+                todayDate={todayDate}
+                targets={targets}
+                newProject={newProject}
+                commands={commands}
+                detail={detail}
+                onComplete={() => setCompleting(a)}
+                drag={drag}
+              />
+            )}
+            renderTaskRow={(t, drag) => (
+              <TaskRow
+                key={t.task.id}
+                task={t.task}
+                status={t.status}
+                blockedBy={t.blockedBy}
+                steps={stepsByTask.get(t.task.id) ?? []}
+                running={running.has(t.task.id)}
+                todayDate={todayDate}
+                commands={commands}
+                detail={detail}
+                drag={drag}
+              />
+            )}
+          />
         ) : (
           <>
-            <div className="px-sec">Available <span className="px-sec-cnt">· {available.length} — priority order</span><span className="px-sec-ln" /></div>
+            <div className="px-sec">Available <span className="px-sec-cnt">· {availableSorted.length} — priority order</span><span className="px-sec-ln" /></div>
             <ScrollRows testId="status-available" maxRows={inboxRows}>
-              {available.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
-              {available.map((it) => (
+              {availableSorted.length === 0 && <li className="px-trow px-muted">Nothing available.</li>}
+              {availableSorted.map((it) => (
                 <AvailableStatusRow key={it.task.id} item={it} running={running.has(it.task.id)} todayDate={todayDate} commands={commands} detail={detail} onCheck={() => checkOffDone(commands, it.task.id)} />
               ))}
             </ScrollRows>
 
-            {blocked.length > 0 && (
+            {blockedSorted.length > 0 && (
               <>
-                <div className="px-sec" style={{ color: 'var(--px-red)' }}>Blocked <span className="px-sec-cnt">· {blocked.length}</span><span className="px-sec-ln" /></div>
+                <div className="px-sec" style={{ color: 'var(--px-red)' }}>Blocked <span className="px-sec-cnt">· {blockedSorted.length}</span><span className="px-sec-ln" /></div>
                 <ScrollRows className="px-rows--muted" testId="status-blocked" maxRows={inboxRows}>
-                  {blocked.map((b) => (
-                    <li className="px-trow" key={b.task.id} {...detail.rowProps(b.task.id)}>
-                      <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
-                      <RunningDot running={running.has(b.task.id)} />
-                      <div className="px-t-main">
-                        <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
-                        <DueLine date={b.task.due_date} todayDate={todayDate} />
-                      </div>
-                      <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0] ?? 'blocked'}</span>
-                    </li>
-                  ))}
+                  {blockedSorted.map((b) => {
+                    const pinned = isUniversallyPinned(b.task);
+                    return (
+                      <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} key={b.task.id} {...detail.rowProps(b.task.id)}>
+                        <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
+                        <RunningDot running={running.has(b.task.id)} />
+                        <div className="px-t-main">
+                          <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}>
+                            <EditableTitle node={b.task} commands={commands} />
+                            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+                          </div>
+                          <DueLine date={b.task.due_date} todayDate={todayDate} />
+                        </div>
+                        <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0] ?? 'blocked'}</span>
+                      </li>
+                    );
+                  })}
                 </ScrollRows>
               </>
             )}
@@ -308,15 +327,21 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             <div className="px-sec">Unassigned <span className="px-sec-cnt">· {activities.length}</span><span className="px-sec-ln" /></div>
             <ScrollRows testId="status-inbox" maxRows={inboxRows}>
               {activities.length === 0 && <li className="px-trow px-muted">Nothing unassigned.</li>}
-              {inboxNewestFirst.map((a) => (
-                <li className="px-trow" key={a.id} {...detail.rowProps(a.id)}>
-                  <InboxCheck activity={a} onComplete={() => setCompleting(a)} />
-                  <div className="px-t-main">
-                    <div className="px-t-title"><EditableTitle node={a} commands={commands} /></div>
-                    <DueLine date={a.due_date} todayDate={todayDate} />
-                  </div>
-                </li>
-              ))}
+              {inboxNewestFirst.map((a) => {
+                const pinned = isUniversallyPinned(a);
+                return (
+                  <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} key={a.id} {...detail.rowProps(a.id)}>
+                    <InboxCheck activity={a} onComplete={() => setCompleting(a)} />
+                    <div className="px-t-main">
+                      <div className="px-t-title">
+                        <EditableTitle node={a} commands={commands} />
+                        {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+                      </div>
+                      <DueLine date={a.due_date} todayDate={todayDate} />
+                    </div>
+                  </li>
+                );
+              })}
             </ScrollRows>
 
             {showDoneToday && (
@@ -534,6 +559,8 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
       </li>
     );
   };
+  const listAnchorRef = useRef<HTMLDivElement>(null);
+  const fittedHeight = useFitByDateHeight(listAnchorRef, failed !== null);
   const pinnedCount = rows.filter((r) => r.pinned).length;
   return (
     <>
@@ -541,12 +568,51 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
       <div className="px-sec">
         {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
       </div>
-      <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} swapKey={mode}>
-        {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
-        {rows.map(row)}
-      </ScrollRows>
+      <div ref={listAnchorRef} className="px-bydate-fit" data-testid="bydate-fit">
+        <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} maxHeightPx={fittedHeight} fillHeight={fittedHeight !== undefined} swapKey={mode}>
+          {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
+          {rows.map(row)}
+        </ScrollRows>
+      </div>
     </>
   );
+}
+
+/**
+ * Dynamically fits the Tasks > By date list card height to the bottom of `.px-content`
+ * (or the viewport when rendered standalone) and rescales proportionally on resize.
+ */
+function useFitByDateHeight(anchorRef: RefObject<HTMLDivElement | null>, layoutKey: boolean): number | undefined {
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const content = el.closest('.px-content') as HTMLElement | null;
+    const measure = () => {
+      if (content && content.clientHeight > 0) {
+        const padBottom = parseFloat(getComputedStyle(content).paddingBottom) || 0;
+        const top = el.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+        setHeight(fitByDateHeightPx(content.clientHeight - top - padBottom));
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const avail = window.innerHeight - rect.top - 24;
+      if (avail > 0) setHeight(fitByDateHeightPx(avail));
+      else setHeight(undefined);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro) {
+      if (content) ro.observe(content);
+      ro.observe(el);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [anchorRef, layoutKey]);
+  return height;
 }
 
 /**
@@ -627,7 +693,7 @@ function DueLine({ date, todayDate }: { date: string | null; todayDate: string }
   );
 }
 
-function InboxRow({ activity, todayDate, targets, newProject, commands, detail, onComplete }: { activity: Node; todayDate: string; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
+function InboxRow({ activity, todayDate, targets, newProject, commands, detail, onComplete, drag }: { activity: Node; todayDate: string; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void; drag?: RowDragBindings }) {
   // Nothing preselected: the picker reads "Assign project" until one is chosen,
   // and Assign stays off. A choice whose project has since gone counts as none.
   const [parentId, setParentId] = useState('');
@@ -636,11 +702,17 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
   // enabled by the choice, so focus waits for that render — useFocusAfterRender).
   const assign = useRef<HTMLButtonElement>(null);
   const focusAfter = useFocusAfterRender();
+  const pinned = isUniversallyPinned(activity);
+  const rowCls = `px-trow px-trow--inbox${pinned ? ' px-trow--pinned' : ''}${drag ? ' px-trow--draggable' : ''}${drag?.dragging ? ' px-trow--dragging' : ''}`;
   return (
-    <li className="px-trow px-trow--inbox" {...detail.rowProps(activity.id)}>
+    <li className={rowCls} data-testid={`inbox-row-${activity.id}`} {...detail.rowProps(activity.id)} onMouseDown={drag?.onMouseDown}>
+      {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to assign to a project">⋮⋮</span>}
       <InboxCheck activity={activity} onComplete={onComplete} />
       <div className="px-t-main">
-        <div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div>
+        <div className="px-t-title">
+          <EditableTitle node={activity} commands={commands} />
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+        </div>
         <DueLine date={activity.due_date} todayDate={todayDate} />
       </div>
       <span className="px-promote">
@@ -670,12 +742,16 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
 }
 
 function AvailableStatusRow({ item, running, todayDate, commands, detail, onCheck }: { item: MyDayItem; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; onCheck: () => void }) {
+  const pinned = isUniversallyPinned(item.task);
   return (
-    <li className="px-trow" {...detail.rowProps(item.task.id)}>
+    <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} {...detail.rowProps(item.task.id)}>
       <button className="px-ckb" data-testid={`task-check-${item.task.id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
       <RunningDot running={running} />
       <div className="px-t-main">
-        <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
+        <div className="px-t-title">
+          <EditableTitle node={item.task} commands={commands} />
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+        </div>
         <div className="px-t-meta">
           {item.projectTitle && <span className="px-proj"><PentagonTone projectId={item.projectId} />{item.projectTitle}</span>}
           {item.task.due_date && <DueDate date={item.task.due_date} todayDate={todayDate} />}
@@ -686,17 +762,23 @@ function AvailableStatusRow({ item, running, todayDate, commands, detail, onChec
   );
 }
 
-function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands, detail }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi }) {
+function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands, detail, drag }: { task: Node; status: TaskStatus; blockedBy: string[]; steps: TaskStep[]; running: boolean; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; drag?: RowDragBindings }) {
   const [open, setOpen] = useState(false);
   const isBlocked = status === 'blocked';
   const location = locationOf(task);
+  const pinned = isUniversallyPinned(task);
+  const rowCls = `px-trow${pinned ? ' px-trow--pinned' : ''}${drag ? ' px-trow--draggable' : ''}${drag?.dragging ? ' px-trow--dragging' : ''}`;
   return (
     <>
-      <li className="px-trow" data-testid={`task-row-${task.id}`} {...detail.rowProps(task.id)}>
+      <li className={rowCls} data-testid={`task-row-${task.id}`} {...detail.rowProps(task.id)} onMouseDown={drag?.onMouseDown}>
+        {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to move to another project">⋮⋮</span>}
         <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><Ic name="check" /></button>
         <RunningDot running={running} />
         <div className="px-t-main">
-          <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}><EditableTitle node={task} commands={commands} /></div>
+          <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}>
+            <EditableTitle node={task} commands={commands} />
+            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+          </div>
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}
             {task.due_date && <DueDate date={task.due_date} todayDate={todayDate} />}

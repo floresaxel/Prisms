@@ -10,6 +10,8 @@
 import { ancestorsOf, type TreeIndex } from '@prisms/core';
 import type { AgendaTask } from '@prisms/ui';
 
+import { isUniversallyPinned, pinnedFirst } from './myday-lists';
+
 export type AgendaListKey = 'todo' | 'available' | 'all' | 'inbox' | `project:${string}`;
 
 export const DEFAULT_AGENDA_LIST: AgendaListKey = 'todo';
@@ -112,7 +114,8 @@ export function buildAgendaLists(
   };
   const rows = (key: AgendaListKey): AgendaTask[] => {
     const k = resolve(key);
-    return k.startsWith('project:') ? (perProject.get(k.slice(8)) ?? []) : fixed[k as keyof typeof fixed].rows;
+    const list = k.startsWith('project:') ? (perProject.get(k.slice(8)) ?? []) : fixed[k as keyof typeof fixed].rows;
+    return pinnedFirst(list, isUniversallyPinned);
   };
   const option = (key: AgendaListKey): AgendaListOption => {
     const k = resolve(key);

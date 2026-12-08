@@ -7,7 +7,7 @@ import type { BlockedTask, MyDayItem } from '@prisms/ui';
 import { describe, expect, it } from 'vitest';
 
 import { legacyPinWrites } from '../src/components/useMigrateLocalPins';
-import { buildMyDayLists, emptyText, isMyDayListKey, isPinnedIn, newestFirst, pinnedFirst, pinnedLists, PINS_ATTR, withPin } from '../src/myday-lists';
+import { buildMyDayLists, emptyText, isMyDayListKey, isPinnedIn, isUniversallyPinned, newestFirst, pinnedFirst, pinnedLists, pinnedNodesFirst, PINS_ATTR, UNIVERSAL_PIN_ATTR, withPin, withUniversalPin } from '../src/myday-lists';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -166,5 +166,21 @@ describe('pins and order', () => {
       expect(emptyText(k as 'available')).not.toBe('');
     }
     for (const k of [null, '', 'todo', 42]) expect(isMyDayListKey(k)).toBe(false);
+  });
+
+  it('supports universal pinning across all My Day lists and plain node arrays', () => {
+    const base = { ...ids.t2, attributes: { location: 'Desk' } } as Node;
+    const pinned = { ...base, attributes: withUniversalPin(base, true) } as Node;
+    expect(isUniversallyPinned(pinned)).toBe(true);
+    expect(pinned.attributes).toEqual({ location: 'Desk', [UNIVERSAL_PIN_ATTR]: true });
+    for (const k of ['available', 'started', 'blocked', 'bottlenecks', 'overdue'] as const) {
+      expect(isPinnedIn(pinned, k)).toBe(true);
+    }
+    // Unpinning from a list also clears the universal pin while preserving unrelated keys
+    expect(withPin(pinned, 'available', false)).toEqual({ location: 'Desk' });
+    expect(withUniversalPin(pinned, false)).toEqual({ location: 'Desk' });
+
+    const ordered = pinnedNodesFirst([ids.t3, pinned, ids.t4], isUniversallyPinned);
+    expect(ordered.map((n) => n.id)).toEqual([pinned.id, ids.t3.id, ids.t4.id]);
   });
 });

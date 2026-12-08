@@ -81,7 +81,7 @@ import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
 import { formatElapsed, formatMinutes } from '../format';
 import { listLayoutClass } from '../list-layout';
-import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, MYDAY_LIST_LABEL, pinnedFirst, withPin, type MyDayListKey } from '../myday-lists';
+import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, isUniversallyPinned, MYDAY_LIST_LABEL, pinnedFirst, pinnedNodesFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { useLinger } from '../linger';
 import { useCaptureTargets, useLastClockInByTask } from '../recent-projects';
 import { markCompleted, markReopened } from '../row-exit';
@@ -423,7 +423,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // the capture bar lists projects last clocked into first (recent-projects.ts)
   const captureTargets = useCaptureTargets();
   const newProject = useNewProject(commands);
-  const capturedToday = activities.filter((a) => a.due_date === todayDate);
+  const capturedToday = pinnedNodesFirst(activities.filter((a) => a.due_date === todayDate), isUniversallyPinned);
   const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
   // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
   // until assigned). Held while you stay on My Day; a project since gone counts as none.
@@ -703,10 +703,16 @@ function CapturedRow({ activity, targets, newProject, commands, detail, onComple
   const selected = targets.some((t) => t.id === parentId) ? parentId : '';
   const assign = useRef<HTMLButtonElement>(null);
   const focusAfter = useFocusAfterRender();
+  const pinned = isUniversallyPinned(activity);
   return (
-    <li className="px-trow px-trow--inbox" data-testid={`myday-captured-${activity.id}`} {...detail.rowProps(activity.id)}>
+    <li className={`px-trow px-trow--inbox${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-captured-${activity.id}`} {...detail.rowProps(activity.id)}>
       <InboxCheck activity={activity} onComplete={onComplete} testId={`myday-captured-check-${activity.id}`} />
-      <div className="px-t-main"><div className="px-t-title"><EditableTitle node={activity} commands={commands} /></div></div>
+      <div className="px-t-main">
+        <div className="px-t-title">
+          <EditableTitle node={activity} commands={commands} />
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+        </div>
+      </div>
       <span className="px-due px-due--today"><Ic name="cal" />Today</span>
       <span className="px-promote">
         <ProjectPicker

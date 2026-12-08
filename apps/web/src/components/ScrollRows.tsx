@@ -92,7 +92,9 @@ function canAnimate(el: HTMLElement): boolean {
 export function ScrollRows({
   testId,
   id,
-  maxRows,
+  maxRows = 10,
+  maxHeightPx,
+  fillHeight = false,
   swapKey,
   className,
   listClassName,
@@ -102,7 +104,11 @@ export function ScrollRows({
   testId: string;
   /** The list's DOM id (what a fold button's `aria-controls` points at). */
   id?: string;
-  maxRows: number;
+  maxRows?: number;
+  /** Explicit pixel cap for dynamic viewport fitting; overrides `maxRows` when defined. */
+  maxHeightPx?: number;
+  /** When true alongside `maxHeightPx`, also sets `height` so the card bottom sits at the fitted edge. */
+  fillHeight?: boolean;
   swapKey?: string;
   /** Added to the card (`px-rows--flush` — no border of its own, inside a panel; `px-rows--muted`; `px-hide` while folded). */
   className?: string;
@@ -124,6 +130,14 @@ export function ScrollRows({
   const measure = () => {
     const ul = ref.current;
     if (!ul) return;
+    if (maxHeightPx !== undefined) {
+      const want = maxHeightPx > 0 ? `${Math.round(maxHeightPx)}px` : '';
+      if (ul.style.maxHeight !== want) ul.style.maxHeight = want;
+      const wantH = fillHeight ? want : '';
+      if (ul.style.height !== wantH) ul.style.height = wantH;
+      return;
+    }
+    if (ul.style.height !== '') ul.style.height = '';
     const kids = Array.from(ul.children);
     const first = kids.find(isSettledRow) as HTMLElement | undefined;
     // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
