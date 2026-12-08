@@ -94,9 +94,9 @@ describe('long-session review card', () => {
 
   it('an auto clocked-out session: log the exact clock-out time', async () => {
     const start = NOW - 30 * H;
-    longItem('b', 'auto_clock_out', start, start + 24 * H);
+    longItem('b', 'auto_clock_out', start, start + 12 * H);
     renderReview();
-    expect(screen.getByTestId('ls-status-b').textContent).toContain('ran 24h 00m');
+    expect(screen.getByTestId('ls-status-b').textContent).toContain('ran 12h 00m');
     expect(screen.getByTestId('ls-status-b').textContent).toContain('automatic clock-out');
     fireEvent.click(screen.getByTestId('ls-edit-b'));
     fireEvent.change(screen.getByTestId('ls-end-b'), { target: { value: '2026-11-16T19:30' } });

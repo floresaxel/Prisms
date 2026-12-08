@@ -5,8 +5,8 @@
  *   item (kind `over_6h`) asking whether that was intentional. It fires for a
  *   timer that is still running AND for one already closed that ran that long
  *   (e.g. clocked out offline, or clocked out between two scans).
- * - Past `AUTO_CLOCK_OUT_MS` (24 h) a still-running timer is closed by the
- *   server at exactly `started_at + 24 h` and gets a review item of kind
+ * - Past `AUTO_CLOCK_OUT_MS` (12 h) a still-running timer is closed by the
+ *   server at exactly `started_at + 12 h` and gets a review item of kind
  *   `auto_clock_out`; any still-open `over_6h` item for it is superseded.
  *
  * From the Review inbox the user confirms the time, or fixes it with
@@ -20,7 +20,9 @@ import { err, ok, type Result } from '../domain/result';
 import { asEpochMillis, epochMillisToIso, isoToEpochMillis } from '../time/instant';
 
 export const LONG_SESSION_WARN_MS = 6 * 3_600_000;
-export const AUTO_CLOCK_OUT_MS = 24 * 3_600_000;
+/** A timer still running this long is clocked out by the server (was 24 h until 2026-12). */
+export const AUTO_CLOCK_OUT_HOURS = 12;
+export const AUTO_CLOCK_OUT_MS = AUTO_CLOCK_OUT_HOURS * 3_600_000;
 /** Closed sessions are only re-examined this far back (keeps the scan cheap). */
 export const LONG_SESSION_LOOKBACK_MS = 48 * 3_600_000;
 /** Client/server clock skew tolerated on a user-chosen clock-out time. */
@@ -126,7 +128,7 @@ export function planLongSessionScan(entries: readonly ScanEntry[], items: readon
 /** The review-item title for a flagged session. */
 export function longSessionTitle(kind: LongSessionKind, taskTitle: string): string {
   return kind === 'auto_clock_out'
-    ? `Clocked out of "${taskTitle}" automatically after 24 hours`
+    ? `Clocked out of "${taskTitle}" automatically after ${AUTO_CLOCK_OUT_HOURS} hours`
     : `Clocked in to "${taskTitle}" for over 6 hours — was that intentional?`;
 }
 
