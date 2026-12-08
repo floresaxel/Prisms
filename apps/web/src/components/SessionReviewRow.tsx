@@ -146,7 +146,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           {formatMinutes(minutes * shown)} counted
         </span>
         <span className="px-sr-out">
-          <span className="px-sr-out-lbl" aria-hidden="true">out</span>
+          <span className="px-sr-out-lbl" aria-hidden="true">clocked out</span>
           <input
             type="text"
             inputMode="numeric"
