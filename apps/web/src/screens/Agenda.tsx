@@ -825,8 +825,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    */
   const problemsByBlock = useMemo(() => {
     const map = new Map<string, FitProblem[]>();
+    const committedSpans = agenda.blocks
+      .filter((b) => b.status === 'committed')
+      .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }));
     for (const b of agenda.blocks) {
-      const others = blockingSpans.filter((s) => s.id !== b.id);
+      const others = (b.blocksOthers ? committedSpans : blockingSpans).filter((s) => s.id !== b.id);
       const hours = b.blockKind === 'task' ? dayHours : [];
       map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, hours));
     }

@@ -705,8 +705,17 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
   const focusAfter = useFocusAfterRender();
   const pinned = isUniversallyPinned(activity);
   const rowCls = `px-trow px-trow--inbox${pinned ? ' px-trow--pinned' : ''}${drag ? ' px-trow--draggable' : ''}${drag?.dragging ? ' px-trow--dragging' : ''}`;
+  const rowProps = detail.rowProps(activity.id);
   return (
-    <li className={rowCls} data-testid={`inbox-row-${activity.id}`} {...detail.rowProps(activity.id)} onMouseDown={drag?.onMouseDown}>
+    <li
+      className={rowCls}
+      data-testid={`inbox-row-${activity.id}`}
+      {...rowProps}
+      onMouseDown={(e) => {
+        rowProps.onMouseDown(e);
+        drag?.onMouseDown(e);
+      }}
+    >
       {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to assign to a project">⋮⋮</span>}
       <InboxCheck activity={activity} onComplete={onComplete} />
       <div className="px-t-main">
@@ -769,9 +778,18 @@ function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands,
   const location = locationOf(task);
   const pinned = isUniversallyPinned(task);
   const rowCls = `px-trow${pinned ? ' px-trow--pinned' : ''}${drag ? ' px-trow--draggable' : ''}${drag?.dragging ? ' px-trow--dragging' : ''}`;
+  const rowProps = detail.rowProps(task.id);
   return (
     <>
-      <li className={rowCls} data-testid={`task-row-${task.id}`} {...detail.rowProps(task.id)} onMouseDown={drag?.onMouseDown}>
+      <li
+        className={rowCls}
+        data-testid={`task-row-${task.id}`}
+        {...rowProps}
+        onMouseDown={(e) => {
+          rowProps.onMouseDown(e);
+          drag?.onMouseDown(e);
+        }}
+      >
         {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to move to another project">⋮⋮</span>}
         <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><Ic name="check" /></button>
         <RunningDot running={running} />

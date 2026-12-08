@@ -269,7 +269,7 @@ export function ProjectPicker({
       return;
     }
     setPos({ left: pos.left, width: pos.width, bottom: window.innerHeight - r.top + 4, ...(h > above ? { maxHeight: above } : {}) });
-  }, [open, pos, making]);
+  }, [open, pos, making, targets.length]);
 
   useEffect(() => {
     if (!open) return;

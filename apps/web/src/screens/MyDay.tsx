@@ -535,11 +535,18 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
     const rowHeightOf = (ul: HTMLUListElement | null, card: HTMLDivElement | null): number => {
       if (!ul || !card) return MYDAY_DEFAULT_ROW_PX;
-      const first = Array.from(ul.children).find(
-        (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('px-trow') && !el.classList.contains('px-row-ghost') && !el.classList.contains(ROW_ENTER_CLASS),
-      );
-      const h = first ? twoLineRow(first, card) : NaN;
-      return h > 0 ? h : MYDAY_DEFAULT_ROW_PX;
+      let maxH = NaN;
+      let seen = 0;
+      for (const el of Array.from(ul.children)) {
+        if (!(el instanceof HTMLElement) || !el.classList.contains('px-trow') || el.classList.contains('px-row-ghost') || el.classList.contains(ROW_ENTER_CLASS)) {
+          continue;
+        }
+        const h = twoLineRow(el, card);
+        if (h > 0) maxH = Number.isNaN(maxH) ? h : Math.max(maxH, h);
+        seen += 1;
+        if (seen >= 5) break;
+      }
+      return maxH > 0 ? maxH : MYDAY_DEFAULT_ROW_PX;
     };
 
     const workCard = workCardRef.current;
@@ -556,10 +563,10 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       availPx,
       chromePx,
       workNaturalPx: workUl ? workUl.scrollHeight : 0,
-      workMinPx: MYDAY_WORK_MIN_ROWS * rowHeightOf(workUl, workCard),
+      workMinPx: Math.ceil(MYDAY_WORK_MIN_ROWS * rowHeightOf(workUl, workCard)) + 2,
       doneOpen,
       doneNaturalPx: doneUl ? doneUl.scrollHeight : 0,
-      doneMinPx: MYDAY_DONE_MIN_ROWS * rowHeightOf(doneUl, doneCard),
+      doneMinPx: Math.ceil(MYDAY_DONE_MIN_ROWS * rowHeightOf(doneUl, doneCard)) + 2,
     });
 
     const prev = fitRef.current;
