@@ -194,15 +194,16 @@ afterEach(() => {
 });
 
 describe('§7.14/§7.12 PrismsDataProvider — seed-once + incremental maintenance', () => {
-  it('subscribes the 9 shared tables + overlay once, seeds the index once, and neither repeats on navigation', () => {
+  it('subscribes the 9 shared tables + journal + overlay once, seeds the index once, and neither repeats on navigation', () => {
     render(createElement(Harness));
     expect(screen.getByTestId('screen').textContent).toBe('A');
 
     // one seed on mount
     expect(h.seeds).toBe(1);
-    // exactly the 9 shared base subscriptions + the single overlay read
+    // exactly the 9 shared base subscriptions + the journal notes + the single overlay read
     const distinctBefore = new Set(useQueryCalls);
-    expect(distinctBefore.size).toBe(10);
+    expect(distinctBefore.size).toBe(11);
+    expect([...distinctBefore].filter((sql) => /journal_entries/i.test(sql))).toHaveLength(1);
 
     // navigate back and forth several times (the child screen unmounts/remounts)
     for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByTestId('nav'));
@@ -246,8 +247,8 @@ describe('§7.14/§7.12 PrismsDataProvider — seed-once + incremental maintenan
     // was a third of a cold load's queries.
     const overlayReads = new Set(useQueryCalls.filter((sql) => /overlay_effects/i.test(sql)));
     expect(overlayReads.size).toBe(1);
-    // the 9 shared tables + the overlay + this screen's one table
-    expect(new Set(useQueryCalls).size).toBe(11);
+    // the 9 shared tables + the journal + the overlay + this screen's one table
+    expect(new Set(useQueryCalls).size).toBe(12);
   });
 
   it('a pending UPDATE is not merged onto a table that has not been read yet — the boot order that blanked the app', () => {

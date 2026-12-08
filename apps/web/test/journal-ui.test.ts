@@ -450,8 +450,8 @@ describe('DayJournalPanel — editor', () => {
 
   it('marks the panel ready only once the day has been read', () => {
     // The Agenda hangs its fade-in on this. While the day is still loading the
-    // panel must NOT be ready, or the fade plays over "Loading…" and the note
-    // itself then appears with no transition at all.
+    // panel must NOT be ready, or the fade plays over the blurred note and the
+    // note itself then appears with no transition at all.
     state.entry = null;
     state.loading = true;
     state.settled = false;
@@ -466,6 +466,34 @@ describe('DayJournalPanel — editor', () => {
     expect(screen.getByTestId('journal-2026-08-07').className).toContain('px-journal--ready');
   });
 
+  it('shows the note blurred and inert while the day loads — never a "Loading…" line', () => {
+    state.entry = null;
+    state.loading = true;
+    state.settled = false;
+    const view = render(createElement(DayJournalPanel, { date: '2026-08-07', ctx: CTX, actions: 'lock' }));
+    const panel = screen.getByTestId('journal-2026-08-07');
+    expect(panel.className).toContain('px-journal--loading');
+    expect(panel.hasAttribute('inert')).toBe(true); // nothing to type into a note that is about to land
+    expect(panel.textContent).not.toContain('Loading');
+    expect(screen.getByTestId('journal-rich')).toBeTruthy(); // the note itself, under the blur
+
+    // …and when the day lands it grows into place
+    state.loading = false;
+    state.settled = true;
+    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
+    view.rerender(createElement(DayJournalPanel, { date: '2026-08-07', ctx: CTX, actions: 'lock' }));
+    expect(panel.className).toContain('px-journal--arrived');
+    expect(panel.className).not.toContain('px-journal--loading');
+    expect(panel.hasAttribute('inert')).toBe(false);
+  });
+
+  it('does not play the arrival for a day already read when it mounts', () => {
+    state.loading = false;
+    state.settled = true;
+    state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
+    render(createElement(DayJournalPanel, { date: '2026-08-07', ctx: CTX, actions: 'lock' }));
+    expect(screen.getByTestId('journal-2026-08-07').className).not.toContain('px-journal--arrived');
+  });
   it('a day with no note cannot be locked — there is nothing to lock', () => {
     state.entry = null;
     render(createElement(DayJournalPanel, { date: '2026-08-09', ctx: CTX, actions: 'lock' }));
