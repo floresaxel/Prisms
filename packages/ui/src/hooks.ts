@@ -96,6 +96,7 @@ import { usePrismsData } from './powersync/data-provider';
 import { createSqlOverlayStore, type SqlExecutor } from './powersync/overlay-store';
 import { createJournalMonthSubscriptions, type JournalMonthSubscriptions, type StreamSubscriber } from './powersync/streams';
 import { type ProvenanceFields } from './provenance';
+import { useHoldReady } from './readiness';
 import { buildDayMap, type DayMap } from './day-map';
 import { blocksForDay, buildItinerary, loggedMinutesByTask, type ItineraryRow } from './today-itinerary';
 import { groupWorklistBySchedule, type WorklistGroup } from './worklist-grouping';
@@ -270,9 +271,12 @@ function useRowsRead(sql: string, params: readonly unknown[] = EMPTY_ROWS as rea
     if (produced) markProduced(key);
   }, [produced, key]);
 
+  const isLoading = !produced && !ROWS_CACHE.has(key);
+  useHoldReady(isLoading);
+
   return {
     data,
-    isLoading: !produced && !ROWS_CACHE.has(key),
+    isLoading,
     // The OVERLAY has to have produced too: a pending write patches fields onto
     // the canonical row, so a replica-only read can still be missing a value the
     // user has already set on this device.
@@ -2212,6 +2216,7 @@ export function useJournalMonths(monthKeys: readonly string[]): JournalMonthsRea
   // watch of this hook's own, which queued behind every read already open and
   // kept the note on "Loading…" for seconds (see `journalQ` in the provider).
   const { journal, overlay } = usePrismsData();
+  useHoldReady(journal.isLoading);
   const effects = overlay.byTable.get('journal_entries') ?? EMPTY_EFFECTS;
   const entries = useMemo(() => {
     const rows = effects.length === 0 ? journal.rows : (mergeTable(journal.rows, effects) as Row[]);
