@@ -109,3 +109,29 @@ export function fitHourPx(avail: number, rows: number, hours: number, chrome: nu
   if (!(avail > 0) || rows < 1 || hours < 1) return MAX_HOUR_PX;
   return clamp(Math.floor((avail - chrome) / (rows * hours)), MIN_HOUR_PX, MAX_HOUR_PX);
 }
+/**
+ * Text metrics of an item on the grid (theme.css `.px-cal-block`): its padding
+ * and border top + bottom, one line of text, one row of buttons, the gap
+ * between stacked rows, and the single small line of the compact form.
+ */
+export const ITEM_CHROME_PX = 8;
+export const ITEM_LINE_PX = 15;
+export const ITEM_ACTIONS_PX = 17;
+export const ITEM_GAP_PX = 2;
+export const ITEM_SMALL_LINE_PX = 12;
+/** The compact form drops the vertical padding: only the border is left. */
+export const ITEM_BORDER_PX = 2;
+
+/**
+ * How an item's text fits a height of `height` px, so a line is never cut
+ * through: `full` when every row (`lines` of text, plus a row of buttons when
+ * `actions`) fits stacked; `compact` when only one small line does, which then
+ * holds all of it side by side; `none` when not even that fits.
+ */
+export type ItemTextFit = 'full' | 'compact' | 'none';
+export function itemTextFit(height: number, lines: number, actions: boolean): ItemTextFit {
+  const rows = lines + (actions ? 1 : 0);
+  const full = ITEM_CHROME_PX + lines * ITEM_LINE_PX + (actions ? ITEM_ACTIONS_PX : 0) + Math.max(0, rows - 1) * ITEM_GAP_PX;
+  if (height >= full) return 'full';
+  return height >= ITEM_BORDER_PX + ITEM_SMALL_LINE_PX ? 'compact' : 'none';
+}

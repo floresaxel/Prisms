@@ -16,6 +16,7 @@ import {
   fitHourPx,
   GUTTER_W,
   isDaySpan,
+  itemTextFit,
   MAX_HOUR_PX,
   MIN_DAY_W,
   MIN_HOUR_PX,
@@ -179,6 +180,27 @@ describe('the hour height that fits the page in the window', () => {
   it('keeps the natural size when nothing was measured', () => {
     expect(fitHourPx(0, 1, 16, 30)).toBe(MAX_HOUR_PX);
     expect(fitHourPx(Number.NaN, 1, 16, 30)).toBe(MAX_HOUR_PX);
+  });
+});
+
+describe('text on a placed item is made small or left out, never cut through', () => {
+  it('stacks every row when they all fit', () => {
+    expect(itemTextFit(23, 1, false)).toBe('full'); // 8 + one 15px line
+    expect(itemTextFit(42, 1, true)).toBe('full'); // + a 17px row of buttons, 2px apart
+    expect(itemTextFit(40, 2, false)).toBe('full'); // time and title while resizing
+  });
+
+  it('goes to one small line when a full one would be cut', () => {
+    expect(itemTextFit(22, 1, false)).toBe('compact');
+    expect(itemTextFit(16, 1, false)).toBe('compact'); // the shortest a block is drawn
+    expect(itemTextFit(41, 1, true)).toBe('compact');
+    expect(itemTextFit(39, 2, false)).toBe('compact');
+  });
+
+  it('shows no text when even the small line would not fit', () => {
+    expect(itemTextFit(14, 1, false)).toBe('compact'); // 2px border + 12px line, exactly
+    expect(itemTextFit(13, 1, false)).toBe('none');
+    expect(itemTextFit(0, 1, false)).toBe('none');
   });
 });
 

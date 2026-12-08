@@ -805,6 +805,21 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    margin so it survives any lane width. */
 .px-cal-block { position: absolute; margin: 0 3px; padding: 3px 6px; border-radius: 6px; font-size: 12px; overflow: hidden; background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep); display: flex; flex-direction: column; gap: 2px; }
 .px-cal-block-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Line heights are FIXED so the screen can tell what fits (agenda-layout
+   `itemTextFit`, whose ITEM_* numbers mirror these): 3px padding + 1px border
+   top and bottom, 15px a line of text, 17px a row of buttons, 2px between rows.
+   An item too short for its stacked rows goes COMPACT — one small 12px line,
+   centred, holding everything side by side — and one too short even for that
+   shows no text. A line is never cut through the middle. */
+.px-cal-block { line-height: 15px; }
+.px-cal-block-actions .px-btn { line-height: 13px; }
+.px-cal-block--compact { flex-direction: row; align-items: center; gap: 4px; padding-top: 0; padding-bottom: 0; font-size: 10.5px; line-height: 12px; }
+.px-cal-block--compact .px-cal-block-title { flex: 1 1 auto; min-width: 0; }
+.px-cal-block--compact .px-cal-block-time { flex: none; font-size: 10px; }
+.px-cal-block--compact .px-cal-block-stale,
+.px-cal-block--compact .px-cal-block-actions { flex: none; }
+.px-cal-block--compact .px-cal-block-actions .px-btn { padding: 0 5px; font-size: 10px; line-height: 10px; }
+.px-cal-block--compact .px-cal-warn { top: 50%; transform: translateY(-50%); }
 .px-cal-block-actions { display: flex; gap: 4px; }
 .px-cal-block-actions .px-btn { padding: 1px 6px; font-size: 11px; }
 .px-cal-block--suggested { background: transparent; border-style: dashed; }
@@ -852,7 +867,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   font: inherit; font-size: 12px; font-weight: 550; color: var(--px-text);
 }
 .px-cal-draft-input::placeholder { color: var(--px-text-dim); font-weight: 450; }
-.px-cal-entry { position: absolute; left: 3px; right: 3px; padding: 2px 6px; border-radius: 6px; font-size: 11px; background: var(--px-surface-2); border: 1px dashed var(--px-border-2); color: var(--px-text-dim); overflow: hidden; }
+.px-cal-entry { position: absolute; left: 3px; right: 3px; padding: 3px 6px; border-radius: 6px; font-size: 11px; line-height: 15px; background: var(--px-surface-2); border: 1px dashed var(--px-border-2); color: var(--px-text-dim); overflow: hidden; }
+/* the same rule as a block's text: one small centred line when a full one would be cut */
+.px-cal-entry-title { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-cal-entry--compact { padding-top: 0; padding-bottom: 0; font-size: 10px; line-height: 12px; display: flex; align-items: center; }
 
 /* Mid-drag each column takes the pointer; it draws nothing of its own, so the
    week stays as it was apart from the stripes and the one outline below. */

@@ -64,7 +64,7 @@ import {
 } from '@prisms/ui';
 
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
-import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitHourPx, isDaySpan, MAX_HOUR_PX } from '../agenda-layout';
+import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitHourPx, isDaySpan, itemTextFit, MAX_HOUR_PX } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
@@ -724,7 +724,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function startDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
     if (e.button !== 0 || drag || resize) return;
     const t = e.target as HTMLElement;
-    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.classList.contains('px-cal-entry');
+    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry') !== null;
     if (!empty) return;
     e.preventDefault(); // no text selection while sizing — and focus stays put, so…
     if (draftRef.current?.phase === 'naming') void commitDraft(); // …a draft being named is kept, not dropped
@@ -937,8 +937,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   const p = place(e.startsAt, e.endsAt, date);
                   if (p === null) return null;
                   return (
-                    <div key={e.id} className="px-cal-entry" style={{ top: p.top, height: p.height }} title={`${e.title} (logged)`}>
-                      {e.title}
+                    <div
+                      key={e.id}
+                      className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
+                      style={{ top: p.top, height: p.height }}
+                      title={`${e.title} (logged)`}
+                    >
+                      {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
                     </div>
                   );
                 })}
@@ -952,6 +957,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   const problems = problemsByBlock.get(b.id) ?? [];
                   const clash = conflictMessage(problems);
                   const { lane, lanes: laneCount } = lanes.get(b.id) ?? { lane: 0, lanes: 1 };
+                  // Text that does not fit is made small or left out, never cut
+                  // through: stacked rows when they all fit, else one small line.
+                  const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
                   const cls = [
                     'px-cal-block',
                     b.status === 'suggested' ? 'px-cal-block--suggested' : '',
@@ -959,6 +967,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     !b.justified ? 'px-cal-block--unjustified' : '',
                     b.anchored ? 'px-cal-block--anchored' : '',
                     clash ? 'px-cal-block--clash' : '',
+                    fit !== 'full' ? 'px-cal-block--compact' : '',
                   ].filter(Boolean).join(' ');
                   return (
                     <div
@@ -967,6 +976,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       data-testid={tid(`block-${b.id}`)}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
+                      data-text-fit={fit}
                       data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
                       style={{
                         top: p.top,
@@ -994,7 +1004,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       {b.status === 'committed' && !b.anchored && (
                         <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
                       )}
-                      {resizing && (
+                      {resizing && fit !== 'none' && (
                         <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
                           {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
                           {' – '}
@@ -1007,8 +1017,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                           <Ic name="alert" title={clash} />
                         </span>
                       )}
-                      <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
-                      {b.superseded && (
+                      {fit !== 'none' && (
+                        <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
+                      )}
+                      {b.superseded && fit !== 'none' && (
                         <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
                       )}
                       {b.status === 'suggested' && (
