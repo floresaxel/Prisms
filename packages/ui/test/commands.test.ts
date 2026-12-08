@@ -79,6 +79,21 @@ describe('createCommands — updates enqueue a minimal-field overlay', () => {
     expect(effects[0]).toMatchObject({ table: 'nodes', row_id: NODE, op: 'update', fields: { completed_at: '2026-06-28T00:00:00.000Z', completion_disposition: 'completed' } });
   });
 
+  it('checkOff stops the timers running on that task (a done task is never clocked in), and only those', async () => {
+    const { store, commands } = captureStore();
+    store.replicaRows = async (table) =>
+      table === 'time_entries'
+        ? [
+            { id: ENTRY, task_id: NODE, started_at: '2026-06-27T23:00:00.000Z', ended_at: null, deleted_at: null },
+            { id: SCORE, task_id: NODE, started_at: '2026-06-27T20:00:00.000Z', ended_at: '2026-06-27T21:00:00.000Z', deleted_at: null },
+            { id: BLOCK, task_id: TASK, started_at: '2026-06-27T23:30:00.000Z', ended_at: null, deleted_at: null },
+          ]
+        : [];
+    await createCommands(store, ctx, deps()).checkOff(NODE);
+    expect(commands.map((c) => c.name)).toEqual(['node.check_off', 'timer.clock_out']);
+    expect(commands[1]).toMatchObject({ payload: { entry_id: ENTRY, ended_at: '2026-06-28T00:00:00.000Z' } });
+  });
+
   it('softDelete → node.soft_delete with an op-delete effect', async () => {
     const { store, commands, effects } = captureStore();
     await createCommands(store, ctx, deps()).softDelete(NODE);
