@@ -112,7 +112,10 @@ export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** The `.px-cal-days` strips under `root`, one per row, in row order. */
+/**
+ * The `.px-cal-days` strips under `root`: TWO per row — its day headers and
+ * its (scrolling) hours — each saying which row it is in on `data-row`.
+ */
 const stripsIn = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.px-cal-days')];
 const colsIn = (strip: HTMLElement): HTMLElement[] => [...strip.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
 
@@ -169,10 +172,12 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
     } else {
       const rows = motion.rows;
       // a row that arrives or leaves folds its height; measure it at full size first
-      const heights = strips.map((s) => (s.parentElement ? s.parentElement.offsetHeight : 0));
+      const gridOf = (s: HTMLElement) => s.closest<HTMLElement>('.px-cal-grid');
+      const rowOf = (s: HTMLElement, i: number) => (s.dataset.row === undefined ? i : Number(s.dataset.row));
+      const heights = strips.map((s) => gridOf(s)?.offsetHeight ?? 0);
       const frame = (e: number) => {
-        strips.forEach((strip, r) => {
-          const row = rows[r];
+        strips.forEach((strip, i) => {
+          const row = rows[rowOf(strip, i)];
           if (!row) return;
           strip.style.gridTemplateColumns = row.cols
             .map((c) => `minmax(0, ${(c.from + (c.to - c.from) * e).toFixed(4)}fr)`)
@@ -181,10 +186,10 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
             const c = row.cols[i];
             if (c && c.from !== c.to) col.style.opacity = String(c.from + (c.to - c.from) * e);
           });
-          const grid = strip.parentElement;
+          const grid = gridOf(strip);
           if (grid && row.from !== row.to) {
             const k = row.from + (row.to - row.from) * e;
-            grid.style.height = `${heights[r]! * k}px`;
+            grid.style.height = `${heights[i]! * k}px`;
             grid.style.opacity = String(k);
             grid.style.marginTop = `${-12 * (1 - k)}px`; // the rows' flex gap folds too
           }
@@ -207,7 +212,7 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
           strip.classList.remove('px-cal-days--sizing');
           strip.style.gridTemplateColumns = '';
           for (const col of colsIn(strip)) col.style.opacity = '';
-          const grid = strip.parentElement;
+          const grid = strip.closest<HTMLElement>('.px-cal-grid');
           if (grid) {
             grid.style.height = '';
             grid.style.opacity = '';

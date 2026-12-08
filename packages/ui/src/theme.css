@@ -799,7 +799,14 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-ag-range-in-next { from { opacity: 0; transform: translateX(10px); } }
 @keyframes px-ag-range-in-prev { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .px-ag-range--next, .px-ag-range--prev { animation: none; } }
-.px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); margin-top: 28px; }
+.px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); }
+/* A row of the calendar: the day headers on top, fixed, then the whole day
+   under them in a window of its own that scrolls (CalScroll in Agenda.tsx) —
+   no scroll bar, the list's glass (or fade and blur) at the end with more of
+   the day behind it. The corner sits over the hour gutter, beside the headers. */
+.px-cal-corner { border-right: 1px solid var(--px-border); border-bottom: 1px solid var(--px-border); background: var(--px-surface); }
+.px-cal-scroll-card { grid-column: 1 / -1; min-width: 0; }
+.px-cal-body-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; }
 .px-cal-hour-label { position: absolute; right: 6px; font-size: 10px; color: var(--px-text-dim); transform: translateY(-6px); }
 .px-cal-col { border-right: 1px solid var(--px-border); }
 .px-cal-col:last-child { border-right: none; }
@@ -1176,7 +1183,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    — so recolour that existing line rather than adding a second one beside it. */
 .px-cal-col-head--sel { color: var(--px-blue-deep); background: var(--px-blue-bg); font-weight: 620; box-shadow: inset 0 -2px 0 var(--px-blue); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
-.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
+.px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child), .px-cal-corner:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */
 .px-cal-col--sel:last-child { box-shadow: inset -1px 0 0 var(--px-blue); }
 /* Today: a small dot + bolder label in the header and a barely-there tint down the
