@@ -39,6 +39,22 @@ export function endFromDuration(startMs: number, hours: string, minutes: string)
   return startMs + Math.round((h * 60 + m) * 60_000);
 }
 
+/**
+ * A clock-out wall time ("HH:MM", as `<input type="time">` gives it) → the first
+ * such instant after `startMs` in `tz`: the start's own day, or the next day when
+ * the session ran past midnight. null when unparseable.
+ */
+export function endFromClockTime(startMs: number, hhmm: string, tz: string): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  const sameDay = localInstant(toLocalInput(startMs, tz).slice(0, 10), h, tz, min);
+  if (sameDay > startMs) return sameDay;
+  return localInstant(toLocalInput(startMs + 86_400_000, tz).slice(0, 10), h, tz, min);
+}
+
 /** Why an end can't be saved, or null when it can (mirrors core checkAdjustEntry). */
 export function endError(endMs: number | null, startMs: number, nowMs: number): string | null {
   if (endMs === null) return 'Enter a valid time.';
