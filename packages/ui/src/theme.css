@@ -527,15 +527,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-btn:disabled:hover { border-color: var(--px-border); }
 
 /* agenda (§12.2) — 3-panel re-skin: journal · week grid · to-schedule (W6) */
-.px-ag-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 2px 0 14px; }
-.px-ag-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; font-size: 11px; color: var(--px-text-dim); }
-.px-ag-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 1px solid var(--px-border-2); flex: none; }
-.px-ag-sw--committed { background: var(--px-blue-bg); border-color: var(--px-blue-brd); }
-.px-ag-sw--anchored { background: var(--px-surface); border-color: var(--px-ok); }
-.px-ag-sw--suggested { background: var(--px-surface); border: 1.5px dashed var(--px-blue); }
-.px-ag-sw--novision { background: var(--px-slate-bg); border-color: var(--px-border-2); }
-.px-ag-sw--history { background: var(--px-surface-2); border: 1px dashed var(--px-border-2); }
-.px-ag-sw-ic { width: 12px; height: 12px; flex: none; color: var(--px-amber); stroke-width: 2.4; }
 
 /* Column order: note (left) · week grid · to-schedule (right). The widths belong
    to the panels, not to the sides, so the note keeps the wider 286px it needs to

@@ -1041,18 +1041,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-      <div className="px-ag-bar">
-        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — time it can't take is striped. Drag a task by its top to move it, by its bottom edge to change how long.</span>
-        <div className="px-ag-legend">
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--committed" />Committed</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--anchored" />Anchored 🔒</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--suggested" />Suggested</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--novision" />No vision</span>
-          <span className="px-lg"><span className="px-ag-sw px-ag-sw--history" />History</span>
-          <span className="px-lg"><Ic name="alert" className="px-ag-sw-ic" />Clash</span>
-        </div>
-      </div>
-
       <div
         className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${side ? ' px-agenda--side' : ''}`}
         data-testid="agenda-layout"
