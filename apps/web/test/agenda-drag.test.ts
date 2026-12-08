@@ -686,6 +686,16 @@ describe('the now line', () => {
     expect(line.getAttribute('aria-label')).toBe('Now, 12pm');
   });
 
+  it('is led by a pentagon, not a dot', () => {
+    mount();
+    const mark = screen.getByTestId('now-mark');
+    expect(screen.getByTestId('now-line').contains(mark)).toBe(true);
+    const d = mark.querySelector('path')!.getAttribute('d')!;
+    expect(d.match(/[ML]/g)).toHaveLength(5); // five corners
+    expect(d.startsWith('M-1.0000 0.0000')).toBe(true); // a point to the left, so a flat face meets the line
+    expect(mark.querySelector('path')!.getAttribute('stroke-linejoin')).toBe('round'); // rounded corners
+  });
+
   it('steps when the clock’s minute does', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
