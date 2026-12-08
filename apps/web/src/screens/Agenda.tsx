@@ -195,89 +195,65 @@ function listRowsBeside(calHeight: number, side: boolean): number {
   return Math.max(3, Math.floor(room / LIST_ROW_PX));
 }
 
-/** How long a side card takes to move and resize into a new arrangement. */
-const PANEL_MOVE_MS = 360;
-
 /**
- * Plays each side card from the box it had into the one it has now: it slides
- * there while its width and height ease to the new size, its content clipped
- * to the shrinking or growing card. Positions only — a scale would squash the
- * text. Skipped for reduced motion and for a card that did not move.
+ * The side cards change places without travelling: switching between the
+ * five-day arrangement (note | week | list) and the week views (list over note
+ * on the left), each card SHRINKS AWAY where it was and GROWS IN where it now
+ * is. Only opacity and transform are animated — both run on the compositor, so
+ * nothing is laid out again frame by frame and the switch costs no lag.
  *
- * The new boxes are not always final on the first frame: the list re-measures
- * its rows once it has its new width (a ResizeObserver, after this frame's
- * layout), and the note under it fills whatever the list leaves. So for the
- * first few frames the move looks again at where the cards really end — every
- * card's animation lifted off TOGETHER (the note's end depends on the list's
- * real height, not its height mid-move) and put back within one frame, nothing
- * painted in between — and a card whose end has changed carries on from where
- * it is now to the new end in the time that is left.
+ * The card that leaves is a still copy (`cloneNode`) laid over the spot the
+ * real one just left, inert, removed when it has faded; the real card is
+ * already in its new place and plays the arrival. The two overlap a little,
+ * so the change reads as one gesture rather than out-then-in.
  */
-type Box = { left: number; top: number; width: number; height: number };
-const sameBox = (a: Box, b: Box) =>
-  Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
-const PANEL_FOLLOW_FRAMES = 12;
-const PANEL_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+const PANEL_OUT_MS = 140;
+const PANEL_IN_MS = 220;
+const PANEL_IN_DELAY_MS = 60;
+const PANEL_SCALE = 0.94;
 
-const panelFrames = (a: Box, b: Box): Keyframe[] => [
-  { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)`, width: `${a.width}px`, height: `${a.height}px` },
-  { transform: 'translate(0, 0)', width: `${b.width}px`, height: `${b.height}px` },
-];
+/** A still copy of `el` laid over `box`, fading out as it shrinks, then removed. */
+function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
+  const ghost = el.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute('id');
+  for (const n of ghost.querySelectorAll('[id],[data-testid]')) {
+    n.removeAttribute('id');
+    n.removeAttribute('data-testid');
+  }
+  ghost.removeAttribute('data-testid');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  ghost.classList.add('px-panel-ghost');
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    margin: '0',
+  });
+  host.appendChild(ghost);
+  const a = ghost.animate(
+    [
+      { opacity: 1, transform: 'scale(1)' },
+      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
+    ],
+    { duration: PANEL_OUT_MS, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+  );
+  a.onfinish = a.oncancel = () => ghost.remove();
+  return ghost;
+}
 
-function playPanelMoves(moves: Array<[HTMLElement, Box]>): void {
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  interface Move {
-    el: HTMLElement;
-    to: Box;
-    keyframes: Keyframe[];
-    duration: number;
-    anim: Animation;
-  }
-  const play = (m: Move, time = 0) => {
-    const a = m.el.animate(m.keyframes, { duration: m.duration, easing: PANEL_EASE });
-    a.currentTime = time;
-    a.onfinish = a.oncancel = () => {
-      m.el.style.removeProperty('overflow');
-    };
-    return a;
-  };
-  const live: Move[] = [];
-  for (const [el, from] of moves) {
-    if (typeof el.animate !== 'function') continue;
-    const to: Box = el.getBoundingClientRect();
-    if (sameBox(from, to)) continue;
-    for (const a of el.getAnimations()) a.cancel();
-    el.style.overflow = 'hidden';
-    const m = { el, to, keyframes: panelFrames(from, to), duration: PANEL_MOVE_MS } as Move;
-    m.anim = play(m);
-    live.push(m);
-  }
-  if (live.length === 0) return;
-  let checks = 0;
-  const follow = () => {
-    const running = live.filter((m) => m.anim.playState === 'running');
-    if (running.length === 0 || ++checks > PANEL_FOLLOW_FRAMES) return;
-    const now = running.map((m) => m.el.getBoundingClientRect() as Box);
-    const times = running.map((m) => Number(m.anim.currentTime ?? 0));
-    for (const m of running) {
-      m.anim.onfinish = m.anim.oncancel = null;
-      m.anim.cancel();
-    }
-    const ends = running.map((m) => m.el.getBoundingClientRect() as Box);
-    running.forEach((m, k) => {
-      const end = ends[k]!;
-      if (sameBox(end, m.to)) {
-        m.anim = play(m, times[k]);
-        return;
-      }
-      m.to = end;
-      m.keyframes = panelFrames(now[k]!, end);
-      m.duration = Math.max(80, m.duration - times[k]!);
-      m.anim = play(m);
-    });
-    requestAnimationFrame(follow);
-  };
-  requestAnimationFrame(follow);
+/** The real card, in its new place, growing in from a little smaller and clear. */
+function growIn(el: HTMLElement): void {
+  for (const a of el.getAnimations()) a.cancel();
+  el.animate(
+    [
+      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
+      { opacity: 1, transform: 'scale(1)' },
+    ],
+    { duration: PANEL_IN_MS, delay: PANEL_IN_DELAY_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
+  );
 }
 function fmtHour(h: number): string {
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
@@ -521,32 +497,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setPageOffset(target);
   };
 
-  // The two side cards move with a span change rather than jumping: the five-
-  // day view has them either side of the week, the week views stack them on
-  // the left. Where each card IS is read here, before the change; once React
-  // has laid out the new arrangement — and the hours have been refitted, a
-  // render later — each card is played from its old box into its new one.
+  // The two side cards change places with a span change by shrinking away
+  // where they were and growing in where they land (see `shrinkAway`). Where
+  // each one IS is read in `chooseSpan`, before the change; the swap plays
+  // once React has laid the new arrangement out, before it is painted.
   const journalRef = useRef<HTMLDivElement | null>(null);
   const todoRef = useRef<HTMLDivElement | null>(null);
   const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
+  const panelGhosts = useRef<HTMLElement[]>([]);
   useLayoutEffect(() => {
     const from = panelsFrom.current;
     panelsFrom.current = null;
     if (!from) return;
-    // a frame later the refit (a second, synchronous render) has landed, and
-    // nothing has been painted yet
-    const raf = requestAnimationFrame(() => {
-      playPanelMoves(from);
-    });
-    return () => cancelAnimationFrame(raf);
+    const host = viewRef.current as HTMLElement | null;
+    if (!host || typeof host.animate !== 'function') return;
+    for (const g of panelGhosts.current) g.remove(); // a switch still playing gives way
+    panelGhosts.current = from.map(([el, box]) => shrinkAway(el, box, host));
+    for (const [el] of from) growIn(el);
   }, [span]);
-
   const chooseSpan = (value: number) => {
     if (value === span) return;
     const next = agendaLayout(width, value);
-    panelsFrom.current = [journalRef.current, todoRef.current]
-      .filter((el): el is HTMLDivElement => el !== null)
-      .map((el) => [el, el.getBoundingClientRect()]);
+    // only when the cards change places — 7 days ↔ 2 weeks keeps them where they are
+    const moves = next.side !== side || next.stacked !== stacked || next.narrow !== narrow;
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    panelsFrom.current =
+      moves && !calm
+        ? [journalRef.current, todoRef.current].filter((el): el is HTMLDivElement => el !== null).map((el) => [el, el.getBoundingClientRect()])
+        : null;
     // pages are span-sized, so the old offset means something else: back to today
     startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount)));
     setRangeDir(null);

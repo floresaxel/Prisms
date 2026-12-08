@@ -590,6 +590,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    past the calendar's end either — `--px-cal-h` is the calendar's height, set by
    the screen — so a long day scrolls inside its card instead of the page. */
 .px-agenda:not(.px-agenda--stack):not(.px-agenda--side) .px-agenda-journal { max-height: var(--px-cal-h, none); overflow-y: auto; overscroll-behavior: contain; }
+/* the copy of a side card shrinking away where it used to sit (Agenda.tsx
+   `shrinkAway`): above the week, inert, clipped to the card it pictures */
+.px-panel-ghost { z-index: 3; pointer-events: none; overflow: hidden; }
 .px-agenda-cal { min-width: 0; }
 /* multi-row spans (2 weeks) stack their grids */
 .px-cal-rows { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
