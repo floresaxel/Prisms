@@ -44,7 +44,7 @@ const isSettledRow = (el: Element) => isRow(el) && !el.classList.contains(ROW_EN
  * (a font's own spacing, which no style states), the height of a one-line probe
  * set in the same font. NaN when nothing can be measured (jsdom).
  */
-function lineHeightOf(el: HTMLElement, probeHost: HTMLElement): number {
+function lineHeightOf(el: HTMLElement, probeHost: HTMLElement, scale = 1): number {
   const cs = getComputedStyle(el);
   const stated = parseFloat(cs.lineHeight);
   if (stated > 0) return stated;
@@ -54,7 +54,7 @@ function lineHeightOf(el: HTMLElement, probeHost: HTMLElement): number {
   probe.textContent = 'Ag';
   probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font};line-height:normal`;
   probeHost.appendChild(probe);
-  const h = probe.getBoundingClientRect().height;
+  const h = probe.getBoundingClientRect().height / scale;
   probe.remove();
   if (!(h > 0)) return NaN; // not laid out (a folded list): measured again once it shows
   normalLine.set(cs.font, h);
@@ -66,6 +66,17 @@ const normalLine = new Map<string, number>();
 if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loadingdone', () => normalLine.clear());
 
 /**
+ * How much `el` is drawn scaled by a transform on it or an ancestor: its drawn
+ * width over its laid-out width (the larger side, so offsetWidth's whole-pixel
+ * rounding barely shows). 1 when they agree to within a pixel, or can't be told.
+ */
+function layoutScale(el: HTMLElement): number {
+  const drawn = el.getBoundingClientRect().width;
+  const laid = el.offsetWidth;
+  return drawn > 0 && laid > 0 && Math.abs(drawn - laid) >= 1 ? drawn / laid : 1;
+}
+
+/**
  * A two-line row's height for this list (NaN if it can't be told), from the
  * shape of its first row rather than from what its rows happen to hold: that
  * row as it is, but with its title on ONE line (any wrapped lines taken off) —
@@ -75,12 +86,15 @@ if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loading
  * all, and a list of bare titles budgets them a second line each.
  */
 export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
-  const rowH = row.getBoundingClientRect().height;
+  // in layout px: the card may be mid-scale (the Agenda's side cards grow in from
+  // 0.94 when the span changes), and a limit measured through that would stay short
+  const scale = layoutScale(probeHost);
+  const rowH = row.getBoundingClientRect().height / scale;
   if (!(rowH > 0)) return NaN; // not laid out (a folded list): measured again once it shows
   const title = row.querySelector<HTMLElement>('.px-t-title, .px-ag-row-title');
-  const line = lineHeightOf(title ?? row, probeHost);
+  const line = lineHeightOf(title ?? row, probeHost, scale);
   if (!(line > 0)) return NaN;
-  const titleLines = title ? Math.max(1, Math.round(title.getBoundingClientRect().height / line)) : 1;
+  const titleLines = title ? Math.max(1, Math.round(title.getBoundingClientRect().height / scale / line)) : 1;
   const hasSecond = row.querySelector('.px-t-meta, .px-ag-row-sub') !== null;
   return rowH - (titleLines - 1) * line + (hasSecond ? 0 : line);
 }
