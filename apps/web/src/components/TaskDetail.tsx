@@ -962,7 +962,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
   const label = (t: PromoteTarget) => {
     if (t.type !== 'milestone') return t.title;
     const parent = facts.tree.byId.get(facts.tree.byId.get(t.id)?.parent_id ?? '');
-    return parent ? `${parent.title} › ${t.title}` : `${t.title} (milestone)`;
+    return parent ? `${parent.title} › ${t.title}` : `${t.title} (task group)`;
   };
   const sorted = [...targets].sort((a, b) => label(a).localeCompare(label(b)));
 

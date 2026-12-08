@@ -236,7 +236,7 @@ export function ProjectPicker({
         {current ? (
           <span className="px-ppick-tag">
             <span className="px-ppick-name">{nameOf(current)}</span>
-            {isMilestone(current) && <span className="px-ppick-kind">milestone</span>}
+            {isMilestone(current) && <span className="px-ppick-kind">task group</span>}
           </span>
         ) : (
           <span className="px-ppick-empty">{disabled ? emptyLabel : placeholder}</span>
@@ -272,9 +272,13 @@ export function ProjectPicker({
                     void make();
                   }}
                 />
-                {newProject.roadmaps.length > 1 && (
-                  <div className="px-ppick-new-rm" role="radiogroup" aria-label="In roadmap">
-                    <span className="px-ppick-new-lbl">In roadmap</span>
+                {newProject.roadmaps.length > 1 && (() => {
+                  const allVisions = newProject.roadmaps.every((r) => r.kind === 'vision');
+                  const allRoadmaps = newProject.roadmaps.every((r) => r.kind !== 'vision');
+                  const destLabel = allVisions ? 'In vision' : allRoadmaps ? 'In roadmap' : 'Place in';
+                  return (
+                  <div className="px-ppick-new-rm" role="radiogroup" aria-label={destLabel}>
+                    <span className="px-ppick-new-lbl">{destLabel}</span>
                     {newProject.roadmaps.map((r) => (
                       <button
                         key={r.id}
@@ -288,7 +292,8 @@ export function ProjectPicker({
                       </button>
                     ))}
                   </div>
-                )}
+                  );
+                })()}
                 <div className="px-ppick-new-act">
                   <button type="button" className="px-btn px-btn--sm" onClick={() => setMaking(false)}>
                     Back
@@ -329,7 +334,7 @@ export function ProjectPicker({
                     onClick={() => pick(t.id)}
                   >
                     <span className="px-ppick-name">{nameOf(t)}</span>
-                    {isMilestone(t) && <span className="px-ppick-kind">milestone</span>}
+                    {isMilestone(t) && <span className="px-ppick-kind">task group</span>}
                   </button>
                 ))}
                 {newProject && (

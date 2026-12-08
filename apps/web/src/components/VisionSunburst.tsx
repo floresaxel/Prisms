@@ -59,7 +59,7 @@ const CHAR = 6.1;
 const PLURAL_TYPE: Record<string, string> = {
   roadmap: 'Roadmaps',
   project: 'Projects',
-  milestone: 'Milestones',
+  milestone: 'Task groups',
   task: 'Tasks',
 };
 

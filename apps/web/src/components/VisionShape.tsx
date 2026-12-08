@@ -15,7 +15,7 @@
  */
 import { useCallback, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 
-import type { TreeIndex } from '@prisms/core';
+import { ancestorsOf, type TreeIndex } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
 import { formatMinutes } from '../format';
@@ -363,7 +363,7 @@ export function VisionShape({
         </div>
       )}
 
-      <Detail item={shown} onNavigate={onNavigate} />
+      <Detail item={shown} tree={tree} onNavigate={onNavigate} />
     </div>
   );
 }
@@ -443,7 +443,7 @@ function Note({
 }
 
 /** The strip under the chart: whatever is hovered, else pinned, else in focus. */
-function Detail({ item, onNavigate }: { item: ShapeNode; onNavigate: (href: string) => void }) {
+function Detail({ item, tree, onNavigate }: { item: ShapeNode; tree: TreeIndex; onNavigate: (href: string) => void }) {
   const n = item.node;
   const def = shapeDefinition(item);
   let nums: string;
@@ -469,6 +469,11 @@ function Detail({ item, onNavigate }: { item: ShapeNode; onNavigate: (href: stri
     nums = parts.join(' · ');
   }
   const roadmap = roadmapOf(item);
+  const implicitRoadmap = !roadmap
+    ? ancestorsOf(tree, n.id).find((a) => a.node_type === 'roadmap') ?? null
+    : null;
+  const openHref = roadmap ? `/roadmap#${roadmap.node.id}` : implicitRoadmap ? `/roadmap#${implicitRoadmap.id}` : null;
+  const openLabel = roadmap ? (roadmap === item ? 'Open roadmap' : 'Open its roadmap') : 'Open projects flow';
   return (
     <div className="px-shape-detail" data-testid="shape-detail">
       <span className="px-shape-kind">{typeLabel(n.node_type)}</span>
@@ -482,14 +487,14 @@ function Detail({ item, onNavigate }: { item: ShapeNode; onNavigate: (href: stri
         </span>
       )}
       <span className="px-shape-nums">{nums}</span>
-      {roadmap && (
+      {openHref && (
         <button
           type="button"
           className="px-btn px-btn--sm px-shape-open"
           data-testid="shape-open-roadmap"
-          onClick={() => onNavigate(`/roadmap#${roadmap.node.id}`)}
+          onClick={() => onNavigate(openHref)}
         >
-          <Ic name="route" /> {roadmap === item ? 'Open roadmap' : 'Open its roadmap'}
+          <Ic name="route" /> {openLabel}
         </button>
       )}
     </div>

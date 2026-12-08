@@ -25,7 +25,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   childrenOf,
   descendantsOf,
+  findImplicitDefaultRoadmap,
   initialSortOrder,
+  isImplicitDefaultRoadmap,
   MAX_VISIONS,
   readRoadmapOrGroupId,
   sortOrderBetween,
@@ -84,15 +86,19 @@ function sortOrderAfter(siblings: readonly Node[], afterId: string): string {
 /** What a vision owns, for the list line, the stats and the delete warning. */
 interface VisionCounts {
   roadmaps: Node[];
+  directRoadmap: Node | null;
   projects: number;
   tasks: number;
 }
 
 function countsFor(tree: TreeIndex, visionId: string): VisionCounts {
-  const roadmaps = childrenOf(tree, visionId).filter((n) => n.node_type === 'roadmap');
+  const allRoadmaps = childrenOf(tree, visionId).filter((n) => n.node_type === 'roadmap');
+  const roadmaps = allRoadmaps.filter((n) => !isImplicitDefaultRoadmap(n));
+  const directRoadmap = findImplicitDefaultRoadmap(tree, visionId) ?? null;
   const below = descendantsOf(tree, visionId);
   return {
     roadmaps: [...roadmaps],
+    directRoadmap,
     projects: below.filter((n) => n.node_type === 'project').length,
     tasks: below.filter((n) => n.node_type === 'task').length,
   };
@@ -267,7 +273,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                   <span className="px-mgr-item-main">
                     <span className="px-mgr-item-title">{v.title}</span>
                     <span className="px-mgr-item-sub">
-                      {counts.roadmaps.length} roadmap{counts.roadmaps.length === 1 ? '' : 's'}
+                      {counts.roadmaps.length > 0 || counts.projects === 0
+                        ? `${counts.roadmaps.length} roadmap${counts.roadmaps.length === 1 ? '' : 's'}`
+                        : `${counts.projects} project${counts.projects === 1 ? '' : 's'}`}
                       {horizon && ` · ${horizon}`}
                     </span>
                   </span>
@@ -575,9 +583,25 @@ function VisionDetail({
           </div>
         </div>
         {counts.roadmaps.length === 0 ? (
-          <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: 0, fontSize: 12.5 }}>
-            No roadmaps under this vision yet — a roadmap is what holds its projects.
-          </p>
+          counts.directRoadmap && counts.projects > 0 ? (
+            <div className="px-mgr-chips">
+              <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: '0 0 8px', fontSize: 12.5, width: '100%' }}>
+                No named roadmaps yet — this vision has {counts.projects} direct project{counts.projects === 1 ? '' : 's'}.
+              </p>
+              <button
+                className="px-rm-chip"
+                data-testid={`vis-roadmap-${counts.directRoadmap.id}`}
+                style={{ background: soft(color), borderColor: solid(color), color: solid(color) }}
+                onClick={() => onNavigate(`/roadmap#${counts.directRoadmap!.id}`)}
+              >
+                Open projects flow
+              </button>
+            </div>
+          ) : (
+            <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: 0, fontSize: 12.5 }}>
+              No roadmaps under this vision yet — roadmaps are optional, or create one to organize projects.
+            </p>
+          )
         ) : (
           <div className="px-mgr-roadmaps">
             {roadmapEntries.map((entry) =>
