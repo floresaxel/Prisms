@@ -90,7 +90,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar {
   --px-rail-ms: 140ms;
   --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  width: 234px; flex: none; display: flex; flex-direction: column;
+  width: 176px; flex: none; display: flex; flex-direction: column;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
   transition: width var(--px-rail-ms) var(--px-rail-ease);
@@ -142,6 +142,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-email {
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis; /* the 176px sidebar cuts a long email short */
   max-width: 200px;
   transition: opacity var(--px-rail-ms) var(--px-rail-ease), max-width var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
 }
