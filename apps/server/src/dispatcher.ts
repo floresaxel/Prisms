@@ -161,7 +161,7 @@ type ContextTable = (typeof CONTEXT_TABLES)[number];
  */
 const CONTEXT_WRITES: Partial<Record<CommandName, readonly ContextTable[]>> = {
   'node.create': ['nodes', 'edges'],
-  'node.check_off': ['nodes', 'edges'],
+  'node.check_off': ['nodes', 'edges', 'time_entries'], // + closes the task's open timers
   'activity.promote': ['nodes', 'edges'],
   'node.rename': ['nodes'],
   'node.set_description': ['nodes'],
@@ -714,6 +714,19 @@ export function createDispatcher(
         if (Object.keys(win).length > 0) {
           await tx.update(nodes).set({ ...win, ...sys }).where(eq(nodes.id, p.id));
           rec('nodes', p.id, 'update', Object.keys(win));
+        }
+        // I8: a done task is never clocked in. Stop every timer still open on it —
+        // whichever device started it, even one that was offline when the client
+        // clocked out — at the completion instant, floored at start + 1 s (I6).
+        const running = await tx
+          .select({ id: time_entries.id, started_at: time_entries.started_at })
+          .from(time_entries)
+          .where(and(eq(time_entries.user_id, userId), eq(time_entries.task_id, p.id), isNull(time_entries.ended_at), isNull(time_entries.deleted_at)));
+        const doneMs = Date.parse(p.completed_at);
+        for (const e of running) {
+          const startMs = new Date(e.started_at).getTime();
+          const end = doneMs > startMs ? p.completed_at : new Date(startMs + 1000).toISOString();
+          await tx.update(time_entries).set({ ended_at: end, ...sys }).where(eq(time_entries.id, e.id));
         }
         return applied(row!.node_type === 'task' ? { userId, trigger: 'task_completed', nodeId: p.id } : undefined);
       }

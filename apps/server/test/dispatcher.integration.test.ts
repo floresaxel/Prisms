@@ -177,6 +177,37 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     expect(rows[0]!['last_modified_by_command_id']).toBe(againId);
   });
 
+  it('I8 check-off stops the task’s open timers (any device) at the completion instant; other tasks keep running', async () => {
+    const ids = await seedTree();
+    const other = randomUUID();
+    await results([cmd('node.create', { id: other, node_type: 'task', title: 'T2', sort_order: 'a1', parent_id: ids.milestone })], ids.user);
+    // the task's timer runs on ANOTHER device (e.g. offline, never told it was done)
+    const elsewhere = randomUUID();
+    const started = await upload([cmd('timer.clock_in', { entry_id: elsewhere, task_id: ids.task, started_at: '2026-06-13T10:00:00.000Z' })], ids.user, 'dev-2');
+    expect(started.kind).toBe('ok');
+    const otherEntry = randomUUID();
+    await results([cmd('timer.clock_in', { entry_id: otherEntry, task_id: other, started_at: '2026-06-13T10:10:00.000Z' })], ids.user);
+
+    const [done] = await results([cmd('node.check_off', { id: ids.task, completed_at: '2026-06-13T11:00:00.000Z' })], ids.user);
+    expect(done!.result).toBe('applied');
+    const ends = Object.fromEntries(
+      (await sql`SELECT id, ended_at FROM time_entries WHERE id IN (${elsewhere}, ${otherEntry})`).map((r) => [
+        r['id'] as string,
+        r['ended_at'] === null ? null : new Date(r['ended_at'] as string).toISOString(),
+      ]),
+    );
+    expect(ends).toEqual({ [elsewhere]: '2026-06-13T11:00:00.000Z', [otherEntry]: null });
+
+    // a completion stamped before a timer's start (a skewed clock) still ends it after its start (I6)
+    const t3 = randomUUID();
+    const late = randomUUID();
+    await results([cmd('node.create', { id: t3, node_type: 'task', title: 'T3', sort_order: 'a2', parent_id: ids.milestone })], ids.user);
+    await results([cmd('timer.clock_in', { entry_id: late, task_id: t3, started_at: '2026-06-13T12:00:00.000Z' })], ids.user);
+    await results([cmd('node.check_off', { id: t3, completed_at: '2026-06-13T11:30:00.000Z' })], ids.user);
+    const [row] = await sql`SELECT ended_at FROM time_entries WHERE id = ${late}`;
+    expect(new Date(row!['ended_at'] as string).toISOString()).toBe('2026-06-13T12:00:01.000Z');
+  });
+
   it('focus factor: every value from ×0 to ×1 is stored (0.1 steps included); out of range is refused', async () => {
     const ids = await seedTree();
     const e1 = randomUUID();
