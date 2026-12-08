@@ -234,8 +234,12 @@ const editable = (el: Element | null) => !!el && (el instanceof HTMLInputElement
  * Give `list` (the scroller inside `card`) glass ends. Does nothing without
  * WebGL; sets nothing up until the list first has something to scroll. Returns
  * what takes it all down again.
+ *
+ * `onMove` hears each scroll position the glass itself sets, in the frame it
+ * sets it — for a list kept level with another (the Agenda's two-week rows),
+ * which would otherwise follow a frame late, on the `scroll` event.
  */
-export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => void {
+export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { onMove?: (top: number) => void } = {}): () => void {
   if (!webglAvailable()) return () => {};
 
   const icons = new Icons();
@@ -413,7 +417,15 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     let moving = false;
     const max = effMax();
 
-    // 1. where the list is this frame
+    // 1. where the list is this frame. Moved by someone else since the last one
+    // (a row it is kept level with) and the `scroll` event not in yet: take that
+    // as where it is — else this frame would put the old place back.
+    if (!press?.live && Math.abs(list.scrollTop - mine) >= 0.5) {
+      mine = list.scrollTop;
+      s.pos = s.target = mine;
+      s.vel = 0;
+      stale.top = stale.bot = true;
+    }
     if (press?.live) moving = true;
     else moving = stepScroll(s, dt, max) || moving;
     const y = Math.round(s.pos * dpr) / dpr; // on whole device pixels: no shimmer in the text
@@ -423,6 +435,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
       const after = list.scrollTop;
       mine = after;
       if (Math.abs(after - before) > 0.01) stale.top = stale.bot = true;
+      opts.onMove?.(after);
       // Subpixel rounding can clamp scrollTop just short of scrollHeight - clientHeight;
       // remember the true ceiling so wheel/touch at the bottom hands off cleanly.
       if (y > 0 && after < y - 0.5 && after >= maxPos() - 1.5) {

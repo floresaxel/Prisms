@@ -209,6 +209,19 @@ interface CalScrollSync {
   touched: boolean;
 }
 
+/** Where a row was last set by another row it follows (see levelWith). */
+const pushedTop = new WeakMap<HTMLElement, number>();
+
+/** Bring every other row to `lead`'s scrollTop, remembering each push so its echo is ignored. */
+function levelWith(sync: CalScrollSync, lead: HTMLElement): void {
+  const top = lead.scrollTop;
+  for (const o of sync.all) {
+    if (o === lead || Math.abs(o.scrollTop - top) <= 0.5) continue;
+    o.scrollTop = top;
+    pushedTop.set(o, o.scrollTop);
+  }
+}
+
 /**
  * One row's hours, scrolled inside a window `height` tall — with no scroll bar,
  * the same ends as the task list (ScrollRows): the edge with more of the day
@@ -227,7 +240,12 @@ function CalScroll({ height, sync, testId, children }: { height: number; sync: C
     el.scrollTop = other ? other.scrollTop : sync.top();
     sync.all.add(el);
     const level = () => {
-      for (const o of sync.all) if (o !== el && Math.abs(o.scrollTop - el.scrollTop) > 0.5) o.scrollTop = el.scrollTop;
+      // the scroll this row's own push caused: an echo, not the user — pushing
+      // it back would drag the leading row a frame behind and stall its glide
+      const p = pushedTop.get(el);
+      pushedTop.delete(el);
+      if (p !== undefined && Math.abs(el.scrollTop - p) <= 1) return;
+      levelWith(sync, el);
     };
     el.addEventListener('scroll', level, { passive: true });
     return () => {
@@ -259,8 +277,9 @@ function CalScroll({ height, sync, testId, children }: { height: number; sync: C
     const c = card.current;
     const l = list.current;
     if (!c || !l) return undefined;
-    return attachGlassEdges(c, l);
-  }, [list]);
+    // the other rows follow in the same frame the glass moves this one
+    return attachGlassEdges(c, l, { onMove: () => levelWith(sync, l) });
+  }, [list, sync]);
   return (
     <div ref={card} className="px-rows--scroll px-cal-scroll-card">
       <div ref={list} className="px-rows-scroll px-cal-scroll" data-testid={testId} style={{ height }}>
