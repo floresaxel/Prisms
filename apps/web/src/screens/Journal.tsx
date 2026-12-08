@@ -508,7 +508,6 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     <section className="px-journal-view">
       <div className="px-page-head">
         <h1>Journal</h1>
-        <span className="px-page-sub">one note per day · markdown</span>
       </div>
 
       <div className="px-jn-bar" data-testid="journal-bar" role="toolbar" aria-label="Journal view and filters">

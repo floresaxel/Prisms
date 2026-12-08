@@ -161,7 +161,6 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
     <section>
       <div className="px-page-head">
         <h1>Settings</h1>
-        <span className="px-page-sub">workspace preferences, backup, and account</span>
         {saved && (
           <span className="px-set-saved" data-testid="settings-saved" role="status" aria-live="polite">
             <Ic name="check" size={12} /> Saved
