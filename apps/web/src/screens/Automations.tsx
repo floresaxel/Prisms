@@ -5,6 +5,7 @@
  * `/rules` and `/blockers` routes redirect in here on boot.
  */
 import type { CommandContext } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
 import { Blockers } from './Blockers';
@@ -24,9 +25,9 @@ export function Automations({ ctx }: { ctx: CommandContext }) {
   const [tab, select, panelRef] = useHashTab(TABS, 'rules');
   return (
     <section>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Automations</h1>
-      </div>
+      </PageHead>
       <TabBar tabs={TABS} active={tab} onSelect={select} />
       <div ref={panelRef} role="tabpanel">
         {tab === 'rules' && <Rules ctx={ctx} />}

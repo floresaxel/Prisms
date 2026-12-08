@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePowerSync } from '@powersync/react';
 import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/core';
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { DEFAULT_SPAN } from '../agenda-layout';
 import { formatAgendaRange, RANGE_FORMATS, setRangeFormatPref, useRangeFormatPref } from '../agenda-range';
@@ -159,14 +160,14 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Settings</h1>
         {saved && (
           <span className="px-set-saved" data-testid="settings-saved" role="status" aria-live="polite">
             <Ic name="check" size={12} /> Saved
           </span>
         )}
-      </div>
+      </PageHead>
 
       <div className="px-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'general'} data-testid="settings-tab-general" className={`px-tab${tab === 'general' ? ' px-tab--on' : ''}`} onClick={() => pickTab('general')}>

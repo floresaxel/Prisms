@@ -90,7 +90,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar {
   --px-rail-ms: 140ms;
   --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  width: 234px; flex: none; display: flex; flex-direction: column;
+  width: 211px; flex: none; display: flex; flex-direction: column;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
   transition: width var(--px-rail-ms) var(--px-rail-ease);
@@ -142,6 +142,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-email {
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis; /* the 211px sidebar cuts a long email short */
   max-width: 200px;
   transition: opacity var(--px-rail-ms) var(--px-rail-ease), max-width var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
 }
@@ -323,7 +324,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* main column: topbar over a scrolling content area */
 .px-shell { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-topbar { height: 50px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 20px; }
+.px-topbar { height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
 /* The breadcrumb is the ONLY thing in the bar allowed to give way. Without
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
@@ -334,10 +335,31 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 /* `flex: none` so the right-hand group is never compressed into itself by a long
    breadcrumb — that group is all fixed-meaning status, and squeezing it is how
    items end up sitting on top of one another. */
-.px-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+.px-topbar-right { --px-bar-pill-h: 26px; margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+/* The page's title row lives in the bar (PageHead portals it into this slot).
+   One line, never wrapping: the title keeps its width, the information after it
+   gives way and ends in an ellipsis. The breadcrumb is only for a screen with no
+   title row of its own. */
+.px-topbar-head { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.px-topbar-head:empty { display: none; }
+.px-topbar:has(.px-topbar-head:not(:empty)) .px-crumb { display: none; }
+.px-topbar-head .px-page-head, .px-topbar-head .px-page-head.px-page-head--stats { flex: 1 1 auto; min-width: 0; margin: 0; flex-wrap: nowrap; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
+.px-topbar-head .px-page-head h1 { flex: none; font-size: 17px; line-height: 1.2; }
+.px-topbar-head .px-page-sub, .px-topbar-head .px-head-stats { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-wrap: nowrap; }
+.px-topbar-head .px-head-stats { margin-left: 2px; }
+.px-topbar-head .px-head-actions, .px-topbar-head .px-scope, .px-topbar-head .px-tag { flex: none; align-self: center; }
+.px-topbar-head .px-head-actions { padding-left: 8px; }
+.px-topbar-head .px-scope { padding-top: 2px; padding-bottom: 2px; box-shadow: none; }
+/* a page's controls (Agenda's span, Today, paging…) at the bar's size: ~26px, like the timer pill */
+.px-topbar-head .px-head-actions { gap: 6px; }
+.px-topbar-head .px-btn { padding: 3px 10px; font-size: 12.5px; line-height: 18px; box-shadow: none; display: inline-flex; align-items: center; gap: 5px; }
+.px-topbar-head .px-btn--icon { padding: 3px 6px; }
+.px-topbar-head .px-btn .px-ic { width: 13px; height: 13px; }
+.px-topbar-head .px-seg { box-shadow: none; }
+.px-topbar-head .px-seg-btn { padding: 3px 8px; line-height: 18px; min-width: 28px; }
 .px-now-clock { display: flex; align-items: center; gap: 6px; font-family: var(--px-font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The clock is a button: clicking it opens the timezone picker. */
-button.px-now-clock { background: none; border: 1px solid transparent; color: inherit; cursor: pointer; padding: 4px 7px; border-radius: 7px; }
+button.px-now-clock { background: none; border: 1px solid transparent; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
 button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { background: var(--px-surface-2); border-color: var(--px-border); }
 /* The colon blinks on a cycle of exactly one second: lit for the first half, dark
    for the second. Opacity (not display) so the digits never shift. */
@@ -361,19 +383,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-set-ctl .px-input:disabled { background: var(--px-surface-2); color: var(--px-text-dim); cursor: not-allowed; }
 .px-tz-follow .px-switch-lbl small, .px-set-follow .px-switch-lbl small { display: block; color: var(--px-faint); font-size: 11.5px; font-weight: 400; }
 .px-tz-err { font-size: 12px; color: var(--px-danger); }
-.px-sync-chip { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--px-text-dim); border: 1px solid var(--px-border); border-radius: 8px; padding: 5px 10px; background: var(--px-surface); flex: none; }
-.px-sync-chip .px-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--px-green); flex: none; }
-/* The chip lives in a SLOT as wide as its longest status, and is left-aligned in
-   it. The slot is what keeps the topbar still — nothing outside it moves — while
-   the chip itself stays tight around its own words, opening rightwards into the
-   reserved gap and closing again. The dot sits at the chip's fixed left edge, so
-   it never moves either.
+.px-sync-chip { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--px-text-dim); border: 1px solid var(--px-border); border-radius: 8px; padding: 0 10px; height: var(--px-bar-pill-h, 26px); box-sizing: border-box; background: var(--px-surface); flex: none; }
+.px-sync-chip .px-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-green); flex: none; }
+/* The chip lives in a SLOT as wide as its longest status, and is RIGHT-aligned in
+   it, so it sits in the bar's corner. The slot is what keeps the topbar still —
+   nothing outside it moves — while the chip itself stays tight around its own
+   words, opening LEFTWARDS into the reserved gap ("synced" → "connecting…") and
+   closing again. Its right edge is the fixed one.
 
    `--px-sync-reserve` is measured at runtime by SyncChip.tsx: the widest label
    plus the chip's own chrome, the chrome derived by subtraction so the padding,
    border, dot and gap below stay the only place those numbers live. Until it is
    known the slot simply takes the chip's natural width. */
-.px-sync-slot { flex: none; display: flex; justify-content: flex-start; min-width: var(--px-sync-reserve, auto); }
+.px-sync-slot { flex: none; display: flex; justify-content: flex-end; min-width: var(--px-sync-reserve, auto); }
 /* The width is set per status (SyncChip.tsx) rather than left to the content,
    because a content-driven width is not a value CSS can transition between. */
 .px-sync-label { display: block; white-space: nowrap; overflow: hidden; transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1); }
@@ -398,8 +420,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    its content (set inline from a measurement — `auto` cannot be transitioned), its colour eases between blue, amber
    (a break) and red (over), and a running ⇄ break switch crossfades the old content out under the new. The padding
    lives on the inner row so the measured width includes it; `overflow: hidden` clips the content while the width moves. */
-.px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; border: 1.5px solid var(--px-accent); background: var(--px-accent); border-radius: 999px; font-size: 12.5px; color: #fff; }
-.px-pill-inner { display: flex; align-items: center; gap: 8px; width: max-content; padding: 4px 5px 4px 11px; }
+.px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; border: 1.5px solid var(--px-accent); background: var(--px-accent); border-radius: 999px; font-size: 13px; color: #fff; height: var(--px-bar-pill-h, 26px); }
+.px-pill-inner { display: flex; align-items: center; gap: 7px; width: max-content; height: 100%; box-sizing: border-box; padding: 0 4px 0 10px; } /* the pill sets the height, shared with the sync chip */
 .px-timer-pill[data-shown='false'] { opacity: 0; transform: scale(0.86); }
 @media (prefers-reduced-motion: no-preference) {
   .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, transform 260ms cubic-bezier(0.4, 0, 0.2, 1), background-color 260ms ease, border-color 260ms ease; }
@@ -411,18 +433,21 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-pill-out { to { opacity: 0; transform: translateY(-3px); } }
 @keyframes px-pill-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 .px-timer-pill svg { flex: none; }
+/* the bar is 42px: the pill's marks and icons run at 14px, not the app's 16px */
+.px-timer-pill .px-run-mark, .px-timer-pill .px-ic { width: 14px; height: 14px; }
+.px-timer-pill .px-timer-stop .px-ic, .px-timer-pill .px-timer-caret { width: 11px; height: 11px; }
 @keyframes px-pulse { 50% { opacity: 0.35; } }
 .px-timer-pill-task { font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-timer-pill-elapsed { font-family: var(--px-font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
-.px-timer-stop { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.14); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 560; color: #fff; cursor: pointer; }
+.px-timer-stop { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 560; color: #fff; cursor: pointer; }
 .px-timer-stop:hover { background: rgba(255,255,255,.26); }
 .px-timer-stop:focus-visible { outline-color: #fff; outline-offset: 1px; }
 /* the pill's lead part (mark · task · +N · counter); a button once several timers run */
 .px-timer-wrap { position: relative; display: flex; }
-.px-timer-lead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.px-timer-lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-timer-lead--btn { border: none; background: none; font: inherit; color: inherit; padding: 0; margin: 0; cursor: pointer; border-radius: 999px; }
 .px-timer-lead--btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } /* the pill clips (overflow: hidden), so the ring stays inside it */
-.px-timer-caret { width: 12px; height: 12px; opacity: 0.85; }
+.px-timer-caret { width: 10px; height: 10px; opacity: 0.85; }
 .px-timer-lead--btn[aria-expanded='true'] .px-timer-caret { transform: rotate(180deg); }
 /* the small drop-down under the pill: every running timer, with its own stop */
 .px-timer-menu { right: 0; min-width: 260px; max-width: 340px; padding: 4px; color: var(--px-text); }
@@ -2880,7 +2905,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
   --px-rf-sel: var(--px-accent);
   --px-rf-sel-bg: color-mix(in srgb, var(--px-accent) 9%, var(--px-surface));
   /* bleeds to the edges of .px-content (padding 20px 26px 40px) so the details column reaches them */
-  position: relative; display: flex; flex-wrap: wrap; align-items: stretch; margin: -20px -26px -40px; min-height: calc(100vh - 50px);
+  position: relative; display: flex; flex-wrap: wrap; align-items: stretch; margin: -20px -26px -40px; min-height: calc(100vh - 42px);
 }
 .px-rb-main { flex: 999 1 600px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 28px 26px; }
 .px-rb-insp { flex: 1 1 320px; min-width: 0; max-width: 100%; box-sizing: border-box; border-left: 1px solid var(--px-border); background: var(--px-surface); }
@@ -2888,7 +2913,7 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
 @media (min-width: 1100px) {
   .px-rb-insp { max-width: 380px; }
   /* stays in view while the page scrolls under it */
-  .px-rb-insp-in { position: sticky; top: 0; max-height: calc(100vh - 50px); overflow-y: auto; }
+  .px-rb-insp-in { position: sticky; top: 0; max-height: calc(100vh - 42px); overflow-y: auto; }
 }
 
 /* the header card: vision, name, what it is realized by, where it stands */

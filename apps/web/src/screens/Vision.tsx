@@ -53,6 +53,7 @@ import {
   type PrismsCommands,
   type VisionColor,
 } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
@@ -230,9 +231,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
     if (!hydrated) return <Skeleton testId="vision-skeleton" rows={4} />;
     return (
       <section>
-        <div className="px-page-head">
+        <PageHead>
           <h1>Vision</h1>
-        </div>
+        </PageHead>
         <div className="px-rm-empty" data-testid="vision-empty">
           <p>
             Nothing hangs from anything yet. A vision is the root — name it, say what it means, give it a rough timeline
@@ -247,13 +248,13 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
 
   return (
     <section>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Vision</h1>
         <span className="px-page-sub" data-testid="vis-count">
           {visions.length} of {MAX_VISIONS}
         </span>
         <div className="px-head-actions">{newVisionBtn}</div>
-      </div>
+      </PageHead>
 
       <div className="px-mgr">
         <div className="px-mgr-list" data-testid="vis-list">

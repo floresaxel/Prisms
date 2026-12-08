@@ -12,6 +12,7 @@
 import { useMemo, useState } from 'react';
 
 import { Ic, useNodeTree, type CommandContext } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
 import { DecisionBoard } from './DecisionBoard';
@@ -42,7 +43,7 @@ export function Projects({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section>
-      <div className="px-page-head">
+      <PageHead>
         <h1>Projects</h1>
         {!UNSCOPED.has(tab) && (
           <label className="px-scope">
@@ -55,7 +56,7 @@ export function Projects({ ctx }: { ctx: CommandContext }) {
             </select>
           </label>
         )}
-      </div>
+      </PageHead>
 
       <TabBar tabs={TABS} active={tab} onSelect={select} />
 

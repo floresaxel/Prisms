@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { ancestorsOf, asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
 import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, type CommandContext, type HabitView } from '@prisms/ui';
+import { PageHead } from '../components/PageHead';
 
 import { usePersistedText } from '../drafts';
 import { formatMinutes } from '../format';
@@ -250,7 +251,9 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section>
-      <h1>Habits &amp; skills</h1>
+      <PageHead>
+        <h1>Habits &amp; skills</h1>
+      </PageHead>
 
       <form onSubmit={create} className="px-habit-form" data-testid="habit-form">
         <input className="px-input" placeholder="New habit…" value={title} data-testid="habit-title" onChange={(e) => setTitle(e.target.value)} />
