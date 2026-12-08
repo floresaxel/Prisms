@@ -97,6 +97,52 @@ test('My Day: newest first, project filter, and the collapsed Done-today section
   await expect(page.getByText('Finished Task')).toBeVisible();
 });
 
+test('My Day: Started lists tasks with time logged or a step done, last clocked into first', async ({ page }) => {
+  await register(page, 'started');
+  const ids = {
+    v: randomUUID(), r: randomUUID(), p: randomUUID(),
+    untouched: randomUUID(), early: randomUUID(), late: randomUUID(), steps: randomUUID(), stepOpen: randomUUID(),
+    s1: randomUUID(), s2: randomUUID(), e1: randomUUID(), e2: randomUUID(),
+  };
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const task = (id: string, title: string, sort: string) => cmd('node.create', { id, node_type: 'task', title, sort_order: sort, parent_id: ids.p });
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'Project', sort_order: 'a0', parent_id: ids.r }),
+        task(ids.untouched, 'Untouched', 'a0'),
+        task(ids.early, 'Clocked earlier', 'a1'),
+        task(ids.late, 'Clocked later', 'a2'),
+        task(ids.steps, 'Steps only', 'a3'),
+        task(ids.stepOpen, 'Step not done', 'a4'),
+        cmd('timer.clock_in', { entry_id: ids.e1, task_id: ids.early, started_at: ago(180) }),
+        cmd('timer.clock_out', { entry_id: ids.e1, ended_at: ago(150) }),
+        cmd('timer.clock_in', { entry_id: ids.e2, task_id: ids.late, started_at: ago(60) }),
+        cmd('timer.clock_out', { entry_id: ids.e2, ended_at: ago(30) }),
+        cmd('step.add', { id: ids.s1, task_id: ids.steps, title: 'Did this', sort_order: 'a0' }),
+        cmd('step.toggle', { id: ids.s1, done: true }),
+        cmd('step.add', { id: ids.s2, task_id: ids.stepOpen, title: 'Not yet', sort_order: 'a0' }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+  await expect(page.getByTestId(`myday-row-${ids.untouched}`)).toBeVisible({ timeout: 30_000 });
+
+  await page.getByTestId('myday-list-pick').click();
+  await expect(page.getByTestId('myday-list-pick-opt-started')).toContainText('Started');
+  await page.getByTestId('myday-list-pick-opt-started').click();
+  // a row leaving keeps an inert ghost while it collapses: read only the live rows
+  const titles = page.getByTestId('worklist').locator('li:not(.px-row-ghost) .px-t-title');
+  await expect(titles).toHaveText(['Clocked later', 'Clocked earlier', 'Steps only'], { timeout: 30_000 });
+
+  // the choice is remembered, like the other lists
+  await page.reload();
+  await expect(titles).toHaveText(['Clocked later', 'Clocked earlier', 'Steps only'], { timeout: 30_000 });
+});
+
 test('My Day: a capture is due today, waits under the bar, and keeps its date when promoted', async ({ page }) => {
   await register(page, 'capture');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };

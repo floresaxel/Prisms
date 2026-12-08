@@ -3,15 +3,18 @@
  * All Available (the default), Blocked, Bottlenecks and Overdue.
  *
  * - All Available — every task you could clock into now.
+ * - Started — open tasks you have begun: time logged on them, a step ticked
+ *   off, or both. The one clocked into last on top; started only by steps
+ *   (never clocked into) come after, newest first.
  * - Blocked — open tasks held up by a dependency or a blocker rule.
  * - Bottlenecks — open tasks other open tasks depend on, the one holding up the
  *   most tasks first (counted all the way down the chain, not just the next link).
  * - Overdue — open tasks whose due date has passed, blocked or not.
  *
- * Every list but Bottlenecks reads newest first (the task added last on top);
- * Bottlenecks falls back to newest first between tasks that hold up as many.
- * Tasks with a timer running are left out of all four — they have their own
- * run cards above the list.
+ * Every list but Bottlenecks and Started reads newest first (the task added last
+ * on top); Bottlenecks falls back to newest first between tasks that hold up as
+ * many. Tasks with a timer running are left out of every list — they have their
+ * own run cards above the list.
  *
  * Pinned tasks go to the top of the list they were pinned in, keeping the
  * list's order among themselves (`pinnedFirst`); a pin belongs to one list. A
@@ -25,13 +28,14 @@
 import { ancestorsOf, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
 import type { BlockedTask, MyDayItem } from '@prisms/ui';
 
-export type MyDayListKey = 'available' | 'blocked' | 'bottlenecks' | 'overdue';
+export type MyDayListKey = 'available' | 'started' | 'blocked' | 'bottlenecks' | 'overdue';
 
-export const MYDAY_LIST_KEYS: readonly MyDayListKey[] = ['available', 'blocked', 'bottlenecks', 'overdue'];
+export const MYDAY_LIST_KEYS: readonly MyDayListKey[] = ['available', 'started', 'blocked', 'bottlenecks', 'overdue'];
 export const DEFAULT_MYDAY_LIST: MyDayListKey = 'available';
 
 export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
   available: 'All Available',
+  started: 'Started',
   blocked: 'Blocked',
   bottlenecks: 'Bottlenecks',
   overdue: 'Overdue',
@@ -39,6 +43,7 @@ export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
 
 const EMPTY: Record<MyDayListKey, string> = {
   available: 'Nothing available — everything is done, blocked, or filtered out.',
+  started: 'Nothing started — clock into a task or tick off one of its steps.',
   blocked: 'Nothing blocked.',
   bottlenecks: 'No task is holding up another.',
   overdue: 'Nothing overdue.',
@@ -118,6 +123,8 @@ export function buildMyDayLists({
   tree,
   edges,
   today,
+  lastClockIn = new Map(),
+  stepsDone = new Set(),
 }: {
   /** `useMyDayAvailable` — every actionable task, running ones included. */
   available: readonly MyDayItem[];
@@ -129,6 +136,10 @@ export function buildMyDayLists({
   edges: EdgeIndex;
   /** Today's date (YYYY-MM-DD) — a due date before it is overdue. */
   today: string;
+  /** Started: each task's last clock-in (epoch ms); a task in it has time logged. */
+  lastClockIn?: ReadonlyMap<string, number>;
+  /** Started: tasks with at least one step ticked off. */
+  stepsDone?: ReadonlySet<string>;
 }): MyDayLists {
   const project = (id: string) => ancestorsOf(tree, id).find((a) => a.node_type === 'project') ?? null;
 
@@ -147,6 +158,15 @@ export function buildMyDayLists({
 
   const lists: Record<MyDayListKey, MyDayRow[]> = {
     available: open.filter((r) => r.item !== null),
+    started: open
+      .filter((r) => lastClockIn.has(r.task.id) || stepsDone.has(r.task.id))
+      .sort((a, b) => {
+        const ta = lastClockIn.get(a.task.id);
+        const tb = lastClockIn.get(b.task.id);
+        if (ta !== undefined && tb !== undefined && ta !== tb) return tb - ta; // last clocked into first
+        if ((ta === undefined) !== (tb === undefined)) return ta === undefined ? 1 : -1; // never clocked into: after
+        return byNewest(a, b);
+      }),
     blocked: open.filter((r) => r.blocked !== null),
     bottlenecks: open
       .map((r) => ({ ...r, holdsUp: openDownstream(r.task.id, edges, tree) }))

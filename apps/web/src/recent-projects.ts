@@ -20,19 +20,38 @@ export interface ClockInLike {
   deleted_at?: unknown;
 }
 
-/** When each project / milestone was last clocked into, as epoch ms. */
-export function lastClockInByTarget(tree: TreeIndex, entries: readonly ClockInLike[]): Map<string, number> {
+/**
+ * When each task was last clocked into, as epoch ms (the latest start of its
+ * time entries). Deleted or unreadable entries don't count. Timestamps are read
+ * as instants, so the local `…T…Z` and synced `… …+00` forms both work.
+ */
+export function lastClockInByTask(entries: readonly ClockInLike[]): Map<string, number> {
   const last = new Map<string, number>();
   for (const e of entries) {
     if (e.deleted_at != null || typeof e.task_id !== 'string' || typeof e.started_at !== 'string') continue;
     const at = new Date(e.started_at).getTime();
     if (Number.isNaN(at)) continue;
-    for (const a of ancestorsOf(tree, e.task_id)) {
+    if (at > (last.get(e.task_id) ?? -Infinity)) last.set(e.task_id, at);
+  }
+  return last;
+}
+
+/** When each project / milestone was last clocked into, as epoch ms. */
+export function lastClockInByTarget(tree: TreeIndex, entries: readonly ClockInLike[]): Map<string, number> {
+  const last = new Map<string, number>();
+  for (const [taskId, at] of lastClockInByTask(entries)) {
+    for (const a of ancestorsOf(tree, taskId)) {
       if (a.node_type !== 'project' && a.node_type !== 'milestone') continue;
       if (at > (last.get(a.id) ?? -Infinity)) last.set(a.id, at);
     }
   }
   return last;
+}
+
+/** Each task's last clock-in, live (for My Day › Started). */
+export function useLastClockInByTask(): Map<string, number> {
+  const entries = usePrismsData().rows.time_entries as unknown as readonly ClockInLike[];
+  return useMemo(() => lastClockInByTask(entries), [entries]);
 }
 
 /**

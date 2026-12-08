@@ -197,12 +197,19 @@ afterEach(() => {
 const mount = () => render(createElement(Agenda, { ctx: CTX }));
 const col = (n: number) => screen.getByTestId(`drop-col-${n}`);
 const preview = (n: number) => screen.queryByTestId(`drop-preview-${n}`);
-const freeShapes = (n: number) => [...col(n).querySelectorAll('.px-cal-free')];
+const blockedShapes = (n: number) => [...col(n).querySelectorAll<HTMLElement>('.px-cal-blocked')];
+/** What the floating block says about the slot it would land in. */
+const ghostTime = () => screen.queryByTestId('drag-ghost-time')?.textContent ?? '';
+/**
+ * The held item is centred on the cursor, so for the hour-long to-do the
+ * pointer sits half an hour (HALF px) below the top of the slot it would fill.
+ */
+const HALF = HOUR_PX / 2;
 
-/** Grab a to-do row and hold it over `clientY` in column `n`. */
-function dragTodoOver(n: number, clientY: number, testId = 'todo-t1') {
+/** Grab a to-do row and hold it so the slot it would fill starts at `top` in column `n`. */
+function dragTodoOver(n: number, top: number, testId = 'todo-t1') {
   fireEvent.mouseDown(screen.getByTestId(testId), { clientX: 0, clientY: 0 });
-  fireEvent.mouseMove(col(n), { clientY });
+  fireEvent.mouseMove(col(n), { clientY: top + HALF });
 }
 
 describe('time from before the first hour', () => {
@@ -222,11 +229,21 @@ describe('the item being dragged', () => {
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
     const ghost = screen.getByTestId('drag-ghost');
     expect(ghost.textContent).toContain('Write the retro');
-    expect(ghost.textContent).toContain('60m');
-    // it starts under the cursor rather than at the origin — no first-move jump
-    expect(ghost.style.transform).toBe('translate3d(214px, 312px, 0)');
+    expect(ghost.textContent).toContain('1h');
+    // it is the block it will become: a day column wide (jsdom measures none,
+    // so the fallback) and its hour tall
+    expect(ghost.style.width).toBe('140px');
+    expect(ghost.style.height).toBe(`${px(7) - px(6)}px`);
+    // centred on the cursor from the moment it is picked up — no first-move jump
+    expect(ghost.style.transform).toBe('translate3d(130px, 278px, 0)');
     fireEvent.mouseMove(window, { clientX: 260, clientY: 340 });
-    expect(ghost.style.transform).toBe('translate3d(274px, 352px, 0)');
+    expect(ghost.style.transform).toBe('translate3d(190px, 318px, 0)');
+  });
+
+  it('floats in a committed block’s colours for a task row (grey is for Inbox items)', () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
+    expect(screen.getByTestId('drag-ghost').classList.contains('px-drag-ghost--grey')).toBe(false);
   });
 
   it('lets go of the calendar when the drag ends', () => {
@@ -236,27 +253,33 @@ describe('the item being dragged', () => {
     fireEvent.mouseUp(window);
     expect(screen.queryByTestId('drag-ghost')).toBeNull();
     expect(preview(FREE_COL)).toBeNull();
-    expect(document.querySelectorAll('.px-cal-free')).toHaveLength(0);
+    expect(document.querySelectorAll('.px-cal-blocked')).toHaveLength(0);
   });
 });
 
-describe('where the item fits', () => {
-  it('draws ONE shape for a continuous free stretch, not one per hour', () => {
+describe('where the item does not fit', () => {
+  it('stripes the out-of-hours ends of a free day, and leaves the hours it fits plain', () => {
     mount();
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
-    const shapes = freeShapes(FREE_COL);
-    expect(shapes).toHaveLength(1);
-    // 8am–8pm: 120 minutes into the grid, 720 long
-    expect((shapes[0] as HTMLElement).dataset.spanMin).toBe('720');
-    expect((shapes[0] as HTMLElement).style.top).toBe(`${px(8)}px`);
-    expect((shapes[0] as HTMLElement).style.height).toBe(`${px(20) - px(8)}px`);
+    const shapes = blockedShapes(FREE_COL);
+    // 6–8am and 8–10pm around the 8am–8pm day: ONE shape per stretch
+    expect(shapes.map((el) => el.dataset.spanMin)).toEqual(['120', '120']);
+    expect(shapes[0]!.style.top).toBe('0px');
+    expect(shapes[1]!.style.top).toBe(`${px(20)}px`);
+    expect(shapes[1]!.style.height).toBe(`${px(22) - px(20)}px`);
   });
 
-  it('splits into two where something already occupies the middle of the day', () => {
+  it('stripes the hour another scheduled task already holds', () => {
     mount();
     fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
-    const spans = freeShapes(BUSY_COL).map((el) => (el as HTMLElement).dataset.spanMin);
-    expect(spans).toEqual(['60', '600']); // 8–9 and 10–8pm, around the 9am block
+    const spans = blockedShapes(BUSY_COL).map((el) => el.dataset.spanMin);
+    expect(spans).toEqual(['120', '60', '120']); // 6–8am, the 9am block, 8–10pm
+  });
+
+  it('no longer outlines the stretches it does fit', () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    expect(document.querySelectorAll('.px-cal-free')).toHaveLength(0);
   });
 
   it('leaves no per-hour rectangles behind at all', () => {
@@ -268,7 +291,7 @@ describe('where the item fits', () => {
 
   it('shows nothing until something is being dragged', () => {
     mount();
-    expect(document.querySelectorAll('.px-cal-free')).toHaveLength(0);
+    expect(document.querySelectorAll('.px-cal-blocked')).toHaveLength(0);
   });
 });
 
@@ -286,19 +309,24 @@ describe('the outline where the drop would land', () => {
     dragTodoOver(FREE_COL, px(9, 30));
     const el = preview(FREE_COL)!;
     expect(el.dataset.startMin).toBe('210'); // 9:30, as minutes past the 6am grid start
-    expect(el.textContent).toContain('9:30am – 10:30am'); // its real duration, not a stub
-    expect(el.style.height).toBe(`${HOUR_PX}px`);
+    expect(el.style.height).toBe(`${HOUR_PX}px`); // its real duration, not a stub
     expect(el.style.top).toBe(`${px(9, 30)}px`);
+    // the floating block says when — the outline is only the outline
+    expect(ghostTime()).toContain('9:30am – 10:30am');
+    expect(el.textContent).toBe('');
   });
 
-  it('lights the hour it would fall in, and only that one', () => {
+  it('is the only mark of the slot — no hour band lights up', () => {
     mount();
     dragTodoOver(FREE_COL, px(9, 30));
-    const band = screen.getByTestId(`hot-hour-${FREE_COL}`);
-    expect(band.dataset.hour).toBe('9');
-    expect(band.style.top).toBe(`${px(9)}px`);
-    expect(band.style.height).toBe(`${HOUR_PX}px`);
-    expect(document.querySelectorAll('.px-cal-hot')).toHaveLength(1);
+    expect(document.querySelectorAll('.px-cal-hot')).toHaveLength(0);
+  });
+
+  it('is centred under the hand, like the floating block', () => {
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    fireEvent.mouseMove(col(FREE_COL), { clientY: px(10) }); // pointer at 10am, an hour-long task
+    expect(preview(FREE_COL)!.dataset.startMin).toBe('210'); // so it would fill 9:30–10:30
   });
 
   it('follows the pointer across columns without leaving a trail', () => {
@@ -306,12 +334,11 @@ describe('the outline where the drop would land', () => {
     dragTodoOver(FREE_COL, px(9, 30));
     // the pointer enters the next column BEFORE the old one hears it left, which
     // is the ordering an unguarded mouseleave would blank the fresh preview on
-    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(14) });
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(14) + HALF });
     fireEvent.mouseLeave(col(FREE_COL));
     expect(preview(FREE_COL)).toBeNull();
     expect(preview(BUSY_COL)!.dataset.startMin).toBe('480'); // 2pm
     expect(document.querySelectorAll('.px-cal-preview')).toHaveLength(1);
-    expect(document.querySelectorAll('.px-cal-hot')).toHaveLength(1);
   });
 
   it('goes away when the pointer leaves the calendar', () => {
@@ -320,7 +347,8 @@ describe('the outline where the drop would land', () => {
     fireEvent.mouseLeave(col(FREE_COL));
     expect(document.querySelectorAll('.px-cal-preview')).toHaveLength(0);
     expect(screen.queryByTestId('drag-ghost')).not.toBeNull(); // still held, just not over a day
-    expect(freeShapes(FREE_COL)).toHaveLength(1); // …and the day is still showing its room
+    expect(blockedShapes(FREE_COL)).toHaveLength(2); // …and the day still shows where it cannot go
+    expect(ghostTime()).toBe(''); // off the week, the floating block shows its length instead
   });
 });
 
@@ -341,7 +369,7 @@ describe('the snap grid', () => {
     dragTodoOver(FREE_COL, 150);
     const el = preview(FREE_COL)!;
     expect(el.dataset.startMin).toBe(startMin);
-    expect(el.textContent).toContain(label);
+    expect(ghostTime()).toContain(label);
   });
 
   it('is 15 minutes when nothing has been chosen', () => {
@@ -355,9 +383,9 @@ describe('the drop', () => {
   it('writes the minute the outline promised, not the hour it sits in', async () => {
     mount();
     dragTodoOver(FREE_COL, 150);
-    expect(preview(FREE_COL)!.textContent).toContain('9:30am');
+    expect(ghostTime()).toContain('9:30am');
     await act(async () => {
-      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 });
+      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 + HALF });
     });
     expect(command('createBlock')).toHaveBeenCalledWith({
       taskId: 't1',
@@ -371,7 +399,7 @@ describe('the drop', () => {
     mount();
     dragTodoOver(FREE_COL, 150);
     await act(async () => {
-      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 });
+      fireEvent.mouseUp(col(FREE_COL), { clientY: 150 + HALF });
     });
     expect(command('createBlock')).toHaveBeenCalledWith({
       taskId: 't1',
@@ -397,7 +425,7 @@ describe('a placement the calendar would rather you did not make', () => {
     expect(el.dataset.problems).toBe('outside-hours');
     expect(el.className).toContain('px-cal-preview--clash');
     await act(async () => {
-      fireEvent.mouseUp(col(FREE_COL), { clientY: px(7) });
+      fireEvent.mouseUp(col(FREE_COL), { clientY: px(7) + HALF });
     });
     // the drop LANDS — it used to be silently thrown away
     expect(command('createBlock')).toHaveBeenCalledWith({
@@ -414,7 +442,7 @@ describe('a placement the calendar would rather you did not make', () => {
     expect(el.dataset.conflict).toBe('true');
     expect(el.dataset.problems).toBe('overlap');
     await act(async () => {
-      fireEvent.mouseUp(col(BUSY_COL), { clientY: px(9, 30) });
+      fireEvent.mouseUp(col(BUSY_COL), { clientY: px(9, 30) + HALF });
     });
     expect(command('createBlock')).toHaveBeenCalledWith({
       taskId: 't1',
@@ -483,10 +511,10 @@ describe('two scheduled tasks on the same minutes', () => {
 });
 
 describe('moving a block that is already placed', () => {
-  /** Grab the 9am block 30 minutes down its own body, where a hand would hold it. */
+  /** Grab the 9am block by its middle (9:30), where a moved block is always held. */
   const grabMidBlock = () => fireEvent.mouseDown(screen.getByTestId('block-b1'), { clientY: px(9, 30) });
 
-  it('keeps the block under the hand rather than yanking its top to the cursor', () => {
+  it('is held by its middle, so a block grabbed there stays put', () => {
     mount();
     grabMidBlock();
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(9, 30) }); // held still
@@ -505,7 +533,7 @@ describe('moving a block that is already placed', () => {
     grabMidBlock();
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) }); // an hour down
     expect(preview(BUSY_COL)!.dataset.startMin).toBe('240'); // 10am
-    expect(preview(BUSY_COL)!.textContent).toContain('10am – 11am');
+    expect(ghostTime()).toContain('10am – 11am');
   });
 
   it('commits the move to the snapped time', async () => {
