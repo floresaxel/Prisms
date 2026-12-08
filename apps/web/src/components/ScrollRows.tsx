@@ -115,7 +115,7 @@ export function ScrollRows({
   // the fade lengths live on the card: its list masks itself by them and its two
   // blur strips (CSS ::before / ::after) are as tall as them
   const card = useRef<HTMLDivElement>(null);
-  const ref = useScrollFade<HTMLUListElement>(72, card);
+  const ref = useScrollFade<HTMLUListElement>(72, card, { handoff: true });
   // the card's height as last laid out, the key it was showing, and its grow/shrink
   const lastH = useRef<number | null>(null);
   const lastKey = useRef(swapKey);

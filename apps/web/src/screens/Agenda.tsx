@@ -214,7 +214,7 @@ interface CalScrollSync {
  */
 function CalScroll({ height, sync, testId, children }: { height: number; sync: CalScrollSync; testId: string; children: ReactNode }) {
   const card = useRef<HTMLDivElement | null>(null);
-  const list = useScrollFade<HTMLDivElement>(72, card);
+  const list = useScrollFade<HTMLDivElement>(72, card, { handoff: true });
   // join the others (or open where the day is), and keep them level
   useLayoutEffect(() => {
     const el = list.current;

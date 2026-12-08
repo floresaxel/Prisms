@@ -461,17 +461,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-page-out { to { opacity: 0; filter: blur(6px); } }
 @keyframes px-page-in { from { opacity: 0; filter: blur(6px); } }
 .px-page--out { animation: px-page-out 112ms ease-in forwards; pointer-events: none; }
-/* first load (pageSwap.ts holdPage / revealPage): hidden and blurred from the
-   first paint until the first screen is ready, then `.px-page--in` takes over */
-.px-page--boot { opacity: 0; filter: blur(6px); }
+/* first load (pageSwap.ts holdPage / revealPage) and mid-swap settle: hidden and
+   blurred until the incoming screen has settled, then `.px-page--in` takes over */
+.px-page--boot,
+.px-page--hold { opacity: 0; filter: blur(6px); pointer-events: none; }
 .px-page--in { animation: px-page-in 165ms ease-out; }
 @keyframes px-tab-out { to { opacity: 0; filter: blur(2.5px); } }
 @keyframes px-tab-in { from { opacity: 0; filter: blur(2.5px); } }
+.px-tab--hold { opacity: 0; filter: blur(2.5px); pointer-events: none; }
+.px-tab--in { animation: px-tab-in 140ms ease-out; }
 .px-vt-tab::view-transition-old(root),
 .px-vt-tab::view-transition-new(root) { animation: none; }
 .px-vt-tab::view-transition-group(px-tabpanel) { animation: none; }
 .px-vt-tab::view-transition-old(px-tabpanel) { animation: px-tab-out 90ms ease-in both; }
 .px-vt-tab::view-transition-new(px-tabpanel) { animation: px-tab-in 140ms ease-out 40ms both; }
+@media (prefers-reduced-motion: reduce) {
+  .px-page--out, .px-page--in, .px-tab--in { animation: none; }
+  .px-page--boot, .px-page--hold, .px-tab--hold { opacity: 1; filter: none; pointer-events: auto; }
+}
 
 /* shared icon primitive (W0): 16px default, non-shrinking, inherits currentColor */
 .px-ic { width: 16px; height: 16px; flex: none; }
@@ -1433,7 +1440,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-rows--scroll[data-fade='off']::after { display: none; }
 .px-rows-scroll {
   list-style: none; margin: 0; padding: 0;
-  overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none;
+  overflow-y: auto; overscroll-behavior: auto; scrollbar-width: none; -ms-overflow-style: none;
   /* each end goes from fully visible (amount 0) down to the floor (amount 1) */
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, calc(1 - var(--px-edge-top) * (1 - var(--px-edge-floor)))) 0, #000 var(--px-edge-len), #000 calc(100% - var(--px-edge-len)), rgba(0, 0, 0, calc(1 - var(--px-edge-bot) * (1 - var(--px-edge-floor)))) 100%);
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, calc(1 - var(--px-edge-top) * (1 - var(--px-edge-floor)))) 0, #000 var(--px-edge-len), #000 calc(100% - var(--px-edge-len)), rgba(0, 0, 0, calc(1 - var(--px-edge-bot) * (1 - var(--px-edge-floor)))) 100%);
@@ -1462,7 +1469,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    draws the ends magnified, refracted and softened, from a picture of the rows. The list scrolls
    itself in that mode (wheel and touch move it in the same frame the glass is drawn), so its
    overflow is hidden to the browser — still a scroll container — and the mask and strips are off. */
-.px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; touch-action: pan-x pinch-zoom; overscroll-behavior: contain; }
+.px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; touch-action: pan-x pinch-zoom; overscroll-behavior: auto; }
 .px-rows--glass::before,
 .px-rows--glass::after { display: none; }
 .px-rows-glass { position: absolute; pointer-events: none; z-index: 1; }
@@ -2211,8 +2218,31 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-ppick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ppick-kind { font-weight: 500; opacity: .7; }
 /* the popover is the card (border, shadow, and with .px-rows--scroll the blur strips);
-   .px-ppick-list inside it scrolls with no scroll bar, its ends fading (ProjectPicker's PopList) */
-.px-ppick-pop { position: fixed; z-index: 60; display: flex; flex-direction: column; max-height: 260px; overflow: hidden; background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow-pop); }
+   .px-ppick-list inside it scrolls with no scroll bar, its ends fading (ProjectPicker's PopCard).
+   Grows away from the trigger (downward when below, upward when flipped above) and shrinks back
+   on close (POP_EXIT_MS = 140 in ProjectPicker.tsx). */
+@keyframes px-ppick-in {
+  from { opacity: 0; transform: translateY(var(--px-ppick-dy, -4px)) scale(0.92, 0.82); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes px-ppick-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(var(--px-ppick-dy, -4px)) scale(0.92, 0.82); }
+}
+.px-ppick-pop {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; max-height: 260px; overflow: hidden;
+  background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow-pop);
+  --px-ppick-dy: -4px;
+  transform-origin: top right;
+  animation: px-ppick-in 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.px-ppick-pop[data-align='start'] { transform-origin: top left; }
+.px-ppick-pop[data-side='up'] { --px-ppick-dy: 4px; transform-origin: bottom right; }
+.px-ppick-pop[data-side='up'][data-align='start'] { transform-origin: bottom left; }
+.px-ppick-pop--out { pointer-events: none; animation: px-ppick-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .px-ppick-pop, .px-ppick-pop--out { animation: none; }
+}
 .px-ppick-list { flex: 0 1 auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; overscroll-behavior: contain; padding: 8px; }
 .px-ppick-opt { border: 0; cursor: pointer; font-family: inherit; opacity: .75; }
 .px-ppick-opt:hover { opacity: 1; }

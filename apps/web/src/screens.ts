@@ -48,13 +48,25 @@ const modules = {
 
 /** Each route's module once its chunk has arrived (see `screen`). */
 const loaded = new Map<Route, unknown>();
+/** In-flight chunk loads, deduplicated across preload + navigation + boot reveal. */
+const loading = new Map<Route, Promise<unknown>>();
 
 /** Fetch a screen's chunk, remembering the module for `screen`'s synchronous path. */
 function load(route: Route): Promise<unknown> {
-  return modules[route]().then((m) => {
-    loaded.set(route, m);
-    return m;
-  });
+  const hit = loaded.get(route);
+  if (hit !== undefined) return Promise.resolve(hit);
+  const pending = loading.get(route);
+  if (pending) return pending;
+  const p = modules[route]()
+    .then((m) => {
+      loaded.set(route, m);
+      return m;
+    })
+    .finally(() => {
+      loading.delete(route);
+    });
+  loading.set(route, p);
+  return p;
 }
 
 /**

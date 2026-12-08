@@ -25,7 +25,7 @@ import {
 import '@xyflow/react/dist/style.css';
 
 import { validateEdge } from '@prisms/core';
-import { Skeleton, useCommands, useFlowchart, useIsHydrated, useNodeTree, type CommandContext, type FlowNode } from '@prisms/ui';
+import { Skeleton, useCommands, useFlowchart, useHoldReady, useIsHydrated, useNodeTree, type CommandContext, type FlowNode } from '@prisms/ui';
 
 interface PrismNodeData extends Record<string, unknown> {
   label: string;
@@ -73,6 +73,7 @@ export function Flowchart({ ctx, rootId }: { ctx: CommandContext; rootId?: strin
 
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<RFNode<PrismNodeData>>([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
+  useHoldReady(view.nodes.length > 0 && rfNodes.length === 0);
 
   const titleById = useMemo(() => new Map(view.nodes.map((n) => [n.id, n.title])), [view.nodes]);
 
