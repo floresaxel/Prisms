@@ -324,7 +324,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* main column: topbar over a scrolling content area */
 .px-shell { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-topbar { height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
+.px-topbar { position: relative; height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
 /* The breadcrumb is the ONLY thing in the bar allowed to give way. Without
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
@@ -444,6 +444,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-stop:focus-visible { outline-color: #fff; outline-offset: 1px; }
 /* the pill's lead part (mark · task · +N · counter); a button once several timers run */
 .px-timer-wrap { position: relative; display: flex; }
+/* In the bar the running timer sits in the MIDDLE, centred on the bar itself (the
+   nearest positioned ancestor), not in the right-hand status group. Still the
+   containing block for its own menu. */
+.px-topbar .px-timer-wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; }
+.px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the centred pill */
 .px-timer-lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-timer-lead--btn { border: none; background: none; font: inherit; color: inherit; padding: 0; margin: 0; cursor: pointer; border-radius: 999px; }
 .px-timer-lead--btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } /* the pill clips (overflow: hidden), so the ring stays inside it */
