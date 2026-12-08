@@ -86,6 +86,7 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   running,
   draggingId,
   onGrab,
+  rowCap,
 }: {
   todo: readonly AgendaTask[];
   all: readonly AgendaTask[];
@@ -95,13 +96,16 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   /** The task being dragged onto the week, if any — its row dims. */
   draggingId: string | undefined;
   onGrab: (t: AgendaTask, e: ReactMouseEvent) => void;
+  /** At most this many rows, whatever the window's height allows (the Agenda's left column). */
+  rowCap?: number;
 }) {
   const tree = useNodeTree();
   const available = useMyDayAvailable(now);
   // in My Day's order: newest first
   const availableIds = useMemo(() => [...available].sort((a, b) => newestFirst(a.task, b.task)).map((it) => it.task.id), [available]);
   const lists = useMemo(() => buildAgendaLists(todo, all, availableIds, tree), [todo, all, availableIds, tree]);
-  const maxRows = useVisibleRows();
+  const windowRows = useVisibleRows();
+  const maxRows = rowCap === undefined ? windowRows : Math.min(windowRows, rowCap);
 
   // `chosen` is what the title says; `shown` is what the list holds — it trails
   // `chosen` by the fade-out, so the old rows can leave before the new ones come

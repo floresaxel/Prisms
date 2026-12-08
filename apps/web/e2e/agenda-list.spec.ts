@@ -147,6 +147,9 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  // the five-day view keeps the list in a column of its own, as tall as the
+  // calendar; the week views share it with the note and give it fewer rows
+  await page.getByTestId('span-5').click();
   await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(17);
 
   // ── To schedule, by default: limited to 10 rows, no bar, a fade below ──

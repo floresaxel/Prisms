@@ -13,12 +13,17 @@ import { describe, expect, it } from 'vitest';
 import {
   agendaLayout,
   DAY_SPANS,
+  fitHourPx,
   GUTTER_W,
   isDaySpan,
+  itemTextFit,
+  MAX_HOUR_PX,
   MIN_DAY_W,
+  MIN_HOUR_PX,
   NARROW_W,
-  PANEL_W,
+  panelWidthFor,
   rowLengthOf,
+  SIDE_FROM_SPAN,
   STACK_W,
 } from '../src/agenda-layout';
 
@@ -37,17 +42,18 @@ describe('where the side panels go', () => {
   });
 
   it('also stacks when flanking would cost day columns the full width could show', () => {
-    // 1199px: beside the calendar only 6 of 7 days fit, underneath it all 7 do —
+    // 1060px: beside the calendar only 4 of 5 days fit, underneath it all 5 do —
     // a squeezed week is worse than a full-width one, so it stacks.
-    const l = agendaLayout(1199, 7);
+    const l = agendaLayout(1060, 5);
     expect(l.stacked).toBe(true);
-    expect(l.shownDays).toBe(7);
+    expect(l.shownDays).toBe(5);
   });
 
   it('keeps the three-column layout when it can show the whole span', () => {
-    const l = agendaLayout(1299, 7);
+    const l = agendaLayout(1299, 5);
     expect(l.stacked).toBe(false);
-    expect(l.shownDays).toBe(7);
+    expect(l.side).toBe(false);
+    expect(l.shownDays).toBe(5);
   });
 
   it('stops them sharing a row below the narrow width', () => {
@@ -60,6 +66,32 @@ describe('where the side panels go', () => {
     // would be worse than being briefly wrong on a genuinely narrow window.
     const l = agendaLayout(0, 7);
     expect(l).toMatchObject({ stacked: false, narrow: false, perRow: 7, shownDays: 7 });
+  });
+});
+
+describe('the week views keep both panels in one column on the left', () => {
+  it('uses the left column for a week and for two weeks', () => {
+    // 1199px: three columns would squeeze the week to 6 days; one column of
+    // panels on the left leaves room for all 7, so nothing has to move below.
+    for (const span of [7, 14]) {
+      const l = agendaLayout(1199, span);
+      expect(l).toMatchObject({ side: true, stacked: false, perRow: 7 });
+    }
+  });
+
+  it('never for the shorter spans, which keep note · calendar · list', () => {
+    for (const span of SPANS.filter((s) => s < SIDE_FROM_SPAN)) {
+      for (let width = 0; width <= 2000; width += 10) expect(agendaLayout(width, span).side).toBe(false);
+    }
+  });
+
+  it('gives way to stacking on a window too narrow for it', () => {
+    const l = agendaLayout(STACK_W - 1, 7);
+    expect(l).toMatchObject({ side: false, stacked: true });
+  });
+
+  it('is the roomy default before the first measurement', () => {
+    expect(agendaLayout(0, 14).side).toBe(true);
   });
 });
 
@@ -76,7 +108,7 @@ describe('how many days survive', () => {
       for (const span of SPANS) {
         const l = agendaLayout(width, span);
         const rowLength = rowLengthOf(span);
-        const beside = Math.min(rowLength, Math.max(1, Math.floor(Math.max(0, width - PANEL_W - GUTTER_W) / MIN_DAY_W)));
+        const beside = Math.min(rowLength, Math.max(1, Math.floor(Math.max(0, width - panelWidthFor(span) - GUTTER_W) / MIN_DAY_W)));
         // never flank the calendar when stacking would have shown strictly more
         if (!l.stacked) expect(l.perRow).toBeGreaterThanOrEqual(beside);
         if (l.stacked === false) expect(beside).toBe(l.perRow);
@@ -117,7 +149,7 @@ describe('the columns always fit — the no-horizontal-scroll guarantee', () => 
     for (let width = 200; width <= 2000; width += 10) {
       for (const span of SPANS) {
         const l = agendaLayout(width, span);
-        const calWidth = (l.stacked ? width : width - PANEL_W) - GUTTER_W;
+        const calWidth = (l.stacked ? width : width - panelWidthFor(span)) - GUTTER_W;
         expect(l.perRow).toBeGreaterThanOrEqual(1);
         expect(l.perRow).toBeLessThanOrEqual(rowLengthOf(span));
         // one column can be squeezed under the minimum (there is nothing left to
@@ -125,6 +157,50 @@ describe('the columns always fit — the no-horizontal-scroll guarantee', () => 
         if (l.perRow > 1) expect(l.perRow * MIN_DAY_W).toBeLessThanOrEqual(calWidth);
       }
     }
+  });
+});
+
+describe('the hour height that fits the page in the window', () => {
+  it('is the natural 44px when there is room for it', () => {
+    expect(fitHourPx(2000, 1, 16, 30)).toBe(MAX_HOUR_PX);
+  });
+
+  it('shrinks so every row ends on screen', () => {
+    // a two-week view in ~750px: two grids of 16 hours, 72px of headers + gap
+    const px = fitHourPx(750, 2, 16, 72);
+    expect(px).toBe(21);
+    expect(2 * 16 * px + 72).toBeLessThanOrEqual(750);
+  });
+
+  it('is whole pixels, and never below the readable minimum', () => {
+    expect(Number.isInteger(fitHourPx(613, 1, 16, 30))).toBe(true);
+    expect(fitHourPx(200, 2, 16, 72)).toBe(MIN_HOUR_PX);
+  });
+
+  it('keeps the natural size when nothing was measured', () => {
+    expect(fitHourPx(0, 1, 16, 30)).toBe(MAX_HOUR_PX);
+    expect(fitHourPx(Number.NaN, 1, 16, 30)).toBe(MAX_HOUR_PX);
+  });
+});
+
+describe('text on a placed item is made small or left out, never cut through', () => {
+  it('stacks every row when they all fit', () => {
+    expect(itemTextFit(23, 1, false)).toBe('full'); // 8 + one 15px line
+    expect(itemTextFit(42, 1, true)).toBe('full'); // + a 17px row of buttons, 2px apart
+    expect(itemTextFit(40, 2, false)).toBe('full'); // time and title while resizing
+  });
+
+  it('goes to one small line when a full one would be cut', () => {
+    expect(itemTextFit(22, 1, false)).toBe('compact');
+    expect(itemTextFit(16, 1, false)).toBe('compact'); // the shortest a block is drawn
+    expect(itemTextFit(41, 1, true)).toBe('compact');
+    expect(itemTextFit(39, 2, false)).toBe('compact');
+  });
+
+  it('shows no text when even the small line would not fit', () => {
+    expect(itemTextFit(14, 1, false)).toBe('compact'); // 2px border + 12px line, exactly
+    expect(itemTextFit(13, 1, false)).toBe('none');
+    expect(itemTextFit(0, 1, false)).toBe('none');
   });
 });
 

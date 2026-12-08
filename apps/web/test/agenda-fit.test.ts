@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  blockedInDay,
   conflictMessage,
   fitProblems,
   laneLayout,
@@ -133,6 +134,21 @@ describe('the free stretches of one day', () => {
 
   it('has nothing to draw when nothing is free', () => {
     expect(regionsInDay([], dayStart, GRID)).toEqual([]);
+  });
+});
+
+describe('the blocked-off stretches of one day', () => {
+  it('is everything the free stretches leave', () => {
+    expect(blockedInDay([{ startMin: 120, endMin: 180 }, { startMin: 240, endMin: 840 }], 960)).toEqual([
+      { startMin: 0, endMin: 120 },
+      { startMin: 180, endMin: 240 },
+      { startMin: 840, endMin: 960 },
+    ]);
+  });
+
+  it('is the whole day when nothing fits, and nothing when it all does', () => {
+    expect(blockedInDay([], 960)).toEqual([{ startMin: 0, endMin: 960 }]);
+    expect(blockedInDay([{ startMin: 0, endMin: 960 }], 960)).toEqual([]);
   });
 });
 

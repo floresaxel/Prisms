@@ -3,7 +3,10 @@
  * in the middle, a task panel on the RIGHT (components/AgendaTaskList.tsx): one
  * limited, scrolling list whose title is a dropdown of which tasks it shows — To
  * schedule (unplaced tasks, the default), Available now, All tasks, Unassigned or
- * one project's. Hairline-separated rows, each with a three-dot grip at its
+ * one project's. In the week views (7 days, 2 weeks) both panels share ONE
+ * column on the left instead — the list on top, the note (without its day log)
+ * under it. The hour height shrinks as needed so the whole page fits the window.
+ * Hairline-separated rows, each with a three-dot grip at its
  * trailing edge to say it picks up. Every row drags onto the week: while dragging,
  * the valid time windows (core `validWindowsFor`, greedy mode) light up and
  * everything else dims; dropping in a valid slot creates a committed block.
@@ -28,7 +31,7 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import {
   addDays,
@@ -60,8 +63,8 @@ import {
   type CommandContext,
 } from '@prisms/ui';
 
-import { conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
-import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, isDaySpan } from '../agenda-layout';
+import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
+import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitHourPx, isDaySpan, itemTextFit, MAX_HOUR_PX } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
@@ -75,9 +78,8 @@ import { useMeasuredWidth } from '../use-measured-width';
 
 const GRID_START_HOUR = 6;
 const GRID_END_HOUR = 22;
-const HOUR_PX = 44;
+const HOURS = GRID_END_HOUR - GRID_START_HOUR;
 const MS_PER_MIN = 60_000;
-const BODY_HEIGHT = (GRID_END_HOUR - GRID_START_HOUR) * HOUR_PX;
 const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -95,17 +97,32 @@ interface DragState {
   originX: number;
   originY: number;
   /**
-   * How far into the item the pointer grabbed it, in minutes. A block held by
-   * its middle keeps that hold: the outline stays under the hand rather than
-   * snapping its top up to the cursor. Always 0 for a fresh task, which has no
-   * shape on the grid yet to hold.
+   * How far below the item's top the pointer holds it, in minutes: always half
+   * its length, because the held item is centred on the cursor (as a calendar
+   * does). The outline of where it would land is worked out from the same
+   * offset, so the slot outlined is the one centred under the hand.
    */
   grabOffsetMin: number;
+  /** The floating copy's width: the block it will become is a day column wide. */
+  ghostW: number;
+  /** Grey like a placed block whose task reaches no vision (§12.2). */
+  grey: boolean;
 }
 
-/** Offset from the cursor so the card never sits under the pointer itself. */
-const GHOST_DX = 14;
-const GHOST_DY = 12;
+/** A day column's width when none can be measured (tests, first frame). */
+const GHOST_FALLBACK_W = 140;
+
+/** "45m", "1h", "1h 30m" — the length a floating block will take on the grid. */
+function fmtGhostLength(ms: number): string {
+  const min = Math.max(0, Math.round(ms / MS_PER_MIN));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+/** Height of a block of `ms` at `hourPx` an hour, as the grid draws it (never under 16px, never past the day). */
+const blockPx = (ms: number, hourPx: number) => Math.min(HOURS * hourPx, Math.max(16, (ms / MS_PER_MIN / 60) * hourPx));
 
 /** How far (px) a press has to travel before it counts as a drag, not a click. */
 const CLICK_SLOP = 4;
@@ -125,6 +142,57 @@ interface DraftSlot {
   startMin: number;
   endMin: number;
   phase: 'sizing' | 'naming';
+}
+
+/**
+ * An hour's height on the grid, sized so the whole calendar — every row of it —
+ * ends at the bottom of the window rather than below it (agenda-layout
+ * `fitHourPx`). Measured off the page: how far down the scrolling content the
+ * calendar starts, and what a grid holds that is not hours (its day header and
+ * borders, the gap between rows). Remeasured when the window or the layout
+ * changes; outside the app shell (unit tests) it stays at the natural size.
+ */
+function useFitHourPx(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number): number {
+  const [hourPx, setHourPx] = useState(MAX_HOUR_PX);
+  const current = useRef(hourPx);
+  current.current = hourPx;
+  useLayoutEffect(() => {
+    const fit = () => {
+      const cal = calRef.current;
+      const content = cal?.closest<HTMLElement>('.px-content');
+      const grid = cal?.querySelector<HTMLElement>('.px-cal-grid');
+      if (!cal || !content || !grid) return;
+      const perRow = grid.offsetHeight - HOURS * current.current; // header + borders
+      const gap = parseFloat(getComputedStyle(grid.parentElement ?? grid).rowGap) || 0;
+      const top = cal.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+      const avail = content.clientHeight - top - (parseFloat(getComputedStyle(content).paddingBottom) || 0);
+      setHourPx(fitHourPx(avail, rows, HOURS, rows * perRow + (rows - 1) * gap));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [calRef, rows, width]);
+  return hourPx;
+}
+
+/** A grid's day header plus its borders, and the gap between two grids (theme.css). */
+const COL_CHROME_PX = 30;
+const ROW_GAP_PX = 12;
+/** What the note under the list keeps at the least (week views), with the gap above it. */
+const SIDE_NOTE_MIN_PX = 230 + 18;
+/** The list card's own header and padding, and roughly one (two-line) row. */
+const LIST_CHROME_PX = 52;
+const LIST_ROW_PX = 52;
+
+/**
+ * How many rows the list may show beside a calendar `calHeight` tall, so it
+ * never runs past the calendar's end (and so below the window): all of that
+ * height in the three-column views, what the note under it leaves in the left
+ * column of the week views. At least three rows; the list scrolls for the rest.
+ */
+function listRowsBeside(calHeight: number, side: boolean): number {
+  const room = calHeight - (side ? SIDE_NOTE_MIN_PX : 0) - LIST_CHROME_PX;
+  return Math.max(3, Math.floor(room / LIST_ROW_PX));
 }
 
 function fmtHour(h: number): string {
@@ -267,7 +335,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
 
   const [viewRef, width] = useMeasuredWidth();
-  const { stacked, narrow, perRow, rowCount, shownDays } = agendaLayout(width, span);
+  const { stacked, narrow, perRow, rowCount, shownDays, side } = agendaLayout(width, span);
+  const hourPx = useFitHourPx(calRef, rowCount, width);
+  const bodyHeight = HOURS * hourPx;
+  /** The whole calendar's height: what the panels beside it are held to. */
+  const calHeight = rowCount * (bodyHeight + COL_CHROME_PX) + (rowCount - 1) * ROW_GAP_PX;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
@@ -318,7 +390,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   useEffect(() => {
     if (!resize) return;
     const onMove = (e: MouseEvent) => {
-      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / HOUR_PX) * 60) / snap) * snap);
+      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / hourPx) * 60) / snap) * snap);
       const minEnd = resize.startInstant + snap * MS_PER_MIN;
       setResizeEnd(asEpochMillis(Math.max(minEnd, localInstant(resize.date, GRID_START_HOUR, tz, endMin))));
     };
@@ -336,7 +408,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [resize, commands, snap, tz]);
+  }, [resize, commands, snap, tz, hourPx]);
 
   const days = useMemo(() => {
     const base = addDays(bucketDate(now, 0, tz), pageOffset * shownDays);
@@ -422,15 +494,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function place(start: Instant, end: Instant, date: string): { top: number; height: number; clipPx: number } | null {
     if (bucketDate(start, 0, tz) !== date) return null;
     const base = localInstant(date, GRID_START_HOUR, tz);
-    const rawTop = ((start - base) / MS_PER_MIN / 60) * HOUR_PX;
-    const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * HOUR_PX);
-    if (rawBottom <= 0 || rawTop >= BODY_HEIGHT) return null; // wholly outside the shown hours
-    const top = Math.min(Math.max(0, rawTop), BODY_HEIGHT - 16);
-    const height = Math.max(16, Math.min(BODY_HEIGHT, rawBottom) - top);
+    const rawTop = ((start - base) / MS_PER_MIN / 60) * hourPx;
+    const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * hourPx);
+    if (rawBottom <= 0 || rawTop >= bodyHeight) return null; // wholly outside the shown hours
+    const top = Math.min(Math.max(0, rawTop), bodyHeight - 16);
+    const height = Math.max(16, Math.min(bodyHeight, rawBottom) - top);
     return { top, height, clipPx: top - rawTop };
   }
 
-  function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent) {
+  /** A day column's width right now, less the block's side margins. */
+  function dayColumnWidth(): number {
+    const col = calRef.current?.querySelector<HTMLElement>('.px-cal-days > .px-cal-col');
+    const w = col ? col.getBoundingClientRect().width - 6 : 0;
+    return w >= 40 ? w : GHOST_FALLBACK_W;
+  }
+
+  function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent, grey: boolean) {
+    const ghostW = dayColumnWidth();
     setDrag({
       taskId: task.id,
       durationMs: task.estimateMinutes * MS_PER_MIN,
@@ -438,14 +518,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       title,
       originX: e.clientX,
       originY: e.clientY,
-      grabOffsetMin: 0, // a list row has no height on the grid to hold on to
+      grabOffsetMin: task.estimateMinutes / 2, // held by its middle
+      ghostW,
+      grey,
     });
   }
   // The side list is memoised (a drag re-renders this screen once per snap line):
   // hand it a grab handler that never changes, calling the latest one.
   const grabLatest = useRef(startTaskDrag);
   grabLatest.current = startTaskDrag;
-  const grabRow = useCallback((t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e), []);
+  // an Inbox item has no vision yet, so its block will land grey
+  const grabRow = useCallback(
+    (t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e, t.kind === 'activity'),
+    [],
+  );
 
   /** Drag lookup over EVERYTHING listed, not just `tasksById` — that map is the
    *  scheduler's view (estimated tasks only), so a block on an estimate-less task
@@ -459,22 +545,27 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (block.anchored) return; // I7: anchored blocks refuse the drag
     const task = schedulableById.get(block.taskId);
     if (!task) return;
-    // the block's TRUE top: a block clipped at the grid's first hour reports how much was cut
-    const el = e.currentTarget as HTMLElement;
-    const top = el.getBoundingClientRect().top - Number(el.dataset.clipPx ?? 0);
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    // the block's OWN length: a block resized to 2h stays 2h when moved,
+    // rather than snapping back to the task's estimate
+    const durationMs = block.endsAt - block.startsAt;
     setDrag({
       taskId: block.taskId,
       blockId: block.id,
-      // the block's OWN length: a block resized to 2h stays 2h when moved,
-      // rather than snapping back to the task's estimate
-      durationMs: block.endsAt - block.startsAt,
+      durationMs,
       valid: validWindowsFor(task, agenda.input),
       title: block.title,
       originX: e.clientX,
       originY: e.clientY,
-      grabOffsetMin: ((e.clientY - top) / HOUR_PX) * 60,
+      grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
+      ghostW: rect.width >= 40 ? rect.width : dayColumnWidth(),
+      grey: !block.justified,
     });
   }
+
+  /** Where the floating block's top-left sits for a pointer at (x, y): centred on it. */
+  const ghostAt = (d: DragState, x: number, y: number) =>
+    `translate3d(${Math.round(x - d.ghostW / 2)}px, ${Math.round(y - blockPx(d.durationMs, hourPx) / 2)}px, 0)`;
 
   /**
    * The card that follows the cursor. Positioned IMPERATIVELY on mousemove: the
@@ -488,14 +579,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
       if (!el) return;
-      el.style.transform = `translate3d(${e.clientX + GHOST_DX}px, ${e.clientY + GHOST_DY}px, 0)`;
+      el.style.transform = ghostAt(drag, e.clientX, e.clientY);
       // a placed block's card waits until the press is really a drag, so a
       // plain click (which selects it) does not flash a card
       if (Math.abs(e.clientX - drag.originX) > CLICK_SLOP || Math.abs(e.clientY - drag.originY) > CLICK_SLOP) el.style.visibility = 'visible';
     };
     window.addEventListener('mousemove', onMove);
     return () => window.removeEventListener('mousemove', onMove);
-  }, [drag]);
+  }, [drag, hourPx]);
 
   /**
    * The hours work may land in, over the DISPLAYED days rather than the
@@ -550,6 +641,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     () => (drag ? days.map((d) => regionsInDay(drag.valid, localInstant(d, GRID_START_HOUR, tz), BODY_MINUTES)) : null),
     [drag, days, tz],
   );
+  /** …and the rest of each day: where it does not fit, drawn as stripes. */
+  const blockedRegions = useMemo(() => fitRegions?.map((r) => blockedInDay(r, BODY_MINUTES)) ?? null, [fitRegions]);
 
   /**
    * Pointer → the snapped start it means, as minutes from the top of the grid.
@@ -558,7 +651,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * the bottom, exactly as an equivalent block would.
    */
   const minutesAt = (clientY: number, rectTop: number, d: DragState): number =>
-    snapMinutes(pointerMinutes(clientY, rectTop, HOUR_PX, d.grabOffsetMin), snap, BODY_MINUTES - snap);
+    snapMinutes(pointerMinutes(clientY, rectTop, hourPx, d.grabOffsetMin), snap, BODY_MINUTES - snap);
 
   /** Minutes from the top of the grid → the instant that reads as on `date`. */
   const instantAt = (date: string, minutes: number): Instant => localInstant(date, GRID_START_HOUR, tz, minutes);
@@ -651,12 +744,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function startDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
     if (e.button !== 0 || drag || resize) return;
     const t = e.target as HTMLElement;
-    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.classList.contains('px-cal-entry');
+    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry') !== null;
     if (!empty) return;
     e.preventDefault(); // no text selection while sizing — and focus stays put, so…
     if (draftRef.current?.phase === 'naming') void commitDraft(); // …a draft being named is kept, not dropped
     const bodyTop = e.currentTarget.getBoundingClientRect().top;
-    const raw = ((e.clientY - bodyTop) / HOUR_PX) * 60;
+    const raw = ((e.clientY - bodyTop) / hourPx) * 60;
     const startMin = Math.min(BODY_MINUTES - snap, Math.max(0, Math.floor(raw / snap) * snap));
     draftPress.current = { anchorMin: startMin, bodyTop, startY: e.clientY, moved: false };
     setSelectedBlockId(null);
@@ -674,7 +767,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       if (!p || !d) return;
       if (!p.moved && Math.abs(e.clientY - p.startY) <= CLICK_SLOP) return;
       p.moved = true;
-      const raw = ((e.clientY - p.bodyTop) / HOUR_PX) * 60;
+      const raw = ((e.clientY - p.bodyTop) / hourPx) * 60;
       const [startMin, endMin] =
         raw >= p.anchorMin
           ? [p.anchorMin, Math.min(BODY_MINUTES, Math.max(p.anchorMin + snap, Math.ceil(raw / snap) * snap))]
@@ -695,7 +788,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [sizing, snap]);
+  }, [sizing, snap, hourPx]);
+
+  /**
+   * The slot the held item would snap onto right now (null while the pointer is
+   * off the week): its times and any clash, shown on the floating block and the
+   * outline alike, so the two always agree.
+   */
+  const held = (() => {
+    const date = previewCol === null ? undefined : days[previewCol];
+    if (!drag || date === undefined || previewMin === null) return null;
+    const problems = problemsAt(instantAt(date, previewMin), drag);
+    const durMin = drag.durationMs / MS_PER_MIN;
+    return {
+      problems,
+      clash: conflictMessage(problems),
+      label: `${fmtGridClock(GRID_START_HOUR, previewMin)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin)}`,
+    };
+  })();
 
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
@@ -735,7 +845,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <div className="px-ag-bar">
-        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — the free stretches glow. Drag a task by its top to move it, by its bottom edge to change how long.</span>
+        <span className="px-page-sub">Click an empty slot to add a task there, or drag one from the list — time it can't take is striped. Drag a task by its top to move it, by its bottom edge to change how long.</span>
         <div className="px-ag-legend">
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--committed" />Committed</span>
           <span className="px-lg"><span className="px-ag-sw px-ag-sw--anchored" />Anchored 🔒</span>
@@ -747,12 +857,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <div
-        className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}`}
+        className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${side ? ' px-agenda--side' : ''}`}
         data-testid="agenda-layout"
-        data-layout={stacked ? (narrow ? 'narrow' : 'stack') : 'cols'}
-        style={drag || resize || sizing ? { userSelect: 'none' } : undefined}
+        data-layout={stacked ? (narrow ? 'narrow' : 'stack') : side ? 'side' : 'cols'}
+        data-hour-px={hourPx}
+        style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* journal / scheduled-task tags panel (left) */}
+        {/* journal / scheduled-task tags panel (left). In the week views it is
+            the lower half of the left column, under the list: the note alone,
+            without the day's clocked log, and it scrolls inside its card. */}
         <div className="px-agenda-journal">
           {selectedBlock ? (
             <>
@@ -768,7 +881,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // (export, delete) belongs to the Journal screen. NoteSwap holds the
             // outgoing day on screen long enough to fade it out.
             <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" />
+              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={!side} />
             </NoteSwap>
           )}
         </div>
@@ -779,9 +892,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         <div className="px-cal-rows">
         {shownRows.map((rowDays, r) => (
         <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
-          <div className="px-cal-gutter" style={{ height: BODY_HEIGHT }}>
+          <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
-              <div key={i} className="px-cal-hour-label" style={{ top: i * HOUR_PX }}>{fmtHour(GRID_START_HOUR + i)}</div>
+              <div key={i} className="px-cal-hour-label" style={{ top: i * hourPx }}>{fmtHour(GRID_START_HOUR + i)}</div>
             ))}
           </div>
 
@@ -798,7 +911,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // The drop preview belongs to whichever column the pointer is over:
             // minutes from the top of the grid, and the hour that contains them.
             const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
-            const previewHour = preview === null ? -1 : GRID_START_HOUR + Math.floor(preview / 60);
             return (
             <div
               key={date}
@@ -831,13 +943,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               <div
                 className="px-cal-col-body"
                 data-testid={tid(`day-body-${col}`)}
-                style={{ height: BODY_HEIGHT }}
+                style={{ height: bodyHeight }}
                 title={!live || drag || resize || draft ? undefined : 'Click or drag to add a task here'}
                 onMouseDown={live ? (e) => startDraft(e, col, date) : undefined}
               >
                 {/* hour grid lines */}
                 {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
-                  <div key={i} className="px-cal-line" style={{ top: i * HOUR_PX }} />
+                  <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
                 ))}
 
                 {/* the current time, calendar-style: a red rule with a dot at
@@ -850,7 +962,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     data-now-min={Math.floor(nowMin)}
                     role="img"
                     aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
-                    style={{ top: (nowMin / 60) * HOUR_PX }}
+                    style={{ top: (nowMin / 60) * hourPx }}
                   />
                 )}
 
@@ -859,8 +971,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   const p = place(e.startsAt, e.endsAt, date);
                   if (p === null) return null;
                   return (
-                    <div key={e.id} className="px-cal-entry" style={{ top: p.top, height: p.height }} title={`${e.title} (logged)`}>
-                      {e.title}
+                    <div
+                      key={e.id}
+                      className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
+                      style={{ top: p.top, height: p.height }}
+                      title={`${e.title} (logged)`}
+                    >
+                      {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
                     </div>
                   );
                 })}
@@ -874,6 +991,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   const problems = problemsByBlock.get(b.id) ?? [];
                   const clash = conflictMessage(problems);
                   const { lane, lanes: laneCount } = lanes.get(b.id) ?? { lane: 0, lanes: 1 };
+                  // Text that does not fit is made small or left out, never cut
+                  // through: stacked rows when they all fit, else one small line.
+                  const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
                   const cls = [
                     'px-cal-block',
                     b.status === 'suggested' ? 'px-cal-block--suggested' : '',
@@ -881,6 +1001,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     !b.justified ? 'px-cal-block--unjustified' : '',
                     b.anchored ? 'px-cal-block--anchored' : '',
                     clash ? 'px-cal-block--clash' : '',
+                    fit !== 'full' ? 'px-cal-block--compact' : '',
                   ].filter(Boolean).join(' ');
                   return (
                     <div
@@ -889,6 +1010,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       data-testid={tid(`block-${b.id}`)}
                       data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
                       data-conflict={clash ? 'true' : 'false'}
+                      data-text-fit={fit}
                       data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
                       style={{
                         top: p.top,
@@ -916,7 +1038,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       {b.status === 'committed' && !b.anchored && (
                         <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
                       )}
-                      {resizing && (
+                      {resizing && fit !== 'none' && (
                         <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
                           {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
                           {' – '}
@@ -929,8 +1051,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                           <Ic name="alert" title={clash} />
                         </span>
                       )}
-                      <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
-                      {b.superseded && (
+                      {fit !== 'none' && (
+                        <span className="px-cal-block-title">{b.anchored && <span aria-label="anchored">🔒 </span>}{b.title}</span>
+                      )}
+                      {b.superseded && fit !== 'none' && (
                         <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
                       )}
                       {b.status === 'suggested' && (
@@ -970,8 +1094,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     data-start-min={draft.startMin}
                     data-end-min={draft.endMin}
                     style={{
-                      top: (draft.startMin / 60) * HOUR_PX,
-                      height: Math.max(draft.phase === 'naming' ? 40 : 16, ((draft.endMin - draft.startMin) / 60) * HOUR_PX),
+                      top: (draft.startMin / 60) * hourPx,
+                      height: Math.max(draft.phase === 'naming' ? 40 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
                     }}
                   >
                     <span className="px-cal-draft-time">
@@ -1023,53 +1147,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       void dropAt(instantAt(date, min), e.clientX, e.clientY);
                     }}
                   >
-                    {/* where it fits: ONE glowing outline per continuous free
-                        stretch, not a stack of hour-sized rectangles. */}
-                    {(fitRegions?.[col] ?? []).map((r) => (
+                    {/* where it does NOT fit — out of hours or already taken —
+                        as faint grey stripes drifting diagonally; where it does
+                        fit is left plain, so the week stays quiet. ONE shape per
+                        continuous stretch, not a stack of hour rectangles. */}
+                    {(blockedRegions?.[col] ?? []).map((r) => (
                       <div
                         key={r.startMin}
-                        className="px-cal-free"
-                        data-testid={`free-${col}-${r.startMin}`}
+                        className="px-cal-blocked"
+                        data-testid={`blocked-${col}-${r.startMin}`}
                         data-span-min={r.endMin - r.startMin}
                         aria-hidden="true"
-                        style={{ top: (r.startMin / 60) * HOUR_PX, height: ((r.endMin - r.startMin) / 60) * HOUR_PX }}
+                        style={{ top: (r.startMin / 60) * hourPx, height: ((r.endMin - r.startMin) / 60) * hourPx }}
                       />
                     ))}
 
-                    {/* the hour the drop would fall in */}
-                    {previewHour >= 0 && (
+                    {/* the slot it would snap onto: a rounded outline, nothing
+                        else — the floating block above says what and when */}
+                    {preview !== null && held && (
                       <div
-                        className="px-cal-hot"
-                        data-testid={`hot-hour-${col}`}
-                        data-hour={previewHour}
+                        className={`px-cal-preview${held.clash ? ' px-cal-preview--clash' : ''}`}
+                        data-testid={`drop-preview-${col}`}
+                        data-start-min={preview}
+                        data-conflict={held.clash ? 'true' : 'false'}
+                        data-problems={held.problems.join(' ')}
                         aria-hidden="true"
-                        style={{ top: (previewHour - GRID_START_HOUR) * HOUR_PX, height: HOUR_PX }}
+                        style={{ top: (preview / 60) * hourPx, height: blockPx(drag.durationMs, hourPx) }}
                       />
                     )}
-
-                    {/* what the drop would make, drawn where it would go */}
-                    {preview !== null && (() => {
-                      const durMin = drag.durationMs / MS_PER_MIN;
-                      const problems = problemsAt(instantAt(date, preview), drag);
-                      const clash = conflictMessage(problems);
-                      return (
-                        <div
-                          className={`px-cal-preview${clash ? ' px-cal-preview--clash' : ''}`}
-                          data-testid={`drop-preview-${col}`}
-                          data-start-min={preview}
-                          data-conflict={clash ? 'true' : 'false'}
-                          data-problems={problems.join(' ')}
-                          aria-hidden="true"
-                          style={{ top: (preview / 60) * HOUR_PX, height: Math.max(16, (durMin / 60) * HOUR_PX) }}
-                        >
-                          <span className="px-cal-preview-time">
-                            {clash && <Ic name="alert" className="px-cal-preview-warn" />}
-                            {fmtGridClock(GRID_START_HOUR, preview)} – {fmtGridClock(GRID_START_HOUR, preview + durMin)}
-                          </span>
-                          <span className="px-cal-preview-title">{drag.title}</span>
-                        </div>
-                      );
-                    })()}
                   </div>
                 )}
               </div>
@@ -1082,9 +1187,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-        {/* the task list (right): its title picks which list — every row drags onto the week */}
+        {/* the task list (right; top-left in the week views): its title picks which list — every row drags onto the week */}
         <div className="px-agenda-todo">
           <AgendaTaskList
+            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
             todo={agenda.todo}
             all={agenda.allTasks}
             now={now}
@@ -1096,22 +1202,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-      {/* The grabbed item, following the cursor until it is dropped. `pointer-events:
-          none` is load-bearing: without it the card sits under the pointer and eats
-          the mouseup that the calendar cell needs to receive the drop. */}
+      {/* The grabbed item as the block it will become — a day column wide, its
+          length tall, drawn a little larger and see-through — centred on the
+          cursor until it is dropped; over the week it says when it would land.
+          `pointer-events: none` is load-bearing: without it the block sits under
+          the pointer and eats the mouseup the calendar needs to receive the drop. */}
       {drag && (
         <div
           ref={ghostRef}
-          className="px-drag-ghost"
+          className={`px-drag-ghost${drag.grey ? ' px-drag-ghost--grey' : ''}${held?.clash ? ' px-drag-ghost--clash' : ''}`}
           data-testid="drag-ghost"
           aria-hidden="true"
           style={{
-            transform: `translate3d(${drag.originX + GHOST_DX}px, ${drag.originY + GHOST_DY}px, 0)`,
+            width: drag.ghostW,
+            height: blockPx(drag.durationMs, hourPx),
+            transform: ghostAt(drag, drag.originX, drag.originY),
             visibility: drag.blockId ? 'hidden' : undefined,
           }}
         >
-          <span className="px-drag-ghost-title">{drag.title}</span>
-          <span className="px-drag-ghost-dur">{Math.round(drag.durationMs / MS_PER_MIN)}m</span>
+          <div className="px-drag-ghost-block">
+            {held && (
+              <span className="px-drag-ghost-time" data-testid="drag-ghost-time">
+                {held.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
+                {held.label}
+              </span>
+            )}
+            <span className="px-drag-ghost-title">{drag.title}</span>
+            {!held && <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>}
+          </div>
         </div>
       )}
     </section>
