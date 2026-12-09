@@ -23,7 +23,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -108,7 +108,15 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
   const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'deleted'>('byproject');
-  const [panelRef, swap] = useTabSwap();
+  // By project portals its List | Columns toggle into the tab row's end, so that
+  // slot blurs out and in with the panel rather than popping as tabs change.
+  const tabsEndRef = useRef<HTMLDivElement | null>(null);
+  const [tabsEnd, setTabsEnd] = useState<HTMLDivElement | null>(null);
+  const tabsEndSlot = useCallback((el: HTMLDivElement | null) => {
+    tabsEndRef.current = el;
+    setTabsEnd(el);
+  }, []);
+  const [panelRef, swap] = useTabSwap(tabsEndRef);
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
   // kept when you leave Tasks mid-sentence (see drafts.ts)
   const [title, setTitle] = usePersistedText('tasks.capture');
@@ -152,7 +160,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // screen's state, so it holds across the By project / By status tabs and resets
   // when you leave Tasks. A project that has since gone away falls back to Inbox.
   const [captureTo, setCaptureTo] = useState('');
-  const [tabsEnd, setTabsEnd] = useState<HTMLDivElement | null>(null);
   const captureTarget = targets.find((t) => t.id === captureTo) ?? null;
   // Choosing where captures go moves focus on, so Enter captures: to Capture when a
   // title is typed, else back to the title field to type one first.
@@ -245,7 +252,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         </button>
       </div>
         {/* By project's List | Columns toggle lands here, beside the tabs */}
-        <div ref={setTabsEnd} className="px-tabs-end" />
+        <div ref={tabsEndSlot} className="px-tabs-end" />
       </div>
 
       <div ref={panelRef} role="tabpanel" style={tab === 'byproject' ? undefined : { maxWidth: 900 }}>
