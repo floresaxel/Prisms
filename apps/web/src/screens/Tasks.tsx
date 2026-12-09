@@ -326,7 +326,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                         <div className="px-t-main">
                           <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}>
                             <EditableTitle node={b.task} commands={commands} />
-                            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+                            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
                           </div>
                           <DueLine date={b.task.due_date} todayDate={todayDate} />
                         </div>
@@ -349,7 +349,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                     <div className="px-t-main">
                       <div className="px-t-title">
                         <EditableTitle node={a} commands={commands} />
-                        {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+                        {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
                       </div>
                       <DueLine date={a.due_date} todayDate={todayDate} />
                     </div>
@@ -735,7 +735,7 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={activity} commands={commands} />
-          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
         </div>
         <DueLine date={activity.due_date} todayDate={todayDate} />
       </div>
@@ -774,7 +774,7 @@ function AvailableStatusRow({ item, running, todayDate, commands, detail, onChec
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={item.task} commands={commands} />
-          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
         </div>
         <div className="px-t-meta">
           {item.projectTitle && <span className="px-proj"><PentagonTone projectId={item.projectId} />{item.projectTitle}</span>}
@@ -810,7 +810,7 @@ function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands,
         <div className="px-t-main">
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}>
             <EditableTitle node={task} commands={commands} />
-            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+            {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
           </div>
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}

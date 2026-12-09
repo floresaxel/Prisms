@@ -744,7 +744,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
             title={universallyPinned ? 'Unpin from top of lists' : 'Pin to top of lists'}
             onClick={toggleUniversalPin}
           >
-            <Ic name="pentagon" className={universallyPinned ? 'px-ic px-ic--solid' : 'px-ic'} />
+            <Ic name={universallyPinned ? 'pinned' : 'pentagon'} />
           </button>
           <button type="button" className="px-td-x" aria-label="Close" onClick={onClose}><Ic name="x" /></button>
         </span>

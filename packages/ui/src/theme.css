@@ -4101,9 +4101,10 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-ic--solid { fill: currentColor; }
 .px-t-pinned {
   display: inline-flex; align-items: center; vertical-align: middle;
-  margin-left: 6px; color: var(--px-accent); opacity: 0.85;
+  margin-left: 6px; color: var(--px-faint);
 }
-.px-t-pinned .px-ic { width: 11px; height: 11px; }
+/* the double pentagon (`i-pinned`): outline + solid core, grey so it marks without competing */
+.px-t-pinned .px-ic { width: 12px; height: 12px; }
 
 /* --- Tasks > By date dynamic height wrapper ----------------------------------- */
 .px-bydate-fit { width: 100%; }
