@@ -46,7 +46,7 @@ const ROUTE: Partial<Record<NavKey, string>> = {
   vision: '/vision',
   roadmap: '/roadmap',
   projects: '/projects',
-  dashboard: '/dashboard',
+  dashboard: '/analytics',
   automations: '/automations',
   settings: '/settings',
 };

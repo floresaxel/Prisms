@@ -273,16 +273,30 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
                 <tr><th>Habit</th><th>Completion</th><th>Avg / day</th><th>Streak</th><th>Best</th><th>Done days</th></tr>
               </thead>
               <tbody>
-                {histories.map(({ view, history }) => (
-                  <tr key={view.habit.id} data-testid={`habit-review-row-${view.habit.id}`} data-state={picked === view.habit.id ? 'on' : undefined}>
-                    <td>{view.habit.title}<span className="px-hr-per">{view.quota ? ` · ${formatMinutes(view.quota.quotaMinutes).replace(/ 0m$/, '')} / ${PERIOD_NOUN[view.habit.streak_mode]}` : ` · ${view.habit.streak_mode}`}</span></td>
-                    <td>{percent(history.stats.rate)}</td>
-                    <td>{formatMinutes(history.stats.avgMinutesPerDay)}</td>
-                    <td><span className="px-streak" style={{ marginLeft: 0 }}><Ic name="flame" />{view.streak.current}</span></td>
-                    <td>{view.streak.longest}</td>
-                    <td>{history.stats.doneDays}</td>
-                  </tr>
-                ))}
+                {histories.map(({ view, history }) => {
+                  const tc = view.tagConfirmation;
+                  const tcTotal = tc.yes + tc.no + tc.pending;
+                  return (
+                    <tr key={view.habit.id} data-testid={`habit-review-row-${view.habit.id}`} data-state={picked === view.habit.id ? 'on' : undefined}>
+                      <td>
+                        {view.habit.title}
+                        <span className="px-hr-per">
+                          {view.quota ? ` · ${formatMinutes(view.quota.quotaMinutes).replace(/ 0m$/, '')} / ${PERIOD_NOUN[view.habit.streak_mode]}` : ` · ${view.habit.streak_mode}`}
+                        </span>
+                        {tcTotal > 0 && (
+                          <span className="px-hr-per" data-testid={`tagconf-${view.habit.id}`}>
+                            {' · '}✓ {tc.yes}/{tcTotal}{tc.pending > 0 ? ` (${tc.pending} pending)` : ''}
+                          </span>
+                        )}
+                      </td>
+                      <td>{percent(history.stats.rate)}</td>
+                      <td>{formatMinutes(history.stats.avgMinutesPerDay)}</td>
+                      <td><span className="px-streak" style={{ marginLeft: 0 }}><Ic name="flame" />{view.streak.current}</span></td>
+                      <td>{view.streak.longest}</td>
+                      <td>{history.stats.doneDays}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             </div>

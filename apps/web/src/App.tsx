@@ -53,8 +53,8 @@ import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
 import { watchRowExits } from './row-exit';
 import {
   Agenda,
+  Analytics,
   Automations,
-  Dashboard,
   Habits,
   Journal,
   MyDay,
@@ -75,7 +75,7 @@ import { Login } from './screens/Login';
 import { forgetCachedUser, readCachedUser, rememberUser, settleBootSession } from './session-boot';
 import { usePendingSessionReviews } from './session-reviews';
 
-const ROUTES = new Set<Route>(['/', '/tasks', '/agenda', '/habits', '/journal', '/vision', '/roadmap', '/projects', '/dashboard', '/automations', '/review', '/settings']);
+const ROUTES = new Set<Route>(['/', '/tasks', '/agenda', '/habits', '/journal', '/vision', '/roadmap', '/projects', '/analytics', '/automations', '/review', '/settings']);
 
 // Old flat routes → new consolidated route (+ hub tab hash), applied once on boot
 // (D3) so bookmarks and mid-migration deep links never 404. The hub reads the
@@ -89,6 +89,7 @@ const REDIRECTS: Record<string, string> = {
   '/decisions': '/projects#decisions',
   '/rules': '/automations#rules',
   '/blockers': '/automations#blockers',
+  '/dashboard': '/analytics',
 };
 
 /**
@@ -109,7 +110,7 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/vision': { section: 'Plan', page: 'Vision' },
   '/roadmap': { section: 'Plan', page: 'Roadmap' },
   '/projects': { section: 'Plan', page: 'Projects' },
-  '/dashboard': { section: 'Plan', page: 'Dashboard' },
+  '/analytics': { section: 'Plan', page: 'Analytics' },
   '/automations': { section: 'Automate', page: 'Automations' },
   '/review': { section: 'My work', page: 'Review' },
   '/settings': { section: 'Workspace', page: 'Settings' },
@@ -278,7 +279,7 @@ function Shell({
         { key: 'vision', label: 'Vision', href: '/vision', icon: 'eye' },
         { key: 'roadmap', label: 'Roadmap', href: '/roadmap', icon: 'route' },
         { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
-        { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: 'chart' },
+        { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
       ],
     },
     {
@@ -299,7 +300,7 @@ function Shell({
         '/vision': <Vision ctx={ctx} onNavigate={navigate} />,
         '/roadmap': <Roadmap ctx={ctx} onNavigate={navigate} />,
         '/projects': <Projects ctx={ctx} />,
-        '/dashboard': <Dashboard />,
+        '/analytics': <Analytics />,
         '/automations': <Automations ctx={ctx} />,
         '/review': <Review ctx={ctx} />,
         '/settings': <Settings ctx={ctx} />,

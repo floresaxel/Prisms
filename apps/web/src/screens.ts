@@ -25,7 +25,7 @@ export type Route =
   | '/vision'
   | '/roadmap'
   | '/projects'
-  | '/dashboard'
+  | '/analytics'
   | '/automations'
   | '/review'
   | '/settings';
@@ -40,7 +40,7 @@ const modules = {
   '/vision': () => import('./screens/Vision'),
   '/roadmap': () => import('./screens/Roadmap'),
   '/projects': () => import('./screens/Projects'),
-  '/dashboard': () => import('./screens/Dashboard'),
+  '/analytics': () => import('./screens/Analytics'),
   '/automations': () => import('./screens/Automations'),
   '/review': () => import('./screens/Review'),
   '/settings': () => import('./screens/Settings'),
@@ -95,7 +95,7 @@ export const Journal = screen('/journal', (m: typeof import('./screens/Journal')
 export const Vision = screen('/vision', (m: typeof import('./screens/Vision')) => m.Vision);
 export const Roadmap = screen('/roadmap', (m: typeof import('./screens/Roadmap')) => m.Roadmap);
 export const Projects = screen('/projects', (m: typeof import('./screens/Projects')) => m.Projects);
-export const Dashboard = screen('/dashboard', (m: typeof import('./screens/Dashboard')) => m.Dashboard);
+export const Analytics = screen('/analytics', (m: typeof import('./screens/Analytics')) => m.Analytics);
 export const Automations = screen('/automations', (m: typeof import('./screens/Automations')) => m.Automations);
 export const Review = screen('/review', (m: typeof import('./screens/Review')) => m.Review);
 export const Settings = screen('/settings', (m: typeof import('./screens/Settings')) => m.Settings);

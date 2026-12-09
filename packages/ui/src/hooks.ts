@@ -563,11 +563,13 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
  * for every task under it (milestones' tasks and finished ones included). A
  * project with nothing logged has no entry. Reads the user's FULL entry list
  * (split-focus shares depend on what else ran) and updates as time is logged.
+ * When `now` is passed, running timers are counted up to `now` (matching
+ * `useLoggedTimeByDay`).
  */
-export function useProjectLoggedMinutes(): ReadonlyMap<string, number> {
+export function useProjectLoggedMinutes(now?: Instant): ReadonlyMap<string, number> {
   const { factContext: ctx, rows } = usePrismsData();
   const entryRows = rows.time_entries;
-  return useMemo(() => loggedMinutesByProject(ctx.tree, entryRows.map(toTimeEntry)), [ctx, entryRows]);
+  return useMemo(() => loggedMinutesByProject(ctx.tree, entryRows.map(toTimeEntry), now), [ctx, entryRows, now]);
 }
 
 /**
