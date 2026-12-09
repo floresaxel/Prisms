@@ -211,7 +211,8 @@ export function ClockedSection({
   const describe = (entryId: string) => {
     const e = byId.get(entryId);
     if (!e) return '';
-    return `${rangeOf(e)} · ${e.minutes === null ? 'running' : formatDayLogDuration(e.minutes)} · ${e.title || '(untitled)'}`;
+    const dur = e.minutes === null ? 'running' : `${formatDayLogDuration(e.minutes)}${e.split ? ' · split' : ''}`;
+    return `${rangeOf(e)} · ${dur} · ${e.title || '(untitled)'}`;
   };
   const toneOf = new Map(day.tasks.map((t) => [t.taskId, t.tone]));
   const logs = [...entries].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
@@ -279,6 +280,15 @@ export function ClockedSection({
                   </span>
                   <span className="px-clk-meta">
                     {t.sessions > 1 && <span className="px-clk-sessions">{t.sessions} sessions</span>}
+                    {t.split && (
+                      <span
+                        className="px-daylog-mark"
+                        data-testid="daylog-split"
+                        title="Overlapped with another task — shared time was split"
+                      >
+                        split
+                      </span>
+                    )}
                     {t.running && (
                       <span className="px-daylog-mark px-daylog-mark--live" data-testid="daylog-running">
                         running
@@ -357,9 +367,20 @@ export function ClockedSection({
                               running
                             </span>
                           ) : (
-                            <span className="px-daylog-dur px-num" data-testid="daylog-duration">
-                              {formatDayLogDuration(e.minutes)}
-                            </span>
+                            <>
+                              {e.split && (
+                                <span
+                                  className="px-daylog-mark"
+                                  data-testid="daylog-split"
+                                  title="Overlapped with another task — shared time was split"
+                                >
+                                  split
+                                </span>
+                              )}
+                              <span className="px-daylog-dur px-num" data-testid="daylog-duration">
+                                {formatDayLogDuration(e.minutes)}
+                              </span>
+                            </>
                           )}
                         </button>
                       </li>

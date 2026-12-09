@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalProgress } from '../../src/aggregates/progress';
 import { canonicalPractice } from '../../src/aggregates/practice';
 import { habitTodayMinutes } from '../../src/aggregates/today';
-import { splitConcurrent } from '../../src/merge/split-focus';
+import { splitConcurrent, splitEntrySummaries } from '../../src/merge/split-focus';
 import { mergeTimeEntries } from '../../src/merge/time-entries';
 import { isoToEpochMillis } from '../../src/time/instant';
 import { idOf, makeEntry, makeNode } from '../helpers/fixtures';
@@ -82,5 +82,49 @@ describe('splitConcurrent + aggregates', () => {
     const practiceTask = makeNode({ id: A, node_type: 'task', habit_id: habit.id });
     const entries = [entry(1, A, 0, 60), entry(2, B, 0, 60)];
     expect(canonicalPractice(habit, [practiceTask], entries).minutes).toBeCloseTo(30);
+  });
+
+  it('staggered multi-clockin: A&B 1h, A alone 1h, then B&C 1h (A off) totals 3h with only overlapping portions split', () => {
+    const eA = entry(1, A, 0, 120); // 0–60 with B (30m) + 60–120 alone (60m) = 90m
+    const eB1 = entry(2, B, 0, 60); // 0–60 with A = 30m
+    const eB2 = entry(3, B, 120, 180); // 120–180 with C = 30m
+    const eC = entry(4, C, 120, 180); // 120–180 with B = 30m
+    const entries = [eA, eB1, eB2, eC];
+
+    expect(minutesFor(A, entries)).toBeCloseTo(90);
+    expect(minutesFor(B, entries)).toBeCloseTo(60);
+    expect(minutesFor(C, entries)).toBeCloseTo(30);
+    expect(minutesFor(A, entries) + minutesFor(B, entries) + minutesFor(C, entries)).toBeCloseTo(180);
+
+    const summaries = splitEntrySummaries(entries);
+    expect(summaries.get(eA.id)).toEqual({ minutes: 90, wallMinutes: 120, split: true });
+    expect(summaries.get(eB1.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
+    expect(summaries.get(eB2.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
+    expect(summaries.get(eC.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
+  });
+
+  it('split calculation ignores focus_factor and marks split=false for unsplit or same-task sessions', () => {
+    const solo = entry(1, A, 0, 60, { focus_factor: 0.5 });
+    const overlapA = entry(2, A, 120, 240, { focus_factor: 0.4 });
+    const overlapB = entry(3, B, 120, 180, { focus_factor: 0.8 });
+    const entries = [solo, overlapA, overlapB];
+
+    const summaries = splitEntrySummaries(entries);
+    expect(summaries.get(solo.id)).toEqual({ minutes: 60, wallMinutes: 60, split: false });
+    expect(summaries.get(overlapA.id)).toEqual({ minutes: 90, wallMinutes: 120, split: true });
+    expect(summaries.get(overlapB.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
+    // focus_factor stays a separate multiplier applied only in effective/practice totals
+    expect(minutesFor(A, entries)).toBeCloseTo(150);
+    expect(minutesFor(B, entries)).toBeCloseTo(30);
+
+    const habit = { id: idOf(51), level_thresholds_hours: [1] } as Parameters<typeof canonicalPractice>[0];
+    const practiceTask = makeNode({ id: A, node_type: 'task', habit_id: habit.id });
+    // solo: 60 * 0.5 = 30; overlapA: 90 * 0.4 = 36 → 66m effective
+    expect(canonicalPractice(habit, [practiceTask], entries).minutes).toBeCloseTo(66);
+
+    // Same-task offline double clock-in is not a cross-task split
+    const dup1 = entry(4, A, 0, 30);
+    const dup2 = entry(5, A, 0, 30);
+    expect(splitEntrySummaries([dup1, dup2]).get(dup1.id)?.split).toBe(false);
   });
 });

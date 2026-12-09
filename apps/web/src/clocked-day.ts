@@ -16,8 +16,12 @@ import {
   DEFAULT_TIMEZONE,
   formatDayLogTime,
   localInstant,
+  splitMinutesByTask,
+  summarizeSplitSpans,
   type DayLogClockedEntry,
   type DayLogRef,
+  type SplitSpanFragment,
+  type SplitSpanInput,
 } from '@prisms/core';
 
 /**
@@ -56,9 +60,11 @@ export interface ClockedTask {
   title: string;
   project: DayLogRef | null;
   vision: DayLogRef | null;
-  /** Wall-clock minutes on THIS task (its own overlapping sessions counted once). */
+  /** Split-credited minutes on THIS task (shared overlaps divided across concurrent tasks; same-task overlaps counted once). */
   minutes: number;
   sessions: number;
+  /** One or more of this task's sessions overlapped another task and split that time. */
+  split: boolean;
   /** One of its sessions is still running (its time is not in `minutes` yet). */
   running: boolean;
   tone: ClockTone;
@@ -88,23 +94,6 @@ function ms(ts: string | null): number | null {
   return Number.isNaN(v) ? null : v;
 }
 
-/** Minutes covered by a set of [start, end) spans, overlaps counted once. */
-function unionMinutes(spans: [number, number][]): number {
-  const sorted = [...spans].sort((a, b) => a[0] - b[0]);
-  let total = 0;
-  let cur: [number, number] | null = null;
-  for (const [s, t] of sorted) {
-    if (cur === null || s > cur[1]) {
-      if (cur) total += cur[1] - cur[0];
-      cur = [s, t];
-    } else if (t > cur[1]) {
-      cur[1] = t;
-    }
-  }
-  if (cur) total += cur[1] - cur[0];
-  return Math.round(total / 60_000);
-}
-
 export function buildClockedDay(entries: readonly DayLogClockedEntry[], bounds: DayBounds, nowMs: number): ClockedDay {
   // tasks in the order they were first clocked, so colours read top-down like the bar
   const order: string[] = [];
@@ -121,22 +110,41 @@ export function buildClockedDay(entries: readonly DayLogClockedEntry[], bounds: 
   }
   const toneOf = new Map(order.map((id, i) => [id, CLOCK_TONES[i % CLOCK_TONES.length]!]));
 
+  const closedSpans: SplitSpanInput[] = [];
+  const entryById = new Map<string, DayLogClockedEntry>();
+  for (const e of sorted) {
+    const s = ms(e.started_at);
+    const t = ms(e.ended_at);
+    if (s !== null && t !== null && t > s) {
+      closedSpans.push({ id: e.entry_id, task_id: e.task_id, startMs: s, endMs: t });
+      entryById.set(e.entry_id, e);
+    }
+  }
+  const split = summarizeSplitSpans(closedSpans);
+  // Preserve cross-day or pre-filter splits already reflected in an entry's `minutes`.
+  const adjustedFragments: SplitSpanFragment[] = [];
+  for (const f of split.fragments) {
+    const e = entryById.get(f.id);
+    const sameDay = split.byEntry.get(f.id)?.minutes ?? 0;
+    if (e?.split && e.minutes !== null && sameDay > 0 && sameDay - e.minutes > 0.5) {
+      adjustedFragments.push({ ...f, share: f.share * (e.minutes / sameDay) });
+    } else {
+      adjustedFragments.push(f);
+    }
+  }
+  const taskMinutes = splitMinutesByTask(adjustedFragments);
+
   const tasks: ClockedTask[] = order.map((taskId) => {
     const list = byTask.get(taskId)!;
     const first = list[0]!;
-    const spans: [number, number][] = [];
-    for (const e of list) {
-      const s = ms(e.started_at);
-      const t = ms(e.ended_at);
-      if (s !== null && t !== null && t > s) spans.push([s, t]);
-    }
     return {
       taskId,
       title: first.title,
       project: first.project,
       vision: first.vision,
-      minutes: unionMinutes(spans),
+      minutes: Math.round(taskMinutes.get(taskId) ?? 0),
       sessions: list.length,
+      split: list.some((e) => e.split === true || split.byEntry.get(e.entry_id)?.split === true),
       running: list.some((e) => e.ended_at === null),
       tone: toneOf.get(taskId)!,
     };
