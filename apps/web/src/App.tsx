@@ -276,7 +276,7 @@ function Shell({
       // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
       // projects. Each level is managed on its own screen (I1).
       items: [
-        { key: 'vision', label: 'Vision', href: '/vision', icon: 'eye' },
+        { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
         { key: 'roadmap', label: 'Roadmap', href: '/roadmap', icon: 'route' },
         { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
         { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
