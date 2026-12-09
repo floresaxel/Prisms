@@ -78,6 +78,7 @@ import { EditableTitle, useTaskDetail, type TaskDetailApi } from '../components/
 import { useTimers } from '../components/Timers';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { breakEndsAt, breakRemainingMs, formatCountdown, ON_BREAK_TITLE } from '../break';
+import { hourOptions, useClockFormatPref, type ClockFormat } from '../clock-format';
 import { UnfocusedTag } from '../components/UnfocusedTag';
 import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { AutomatedMark } from '../components/Why';
@@ -100,8 +101,9 @@ import { CARD_ENTER_MS, markCompleted, markReopened, ROW_ENTER_CLASS } from '../
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
 
-function fmtClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** A wall-clock time in the user's Settings › Clock format ("9:10 PM" / "21:10"). */
+function fmtClock(at: string | number, format: ClockFormat): string {
+  return new Date(at).toLocaleTimeString([], hourOptions(format));
 }
 
 /** Collapse state persisted per view (D5); sections start collapsed. */
@@ -206,6 +208,7 @@ const LIMIT_TITLE = `${MAX_OPEN_TIMERS} timers are already running — clock out
  */
 function BreakCard({ now }: { now: number }) {
   const { activeBreak, resumeFromBreak, endBreak } = useTimers();
+  const clockFormat = useClockFormatPref();
   if (!activeBreak) return null;
   const left = breakRemainingMs(activeBreak, now);
   const over = left <= -1000;
@@ -215,7 +218,7 @@ function BreakCard({ now }: { now: number }) {
       <div className="px-run-main">
         <div className="px-run-title">On a break · {activeBreak.minutes} min</div>
         <div className="px-run-sub">
-          {over ? 'ran over · ' : `until ${fmtClock(new Date(breakEndsAt(activeBreak)).toISOString())} · `}
+          {over ? 'ran over · ' : `until ${fmtClock(breakEndsAt(activeBreak), clockFormat)} · `}
           back to {activeBreak.tasks.map((t) => t.title).join(', ')}
         </div>
       </div>
@@ -354,6 +357,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // together) drives the live run-banner elapsed; `nowMin` (60 s) drives the
   // heavier status/agenda/habit reads so they don't recompute per second.
   const now = useSecondClock();
+  const clockFormat = useClockFormatPref();
   const [nowMin, setNowMin] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
     const t = setInterval(() => setNowMin(asEpochMillis(Date.now())), 60_000);
@@ -715,7 +719,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                               {' · '}
                             </>
                           )}
-                          clocked in {fmtClock(t.entry.started_at)}
+                          clocked in {fmtClock(t.entry.started_at, clockFormat)}
                           {splitWays > 1 && ` · logging 1/${splitWays}`}
                         </div>
                       </div>
@@ -960,6 +964,7 @@ function TodayPlan({
   commands: ReturnType<typeof useCommands>;
   onNavigate?: (href: string) => void;
 }) {
+  const clockFormat = useClockFormatPref();
   const today = ctxFacts.today(now);
   const blocks = agenda.blocks
     .filter((b) => !b.superseded && bucketDate(b.startsAt, ctxFacts.dayResetHour, ctxFacts.timezone) === today)
@@ -975,7 +980,7 @@ function TodayPlan({
           const isHabit = node?.habit_id != null;
           const now2 = b.startsAt <= now && now <= b.endsAt;
           const tone = b.status === 'suggested' ? 'sugg' : b.anchored ? 'anchored' : isHabit ? 'habit' : 'committed';
-          const range = `${fmtClock(new Date(b.startsAt).toISOString())} – ${fmtClock(new Date(b.endsAt).toISOString())}`;
+          const range = `${fmtClock(b.startsAt, clockFormat)} – ${fmtClock(b.endsAt, clockFormat)}`;
           return (
             <div className={`px-rail-block px-rail-block--${tone}`} key={b.id}>
               <span className="px-rail-time">{range}</span>
