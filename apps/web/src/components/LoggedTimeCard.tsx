@@ -42,7 +42,10 @@ export function LoggedTimeCard({ now, tree }: { now: Instant; tree: TreeIndex })
 
   return (
     <div className="px-card px-dash-wide" data-testid="logged-time">
-      <div className="px-card-title">Logged time</div>
+      <div className="px-card-title px-lt-title">
+        <span>Daily logged time</span>
+        <span className="px-lt-sub">Last {DAYS_SHOWN} days</span>
+      </div>
       <div className="px-lt">
         <div className="px-lt-day">
           <div className="px-lt-head">

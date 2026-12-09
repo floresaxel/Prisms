@@ -54,10 +54,17 @@ export function canonicalProgress(task: Node, entries: readonly TimeEntry[]): Pr
  * Built from the split-focus fragments (like `canonicalProgress`), so timers
  * that overlapped share their wall-clock time and no minute is counted twice
  * across the tasks of a project; `entries` must be the user's FULL list.
+ *
+ * With `nowMs`, running timers count as if they stopped now (matching
+ * `loggedTimeByDay`); without it open entries are omitted.
  */
-export function loggedMinutesByProject(tree: TreeIndex, entries: readonly TimeEntry[]): Map<Uuid, number> {
+export function loggedMinutesByProject(
+  tree: TreeIndex,
+  entries: readonly TimeEntry[],
+  nowMs?: number,
+): Map<Uuid, number> {
   const byTask = new Map<Uuid, ReturnType<typeof splitConcurrent>>();
-  for (const frag of splitConcurrent(entries)) {
+  for (const frag of splitConcurrent(entries, nowMs)) {
     const list = byTask.get(frag.task_id);
     if (list) list.push(frag);
     else byTask.set(frag.task_id, [frag]);

@@ -77,4 +77,11 @@ describe('loggedMinutesByProject', () => {
     const entries = [entry(DIRECT, 0, 60, { focus_factor: 0.5 })];
     expect(loggedMinutesByProject(tree, entries).get(P1)).toBe(canonicalProgress(tree.byId.get(DIRECT)!, entries).consumedMinutes);
   });
+
+  it('counts a running timer up to nowMs when provided, and omits it otherwise', () => {
+    const running = entry(DIRECT, 0, null);
+    expect(loggedMinutesByProject(tree, [running]).has(P1)).toBe(false);
+    const nowMs = Date.parse(at(25));
+    expect(loggedMinutesByProject(tree, [running], nowMs).get(P1)).toBeCloseTo(25);
+  });
 });
