@@ -101,6 +101,8 @@ function usePinnedBeside(
       const y = Math.max(POP_MARGIN, Math.min(r.top, vh - POP_MARGIN - h));
       el.style.left = `${Math.round(x)}px`;
       el.style.top = `${Math.round(y)}px`;
+      // which side of the slot it opened on: it grows out of (and back into) that edge
+      el.dataset.side = x >= r.right ? 'right' : 'left';
     };
     place();
     // capture: the grid scrolls inside its own box, not the window
@@ -116,6 +118,46 @@ function usePinnedBeside(
       ro?.disconnect();
     };
   }, [anchor, card, placement]);
+}
+
+/**
+ * The card's exit. It unmounts the moment the draft closes (save, Cancel, Esc,
+ * a click elsewhere), so the out animation plays on an inert copy left where
+ * it stood, which removes itself once the animation ends. A StrictMode
+ * re-mount leaves the card in the page, so the copy is only made once the
+ * card has really gone.
+ */
+function useExitCopy(card: RefObject<HTMLDivElement | null>): void {
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    return () => {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      const copy = el.cloneNode(true) as HTMLDivElement;
+      // what was typed lives in the fields' properties, not their attributes
+      const from = el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      const to = copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      from.forEach((f, i) => {
+        const t = to[i];
+        if (t) t.value = f.value;
+      });
+      for (const n of [copy, ...Array.from(copy.querySelectorAll('[data-testid], [id]'))]) {
+        n.removeAttribute('data-testid');
+        n.removeAttribute('id');
+      }
+      copy.removeAttribute('role');
+      copy.setAttribute('aria-hidden', 'true');
+      copy.inert = true;
+      copy.classList.add('px-tb-popover--out');
+      queueMicrotask(() => {
+        if (el.isConnected) return;
+        document.body.appendChild(copy);
+        const done = () => copy.remove();
+        copy.addEventListener('animationend', done, { once: true });
+        window.setTimeout(done, 400); // in case the animation never runs
+      });
+    };
+  }, [card]);
 }
 
 /**
@@ -157,6 +199,7 @@ export function TimeblockCreateCard({
 
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   usePinnedBeside(anchorRef, cardRef, placement);
+  useExitCopy(cardRef);
 
   return (
     <>
