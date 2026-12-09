@@ -314,7 +314,8 @@ function useTabPlacement(
     if (!bar || !mid || !right || typeof ResizeObserver === 'undefined') return;
     let raf = 0;
     let ready = 0;
-    const GAP = 16;
+    /** Kept clear either side of the tab: its 30px flare (theme.css `--px-tab-rw`) plus breathing room. */
+    const GAP = 36;
     /** "Clock out" as its icon alone (theme.css `[data-tab-tight] .px-timer-stop`): 11px icon + 2 × 7px padding + border. */
     const STOP_ICON_ONLY_PX = 27;
     /** The task name's own cap (theme.css `.px-topbar .px-timer-pill-task`). */

@@ -464,20 +464,22 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   .px-topbar[data-tab-placed] .px-topbar-mid { transition: left 320ms cubic-bezier(0.4, 0, 0.2, 1); }
 }
 .px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
-/* The tab FLARES OUT where it meets the bar's top edge: a concave fillet each
-   side, in the tab's own colour (blue, amber on a break, red when it runs over —
+/* The tab FLARES OUT where it meets the bar's top edge: a concave G2 fillet each
+   side — one cubic with BOTH control points on the corner, so its curvature is
+   zero where it meets the edge and the tab's side and the flare blends in with no
+   visible joint (a circle arc's curvature jumps there) — in the tab's own colour (blue, amber on a break, red when it runs over —
    eased like the tab's), growing down and shrinking up with it. They sit on the
-   wrap, outside the tab's clip; the placement's 16px gap keeps them clear too. */
+   wrap, outside the tab's clip; the placement's 36px gap keeps them clear too. */
 @property --px-tab-c { syntax: '<color>'; inherits: true; initial-value: #2563eb; }
-.px-topbar .px-timer-wrap { --px-tab-r: 9px; --px-tab-c: var(--px-accent); }
+.px-topbar .px-timer-wrap { --px-tab-rw: 30px; --px-tab-rh: 22px; --px-tab-c: var(--px-accent); } /* the flare's reach along the edge, and down the side */
 .px-topbar .px-timer-wrap:has(.px-break-pill) { --px-tab-c: var(--px-amber); }
 .px-topbar .px-timer-wrap:has(.px-break-pill--over) { --px-tab-c: var(--px-red); }
 .px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after {
-  content: ''; position: absolute; top: 0; width: var(--px-tab-r); height: var(--px-tab-r);
+  content: ''; position: absolute; top: 0; width: var(--px-tab-rw); height: var(--px-tab-rh);
   background: var(--px-tab-c); pointer-events: none; transform-origin: top;
 }
-.px-topbar .px-timer-wrap::before { right: 100%; mask: radial-gradient(circle at 0 100%, transparent calc(var(--px-tab-r) - 0.5px), #000 var(--px-tab-r)); }
-.px-topbar .px-timer-wrap::after { left: 100%; mask: radial-gradient(circle at 100% 100%, transparent calc(var(--px-tab-r) - 0.5px), #000 var(--px-tab-r)); }
+.px-topbar .px-timer-wrap::before { right: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M0 0C1 0 1 0 1 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.px-topbar .px-timer-wrap::after { left: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M1 0C0 0 0 0 0 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
 .px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::before,
 .px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::after { transform: scaleY(0); opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
