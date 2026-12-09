@@ -62,7 +62,7 @@ export const SLIDE_MS = 420;
 /** A jump of two pages or more travels one extra page, so it takes a little longer. */
 export const SLIDE_FAR_MS = 620;
 export const SIZE_MS = 380;
-const EASE = 'cubic-bezier(.4, 0, .2, 1)';
+export const EASE = 'cubic-bezier(.4, 0, .2, 1)';
 
 /**
  * The strip each row shows while paging from `from` to `to`. `near` is the page

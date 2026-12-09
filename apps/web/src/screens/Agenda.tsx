@@ -67,7 +67,7 @@ import { PageHead } from '../components/PageHead';
 
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
-import { planSize, planSlide, useCalMotion } from '../agenda-motion';
+import { EASE as CAL_EASE, planSize, planSlide, SIZE_MS, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
@@ -314,7 +314,7 @@ function listRowsBeside(calHeight: number, side: boolean): number {
 
 /**
  * The side cards change places without travelling: switching between the
- * five-day arrangement (note | week | list) and the week views (list over note
+ * five-day arrangement (list | week | note) and the week views (list over note
  * on the left), each card SHRINKS AWAY where it was and GROWS IN where it now
  * is. Only opacity and transform are animated — both run on the compositor, so
  * nothing is laid out again frame by frame and the switch costs no lag.
@@ -329,8 +329,8 @@ const PANEL_IN_MS = 220;
 const PANEL_IN_DELAY_MS = 60;
 const PANEL_SCALE = 0.94;
 
-/** A still copy of `el` laid over `box`, fading out as it shrinks, then removed. */
-function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
+/** A still copy of `el` laid over `box`, inert, ready to animate away. */
+function ghostOf(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('id');
   for (const n of ghost.querySelectorAll('[id],[data-testid]')) {
@@ -350,6 +350,12 @@ function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLEleme
     margin: '0',
   });
   host.appendChild(ghost);
+  return ghost;
+}
+
+/** A still copy of `el` laid over `box`, fading out as it shrinks, then removed. */
+function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
+  const ghost = ghostOf(el, box, host);
   const a = ghost.animate(
     [
       { opacity: 1, transform: 'scale(1)' },
@@ -371,6 +377,31 @@ function growIn(el: HTMLElement): void {
     ],
     { duration: PANEL_IN_MS, delay: PANEL_IN_DELAY_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
   );
+}
+
+/**
+ * The note in the right-hand column (one to five days) doesn't shrink or grow:
+ * it slides straight off the right of the screen, or in from there, whole and
+ * unfaded — in step with the week's columns growing and shrinking beside it
+ * (the same length and easing as their `SIZE_MS` motion).
+ */
+const offRight = (box: DOMRect) => `translateX(${Math.max(0, window.innerWidth - box.left)}px)`;
+function slideAwayRight(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
+  const ghost = ghostOf(el, box, host);
+  const a = ghost.animate([{ transform: 'translateX(0)' }, { transform: offRight(box) }], { duration: SIZE_MS, easing: CAL_EASE, fill: 'forwards' });
+  a.onfinish = a.oncancel = () => ghost.remove();
+  return ghost;
+}
+function slideInRight(el: HTMLElement): void {
+  for (const a of el.getAnimations()) a.cancel();
+  // while it is still past the window's edge the page's scroller would scroll
+  // sideways to it (a scroll bar flashing up on Windows): none for the slide
+  const page = el.closest<HTMLElement>('.px-content');
+  if (page) page.style.overflowX = 'hidden';
+  const a = el.animate([{ transform: offRight(el.getBoundingClientRect()) }, { transform: 'translateX(0)' }], { duration: SIZE_MS, easing: CAL_EASE, fill: 'backwards' });
+  a.onfinish = a.oncancel = () => {
+    if (page) page.style.overflowX = '';
+  };
 }
 function fmtHour(h: number): string {
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
@@ -633,8 +664,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const host = viewRef.current as HTMLElement | null;
     if (!host || typeof host.animate !== 'function') return;
     for (const g of panelGhosts.current) g.remove(); // a switch still playing gives way
-    panelGhosts.current = from.map(([el, box]) => shrinkAway(el, box, host));
-    for (const [el] of from) growIn(el);
+    // right of the layout's middle = the five-day note column
+    const layout = journalRef.current?.parentElement?.getBoundingClientRect();
+    const onRight = (box: DOMRect) => !!layout && box.left > layout.left + layout.width / 2;
+    panelGhosts.current = from.map(([el, box]) => (el === journalRef.current && onRight(box) ? slideAwayRight : shrinkAway)(el, box, host));
+    for (const [el] of from) {
+      if (el === journalRef.current && onRight(el.getBoundingClientRect())) slideInRight(el);
+      else growIn(el);
+    }
   }, [span]);
   const chooseSpan = (value: number) => {
     if (value === span) return;
@@ -1164,33 +1201,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         data-hour-px={hourPx}
         style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* journal / scheduled-task tags panel (left). The note alone — the day's
-            clocked log is the Journal tab's — and in the week views it is the
-            lower half of the left column, under the list, scrolling in its card. */}
-        <div className="px-agenda-journal" ref={journalRef}>
-          {selectedBlock ? (
-            <>
-              <TimeblockEditCard
-                block={selectedBlock}
-                allTasks={agenda.allTasks}
-                commands={commands}
-                dateOf={(inst) => bucketDate(inst, 0, tz)}
-                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
-                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
-                onOpenTask={(taskId) => detail?.open(taskId)}
-                onClose={() => setSelectedBlockId(null)}
-              />
-              <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
-            </>
-          ) : (
-            // key by day so the editor re-initializes per day (J4/D3); defaults to today.
-            // `lock`: just the lock/pencil toggle here — managing the note
-            // (export, delete) belongs to the Journal screen. NoteSwap holds the
-            // outgoing day on screen long enough to fade it out.
-            <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
-            </NoteSwap>
-          )}
+        {/* the task list (left; top-left in the week views): its title picks which list — every row drags onto the week */}
+        <div className="px-agenda-todo" ref={todoRef}>
+          <AgendaTaskList
+            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
+            todo={agenda.todo}
+            all={agenda.allTasks}
+            now={now}
+            hydrated={hydrated}
+            running={running}
+            draggingId={drag?.taskId ?? undefined}
+            onGrab={grabRow}
+          />
         </div>
 
         <div className="px-agenda-cal" ref={calRef}>
@@ -1531,18 +1553,33 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-        {/* the task list (right; top-left in the week views): its title picks which list — every row drags onto the week */}
-        <div className="px-agenda-todo" ref={todoRef}>
-          <AgendaTaskList
-            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
-            todo={agenda.todo}
-            all={agenda.allTasks}
-            now={now}
-            hydrated={hydrated}
-            running={running}
-            draggingId={drag?.taskId ?? undefined}
-            onGrab={grabRow}
-          />
+        {/* journal / scheduled-task tags panel (right). The note alone — the day's
+            clocked log is the Journal tab's — and in the week views it is the
+            lower half of the left column, under the list, scrolling in its card. */}
+        <div className="px-agenda-journal" ref={journalRef}>
+          {selectedBlock ? (
+            <>
+              <TimeblockEditCard
+                block={selectedBlock}
+                allTasks={agenda.allTasks}
+                commands={commands}
+                dateOf={(inst) => bucketDate(inst, 0, tz)}
+                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
+                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
+                onOpenTask={(taskId) => detail?.open(taskId)}
+                onClose={() => setSelectedBlockId(null)}
+              />
+              <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
+            </>
+          ) : (
+            // key by day so the editor re-initializes per day (J4/D3); defaults to today.
+            // `lock`: just the lock/pencil toggle here — managing the note
+            // (export, delete) belongs to the Journal screen. NoteSwap holds the
+            // outgoing day on screen long enough to fade it out.
+            <NoteSwap swapKey={journalDay}>
+              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
+            </NoteSwap>
+          )}
         </div>
       </div>
 
