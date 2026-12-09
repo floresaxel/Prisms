@@ -219,6 +219,23 @@ describe('representation round-trips through the row mappers (rows.ts)', () => {
     expect(entry.started_at).toBe('2026-06-28T10:00:00.000Z');
     expect(entry.focus_factor).toBe(0.9);
   });
+
+  it('timer.adjust with only a start leaves the end alone (task time log)', () => {
+    const specs = buildOptimisticEffects('timer.adjust', { entry_id: 'e1', started_at: '2026-06-28T09:15:00.000Z' }, ctx);
+    const replica = [{ id: 'e1', user_id: 'u1', task_id: 't1', started_at: '2026-06-28T10:00:00.000Z', ended_at: '2026-06-28T11:00:00.000Z' }];
+    const entry = toTimeEntry(mergeTable(replica, stamp(specs))[0]!);
+    expect(entry.started_at).toBe('2026-06-28T09:15:00.000Z');
+    expect(entry.ended_at).toBe('2026-06-28T11:00:00.000Z');
+  });
+
+  it('timer.delete takes the session off the merged rows at once', () => {
+    const specs = buildOptimisticEffects('timer.delete', { entry_id: 'e1' }, ctx);
+    const replica = [
+      { id: 'e1', user_id: 'u1', task_id: 't1', started_at: '2026-06-28T10:00:00.000Z', ended_at: '2026-06-28T11:00:00.000Z' },
+      { id: 'e2', user_id: 'u1', task_id: 't1', started_at: '2026-06-28T12:00:00.000Z', ended_at: '2026-06-28T13:00:00.000Z' },
+    ];
+    expect(mergeTable(replica, stamp(specs)).map((r) => r['id'])).toEqual(['e2']);
+  });
 });
 
 describe('full catalog coverage', () => {

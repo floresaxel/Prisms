@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import {
   autoClockOutAt,
   checkAdjustEntry,
+  checkDeleteEntry,
+  COMMAND_SCHEMAS,
   isoToEpochMillis,
   parseLongSessionDetail,
   planLongSessionScan,
@@ -113,5 +115,38 @@ describe('checkAdjustEntry (timer.adjust)', () => {
     expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(11) }, NOW))).toBe('E_INVALID_INTERVAL');
     expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(10) }, NOW))).toBe('E_INVALID_INTERVAL');
     expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(-1) }, NOW))).toBe('E_INVALID_INTERVAL');
+    expect(code(checkAdjustEntry({ ...closed, deleted_at: at(0) }, 'e', { ended_at: at(8) }, NOW))).toBe('E_NOT_FOUND');
+  });
+
+  it('moves a start (task time log): before the end, or before now for a running session', () => {
+    const code = (r: ReturnType<typeof checkAdjustEntry>) => (r.ok ? null : r.error.code);
+    const running = { started_at: at(3), ended_at: null };
+    expect(checkAdjustEntry(closed, 'e', { started_at: at(12) }, NOW).ok).toBe(true);
+    expect(checkAdjustEntry(closed, 'e', { started_at: at(9), ended_at: at(2) }, NOW).ok).toBe(true);
+    expect(checkAdjustEntry(running, 'e', { started_at: at(4) }, NOW).ok).toBe(true);
+    expect(code(checkAdjustEntry(closed, 'e', { started_at: at(1) }, NOW))).toBe('E_INVALID_INTERVAL'); // = the end
+    expect(code(checkAdjustEntry(closed, 'e', { started_at: at(0.5) }, NOW))).toBe('E_INVALID_INTERVAL'); // after the end
+    expect(code(checkAdjustEntry(running, 'e', { started_at: at(-1) }, NOW))).toBe('E_INVALID_INTERVAL'); // in the future
+    // the end is still the clock-out's to set on a running session
+    expect(code(checkAdjustEntry(running, 'e', { started_at: at(4), ended_at: at(1) }, NOW))).toBe('E_TIMER_ALREADY_RUNNING');
+  });
+});
+
+describe('checkDeleteEntry (timer.delete)', () => {
+  it('deletes a closed session; a running one is clocked out first', () => {
+    const code = (r: ReturnType<typeof checkDeleteEntry>) => (r.ok ? null : r.error.code);
+    expect(checkDeleteEntry({ started_at: at(10), ended_at: at(1) }, 'e').ok).toBe(true);
+    expect(code(checkDeleteEntry(undefined, 'e'))).toBe('E_NOT_FOUND');
+    expect(code(checkDeleteEntry({ started_at: at(10), ended_at: null }, 'e'))).toBe('E_TIMER_ALREADY_RUNNING');
+  });
+});
+
+describe('timer.adjust / timer.delete payloads', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  it('timer.adjust needs a start or an end; the old end-only payload still parses', () => {
+    expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, ended_at: at(1) }).success).toBe(true);
+    expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, started_at: at(2) }).success).toBe(true);
+    expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id }).success).toBe(false);
+    expect(COMMAND_SCHEMAS['timer.delete'].safeParse({ entry_id: id }).success).toBe(true);
   });
 });
