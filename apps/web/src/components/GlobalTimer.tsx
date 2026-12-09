@@ -23,8 +23,8 @@
  * All of it is off under `prefers-reduced-motion` (no waiting, no ghost).
  *
  * The pulsing mark and the counter are the same as My Day's run card: the same
- * `RunMark` (same size, ring and phase) and the shared `useSecondClock`, so both
- * surfaces beat and tick together.
+ * `RunMark` (same ring and phase, scaled to 14px in the 42px topbar) and the
+ * shared `useSecondClock`, so both surfaces beat and tick together.
  *
  * Load-bearing testids preserved from Worklist: running-timer, timer-elapsed,
  * timer-clock-out (the review's testids now live in Timers.tsx); the break's:
