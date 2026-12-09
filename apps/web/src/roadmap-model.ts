@@ -4,7 +4,7 @@
  *
  * Counting is the Shape card's (vision-shape → buildShape), so a project's
  * "% done" and open counts here agree with Plan › Vision and the Dashboard:
- * obsolete tasks are descoped, % done is estimate-weighted.
+ * obsolete tasks are descoped, % done counts each task 1 (split by its steps).
  *
  * "Waits on" is ROLLED UP from the dependency graph: an edge between any two
  * things inside two different projects of this roadmap (a task, a milestone,
@@ -23,6 +23,7 @@ import {
   type Edge,
   type Node,
   type RoadmapMilestone,
+  type StepsByTask,
   type TreeIndex,
 } from '@prisms/core';
 
@@ -102,10 +103,15 @@ export interface RoadmapModel {
 /** A project is finished when it has tasks and none of them is open. */
 export const isFinished = (shape: ShapeNode): boolean => shape.tasks > 0 && shape.openTasks === 0;
 
-export function buildRoadmapModel(tree: TreeIndex, edges: readonly Edge[], roadmapId: string): RoadmapModel | null {
+export function buildRoadmapModel(
+  tree: TreeIndex,
+  edges: readonly Edge[],
+  roadmapId: string,
+  taskSteps?: StepsByTask,
+): RoadmapModel | null {
   const roadmap = tree.byId.get(roadmapId);
   if (!roadmap) return null;
-  const root = buildShape(tree, roadmapId)!;
+  const root = buildShape(tree, roadmapId, taskSteps)!;
   const shapes = root.children.filter((c) => c.node.node_type === 'project');
   const projectIds = new Set(shapes.map((s) => s.node.id));
   const order = new Map(shapes.map((s, i) => [s.node.id, i]));

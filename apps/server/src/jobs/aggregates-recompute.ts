@@ -24,12 +24,13 @@ import {
   type HabitCompletion,
   type Node as CoreNode,
   type ScheduleBlock,
+  type StepsByTask,
   type Tag,
   type TagAnswer,
   type TagPlacement,
   type TimeEntry,
 } from '@prisms/core';
-import { computed_aggregates, habits, habit_completions, nodes, schedule_blocks, tags, tag_placements, tag_answers, time_entries, user_settings } from '@prisms/db';
+import { computed_aggregates, habits, habit_completions, nodes, schedule_blocks, tags, tag_placements, tag_answers, task_steps, time_entries, user_settings } from '@prisms/db';
 import { and, eq, isNotNull, isNull, lte } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
@@ -52,12 +53,12 @@ export async function runAggregatesRecompute(
   const now = asEpochMillis(clock.now());
   const nowIso = new Date(clock.now()).toISOString();
 
-  // §12: recompute reads nine tables and must see ONE consistent snapshot —
+  // §12: recompute reads ten tables and must see ONE consistent snapshot —
   // REPEATABLE READ pins every statement to the txn-start snapshot, so a command
   // committing mid-flight can't tear the cross-table read (S5-F5). The existing
   // `updated_at <= snapshot` no-clobber guard still protects the writes.
   return db.transaction(async (tx) => {
-    const [nodeRows, entryRows, habitRows, completionRows, blockRows, tagRows, placementRows, answerRows, settingsRow] = await Promise.all([
+    const [nodeRows, entryRows, habitRows, completionRows, blockRows, tagRows, placementRows, answerRows, stepRows, settingsRow] = await Promise.all([
       tx.select().from(nodes).where(eq(nodes.user_id, userId)),
       tx.select().from(time_entries).where(eq(time_entries.user_id, userId)),
       tx.select().from(habits).where(eq(habits.user_id, userId)),
@@ -66,6 +67,7 @@ export async function runAggregatesRecompute(
       tx.select().from(tags).where(eq(tags.user_id, userId)),
       tx.select().from(tag_placements).where(eq(tag_placements.user_id, userId)),
       tx.select().from(tag_answers).where(eq(tag_answers.user_id, userId)),
+      tx.select().from(task_steps).where(and(eq(task_steps.user_id, userId), isNull(task_steps.deleted_at))),
       tx.select().from(user_settings).where(eq(user_settings.user_id, userId)).limit(1),
     ]);
 
@@ -73,6 +75,14 @@ export async function runAggregatesRecompute(
       ? { day_reset_hour: settingsRow[0].day_reset_hour, timezone: settingsRow[0].timezone }
       : DEFAULT_SETTINGS;
     const tree = buildTreeIndex(nodeRows as CoreNode[]);
+    // each task's checklist: a task's ticked steps count toward its project
+    const steps = new Map<string, { done: boolean }[]>();
+    for (const s of stepRows) {
+      const list = steps.get(s.task_id);
+      if (list) list.push({ done: s.done });
+      else steps.set(s.task_id, [{ done: s.done }]);
+    }
+    const stepsByTask: StepsByTask = steps;
 
     const upsert = async (subjectKind: 'habit' | 'node' | 'user', subjectId: string | null, metric: string, value: unknown) => {
       const set = { value: value as never, computed_at: nowIso, computed_by: 'server' as const, updated_at: nowIso, source_kind: 'server_job' as const };
@@ -157,7 +167,7 @@ export async function runAggregatesRecompute(
     for (const node of nodeRows as CoreNode[]) {
       if (node.node_type !== 'project' || node.deleted_at !== null) continue;
       projects += 1;
-      await upsert('node', node.id, 'progress', canonicalCompletion(node.id, tree));
+      await upsert('node', node.id, 'progress', canonicalCompletion(node.id, tree, stepsByTask));
       aggregates += 1;
     }
 

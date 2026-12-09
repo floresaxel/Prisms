@@ -55,9 +55,21 @@ describe('rolling a vision up', () => {
     }
   });
 
-  it('weights "% done" by estimate, an unestimated task weighing 1', () => {
-    // done: t1 180 + t5 60 + t10 1; total adds t2 360 t3 360 t4 1 t6 120 t7 30 t9 60
-    expect(donePercent(shape)).toBeCloseTo((241 / 1172) * 100, 10);
+  it('counts "% done" by task, whatever the estimates', () => {
+    // done: t1 t5 t10 of the 9 live tasks
+    expect(donePercent(shape)).toBeCloseTo((3 / 9) * 100, 10);
+  });
+
+  it('counts a half-done checklist as part of its task', () => {
+    // t2 has 2 of 3 steps ticked: 2 / (3 + 1) = 0.5 of a task
+    const steps = new Map([[ids.t2.id, [{ done: true }, { done: true }, { done: false }]]]);
+    const withSteps = buildShape(tree, ids.v.id, steps)!;
+    expect(donePercent(withSteps)).toBeCloseTo((3.5 / 9) * 100, 10);
+    expect(findInShape(withSteps, ids.t2.id)!.doneWeight).toBeCloseTo(0.5, 12);
+    expect(findInShape(withSteps, ids.t2.id)!.openTasks).toBe(1);
+    for (const p of [ids.p1, ids.p2, ids.p3]) {
+      expect(donePercent(findInShape(withSteps, p.id)!)).toBeCloseTo(canonicalCompletion(p.id, tree, steps).percent, 10);
+    }
   });
 
   it('is null for a vision that is not there', () => {
@@ -171,15 +183,15 @@ describe('what the card says', () => {
   });
 
   it('writes a branch line for the chosen measure', () => {
-    const p1 = at(ids.p1.id); // done 180 of 181+720 weight → 20%
-    expect(cellStat(p1, 'open')).toBe('20% done · 3 open');
-    expect(cellStat(p1, 'time')).toBe('20% done · 12h left');
-    expect(cellStat(p1, 'all')).toBe('20% done · 4 tasks');
+    const p1 = at(ids.p1.id); // 1 of 4 tasks done → 25%
+    expect(cellStat(p1, 'open')).toBe('25% done · 3 open');
+    expect(cellStat(p1, 'time')).toBe('25% done · 12h left');
+    expect(cellStat(p1, 'all')).toBe('25% done · 4 tasks');
     expect(cellStat(at(ids.p3.id), 'all')).toMatch(/· 2 tasks$/);
   });
 
   it('never says 100% while a task is still open', () => {
-    // one unestimated task (weight 1) left open beside hours of finished work
+    // one task left open beside hundreds of finished ones
     const p2 = at(ids.p2.id);
     const sliver = { ...p2, doneWeight: 999, totalWeight: 1000, openTasks: 1 };
     expect(donePercent(sliver)).toBeCloseTo(99.9, 10);

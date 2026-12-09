@@ -13,7 +13,6 @@ import { effectiveHours, effectiveMinutes, rawMinutes } from '../../src/aggregat
 import {
   canonicalCompletion,
   incrementalCompletion,
-  taskWeight,
   type CompletionToggle,
 } from '../../src/aggregates/completion';
 import { canonicalPractice, habitTaskIds } from '../../src/aggregates/practice';
@@ -273,7 +272,7 @@ describe('project completion % (§7.2)', () => {
             const i = t % state.length;
             state[i] = !state[i];
             const toggle: CompletionToggle = {
-              weight: taskWeight(tasks[i]!),
+              weight: 1, // a task without steps flips by a whole unit
               completed: state[i]!,
             };
             value = incrementalCompletion(value, toggle);
@@ -291,11 +290,11 @@ describe('project completion % (§7.2)', () => {
     );
   });
 
-  it('weights estimates with fallback 1; empty project is 0%', () => {
+  it('counts every task 1 whatever its estimate; empty project is 0%', () => {
     const { project, nodes } = world([true, false]);
-    // task0: weight 1 (null estimate, completed); task1: weight 60 (open)
+    // task0 (null estimate, completed) and task1 (60 min, open) weigh 1 each
     const value = canonicalCompletion(project.id, buildTreeIndex(nodes));
-    expect(value.totalWeight).toBe(61);
+    expect(value.totalWeight).toBe(2);
     expect(value.completedWeight).toBe(1);
     const empty = canonicalCompletion(idOf(99), buildTreeIndex(nodes));
     expect(empty.percent).toBe(0);

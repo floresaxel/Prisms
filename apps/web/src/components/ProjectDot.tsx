@@ -5,13 +5,14 @@
  * a well-formed tree — keeps its id-derived tone.
  *
  * It is an OUTLINE whose line thickens with the project's completion: a thin line
- * at 0 %, a solid pentagon at 100 % (core's `canonicalCompletion`, estimate-weighted).
+ * at 0 %, a solid pentagon at 100 % (core's `canonicalCompletion`: each task 1, split by its steps).
  */
 import { useMemo } from 'react';
 
 import { ancestorsOf, canonicalCompletion, type TreeIndex } from '@prisms/core';
 import { projectTone, useNodeTree, visionColorOf, visionHex } from '@prisms/ui';
 
+import { useStepsByTask } from '../task-steps';
 import { PENTAGON_HEIGHT, PENTAGON_INRADIUS, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 
 /** The vision's hex for `projectId`, or null when no vision sits above it. */
@@ -22,7 +23,8 @@ export function projectVisionHex(tree: TreeIndex, projectId: string): string | n
 
 /** The project's completion, 0–100 (0 for an unknown project or one with no tasks). */
 function useCompletion(tree: TreeIndex, projectId: string | null): number {
-  return useMemo(() => (projectId === null ? 0 : canonicalCompletion(projectId, tree).percent), [tree, projectId]);
+  const steps = useStepsByTask();
+  return useMemo(() => (projectId === null ? 0 : canonicalCompletion(projectId, tree, steps).percent), [tree, projectId, steps]);
 }
 
 /**

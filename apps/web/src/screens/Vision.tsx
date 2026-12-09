@@ -59,6 +59,7 @@ import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDi
 import { useTaskDetail } from '../components/TaskDetail';
 import { VisionMark } from '../components/VisionMark';
 import { VisionShape } from '../components/VisionShape';
+import { useStepsByTask } from '../task-steps';
 import { buildShape, donePercentLabel, nextAlternateTitle, planRoadmapClone } from '../vision-shape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -339,8 +340,9 @@ function VisionDetail({
   const color = visionColorOf(vision);
   const horizon = readVisionHorizon(vision.attributes);
   const detail = useTaskDetail();
-  const shape = useMemo(() => buildShape(tree, vision.id), [tree, vision.id]);
-  const vc = useMemo(() => visionCompletion(vision.id, tree), [tree, vision.id]);
+  const steps = useStepsByTask();
+  const shape = useMemo(() => buildShape(tree, vision.id, steps), [tree, vision.id, steps]);
+  const vc = useMemo(() => visionCompletion(vision.id, tree, steps), [tree, vision.id, steps]);
   const completionPct = shape && shape.tasks > 0 ? donePercentLabel(shape) : 0;
 
   const [addingPrism, setAddingPrism] = useState(false);

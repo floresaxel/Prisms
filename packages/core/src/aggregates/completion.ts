@@ -1,6 +1,14 @@
 /**
- * Project & vision completion % (§7.2): weighted by estimate_minutes (fallback
- * weight 1) over descendant tasks' completed_at.
+ * Project & vision completion % (§7.2): the share of the branch's tasks that is
+ * done.
+ *
+ * Every task counts the same — one unit — whatever its estimate. A task with
+ * checklist steps is split into steps + 1 equal parts: one per step, plus one
+ * for the task's own check mark. So a task with 2 of its 9 steps ticked is
+ * (2 + 0) / (9 + 1) = 0.2 done. Ticking the task off makes it 1, whatever is
+ * left on its checklist (checking a task off closes it). Without steps a task
+ * is 0 or 1. Steps live in their own table, so callers pass them in
+ * (`StepsByTask`); left out, every task counts as having none.
  *
  * Obsolete tasks (completed_at set, completion_disposition='obsolete') are
  * descoped: they leave the denominator entirely (neither completed nor total),
@@ -42,8 +50,21 @@ export interface VisionCompletionDetail {
   readonly orRoadmapIds: ReadonlySet<Uuid>;
 }
 
-export function taskWeight(task: Node): number {
-  return task.estimate_minutes ?? 1;
+/** The live checklist steps of each task, by task id (only `done` is read). */
+export type StepsByTask = ReadonlyMap<Uuid, readonly { readonly done: boolean }[]>;
+
+const NO_STEPS: readonly { readonly done: boolean }[] = [];
+
+/**
+ * How much of one task is done, 0–1: its ticked steps plus its own check mark,
+ * over its steps plus one. A completed task is 1.
+ */
+export function taskDoneFraction(task: Node, steps: readonly { readonly done: boolean }[] = NO_STEPS): number {
+  if (task.completed_at !== null) return 1;
+  if (steps.length === 0) return 0;
+  let done = 0;
+  for (const s of steps) if (s.done) done += 1;
+  return done / (steps.length + 1);
 }
 
 export function readRoadmapOrGroupId(node: Pick<Node, 'attributes'>): string | null {
@@ -75,7 +96,7 @@ interface SubtreeStats {
   openTasks: number;
 }
 
-function sumSubtreeStats(rootId: Uuid, tree: TreeIndex): SubtreeStats {
+function sumSubtreeStats(rootId: Uuid, tree: TreeIndex, steps: StepsByTask | undefined): SubtreeStats {
   let totalWeight = 0;
   let completedWeight = 0;
   let tasks = 0;
@@ -83,11 +104,10 @@ function sumSubtreeStats(rootId: Uuid, tree: TreeIndex): SubtreeStats {
   for (const node of descendantsOf(tree, rootId)) {
     if (node.node_type !== 'task') continue;
     if (node.completion_disposition === 'obsolete') continue; // descoped: out of the denominator
-    const weight = taskWeight(node);
     tasks += 1;
-    totalWeight += weight;
-    if (node.completed_at !== null) completedWeight += weight;
-    else openTasks += 1;
+    totalWeight += 1; // every task counts the same
+    completedWeight += taskDoneFraction(node, steps?.get(node.id));
+    if (node.completed_at === null) openTasks += 1;
   }
   return { completedWeight, totalWeight, tasks, openTasks };
 }
@@ -117,7 +137,7 @@ function isFurtherOrPath(candidate: SubtreeStats, best: SubtreeStats): boolean {
  * group contributes only its furthest (highest-completion) roadmap, while
  * standalone roadmaps sum normally.
  */
-export function visionCompletion(visionId: Uuid, tree: TreeIndex): VisionCompletionDetail {
+export function visionCompletion(visionId: Uuid, tree: TreeIndex, steps?: StepsByTask): VisionCompletionDetail {
   const children = childrenOf(tree, visionId);
   const roadmaps: Node[] = [];
   let total = 0;
@@ -127,7 +147,7 @@ export function visionCompletion(visionId: Uuid, tree: TreeIndex): VisionComplet
     if (child.node_type === 'roadmap') {
       roadmaps.push(child);
     } else {
-      const s = sumSubtreeStats(child.id, tree);
+      const s = sumSubtreeStats(child.id, tree, steps);
       total += s.totalWeight;
       completed += s.completedWeight;
     }
@@ -137,7 +157,7 @@ export function visionCompletion(visionId: Uuid, tree: TreeIndex): VisionComplet
   for (const r of roadmaps) {
     const gid = readRoadmapOrGroupId(r);
     if (!gid) {
-      const s = sumSubtreeStats(r.id, tree);
+      const s = sumSubtreeStats(r.id, tree, steps);
       total += s.totalWeight;
       completed += s.completedWeight;
     } else {
@@ -154,20 +174,20 @@ export function visionCompletion(visionId: Uuid, tree: TreeIndex): VisionComplet
   for (const [groupId, members] of grouped) {
     if (members.length === 1) {
       const only = members[0]!;
-      const s = sumSubtreeStats(only.id, tree);
+      const s = sumSubtreeStats(only.id, tree, steps);
       total += s.totalWeight;
       completed += s.completedWeight;
       continue;
     }
     const completionByRoadmapId = new Map<Uuid, CompletionValue>();
     let bestNode = members[0]!;
-    let bestStats = sumSubtreeStats(bestNode.id, tree);
+    let bestStats = sumSubtreeStats(bestNode.id, tree, steps);
     completionByRoadmapId.set(bestNode.id, withDerived(bestStats.completedWeight, bestStats.totalWeight));
     orRoadmapIds.add(bestNode.id);
 
     for (let i = 1; i < members.length; i += 1) {
       const r = members[i]!;
-      const s = sumSubtreeStats(r.id, tree);
+      const s = sumSubtreeStats(r.id, tree, steps);
       completionByRoadmapId.set(r.id, withDerived(s.completedWeight, s.totalWeight));
       orRoadmapIds.add(r.id);
       if (isFurtherOrPath(s, bestStats)) {
@@ -195,16 +215,19 @@ export function visionCompletion(visionId: Uuid, tree: TreeIndex): VisionComplet
   };
 }
 
-export function canonicalCompletion(nodeId: Uuid, tree: TreeIndex): CompletionValue {
+export function canonicalCompletion(nodeId: Uuid, tree: TreeIndex, steps?: StepsByTask): CompletionValue {
   const node = getNode(tree, nodeId);
   if (node?.node_type === 'vision') {
-    return visionCompletion(nodeId, tree).completion;
+    return visionCompletion(nodeId, tree, steps).completion;
   }
-  const s = sumSubtreeStats(nodeId, tree);
+  const s = sumSubtreeStats(nodeId, tree, steps);
   return withDerived(s.completedWeight, s.totalWeight);
 }
 
-/** A completion-state transition for a task already counted in totalWeight. */
+/**
+ * A completion-state transition for a task already counted in totalWeight:
+ * `weight` is the share of the task that changed (1 for a task without steps).
+ */
 export interface CompletionToggle {
   weight: number;
   completed: boolean;

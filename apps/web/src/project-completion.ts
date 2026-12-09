@@ -1,7 +1,7 @@
 /**
  * Dashboard › Project completion, without a DOM: every project rolled up the way
  * the Vision Shape chart rolls it up (so "% done" agrees with core's
- * `canonicalCompletion` — estimate-weighted, obsolete tasks descoped), grouped
+ * `canonicalCompletion` — each task 1, split by its steps, obsolete tasks descoped), grouped
  * under the vision it belongs to, in the vision's own order.
  *
  * Inside a vision the projects closest to finishing come first — that is the
@@ -9,7 +9,7 @@
  * started, then the ones with no tasks yet. Finished projects leave the groups
  * and are listed once, at the bottom.
  */
-import { ancestorsOf, childrenOf, type Node, type TreeIndex } from '@prisms/core';
+import { ancestorsOf, childrenOf, type Node, type StepsByTask, type TreeIndex } from '@prisms/core';
 
 import { buildShape, donePercent, donePercentLabel } from './vision-shape';
 
@@ -69,8 +69,8 @@ export function compareProgress(a: ProjectProgress, b: ProjectProgress): number 
   return STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.percent - a.percent || byTitle(a, b);
 }
 
-export function projectProgress(tree: TreeIndex, project: Node): ProjectProgress {
-  const shape = buildShape(tree, project.id);
+export function projectProgress(tree: TreeIndex, project: Node, steps?: StepsByTask): ProjectProgress {
+  const shape = buildShape(tree, project.id, steps);
   const tasks = shape?.tasks ?? 0;
   const openTasks = shape?.openTasks ?? 0;
   // a project marked complete counts as done even if it still holds an open task
@@ -92,8 +92,8 @@ export function projectProgress(tree: TreeIndex, project: Node): ProjectProgress
   };
 }
 
-export function completionOverview(tree: TreeIndex): CompletionOverview {
-  const all = [...tree.byId.values()].filter((n) => n.node_type === 'project').map((p) => projectProgress(tree, p));
+export function completionOverview(tree: TreeIndex, steps?: StepsByTask): CompletionOverview {
+  const all = [...tree.byId.values()].filter((n) => n.node_type === 'project').map((p) => projectProgress(tree, p, steps));
 
   const open = all.filter((p) => p.state !== 'done');
   const done = all.filter((p) => p.state === 'done').sort(byTitle);

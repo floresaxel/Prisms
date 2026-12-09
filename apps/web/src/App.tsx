@@ -40,6 +40,7 @@ import { checkSession, signOut, type SessionUser } from './auth';
 import { GlobalTimer } from './components/GlobalTimer';
 import { TaskDetailProvider } from './components/TaskDetail';
 import { TimersProvider } from './components/Timers';
+import { TaskStepsProvider } from './task-steps';
 import { ReviewBanner } from './components/ReviewBanner';
 import { SyncChip } from './components/SyncChip';
 import { TimezoneClock } from './components/TimezoneClock';
@@ -308,6 +309,7 @@ function Shell({
     )[route] ?? <MyDay ctx={ctx} onNavigate={navigate} />;
 
   return (
+    <TaskStepsProvider>
     <TimersProvider ctx={ctx}>
     <TaskDetailProvider ctx={ctx}>
     <Layout
@@ -357,6 +359,7 @@ function Shell({
     </Layout>
     </TaskDetailProvider>
     </TimersProvider>
+    </TaskStepsProvider>
   );
 }
 

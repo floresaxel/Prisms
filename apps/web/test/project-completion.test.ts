@@ -52,9 +52,9 @@ describe('the overview', () => {
     expect(o.groups).toHaveLength(1);
     expect(o.groups[0]!.vision?.id).toBe(ids.v.id);
     expect(o.groups[0]!.projects.map((p) => p.project.title)).toEqual([
-      'Revise act one', // 29%
-      'Draft act two', // 20%
-      'Newsletter', // 2%
+      'Newsletter', // 1 of 2 tasks = 50%
+      'Revise act one', // 1 of 3 = 33%
+      'Draft act two', // 1 of 4 = 25%
       'Not started',
       'Empty one',
     ]);
