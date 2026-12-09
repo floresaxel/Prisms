@@ -25,7 +25,8 @@ The site shows EVERY active branch, not just what this checkout has checked
 out. The servers run from a tree of their own beside the repo (prisms-preview):
 origin/main with each local branch that has unmerged work and a commit in the
 last few days (-ActiveDays, default 3) merged on top, newest first. wip/*
-branches are snapshots and are left out. When two branches conflict, the one
+branches are snapshots and are left out, and so is a branch whose GitHub PR
+was closed or merged at its current tip (asked of gh once a minute). When two branches conflict, the one
 committed to last goes in and the other is left out (the Code row names it);
 a conflict only in tests or docs, which the site never runs, keeps neither out. While the window is open it watches for
 commits: a few seconds after one lands, on any branch, in any worktree, the
@@ -376,7 +377,38 @@ $Engine = {
   # Which commits the site should show, and a key that changes whenever any of
   # them does. Read-only and quick (two git calls): the watcher runs it every
   # few seconds. Active = has work origin/main doesn't, and a commit in the last
-  # $ActiveDays days. wip/* branches are snapshots, not work to show.
+  # $ActiveDays days. wip/* branches are snapshots, not work to show, and neither
+  # is a branch whose PR was closed (or squash-merged) at its current tip.
+
+  # Tips of closed and merged PRs on GitHub (sha → PR number), looked up at most
+  # once a minute: the watcher asks every few seconds and gh takes ~2 s. If gh
+  # can't answer (offline, not signed in) the last answer stands, and with none
+  # yet nothing is left out. A new commit on a closed branch brings it back.
+  function Get-ClosedTips {
+    if ($sync.ClosedTips -and [datetime]::UtcNow -lt $sync.ClosedNext) { return $sync.ClosedTips }
+    $sync.ClosedNext = [datetime]::UtcNow.AddSeconds(60)
+    $tips = $null
+    try {
+      $psi = [Diagnostics.ProcessStartInfo]::new('gh.exe', 'pr list --state closed --limit 300 --json number,headRefOid')
+      $psi.WorkingDirectory = $sync.Repo
+      $psi.UseShellExecute = $false
+      $psi.CreateNoWindow = $true
+      $psi.RedirectStandardOutput = $true
+      $psi.RedirectStandardError = $true
+      $p = [Diagnostics.Process]::Start($psi)
+      $out = $p.StandardOutput.ReadToEndAsync()
+      $null = $p.StandardError.ReadToEndAsync()
+      if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch {} }
+      elseif ($p.ExitCode -eq 0) {
+        $tips = @{}
+        foreach ($pr in @($out.Result | ConvertFrom-Json)) { $tips[$pr.headRefOid] = $pr.number }
+      }
+    } catch {}
+    if ($null -ne $tips) { $sync.ClosedTips = $tips }
+    elseif (-not $sync.ClosedWarned) { $sync.ClosedWarned = $true; Write-StackLog 'code     gh pr list failed: closed branches are not left out' }
+    $sync.ClosedTips ?? @{}
+  }
+
   function Get-CodeSelection {
     $repo = $sync.Repo
     $baseName = 'origin/main'
@@ -384,11 +416,12 @@ $Engine = {
     if (-not $base) { $baseName = 'main'; $base = & git.exe -C $repo rev-parse --verify --quiet refs/heads/main 2>$null }
     if (-not $base) { return $null }
     $cut = [DateTimeOffset]::UtcNow.AddDays(-$sync.ActiveDays).ToUnixTimeSeconds()
+    $closed = Get-ClosedTips
     # newest first: when two branches conflict, the one committed to last wins
     $branches = @(& git.exe -C $repo for-each-ref "--no-merged=$base" --sort=-committerdate '--format=%(committerdate:unix) %(refname:short) %(objectname)' refs/heads 2>$null |
         ForEach-Object {
           $when, $name, $sha = $_ -split ' '
-          if ([int64]$when -ge $cut -and $name -notmatch '^wip/') { @{ Name = $name; Sha = $sha } }
+          if ([int64]$when -ge $cut -and $name -notmatch '^wip/' -and -not $closed.ContainsKey($sha)) { @{ Name = $name; Sha = $sha } }
         })
     $key = (@("$baseName=$base") + @($branches | ForEach-Object { "$($_.Name)=$($_.Sha)" })) -join ';'
     @{ Base = $base; BaseName = $baseName; Branches = $branches; Key = $key }
