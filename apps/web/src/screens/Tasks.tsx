@@ -151,6 +151,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // screen's state, so it holds across the By project / By status tabs and resets
   // when you leave Tasks. A project that has since gone away falls back to Inbox.
   const [captureTo, setCaptureTo] = useState('');
+  const [tabsEnd, setTabsEnd] = useState<HTMLDivElement | null>(null);
   const captureTarget = targets.find((t) => t.id === captureTo) ?? null;
   // Choosing where captures go moves focus on, so Enter captures: to Capture when a
   // title is typed, else back to the title field to type one first.
@@ -224,6 +225,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
       </form>
 
+      <div className="px-tabs-row">
       <div className="px-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'byproject'} data-testid="tasks-tab-byproject" className={`px-tab${tab === 'byproject' ? ' px-tab--on' : ''}`} onClick={() => pickTab('byproject')}>
           <Ic name="layers" /> By project
@@ -240,6 +242,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'deleted'} data-testid="tasks-tab-deleted" className={`px-tab${tab === 'deleted' ? ' px-tab--on' : ''}`} onClick={() => pickTab('deleted')}>
           <Ic name="trash" /> Recently deleted
         </button>
+      </div>
+        {/* By project's List | Columns toggle lands here, beside the tabs */}
+        <div ref={setTabsEnd} className="px-tabs-end" />
       </div>
 
       <div ref={panelRef} role="tabpanel" style={tab === 'byproject' ? undefined : { maxWidth: 900 }}>
@@ -261,6 +266,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             toggleProjectFold={projectFolds.toggle}
             expandProjectFold={projectFolds.expand}
             commands={commands}
+            toolbarSlot={tabsEnd}
             renderInboxRow={(a, drag) => (
               <InboxRow
                 key={a.id}

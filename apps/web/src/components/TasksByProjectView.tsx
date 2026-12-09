@@ -17,6 +17,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   allLiveProjects,
   buildProjectGroups,
@@ -98,6 +99,10 @@ function findDropProjectAt(clientX: number, clientY: number, container: HTMLElem
   return null;
 }
 
+function portalInto(slot: HTMLElement | null | undefined, node: ReactNode): ReactNode {
+  return slot ? createPortal(node, slot) : node;
+}
+
 function nextSortOrderInProject(tree: TreeIndex, projectId: string): string {
   const kids = (tree.childrenByParent.get(projectId) ?? []).filter((n) => n.deleted_at === null);
   let last: string | null = null;
@@ -120,6 +125,8 @@ export interface TasksByProjectViewProps {
   commands: PrismsCommands;
   renderInboxRow: (activity: Node, drag?: RowDragBindings) => ReactNode;
   renderTaskRow: (item: ProjectGroup['tasks'][number], drag?: RowDragBindings) => ReactNode;
+  /** Where the List | Columns toggle goes (the end of the Tasks tab row); inline when absent. */
+  toolbarSlot?: HTMLElement | null;
 }
 
 export function TasksByProjectView({
@@ -135,6 +142,7 @@ export function TasksByProjectView({
   commands,
   renderInboxRow,
   renderTaskRow,
+  toolbarSlot,
 }: TasksByProjectViewProps) {
   const [layout, setLayout] = useState<ByProjectLayout>(() => readByProjectLayout());
   const [unassignedPinned, setUnassignedPinned] = useState<boolean>(() => readUnassignedPinned());
@@ -369,6 +377,7 @@ export function TasksByProjectView({
       data-testid="byproject-root"
       data-layout={layout}
     >
+      {portalInto(toolbarSlot, (
       <div className="px-byproj-bar" data-testid="byproject-toolbar">
         <div className="px-byproj-views" role="group" aria-label="By project layout">
           <button
@@ -393,6 +402,7 @@ export function TasksByProjectView({
           </button>
         </div>
       </div>
+      ))}
 
       {moveError && (
         <p className="px-error" role="alert" data-testid="byproject-move-error">
