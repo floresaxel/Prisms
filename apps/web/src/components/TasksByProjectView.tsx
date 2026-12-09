@@ -34,6 +34,7 @@ import {
 } from '../tasks-by-project';
 import { ProjectDot } from './ProjectDot';
 import { ScrollRows } from './ScrollRows';
+import { useTabSwap } from './tabSwap';
 
 export interface RowDragBindings {
   onMouseDown: (e: ReactMouseEvent) => void;
@@ -171,9 +172,13 @@ export function TasksByProjectView({
     [tree, displayedGroups],
   );
 
+  // List ↔ Columns blurs out / in like a tab switch (tabSwap.ts); the toggle
+  // itself sits in the tab row, outside the swapped body, like the tabs do.
+  const [bodyRef, swapBody] = useTabSwap();
   const switchLayout = (next: ByProjectLayout) => {
-    setLayout(next);
+    if (next === layout) return;
     saveByProjectLayout(next);
+    swapBody(() => setLayout(next));
   };
 
   const toggleUnassignedPin = () => {
@@ -373,6 +378,7 @@ export function TasksByProjectView({
 
   return (
     <div
+      ref={bodyRef}
       className={`px-byproj${layout === 'horizontal' ? ' px-byproj--horiz' : ' px-byproj--vert'}${drag ? ' px-byproj--dragging' : ''}`}
       data-testid="byproject-root"
       data-layout={layout}

@@ -491,7 +491,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    a tab swap runs, so these never touch any other view transition. The root's
    default crossfade is off — the tab bar and the rest of the page change at
    once — and the panel's group does not morph between the two heights, which
-   would stretch the snapshots; the outgoing one just overflows while it fades. */
+   would stretch the snapshots; the outgoing one just overflows while it fades.
+   `px-tabaux` is a companion outside the panel that comes and goes with the tab
+   (Tasks' List | Columns toggle in the tab row): it blurs with the panel. */
 /* Page switch (apps/web/src/components/pageSwap.ts): the whole page area blurs
    out, the next screen is made ready, and it blurs in already drawn. Stronger
    and a little longer than the tab swap, so a change of screen reads as one.
@@ -510,9 +512,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-tab--in { animation: px-tab-in 140ms ease-out; }
 .px-vt-tab::view-transition-old(root),
 .px-vt-tab::view-transition-new(root) { animation: none; }
-.px-vt-tab::view-transition-group(px-tabpanel) { animation: none; }
-.px-vt-tab::view-transition-old(px-tabpanel) { animation: px-tab-out 90ms ease-in both; }
-.px-vt-tab::view-transition-new(px-tabpanel) { animation: px-tab-in 140ms ease-out 40ms both; }
+.px-vt-tab::view-transition-group(px-tabpanel),
+.px-vt-tab::view-transition-group(px-tabaux) { animation: none; }
+.px-vt-tab::view-transition-old(px-tabpanel),
+.px-vt-tab::view-transition-old(px-tabaux) { animation: px-tab-out 90ms ease-in both; }
+.px-vt-tab::view-transition-new(px-tabpanel),
+.px-vt-tab::view-transition-new(px-tabaux) { animation: px-tab-in 140ms ease-out 40ms both; }
+/* Each snapshot keeps its own width: panels of different widths (By project is
+   full width, the other Tasks tabs stop at 900px) would otherwise be scaled to
+   the group's — the outgoing one zooming in or out as it fades. */
+.px-vt-tab::view-transition-old(px-tabpanel),
+.px-vt-tab::view-transition-new(px-tabpanel),
+.px-vt-tab::view-transition-old(px-tabaux),
+.px-vt-tab::view-transition-new(px-tabaux) { inline-size: auto; }
 @media (prefers-reduced-motion: reduce) {
   .px-page--out, .px-page--in, .px-tab--in { animation: none; }
   .px-page--boot, .px-page--hold, .px-tab--hold { opacity: 1; filter: none; pointer-events: auto; }
