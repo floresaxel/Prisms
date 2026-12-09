@@ -49,7 +49,8 @@ function sample(page: Page, ms: number): () => Promise<Sample[]> {
               w: Math.round(pill.getBoundingClientRect().width * 10) / 10,
               h: Math.round(pill.getBoundingClientRect().height * 10) / 10,
               op: Number(cs.opacity),
-              bg: cs.backgroundColor,
+              // the tab's colour is its shape's (the wrap's ::before); the pill itself paints nothing
+              bg: pill.parentElement ? getComputedStyle(pill.parentElement, '::before').backgroundColor : cs.backgroundColor,
               id: pill.getAttribute('data-testid') ?? '',
               clockOuts: document.querySelectorAll('[data-testid=timer-clock-out]').length,
             });
