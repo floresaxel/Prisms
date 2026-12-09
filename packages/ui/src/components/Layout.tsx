@@ -404,7 +404,7 @@ function useTabPlacement(
       if (fit.taskMax !== null) bar.style.setProperty('--px-tab-task-max', `${fit.taskMax}px`);
       else bar.style.removeProperty('--px-tab-task-max');
       if (fit.tight) bar.setAttribute('data-tab-tight', '');
-      const { x, leftMax } = placeTab({ start, end, leftEnd, leftMin, rightStart, tab: fit.width, gap: GAP });
+      const { x, leftMax } = placeTab({ start, end, leftEnd, leftMin, rightStart, tab: fit.width, gap: GAP, middle: bar.clientWidth / 2 });
       const to = Math.round(x);
       const placed = bar.hasAttribute('data-tab');
       // where the tab is SEEN now, mid-glide included, so a new glide starts from there

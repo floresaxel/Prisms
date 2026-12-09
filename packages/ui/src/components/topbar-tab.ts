@@ -26,6 +26,12 @@ export interface TabFit {
   tab: number;
   /** The space kept clear either side of the tab. */
   gap: number;
+  /**
+   * The point the tab centres on, px from the bar's left: the bar's own middle.
+   * Not its padding box's middle — the two paddings differ, which would put the tab off-centre.
+   * Defaults to the middle of `start`..`end`.
+   */
+  middle?: number;
 }
 
 export interface TabPlace {
@@ -35,8 +41,8 @@ export interface TabPlace {
   leftMax: number;
 }
 
-export function placeTab({ start, end, leftEnd, leftMin, rightStart, tab, gap }: TabFit): TabPlace {
-  const centre = (start + end) / 2 - tab / 2;
+export function placeTab({ start, end, leftEnd, leftMin, rightStart, tab, gap, middle = (start + end) / 2 }: TabFit): TabPlace {
+  const centre = middle - tab / 2;
   const lo = leftEnd + gap; // clear of the whole title row
   const hi = rightStart - gap - tab; // clear of the controls
   // room on both sides: as near the middle as the two limits allow. No room: the

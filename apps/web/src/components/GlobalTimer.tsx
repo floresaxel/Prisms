@@ -265,7 +265,7 @@ function RunBody({
   const id = (testId: string) => (ghost ? undefined : testId);
   const leadBody = (
     <>
-      <RunMark tone="white" testId={id('timer-mark')} />
+      <RunMark tone="white" shape="pentagon" testId={id('timer-mark')} />
       <span className="px-timer-pill-task">{lead.task?.title ?? 'Unknown task'}</span>
       {others > 0 && <span className="px-timer-pill-more" data-testid={id('timer-more')}>+{others}</span>}
       <span className="px-timer-pill-elapsed" data-testid={id('timer-elapsed')}>{formatElapsed(lead.elapsedMs)}</span>

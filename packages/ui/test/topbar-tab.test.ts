@@ -12,6 +12,11 @@ describe('placeTab', () => {
     expect(leftMax).toBe(400 - 16 - 20);
   });
 
+  it('centres on the bar’s own middle when the paddings differ', () => {
+    const { x } = placeTab({ ...bar, start: 20, end: 988, middle: 500, leftEnd: 200, rightStart: 800 });
+    expect(x).toBe(400); // 500 - 100, not (20 + 988) / 2 - 100
+  });
+
   it('moves right, clear of a long title row', () => {
     const { x } = placeTab({ ...bar, leftEnd: 450, rightStart: 800 });
     expect(x).toBe(466);
