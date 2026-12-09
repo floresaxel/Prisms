@@ -8,10 +8,11 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { Node } from '@prisms/core';
-import { Ic, Modal, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
+import { Modal, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
 
 import { primeCompleteSound } from '../complete-sound';
 import { markCompleted } from '../row-exit';
+import { CheckFace } from './CheckFace';
 import { ProjectPicker } from './ProjectPicker';
 import type { NewProjectApi } from './useNewProject';
 
@@ -20,7 +21,7 @@ export function InboxCheck({ activity, onComplete, testId }: { activity: Node; o
     // The label leaves the title out: the row already names the item, and an
     // item called e.g. "Assign…" would otherwise share a name with that button.
     <button className="px-ckb" data-testid={testId ?? `inbox-check-${activity.id}`} aria-label="Complete this capture" title="Complete" onClick={onComplete}>
-      <Ic name="check" />
+      <CheckFace />
     </button>
   );
 }

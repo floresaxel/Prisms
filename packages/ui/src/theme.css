@@ -328,7 +328,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* main column: topbar over a scrolling content area */
 .px-shell { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-topbar { height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
+.px-topbar { position: relative; height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
 /* The breadcrumb is the ONLY thing in the bar allowed to give way. Without
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
@@ -347,20 +347,26 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-topbar-head { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
 .px-topbar-head:empty { display: none; }
 .px-topbar:has(.px-topbar-head:not(:empty)) .px-crumb { display: none; }
-.px-topbar-head .px-page-head, .px-topbar-head .px-page-head.px-page-head--stats { flex: 1 1 auto; min-width: 0; margin: 0; flex-wrap: nowrap; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
+/* With the timer tab up, the title row stops short of it (Layout's useTabPlacement
+   measures; past this width the information gives way with an ellipsis). */
+.px-topbar[data-tab] .px-topbar-head, .px-topbar[data-tab] .px-crumb { max-width: var(--px-head-max, none); }
+/* A page's controls (PageActions) lead the right-hand group, so the tab sits
+   between the title row and them. */
+.px-topbar-actions { display: flex; align-items: center; }
+.px-topbar-actions:empty { display: none; }
+.px-topbar-head .px-page-head, .px-topbar-head .px-page-head.px-page-head--stats { flex: 0 1 auto; min-width: 0; margin: 0; flex-wrap: nowrap; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
 .px-topbar-head .px-page-head h1 { flex: none; font-size: 17px; line-height: 1.2; }
 .px-topbar-head .px-page-sub, .px-topbar-head .px-head-stats { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-wrap: nowrap; }
 .px-topbar-head .px-head-stats { margin-left: 2px; }
-.px-topbar-head .px-head-actions, .px-topbar-head .px-scope, .px-topbar-head .px-tag { flex: none; align-self: center; }
-.px-topbar-head .px-head-actions { padding-left: 8px; }
+.px-topbar .px-head-actions, .px-topbar-head .px-scope, .px-topbar-head .px-tag { flex: none; align-self: center; }
 .px-topbar-head .px-scope { padding-top: 2px; padding-bottom: 2px; box-shadow: none; }
 /* a page's controls (Agenda's span, Today, paging…) at the bar's size: ~26px, like the timer pill */
-.px-topbar-head .px-head-actions { gap: 6px; }
-.px-topbar-head .px-btn { padding: 3px 10px; font-size: 12.5px; line-height: 18px; box-shadow: none; display: inline-flex; align-items: center; gap: 5px; }
-.px-topbar-head .px-btn--icon { padding: 3px 6px; }
-.px-topbar-head .px-btn .px-ic { width: 13px; height: 13px; }
-.px-topbar-head .px-seg { box-shadow: none; }
-.px-topbar-head .px-seg-btn { padding: 3px 8px; line-height: 18px; min-width: 28px; }
+.px-topbar .px-head-actions { gap: 6px; margin: 0; }
+.px-topbar .px-btn { padding: 3px 10px; font-size: 12.5px; line-height: 18px; box-shadow: none; display: inline-flex; align-items: center; gap: 5px; }
+.px-topbar .px-btn--icon { padding: 3px 6px; }
+.px-topbar .px-btn .px-ic { width: 13px; height: 13px; }
+.px-topbar .px-seg { box-shadow: none; }
+.px-topbar .px-seg-btn { padding: 3px 8px; line-height: 18px; min-width: 28px; }
 .px-now-clock { display: flex; align-items: center; gap: 6px; font-family: var(--px-font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The clock is a button: clicking it opens the timezone picker. */
 button.px-now-clock { background: none; border: 1px solid transparent; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
@@ -424,13 +430,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    its content (set inline from a measurement — `auto` cannot be transitioned), its colour eases between blue, amber
    (a break) and red (over), and a running ⇄ break switch crossfades the old content out under the new. The padding
    lives on the inner row so the measured width includes it; `overflow: hidden` clips the content while the width moves. */
-.px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; border: 1.5px solid var(--px-accent); background: var(--px-accent); border-radius: 999px; font-size: 13px; color: #fff; height: var(--px-bar-pill-h, 26px); }
-.px-pill-inner { display: flex; align-items: center; gap: 7px; width: max-content; height: 100%; box-sizing: border-box; padding: 0 4px 0 10px; } /* the pill sets the height, shared with the sync chip */
-.px-timer-pill[data-shown='false'] { opacity: 0; transform: scale(0.86); }
+/* A TAB hanging from the bar's top edge: flush at the top, rounded below. It
+   grows DOWN out of the edge and shrinks back up into it — its height moves, and
+   its content rides on its lower edge (column, flex-end; what is above the edge
+   is clipped), so the tab slides down rather than unrolling. */
+.px-timer-wrap { --px-tab-h: 30px; --px-tab-br: 14px; } /* the tab's height and bottom corner, shared with its flare */
+.px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 var(--px-tab-br) var(--px-tab-br); font-size: 13px; color: #fff; height: var(--px-tab-h); }
+.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: calc(var(--px-tab-h) - 1.5px); box-sizing: border-box; padding: 0 4px 0 12px; }
+.px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, transform 260ms cubic-bezier(0.4, 0, 0.2, 1), background-color 260ms ease, border-color 260ms ease; }
+  .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
   .px-pill-inner--swap { animation: px-pill-in 200ms ease-out both; }
-  .px-pill-ghost { position: absolute; left: 0; top: 0; pointer-events: none; animation: px-pill-out 160ms ease-in forwards; }
+  .px-pill-ghost { position: absolute; left: 0; bottom: 0; pointer-events: none; animation: px-pill-out 160ms ease-in forwards; }
   .px-timer-pill-more { animation: px-pill-pop 220ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 }
 @keyframes px-pill-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
@@ -448,6 +459,54 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-stop:focus-visible { outline-color: #fff; outline-offset: 1px; }
 /* the pill's lead part (mark · task · +N · counter); a button once several timers run */
 .px-timer-wrap { position: relative; display: flex; }
+/* The tab's place in the bar: in the middle, or as near it as the title row and
+   the controls allow (Layout's useTabPlacement sets --px-tab-x). It glides when
+   that changes — a longer title, a control appearing, the window resizing —
+   but lands without a glide the first time. */
+.px-topbar-mid { position: absolute; top: 0; left: var(--px-tab-x, 50%); z-index: 2; }
+.px-topbar-mid:empty { display: none; }
+/* No transition on `left`: Layout's useTabPlacement places the tab in the same frame
+   the layout moves and glides it on the clock of whatever moved it (see Motion there). */
+.px-topbar[data-tab-motion='page'] .px-timer-pill { transition-duration: 165ms; transition-timing-function: ease-out; }
+/* entering: no width easing — it takes its fitted width while it is still a sliver */
+.px-topbar[data-tab-motion='enter'] .px-timer-pill { transition-property: height, opacity, background-color, border-color; }
+.px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
+/* The tab is ONE shape: the wrap's ::before, a single clip-path outline drawn in the
+   tab's colour, with the content on top (the pill itself paints nothing in the bar).
+   Its outline, left to right: a concave flare out of the bar's top edge (20px along
+   it), a convex bottom corner (14px), the bottom, and the same turned on the right.
+   Both curves are G2 quintics (three control points on each line they join), so the
+   curvature is zero where each meets a straight edge AND where the flare hands over
+   to the corner: each side is one smooth S, with no joins to show. The shape stays
+   30px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
+   slides down out of the bar's edge (the wrap clips what is above it) and slides
+   back up on the way out. The points sample each quintic at 20 steps. The placement's 28px gap
+   keeps the flare clear of the bar's other content. */
+@property --px-tab-c { syntax: '<color>'; inherits: true; initial-value: #2563eb; }
+.px-topbar .px-timer-wrap { --px-tab-rw: 20px; --px-tab-c: var(--px-accent); clip-path: inset(0 -100vw -100vh -100vw); }
+.px-topbar .px-timer-wrap:has(.px-break-pill) { --px-tab-c: var(--px-amber); }
+.px-topbar .px-timer-wrap:has(.px-break-pill--over) { --px-tab-c: var(--px-red); }
+.px-topbar .px-timer-pill, .px-topbar .px-timer-pill.px-break-pill { background: transparent; border-color: transparent; }
+/* the content sits in the middle of the tab: the same room before the mark as after the last button */
+.px-topbar .px-pill-inner { padding: 0 10px; }
+.px-topbar .px-timer-wrap::before {
+  content: ''; position: absolute; left: calc(-1 * var(--px-tab-rw)); right: calc(-1 * var(--px-tab-rw)); bottom: 0; height: var(--px-tab-h);
+  background: var(--px-tab-c); pointer-events: none;
+  clip-path: polygon(0px 0px, 1.5px 0.01px, 3.01px 0.06px, 4.54px 0.18px, 6.07px 0.4px, 7.61px 0.74px, 9.13px 1.2px, 10.61px 1.79px, 12.05px 2.5px, 13.42px 3.32px, 14.69px 4.25px, 15.85px 5.27px, 16.88px 6.36px, 17.76px 7.51px, 18.5px 8.7px, 19.07px 9.91px, 19.49px 11.14px, 19.77px 12.37px, 19.93px 13.59px, 19.99px 14.8px, 20px 16px, 20.01px 17.05px, 20.05px 18.11px, 20.16px 19.18px, 20.35px 20.25px, 20.65px 21.33px, 21.05px 22.39px, 21.57px 23.43px, 22.19px 24.44px, 22.91px 25.39px, 23.72px 26.28px, 24.61px 27.09px, 25.56px 27.81px, 26.57px 28.43px, 27.61px 28.95px, 28.67px 29.35px, 29.75px 29.65px, 30.82px 29.84px, 31.89px 29.95px, 32.95px 29.99px, 34px 30px, calc(100% - 34px) 30px, calc(100% - 32.95px) 29.99px, calc(100% - 31.89px) 29.95px, calc(100% - 30.82px) 29.84px, calc(100% - 29.75px) 29.65px, calc(100% - 28.67px) 29.35px, calc(100% - 27.61px) 28.95px, calc(100% - 26.57px) 28.43px, calc(100% - 25.56px) 27.81px, calc(100% - 24.61px) 27.09px, calc(100% - 23.72px) 26.28px, calc(100% - 22.91px) 25.39px, calc(100% - 22.19px) 24.44px, calc(100% - 21.57px) 23.43px, calc(100% - 21.05px) 22.39px, calc(100% - 20.65px) 21.33px, calc(100% - 20.35px) 20.25px, calc(100% - 20.16px) 19.18px, calc(100% - 20.05px) 18.11px, calc(100% - 20.01px) 17.05px, calc(100% - 20px) 16px, calc(100% - 19.99px) 14.8px, calc(100% - 19.93px) 13.59px, calc(100% - 19.77px) 12.37px, calc(100% - 19.49px) 11.14px, calc(100% - 19.07px) 9.91px, calc(100% - 18.5px) 8.7px, calc(100% - 17.76px) 7.51px, calc(100% - 16.88px) 6.36px, calc(100% - 15.85px) 5.27px, calc(100% - 14.69px) 4.25px, calc(100% - 13.42px) 3.32px, calc(100% - 12.05px) 2.5px, calc(100% - 10.61px) 1.79px, calc(100% - 9.13px) 1.2px, calc(100% - 7.61px) 0.74px, calc(100% - 6.07px) 0.4px, calc(100% - 4.54px) 0.18px, calc(100% - 3.01px) 0.06px, calc(100% - 1.5px) 0.01px, 100% 0px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-topbar .px-timer-wrap { transition: --px-tab-c 260ms ease; }
+}
+/* Too little room between the page's title and its controls: the tab gives up
+   width (Layout's fitTab) — first the task's name shortens, then "Clock out"
+   keeps only its icon (its words stay as the button's accessible name). */
+.px-topbar .px-timer-pill-task { max-width: min(180px, var(--px-tab-task-max, 180px)); }
+@media (prefers-reduced-motion: no-preference) {
+  /* The task name's cut is NOT eased: the tab's width already eases to its new size, and
+   easing both chained them (the width chasing the cut for over a second). */
+}
+.px-topbar[data-tab-tight] .px-timer-pill-task { display: none; }
+.px-topbar[data-tab-tight] .px-timer-stop { font-size: 0; gap: 0; padding: 2px 7px; }
 .px-timer-lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-timer-lead--btn { border: none; background: none; font: inherit; color: inherit; padding: 0; margin: 0; cursor: pointer; border-radius: 999px; }
 .px-timer-lead--btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } /* the pill clips (overflow: hidden), so the ring stays inside it */
@@ -1723,22 +1782,33 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
    (75 ms) while a pane of glass (the canvas) settles over the row; the task warps up through it and
    fades, then the row closes. The check stays above the glass. */
 .px-row-ghost--done { position: relative; }
+/* The circle fills green (its face fading up over the outline) and the tick draws, both in
+   75 ms; then the green circle turns into the rounded pentagon a done task wears (150 ms,
+   starting 50 ms in) — still well inside the glass's warp, which fades the check by ~330 ms. */
 .px-row-ghost--done .px-ckb { position: relative; z-index: 1; animation: px-ckb-fill 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--done .px-ckb-face { animation: px-ckb-face-in 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--done .px-ckb-face path { animation: px-ckb-morph 150ms cubic-bezier(0.3, 0, 0.2, 1) 50ms both; }
 .px-row-ghost--done .px-ckb .px-ic { opacity: 1; stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: px-ckb-draw 60ms ease-out 15ms forwards; }
 .px-row-glass { position: absolute; left: 0; bottom: 0; pointer-events: none; }
 @keyframes px-ckb-fill {
-  from { transform: scale(0.88); background: transparent; border-color: var(--px-border-2); }
-  to { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
+  from { transform: scale(0.88); border-color: var(--px-border-2); }
+  to { transform: scale(1); border-color: transparent; }
 }
+@keyframes px-ckb-face-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes px-ckb-morph { from { d: var(--px-ckb-circle); } to { d: var(--px-ckb-pent); } }
 @keyframes px-ckb-draw { to { stroke-dashoffset: 0; } }
-/* a REOPENED task's done row (row-exit.ts): the reverse — its tick erases and its green
-   drains back to an empty circle, in the same 75 ms; then the row closes */
+/* a REOPENED task's done row (row-exit.ts): the reverse — its tick erases, its pentagon
+   rounds back into a circle and its green drains to an empty one, in the same 75 ms; then the row closes */
 .px-row-ghost--undone .px-ckb { position: relative; z-index: 1; animation: px-ckb-drain 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--undone .px-ckb-face { animation: px-ckb-face-out 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--undone .px-ckb-face path { animation: px-ckb-unmorph 75ms cubic-bezier(0.2, 0, 0, 1) both; }
 .px-row-ghost--undone .px-ckb .px-ic { stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 0; animation: px-ckb-erase 60ms ease-in forwards; }
 @keyframes px-ckb-drain {
-  from { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
-  to { transform: scale(0.94); background: transparent; border-color: var(--px-border-2); }
+  from { transform: scale(1); border-color: transparent; }
+  to { transform: scale(0.94); border-color: var(--px-border-2); }
 }
+@keyframes px-ckb-face-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes px-ckb-unmorph { from { d: var(--px-ckb-pent); } to { d: var(--px-ckb-circle); } }
 @keyframes px-ckb-erase { to { stroke-dashoffset: 24; } }
 /* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
 .px-row-in { overflow: hidden; box-sizing: border-box; }
@@ -1756,10 +1826,29 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-rows--muted .px-trow:hover { background: #eceef2; }
 .px-ckb { width: 17px; height: 17px; border: 1.6px solid var(--px-border-2); border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; background: none; cursor: pointer; padding: 0; }
 .px-ckb:hover { border-color: var(--px-blue); }
-.px-ckb .px-ic { width: 10px; height: 10px; opacity: 0; }
-.px-ckb--done { background: var(--px-green); border-color: var(--px-green); }
+.px-ckb .px-ic { position: relative; width: 10px; height: 10px; opacity: 0; } /* above the face */
+/* The done face (apps/web/src/components/CheckFace.tsx): an inline SVG over the whole
+   circle, border included, hidden until the task is done; then a green rounded pentagon
+   with the white tick on it. Both outlines share their commands, so `d` morphs between
+   them (the check-off and reopen animations above). Its outline goes 0.8px past the box
+   when hovered, hence overflow visible. */
+.px-ckb {
+  position: relative;
+  --px-ckb-circle: path('M3.504 1.623A8.5 8.5 0 0 1 13.496 1.623L13.496 1.623A8.5 8.5 0 0 1 16.584 11.127L16.584 11.127A8.5 8.5 0 0 1 8.5 17L8.5 17A8.5 8.5 0 0 1 0.416 11.127L0.416 11.127A8.5 8.5 0 0 1 3.504 1.623L3.504 1.623Z');
+  --px-ckb-pent: path('M6.972 0.806A2.6 2.6 0 0 1 10.028 0.806L15.906 5.077A2.6 2.6 0 0 1 16.851 7.984L14.605 14.894A2.6 2.6 0 0 1 12.133 16.69L4.867 16.69A2.6 2.6 0 0 1 2.395 14.894L0.149 7.984A2.6 2.6 0 0 1 1.094 5.077L6.972 0.806Z');
+}
+.px-ckb-face {
+  position: absolute; left: -1.6px; top: -1.6px; width: calc(100% + 3.2px); height: calc(100% + 3.2px);
+  overflow: visible; pointer-events: none; opacity: 0; fill: var(--px-green);
+}
+.px-ckb-face path { d: var(--px-ckb-circle); }
+.px-ckb--done { background: none; border-color: transparent; }
+.px-ckb--done .px-ckb-face { opacity: 1; }
+.px-ckb--done .px-ckb-face path { d: var(--px-ckb-pent); }
 .px-ckb--done .px-ic { opacity: 1; }
-.px-ckb--done:hover { background: var(--px-surface); border-color: var(--px-blue); color: var(--px-blue); }
+/* hovered, a done check offers to reopen: the pentagon empties to an outline, the tick turns blue */
+.px-ckb--done:hover { background: none; border-color: transparent; color: var(--px-blue); }
+.px-ckb--done:hover .px-ckb-face { fill: var(--px-surface); stroke: var(--px-blue); stroke-width: 1.6px; }
 .px-t-main { flex: 1; min-width: 0; }
 .px-t-title { font-size: 13px; font-weight: 530; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .px-t-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font-size: 11.5px; color: var(--px-faint); }
@@ -1973,6 +2062,12 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-run-core, .px-run-wave { position: absolute; inset: 0; border-radius: 50%; }
 /* on the topbar pill's blue the mark is white */
 .px-run-mark--white .px-run-core, .px-run-mark--white .px-run-wave { background: #fff; }
+/* the topbar timer tab's mark and My Day's run banner's are the app's pentagon (point up,
+   corners rounded), pulsing the same way: the colour stays the background, cut to the shape by a mask */
+.px-run-mark--pent .px-run-core, .px-run-mark--pent .px-run-wave {
+  border-radius: 0;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-9 -9.6 18 18'%3E%3Cpath d='M1.76 -8.72L7.75 -4.37A3 3 0 0 1 8.84 -1.02L6.55 6.02A3 3 0 0 1 3.7 8.09L-3.7 8.09A3 3 0 0 1 -6.55 6.02L-8.84 -1.02A3 3 0 0 1 -7.75 -4.37L-1.76 -8.72A3 3 0 0 1 1.76 -8.72Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 /* The pulse animates two REGISTERED custom properties, and opacity / transform just
    read them. Animating `opacity` + `transform` directly hands the dot to the
    compositor as its own layer, and that layer scrolls out of step with the page

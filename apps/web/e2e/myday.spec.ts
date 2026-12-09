@@ -453,13 +453,15 @@ test('My Day: the running task has its own Clock out, which opens the session re
 
   await page.getByTestId(`clock-in-${ids.t}`).click();
   await expect(page.getByTestId('run-banner')).toContainText('Own Clock Out Task');
-  // the banner's mark is a pulsing circle in the project's colour, not the Prisms logo
+  // the banner's mark is a pulsing rounded pentagon in the project's colour, not the Prisms logo
   await expect(page.getByTestId('run-mark-core')).toHaveClass(/px-pdot--blue/);
+  await expect(page.getByTestId('run-mark')).toHaveClass(/px-run-mark--pent/);
   await expect(page.getByTestId('run-mark').locator('.px-run-wave')).toHaveCount(1); // the one trailing ring
   // no logo in the banner: just the Clock out button's stop icon, plus the project's pentagon (also an svg)
   await expect(page.getByTestId('run-banner').locator('svg:not(.px-pdot)')).toHaveCount(1);
-  // the topbar pill wears the very same pulsing circle (white): same ring, 14px in the 42px topbar vs 16px on the run card
+  // the topbar pill wears the same pulsing pentagon (white): same ring, 14px in the 42px topbar vs 16px on the run card
   await expect(page.getByTestId('timer-mark')).toBeVisible();
+  await expect(page.getByTestId('timer-mark')).toHaveClass(/px-run-mark--pent/);
   await expect(page.getByTestId('timer-mark').locator('.px-run-wave')).toHaveCount(1);
   // the topbar pill and run card grow in as they appear; measure once both have settled
   await expect(page.getByTestId('running-timer')).toHaveCSS('transform', 'none');

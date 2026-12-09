@@ -5,11 +5,12 @@
  * count and status node is passed in from App — it only lays them out. The icon
  * sprite (W0) is mounted here once so `<Ic/>` works anywhere below.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { Ic, IconSprite, type IconName } from './icons';
 import { ThresholdMark } from './Mark';
-import { PageHeadSlot } from './PageHead';
+import { PageActionsSlot, PageHeadSlot } from './PageHead';
+import { fitTab, placeTab } from './topbar-tab';
 
 export interface NavItemSpec {
   /** Stable semantic id — drives `data-testid="nav-<key>"` (e2e nav helper). */
@@ -293,11 +294,194 @@ function useScrollFade(deps: readonly unknown[]) {
   return ref;
 }
 
+/**
+ * Keep the running-timer tab in the middle of the bar, clear of the title row
+ * on its left and the controls on its right (`placeTab`). Measured whenever any
+ * of them changes size or content; the result is two CSS variables on the bar —
+ * where the tab sits (it glides there on a transition) and how wide the title
+ * row may be before it gives way with an ellipsis.
+ */
+function useTabPlacement(
+  barRef: RefObject<HTMLElement | null>,
+  midRef: RefObject<HTMLElement | null>,
+  rightRef: RefObject<HTMLElement | null>,
+  headSlot: HTMLElement | null,
+) {
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const mid = midRef.current;
+    const right = rightRef.current;
+    if (!bar || !mid || !right || typeof ResizeObserver === 'undefined') return;
+    let raf = 0;
+    let settle = 0;
+    /** The bar's width at the last placement: a change means the layout itself is moving (sidebar, window). */
+    let barW = -1;
+    let glide: Animation | null = null;
+    /** The last target: a glide starts only when it changes, so frames of the same move never restart it. */
+    let lastTo = NaN;
+    const barMoved = () => barW >= 0 && Math.abs(bar.clientWidth - barW) > 0.5;
+    /**
+     * How a move is shown, matched to whatever moved it so the tab never trails:
+     * - track: the bar is resizing (the sidebar opening or closing, the window) —
+     *   placed in the same frame, no easing of its own, so it rides that motion exactly;
+     * - page: a new page's title row — glides on the page's entrance (`px-page-in`);
+     * - tab: the tab's own width — glides on the tab's width transition.
+     */
+    type Motion = 'track' | 'page' | 'tab';
+    const TIMING: Record<Exclude<Motion, 'track'>, { ms: number; easing: string }> = {
+      page: { ms: 165, easing: 'ease-out' },
+      tab: { ms: 260, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    };
+    const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /** Kept clear either side of the tab: its 20px flare (theme.css `--px-tab-rw`) plus breathing room. */
+    const GAP = 28;
+    /** "Clock out" as its icon alone (theme.css `[data-tab-tight] .px-timer-stop`): 11px icon + 2 × 7px padding + border. */
+    const STOP_ICON_ONLY_PX = 27;
+    /** The task name's own cap (theme.css `.px-topbar .px-timer-pill-task`). */
+    const TASK_CAP_PX = 180;
+    // Lifted for a read. NOT the task name's cut: its max-width animates, so
+    // lifting it would set it moving; its natural width is read from its text.
+    const unfit = () => {
+      bar.removeAttribute('data-tab-tight');
+      bar.style.removeProperty('--px-head-max');
+    };
+    const clear = () => {
+      unfit();
+      bar.style.removeProperty('--px-tab-task-max');
+      bar.removeAttribute('data-tab');
+      bar.removeAttribute('data-tab-motion');
+      bar.style.removeProperty('--px-tab-x');
+      glide?.cancel();
+      glide = null;
+      barW = -1;
+      lastTo = NaN;
+    };
+    const run = (motion: Motion = 'tab') => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      const tab = mid.firstElementChild as HTMLElement | null;
+      if (!tab) return clear();
+      // Everything is read at its NATURAL size — the cuts of the last placement
+      // lifted for the one read — so the result never depends on itself.
+      unfit();
+      const b = bar.getBoundingClientRect();
+      const cs = getComputedStyle(bar);
+      const start = parseFloat(cs.paddingLeft) || 0;
+      const end = bar.clientWidth - (parseFloat(cs.paddingRight) || 0);
+      const rel = (el: Element) => el.getBoundingClientRect().right - b.left;
+      const left = (headSlot?.firstElementChild ?? bar.querySelector('.px-crumb')) as HTMLElement | null;
+      let leftEnd = start;
+      let leftMin = start;
+      if (left) {
+        const was = left.style.width;
+        left.style.width = 'max-content';
+        leftEnd = left.getBoundingClientRect().left - b.left + left.offsetWidth;
+        const title = left.querySelector('h1');
+        leftMin = title ? rel(title) : start;
+        left.style.width = was;
+      }
+      const rightStart = right.getBoundingClientRect().left - b.left;
+      const inner = tab.querySelector('.px-pill-inner:not(.px-pill-ghost)') as HTMLElement | null;
+      const task = inner?.querySelector('.px-timer-pill-task') as HTMLElement | null;
+      const stop = inner?.querySelector('.px-timer-stop') as HTMLElement | null;
+      // fractional widths throughout: offsetWidth rounds, and mixing a rounded inner with a
+      // rounded task flipped the cut by 1px every frame — the tab's edge never settled
+      const taskNow = task ? task.getBoundingClientRect().width : 0;
+      const taskFull = task ? Math.min(TASK_CAP_PX, task.scrollWidth) : 0;
+      const parts = {
+        natural: (inner ? inner.getBoundingClientRect().width + 3 /* the tab's side borders */ : tab.getBoundingClientRect().width) - taskNow + taskFull,
+        task: taskFull,
+        stopSaving: stop ? Math.max(0, stop.offsetWidth - STOP_ICON_ONLY_PX) : 0,
+      };
+      // The page's information outranks the tab's: the tab gives up its own width
+      // to fit beside the WHOLE title row first, and only when even its smallest
+      // form cannot does the information give way (never the page's title).
+      const besideAll = rightStart - GAP - (leftEnd + GAP);
+      const whole = fitTab({ ...parts, room: besideAll });
+      // not even its smallest form fits beside everything: take the smallest form,
+      // so the information keeps all the room there is
+      const fit = whole.width <= besideAll ? whole : fitTab({ ...parts, room: -Infinity });
+      if (fit.taskMax !== null) bar.style.setProperty('--px-tab-task-max', `${fit.taskMax}px`);
+      else bar.style.removeProperty('--px-tab-task-max');
+      if (fit.tight) bar.setAttribute('data-tab-tight', '');
+      const { x, leftMax } = placeTab({ start, end, leftEnd, leftMin, rightStart, tab: fit.width, gap: GAP, middle: bar.clientWidth / 2 });
+      const to = Math.round(x);
+      const placed = bar.hasAttribute('data-tab');
+      // where the tab is SEEN now, mid-glide included, so a new glide starts from there
+      const from = placed ? mid.getBoundingClientRect().left - b.left : to;
+      if (barMoved()) motion = 'track';
+      barW = bar.clientWidth;
+      const retarget = to !== lastTo;
+      lastTo = to;
+      if (motion === 'track' || retarget) {
+        glide?.cancel();
+        glide = null;
+      }
+      bar.style.setProperty('--px-tab-x', `${to}px`);
+      if (placed && retarget && motion !== 'track' && Math.abs(from - to) > 0.5 && !still()) {
+        const { ms, easing } = TIMING[motion];
+        glide = mid.animate([{ transform: `translateX(${from - to}px)` }, { transform: 'none' }], { duration: ms, easing });
+        // the tab's width (and its task name's cut) move on the same clock as its glide
+        bar.setAttribute('data-tab-motion', motion);
+        clearTimeout(settle);
+        settle = window.setTimeout(() => bar.removeAttribute('data-tab-motion'), ms + 40);
+      }
+      // rounded UP (+1): a fraction of a pixel short is enough to set off the ellipsis; the gap absorbs it
+      bar.style.setProperty('--px-head-max', `${Math.ceil(leftMax) + 1}px`);
+      // the first placement lands where it is; only later moves glide
+      if (!placed) {
+        bar.setAttribute('data-tab', '');
+        // entering: the tab takes its fitted width at once (it is still a sliver of height),
+        // so it grows down at its final size instead of appearing wide and shrinking after
+        bar.setAttribute('data-tab-motion', 'enter');
+        clearTimeout(settle);
+        settle = window.setTimeout(() => bar.removeAttribute('data-tab-motion'), TIMING.tab.ms + 60);
+      }
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(() => run('tab'));
+    };
+    // ResizeObserver and MutationObserver both report before the frame paints, so
+    // placing right there puts the tab where the layout is in THAT frame — not one late.
+    // Only the bar's own resize runs here (the shallowest box, so the boxes this run
+    // resizes are deeper and still report this frame); the rest wait for the next.
+    const ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === bar) && barMoved()) run('track');
+      else schedule();
+    });
+    const watch = () => {
+      ro.disconnect();
+      for (const el of [bar, right, mid, mid.firstElementChild, headSlot?.firstElementChild]) if (el) ro.observe(el);
+    };
+    // content changes that do not resize the observed boxes (a title row swapped, the timer arriving)
+    const mo = new MutationObserver((records) => {
+      watch();
+      run(records.some((r) => r.target !== mid) ? 'page' : 'tab');
+    });
+    mo.observe(mid, { childList: true });
+    if (headSlot) mo.observe(headSlot, { childList: true, subtree: true, characterData: true });
+    watch();
+    run();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      cancelAnimationFrame(raf);
+      clearTimeout(settle);
+      clear();
+    };
+  }, [barRef, midRef, rightRef, headSlot]);
+}
+
 export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
   const { rail, forced, pinned, peeking, togglePin, setHovering, setFocused } = useSidebar();
   // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
+  const barRef = useRef<HTMLElement>(null);
+  const midRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  useTabPlacement(barRef, midRef, rightRef, headSlot);
   /**
    * Can the mark still OPEN something? Only while the sidebar is shut by choice.
    * A rail the window forced cannot be opened at all, so offering to would be a
@@ -424,7 +608,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         </div>
       </aside>
       <div className="px-shell">
-        <header className="px-topbar">
+        <header className="px-topbar" ref={barRef}>
           {/* the collapse control used to live here; it belongs to the thing it
               collapses, so it now sits in the sidebar's own brand row. */}
           {/* The page's own title row is portalled in here (PageHead); the
@@ -435,15 +619,22 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
             <span className="px-crumb-sep">/</span>
             <b>{breadcrumb.page}</b>
           </div>
-          <div className="px-topbar-right">
-            {clock ?? <NowClock />}
+          {/* the running timer: a tab hanging from the bar's top edge, placed by `useTabPlacement` */}
+          <div className="px-topbar-mid" ref={midRef}>
             {timer}
+          </div>
+          <div className="px-topbar-right" ref={rightRef}>
+            {/* a page's own controls (PageActions) lead the right-hand group */}
+            <div className="px-topbar-actions" ref={setActionsSlot} />
+            {clock ?? <NowClock />}
             {sync}
             {/* no avatar here: the account lives in the sidebar's foot, once */}
           </div>
         </header>
         <main className="px-content">
-          <PageHeadSlot.Provider value={headSlot}>{children}</PageHeadSlot.Provider>
+          <PageHeadSlot.Provider value={headSlot}>
+            <PageActionsSlot.Provider value={actionsSlot}>{children}</PageActionsSlot.Provider>
+          </PageHeadSlot.Provider>
         </main>
       </div>
     </div>

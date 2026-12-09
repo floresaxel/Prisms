@@ -1,7 +1,7 @@
 /**
- * The topbar timer pill is animated as one thing (GlobalTimer.tsx, `.px-timer-pill`),
+ * The topbar timer tab (a pill hanging from the bar's top edge) is animated as one thing (GlobalTimer.tsx, `.px-timer-pill`),
  * and this samples it on every animation frame to prove it MOVES instead of jumping:
- *   - it GROWS in when a timer starts, and SHRINKS away when the last one stops;
+ *   - it GROWS down out of the top edge when a timer starts, and SHRINKS back up when the last one stops;
  *   - its width follows its content (a second timer adds "+1" and "Clock out all");
  *   - its colour eases blue → amber when a break begins, amber → red when it runs over;
  *   - switching running ⇄ break crossfades, and never shows two Clock-out buttons (the
@@ -27,6 +27,7 @@ const cmd = (name: string, payload: unknown) => ({
 
 interface Sample {
   w: number;
+  h: number;
   op: number;
   bg: string;
   id: string;
@@ -46,12 +47,14 @@ function sample(page: Page, ms: number): () => Promise<Sample[]> {
             const cs = getComputedStyle(pill);
             out.push({
               w: Math.round(pill.getBoundingClientRect().width * 10) / 10,
+              h: Math.round(pill.getBoundingClientRect().height * 10) / 10,
               op: Number(cs.opacity),
-              bg: cs.backgroundColor,
+              // the tab's colour is its shape's (the wrap's ::before); the pill itself paints nothing
+              bg: pill.parentElement ? getComputedStyle(pill.parentElement, '::before').backgroundColor : cs.backgroundColor,
               id: pill.getAttribute('data-testid') ?? '',
               clockOuts: document.querySelectorAll('[data-testid=timer-clock-out]').length,
             });
-          } else out.push({ w: -1, op: -1, bg: '', id: '', clockOuts: 0 });
+          } else out.push({ w: -1, h: -1, op: -1, bg: '', id: '', clockOuts: 0 });
           if (performance.now() - t0 < ms) requestAnimationFrame(tick);
           else resolve(out);
         };
@@ -91,12 +94,12 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
   await expect(page.getByTestId(`clock-in-${ids.b}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.px-timer-pill')).toHaveCount(0);
 
-  // ── appears: grows in, fading up ──
+  // ── appears: a tab growing DOWN out of the bar's top edge, fading up ──
   let done = sample(page, 700);
   await page.getByTestId(`clock-in-${ids.a}`).click();
   let s = (await done()).filter((x) => x.id);
-  const full = Math.max(...s.map((x) => x.w));
-  expect(between(s.map((x) => x.w), 0, full).length).toBeGreaterThanOrEqual(2); // grew through in-between widths
+  const full = Math.max(...s.map((x) => x.h));
+  expect(between(s.map((x) => x.h), 0, full).length).toBeGreaterThanOrEqual(2); // grew through in-between heights
   expect(s.some((x) => x.op > 0.05 && x.op < 0.95)).toBe(true); // …fading up
   await expect(page.getByTestId('running-timer')).toHaveAttribute('data-shown', 'true');
 
@@ -148,15 +151,15 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
   expect(Math.max(...s.map((x) => x.clockOuts))).toBeLessThanOrEqual(1);
   await expect(page.getByTestId('running-timer')).toBeVisible();
 
-  // ── disappears: shrinks away once the last timer stops ──
+  // ── disappears: shrinks back up into the top edge once the last timer stops ──
   await page.getByTestId('timer-clock-out').click();
   await expect(page.getByTestId('review-later')).toBeVisible();
   done = sample(page, 1000);
   await page.getByTestId('review-later').click();
   await page.getByTestId('review-later').click(); // the second timer's review
   s = await done();
-  const gone = s.filter((x) => x.w > 0);
-  const start = gone[0]!.w;
-  expect(between(gone.map((x) => x.w), 3, start).length).toBeGreaterThanOrEqual(2); // shrank through in-between widths
+  const gone = s.filter((x) => x.h > 0);
+  const start = gone[0]!.h;
+  expect(between(gone.map((x) => x.h), 0, start).length).toBeGreaterThanOrEqual(2); // shrank through in-between heights
   await expect(page.locator('.px-timer-pill')).toHaveCount(0, { timeout: 5000 });
 });
