@@ -36,7 +36,7 @@ import {
   type Uuid,
 } from '../domain/primitives';
 import {
-  splitMinutesByTask,
+  splitEffectiveMinutesByTask,
   summarizeSplitSpans,
   type SplitSpanFragment,
   type SplitSpanInput,
@@ -95,10 +95,18 @@ export const dayLogClockedEntrySchema = z.strictObject({
   started_at: isoDateTimeSchema,
   /** null = the clock is still running, so there is no end and no duration yet. */
   ended_at: isoDateTimeSchema.nullable(),
-  /** Whole split-credited minutes (rounded), excluding focus_factor; null while running. */
+  /** Whole counted minutes (split-credited × focus_factor, rounded); null while running. */
   minutes: z.number().int().nonnegative().nullable(),
+  /** Present when focus_factor was set to a value other than 1.0 (0..1). */
+  focus_factor: z.number().min(0).max(1).optional(),
   /** Present (true) when any portion of this session overlapped another task's session. */
   split: z.boolean().optional(),
+  /** Present (true) when start or end was manually edited from its original recorded time. */
+  edited: z.boolean().optional(),
+  /** Original pre-edit start instant when edited. */
+  original_started_at: isoDateTimeSchema.nullable().optional(),
+  /** Original pre-edit end instant when edited. */
+  original_ended_at: isoDateTimeSchema.nullable().optional(),
 });
 export type DayLogClockedEntry = z.infer<typeof dayLogClockedEntrySchema>;
 
@@ -188,7 +196,13 @@ export type DayLogBlock = Pick<
 export type DayLogTimeEntry = Pick<
   TimeEntry,
   'id' | 'task_id' | 'started_at' | 'ended_at' | 'deleted_at'
->;
+> & {
+  focus_factor?: number | null;
+  original_started_at?: IsoDateTime | null;
+  original_ended_at?: IsoDateTime | null;
+  /** The stored `edited` flag (moved by hand, shown as `*`). */
+  edited?: boolean | null;
+};
 
 export type DayLogBreak = Pick<BreakEntry, 'id' | 'started_at' | 'ended_at' | 'planned_minutes' | 'deleted_at'>;
 
@@ -440,6 +454,10 @@ function collect(
     endedAt: IsoDateTime | null;
     startMs: number;
     closed: boolean;
+    focusFactor: number | null;
+    edited: boolean;
+    originalStartedAt: IsoDateTime | null;
+    originalEndedAt: IsoDateTime | null;
   }
   const closedSpans: SplitSpanInput[] = [];
   const clockedCandidates: ClockedCandidate[] = [];
@@ -455,12 +473,21 @@ function collect(
     if (node === undefined) continue;
     const endMs = entry.ended_at === null ? null : epochOf(entry.ended_at);
     const closed = endMs !== null && endMs > startMs;
+    const rawFocus = entry.focus_factor;
+    const focusFactor =
+      typeof rawFocus === 'number' && Number.isFinite(rawFocus) && rawFocus >= 0 && rawFocus <= 1 ? rawFocus : null;
     if (closed) {
-      closedSpans.push({ id: entryId, task_id: taskId, startMs, endMs });
+      closedSpans.push({ id: entryId, task_id: taskId, startMs, endMs, focus_factor: focusFactor });
     }
     const date = bucketOf(startMs);
     if (onlyDate !== null && date !== onlyDate) continue;
     if (closed) dateOfClosedEntry.set(entryId, date);
+    const origStartMs = entry.original_started_at == null ? null : epochOf(entry.original_started_at);
+    const origEndMs = entry.original_ended_at == null ? null : epochOf(entry.original_ended_at);
+    const origStart = origStartMs !== null && origStartMs !== startMs ? entry.original_started_at! : null;
+    const origEnd = origEndMs !== null && (endMs === null || origEndMs !== endMs) ? entry.original_ended_at! : null;
+    // the stored flag decides the `*`; the originals only feed "Restore original"
+    const edited = entry.edited === true;
     clockedCandidates.push({
       date,
       entryId,
@@ -470,6 +497,10 @@ function collect(
       endedAt: closed ? entry.ended_at : null,
       startMs,
       closed,
+      focusFactor,
+      edited,
+      originalStartedAt: origStart,
+      originalEndedAt: origEnd,
     });
   }
   const split = summarizeSplitSpans(closedSpans);
@@ -479,7 +510,7 @@ function collect(
   }
   for (const c of clockedCandidates) {
     const stat = c.closed ? split.byEntry.get(c.entryId) : undefined;
-    const minutes = c.closed ? Math.round(stat?.minutes ?? 0) : null;
+    const minutes = c.closed ? Math.round(stat?.effectiveMinutes ?? 0) : null;
     const clockedEntry: DayLogClockedEntry = {
       entry_id: c.entryId,
       task_id: c.taskId,
@@ -488,7 +519,9 @@ function collect(
       started_at: c.startedAt,
       ended_at: c.endedAt,
       minutes,
+      ...(c.focusFactor !== null && c.focusFactor !== 1 ? { focus_factor: c.focusFactor } : {}),
       ...(stat?.split ? { split: true } : {}),
+      ...(c.edited ? { edited: true, original_started_at: c.originalStartedAt, original_ended_at: c.originalEndedAt } : {}),
     };
     draftFor(c.date).clocked.push({ ms: c.startMs, entry: clockedEntry });
   }
@@ -558,21 +591,21 @@ function dispositionOf(value: unknown): CompletionDisposition {
 }
 
 /**
- * Total split-credited minutes across a set of fragments: each task's fragments
- * are unioned (so offline double clock-ins on the same task count once), then
- * summed across tasks and rounded once at the end.
+ * Total counted minutes (split-credited × focus_factor) across a set of
+ * fragments: each task's fragments are unioned (so offline double clock-ins on
+ * the same task count once), then summed across tasks and rounded once at the end.
  */
 function sumSplitFragmentsMinutes(fragments: readonly SplitSpanFragment[]): number {
   let total = 0;
-  for (const mins of splitMinutesByTask(fragments).values()) total += mins;
+  for (const mins of splitEffectiveMinutesByTask(fragments).values()) total += mins;
   return Math.round(total);
 }
 
 /**
- * Total split-credited minutes for a filtered subset of a day's clocked lines.
+ * Total counted minutes for a filtered subset of a day's clocked lines.
  * Splits against ALL finished lines in the unfiltered day (so overlapping tasks
- * outside the filter still take their share), and preserves any cross-day or
- * post-cap split already reflected in an entry's `minutes`.
+ * outside the filter still take their share), applies each entry's focus_factor,
+ * and preserves any cross-day or post-cap split already reflected in `minutes`.
  */
 function filteredClockedMinutes(
   allClocked: readonly DayLogClockedEntry[],
@@ -585,7 +618,7 @@ function filteredClockedMinutes(
     const startMs = epochOf(e.started_at);
     const endMs = epochOf(e.ended_at);
     if (startMs !== null && endMs !== null && endMs > startMs) {
-      spans.push({ id: e.entry_id, task_id: e.task_id, startMs, endMs });
+      spans.push({ id: e.entry_id, task_id: e.task_id, startMs, endMs, focus_factor: e.focus_factor ?? 1.0 });
       entryById.set(e.entry_id, e);
     }
   }
@@ -593,7 +626,7 @@ function filteredClockedMinutes(
   const scaleByEntry = new Map<Uuid, number>();
   for (const [id, e] of entryById) {
     if (!e.split || e.minutes === null) continue;
-    const sameDay = byEntry.get(id)?.minutes ?? 0;
+    const sameDay = byEntry.get(id)?.effectiveMinutes ?? 0;
     if (sameDay > 0 && sameDay - e.minutes > 0.5) {
       scaleByEntry.set(id, e.minutes / sameDay);
     }
@@ -839,10 +872,11 @@ export function renderDayLogMarkdown(
     lines.push('', `**Clocked** — ${formatDayLogDuration(entries.clocked_minutes)}`, '');
     for (const k of entries.clocked) {
       const from = formatDayLogTime(k.started_at, tz);
+      const editedMark = k.edited ? '*' : '';
       const span =
         k.ended_at === null
-          ? `${from}– (running)`
-          : `${from}–${formatDayLogTime(k.ended_at, tz)} (${formatDayLogDuration(k.minutes ?? 0)}${k.split ? ', split' : ''})`;
+          ? `${from}–${editedMark} (running)`
+          : `${from}–${formatDayLogTime(k.ended_at, tz)}${editedMark} (${formatDayLogDuration(k.minutes ?? 0)}${k.split ? ', split' : ''})`;
       lines.push(`- ${span} ${inlineTitle(k.title)}`);
     }
     if (dropped && dropped.clocked > 0) lines.push(`- +${dropped.clocked} more`);

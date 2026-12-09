@@ -9,7 +9,7 @@
  */
 import {
   bucketDate,
-  splitMinutesByTask,
+  splitEffectiveMinutesByTask,
   splitSpans,
   type Instant,
   type IsoDate,
@@ -100,7 +100,7 @@ export function loggedMinutesByTask(entries: readonly AgendaEntry[], opts: DayBu
   const todayIds = new Set<string>();
   for (const e of entries) {
     if (e.endsAt <= e.startsAt) continue;
-    spans.push({ id: e.id, task_id: e.taskId, startMs: e.startsAt, endMs: e.endsAt });
+    spans.push({ id: e.id, task_id: e.taskId, startMs: e.startsAt, endMs: e.endsAt, focus_factor: e.focusFactor ?? 1.0 });
     if (bucketDate(e.startsAt, opts.dayResetHour, opts.timezone) === opts.today) {
       todayIds.add(e.id);
     }
@@ -108,7 +108,7 @@ export function loggedMinutesByTask(entries: readonly AgendaEntry[], opts: DayBu
   if (todayIds.size === 0) return new Map();
   const todayFragments = splitSpans(spans).filter((f) => todayIds.has(f.id));
   const out = new Map<string, number>();
-  for (const [taskId, mins] of splitMinutesByTask(todayFragments)) {
+  for (const [taskId, mins] of splitEffectiveMinutesByTask(todayFragments)) {
     const rounded = Math.round(mins);
     if (rounded > 0) out.set(taskId, rounded);
   }

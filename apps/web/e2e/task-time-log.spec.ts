@@ -78,13 +78,14 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   await expect(page.getByTestId(`td-log-start-${ids.a}`)).toHaveValue(/^(9:00 AM|09:00)$/);
   await expect(page.getByTestId(`td-log-end-${ids.a}`)).toHaveValue(/^(10:00 AM|10:00)$/);
 
-  // ── move A's start half an hour earlier: it now runs 1 h 30 m ──
+  // ── move A's start half an hour earlier: it now runs 1 h 30 m, marked edited (*) ──
   const startA = page.getByTestId(`td-log-start-${ids.a}`);
   await startA.fill('8:30');
   await startA.press('Enter');
   await expect(startA).toHaveValue(/^(8:30 AM|08:30)$/);
   await expect(page.getByTestId(`td-log-error-${ids.a}`)).toHaveCount(0);
-  await expect(page.getByTestId(`td-log-dur-${ids.a}`)).toHaveText('1h 30m');
+  await expect(page.getByTestId(`td-log-dur-${ids.a}`)).toHaveText('1h 30m*');
+  await expect(page.getByTestId(`td-log-edited-${ids.a}`)).toBeVisible();
 
   // ── a start after the end is caught in the row; Escape puts it back, the card stays ──
   const startB = page.getByTestId(`td-log-start-${ids.b}`);
@@ -127,5 +128,6 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   await page.getByTestId('td-logged').click();
   await expect(page.getByTestId('td-timelog').locator('.px-td-log-row')).toHaveCount(1);
   await expect(page.getByTestId(`td-log-start-${ids.a}`)).toHaveValue(/^(8:30 AM|08:30)$/);
-  await expect(page.getByTestId(`td-log-dur-${ids.a}`)).toHaveText('1h 30m');
+  await expect(page.getByTestId(`td-log-dur-${ids.a}`)).toHaveText('1h 30m*');
+  await expect(page.getByTestId(`td-log-edited-${ids.a}`)).toBeVisible();
 });

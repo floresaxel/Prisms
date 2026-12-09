@@ -41,6 +41,7 @@ import {
   habitTaskIds,
   habitTodayMinutes,
   isJustified,
+  isTimeEntryEdited,
   isoToEpochMillis,
   localInstant,
   mergeTable,
@@ -527,12 +528,16 @@ export function useTaskProgress(taskId: string | null): ProgressValue | null {
   }, [ctx, entryRows, taskId]);
 }
 
-/** One session of a task (task details › time log), with its split-focus summary. */
+/** One session of a task (task details › time log), with its split-focus & edit summary. */
 export type TaskTimeEntry = TimeEntry & {
-  /** Split-credited minutes for a closed session (excluding focus_factor); null while running. */
+  /** Split-credited minutes BEFORE focus_factor; null while running. */
   readonly loggedMinutes: number | null;
+  /** Counted minutes AFTER focus_factor (`loggedMinutes * (focus_factor ?? 1.0)`); null while running. */
+  readonly countedMinutes: number | null;
   /** True when any portion of this closed session overlapped another task. */
   readonly split: boolean;
+  /** True when start or end was manually edited from its original recorded instant. */
+  readonly edited: boolean;
 };
 
 /**
@@ -551,9 +556,12 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
       .filter((e) => e.task_id === taskId && e.deleted_at === null)
       .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1))
       .map((e) => {
-        if (e.ended_at === null) return { ...e, loggedMinutes: null, split: false };
+        const edited = isTimeEntryEdited(e);
+        if (e.ended_at === null) return { ...e, loggedMinutes: null, countedMinutes: null, split: false, edited };
         const stat = splitStats.get(e.id);
-        return { ...e, loggedMinutes: stat?.minutes ?? rawMinutes(e), split: stat?.split ?? false };
+        const logged = stat?.minutes ?? rawMinutes(e);
+        const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
+        return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
       });
   }, [entryRows, taskId]);
 }
@@ -801,8 +809,12 @@ export interface AgendaEntry {
   title: string;
   startsAt: Instant;
   endsAt: Instant;
+  /** Focus multiple applied to counted time (null = 1.0). */
+  focusFactor?: number | null;
   /** True when any portion of this session overlapped another task. */
   split?: boolean;
+  /** True when start or end was manually edited from its original recorded instant. */
+  edited?: boolean;
 }
 
 export interface TodoTask {
@@ -992,7 +1004,9 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         title: tree.byId.get(e.task_id)?.title ?? 'Task',
         startsAt: isoToEpochMillis(e.started_at),
         endsAt: isoToEpochMillis(e.ended_at as string),
+        focusFactor: e.focus_factor,
         ...(splitStats.get(e.id)?.split ? { split: true } : {}),
+        ...(isTimeEntryEdited(e) ? { edited: true } : {}),
       }));
 
     const scheduledTaskIds = new Set(committed.map((b) => b.taskId).filter((id): id is string => id !== null));
@@ -2129,6 +2143,8 @@ export interface LoggedSession {
   minutes: number;
   /** True when any portion of this session overlapped another task's session. */
   split: boolean;
+  /** True when start or end was manually edited from its original recorded instant. */
+  edited: boolean;
   /** Recompute split-credited minutes and split flag for an edited clock-out instant. */
   splitAtEnd?: (endedAtIso: string) => { minutes: number; split: boolean };
   /** Has a focus multiple been assigned (a review saved)? A session closed with "Later" has not. */
@@ -2160,6 +2176,7 @@ export function useRecentSessions(now: Instant): LoggedSession[] {
         taskDone: task?.completed_at != null,
         minutes: stat?.minutes ?? rawMinutes(entry),
         split: stat?.split ?? false,
+        edited: isTimeEntryEdited(entry),
         splitAtEnd: (endedAtIso: string) => {
           const edited = all.map((e) => (e.id === entry.id ? { ...e, ended_at: endedAtIso } : e));
           const next = splitEntrySummaries(edited).get(entry.id);

@@ -101,6 +101,8 @@ import { newProjectFor } from './useNewProject';
 export interface TaskDetailApi {
   /** Open the details card on a task (or Inbox capture). */
   open: (taskId: string) => void;
+  /** Restore an edited time entry back to its original recorded timestamps. */
+  restoreEntry?: (entryId: string) => Promise<void>;
   /**
    * Spread onto a list row: a click on the row — anywhere but its own controls
    * (check box, buttons, selects, the click-to-rename title) — opens the card,
@@ -197,8 +199,10 @@ function selectsTextIn(row: HTMLElement): boolean {
 }
 
 export function TaskDetailProvider({ ctx, children }: { ctx: CommandContext; children: ReactNode }) {
+  const commands = useCommands(ctx);
   const [taskId, setTaskId] = useState<string | null>(null);
   const open = useCallback((id: string) => setTaskId(id), []);
+  const restoreEntry = useCallback((entryId: string) => commands.restoreEntry(entryId), [commands]);
   /**
    * Where the last press on a row landed, and whether it was on one of the
    * row's controls. A press that starts on the title and is released elsewhere
@@ -217,6 +221,7 @@ export function TaskDetailProvider({ ctx, children }: { ctx: CommandContext; chi
   const api = useMemo<TaskDetailApi>(
     () => ({
       open,
+      restoreEntry,
       rowProps: (id: string) => ({
         onMouseDown: (e: MouseEvent<HTMLElement>) => {
           press.current = { ...pressAt(e), onControl: fromRowControl(e.target, e.currentTarget) };
@@ -242,7 +247,7 @@ export function TaskDetailProvider({ ctx, children }: { ctx: CommandContext; chi
         'data-opens-detail': '',
       }),
     }),
-    [open],
+    [open, restoreEntry],
   );
 
   return (

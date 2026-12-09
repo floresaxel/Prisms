@@ -37,6 +37,7 @@ import {
 } from '../clocked-day';
 import { describeTimezone } from '../timezones';
 import { DayLogContext } from './DayLogContext';
+import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { useOptionalTaskDetail } from './TaskDetail';
 
 const sameFocus = (a: ClockFocus, b: ClockFocus) =>
@@ -182,6 +183,7 @@ export function ClockedSection({
   dayResetHour,
   timezone,
   timezoneChanges = [],
+  onRestoreEntry,
 }: {
   entries: DayLogClockedEntry[];
   totalMinutes: number;
@@ -192,6 +194,8 @@ export function ClockedSection({
   timezone: string;
   /** The day's timezone changes: listed in `All logs` among the sessions, by time. */
   timezoneChanges?: DayLogTimezoneChangeEntry[];
+  /** Optional override for restoring an edited entry (defaults to TaskDetailProvider's restoreEntry). */
+  onRestoreEntry?: (entryId: string) => Promise<void>;
 }) {
   const nowMs = useNow();
   const zone = useMemo(() => usableZone(timezone), [timezone]);
@@ -202,8 +206,10 @@ export function ClockedSection({
   const card = useClockFocus();
   const pop = useClockFocus();
   const [open, setOpen] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   // a task row on the card opens that task's details card (pins it when there is no card to open)
   const detail = useOptionalTaskDetail();
+  const restoreHandler = onRestoreEntry ?? detail?.restoreEntry;
 
   const at = (ts: string) => formatDayLogTime(ts, timezone);
   const byId = useMemo(() => new Map(entries.map((e) => [e.entry_id, e])), [entries]);
@@ -211,7 +217,7 @@ export function ClockedSection({
   const describe = (entryId: string) => {
     const e = byId.get(entryId);
     if (!e) return '';
-    const dur = e.minutes === null ? 'running' : `${formatDayLogDuration(e.minutes)}${e.split ? ' · split' : ''}`;
+    const dur = e.minutes === null ? 'running' : `${formatDayLogDuration(e.minutes)}${e.split ? ' · split' : ''}${e.edited ? ' *' : ''}`;
     return `${rangeOf(e)} · ${dur} · ${e.title || '(untitled)'}`;
   };
   const toneOf = new Map(day.tasks.map((t) => [t.taskId, t.tone]));
@@ -296,6 +302,11 @@ export function ClockedSection({
                     )}
                     <span className="px-daylog-dur px-num px-clk-total" data-testid="daylog-task-total">
                       {formatDayLogDuration(t.minutes)}
+                      {t.edited && (
+                        <span className="px-edited-mark px-edited-mark--static" data-testid="daylog-edited" title="Includes edited session(s)">
+                          *
+                        </span>
+                      )}
                     </span>
                   </span>
                 </button>
@@ -340,7 +351,7 @@ export function ClockedSection({
                     const e = item.e;
                     const f: ClockFocus = { kind: 'entry', entryId: e.entry_id, taskId: e.task_id };
                     return (
-                      <li key={e.entry_id}>
+                      <li key={e.entry_id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                         <button
                           type="button"
                           className="px-clk-log"
@@ -383,6 +394,25 @@ export function ClockedSection({
                             </>
                           )}
                         </button>
+                        {e.edited && (
+                          <EditedAsterisk
+                            testId={`daylog-edited-${e.entry_id}`}
+                            onClick={
+                              restoreHandler
+                                ? () =>
+                                    setRestoreTarget({
+                                      entryId: e.entry_id,
+                                      startedAt: e.started_at,
+                                      endedAt: e.ended_at,
+                                      originalStartedAt: e.original_started_at ?? null,
+                                      originalEndedAt: e.original_ended_at ?? null,
+                                      timezone,
+                                      onRestore: () => restoreHandler(e.entry_id),
+                                    })
+                                : undefined
+                            }
+                          />
+                        )}
                       </li>
                     );
                   })}
@@ -397,6 +427,7 @@ export function ClockedSection({
           </Modal>,
           document.body,
         )}
+      <RestoreLogModal target={restoreTarget} onClose={() => setRestoreTarget(null)} />
     </div>
   );
 }

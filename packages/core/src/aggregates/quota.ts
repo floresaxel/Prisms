@@ -87,7 +87,7 @@ export function quotaMinutesByPeriod(
   const out = new Map<IsoDate, number>();
   for (const [period, tasks] of byPeriod) {
     let total = 0;
-    for (const frags of tasks.values()) total += mergeTimeEntries(frags).rawMinutes;
+    for (const frags of tasks.values()) total += mergeTimeEntries(frags).effectiveMinutes;
     out.set(period, total);
   }
   return out;

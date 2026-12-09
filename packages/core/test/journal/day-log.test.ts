@@ -635,6 +635,42 @@ describe('computeDayLog — clocked time + project/vision attribution', () => {
     expect(byDate.get('2026-05-09')).toEqual(day9);
   });
 
+  it('applies focus_factor to counted minutes and marks edited logs with an asterisk in markdown', () => {
+    const focused = makeEntry({
+      id: idOf(550),
+      task_id: idOf(4),
+      started_at: '2026-05-08T12:00:00.000Z',
+      ended_at: '2026-05-08T13:00:00.000Z',
+      focus_factor: 0.5,
+      original_started_at: '2026-05-08T12:15:00.000Z',
+      original_ended_at: null,
+      edited: true,
+    });
+    const plain = makeEntry({
+      id: idOf(551),
+      task_id: idOf(7),
+      started_at: '2026-05-08T14:00:00.000Z',
+      ended_at: '2026-05-08T15:00:00.000Z',
+      focus_factor: 1.0,
+    });
+    const log = computeDayLog({ date: day, nodes: tree, blocks: [], timeEntries: [focused, plain], ...settings })!;
+    expect(log.clocked_minutes).toBe(90); // 60 * 0.5 + 60 * 1.0
+    expect(log.clocked[0]).toMatchObject({
+      minutes: 30,
+      focus_factor: 0.5,
+      edited: true,
+      original_started_at: '2026-05-08T12:15:00.000Z',
+      original_ended_at: null,
+    });
+    expect(log.clocked[1]!.edited).toBeUndefined();
+    expect(filterDayLog(log, { project_id: idOf(3), vision_id: null })?.clocked_minutes).toBe(30);
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+    const md = renderDayLogMarkdown(log, { timezone: NY });
+    expect(md).toContain('**Clocked** — 1h 30m');
+    expect(md).toContain('- 08:00–09:00* (30m) Long run');
+    expect(md).toContain('- 10:00–11:00 (1h) Draft ch. 3');
+  });
+
   it('the day total counts every entry even when the list is capped', () => {
     const many = Array.from({ length: DAY_LOG_MAX_ENTRIES + 5 }, (_, i) =>
       makeEntry({

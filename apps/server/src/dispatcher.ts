@@ -24,6 +24,7 @@ import {
   buildTreeIndex,
   checkActivityPromote,
   checkAdjustEntry,
+  resolveAdjustFields,
   checkBlockCreate,
   checkBlockMove,
   checkBlockUpdate,
@@ -1113,16 +1114,19 @@ export function createDispatcher(
         return applied();
       }
       case 'timer.adjust': {
-        // Long-session review / task time log: correct when a session started or ended.
+        // Long-session review / task time log: correct when a session started or ended,
+        // or restore original recorded timestamps (`restore: true`).
         const p = payload as Payload<'timer.adjust'>;
         const entry = await one(tx.select().from(time_entries).where(eq(time_entries.id, p.entry_id)).limit(1));
         const own = ownershipReject('time entry', p.entry_id, entry, userId);
         if (own) return own;
-        const bad = fromCheck(checkAdjustEntry(entry ? normEntry(entry) : undefined, p.entry_id, p, nowMs));
+        const norm = entry ? normEntry(entry) : undefined;
+        const bad = fromCheck(checkAdjustEntry(norm, p.entry_id, p, nowMs));
         if (bad) return bad;
+        const patch = resolveAdjustFields(norm!, p);
         await tx
           .update(time_entries)
-          .set({ ...(p.started_at !== undefined ? { started_at: p.started_at } : {}), ...(p.ended_at !== undefined ? { ended_at: p.ended_at } : {}), ...sys })
+          .set({ ...patch, ...sys })
           .where(eq(time_entries.id, p.entry_id));
         return applied();
       }
@@ -2154,9 +2158,27 @@ function isKnownTimezone(tz: string): boolean {
  * hands them back as "YYYY-MM-DD HH:MM:SS+00", which does not compare with an
  * ISO payload.
  */
-function normEntry(e: { started_at: unknown; ended_at: unknown; deleted_at: unknown }): { started_at: string; ended_at: string | null; deleted_at: string | null } {
+function normEntry(e: {
+  started_at: unknown;
+  ended_at: unknown;
+  original_started_at?: unknown;
+  original_ended_at?: unknown;
+  deleted_at: unknown;
+}): {
+  started_at: string;
+  ended_at: string | null;
+  original_started_at: string | null;
+  original_ended_at: string | null;
+  deleted_at: string | null;
+} {
   const iso = (v: unknown): string | null => (v === null || v === undefined ? null : new Date(v as string | Date).toISOString());
-  return { started_at: iso(e.started_at)!, ended_at: iso(e.ended_at), deleted_at: iso(e.deleted_at) };
+  return {
+    started_at: iso(e.started_at)!,
+    ended_at: iso(e.ended_at),
+    original_started_at: iso(e.original_started_at),
+    original_ended_at: iso(e.original_ended_at),
+    deleted_at: iso(e.deleted_at),
+  };
 }
 
 function isUniqueViolation(error: unknown): boolean {

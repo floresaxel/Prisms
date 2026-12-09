@@ -105,6 +105,10 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
       task_id: time_entries.task_id,
       started_at: time_entries.started_at,
       ended_at: time_entries.ended_at,
+      focus_factor: time_entries.focus_factor,
+      original_started_at: time_entries.original_started_at,
+      original_ended_at: time_entries.original_ended_at,
+      edited: time_entries.edited,
       deleted_at: time_entries.deleted_at,
     })
     .from(time_entries)

@@ -9,7 +9,7 @@ import { createElement } from 'react';
 
 import type { DayLogClockedEntry } from '@prisms/core';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildClockedDay, dayBounds, dayTicks, focusState, nowFrac } from '../src/clocked-day';
 import { ClockedSection } from '../src/components/ClockedTimeline';
@@ -324,5 +324,28 @@ describe('ClockedSection — All logs popup', () => {
     expect(within(within(pop).getByTestId('daylog-clock-s1')).getByTestId('daylog-split').textContent).toBe('split');
     expect(within(within(pop).getByTestId('daylog-clock-s1')).getByTestId('daylog-duration').textContent).toBe('1h 30m');
     expect(within(within(pop).getByTestId('daylog-clock-s3')).queryByTestId('daylog-split')).toBeNull();
+  });
+
+  it('marks edited sessions with * and opens "Restore original?" dialog on click', async () => {
+    const onRestoreEntry = vi.fn(async () => undefined);
+    const editedDay = [
+      entry('ed1', 'A', '2026-06-18T08:00:00.000Z', '2026-06-18T09:30:00.000Z', 'Edited Task', {
+        minutes: 90,
+        edited: true,
+        original_started_at: '2026-06-18T08:30:00.000Z',
+        original_ended_at: null,
+      }),
+    ];
+    render(createElement(ClockedSection, { entries: editedDay, totalMinutes: 90, truncated: 0, date: DAY, dayResetHour: 0, timezone: 'UTC', onRestoreEntry }));
+    expect(within(screen.getByTestId('daylog-clock-task-A')).getByTestId('daylog-edited').textContent).toBe('*');
+
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    const star = screen.getByTestId('daylog-edited-ed1');
+    expect(star.textContent).toBe('*');
+    fireEvent.click(star);
+    expect(screen.getByTestId('restore-original-dialog')).toBeTruthy();
+    expect(screen.getByTestId('restore-original-range').textContent).toContain('8:30');
+    fireEvent.click(screen.getByTestId('restore-original-confirm'));
+    expect(onRestoreEntry).toHaveBeenCalledWith('ed1');
   });
 });
