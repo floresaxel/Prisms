@@ -1,5 +1,5 @@
 /**
- * Where the running-timer tab sits in the top bar: in the MIDDLE of the bar when
+ * Where the running-timer tab sits in the top bar: in the MIDDLE of the window when
  * there is room, and otherwise as close to the middle as it can get without
  * touching what is either side of it — the page's title row on the left, the
  * page's controls + clock + sync on the right. It never sits on top of either.
@@ -27,8 +27,8 @@ export interface TabFit {
   /** The space kept clear either side of the tab. */
   gap: number;
   /**
-   * The point the tab centres on, px from the bar's left: the bar's own middle.
-   * Not its padding box's middle — the two paddings differ, which would put the tab off-centre.
+   * The point the tab centres on, px from the bar's left: the window's middle (Layout passes it;
+   * the bar starts after the sidebar, so its own middle sits right of where the eye puts the centre).
    * Defaults to the middle of `start`..`end`.
    */
   middle?: number;
