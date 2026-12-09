@@ -704,7 +704,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                 return (
                   <div key={t.entry.id} className={`px-run-card${stepsOpen ? ' px-run-card--steps' : ''}`} data-testid={`run-card-${t.entry.id}`}>
                     <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
-                      <RunMark tone="blue" testId="run-mark" />
+                      <RunMark tone="blue" shape="pentagon" testId="run-mark" />
                       <div className="px-run-main">
                         <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
                         <div className="px-run-sub">
