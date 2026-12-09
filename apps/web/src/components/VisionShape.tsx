@@ -40,6 +40,7 @@ import {
   type ShapeNode,
   type ShapeView,
 } from '../vision-shape';
+import { useStepsByTask } from '../task-steps';
 
 import { useTabSwap } from './tabSwap';
 import { VisionSunburst } from './VisionSunburst';
@@ -71,7 +72,8 @@ export function VisionShape({
   onAddPrism?: (title: string) => void | Promise<void>;
   addingPrism?: boolean;
 }) {
-  const shape = useMemo(() => buildShape(tree, visionId), [tree, visionId]);
+  const steps = useStepsByTask();
+  const shape = useMemo(() => buildShape(tree, visionId, steps), [tree, visionId, steps]);
   const [metric, setMetricState] = useState<ShapeMetric>('open');
   const [view, setViewState] = useState<ShapeView>(readShapeView);
   const [addingOpen, setAddingOpen] = useState(false);

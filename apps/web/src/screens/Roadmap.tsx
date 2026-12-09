@@ -60,6 +60,7 @@ import { ensureDirectRoadmap } from '../components/useNewProject';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
+import { useStepsByTask } from '../task-steps';
 import { useTodayDate } from '../use-today-date';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -75,6 +76,7 @@ function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
 export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (href: string) => void }) {
   const tree = useNodeTree();
   const edges = useDependencyEdges();
+  const steps = useStepsByTask();
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
 
@@ -101,11 +103,11 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     () =>
       new Map(
         roadmaps.map((r) => {
-          const m = buildRoadmapModel(tree, edges, r.id);
+          const m = buildRoadmapModel(tree, edges, r.id, steps);
           return [r.id, { projects: m?.projects.length ?? 0, pct: m?.pct ?? 0 }] as const;
         }),
       ),
-    [tree, edges, roadmaps],
+    [tree, edges, roadmaps, steps],
   );
 
   // The URL names the roadmap being managed (Plan › Vision links straight here).
@@ -362,7 +364,8 @@ function RoadmapDetail({
   const todayDate = useTodayDate();
   const vision = roadmap.parent_id ? tree.byId.get(roadmap.parent_id) : undefined;
   const color = visionColorOf(vision);
-  const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id), [tree, edges, roadmap.id]);
+  const steps = useStepsByTask();
+  const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id, steps), [tree, edges, roadmap.id, steps]);
   const logged = useProjectLoggedMinutes();
 
   // Flow's free-flow spots: diagram_layouts rows with this roadmap as the diagram.

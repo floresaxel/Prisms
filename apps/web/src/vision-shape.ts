@@ -13,7 +13,8 @@
  * Counting follows project completion (aggregates/completion, §7.2) so the chart
  * and the Dashboard can never disagree about a branch:
  * - an OBSOLETE task is descoped. It is counted nowhere, not even as done.
- * - "% done" is weighted by estimate_minutes, an unestimated task weighing 1.
+ * - "% done" counts every task as 1, a task with checklist steps split into
+ *   steps + 1 parts (its ticked steps, then its own check mark).
  * Habit-spawned tasks are parentless (I3), so they never sit under a vision.
  */
 import {
@@ -21,11 +22,12 @@ import {
   descendantsOf,
   isImplicitDefaultRoadmap,
   readRoadmapOrGroupId,
-  taskWeight,
+  taskDoneFraction,
   visionCompletion,
   type Edge,
   type Node,
   type NodeType,
+  type StepsByTask,
   type TreeIndex,
 } from '@prisms/core';
 
@@ -97,10 +99,13 @@ export interface ShapeNode {
 /** Built bottom-up, so the totals are written once while the node is still private. */
 type Growing = { -readonly [K in keyof ShapeNode]: ShapeNode[K] } & { children: ShapeNode[] };
 
-/** The vision's whole branch, rolled up. null when the vision is not in the tree. */
-export function buildShape(tree: TreeIndex, visionId: string): ShapeNode | null {
+/**
+ * The vision's whole branch, rolled up. null when the vision is not in the tree.
+ * `steps` (each task's checklist) makes a half-done task count as part done.
+ */
+export function buildShape(tree: TreeIndex, visionId: string, steps?: StepsByTask): ShapeNode | null {
   const root = tree.byId.get(visionId);
-  return root ? grow(tree, root, null, 0) : null;
+  return root ? grow(tree, root, null, 0, steps) : null;
 }
 
 function addTotals(target: Growing, child: ShapeNode): void {
@@ -112,7 +117,7 @@ function addTotals(target: Growing, child: ShapeNode): void {
   target.totalWeight += child.totalWeight;
 }
 
-function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: number): ShapeNode {
+function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: number, steps: StepsByTask | undefined): ShapeNode {
   const self: Growing = {
     node,
     parent,
@@ -129,10 +134,9 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
     // A task is always a leaf here: its checklist lives in task_steps, not in the tree.
     const done = node.completed_at !== null;
     self.tasks = 1;
-    self.totalWeight = taskWeight(node);
-    if (done) {
-      self.doneWeight = self.totalWeight;
-    } else {
+    self.totalWeight = 1; // every task counts the same
+    self.doneWeight = taskDoneFraction(node, steps?.get(node.id));
+    if (!done) {
       self.openTasks = 1;
       if (node.estimate_minutes === null) self.openUnestimated = 1;
       else self.openMinutes = Math.max(0, node.estimate_minutes);
@@ -142,7 +146,7 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
 
   const orById = new Map<string, ShapeOrInfo>();
   if (node.node_type === 'vision') {
-    const vc = visionCompletion(node.id, tree);
+    const vc = visionCompletion(node.id, tree, steps);
     for (const g of vc.orGroups) {
       for (const r of g.roadmaps) {
         orById.set(r.id, { groupId: g.groupId, leading: r.id === g.leadingId, count: g.roadmaps.length });
@@ -155,7 +159,7 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
     // Collapse auto-created hidden default roadmaps so direct projects sit straight under their vision.
     if (node.node_type === 'vision' && isImplicitDefaultRoadmap(child)) {
       for (const directChild of childrenOf(tree, child.id)) {
-        const c = grow(tree, directChild, self, depth + 1);
+        const c = grow(tree, directChild, self, depth + 1, steps);
         self.children.push(c);
         self.tasks += c.tasks;
         self.openTasks += c.openTasks;
@@ -166,7 +170,7 @@ function grow(tree: TreeIndex, node: Node, parent: ShapeNode | null, depth: numb
       }
       continue;
     }
-    const c = grow(tree, child, self, depth + 1);
+    const c = grow(tree, child, self, depth + 1, steps);
     const orInfo = orById.get(child.id);
     if (orInfo) (c as Growing).or = orInfo;
     self.children.push(c);
@@ -243,9 +247,9 @@ export function donePercent(item: ShapeNode): number {
 
 /**
  * `donePercent` as a whole number for display, which never reads 100 while
- * something is still open. An unestimated task weighs 1 minute, so one left
- * beside hours of finished work is 99.6%, and rounding that to "100% done ·
- * 1 open" contradicts itself.
+ * something is still open. One open task beside hundreds of finished ones (or a
+ * task with most of its steps ticked) is 99.6%, and rounding that to
+ * "100% done · 1 open" contradicts itself.
  */
 export function donePercentLabel(item: ShapeNode): number {
   const pct = Math.round(donePercent(item));

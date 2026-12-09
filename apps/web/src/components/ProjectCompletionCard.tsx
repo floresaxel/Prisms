@@ -5,7 +5,8 @@
  * "what can I close out next?". Finished projects fold into one line at the end.
  *
  * The numbers come from `completionOverview` (pure, unit tested); "% done" is
- * core's estimate-weighted completion, the same the pentagons and Vision Shape show.
+ * core's completion (each task 1, split by its checklist steps), the same the
+ * pentagons and Vision Shape show.
  */
 import { useMemo, useState } from 'react';
 
@@ -13,6 +14,7 @@ import type { Node, TreeIndex } from '@prisms/core';
 import { Ic, visionColorOf, visionHex } from '@prisms/ui';
 
 import { completionOverview, hoursLeft, type ProjectProgress } from '../project-completion';
+import { useStepsByTask } from '../task-steps';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 import { ProjectDot } from './ProjectDot';
 
@@ -68,7 +70,8 @@ function ProjectRow({ p, tree }: { p: ProjectProgress; tree: TreeIndex }) {
 }
 
 export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hydrated: boolean }) {
-  const o = useMemo(() => completionOverview(tree), [tree]);
+  const steps = useStepsByTask();
+  const o = useMemo(() => completionOverview(tree, steps), [tree, steps]);
   const [showDone, setShowDone] = useState(false);
   const { totals } = o;
 

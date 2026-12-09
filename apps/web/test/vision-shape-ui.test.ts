@@ -281,7 +281,7 @@ describe('the sunburst view', () => {
     mount();
     toSunburst();
     expect(center().textContent).toContain('Vision');
-    expect(center().textContent).toContain('21%'); // 241 of 1172 weighted, as the detail line says
+    expect(center().textContent).toContain('33%'); // 3 of 9 tasks done, as the detail line says
     expect((center() as HTMLButtonElement).disabled).toBe(true); // nowhere to go up to
     expect(arc(ids.r1.id)!.dataset.ring).toBe('1');
     expect(arc(ids.p1.id)!.dataset.ring).toBe('2');

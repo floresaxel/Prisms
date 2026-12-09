@@ -1590,6 +1590,7 @@ export function useDashboard(now: Instant, days = 14): DashboardData {
   const taskRows = useMemo(() => rows.nodes.filter((r) => r['node_type'] === 'task'), [rows.nodes]);
   const blockRows = rows.schedule_blocks;
   const aggRows = useRows("SELECT * FROM computed_aggregates WHERE deleted_at IS NULL AND subject_kind = 'user'");
+  const steps = useTaskStepsByTask();
 
   return useMemo(() => {
     const settings = { day_reset_hour: ctx.dayResetHour, timezone: ctx.timezone };
@@ -1610,11 +1611,11 @@ export function useDashboard(now: Instant, days = 14): DashboardData {
 
     const completion: ProjectCompletion[] = [...ctx.tree.byId.values()]
       .filter((n) => n.node_type === 'project')
-      .map((project) => ({ project, value: canonicalCompletion(project.id, ctx.tree) }))
+      .map((project) => ({ project, value: canonicalCompletion(project.id, ctx.tree, steps) }))
       .sort((a, b) => b.value.percent - a.value.percent || (a.project.title < b.project.title ? -1 : 1));
 
     return { burndown, projectionComputedAt, completion };
-  }, [ctx, taskRows, blockRows, aggRows, now, days]);
+  }, [ctx, taskRows, blockRows, aggRows, steps, now, days]);
 }
 
 export interface FlowNode {
