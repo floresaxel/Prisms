@@ -434,18 +434,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 var(--px-tab-br) var(--px-tab-br); font-size: 13px; color: #fff; height: var(--px-tab-h); }
 .px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: calc(var(--px-tab-h) - 1.5px); box-sizing: border-box; padding: 0 4px 0 12px; }
 .px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
-/* The bottom corners are G2 too (the same quintic as the flare, turned), cut by a
-   mask, not border-radius: a circle's curvature would jump where the flare hands
-   over to it, so the side reads as one smooth S. Four layers, added: the body above
-   the corners, the strip between them, and the two corner shapes. */
-.px-timer-pill {
-  border-radius: 0;
-  mask:
-    linear-gradient(#000, #000) top / 100% calc(100% - var(--px-tab-br)) no-repeat,
-    linear-gradient(#000, #000) bottom / calc(100% - 2 * var(--px-tab-br)) var(--px-tab-br) no-repeat,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M0 0L0 0.0313L0.0003 0.0626L0.0009 0.0939L0.0021 0.1254L0.004 0.157L0.0068 0.1888L0.0105 0.2206L0.0152 0.2525L0.0212 0.2845L0.0283 0.3165L0.0367 0.3485L0.0464 0.3804L0.0574 0.4122L0.0698 0.4438L0.0836 0.4751L0.0988 0.5062L0.1153 0.5368L0.1331 0.567L0.1522 0.5967L0.1726 0.6258L0.1941 0.6541L0.2169 0.6817L0.2407 0.7085L0.2656 0.7344L0.2915 0.7593L0.3183 0.7831L0.3459 0.8059L0.3742 0.8274L0.4033 0.8478L0.433 0.8669L0.4632 0.8847L0.4938 0.9012L0.5249 0.9164L0.5562 0.9302L0.5878 0.9426L0.6196 0.9536L0.6515 0.9633L0.6835 0.9717L0.7155 0.9788L0.7475 0.9848L0.7794 0.9895L0.8112 0.9932L0.843 0.996L0.8746 0.9979L0.9061 0.9991L0.9374 0.9997L0.9687 1L1 1V0Z'/%3E%3C/svg%3E") left bottom / var(--px-tab-br) var(--px-tab-br) no-repeat,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M1 0L1 0.0313L0.9997 0.0626L0.9991 0.0939L0.9979 0.1254L0.996 0.157L0.9932 0.1888L0.9895 0.2206L0.9848 0.2525L0.9788 0.2845L0.9717 0.3165L0.9633 0.3485L0.9536 0.3804L0.9426 0.4122L0.9302 0.4438L0.9164 0.4751L0.9012 0.5062L0.8847 0.5368L0.8669 0.567L0.8478 0.5967L0.8274 0.6258L0.8059 0.6541L0.7831 0.6817L0.7593 0.7085L0.7344 0.7344L0.7085 0.7593L0.6817 0.7831L0.6541 0.8059L0.6258 0.8274L0.5967 0.8478L0.567 0.8669L0.5368 0.8847L0.5062 0.9012L0.4751 0.9164L0.4438 0.9302L0.4122 0.9426L0.3804 0.9536L0.3485 0.9633L0.3165 0.9717L0.2845 0.9788L0.2525 0.9848L0.2206 0.9895L0.1888 0.9932L0.157 0.996L0.1254 0.9979L0.0939 0.9991L0.0626 0.9997L0.0313 1L0 1V0Z'/%3E%3C/svg%3E") right bottom / var(--px-tab-br) var(--px-tab-br) no-repeat;
-}
 @media (prefers-reduced-motion: no-preference) {
   .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
   .px-pill-inner--swap { animation: px-pill-in 200ms ease-out both; }
@@ -479,29 +467,29 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* entering: no width easing — it takes its fitted width while it is still a sliver */
 .px-topbar[data-tab-motion='enter'] .px-timer-pill { transition-property: height, opacity, background-color, border-color; }
 .px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
-/* The tab FLARES OUT where it meets the bar's top edge: a concave G2 fillet each
-   side, a quintic with its first three control points on the edge and its last three
-   on the tab's side, so its curvature is zero at both joins (no visible seam) while
-   the corner itself is not a control point, so the curve stays full — close to a
-   quarter circle — instead of hugging the corner. It runs down the side exactly to
-   where the bottom corner begins (tab height − that corner), in the tab's colour
-   (eased like the tab's), growing down and shrinking up with it. It sits on the
-   wrap, outside the tab's clip; the placement's 28px gap keeps it clear. */
+/* The tab is ONE shape: the wrap's ::before, a single clip-path outline drawn in the
+   tab's colour, with the content on top (the pill itself paints nothing in the bar).
+   Its outline, left to right: a concave flare out of the bar's top edge (20px along
+   it), a convex bottom corner (14px), the bottom, and the same turned on the right.
+   Both curves are G2 quintics (three control points on each line they join), so the
+   curvature is zero where each meets a straight edge AND where the flare hands over
+   to the corner: each side is one smooth S, with no joins to show. The shape stays
+   30px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
+   slides down out of the bar's edge (the wrap clips what is above it) and slides
+   back up on the way out. The points sample each quintic at 20 steps. The placement's 28px gap
+   keeps the flare clear of the bar's other content. */
 @property --px-tab-c { syntax: '<color>'; inherits: true; initial-value: #2563eb; }
-.px-topbar .px-timer-wrap { --px-tab-rw: 20px; --px-tab-rh: calc(var(--px-tab-h) - var(--px-tab-br)); --px-tab-c: var(--px-accent); } /* the flare's reach along the edge, and down the side */
+.px-topbar .px-timer-wrap { --px-tab-rw: 20px; --px-tab-c: var(--px-accent); clip-path: inset(0 -100vw -100vh -100vw); }
 .px-topbar .px-timer-wrap:has(.px-break-pill) { --px-tab-c: var(--px-amber); }
 .px-topbar .px-timer-wrap:has(.px-break-pill--over) { --px-tab-c: var(--px-red); }
-.px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after {
-  content: ''; position: absolute; top: 0; width: var(--px-tab-rw); height: var(--px-tab-rh);
-  background: var(--px-tab-c); pointer-events: none; transform-origin: top;
+.px-topbar .px-timer-pill, .px-topbar .px-timer-pill.px-break-pill { background: transparent; border-color: transparent; }
+.px-topbar .px-timer-wrap::before {
+  content: ''; position: absolute; left: calc(-1 * var(--px-tab-rw)); right: calc(-1 * var(--px-tab-rw)); bottom: 0; height: var(--px-tab-h);
+  background: var(--px-tab-c); pointer-events: none;
+  clip-path: polygon(0px 0px, 1.5px 0.01px, 3.01px 0.06px, 4.54px 0.18px, 6.07px 0.4px, 7.61px 0.74px, 9.13px 1.2px, 10.61px 1.79px, 12.05px 2.5px, 13.42px 3.32px, 14.69px 4.25px, 15.85px 5.27px, 16.88px 6.36px, 17.76px 7.51px, 18.5px 8.7px, 19.07px 9.91px, 19.49px 11.14px, 19.77px 12.37px, 19.93px 13.59px, 19.99px 14.8px, 20px 16px, 20.01px 17.05px, 20.05px 18.11px, 20.16px 19.18px, 20.35px 20.25px, 20.65px 21.33px, 21.05px 22.39px, 21.57px 23.43px, 22.19px 24.44px, 22.91px 25.39px, 23.72px 26.28px, 24.61px 27.09px, 25.56px 27.81px, 26.57px 28.43px, 27.61px 28.95px, 28.67px 29.35px, 29.75px 29.65px, 30.82px 29.84px, 31.89px 29.95px, 32.95px 29.99px, 34px 30px, calc(100% - 34px) 30px, calc(100% - 32.95px) 29.99px, calc(100% - 31.89px) 29.95px, calc(100% - 30.82px) 29.84px, calc(100% - 29.75px) 29.65px, calc(100% - 28.67px) 29.35px, calc(100% - 27.61px) 28.95px, calc(100% - 26.57px) 28.43px, calc(100% - 25.56px) 27.81px, calc(100% - 24.61px) 27.09px, calc(100% - 23.72px) 26.28px, calc(100% - 22.91px) 25.39px, calc(100% - 22.19px) 24.44px, calc(100% - 21.57px) 23.43px, calc(100% - 21.05px) 22.39px, calc(100% - 20.65px) 21.33px, calc(100% - 20.35px) 20.25px, calc(100% - 20.16px) 19.18px, calc(100% - 20.05px) 18.11px, calc(100% - 20.01px) 17.05px, calc(100% - 20px) 16px, calc(100% - 19.99px) 14.8px, calc(100% - 19.93px) 13.59px, calc(100% - 19.77px) 12.37px, calc(100% - 19.49px) 11.14px, calc(100% - 19.07px) 9.91px, calc(100% - 18.5px) 8.7px, calc(100% - 17.76px) 7.51px, calc(100% - 16.88px) 6.36px, calc(100% - 15.85px) 5.27px, calc(100% - 14.69px) 4.25px, calc(100% - 13.42px) 3.32px, calc(100% - 12.05px) 2.5px, calc(100% - 10.61px) 1.79px, calc(100% - 9.13px) 1.2px, calc(100% - 7.61px) 0.74px, calc(100% - 6.07px) 0.4px, calc(100% - 4.54px) 0.18px, calc(100% - 3.01px) 0.06px, calc(100% - 1.5px) 0.01px, 100% 0px);
 }
-.px-topbar .px-timer-wrap::before { right: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M0 0L0.0313 0L0.0626 0.0003L0.0939 0.0009L0.1254 0.0021L0.157 0.004L0.1888 0.0068L0.2206 0.0105L0.2525 0.0152L0.2845 0.0212L0.3165 0.0283L0.3485 0.0367L0.3804 0.0464L0.4122 0.0574L0.4438 0.0698L0.4751 0.0836L0.5062 0.0988L0.5368 0.1153L0.567 0.1331L0.5967 0.1522L0.6258 0.1726L0.6541 0.1941L0.6817 0.2169L0.7085 0.2407L0.7344 0.2656L0.7593 0.2915L0.7831 0.3183L0.8059 0.3459L0.8274 0.3742L0.8478 0.4033L0.8669 0.433L0.8847 0.4632L0.9012 0.4938L0.9164 0.5249L0.9302 0.5562L0.9426 0.5878L0.9536 0.6196L0.9633 0.6515L0.9717 0.6835L0.9788 0.7155L0.9848 0.7475L0.9895 0.7794L0.9932 0.8112L0.996 0.843L0.9979 0.8746L0.9991 0.9061L0.9997 0.9374L1 0.9687L1 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
-.px-topbar .px-timer-wrap::after { left: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M1 0L0.9687 0L0.9374 0.0003L0.9061 0.0009L0.8746 0.0021L0.843 0.004L0.8112 0.0068L0.7794 0.0105L0.7475 0.0152L0.7155 0.0212L0.6835 0.0283L0.6515 0.0367L0.6196 0.0464L0.5878 0.0574L0.5562 0.0698L0.5249 0.0836L0.4938 0.0988L0.4632 0.1153L0.433 0.1331L0.4033 0.1522L0.3742 0.1726L0.3459 0.1941L0.3183 0.2169L0.2915 0.2407L0.2656 0.2656L0.2407 0.2915L0.2169 0.3183L0.1941 0.3459L0.1726 0.3742L0.1522 0.4033L0.1331 0.433L0.1153 0.4632L0.0988 0.4938L0.0836 0.5249L0.0698 0.5562L0.0574 0.5878L0.0464 0.6196L0.0367 0.6515L0.0283 0.6835L0.0212 0.7155L0.0152 0.7475L0.0105 0.7794L0.0068 0.8112L0.004 0.843L0.0021 0.8746L0.0009 0.9061L0.0003 0.9374L0 0.9687L0 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
-.px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::before,
-.px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::after { transform: scaleY(0); opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .px-topbar .px-timer-wrap { transition: --px-tab-c 260ms ease; }
-  .px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after { transition: transform 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out; }
 }
 /* Too little room between the page's title and its controls: the tab gives up
    width (Layout's fitTab) — first the task's name shortens, then "Clock out"
