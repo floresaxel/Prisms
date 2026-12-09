@@ -1138,11 +1138,11 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
         // opens the task's time log under the fields, where each session can be edited
         <button
           type="button"
-          className={`px-td-note px-td-logged${over ? ' px-td-note--over' : ''}`}
+          className={`px-td-note px-td-logged${logOpen ? ' px-td-logged--open' : ''}${over ? ' px-td-note--over' : ''}`}
           data-testid="td-logged"
           aria-expanded={logOpen}
           aria-controls="td-timelog"
-          title={logOpen ? 'Hide the time log' : 'Show and edit the time log'}
+          title={logOpen ? 'Collapse time log' : 'Show and edit the time log'}
           onClick={onToggleLog}
         >
           {formatMinutes(logged)} logged

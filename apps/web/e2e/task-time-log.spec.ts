@@ -131,3 +131,70 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   await expect(page.getByTestId(`td-log-dur-${ids.a}`)).toHaveText('1h 30m*');
   await expect(page.getByTestId(`td-log-edited-${ids.a}`)).toBeVisible();
 });
+
+test('a long time log scrolls in place and clicking the emphasized logged pill collapses it', async ({ page }) => {
+  await register(page);
+  const today = bucketDate(asEpochMillis(Date.now()), 0, TZ);
+  const day = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), task: randomUUID() };
+  const commands = [
+    cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+    cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.v }),
+    cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+    cmd('node.create', { id: ids.task, node_type: 'task', title: 'Many sessions task', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 600 }),
+    ...Array.from({ length: 12 }, (_, i) => {
+      const entryId = randomUUID();
+      const startHour = 8 + i;
+      return [
+        cmd('timer.clock_in', { entry_id: entryId, task_id: ids.task, started_at: atLocal(day, startHour, 0) }),
+        cmd('timer.clock_out', { entry_id: entryId, ended_at: atLocal(day, startHour, 30) }),
+      ];
+    }).flat(),
+  ];
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands,
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'tasks');
+  const row = page.getByTestId(`task-row-${ids.task}`);
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.locator('.px-t-meta').click();
+  await expect(page.getByTestId('td-dialog')).toBeVisible();
+
+  const logged = page.getByTestId('td-logged');
+  await expect(logged).toHaveAttribute('aria-expanded', 'false');
+  await expect(logged).not.toHaveClass(/px-td-logged--open/);
+
+  await logged.click();
+  await expect(logged).toHaveAttribute('aria-expanded', 'true');
+  await expect(logged).toHaveClass(/px-td-logged--open/);
+  const list = page.getByTestId('td-timelog-list');
+  await expect(list.locator('.px-td-log-row')).toHaveCount(12);
+
+  const metrics = await list.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    el.scrollTop = 120;
+    return {
+      overflowY: cs.overflowY,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    };
+  });
+  expect(metrics.overflowY).toBe('auto');
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  expect(metrics.scrollTop).toBeGreaterThan(0);
+  await expect(page.getByTestId('td-done')).toBeInViewport();
+  await page.mouse.move(0, 0);
+  await expect(logged).toHaveCSS('color', 'rgb(26, 69, 184)');
+  await page.screenshot({ path: test.info().outputPath('time-log-scroll.png') });
+
+  await logged.click();
+  await expect(logged).toHaveAttribute('aria-expanded', 'false');
+  await expect(logged).not.toHaveClass(/px-td-logged--open/);
+  await expect(page.getByTestId('td-timelog')).toHaveCount(0);
+});

@@ -15,7 +15,7 @@
  * Times are checked here before anything is sent, with the server's own rules
  * (`logEditError`), so a bad one is named in the row instead of being refused.
  *
- * Testids: td-timelog, td-log-<entryId>, td-log-day-<entryId>,
+ * Testids: td-timelog, td-timelog-list, td-log-<entryId>, td-log-day-<entryId>,
  * td-log-start-<entryId>, td-log-end-<entryId>, td-log-running-<entryId>,
  * td-log-dur-<entryId>, td-log-del-<entryId>, td-log-del-confirm-<entryId>,
  * td-log-error-<entryId>.
@@ -49,7 +49,7 @@ export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: st
       {entries.length === 0 ? (
         <p className="px-td-hint">Nothing logged yet.</p>
       ) : (
-        <ul className="px-td-log">
+        <ul className="px-td-log" data-testid="td-timelog-list">
           {entries.map((e) => (
             <LogRow
               key={e.id}
