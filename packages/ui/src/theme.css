@@ -53,6 +53,10 @@
 }
 
 * { box-sizing: border-box; }
+/* The page itself never rubber-bands past its edges (Edge's elastic overscroll
+   on touchpads pulled the whole app down). Lists and other inner scrollers keep
+   their own overscroll; it just stops at the page. */
+html, body { overscroll-behavior: none; }
 body {
   margin: 0;
   font-family: var(--px-font);
@@ -410,7 +414,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    visible rather than merely stated. */
 .px-sync-chip--syncing .px-dot { background: var(--px-amber); animation: px-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .px-sync-chip--syncing .px-dot { animation: none; } }
-.px-content { flex: 1; overflow: auto; padding: 20px 26px 40px; }
+.px-content { flex: 1; overflow: auto; overscroll-behavior: none; padding: 20px 26px 40px; }
 
 /* global running-timer pill in the topbar (D7). Brand: the running timer IS
    "now", so the pill is solid blue with the filled-door glyph — the one place
