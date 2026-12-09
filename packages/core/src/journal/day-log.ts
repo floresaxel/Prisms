@@ -200,6 +200,8 @@ export type DayLogTimeEntry = Pick<
   focus_factor?: number | null;
   original_started_at?: IsoDateTime | null;
   original_ended_at?: IsoDateTime | null;
+  /** The stored `edited` flag (moved by hand, shown as `*`). */
+  edited?: boolean | null;
 };
 
 export type DayLogBreak = Pick<BreakEntry, 'id' | 'started_at' | 'ended_at' | 'planned_minutes' | 'deleted_at'>;
@@ -484,7 +486,8 @@ function collect(
     const origEndMs = entry.original_ended_at == null ? null : epochOf(entry.original_ended_at);
     const origStart = origStartMs !== null && origStartMs !== startMs ? entry.original_started_at! : null;
     const origEnd = origEndMs !== null && (endMs === null || origEndMs !== endMs) ? entry.original_ended_at! : null;
-    const edited = origStart !== null || origEnd !== null;
+    // the stored flag decides the `*`; the originals only feed "Restore original"
+    const edited = entry.edited === true;
     clockedCandidates.push({
       date,
       entryId,

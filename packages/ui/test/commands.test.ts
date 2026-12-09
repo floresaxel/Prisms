@@ -407,6 +407,7 @@ describe('createCommands — special cases', () => {
               ended_at: '2026-06-27T11:00:00.000Z',
               original_started_at: null,
               original_ended_at: null,
+              edited: 0,
               deleted_at: null,
             },
           ]
@@ -424,7 +425,7 @@ describe('createCommands — special cases', () => {
         table: 'time_entries',
         row_id: ENTRY,
         op: 'update',
-        fields: { original_ended_at: '2026-06-27T11:00:00.000Z' },
+        fields: { original_ended_at: '2026-06-27T11:00:00.000Z', edited: 1 },
       }),
     );
 
@@ -443,6 +444,7 @@ describe('createCommands — special cases', () => {
         ended_at: '2026-06-27T11:00:00.000Z',
         original_started_at: null,
         original_ended_at: null,
+        edited: 0,
       },
     });
   });

@@ -117,6 +117,7 @@ export const toTimeEntry = (r: Row): TimeEntry => ({
   ended_at: str(r['ended_at']),
   original_started_at: str(r['original_started_at']),
   original_ended_at: str(r['original_ended_at']),
+  edited: bool(r['edited']),
   focus_factor: r['focus_factor'] == null ? null : Number(r['focus_factor']),
   completed_session: nbool(r['completed_session']),
   planned: bool(r['planned']),

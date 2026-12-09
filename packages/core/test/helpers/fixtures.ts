@@ -84,6 +84,7 @@ export function makeEntry(
     ended_at: null,
     original_started_at: null,
     original_ended_at: null,
+    edited: false,
     focus_factor: null,
     completed_session: null,
     planned: true,

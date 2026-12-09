@@ -34,6 +34,7 @@ const entry = (
   ended_at,
   original_started_at: null,
   original_ended_at: null,
+  edited: 0,
   focus_factor: null,
   completed_session: null,
   planned: 0,
@@ -51,7 +52,7 @@ const ENTRIES: Row[] = [
   entry('eB1', 'tB', day(9), day(10)),  // 30m, split
   entry('eB2', 'tB', day(11), day(12)), // 30m, split
   entry('eC', 'tC', day(11), day(12)),  // 30m, split
-  entry('eSolo', 'tSolo', day(13), day(14), { focus_factor: 0.5, original_started_at: day(13, 15) }), // 60m * 0.5 = 30m counted, edited
+  entry('eSolo', 'tSolo', day(13), day(14), { focus_factor: 0.5, original_started_at: day(13, 15), edited: 1 }), // 60m * 0.5 = 30m counted, edited
 ];
 const EMPTY: Row[] = [];
 

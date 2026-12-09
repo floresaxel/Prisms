@@ -644,6 +644,7 @@ describe('computeDayLog — clocked time + project/vision attribution', () => {
       focus_factor: 0.5,
       original_started_at: '2026-05-08T12:15:00.000Z',
       original_ended_at: null,
+      edited: true,
     });
     const plain = makeEntry({
       id: idOf(551),

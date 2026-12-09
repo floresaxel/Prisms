@@ -138,11 +138,17 @@ export interface CheckedEntry {
   ended_at: IsoDateTime | null;
   original_started_at?: IsoDateTime | null;
   original_ended_at?: IsoDateTime | null;
+  edited?: boolean;
   deleted_at?: IsoDateTime | null;
 }
 
-/** True when a time entry's start or end was manually edited away from its original instant. */
-export function isTimeEntryEdited(entry: {
+/** True when a time entry is flagged as edited by hand (the stored `edited` column, shown as `*`). */
+export function isTimeEntryEdited(entry: { edited?: boolean | null }): boolean {
+  return entry.edited === true;
+}
+
+/** True when the start or end sits away from its captured original instant. */
+function differsFromOriginal(entry: {
   started_at: IsoDateTime;
   ended_at: IsoDateTime | null;
   original_started_at?: IsoDateTime | null;
@@ -155,21 +161,27 @@ export function isTimeEntryEdited(entry: {
   return false;
 }
 
+/** The fields `timer.adjust` writes: the moved instants, their originals, and the `edited` flag. */
+export interface AdjustFields {
+  started_at?: IsoDateTime;
+  ended_at?: IsoDateTime | null;
+  original_started_at?: IsoDateTime | null;
+  original_ended_at?: IsoDateTime | null;
+  edited: boolean;
+}
+
 /**
  * Pure field transition for `timer.adjust` (shared by server dispatcher and
  * client optimistic effects). Preserves the very first pre-edit instant in
  * `original_started_at` / `original_ended_at`, clears an original marker if
  * edited back to the original instant, and restores both on `restore: true`.
+ * Always sets the stored `edited` flag: true while the session sits away from
+ * what was recorded, false once it is back (by hand or by restore).
  */
 export function resolveAdjustFields(
   entry: CheckedEntry,
   payload: { started_at?: IsoDateTime; ended_at?: IsoDateTime; restore?: true },
-): {
-  started_at?: IsoDateTime;
-  ended_at?: IsoDateTime | null;
-  original_started_at?: IsoDateTime | null;
-  original_ended_at?: IsoDateTime | null;
-} {
+): AdjustFields {
   const origStart = entry.original_started_at ?? null;
   const origEnd = entry.original_ended_at ?? null;
   if (payload.restore === true) {
@@ -178,14 +190,10 @@ export function resolveAdjustFields(
       ...(entry.ended_at !== null ? { ended_at: origEnd ?? entry.ended_at } : {}),
       original_started_at: null,
       original_ended_at: null,
+      edited: false,
     };
   }
-  const fields: {
-    started_at?: IsoDateTime;
-    ended_at?: IsoDateTime | null;
-    original_started_at?: IsoDateTime | null;
-    original_ended_at?: IsoDateTime | null;
-  } = {};
+  const fields: Omit<AdjustFields, 'edited'> = {};
   if (payload.started_at !== undefined) {
     fields.started_at = payload.started_at;
     const nextMs = isoToEpochMillis(payload.started_at);
@@ -204,7 +212,13 @@ export function resolveAdjustFields(
       fields.original_ended_at = null;
     }
   }
-  return fields;
+  const edited = differsFromOriginal({
+    started_at: fields.started_at ?? entry.started_at,
+    ended_at: fields.ended_at !== undefined ? fields.ended_at : entry.ended_at,
+    original_started_at: fields.original_started_at !== undefined ? fields.original_started_at : origStart,
+    original_ended_at: fields.original_ended_at !== undefined ? fields.original_ended_at : origEnd,
+  });
+  return { ...fields, edited };
 }
 
 /**

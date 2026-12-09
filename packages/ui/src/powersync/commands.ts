@@ -327,8 +327,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     /**
      * Move a session's start and/or end (task details › time log, review tab).
      * Only the instants given change; a running session takes a start only.
-     * Captures `original_started_at` / `original_ended_at` optimistically on
-     * first edit so the `*` marker shows before the server acks.
+     * Captures `original_started_at` / `original_ended_at` and sets the
+     * `edited` flag optimistically, so the `*` shows before the server acks.
      */
     async adjustEntry(entryId: string, change: { startedAt?: string; endedAt?: string }): Promise<void> {
       const payload = {
@@ -340,12 +340,10 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), payload);
-        const origFields: Record<string, string | null> = {};
-        if ('original_started_at' in patch) origFields['original_started_at'] = patch.original_started_at ?? null;
-        if ('original_ended_at' in patch) origFields['original_ended_at'] = patch.original_ended_at ?? null;
-        if (Object.keys(origFields).length > 0) {
-          extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields: origFields });
-        }
+        const fields: Record<string, string | number | null> = { edited: patch.edited ? 1 : 0 };
+        if ('original_started_at' in patch) fields['original_started_at'] = patch.original_started_at ?? null;
+        if ('original_ended_at' in patch) fields['original_ended_at'] = patch.original_ended_at ?? null;
+        extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields });
       }
       await run('timer.adjust', payload, extraEffects.length > 0 ? { extraEffects } : undefined);
     },
@@ -356,9 +354,9 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), payload);
-        if ('original_ended_at' in patch) {
-          extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields: { original_ended_at: patch.original_ended_at ?? null } });
-        }
+        const fields: Record<string, string | number | null> = { edited: patch.edited ? 1 : 0 };
+        if ('original_ended_at' in patch) fields['original_ended_at'] = patch.original_ended_at ?? null;
+        extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields });
       }
       await run('timer.adjust', payload, extraEffects.length > 0 ? { extraEffects } : undefined);
     },
@@ -368,7 +366,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), { restore: true });
-        const fields: Record<string, string | null> = {};
+        const fields: Record<string, string | number | null> = { edited: 0 };
         if (patch.started_at !== undefined) fields['started_at'] = patch.started_at;
         if (patch.ended_at !== undefined) fields['ended_at'] = patch.ended_at;
         if (patch.original_started_at !== undefined) fields['original_started_at'] = patch.original_started_at;

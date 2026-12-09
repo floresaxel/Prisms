@@ -151,79 +151,68 @@ describe('checkAdjustEntry (timer.adjust)', () => {
 });
 
 describe('isTimeEntryEdited & resolveAdjustFields', () => {
-  const apply = (
-    row: { started_at: string; ended_at: string | null; original_started_at: string | null; original_ended_at: string | null },
-    patch: ReturnType<typeof resolveAdjustFields>,
-  ) => ({
+  type Row = { started_at: string; ended_at: string | null; original_started_at: string | null; original_ended_at: string | null; edited: boolean };
+  const apply = (row: Row, patch: ReturnType<typeof resolveAdjustFields>): Row => ({
     started_at: patch.started_at ?? row.started_at,
     ended_at: patch.ended_at !== undefined ? patch.ended_at : row.ended_at,
     original_started_at: patch.original_started_at !== undefined ? patch.original_started_at : row.original_started_at,
     original_ended_at: patch.original_ended_at !== undefined ? patch.original_ended_at : row.original_ended_at,
+    edited: patch.edited,
+  });
+
+  it('reads the stored flag only', () => {
+    expect(isTimeEntryEdited({ edited: true })).toBe(true);
+    expect(isTimeEntryEdited({ edited: false })).toBe(false);
+    expect(isTimeEntryEdited({})).toBe(false);
   });
 
   it('captures originals on first edit, preserves them on subsequent edits, and clears on revert or restore', () => {
-    const orig = { started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null };
+    const orig: Row = { started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null, edited: false };
     expect(isTimeEntryEdited(orig)).toBe(false);
 
-    // First edit captures only the changed side's original timestamp
+    // First edit captures only the changed side's original timestamp, and flags the entry
     const firstPatch = resolveAdjustFields(orig, { ended_at: at(3) });
-    expect(firstPatch).toEqual({
-      ended_at: at(3),
-      original_ended_at: at(2),
-    });
+    expect(firstPatch).toEqual({ ended_at: at(3), original_ended_at: at(2), edited: true });
     const first = apply(orig, firstPatch);
     expect(isTimeEntryEdited(first)).toBe(true);
 
     // Second edit on start captures original_started_at; third edit on end preserves the very first original_ended_at
     const second = apply(first, resolveAdjustFields(first, { started_at: at(9) }));
-    expect(second).toEqual({
-      started_at: at(9),
-      ended_at: at(3),
-      original_started_at: at(10),
-      original_ended_at: at(2),
-    });
+    expect(second).toEqual({ started_at: at(9), ended_at: at(3), original_started_at: at(10), original_ended_at: at(2), edited: true });
     const third = apply(second, resolveAdjustFields(second, { ended_at: at(4) }));
     expect(third.original_ended_at).toBe(at(2));
     expect(isTimeEntryEdited(third)).toBe(true);
 
-    // Manually editing back to the original timestamps clears the edited markers
+    // Editing one side back keeps the flag while the other side still differs
+    const half = apply(third, resolveAdjustFields(third, { started_at: at(10) }));
+    expect(half.original_started_at).toBeNull();
+    expect(isTimeEntryEdited(half)).toBe(true);
+
+    // Manually editing back to the original timestamps clears the markers and the flag
     const manualRevert = apply(third, resolveAdjustFields(third, { started_at: at(10), ended_at: at(2) }));
-    expect(manualRevert).toEqual({
-      started_at: at(10),
-      ended_at: at(2),
-      original_started_at: null,
-      original_ended_at: null,
-    });
+    expect(manualRevert).toEqual({ started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null, edited: false });
     expect(isTimeEntryEdited(manualRevert)).toBe(false);
 
-    // Restore puts back original timestamps and clears markers
+    // Restore puts back original timestamps and clears markers and the flag
     const restored = apply(third, resolveAdjustFields(third, { restore: true }));
-    expect(restored).toEqual({
-      started_at: at(10),
-      ended_at: at(2),
-      original_started_at: null,
-      original_ended_at: null,
-    });
+    expect(restored).toEqual({ started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null, edited: false });
     expect(isTimeEntryEdited(restored)).toBe(false);
   });
 
+  it('an adjust to the same instant does not flag the entry', () => {
+    const row: Row = { started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null, edited: false };
+    expect(resolveAdjustFields(row, { started_at: at(10) })).toEqual({ started_at: at(10), edited: false });
+  });
+
   it('tracks start-only edits on a running session and restores cleanly', () => {
-    const running = { started_at: at(3), ended_at: null, original_started_at: null, original_ended_at: null };
+    const running: Row = { started_at: at(3), ended_at: null, original_started_at: null, original_ended_at: null, edited: false };
     const editPatch = resolveAdjustFields(running, { started_at: at(4) });
-    expect(editPatch).toEqual({
-      started_at: at(4),
-      original_started_at: at(3),
-    });
+    expect(editPatch).toEqual({ started_at: at(4), original_started_at: at(3), edited: true });
     const edited = apply(running, editPatch);
     expect(isTimeEntryEdited(edited)).toBe(true);
 
     const restored = apply(edited, resolveAdjustFields(edited, { restore: true }));
-    expect(restored).toEqual({
-      started_at: at(3),
-      ended_at: null,
-      original_started_at: null,
-      original_ended_at: null,
-    });
+    expect(restored).toEqual({ started_at: at(3), ended_at: null, original_started_at: null, original_ended_at: null, edited: false });
     expect(isTimeEntryEdited(restored)).toBe(false);
   });
 });

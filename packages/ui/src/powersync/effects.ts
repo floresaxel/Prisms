@@ -214,6 +214,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           task_id: p['task_id'],
           started_at: p['started_at'],
           planned: b(p['planned'] ?? true),
+          edited: 0,
           device_id: ctx.deviceId,
         }),
       ];

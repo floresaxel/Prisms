@@ -85,6 +85,7 @@ const time_entries = new Table({
   ended_at: column.text,
   original_started_at: column.text,
   original_ended_at: column.text,
+  edited: column.integer,
   focus_factor: column.real,
   completed_session: column.integer,
   planned: column.integer,
