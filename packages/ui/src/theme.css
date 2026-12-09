@@ -465,24 +465,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    the layout moves and glides it on the clock of whatever moved it (see Motion there). */
 .px-topbar[data-tab-motion='page'] .px-timer-pill, .px-topbar[data-tab-motion='page'] .px-timer-pill-task { transition-duration: 165ms; transition-timing-function: ease-out; }
 .px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
-/* The tab FLARES OUT where it meets the bar's top edge: a concave G3 fillet each
-   side — a quintic whose first four control points lie on the edge and last four
-   on the tab's side (P2 = P3 = the corner), so curvature AND its rate of change are
-   zero at both joins and the flare blends in with no visible seam. It runs down
-   the side exactly to where the bottom radius begins (tab height − that radius),
-   so the side is all curve: flare, then the bottom round — in the tab's own colour (blue, amber on a break, red when it runs over —
-   eased like the tab's), growing down and shrinking up with it. They sit on the
-   wrap, outside the tab's clip; the placement's 36px gap keeps them clear too. */
+/* The tab FLARES OUT where it meets the bar's top edge: a concave G2 fillet each
+   side, a quintic with its first three control points on the edge and its last three
+   on the tab's side, so its curvature is zero at both joins (no visible seam) while
+   the corner itself is not a control point, so the curve stays full — close to a
+   quarter circle — instead of hugging the corner. It runs down the side exactly to
+   where the bottom radius begins (tab height − that radius), in the tab's colour
+   (eased like the tab's), growing down and shrinking up with it. It sits on the
+   wrap, outside the tab's clip; the placement's 32px gap keeps it clear. */
 @property --px-tab-c { syntax: '<color>'; inherits: true; initial-value: #2563eb; }
-.px-topbar .px-timer-wrap { --px-tab-rw: 30px; --px-tab-rh: calc(var(--px-tab-h) - var(--px-tab-br)); --px-tab-c: var(--px-accent); } /* the flare's reach along the edge, and down the side */
+.px-topbar .px-timer-wrap { --px-tab-rw: 24px; --px-tab-rh: calc(var(--px-tab-h) - var(--px-tab-br)); --px-tab-c: var(--px-accent); } /* the flare's reach along the edge, and down the side */
 .px-topbar .px-timer-wrap:has(.px-break-pill) { --px-tab-c: var(--px-amber); }
 .px-topbar .px-timer-wrap:has(.px-break-pill--over) { --px-tab-c: var(--px-red); }
 .px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after {
   content: ''; position: absolute; top: 0; width: var(--px-tab-rw); height: var(--px-tab-rh);
   background: var(--px-tab-c); pointer-events: none; transform-origin: top;
 }
-.px-topbar .px-timer-wrap::before { right: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M0 0L0.0624 0L0.1244 0L0.1855 0.0001L0.2455 0.0002L0.3039 0.0006L0.3605 0.0012L0.4151 0.0021L0.4675 0.0035L0.5175 0.0055L0.5649 0.0083L0.6098 0.0119L0.6519 0.0166L0.6912 0.0225L0.7278 0.0296L0.7616 0.0383L0.7926 0.0486L0.821 0.0608L0.8467 0.0748L0.8699 0.091L0.8906 0.1094L0.909 0.1301L0.9252 0.1533L0.9392 0.179L0.9514 0.2074L0.9617 0.2384L0.9704 0.2722L0.9775 0.3088L0.9834 0.3481L0.9881 0.3902L0.9917 0.4351L0.9945 0.4825L0.9965 0.5325L0.9979 0.5849L0.9988 0.6395L0.9994 0.6961L0.9998 0.7545L0.9999 0.8145L1 0.8756L1 0.9376L1 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
-.px-topbar .px-timer-wrap::after { left: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M1 0L0.9376 0L0.8756 0L0.8145 0.0001L0.7545 0.0002L0.6961 0.0006L0.6395 0.0012L0.5849 0.0021L0.5325 0.0035L0.4825 0.0055L0.4351 0.0083L0.3902 0.0119L0.3481 0.0166L0.3088 0.0225L0.2722 0.0296L0.2384 0.0383L0.2074 0.0486L0.179 0.0608L0.1533 0.0748L0.1301 0.091L0.1094 0.1094L0.091 0.1301L0.0748 0.1533L0.0608 0.179L0.0486 0.2074L0.0383 0.2384L0.0296 0.2722L0.0225 0.3088L0.0166 0.3481L0.0119 0.3902L0.0083 0.4351L0.0055 0.4825L0.0035 0.5325L0.0021 0.5849L0.0012 0.6395L0.0006 0.6961L0.0002 0.7545L0.0001 0.8145L0 0.8756L0 0.9376L0 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.px-topbar .px-timer-wrap::before { right: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M0 0L0.0313 0L0.0626 0.0003L0.0939 0.0009L0.1254 0.0021L0.157 0.004L0.1888 0.0068L0.2206 0.0105L0.2525 0.0152L0.2845 0.0212L0.3165 0.0283L0.3485 0.0367L0.3804 0.0464L0.4122 0.0574L0.4438 0.0698L0.4751 0.0836L0.5062 0.0988L0.5368 0.1153L0.567 0.1331L0.5967 0.1522L0.6258 0.1726L0.6541 0.1941L0.6817 0.2169L0.7085 0.2407L0.7344 0.2656L0.7593 0.2915L0.7831 0.3183L0.8059 0.3459L0.8274 0.3742L0.8478 0.4033L0.8669 0.433L0.8847 0.4632L0.9012 0.4938L0.9164 0.5249L0.9302 0.5562L0.9426 0.5878L0.9536 0.6196L0.9633 0.6515L0.9717 0.6835L0.9788 0.7155L0.9848 0.7475L0.9895 0.7794L0.9932 0.8112L0.996 0.843L0.9979 0.8746L0.9991 0.9061L0.9997 0.9374L1 0.9687L1 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.px-topbar .px-timer-wrap::after { left: 100%; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'%3E%3Cpath d='M1 0L0.9687 0L0.9374 0.0003L0.9061 0.0009L0.8746 0.0021L0.843 0.004L0.8112 0.0068L0.7794 0.0105L0.7475 0.0152L0.7155 0.0212L0.6835 0.0283L0.6515 0.0367L0.6196 0.0464L0.5878 0.0574L0.5562 0.0698L0.5249 0.0836L0.4938 0.0988L0.4632 0.1153L0.433 0.1331L0.4033 0.1522L0.3742 0.1726L0.3459 0.1941L0.3183 0.2169L0.2915 0.2407L0.2656 0.2656L0.2407 0.2915L0.2169 0.3183L0.1941 0.3459L0.1726 0.3742L0.1522 0.4033L0.1331 0.433L0.1153 0.4632L0.0988 0.4938L0.0836 0.5249L0.0698 0.5562L0.0574 0.5878L0.0464 0.6196L0.0367 0.6515L0.0283 0.6835L0.0212 0.7155L0.0152 0.7475L0.0105 0.7794L0.0068 0.8112L0.004 0.843L0.0021 0.8746L0.0009 0.9061L0.0003 0.9374L0 0.9687L0 1V0Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
 .px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::before,
 .px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::after { transform: scaleY(0); opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
