@@ -63,7 +63,7 @@ import {
   type BlockTagView,
   type CommandContext,
 } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import { PageActions, PageHead } from '../components/PageHead';
 
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
@@ -1127,7 +1127,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         {shownDays < span && (
           <span className="px-page-sub" data-testid="span-capped">showing {shownDays} of {span} — widen the window for more</span>
         )}
-        <div className="px-head-actions">
+        <PageActions>
           <div className="px-seg" role="group" aria-label="days shown" data-testid="span-picker">
             {DAY_SPANS.map((s) => (
               <button
@@ -1154,7 +1154,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
           <button className="px-btn" data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
           <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
-        </div>
+        </PageActions>
       </PageHead>
 
       <div

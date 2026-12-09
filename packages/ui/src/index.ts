@@ -256,7 +256,8 @@ export {
 } from './day-map';
 
 // design system
-export { PageHeadSlot } from './components/PageHead';
+export { PageActionsSlot, PageHeadSlot } from './components/PageHead';
+export { fitTab, placeTab, type TabFit, type TabParts, type TabPlace, type TabSize } from './components/topbar-tab';
 export { Layout, PEEK_DELAY_MS, type LayoutProps, type NavItemSpec, type NavGroupSpec, type BreadcrumbSpec } from './components/Layout';
 export { Ic, IconSprite, type IcProps, type IconName } from './components/icons';
 export { List, ListItem, Skeleton, ListSkeleton, type ListProps, type ListItemProps, type SkeletonProps } from './components/List';

@@ -57,7 +57,7 @@ import {
   type PrismsCommands,
   type PromoteTarget,
 } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import { PageActions, PageHead } from '../components/PageHead';
 
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DoneCollapse } from '../components/DoneCollapse';
@@ -674,9 +674,9 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             </button>
           )}
         </span>
-        <div className="px-head-actions">
+        <PageActions>
           <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> Open agenda</button>
-        </div>
+        </PageActions>
       </PageHead>
 
       <div

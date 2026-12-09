@@ -343,20 +343,26 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-topbar-head { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
 .px-topbar-head:empty { display: none; }
 .px-topbar:has(.px-topbar-head:not(:empty)) .px-crumb { display: none; }
-.px-topbar-head .px-page-head, .px-topbar-head .px-page-head.px-page-head--stats { flex: 1 1 auto; min-width: 0; margin: 0; flex-wrap: nowrap; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
+/* With the timer tab up, the title row stops short of it (Layout's useTabPlacement
+   measures; past this width the information gives way with an ellipsis). */
+.px-topbar[data-tab] .px-topbar-head, .px-topbar[data-tab] .px-crumb { max-width: var(--px-head-max, none); }
+/* A page's controls (PageActions) lead the right-hand group, so the tab sits
+   between the title row and them. */
+.px-topbar-actions { display: flex; align-items: center; }
+.px-topbar-actions:empty { display: none; }
+.px-topbar-head .px-page-head, .px-topbar-head .px-page-head.px-page-head--stats { flex: 0 1 auto; min-width: 0; margin: 0; flex-wrap: nowrap; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
 .px-topbar-head .px-page-head h1 { flex: none; font-size: 17px; line-height: 1.2; }
 .px-topbar-head .px-page-sub, .px-topbar-head .px-head-stats { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex-wrap: nowrap; }
 .px-topbar-head .px-head-stats { margin-left: 2px; }
-.px-topbar-head .px-head-actions, .px-topbar-head .px-scope, .px-topbar-head .px-tag { flex: none; align-self: center; }
-.px-topbar-head .px-head-actions { padding-left: 8px; }
+.px-topbar .px-head-actions, .px-topbar-head .px-scope, .px-topbar-head .px-tag { flex: none; align-self: center; }
 .px-topbar-head .px-scope { padding-top: 2px; padding-bottom: 2px; box-shadow: none; }
 /* a page's controls (Agenda's span, Today, paging…) at the bar's size: ~26px, like the timer pill */
-.px-topbar-head .px-head-actions { gap: 6px; }
-.px-topbar-head .px-btn { padding: 3px 10px; font-size: 12.5px; line-height: 18px; box-shadow: none; display: inline-flex; align-items: center; gap: 5px; }
-.px-topbar-head .px-btn--icon { padding: 3px 6px; }
-.px-topbar-head .px-btn .px-ic { width: 13px; height: 13px; }
-.px-topbar-head .px-seg { box-shadow: none; }
-.px-topbar-head .px-seg-btn { padding: 3px 8px; line-height: 18px; min-width: 28px; }
+.px-topbar .px-head-actions { gap: 6px; margin: 0; }
+.px-topbar .px-btn { padding: 3px 10px; font-size: 12.5px; line-height: 18px; box-shadow: none; display: inline-flex; align-items: center; gap: 5px; }
+.px-topbar .px-btn--icon { padding: 3px 6px; }
+.px-topbar .px-btn .px-ic { width: 13px; height: 13px; }
+.px-topbar .px-seg { box-shadow: none; }
+.px-topbar .px-seg-btn { padding: 3px 8px; line-height: 18px; min-width: 28px; }
 .px-now-clock { display: flex; align-items: center; gap: 6px; font-family: var(--px-font-mono); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The clock is a button: clicking it opens the timezone picker. */
 button.px-now-clock { background: none; border: 1px solid transparent; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
@@ -420,13 +426,17 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    its content (set inline from a measurement — `auto` cannot be transitioned), its colour eases between blue, amber
    (a break) and red (over), and a running ⇄ break switch crossfades the old content out under the new. The padding
    lives on the inner row so the measured width includes it; `overflow: hidden` clips the content while the width moves. */
-.px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; border: 1.5px solid var(--px-accent); background: var(--px-accent); border-radius: 999px; font-size: 13px; color: #fff; height: var(--px-bar-pill-h, 26px); }
-.px-pill-inner { display: flex; align-items: center; gap: 7px; width: max-content; height: 100%; box-sizing: border-box; padding: 0 4px 0 10px; } /* the pill sets the height, shared with the sync chip */
-.px-timer-pill[data-shown='false'] { opacity: 0; transform: scale(0.86); }
+/* A TAB hanging from the bar's top edge: flush at the top, rounded below. It
+   grows DOWN out of the edge and shrinks back up into it — its height moves, and
+   its content rides on its lower edge (column, flex-end; what is above the edge
+   is clipped), so the tab slides down rather than unrolling. */
+.px-timer-pill { --px-tab-h: 30px; position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 13px 13px; font-size: 13px; color: #fff; height: var(--px-tab-h); }
+.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: calc(var(--px-tab-h) - 1.5px); box-sizing: border-box; padding: 0 4px 0 12px; }
+.px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, transform 260ms cubic-bezier(0.4, 0, 0.2, 1), background-color 260ms ease, border-color 260ms ease; }
+  .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
   .px-pill-inner--swap { animation: px-pill-in 200ms ease-out both; }
-  .px-pill-ghost { position: absolute; left: 0; top: 0; pointer-events: none; animation: px-pill-out 160ms ease-in forwards; }
+  .px-pill-ghost { position: absolute; left: 0; bottom: 0; pointer-events: none; animation: px-pill-out 160ms ease-in forwards; }
   .px-timer-pill-more { animation: px-pill-pop 220ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 }
 @keyframes px-pill-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
@@ -444,11 +454,45 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-stop:focus-visible { outline-color: #fff; outline-offset: 1px; }
 /* the pill's lead part (mark · task · +N · counter); a button once several timers run */
 .px-timer-wrap { position: relative; display: flex; }
-/* In the bar the running timer sits in the MIDDLE, centred on the bar itself (the
-   nearest positioned ancestor), not in the right-hand status group. Still the
-   containing block for its own menu. */
-.px-topbar .px-timer-wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; }
-.px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the centred pill */
+/* The tab's place in the bar: in the middle, or as near it as the title row and
+   the controls allow (Layout's useTabPlacement sets --px-tab-x). It glides when
+   that changes — a longer title, a control appearing, the window resizing —
+   but lands without a glide the first time. */
+.px-topbar-mid { position: absolute; top: 0; left: var(--px-tab-x, 50%); z-index: 2; }
+.px-topbar-mid:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .px-topbar[data-tab-placed] .px-topbar-mid { transition: left 320ms cubic-bezier(0.4, 0, 0.2, 1); }
+}
+.px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
+/* The tab FLARES OUT where it meets the bar's top edge: a concave fillet each
+   side, in the tab's own colour (blue, amber on a break, red when it runs over —
+   eased like the tab's), growing down and shrinking up with it. They sit on the
+   wrap, outside the tab's clip; the placement's 16px gap keeps them clear too. */
+@property --px-tab-c { syntax: '<color>'; inherits: true; initial-value: #2563eb; }
+.px-topbar .px-timer-wrap { --px-tab-r: 9px; --px-tab-c: var(--px-accent); }
+.px-topbar .px-timer-wrap:has(.px-break-pill) { --px-tab-c: var(--px-amber); }
+.px-topbar .px-timer-wrap:has(.px-break-pill--over) { --px-tab-c: var(--px-red); }
+.px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after {
+  content: ''; position: absolute; top: 0; width: var(--px-tab-r); height: var(--px-tab-r);
+  background: var(--px-tab-c); pointer-events: none; transform-origin: top;
+}
+.px-topbar .px-timer-wrap::before { right: 100%; mask: radial-gradient(circle at 0 100%, transparent calc(var(--px-tab-r) - 0.5px), #000 var(--px-tab-r)); }
+.px-topbar .px-timer-wrap::after { left: 100%; mask: radial-gradient(circle at 100% 100%, transparent calc(var(--px-tab-r) - 0.5px), #000 var(--px-tab-r)); }
+.px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::before,
+.px-topbar .px-timer-wrap:has(.px-timer-pill[data-shown='false'])::after { transform: scaleY(0); opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .px-topbar .px-timer-wrap { transition: --px-tab-c 260ms ease; }
+  .px-topbar .px-timer-wrap::before, .px-topbar .px-timer-wrap::after { transition: transform 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out; }
+}
+/* Too little room between the page's title and its controls: the tab gives up
+   width (Layout's fitTab) — first the task's name shortens, then "Clock out"
+   keeps only its icon (its words stay as the button's accessible name). */
+.px-topbar .px-timer-pill-task { max-width: min(180px, var(--px-tab-task-max, 180px)); }
+@media (prefers-reduced-motion: no-preference) {
+  .px-topbar .px-timer-pill-task { transition: max-width 260ms cubic-bezier(0.4, 0, 0.2, 1); }
+}
+.px-topbar[data-tab-tight] .px-timer-pill-task { display: none; }
+.px-topbar[data-tab-tight] .px-timer-stop { font-size: 0; gap: 0; padding: 2px 7px; }
 .px-timer-lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-timer-lead--btn { border: none; background: none; font: inherit; color: inherit; padding: 0; margin: 0; cursor: pointer; border-radius: 999px; }
 .px-timer-lead--btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } /* the pill clips (overflow: hidden), so the ring stays inside it */

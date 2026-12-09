@@ -53,7 +53,7 @@ import {
   type PrismsCommands,
   type VisionColor,
 } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import { PageActions, PageHead } from '../components/PageHead';
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
@@ -253,7 +253,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
         <span className="px-page-sub" data-testid="vis-count">
           {visions.length} of {MAX_VISIONS}
         </span>
-        <div className="px-head-actions">{newVisionBtn}</div>
+        <PageActions>{newVisionBtn}</PageActions>
       </PageHead>
 
       <div className="px-mgr">

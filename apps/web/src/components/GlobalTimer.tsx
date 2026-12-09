@@ -11,10 +11,11 @@
  * On a break the SAME pill becomes the break pill: "On break", the time left
  * (negative once it has run over) and Resume.
  *
- * One pill, animated as one thing (theme.css `.px-timer-pill`):
- *  - it GROWS in when a timer starts (or a break begins) and SHRINKS away when
- *    the last one stops — it stays mounted for `PILL_EXIT_MS` after it has
- *    nothing to show, so it can leave;
+ * One pill — shaped as a TAB hanging from the bar's top edge, placed in the
+ * bar's middle by the Layout — animated as one thing (theme.css `.px-timer-pill`):
+ *  - it GROWS down out of the top edge when a timer starts (or a break begins)
+ *    and SHRINKS back up into it when the last one stops — it stays mounted for
+ *    `PILL_EXIT_MS` after it has nothing to show, so it can leave;
  *  - its WIDTH follows its content (a longer task name, "+2", "Clock out all", a
  *    10:00 that was 9:59) — measured, since `auto` cannot be transitioned;
  *  - its COLOUR eases between blue (running), amber (break) and red (over);
@@ -186,7 +187,8 @@ export function GlobalTimer() {
   const over = current.kind === 'break' && current.left <= -1000;
   const ends = current.kind === 'break' ? new Date(breakEndsAt(current.brk)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const back = current.kind === 'break' ? current.brk.tasks.map((t) => t.title).join(', ') : '';
-  const pillWidth = !shown ? 0 : width ?? undefined;
+  // full width throughout: the tab comes and goes through its HEIGHT (theme.css), out of the bar's top edge
+  const pillWidth = width ?? undefined;
 
   const body = (v: PillView, ghostCopy: boolean) =>
     v.kind === 'run' ? (
