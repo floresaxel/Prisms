@@ -573,7 +573,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 
 /* agenda (§12.2) — 3-panel re-skin: journal · week grid · to-schedule (W6) */
 
-/* Column order: note (left) · week grid · to-schedule (right). The widths belong
+/* Column order: task list (left) · week grid · note (right). The widths belong
    to the panels, not to the sides, so the note keeps the wider 286px it needs to
    be written in. Source order matches this left-to-right, which is what keeps the
    tab order walking the screen the way it looks — `order`/`grid-column` would
@@ -581,13 +581,13 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    Below ~1040px of MEASURED screen width the two panels move under the calendar,
    and below ~720px they stop sharing a row — the JS that measures also sheds day
    columns, so the page never scrolls sideways. */
-.px-agenda { display: grid; grid-template-columns: 286px minmax(0, 1fr) 248px; gap: 18px; align-items: start; }
+.px-agenda { display: grid; grid-template-columns: 248px minmax(0, 1fr) 286px; gap: 18px; align-items: start; }
 .px-agenda--stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .px-agenda--stack .px-agenda-cal { grid-column: 1 / -1; order: 0; }
 /* Stacked, the pair keeps the same left-to-right it has in the wide layout;
    both need an explicit order to fall BELOW the full-width calendar. */
-.px-agenda--stack .px-agenda-journal { order: 1; }
-.px-agenda--stack .px-agenda-todo { order: 2; }
+.px-agenda--stack .px-agenda-todo { order: 1; }
+.px-agenda--stack .px-agenda-journal { order: 2; }
 .px-agenda--narrow { grid-template-columns: minmax(0, 1fr); }
 /* The week views (7 days, 2 weeks): ONE column on the left — the list on top,
    the note under it — and the week takes the rest of the width. The calendar
@@ -598,6 +598,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    card instead of pushing the page below the window. Source order stays
    note · calendar · list (moving the calendar's node would cut short its
    motion); the areas draw them where they belong. */
+/* (source order is list · calendar · note, as the 1–5 day columns read) */
 .px-agenda--side {
   grid-template-columns: 280px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);

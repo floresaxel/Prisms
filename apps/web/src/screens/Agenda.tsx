@@ -314,7 +314,7 @@ function listRowsBeside(calHeight: number, side: boolean): number {
 
 /**
  * The side cards change places without travelling: switching between the
- * five-day arrangement (note | week | list) and the week views (list over note
+ * five-day arrangement (list | week | note) and the week views (list over note
  * on the left), each card SHRINKS AWAY where it was and GROWS IN where it now
  * is. Only opacity and transform are animated — both run on the compositor, so
  * nothing is laid out again frame by frame and the switch costs no lag.
@@ -1164,33 +1164,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         data-hour-px={hourPx}
         style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* journal / scheduled-task tags panel (left). The note alone — the day's
-            clocked log is the Journal tab's — and in the week views it is the
-            lower half of the left column, under the list, scrolling in its card. */}
-        <div className="px-agenda-journal" ref={journalRef}>
-          {selectedBlock ? (
-            <>
-              <TimeblockEditCard
-                block={selectedBlock}
-                allTasks={agenda.allTasks}
-                commands={commands}
-                dateOf={(inst) => bucketDate(inst, 0, tz)}
-                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
-                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
-                onOpenTask={(taskId) => detail?.open(taskId)}
-                onClose={() => setSelectedBlockId(null)}
-              />
-              <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
-            </>
-          ) : (
-            // key by day so the editor re-initializes per day (J4/D3); defaults to today.
-            // `lock`: just the lock/pencil toggle here — managing the note
-            // (export, delete) belongs to the Journal screen. NoteSwap holds the
-            // outgoing day on screen long enough to fade it out.
-            <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
-            </NoteSwap>
-          )}
+        {/* the task list (left; top-left in the week views): its title picks which list — every row drags onto the week */}
+        <div className="px-agenda-todo" ref={todoRef}>
+          <AgendaTaskList
+            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
+            todo={agenda.todo}
+            all={agenda.allTasks}
+            now={now}
+            hydrated={hydrated}
+            running={running}
+            draggingId={drag?.taskId ?? undefined}
+            onGrab={grabRow}
+          />
         </div>
 
         <div className="px-agenda-cal" ref={calRef}>
@@ -1531,18 +1516,33 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-        {/* the task list (right; top-left in the week views): its title picks which list — every row drags onto the week */}
-        <div className="px-agenda-todo" ref={todoRef}>
-          <AgendaTaskList
-            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
-            todo={agenda.todo}
-            all={agenda.allTasks}
-            now={now}
-            hydrated={hydrated}
-            running={running}
-            draggingId={drag?.taskId ?? undefined}
-            onGrab={grabRow}
-          />
+        {/* journal / scheduled-task tags panel (right). The note alone — the day's
+            clocked log is the Journal tab's — and in the week views it is the
+            lower half of the left column, under the list, scrolling in its card. */}
+        <div className="px-agenda-journal" ref={journalRef}>
+          {selectedBlock ? (
+            <>
+              <TimeblockEditCard
+                block={selectedBlock}
+                allTasks={agenda.allTasks}
+                commands={commands}
+                dateOf={(inst) => bucketDate(inst, 0, tz)}
+                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
+                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
+                onOpenTask={(taskId) => detail?.open(taskId)}
+                onClose={() => setSelectedBlockId(null)}
+              />
+              <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
+            </>
+          ) : (
+            // key by day so the editor re-initializes per day (J4/D3); defaults to today.
+            // `lock`: just the lock/pencil toggle here — managing the note
+            // (export, delete) belongs to the Journal screen. NoteSwap holds the
+            // outgoing day on screen long enough to fade it out.
+            <NoteSwap swapKey={journalDay}>
+              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
+            </NoteSwap>
+          )}
         </div>
       </div>
 
