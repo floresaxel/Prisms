@@ -313,7 +313,26 @@ function useTabPlacement(
     const right = rightRef.current;
     if (!bar || !mid || !right || typeof ResizeObserver === 'undefined') return;
     let raf = 0;
-    let ready = 0;
+    let settle = 0;
+    /** The bar's width at the last placement: a change means the layout itself is moving (sidebar, window). */
+    let barW = -1;
+    let glide: Animation | null = null;
+    /** The last target: a glide starts only when it changes, so frames of the same move never restart it. */
+    let lastTo = NaN;
+    const barMoved = () => barW >= 0 && Math.abs(bar.clientWidth - barW) > 0.5;
+    /**
+     * How a move is shown, matched to whatever moved it so the tab never trails:
+     * - track: the bar is resizing (the sidebar opening or closing, the window) —
+     *   placed in the same frame, no easing of its own, so it rides that motion exactly;
+     * - page: a new page's title row — glides on the page's entrance (`px-page-in`);
+     * - tab: the tab's own width — glides on the tab's width transition.
+     */
+    type Motion = 'track' | 'page' | 'tab';
+    const TIMING: Record<Exclude<Motion, 'track'>, { ms: number; easing: string }> = {
+      page: { ms: 165, easing: 'ease-out' },
+      tab: { ms: 260, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    };
+    const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     /** Kept clear either side of the tab: its 30px flare (theme.css `--px-tab-rw`) plus breathing room. */
     const GAP = 36;
     /** "Clock out" as its icon alone (theme.css `[data-tab-tight] .px-timer-stop`): 11px icon + 2 × 7px padding + border. */
@@ -330,10 +349,15 @@ function useTabPlacement(
       unfit();
       bar.style.removeProperty('--px-tab-task-max');
       bar.removeAttribute('data-tab');
-      bar.removeAttribute('data-tab-placed');
+      bar.removeAttribute('data-tab-motion');
       bar.style.removeProperty('--px-tab-x');
+      glide?.cancel();
+      glide = null;
+      barW = -1;
+      lastTo = NaN;
     };
-    const run = () => {
+    const run = (motion: Motion = 'tab') => {
+      cancelAnimationFrame(raf);
       raf = 0;
       const tab = mid.firstElementChild as HTMLElement | null;
       if (!tab) return clear();
@@ -379,27 +403,51 @@ function useTabPlacement(
       else bar.style.removeProperty('--px-tab-task-max');
       if (fit.tight) bar.setAttribute('data-tab-tight', '');
       const { x, leftMax } = placeTab({ start, end, leftEnd, leftMin, rightStart, tab: fit.width, gap: GAP });
-      bar.style.setProperty('--px-tab-x', `${Math.round(x)}px`);
+      const to = Math.round(x);
+      const placed = bar.hasAttribute('data-tab');
+      // where the tab is SEEN now, mid-glide included, so a new glide starts from there
+      const from = placed ? mid.getBoundingClientRect().left - b.left : to;
+      if (barMoved()) motion = 'track';
+      barW = bar.clientWidth;
+      const retarget = to !== lastTo;
+      lastTo = to;
+      if (motion === 'track' || retarget) {
+        glide?.cancel();
+        glide = null;
+      }
+      bar.style.setProperty('--px-tab-x', `${to}px`);
+      if (placed && retarget && motion !== 'track' && Math.abs(from - to) > 0.5 && !still()) {
+        const { ms, easing } = TIMING[motion];
+        glide = mid.animate([{ transform: `translateX(${from - to}px)` }, { transform: 'none' }], { duration: ms, easing });
+        // the tab's width (and its task name's cut) move on the same clock as its glide
+        bar.setAttribute('data-tab-motion', motion);
+        clearTimeout(settle);
+        settle = window.setTimeout(() => bar.removeAttribute('data-tab-motion'), ms + 40);
+      }
       // rounded UP (+1): a fraction of a pixel short is enough to set off the ellipsis; the gap absorbs it
       bar.style.setProperty('--px-head-max', `${Math.ceil(leftMax) + 1}px`);
-      if (!bar.hasAttribute('data-tab')) {
-        bar.setAttribute('data-tab', '');
-        // the first placement lands where it is; only later moves glide
-        ready = requestAnimationFrame(() => bar.setAttribute('data-tab-placed', ''));
-      }
+      // the first placement lands where it is; only later moves glide
+      if (!placed) bar.setAttribute('data-tab', '');
     };
     const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(run);
+      if (!raf) raf = requestAnimationFrame(() => run('tab'));
     };
-    const ro = new ResizeObserver(schedule);
+    // ResizeObserver and MutationObserver both report before the frame paints, so
+    // placing right there puts the tab where the layout is in THAT frame — not one late.
+    // Only the bar's own resize runs here (the shallowest box, so the boxes this run
+    // resizes are deeper and still report this frame); the rest wait for the next.
+    const ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === bar) && barMoved()) run('track');
+      else schedule();
+    });
     const watch = () => {
       ro.disconnect();
       for (const el of [bar, right, mid, mid.firstElementChild, headSlot?.firstElementChild]) if (el) ro.observe(el);
     };
     // content changes that do not resize the observed boxes (a title row swapped, the timer arriving)
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((records) => {
       watch();
-      schedule();
+      run(records.some((r) => r.target !== mid) ? 'page' : 'tab');
     });
     mo.observe(mid, { childList: true });
     if (headSlot) mo.observe(headSlot, { childList: true, subtree: true, characterData: true });
@@ -409,7 +457,7 @@ function useTabPlacement(
       ro.disconnect();
       mo.disconnect();
       cancelAnimationFrame(raf);
-      cancelAnimationFrame(ready);
+      clearTimeout(settle);
       clear();
     };
   }, [barRef, midRef, rightRef, headSlot]);
