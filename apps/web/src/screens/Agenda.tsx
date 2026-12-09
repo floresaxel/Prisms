@@ -206,6 +206,8 @@ interface CalScrollSync {
   all: Set<HTMLElement>;
   /** The scrollTop a row opens at when no other row is there to match. */
   top: () => number;
+  /** Whether a row scrolled to `scrollTop` still shows what `top` opens on (now, or the morning). */
+  shows: (scrollTop: number) => boolean;
   /** The user has scrolled the hours themselves: stop re-opening them. */
   touched: boolean;
 }
@@ -230,7 +232,7 @@ function levelWith(sync: CalScrollSync, lead: HTMLElement): void {
  * without WebGL, fades and blurs (useScrollFade + `.px-rows--scroll`). The two
  * rows of the two-week view scroll as one, so an hour is level across both.
  */
-function CalScroll({ height, sync, testId, children }: { height: number; sync: CalScrollSync; testId: string; children: ReactNode }) {
+function CalScroll({ height, sync, spanChange, testId, children }: { height: number; sync: CalScrollSync; spanChange: boolean; testId: string; children: ReactNode }) {
   const card = useRef<HTMLDivElement | null>(null);
   const list = useScrollFade<HTMLDivElement>(72, card, { handoff: true });
   // join the others (or open where the day is), and keep them level
@@ -254,11 +256,21 @@ function CalScroll({ height, sync, testId, children }: { height: number; sync: C
       sync.all.delete(el);
     };
   }, [list, sync]);
-  // the window settles its size over the first frames (the page measures, the
-  // span changes): until the user takes over, keep opening where the day is
+  // the window settles its size over the first frames (the page measures):
+  // until the user takes over, keep opening where the day is. A span change is
+  // gentler — the hours stay where they are while they still show the day, so
+  // nothing jumps under the moving calendar; a row arriving with it just joins
+  // the others (above).
+  const spanRef = useRef(spanChange);
+  spanRef.current = spanChange;
+  const mounted = useRef(false);
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && !sync.touched) el.scrollTop = sync.top();
+    const first = !mounted.current;
+    mounted.current = true;
+    if (!el || sync.touched) return;
+    if (spanRef.current && (first || sync.shows(el.scrollTop))) return;
+    el.scrollTop = sync.top();
   }, [list, sync, height]);
   useEffect(() => {
     const c = card.current;
@@ -684,7 +696,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         ? [journalRef.current, todoRef.current].filter((el): el is HTMLDivElement => el !== null).map((el) => [el, el.getBoundingClientRect()])
         : null;
     // pages are span-sized, so the old offset means something else: back to today
-    startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount)));
+    startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount), viewportPx));
     setRangeDir(null);
     setSpan(value);
     setPageOffset(0);
@@ -729,7 +741,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     }
     return Math.max(0, Math.min(HOURS - shownHours, at)) * hourPx;
   };
-  const calSync = useMemo<CalScrollSync>(() => ({ all: new Set(), top: () => openTop.current(), touched: false }), []);
+  /** …and whether a row at `scrollTop` already shows it: now (today in view), else the morning, with the same margins. */
+  const showsDay = useRef<(scrollTop: number) => boolean>(() => false);
+  showsDay.current = (scrollTop) => {
+    const from = scrollTop / hourPx;
+    const shownHours = viewportPx / hourPx;
+    const at = nowMin !== null && days.includes(todayDate) ? nowMin / 60 : OPEN_AT_HOUR;
+    return at >= from + (at < 0.5 ? 0 : 0.5) && at <= from + shownHours - 1;
+  };
+  const calSync = useMemo<CalScrollSync>(
+    () => ({ all: new Set(), top: () => openTop.current(), shows: (t) => showsDay.current(t), touched: false }),
+    [],
+  );
 
   // §7.3/D3: hold the visible week's month(s) — a week can span two, so subscribe
   // BOTH — so the day-header note dots reflect synced notes. Lazy: nothing outside
@@ -1218,7 +1241,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         <div className="px-agenda-cal" ref={calRef}>
         {/* one grid per row — a span over a week wraps, and a narrow window
             simply gets fewer columns rather than a sideways scrollbar. */}
-        <div className="px-cal-rows">
+        <div className="px-cal-rows" style={{ '--px-view': `${viewportPx}px` } as CSSProperties}>
         {shownRows.map((rowDays, r) => {
         // A day of the resting page has its index; a day only passing through a
         // motion has none — it wears no test ids and takes no drop.
@@ -1261,7 +1284,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           })}
           </div>
 
-          <CalScroll height={viewportPx} sync={calSync} testId={`cal-scroll-${r}`}>
+          <CalScroll height={viewportPx} sync={calSync} spanChange={motion?.kind === 'size'} testId={`cal-scroll-${r}`}>
           <div className="px-cal-body-row">
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {/* from 1am: midnight's label would sit on the very top edge */}
