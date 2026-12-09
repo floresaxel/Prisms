@@ -51,6 +51,7 @@ import {
   rankProjects,
   rawMinutes,
   resolveOpenTimeEntries,
+  splitEntrySummaries,
   taskStatus,
   topologicalOrder,
   type AutomationRule,
@@ -526,22 +527,35 @@ export function useTaskProgress(taskId: string | null): ProgressValue | null {
   }, [ctx, entryRows, taskId]);
 }
 
+/** One session of a task (task details › time log), with its split-focus summary. */
+export type TaskTimeEntry = TimeEntry & {
+  /** Split-credited minutes for a closed session (excluding focus_factor); null while running. */
+  readonly loggedMinutes: number | null;
+  /** True when any portion of this closed session overlapped another task. */
+  readonly split: boolean;
+};
+
 /**
  * One task's own sessions (task details › time log), newest start first: the
- * running one included, deleted ones left out. Overlay-merged, so an edit or a
- * delete shows before the server has it.
+ * running one included, deleted ones left out. Split shares are computed across
+ * the user's FULL entry list so overlapping portions divide across concurrent
+ * tasks. Overlay-merged, so an edit or a delete shows before the server has it.
  */
-export function useTaskTimeEntries(taskId: string): TimeEntry[] {
+export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
   const { rows } = usePrismsData();
   const entryRows = rows.time_entries;
-  return useMemo(
-    () =>
-      entryRows
-        .map(toTimeEntry)
-        .filter((e) => e.task_id === taskId && e.deleted_at === null)
-        .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1)),
-    [entryRows, taskId],
-  );
+  return useMemo(() => {
+    const all = entryRows.map(toTimeEntry);
+    const splitStats = splitEntrySummaries(all);
+    return all
+      .filter((e) => e.task_id === taskId && e.deleted_at === null)
+      .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1))
+      .map((e) => {
+        if (e.ended_at === null) return { ...e, loggedMinutes: null, split: false };
+        const stat = splitStats.get(e.id);
+        return { ...e, loggedMinutes: stat?.minutes ?? rawMinutes(e), split: stat?.split ?? false };
+      });
+  }, [entryRows, taskId]);
 }
 
 /**
@@ -785,6 +799,8 @@ export interface AgendaEntry {
   title: string;
   startsAt: Instant;
   endsAt: Instant;
+  /** True when any portion of this session overlapped another task. */
+  split?: boolean;
 }
 
 export interface TodoTask {
@@ -964,8 +980,9 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
       });
     }
 
-    const entries: AgendaEntry[] = entryRows
-      .map(toTimeEntry)
+    const mappedEntries = entryRows.map(toTimeEntry);
+    const splitStats = splitEntrySummaries(mappedEntries);
+    const entries: AgendaEntry[] = mappedEntries
       .filter((e) => e.ended_at !== null)
       .map((e) => ({
         id: e.id,
@@ -973,6 +990,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         title: tree.byId.get(e.task_id)?.title ?? 'Task',
         startsAt: isoToEpochMillis(e.started_at),
         endsAt: isoToEpochMillis(e.ended_at as string),
+        ...(splitStats.get(e.id)?.split ? { split: true } : {}),
       }));
 
     const scheduledTaskIds = new Set(committed.map((b) => b.taskId).filter((id): id is string => id !== null));
@@ -2105,8 +2123,12 @@ export interface LoggedSession {
   taskTitle: string;
   /** Is the task done right now? (a review that "completes" it must not re-complete a reopened task) */
   taskDone: boolean;
-  /** Raw minutes between clock-in and clock-out, before the focus multiple. */
+  /** Split-credited minutes between clock-in and clock-out, before the focus multiple. */
   minutes: number;
+  /** True when any portion of this session overlapped another task's session. */
+  split: boolean;
+  /** Recompute split-credited minutes and split flag for an edited clock-out instant. */
+  splitAtEnd?: (endedAtIso: string) => { minutes: number; split: boolean };
   /** Has a focus multiple been assigned (a review saved)? A session closed with "Later" has not. */
   reviewed: boolean;
 }
@@ -2121,18 +2143,26 @@ export function useRecentSessions(now: Instant): LoggedSession[] {
   const { rows, tree } = usePrismsData();
   return useMemo(() => {
     const since = now - CLOCK_LOG_DAYS * 24 * 60 * 60 * 1000;
+    const all = rows.time_entries.map(toTimeEntry);
+    const splitStats = splitEntrySummaries(all);
     const out: LoggedSession[] = [];
-    for (const r of rows.time_entries) {
-      if (r['ended_at'] == null || r['deleted_at'] != null) continue;
-      const entry = toTimeEntry(r);
-      if (entry.ended_at === null || isoToEpochMillis(entry.ended_at) < since) continue;
+    for (const entry of all) {
+      if (entry.ended_at === null || entry.deleted_at !== null) continue;
+      if (isoToEpochMillis(entry.ended_at) < since) continue;
       const task = tree.byId.get(entry.task_id);
+      const stat = splitStats.get(entry.id);
       out.push({
         entry,
         taskId: entry.task_id,
         taskTitle: task?.title ?? 'task',
         taskDone: task?.completed_at != null,
-        minutes: rawMinutes(entry),
+        minutes: stat?.minutes ?? rawMinutes(entry),
+        split: stat?.split ?? false,
+        splitAtEnd: (endedAtIso: string) => {
+          const edited = all.map((e) => (e.id === entry.id ? { ...e, ended_at: endedAtIso } : e));
+          const next = splitEntrySummaries(edited).get(entry.id);
+          return { minutes: next?.minutes ?? 0, split: next?.split ?? false };
+        },
         reviewed: entry.focus_factor !== null,
       });
     }

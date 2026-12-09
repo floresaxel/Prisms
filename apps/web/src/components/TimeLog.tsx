@@ -22,8 +22,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { isoToEpochMillis, type TimeEntry } from '@prisms/core';
-import { Ic, useTaskTimeEntries, type PrismsCommands } from '@prisms/ui';
+import { isoToEpochMillis } from '@prisms/core';
+import { Ic, useTaskTimeEntries, type PrismsCommands, type TaskTimeEntry } from '@prisms/ui';
 
 import { formatClock, parseClockText, shiftClock, useClockFormatPref } from '../clock-format';
 import { formatMinutes } from '../format';
@@ -57,14 +57,15 @@ export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: st
   );
 }
 
-function LogRow({ entry, timezone, commands, run }: { entry: TimeEntry; timezone: string; commands: PrismsCommands; run: Run }) {
+function LogRow({ entry, timezone, commands, run }: { entry: TaskTimeEntry; timezone: string; commands: PrismsCommands; run: Run }) {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const startMs = isoToEpochMillis(entry.started_at);
   const endMs = entry.ended_at === null ? null : isoToEpochMillis(entry.ended_at);
   const running = endMs === null;
-  // a running session's length is as of this render; it is not meant to tick here
-  const minutes = Math.max(0, Math.round(((endMs ?? Date.now()) - startMs) / 60_000));
+  // closed sessions use their split-credited minutes (excluding focus_factor);
+  // a running session's length is as of this render (not ticked here)
+  const minutes = entry.loggedMinutes !== null ? Math.round(entry.loggedMinutes) : Math.max(0, Math.round((Date.now() - startMs) / 60_000));
   const id = entry.id;
 
   function save(change: { startMs?: number; endMs?: number }) {
@@ -130,6 +131,15 @@ function LogRow({ entry, timezone, commands, run }: { entry: TimeEntry; timezone
         <>
           <span className="px-td-log-dur px-num" data-testid={`td-log-dur-${id}`}>
             {formatMinutes(minutes)}
+            {entry.split && (
+              <span
+                className="px-daylog-mark"
+                data-testid={`td-log-split-${id}`}
+                title="Overlapped with another task — shared time was split"
+              >
+                split
+              </span>
+            )}
             {entry.focus_factor !== null && entry.focus_factor !== 1 && <span className="px-td-log-focus" title="Focus multiple">×{entry.focus_factor}</span>}
           </span>
           <span className="px-td-log-acts">

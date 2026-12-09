@@ -16,7 +16,14 @@ import { ClockedSection } from '../src/components/ClockedTimeline';
 
 const H = 3_600_000;
 const ref = (id: string, title: string) => ({ id, title });
-function entry(id: string, task: string, start: string, end: string | null, title = `task ${task}`): DayLogClockedEntry {
+function entry(
+  id: string,
+  task: string,
+  start: string,
+  end: string | null,
+  title = `task ${task}`,
+  over: Partial<DayLogClockedEntry> = {},
+): DayLogClockedEntry {
   const minutes = end === null ? null : Math.round((Date.parse(end) - Date.parse(start)) / 60_000);
   return {
     entry_id: id,
@@ -27,6 +34,7 @@ function entry(id: string, task: string, start: string, end: string | null, titl
     started_at: start,
     ended_at: end,
     minutes,
+    ...over,
   };
 }
 
@@ -86,17 +94,28 @@ describe('buildClockedDay', () => {
     expect(e1).toMatchObject({ lane: 0, lanes: 1, tone: 'blue', running: false });
   });
 
-  it('puts overlapping sessions (split focus) side by side, and only those', () => {
+  it('puts overlapping sessions (split focus) side by side, splits only the overlap, and marks split tasks', () => {
     const overlap = [
-      entry('x1', 'A', '2026-06-18T08:00:00.000Z', '2026-06-18T10:00:00.000Z'),
-      entry('x2', 'B', '2026-06-18T09:00:00.000Z', '2026-06-18T11:00:00.000Z'),
-      entry('x3', 'C', '2026-06-18T15:00:00.000Z', '2026-06-18T16:00:00.000Z'),
+      entry('x1', 'A', '2026-06-18T08:00:00.000Z', '2026-06-18T10:00:00.000Z', 'task A', { minutes: 90, split: true }),
+      entry('x2', 'B', '2026-06-18T09:00:00.000Z', '2026-06-18T11:00:00.000Z', 'task B', { minutes: 90, split: true }),
+      entry('x3', 'C', '2026-06-18T15:00:00.000Z', '2026-06-18T16:00:00.000Z', 'task C', { minutes: 60 }),
     ];
     const { segments, tasks } = buildClockedDay(overlap, UTC_DAY, LATER);
     const lanes = Object.fromEntries(segments.map((s) => [s.entryId, [s.lane, s.lanes]]));
     expect(lanes).toEqual({ x1: [0, 2], x2: [1, 2], x3: [0, 1] });
-    // each task still reports its own full time; the day total (core) counts the overlap once
-    expect(tasks.map((t) => t.minutes)).toEqual([120, 120, 60]);
+    // only the overlapping 09:00–10:00 hour is split 50/50: A=90m, B=90m, C=60m (sum = 240m = 4h wall time)
+    expect(tasks.map((t) => [t.minutes, t.split])).toEqual([
+      [90, true],
+      [90, true],
+      [60, false],
+    ]);
+  });
+
+  it('preserves pre-split minutes when entries are narrowed to one filtered project', () => {
+    // Only A remains after filtering out B (09:00–10:00), yet A keeps its split 90m and split flag
+    const filtered = [entry('x1', 'A', '2026-06-18T08:00:00.000Z', '2026-06-18T10:00:00.000Z', 'task A', { minutes: 90, split: true })];
+    const { tasks } = buildClockedDay(filtered, UTC_DAY, LATER);
+    expect(tasks[0]).toMatchObject({ minutes: 90, split: true });
   });
 
   it('a task\'s own overlapping sessions count once in its total', () => {
@@ -285,5 +304,25 @@ describe('ClockedSection — All logs popup', () => {
     expect(state('daylog-clock-e2')).toBe('none');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('daylog-clock-popup')).toBeNull();
+  });
+
+  it('notes split sessions on both the collapsed task card and the All logs popup', () => {
+    const splitDay = [
+      entry('s1', 'A', '2026-06-18T08:00:00.000Z', '2026-06-18T10:00:00.000Z', 'Task A', { minutes: 90, split: true }),
+      entry('s2', 'B', '2026-06-18T08:00:00.000Z', '2026-06-18T09:00:00.000Z', 'Task B', { minutes: 30, split: true }),
+      entry('s3', 'C', '2026-06-18T11:00:00.000Z', '2026-06-18T12:00:00.000Z', 'Task C', { minutes: 60 }),
+    ];
+    render(createElement(ClockedSection, { entries: splitDay, totalMinutes: 180, truncated: 0, date: DAY, dayResetHour: 0, timezone: 'UTC' }));
+    expect(screen.getByTestId('daylog-clock-task-A').textContent).toContain('1h 30m');
+    expect(within(screen.getByTestId('daylog-clock-task-A')).getByTestId('daylog-split').textContent).toBe('split');
+    expect(screen.getByTestId('daylog-clock-task-B').textContent).toContain('30m');
+    expect(within(screen.getByTestId('daylog-clock-task-B')).getByTestId('daylog-split').textContent).toBe('split');
+    expect(within(screen.getByTestId('daylog-clock-task-C')).queryByTestId('daylog-split')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    const pop = screen.getByTestId('daylog-clock-popup');
+    expect(within(within(pop).getByTestId('daylog-clock-s1')).getByTestId('daylog-split').textContent).toBe('split');
+    expect(within(within(pop).getByTestId('daylog-clock-s1')).getByTestId('daylog-duration').textContent).toBe('1h 30m');
+    expect(within(within(pop).getByTestId('daylog-clock-s3')).queryByTestId('daylog-split')).toBeNull();
   });
 });

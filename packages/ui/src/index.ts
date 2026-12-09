@@ -168,6 +168,7 @@ export {
   useTaskStepsByTask,
   useTaskProgress,
   useTaskTimeEntries,
+  type TaskTimeEntry,
   useProjectLoggedMinutes,
   useTasksByProject,
   useGroupedWorklist,

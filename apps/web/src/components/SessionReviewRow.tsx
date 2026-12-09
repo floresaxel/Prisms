@@ -65,8 +65,12 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
         ? null
         : endError(endMs, startMs, Date.now());
   const endChanged = endDraft !== storedEnd && endProblem === null && endMs !== null;
-  // what the row counts with: the edited end once it is a valid one
-  const minutes = endChanged ? Math.round((endMs! - startMs) / 60_000) : s.minutes;
+  // what the row counts with: the edited end once it is a valid one (re-splitting against concurrent tasks)
+  const edited = endChanged
+    ? (s.splitAtEnd ? s.splitAtEnd(new Date(endMs!).toISOString()) : { minutes: Math.round((endMs! - startMs) / 60_000), split: s.split })
+    : { minutes: s.minutes, split: s.split };
+  const minutes = edited.minutes;
+  const isSplit = edited.split;
   const nextDay = endChanged && toLocalInput(endMs!, timezone).slice(0, 10) !== toLocalInput(startMs, timezone).slice(0, 10);
 
   // the Clock setting changed: rewrite the field in the new style (what it says stays the same time)
@@ -125,7 +129,12 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
         <div className="px-t-meta">
           <span className="px-sr-kind">Session review</span>
           <span data-testid={`sr-when-${s.entry.id}`}>Started {sessionStamp(s.entry.started_at, timezone, clock)}</span>
-          <span data-testid={`sr-logged-${s.entry.id}`}>{formatMinutes(minutes)} logged</span>
+          <span
+            data-testid={`sr-logged-${s.entry.id}`}
+            title={isSplit ? 'Overlapped with another task — shared time was split' : undefined}
+          >
+            {formatMinutes(minutes)} logged{isSplit ? ' (split)' : ''}
+          </span>
         </div>
         {shownError && <div className="px-error" role="alert" data-testid={`sr-error-${s.entry.id}`}>{shownError}</div>}
       </div>

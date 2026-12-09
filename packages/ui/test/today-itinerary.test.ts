@@ -227,4 +227,25 @@ describe('loggedMinutesByTask', () => {
       ['t2', 20],
     ]);
   });
+
+  it('splits overlapping multi-task sessions and unions same-task overlaps', () => {
+    // A & B for 1h (9–10), A alone for 1h (10–11), B & C for 1h (11–12) → A=90, B=60, C=30 (total 180)
+    const logged = loggedMinutesByTask(
+      [
+        entry('A', at(9), at(11), 'e1'),
+        entry('B', at(9), at(10), 'e2'),
+        entry('B', at(11), at(12), 'e3'),
+        entry('C', at(11), at(12), 'e4'),
+      ],
+      opts,
+    );
+    expect([...logged.entries()].sort()).toEqual([
+      ['A', 90],
+      ['B', 60],
+      ['C', 30],
+    ]);
+    // same-task overlap counts once
+    const dup = loggedMinutesByTask([entry('A', at(9), at(11), 'd1'), entry('A', at(10), at(12), 'd2')], opts);
+    expect(dup.get('A')).toBe(180);
+  });
 });
