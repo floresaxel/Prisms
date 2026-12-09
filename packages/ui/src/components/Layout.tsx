@@ -333,8 +333,8 @@ function useTabPlacement(
       tab: { ms: 260, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
     };
     const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    /** Kept clear either side of the tab: its 24px flare (theme.css `--px-tab-rw`) plus breathing room. */
-    const GAP = 32;
+    /** Kept clear either side of the tab: its 20px flare (theme.css `--px-tab-rw`) plus breathing room. */
+    const GAP = 28;
     /** "Clock out" as its icon alone (theme.css `[data-tab-tight] .px-timer-stop`): 11px icon + 2 × 7px padding + border. */
     const STOP_ICON_ONLY_PX = 27;
     /** The task name's own cap (theme.css `.px-topbar .px-timer-pill-task`). */
