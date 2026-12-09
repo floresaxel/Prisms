@@ -527,6 +527,24 @@ export function useTaskProgress(taskId: string | null): ProgressValue | null {
 }
 
 /**
+ * One task's own sessions (task details › time log), newest start first: the
+ * running one included, deleted ones left out. Overlay-merged, so an edit or a
+ * delete shows before the server has it.
+ */
+export function useTaskTimeEntries(taskId: string): TimeEntry[] {
+  const { rows } = usePrismsData();
+  const entryRows = rows.time_entries;
+  return useMemo(
+    () =>
+      entryRows
+        .map(toTimeEntry)
+        .filter((e) => e.task_id === taskId && e.deleted_at === null)
+        .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1)),
+    [entryRows, taskId],
+  );
+}
+
+/**
  * Minutes logged inside each project — the sum of what `useTaskProgress` reports
  * for every task under it (milestones' tasks and finished ones included). A
  * project with nothing logged has no entry. Reads the user's FULL entry list

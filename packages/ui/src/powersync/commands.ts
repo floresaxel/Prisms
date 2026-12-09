@@ -329,6 +329,21 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('timer.adjust', { entry_id: entryId, ended_at: endedAt });
     },
     /**
+     * Move a session's start and/or end (task details › time log). Only the
+     * instants given change; a running session takes a start only.
+     */
+    async adjustEntry(entryId: string, change: { startedAt?: string; endedAt?: string }): Promise<void> {
+      await run('timer.adjust', {
+        entry_id: entryId,
+        ...(change.startedAt !== undefined ? { started_at: change.startedAt } : {}),
+        ...(change.endedAt !== undefined ? { ended_at: change.endedAt } : {}),
+      });
+    },
+    /** Take a closed session off the log (task details › time log). */
+    async deleteEntry(entryId: string): Promise<void> {
+      await run('timer.delete', { entry_id: entryId });
+    },
+    /**
      * Focus review at clock-out (§1.2, §8.1). A completing session ALSO checks the
      * task off — the SAME timer.review command, so it ships as one command with a
      * second optimistic effect on the node (the server derives the completion).

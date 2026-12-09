@@ -2253,11 +2253,35 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-del { color: var(--px-text-dim); }
 .px-td-del:hover { color: var(--px-danger); }
 .px-td-confirm { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--px-text-dim); }
+/* The Duration row's "… logged" note, once time is logged: a quiet button that opens the time log */
+.px-td-logged { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; cursor: pointer; }
+.px-td-logged:hover { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-td-logged.px-td-note--over:hover { color: var(--px-danger); }
+.px-td-logged:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-td-logged-chev { width: 11px; height: 11px; transition: transform 0.15s ease; }
+.px-td-logged-chev--open { transform: rotate(180deg); }
+/* Task details › time log: one row per session — day, start – end, length, delete */
+.px-td-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.px-td-log-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; font-size: 12.5px; }
+.px-td-log-row:hover { background: var(--px-surface-2); }
+.px-td-log-day { flex: 0 0 auto; min-width: 92px; color: var(--px-text-dim); }
+.px-td-log-dash { color: var(--px-faint); }
+.px-td-log-running { font-size: 12px; font-weight: 560; color: var(--px-blue-deep); }
+.px-td-log-dur { margin-left: auto; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
+.px-td-log-focus { margin-left: 5px; font-size: 11.5px; color: var(--px-faint); }
+.px-td-log-acts { display: inline-flex; opacity: 0; }
+.px-td-log-row:hover .px-td-log-acts, .px-td-log-row:focus-within .px-td-log-acts { opacity: 1; }
+.px-td-log-confirm { display: inline-flex; gap: 6px; margin-left: auto; }
+.px-td-log-error { flex-basis: 100%; font-size: 12px; color: var(--px-danger); }
+@media (hover: none) {
+  .px-td-log-acts { opacity: 1; }
+}
 @media (max-width: 560px) {
   .px-td-props { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .px-td-k { margin-top: 8px; }
   .px-td-deps { grid-template-columns: minmax(0, 1fr); }
   .px-td-step-acts { opacity: 1; }
+  .px-td-log-acts { opacity: 1; }
 }
 
 /* ── Projects hub (W5) — shared scope picker + tab re-skins ── */

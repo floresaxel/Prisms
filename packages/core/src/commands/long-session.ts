@@ -132,23 +132,48 @@ export function longSessionTitle(kind: LongSessionKind, taskTitle: string): stri
     : `Clocked in to "${taskTitle}" for over 6 hours — was that intentional?`;
 }
 
+/** A time entry as the timer.adjust / timer.delete checks read it. */
+export interface CheckedEntry {
+  started_at: IsoDateTime;
+  ended_at: IsoDateTime | null;
+  deleted_at?: IsoDateTime | null;
+}
+
 /**
- * `timer.adjust`: correct when a CLOSED session ended. A running one is clocked
- * out instead (`timer.clock_out` takes any end time). The new end must follow
- * the start (I6) and can't be in the future.
+ * `timer.adjust`: correct when a session started and/or when a CLOSED one ended
+ * (long-session review, task details › time log). A running session may move its
+ * start, but its end comes from clocking out (`timer.clock_out` takes any end
+ * time). The start must come before the end (I6) — before now, for a running
+ * one — and neither can be in the future.
  */
 export function checkAdjustEntry(
-  entry: { started_at: IsoDateTime; ended_at: IsoDateTime | null } | undefined,
+  entry: CheckedEntry | undefined,
   entryId: Uuid,
-  payload: { ended_at: IsoDateTime },
+  payload: { started_at?: IsoDateTime; ended_at?: IsoDateTime },
   nowMs: number,
 ): Result<void> {
-  if (!entry) return err(domainError('E_NOT_FOUND', `time entry ${entryId} does not exist`));
-  if (entry.ended_at === null) {
+  if (!entry || (entry.deleted_at ?? null) !== null) return err(domainError('E_NOT_FOUND', `time entry ${entryId} does not exist`));
+  if (payload.ended_at !== undefined && entry.ended_at === null) {
     return err(domainError('E_TIMER_ALREADY_RUNNING', `time entry ${entryId} is still running; clock out instead`));
   }
-  const end = isoToEpochMillis(payload.ended_at);
-  if (!(end > isoToEpochMillis(entry.started_at))) return err(domainError('E_INVALID_INTERVAL', 'ends_at must be after starts_at (I6)'));
+  const start = isoToEpochMillis(payload.started_at ?? entry.started_at);
+  const endIso = payload.ended_at ?? entry.ended_at;
+  if (start > nowMs + CLOCK_SKEW_MS) return err(domainError('E_INVALID_INTERVAL', 'a session cannot start in the future'));
+  if (endIso === null) return ok(undefined);
+  const end = isoToEpochMillis(endIso);
+  if (!(end > start)) return err(domainError('E_INVALID_INTERVAL', 'ends_at must be after starts_at (I6)'));
   if (end > nowMs + CLOCK_SKEW_MS) return err(domainError('E_INVALID_INTERVAL', 'a session cannot end in the future'));
+  return ok(undefined);
+}
+
+/**
+ * `timer.delete`: take a CLOSED session off the log. A running one is clocked
+ * out first, so stopping and discarding stay two deliberate steps.
+ */
+export function checkDeleteEntry(entry: CheckedEntry | undefined, entryId: Uuid): Result<void> {
+  if (!entry) return err(domainError('E_NOT_FOUND', `time entry ${entryId} does not exist`));
+  if (entry.ended_at === null) {
+    return err(domainError('E_TIMER_ALREADY_RUNNING', `time entry ${entryId} is still running; clock out first`));
+  }
   return ok(undefined);
 }

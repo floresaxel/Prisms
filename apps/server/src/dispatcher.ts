@@ -29,6 +29,7 @@ import {
   checkBlockUpdate,
   checkClockOut,
   checkCompletion,
+  checkDeleteEntry,
   checkEdgeCreate,
   checkHabitQuotaNode,
   checkHabitVision,
@@ -187,6 +188,7 @@ const CONTEXT_WRITES: Partial<Record<CommandName, readonly ContextTable[]>> = {
   'timer.clock_out': ['time_entries'],
   'timer.review': ['time_entries'],
   'timer.adjust': ['time_entries'],
+  'timer.delete': ['time_entries'],
   // logged breaks live in schedule_blocks so agenda + journal share one model
   'break.log': ['schedule_blocks'],
   // the account's zone moves every "today" — the record itself is not a context table
@@ -1111,15 +1113,32 @@ export function createDispatcher(
         return applied();
       }
       case 'timer.adjust': {
-        // Long-session review: correct when a closed session really ended.
+        // Long-session review / task time log: correct when a session started or ended.
         const p = payload as Payload<'timer.adjust'>;
         const entry = await one(tx.select().from(time_entries).where(eq(time_entries.id, p.entry_id)).limit(1));
         const own = ownershipReject('time entry', p.entry_id, entry, userId);
         if (own) return own;
-        const norm = entry && { started_at: new Date(entry.started_at).toISOString(), ended_at: entry.ended_at === null ? null : new Date(entry.ended_at).toISOString() };
-        const bad = fromCheck(checkAdjustEntry(norm ?? undefined, p.entry_id, p, nowMs));
+        const bad = fromCheck(checkAdjustEntry(entry ? normEntry(entry) : undefined, p.entry_id, p, nowMs));
         if (bad) return bad;
-        await tx.update(time_entries).set({ ended_at: p.ended_at, ...sys }).where(eq(time_entries.id, p.entry_id));
+        await tx
+          .update(time_entries)
+          .set({ ...(p.started_at !== undefined ? { started_at: p.started_at } : {}), ...(p.ended_at !== undefined ? { ended_at: p.ended_at } : {}), ...sys })
+          .where(eq(time_entries.id, p.entry_id));
+        return applied();
+      }
+      case 'timer.delete': {
+        // Task time log: take a closed session off the log (soft delete; idempotent).
+        const p = payload as Payload<'timer.delete'>;
+        const entry = await one(tx.select().from(time_entries).where(eq(time_entries.id, p.entry_id)).limit(1));
+        const own = ownershipReject('time entry', p.entry_id, entry, userId);
+        if (own) return own;
+        if (entry && entry.deleted_at !== null) {
+          await tx.update(time_entries).set({ ...sys }).where(eq(time_entries.id, p.entry_id));
+          return applied();
+        }
+        const bad = fromCheck(checkDeleteEntry(entry ? normEntry(entry) : undefined, p.entry_id));
+        if (bad) return bad;
+        await tx.update(time_entries).set({ deleted_at: now, ...sys }).where(eq(time_entries.id, p.entry_id));
         return applied();
       }
       case 'timer.review': {
@@ -2128,6 +2147,16 @@ function isKnownTimezone(tz: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A time_entries row's instants as ISO strings for the core checks: Postgres
+ * hands them back as "YYYY-MM-DD HH:MM:SS+00", which does not compare with an
+ * ISO payload.
+ */
+function normEntry(e: { started_at: unknown; ended_at: unknown; deleted_at: unknown }): { started_at: string; ended_at: string | null; deleted_at: string | null } {
+  const iso = (v: unknown): string | null => (v === null || v === undefined ? null : new Date(v as string | Date).toISOString());
+  return { started_at: iso(e.started_at)!, ended_at: iso(e.ended_at), deleted_at: iso(e.deleted_at) };
 }
 
 function isUniqueViolation(error: unknown): boolean {
