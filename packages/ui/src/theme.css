@@ -1742,22 +1742,33 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
    (75 ms) while a pane of glass (the canvas) settles over the row; the task warps up through it and
    fades, then the row closes. The check stays above the glass. */
 .px-row-ghost--done { position: relative; }
+/* The circle fills green (its face fading up over the outline) and the tick draws, both in
+   75 ms; then the green circle turns into the rounded pentagon a done task wears (150 ms,
+   starting 50 ms in) — still well inside the glass's warp, which fades the check by ~330 ms. */
 .px-row-ghost--done .px-ckb { position: relative; z-index: 1; animation: px-ckb-fill 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--done .px-ckb-face { animation: px-ckb-face-in 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--done .px-ckb-face path { animation: px-ckb-morph 150ms cubic-bezier(0.3, 0, 0.2, 1) 50ms both; }
 .px-row-ghost--done .px-ckb .px-ic { opacity: 1; stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: px-ckb-draw 60ms ease-out 15ms forwards; }
 .px-row-glass { position: absolute; left: 0; bottom: 0; pointer-events: none; }
 @keyframes px-ckb-fill {
-  from { transform: scale(0.88); background: transparent; border-color: var(--px-border-2); }
-  to { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
+  from { transform: scale(0.88); border-color: var(--px-border-2); }
+  to { transform: scale(1); border-color: transparent; }
 }
+@keyframes px-ckb-face-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes px-ckb-morph { from { d: var(--px-ckb-circle); } to { d: var(--px-ckb-pent); } }
 @keyframes px-ckb-draw { to { stroke-dashoffset: 0; } }
-/* a REOPENED task's done row (row-exit.ts): the reverse — its tick erases and its green
-   drains back to an empty circle, in the same 75 ms; then the row closes */
+/* a REOPENED task's done row (row-exit.ts): the reverse — its tick erases, its pentagon
+   rounds back into a circle and its green drains to an empty one, in the same 75 ms; then the row closes */
 .px-row-ghost--undone .px-ckb { position: relative; z-index: 1; animation: px-ckb-drain 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--undone .px-ckb-face { animation: px-ckb-face-out 75ms cubic-bezier(0.2, 0, 0, 1) both; }
+.px-row-ghost--undone .px-ckb-face path { animation: px-ckb-unmorph 75ms cubic-bezier(0.2, 0, 0, 1) both; }
 .px-row-ghost--undone .px-ckb .px-ic { stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 0; animation: px-ckb-erase 60ms ease-in forwards; }
 @keyframes px-ckb-drain {
-  from { transform: scale(1); background: var(--px-green); border-color: var(--px-green); }
-  to { transform: scale(0.94); background: transparent; border-color: var(--px-border-2); }
+  from { transform: scale(1); border-color: transparent; }
+  to { transform: scale(0.94); border-color: var(--px-border-2); }
 }
+@keyframes px-ckb-face-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes px-ckb-unmorph { from { d: var(--px-ckb-pent); } to { d: var(--px-ckb-circle); } }
 @keyframes px-ckb-erase { to { stroke-dashoffset: 24; } }
 /* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
 .px-row-in { overflow: hidden; box-sizing: border-box; }
@@ -1775,10 +1786,29 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-rows--muted .px-trow:hover { background: #eceef2; }
 .px-ckb { width: 17px; height: 17px; border: 1.6px solid var(--px-border-2); border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; background: none; cursor: pointer; padding: 0; }
 .px-ckb:hover { border-color: var(--px-blue); }
-.px-ckb .px-ic { width: 10px; height: 10px; opacity: 0; }
-.px-ckb--done { background: var(--px-green); border-color: var(--px-green); }
+.px-ckb .px-ic { position: relative; width: 10px; height: 10px; opacity: 0; } /* above the face */
+/* The done face (apps/web/src/components/CheckFace.tsx): an inline SVG over the whole
+   circle, border included, hidden until the task is done; then a green rounded pentagon
+   with the white tick on it. Both outlines share their commands, so `d` morphs between
+   them (the check-off and reopen animations above). Its outline goes 0.8px past the box
+   when hovered, hence overflow visible. */
+.px-ckb {
+  position: relative;
+  --px-ckb-circle: path('M3.504 1.623A8.5 8.5 0 0 1 13.496 1.623L13.496 1.623A8.5 8.5 0 0 1 16.584 11.127L16.584 11.127A8.5 8.5 0 0 1 8.5 17L8.5 17A8.5 8.5 0 0 1 0.416 11.127L0.416 11.127A8.5 8.5 0 0 1 3.504 1.623L3.504 1.623Z');
+  --px-ckb-pent: path('M6.972 0.806A2.6 2.6 0 0 1 10.028 0.806L15.906 5.077A2.6 2.6 0 0 1 16.851 7.984L14.605 14.894A2.6 2.6 0 0 1 12.133 16.69L4.867 16.69A2.6 2.6 0 0 1 2.395 14.894L0.149 7.984A2.6 2.6 0 0 1 1.094 5.077L6.972 0.806Z');
+}
+.px-ckb-face {
+  position: absolute; left: -1.6px; top: -1.6px; width: calc(100% + 3.2px); height: calc(100% + 3.2px);
+  overflow: visible; pointer-events: none; opacity: 0; fill: var(--px-green);
+}
+.px-ckb-face path { d: var(--px-ckb-circle); }
+.px-ckb--done { background: none; border-color: transparent; }
+.px-ckb--done .px-ckb-face { opacity: 1; }
+.px-ckb--done .px-ckb-face path { d: var(--px-ckb-pent); }
 .px-ckb--done .px-ic { opacity: 1; }
-.px-ckb--done:hover { background: var(--px-surface); border-color: var(--px-blue); color: var(--px-blue); }
+/* hovered, a done check offers to reopen: the pentagon empties to an outline, the tick turns blue */
+.px-ckb--done:hover { background: none; border-color: transparent; color: var(--px-blue); }
+.px-ckb--done:hover .px-ckb-face { fill: var(--px-surface); stroke: var(--px-blue); stroke-width: 1.6px; }
 .px-t-main { flex: 1; min-width: 0; }
 .px-t-title { font-size: 13px; font-weight: 530; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .px-t-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font-size: 11.5px; color: var(--px-faint); }

@@ -54,6 +54,7 @@ import { PageHead } from '../components/PageHead';
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
+import { CheckFace } from '../components/CheckFace';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
@@ -307,7 +308,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                     const pinned = isUniversallyPinned(b.task);
                     return (
                       <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} key={b.task.id} {...detail.rowProps(b.task.id)}>
-                        <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
+                        <span className="px-ckb" style={{ opacity: 0.4 }}><CheckFace /></span>
                         <RunningDot running={running.has(b.task.id)} />
                         <div className="px-t-main">
                           <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}>
@@ -350,7 +351,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
                 <ScrollRows className="px-rows--muted" testId="status-done" maxRows={inboxRows}>
                   {doneToday.map((d) => (
                     <li className="px-trow px-trow--done" key={d.task.id} data-testid={`done-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
+                      <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><CheckFace /></button>
                       <div className="px-t-main"><div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div></div>
                       {d.unfocused && <UnfocusedTag />}
                     </li>
@@ -418,7 +419,7 @@ function CompletedPanel({ commands, detail }: { commands: PrismsCommands; detail
           <ScrollRows className="px-rows--muted" testId={`completed-day-${day.label}`} maxRows={rows}>
             {day.items.map((d) => (
               <li className="px-trow px-trow--done" key={d.task.id} data-testid={`completed-${d.task.id}`} {...detail.rowProps(d.task.id)}>
-                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><Ic name="check" /></button>
+                <button className="px-ckb px-ckb--done" data-testid={`reopen-${d.task.id}`} aria-label="Reopen" title="Reopen" onClick={() => reopenDone(commands, d.task.id)}><CheckFace /></button>
                 <div className="px-t-main">
                   <div className="px-t-title"><EditableTitle node={d.task} commands={commands} /></div>
                   {d.projectTitle && (
@@ -550,7 +551,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
           (capture ? (
             <InboxCheck activity={r.task} onComplete={() => onCompleteCapture(r.task)} />
           ) : (
-            <button className="px-ckb" data-testid={`bydate-check-${id}`} aria-label="check off" disabled={blockedIds.has(id)} title={blockedIds.has(id) ? 'Blocked — finish what it waits on first' : undefined} onClick={() => checkOffDone(commands, id)}><Ic name="check" /></button>
+            <button className="px-ckb" data-testid={`bydate-check-${id}`} aria-label="check off" disabled={blockedIds.has(id)} title={blockedIds.has(id) ? 'Blocked — finish what it waits on first' : undefined} onClick={() => checkOffDone(commands, id)}><CheckFace /></button>
           ))}
         <RunningDot running={running.has(id)} />
         <div className="px-t-main"><div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>{meta}</div>
@@ -755,7 +756,7 @@ function AvailableStatusRow({ item, running, todayDate, commands, detail, onChec
   const pinned = isUniversallyPinned(item.task);
   return (
     <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} {...detail.rowProps(item.task.id)}>
-      <button className="px-ckb" data-testid={`task-check-${item.task.id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
+      <button className="px-ckb" data-testid={`task-check-${item.task.id}`} aria-label="check off" onClick={onCheck}><CheckFace /></button>
       <RunningDot running={running} />
       <div className="px-t-main">
         <div className="px-t-title">
@@ -791,7 +792,7 @@ function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands,
         }}
       >
         {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to move to another project">⋮⋮</span>}
-        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><Ic name="check" /></button>
+        <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><CheckFace /></button>
         <RunningDot running={running} />
         <div className="px-t-main">
           <div className="px-t-title" style={isBlocked ? { color: 'var(--px-text-dim)' } : undefined}>

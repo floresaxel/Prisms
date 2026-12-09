@@ -59,6 +59,7 @@ import {
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
+import { CheckFace } from '../components/CheckFace';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DoneCollapse } from '../components/DoneCollapse';
 import { DueDate } from '../components/DueDate';
@@ -250,7 +251,7 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
   return (
     <>
     <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-flip-id={id} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
-      <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={onCheck}><Ic name="check" /></button>
+      <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={onCheck}><CheckFace /></button>
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={item.task} commands={commands} />
@@ -288,7 +289,7 @@ function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, 
   const id = b.task.id;
   return (
     <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-flip-id={id} data-project={projectId ?? ''} {...detail.rowProps(id)}>
-      <span className="px-ckb" style={{ opacity: 0.4 }}><Ic name="check" /></span>
+      <span className="px-ckb" style={{ opacity: 0.4 }}><CheckFace /></span>
       <div className="px-t-main">
         <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
         <div className="px-t-meta">
@@ -326,7 +327,7 @@ function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: 
       <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => {
           markReopened(id); // its check drains, with the reopen sound
           void commands.uncheck(id);
-        }}><Ic name="check" /></button>
+        }}><CheckFace /></button>
       <div className="px-t-main">
         <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
         <div className="px-t-meta">
