@@ -7,7 +7,8 @@
  * - Logged breaks (rendered in the same unified timeblock model)
  * - Start/end time & quick duration chips, lock/anchor, optional note, quick-open Task Details, unschedule/delete
  */
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { Instant } from '@prisms/core';
 import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
@@ -64,6 +65,101 @@ export interface TimeblockCreateCardProps {
   onCancel: () => void;
 }
 
+/** Gap between the slot and the card, and between the card and the window edge. */
+const POP_GAP = 8;
+const POP_MARGIN = 8;
+
+/**
+ * Keeps the create card beside its slot while living outside the Agenda's
+ * scrolling grid: the grid clips its overflow and paints glass over its top
+ * and bottom, which used to cut the card off. `anchor` sits in the slot; the
+ * card is fixed to the window, on the asked side unless it doesn't fit there,
+ * and slid up or down to stay fully on screen. It follows the slot as the
+ * grid scrolls, the window resizes, or the card's own height changes.
+ */
+function usePinnedBeside(
+  anchor: RefObject<HTMLElement | null>,
+  card: RefObject<HTMLDivElement | null>,
+  placement: 'right' | 'left',
+): void {
+  useLayoutEffect(() => {
+    const place = () => {
+      const slot = anchor.current?.parentElement;
+      const el = card.current;
+      if (!slot || !el) return;
+      const r = slot.getBoundingClientRect();
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const rightX = r.right + POP_GAP;
+      const leftX = r.left - POP_GAP - w;
+      const fitsRight = rightX + w <= vw - POP_MARGIN;
+      const fitsLeft = leftX >= POP_MARGIN;
+      let x = placement === 'right' ? (fitsRight || !fitsLeft ? rightX : leftX) : fitsLeft || !fitsRight ? leftX : rightX;
+      x = Math.max(POP_MARGIN, Math.min(x, vw - POP_MARGIN - w));
+      const y = Math.max(POP_MARGIN, Math.min(r.top, vh - POP_MARGIN - h));
+      el.style.left = `${Math.round(x)}px`;
+      el.style.top = `${Math.round(y)}px`;
+      // which side of the slot it opened on: it grows out of (and back into) that edge
+      el.dataset.side = x >= r.right ? 'right' : 'left';
+    };
+    place();
+    // capture: the grid scrolls inside its own box, not the window
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (ro && card.current) ro.observe(card.current);
+    const slot = anchor.current?.parentElement;
+    if (ro && slot) ro.observe(slot);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      ro?.disconnect();
+    };
+  }, [anchor, card, placement]);
+}
+
+/**
+ * The card's exit. It unmounts the moment the draft closes (save, Cancel, Esc,
+ * a click elsewhere), so the out animation plays on an inert copy left where
+ * it stood, which removes itself once the animation ends. A StrictMode
+ * re-mount leaves the card in the page, so the copy is only made once the
+ * card has really gone.
+ */
+function useExitCopy(card: RefObject<HTMLDivElement | null>): void {
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    return () => {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      const copy = el.cloneNode(true) as HTMLDivElement;
+      // what was typed lives in the fields' properties, not their attributes
+      const from = el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      const to = copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      from.forEach((f, i) => {
+        const t = to[i];
+        if (t) t.value = f.value;
+      });
+      for (const n of [copy, ...Array.from(copy.querySelectorAll('[data-testid], [id]'))]) {
+        n.removeAttribute('data-testid');
+        n.removeAttribute('id');
+      }
+      copy.removeAttribute('role');
+      copy.setAttribute('aria-hidden', 'true');
+      copy.inert = true;
+      copy.classList.add('px-tb-popover--out');
+      queueMicrotask(() => {
+        if (el.isConnected) return;
+        document.body.appendChild(copy);
+        const done = () => copy.remove();
+        copy.addEventListener('animationend', done, { once: true });
+        window.setTimeout(done, 400); // in case the animation never runs
+      });
+    };
+  }, [card]);
+}
+
 /**
  * Floating creation card anchored beside a drafted slot on the Agenda grid.
  * Preserves keyboard-first speed (title auto-focused, Enter saves, Esc cancels)
@@ -101,7 +197,14 @@ export function TimeblockCreateCard({
     });
   };
 
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  usePinnedBeside(anchorRef, cardRef, placement);
+  useExitCopy(cardRef);
+
   return (
+    <>
+      <span ref={anchorRef} hidden />
+      {createPortal(
     <div
       ref={cardRef}
       className={`px-tb-popover px-tb-popover--${placement}`}
@@ -305,7 +408,10 @@ export function TimeblockCreateCard({
           Cancel
         </button>
       </div>
-    </div>
+    </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
