@@ -84,6 +84,8 @@ const validRows: { [K in EntityTable]: unknown } = {
     task_id: ID_B,
     started_at: T1,
     ended_at: null,
+    original_started_at: null,
+    original_ended_at: null,
     focus_factor: null,
     completed_session: null,
     planned: true,

@@ -82,6 +82,8 @@ export function makeEntry(
     deleted_at: null,
     ...SYNC_ROW_DEFAULTS,
     ended_at: null,
+    original_started_at: null,
+    original_ended_at: null,
     focus_factor: null,
     completed_session: null,
     planned: true,
