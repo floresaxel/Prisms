@@ -147,6 +147,11 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
     await page.mouse.down();
     await expect(page.locator('.px-cal-drop')).toHaveCount(0); // no drag started
     await page.mouse.up();
+    // …so that press was a click: it selected the block, whose card now lies
+    // over the task list — close it to reach the list again
+    await expect(page.getByTestId('timeblock-card')).toBeVisible();
+    await page.getByTestId('tb-close').click();
+    await expect(page.getByTestId('timeblock-card')).toHaveCount(0);
 
     // --- DoD: drag a to-do task → valid windows render → drop commits ----
     const todo = page.getByTestId(`todo-${ids.t1}`);
