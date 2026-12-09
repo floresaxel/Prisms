@@ -53,6 +53,10 @@
 }
 
 * { box-sizing: border-box; }
+/* The page itself never rubber-bands past its edges (Edge's elastic overscroll
+   on touchpads pulled the whole app down). Lists and other inner scrollers keep
+   their own overscroll; it just stops at the page. */
+html, body { overscroll-behavior: none; }
 body {
   margin: 0;
   font-family: var(--px-font);
@@ -416,7 +420,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    visible rather than merely stated. */
 .px-sync-chip--syncing .px-dot { background: var(--px-amber); animation: px-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .px-sync-chip--syncing .px-dot { animation: none; } }
-.px-content { flex: 1; overflow: auto; padding: 20px 26px 40px; }
+.px-content { flex: 1; overflow: auto; overscroll-behavior: none; padding: 20px 26px 40px; }
 
 /* global running-timer pill in the topbar (D7). Brand: the running timer IS
    "now", so the pill is solid blue with the filled-door glyph — the one place
@@ -526,6 +530,15 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    sit on it without the scroll box clipping a negative margin. */
 .px-tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px 0 var(--px-border); margin: 0 0 18px; overflow-x: auto; scrollbar-width: none; }
 .px-tabs::-webkit-scrollbar { display: none; }
+/* Tasks: tabs with a tool (List | Columns) at the row's end, one rule under both */
+.px-tabs-row { display: flex; align-items: center; gap: 10px; box-shadow: inset 0 -1px 0 var(--px-border); margin: 0 0 4px; }
+.px-tabs-row > .px-tabs { flex: 1 1 auto; min-width: 0; margin: 0; box-shadow: none; }
+.px-tabs-end { flex: none; display: flex; align-items: center; }
+.px-tabs-end:empty { display: none; }
+.px-tabs-end .px-byproj-bar { margin: 0 0 3px; }
+.px-tabs-row + [role="tabpanel"] > .px-sec:first-child,
+.px-tabs-row + [role="tabpanel"] > :first-child > .px-sec:first-child,
+.px-tabs-row + [role="tabpanel"] .px-byproj-main > .px-sec:first-child { margin-top: 10px; }
 .px-tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 9px; font: inherit; font-size: 12.5px; font-weight: 520; color: var(--px-text-dim); background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; }
 .px-tab .px-ic { width: 14px; height: 14px; }
 .px-tab:hover { color: var(--px-text); }
@@ -969,11 +982,26 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-block--superseded { opacity: 0.5; border-style: dotted; text-decoration: line-through; }
 
 /* Timeblock creation popover & inspector card */
+/* portalled to <body> and fixed to the window (TimeblockCard's usePinnedBeside
+   places it), so the Agenda grid's scroll box and glass ends never cut it off */
 .px-tb-popover {
-  position: absolute;
+  position: fixed;
   top: 0;
-  z-index: 20;
+  left: 0;
+  z-index: 55;
   width: 288px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  /* what it used to inherit from the draft slot it sat in */
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: default;
+  /* grows out of the slot's edge on open; an inert copy shrinks back on close
+     (TimeblockCard's useExitCopy) */
+  --px-tb-dx: -6px;
+  transform-origin: left top;
+  animation: px-tb-in 170ms cubic-bezier(0.2, 0, 0, 1);
   padding: 12px;
   border-radius: 10px;
   background: var(--px-surface);
@@ -984,8 +1012,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   gap: 8px;
   color: var(--px-text);
 }
-.px-tb-popover--right { left: calc(100% + 8px); }
-.px-tb-popover--left { right: calc(100% + 8px); }
+.px-tb-popover[data-side='left'] { --px-tb-dx: 6px; transform-origin: right top; }
+.px-tb-popover--out { pointer-events: none; animation: px-tb-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+@keyframes px-tb-in {
+  from { opacity: 0; transform: translateX(var(--px-tb-dx)) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes px-tb-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(var(--px-tb-dx)) scale(0.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-tb-popover, .px-tb-popover--out { animation: none; }
+}
 .px-tb-card {
   display: flex;
   flex-direction: column;
@@ -2075,7 +2114,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-hide { display: none !important; }
 
 /* ── Tasks view (W4/D6) — capture bar + substep checklist ── */
-.px-capture { display: flex; gap: 8px; margin: 12px 0; max-width: 900px; }
+.px-capture { display: flex; gap: 8px; margin: 0 0 8px; max-width: 900px; }
 /* My Day's bar sits under the lists rather than under the page head, so it takes
    the section spacing and the full column width. */
 .px-capture--day { margin: 18px 0 0; max-width: none; }
@@ -2309,11 +2348,35 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-del { color: var(--px-text-dim); }
 .px-td-del:hover { color: var(--px-danger); }
 .px-td-confirm { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--px-text-dim); }
+/* The Duration row's "… logged" note, once time is logged: a quiet button that opens the time log */
+.px-td-logged { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; cursor: pointer; }
+.px-td-logged:hover { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-td-logged.px-td-note--over:hover { color: var(--px-danger); }
+.px-td-logged:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-td-logged-chev { width: 11px; height: 11px; transition: transform 0.15s ease; }
+.px-td-logged-chev--open { transform: rotate(180deg); }
+/* Task details › time log: one row per session — day, start – end, length, delete */
+.px-td-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.px-td-log-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; font-size: 12.5px; }
+.px-td-log-row:hover { background: var(--px-surface-2); }
+.px-td-log-day { flex: 0 0 auto; min-width: 92px; color: var(--px-text-dim); }
+.px-td-log-dash { color: var(--px-faint); }
+.px-td-log-running { font-size: 12px; font-weight: 560; color: var(--px-blue-deep); }
+.px-td-log-dur { margin-left: auto; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
+.px-td-log-focus { margin-left: 5px; font-size: 11.5px; color: var(--px-faint); }
+.px-td-log-acts { display: inline-flex; opacity: 0; }
+.px-td-log-row:hover .px-td-log-acts, .px-td-log-row:focus-within .px-td-log-acts { opacity: 1; }
+.px-td-log-confirm { display: inline-flex; gap: 6px; margin-left: auto; }
+.px-td-log-error { flex-basis: 100%; font-size: 12px; color: var(--px-danger); }
+@media (hover: none) {
+  .px-td-log-acts { opacity: 1; }
+}
 @media (max-width: 560px) {
   .px-td-props { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .px-td-k { margin-top: 8px; }
   .px-td-deps { grid-template-columns: minmax(0, 1fr); }
   .px-td-step-acts { opacity: 1; }
+  .px-td-log-acts { opacity: 1; }
 }
 
 /* ── Projects hub (W5) — shared scope picker + tab re-skins ── */

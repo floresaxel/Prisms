@@ -459,7 +459,7 @@ test('My Day: the running task has its own Clock out, which opens the session re
   await expect(page.getByTestId('run-mark').locator('.px-run-wave')).toHaveCount(1); // the one trailing ring
   // no logo in the banner: just the Clock out button's stop icon, plus the project's pentagon (also an svg)
   await expect(page.getByTestId('run-banner').locator('svg:not(.px-pdot)')).toHaveCount(1);
-  // the topbar pill wears the same pulsing pentagon (white): same ring
+  // the topbar pill wears the same pulsing pentagon (white): same ring, 14px in the 42px topbar vs 16px on the run card
   await expect(page.getByTestId('timer-mark')).toBeVisible();
   await expect(page.getByTestId('timer-mark')).toHaveClass(/px-run-mark--pent/);
   await expect(page.getByTestId('timer-mark').locator('.px-run-wave')).toHaveCount(1);
@@ -467,7 +467,8 @@ test('My Day: the running task has its own Clock out, which opens the session re
   await expect(page.getByTestId('running-timer')).toHaveCSS('transform', 'none');
   await expect(page.locator('.px-run-card').first()).toHaveCSS('transform', 'none');
   const sizeOf = (id: string) => page.getByTestId(id).evaluate((el) => `${el.getBoundingClientRect().width}x${el.getBoundingClientRect().height}`);
-  expect(await sizeOf('timer-mark')).toBe(await sizeOf('run-mark'));
+  expect(await sizeOf('timer-mark')).toBe('14x14');
+  expect(await sizeOf('run-mark')).toBe('16x16');
   // …and both counters read the same time
   await expect
     .poll(async () => (await page.getByTestId('timer-elapsed').innerText()) === (await page.locator('.px-run-clock').innerText()))

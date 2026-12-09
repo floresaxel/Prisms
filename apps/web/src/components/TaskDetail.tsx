@@ -28,7 +28,7 @@
  * shell) owns it, and a row opts in with `useTaskDetail().rowProps(taskId)`.
  *
  * Testids: td-dialog, td-title, td-project, td-start, td-due, td-hours,
- * td-logged, td-location, td-details (the live markdown editor, or its plain stand-in), td-step-add, td-step-<id>, td-dep-add-before,
+ * td-logged (once time is logged, a button that opens the time log — TimeLog.tsx), td-location, td-details (the live markdown editor, or its plain stand-in), td-step-add, td-step-<id>, td-dep-add-before,
  * td-dep-add-after, td-dep-<edgeId>, td-delete, td-done, td-complete, td-clock-in, td-clock-out,
  * td-running; rows' titles are
  * title-<taskId> (button) / title-input-<taskId> (inline rename).
@@ -90,6 +90,7 @@ import { ProjectDot } from './ProjectDot';
 import { ProjectPicker } from './ProjectPicker';
 import { RunMark } from './RunMark';
 import { ON_BREAK_TITLE } from '../break';
+import { TimeLogSection } from './TimeLog';
 import { useTimers } from './Timers';
 
 import { loadMarkdownField, peekMarkdownField, type MarkdownFieldComponent } from './markdown-field-loader';
@@ -583,6 +584,8 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const targets = usePromoteTargets();
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The time log under the fields, opened from the Duration row's "… logged" note. */
+  const [logOpen, setLogOpen] = useState(false);
   const pinned = usePinnedTop();
 
   /** Run a write; a refusal shows in the card instead of vanishing. */
@@ -767,7 +770,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
       <div className="px-td-props">
         <ProjectField node={node} facts={facts} targets={targets} commands={commands} run={run} />
         <DateRow node={node} start={shows('start')} due={shows('due')} commands={commands} run={run} onRemove={removeField} />
-        {shows('hours') && <BudgetField node={node} commands={commands} run={run} />}
+        {shows('hours') && <BudgetField node={node} commands={commands} run={run} logOpen={logOpen} onToggleLog={() => setLogOpen((o) => !o)} />}
         {shows('location') && <LocationField node={node} commands={commands} run={run} onRemove={() => removeField('location')} />}
       </div>
 
@@ -779,6 +782,12 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
               {EXTRA_UI[k].label}
             </button>
           ))}
+        </div>
+      )}
+
+      {logOpen && shows('hours') && (
+        <div id="td-timelog">
+          <TimeLogSection taskId={node.id} timezone={facts.timezone} commands={commands} run={run} />
         </div>
       )}
 
@@ -1062,8 +1071,11 @@ function DateRow({ node, start, due, commands, run, onRemove }: FieldProps & { s
   );
 }
 
-/** Hours budget (the task's estimate) with the time logged against it so far. */
-function BudgetField({ node, commands, run }: FieldProps) {
+/**
+ * Hours budget (the task's estimate) with the time logged against it so far; the
+ * "… logged" note opens the time log (`TimeLogSection`).
+ */
+function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps & { logOpen: boolean; onToggleLog: () => void }) {
   const d = useDraft(hoursText(node.estimate_minutes), `task.${node.id}.hours`);
   const progress = useTaskProgress(node.id);
   function save() {
@@ -1117,10 +1129,24 @@ function BudgetField({ node, commands, run }: FieldProps) {
         </button>
       </span>
       <span className="px-td-unit">hours</span>
-      <span className={`px-td-note${over ? ' px-td-note--over' : ''}`} data-testid="td-logged">
-        {logged > 0 ? `${formatMinutes(logged)} logged` : 'nothing logged yet'}
-        {progress?.ratio != null && logged > 0 && ` · ${Math.round(progress.ratio * 100)}% of duration`}
-      </span>
+      {logged > 0 ? (
+        // opens the task's time log under the fields, where each session can be edited
+        <button
+          type="button"
+          className={`px-td-note px-td-logged${over ? ' px-td-note--over' : ''}`}
+          data-testid="td-logged"
+          aria-expanded={logOpen}
+          aria-controls="td-timelog"
+          title={logOpen ? 'Hide the time log' : 'Show and edit the time log'}
+          onClick={onToggleLog}
+        >
+          {formatMinutes(logged)} logged
+          {progress?.ratio != null && ` · ${Math.round(progress.ratio * 100)}% of duration`}
+          <Ic name="chevd" className={logOpen ? 'px-ic px-td-logged-chev px-td-logged-chev--open' : 'px-ic px-td-logged-chev'} />
+        </button>
+      ) : (
+        <span className="px-td-note" data-testid="td-logged">nothing logged yet</span>
+      )}
     </Prop>
   );
 }

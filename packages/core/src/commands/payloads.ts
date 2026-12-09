@@ -255,7 +255,17 @@ export const timerClockInSchema = z.strictObject({
 });
 export const timerClockOutSchema = z.strictObject({ entry_id: uuidSchema, ended_at: isoDateTimeSchema });
 /** Correct when a CLOSED session ended (long-session review: "how long did you really work?"). */
-export const timerAdjustSchema = z.strictObject({ entry_id: uuidSchema, ended_at: isoDateTimeSchema });
+export const timerAdjustSchema = z
+  .strictObject({
+    entry_id: uuidSchema,
+    /** Move the start (task details › time log); a running session may move its start too. */
+    started_at: isoDateTimeSchema.optional(),
+    /** Move the end of a CLOSED session (long-session review, time log). */
+    ended_at: isoDateTimeSchema.optional(),
+  })
+  .refine((p) => p.started_at !== undefined || p.ended_at !== undefined, 'timer.adjust needs started_at or ended_at');
+/** Remove one CLOSED session from the log (task details › time log); soft delete. */
+export const timerDeleteSchema = z.strictObject({ entry_id: uuidSchema });
 export const timerReviewSchema = z.strictObject({
   entry_id: uuidSchema,
   /** 0 = the session does not count … 1.0 = all of it. */
@@ -593,6 +603,7 @@ export const COMMAND_SCHEMAS = {
   'timer.clock_out': timerClockOutSchema,
   'timer.review': timerReviewSchema,
   'timer.adjust': timerAdjustSchema,
+  'timer.delete': timerDeleteSchema,
   'break.log': breakLogSchema,
   'timezone.change': timezoneChangePayloadSchema,
   'habit.create': habitCreateSchema,

@@ -165,4 +165,53 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
     const [foreign] = await apply(randomUUID(), [cmd('timer.adjust', { entry_id: closed, ended_at: ago(20) })]);
     expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
   });
+
+  it('task time log: timer.adjust moves a start (running too), timer.delete takes a closed session off', async () => {
+    const { user, tasks: [t0, t1] } = await tasks(2);
+    const closed = randomUUID();
+    const running = randomUUID();
+    await apply(user, [
+      cmd('timer.clock_in', { entry_id: closed, task_id: t0, started_at: ago(5) }),
+      cmd('timer.clock_out', { entry_id: closed, ended_at: ago(3) }),
+      cmd('timer.clock_in', { entry_id: running, task_id: t1, started_at: ago(2) }),
+    ]);
+    const startOf = async (entryId: string) => {
+      const [row] = await sql`SELECT started_at FROM time_entries WHERE id = ${entryId}`;
+      return new Date(row!['started_at'] as string).toISOString();
+    };
+
+    // a start alone moves; the end stays
+    const [moved] = await apply(user, [cmd('timer.adjust', { entry_id: closed, started_at: ago(4) })]);
+    expect(moved).toMatchObject({ result: 'applied' });
+    expect(await startOf(closed)).toBe(ago(4));
+    expect(await endOf(closed)).toBe(ago(3));
+    // both at once
+    const [both] = await apply(user, [cmd('timer.adjust', { entry_id: closed, started_at: ago(6), ended_at: ago(5) })]);
+    expect(both).toMatchObject({ result: 'applied' });
+    expect([await startOf(closed), await endOf(closed)]).toEqual([ago(6), ago(5)]);
+    // a start past the end is refused
+    const [late] = await apply(user, [cmd('timer.adjust', { entry_id: closed, started_at: ago(4) })]);
+    expect(late).toMatchObject({ result: 'rejected', reject_code: 'E_INVALID_INTERVAL' });
+    // a running session's start moves; it keeps running
+    const [runStart] = await apply(user, [cmd('timer.adjust', { entry_id: running, started_at: ago(2.5) })]);
+    expect(runStart).toMatchObject({ result: 'applied' });
+    expect(await startOf(running)).toBe(ago(2.5));
+    expect(await endOf(running)).toBeNull();
+
+    // delete: a running one is refused, a closed one is soft-deleted (and a replay converges)
+    const [delRunning] = await apply(user, [cmd('timer.delete', { entry_id: running })]);
+    expect(delRunning).toMatchObject({ result: 'rejected', reject_code: 'E_TIMER_ALREADY_RUNNING' });
+    const [del] = await apply(user, [cmd('timer.delete', { entry_id: closed })]);
+    expect(del).toMatchObject({ result: 'applied' });
+    const [gone] = await sql`SELECT deleted_at FROM time_entries WHERE id = ${closed}`;
+    expect(gone!['deleted_at']).not.toBeNull();
+    const [again] = await apply(user, [cmd('timer.delete', { entry_id: closed })]);
+    expect(again).toMatchObject({ result: 'applied' });
+    // a deleted session can no longer be adjusted
+    const [adjGone] = await apply(user, [cmd('timer.adjust', { entry_id: closed, ended_at: ago(5.5) })]);
+    expect(adjGone).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
+    // someone else's
+    const [foreign] = await apply(randomUUID(), [cmd('timer.delete', { entry_id: running })]);
+    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+  });
 });
