@@ -384,10 +384,12 @@ function useTabPlacement(
       const inner = tab.querySelector('.px-pill-inner:not(.px-pill-ghost)') as HTMLElement | null;
       const task = inner?.querySelector('.px-timer-pill-task') as HTMLElement | null;
       const stop = inner?.querySelector('.px-timer-stop') as HTMLElement | null;
-      const taskNow = task?.offsetWidth ?? 0;
+      // fractional widths throughout: offsetWidth rounds, and mixing a rounded inner with a
+      // rounded task flipped the cut by 1px every frame — the tab's edge never settled
+      const taskNow = task ? task.getBoundingClientRect().width : 0;
       const taskFull = task ? Math.min(TASK_CAP_PX, task.scrollWidth) : 0;
       const parts = {
-        natural: (inner ? inner.offsetWidth + 3 /* the tab's side borders */ : tab.offsetWidth) - taskNow + taskFull,
+        natural: (inner ? inner.getBoundingClientRect().width + 3 /* the tab's side borders */ : tab.getBoundingClientRect().width) - taskNow + taskFull,
         task: taskFull,
         stopSaving: stop ? Math.max(0, stop.offsetWidth - STOP_ICON_ONLY_PX) : 0,
       };
@@ -427,7 +429,14 @@ function useTabPlacement(
       // rounded UP (+1): a fraction of a pixel short is enough to set off the ellipsis; the gap absorbs it
       bar.style.setProperty('--px-head-max', `${Math.ceil(leftMax) + 1}px`);
       // the first placement lands where it is; only later moves glide
-      if (!placed) bar.setAttribute('data-tab', '');
+      if (!placed) {
+        bar.setAttribute('data-tab', '');
+        // entering: the tab takes its fitted width at once (it is still a sliver of height),
+        // so it grows down at its final size instead of appearing wide and shrinking after
+        bar.setAttribute('data-tab-motion', 'enter');
+        clearTimeout(settle);
+        settle = window.setTimeout(() => bar.removeAttribute('data-tab-motion'), TIMING.tab.ms + 60);
+      }
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(() => run('tab'));

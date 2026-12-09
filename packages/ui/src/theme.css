@@ -475,7 +475,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-topbar-mid:empty { display: none; }
 /* No transition on `left`: Layout's useTabPlacement places the tab in the same frame
    the layout moves and glides it on the clock of whatever moved it (see Motion there). */
-.px-topbar[data-tab-motion='page'] .px-timer-pill, .px-topbar[data-tab-motion='page'] .px-timer-pill-task { transition-duration: 165ms; transition-timing-function: ease-out; }
+.px-topbar[data-tab-motion='page'] .px-timer-pill { transition-duration: 165ms; transition-timing-function: ease-out; }
+/* entering: no width easing — it takes its fitted width while it is still a sliver */
+.px-topbar[data-tab-motion='enter'] .px-timer-pill { transition-property: height, opacity, background-color, border-color; }
 .px-topbar .px-timer-menu { right: auto; left: 50%; transform: translateX(-50%); } /* drops straight below the tab */
 /* The tab FLARES OUT where it meets the bar's top edge: a concave G2 fillet each
    side, a quintic with its first three control points on the edge and its last three
@@ -506,7 +508,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    keeps only its icon (its words stay as the button's accessible name). */
 .px-topbar .px-timer-pill-task { max-width: min(180px, var(--px-tab-task-max, 180px)); }
 @media (prefers-reduced-motion: no-preference) {
-  .px-topbar .px-timer-pill-task { transition: max-width 260ms cubic-bezier(0.4, 0, 0.2, 1); }
+  /* The task name's cut is NOT eased: the tab's width already eases to its new size, and
+   easing both chained them (the width chasing the cut for over a second). */
 }
 .px-topbar[data-tab-tight] .px-timer-pill-task { display: none; }
 .px-topbar[data-tab-tight] .px-timer-stop { font-size: 0; gap: 0; padding: 2px 7px; }
