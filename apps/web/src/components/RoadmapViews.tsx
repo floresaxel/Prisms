@@ -335,6 +335,9 @@ function OrderView({
     if (!box) return;
     const draw = () => {
       const b = box.getBoundingClientRect();
+      // The builder may show this view zoomed (ZoomStage scales it): screen
+      // distances over `k` are the view's own, which the arrows are drawn in.
+      const k = box.offsetWidth > 0 && b.width > 0 ? b.width / box.offsetWidth : 1;
       const at = (id: string) => box.querySelector<HTMLElement>(`[data-p="${id}"]`)?.getBoundingClientRect();
       const out: Arrow[] = [];
       for (const p of model.projects) {
@@ -342,10 +345,10 @@ function OrderView({
           const from = at(q);
           const to = at(p.node.id);
           if (!from || !to) continue;
-          const x1 = from.right - b.left + box.scrollLeft;
-          const y1 = from.top + from.height / 2 - b.top;
-          const x2 = to.left - b.left + box.scrollLeft - 6;
-          const y2 = to.top + to.height / 2 - b.top;
+          const x1 = (from.right - b.left) / k + box.scrollLeft;
+          const y1 = (from.top + from.height / 2 - b.top) / k;
+          const x2 = (to.left - b.left) / k + box.scrollLeft - 6;
+          const y2 = (to.top + to.height / 2 - b.top) / k;
           const mid = (x1 + x2) / 2;
           out.push({
             key: `${q}>${p.node.id}`,
@@ -356,7 +359,7 @@ function OrderView({
         }
       }
       setArrows(out);
-      setSize({ w: box.scrollWidth, h: b.height });
+      setSize({ w: box.scrollWidth, h: b.height / k });
     };
     draw();
     if (typeof ResizeObserver === 'undefined') return;

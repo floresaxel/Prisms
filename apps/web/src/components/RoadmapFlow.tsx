@@ -67,6 +67,8 @@ import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type Roadma
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
 import { VisionMark } from './VisionMark';
+import { useZoomPan } from './zoomPan';
+import { ZoomStage } from './ZoomStage';
 
 export type OtherView = Exclude<RoadmapView, 'flow'>;
 /** The view switch, in the builder's order: the builder first, then the read-only views. */
@@ -199,7 +201,10 @@ export function RoadmapFlow({
   const [sel, setSel] = useState<Sel>({ kind: 'roadmap' });
   const [multi, setMulti] = useState<string[]>([]);
   const [chain, setChain] = useState(false);
-  const [zoom, setZoom] = useState(1);
+  /** Each view keeps its own zoom (Flow's two layouts too); 100% until changed. */
+  const [zooms, setZooms] = useState<Readonly<Record<string, number>>>({});
+  const zoomKey = view === 'flow' ? `flow-${layout}` : view;
+  const zoom = zooms[zoomKey] ?? 1;
   const [drag, setDrag] = useState<Drag | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -209,12 +214,38 @@ export function RoadmapFlow({
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** The other views' zoom box and the view scaled inside it (components/ZoomStage). */
+  const otherVpRef = useRef<HTMLDivElement | null>(null);
+  const otherBoardRef = useRef<HTMLDivElement | null>(null);
   const gapsRef = useRef<HTMLDivElement | null>(null);
   const gapsBtnRef = useRef<HTMLButtonElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Zoom and pan (zoomPan.ts) on whichever board is showing. A plain drag pans only
+  // where the board gives it no other job: Structured's empty lanes, never Free flow's
+  // canvas (that drag selects); the read-only views pan from anywhere.
+  /**
+   * The board's box keeps the height the board has at 100% (up to 78% of the window,
+   * theme.css), whatever the zoom: zooming in then scrolls instead of stretching the
+   * box, so the point under the pointer stays put.
+   */
+  // (+16: room for a sideways scrollbar, so a wide board needs no vertical one at 100%)
+  const boxHeight = (h: number): CSSProperties => ({ height: `min(78vh, ${Math.ceil(h) + 16}px)` });
+  const zp = useZoomPan({
+    viewport: view === 'flow' ? scrollRef : otherVpRef,
+    board: view === 'flow' ? boardRef : otherBoardRef,
+    zoom,
+    setZoom: (z) => setZooms((m) => (m[zoomKey] === z ? m : { ...m, [zoomKey]: z })),
+    canPanFrom: (t) =>
+      view !== 'flow'
+        ? true
+        : layout === 'free'
+          ? !t.closest('.px-rf-board')
+          : !t.closest('button, a, .px-rf-card, .px-rf-chip'),
+  });
 
   // A pending spot is dropped once the synced row agrees with it.
   useEffect(() => {
@@ -918,7 +949,7 @@ export function RoadmapFlow({
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     return (
       <>
-        <div className="px-rf-scroll" ref={scrollRef}>
+        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(flow.boardH)}>
           <div className="px-rf-wrap" style={{ width: flow.boardW * zoom, height: flow.boardH * zoom }}>
             <div
               ref={boardRef}
@@ -1098,6 +1129,7 @@ export function RoadmapFlow({
             starts together
           </span>
           <span>Drag a card up or down to change its outcome. Columns come from the links. Shift-click selects several.</span>
+          <span><kbd>Ctrl</kbd> scroll or pinch: zoom · drag empty space: move around</span>
         </div>
       </>
     );
@@ -1176,7 +1208,7 @@ export function RoadmapFlow({
     const chipLink = chip as { x: number; y: number; link: RoadmapLink } | null;
     return (
       <>
-        <div className="px-rf-scroll" ref={scrollRef}>
+        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(size.h)}>
           <div className="px-rf-wrap" style={{ width: size.w * zoom, height: size.h * zoom }}>
             <div
               ref={boardRef}
@@ -1346,22 +1378,17 @@ export function RoadmapFlow({
           <span><kbd>Click ●</kbd> add the next step, or one before</span>
           <span><kbd>Shift</kbd> click, or drag a box, to select several</span>
           <span><kbd>Del</kbd> delete</span>
+          <span><kbd>Ctrl</kbd> scroll or pinch: zoom · <kbd>Space</kbd> drag, or middle-drag: move around</span>
         </div>
       </>
     );
   };
 
   // --- render: details panel ------------------------------------------------------------------
-  const fit = () => {
-    const w = scrollRef.current ? scrollRef.current.clientWidth - 4 : boardSize.w;
-    setZoom(Math.max(0.5, Math.min(1.25, Math.floor((w / boardSize.w) * 20) / 20)));
-  };
   const firstOutcome = outcomes[0]?.id ?? null;
 
   const doneCount = flow.cards.filter((c) => c.state === 'done').length;
   const nowCount = flow.cards.filter((c) => c.state === 'now').length;
-  const zoomOut = () => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)));
-  const zoomIn = () => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)));
 
   return (
     <div
@@ -1536,20 +1563,24 @@ export function RoadmapFlow({
                 <span className="px-rf-sw" aria-hidden="true" /> Longest chain
               </button>
             )}
-            {view === 'flow' && (
-              <div className="px-rf-zoom">
-                <button type="button" className="px-rb-icon" aria-label="Zoom out" onClick={zoomOut}>
-                  −
-                </button>
-                <span className="px-rf-z">{Math.round(zoom * 100)}%</span>
-                <button type="button" className="px-rb-icon" aria-label="Zoom in" onClick={zoomIn}>
-                  +
-                </button>
-                <button type="button" className="px-rb-btn px-rb-btn--quiet" onClick={fit}>
-                  Fit
-                </button>
-              </div>
-            )}
+            <div
+              className="px-rf-zoom"
+              data-testid="rm-zoom"
+              title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around"
+            >
+              <button type="button" className="px-rb-icon" aria-label="Zoom out" data-testid="rm-zoom-out" onClick={() => zp.zoomBy(-1)}>
+                −
+              </button>
+              <button type="button" className="px-rf-z" aria-label="Zoom to 100%" data-testid="rm-zoom-level" onClick={zp.reset}>
+                {Math.round(zoom * 100)}%
+              </button>
+              <button type="button" className="px-rb-icon" aria-label="Zoom in" data-testid="rm-zoom-in" onClick={() => zp.zoomBy(1)}>
+                +
+              </button>
+              <button type="button" className="px-rb-btn px-rb-btn--quiet" data-testid="rm-zoom-fit" onClick={zp.fit}>
+                Fit
+              </button>
+            </div>
           </div>
 
           {view === 'flow' && (
@@ -1669,7 +1700,9 @@ export function RoadmapFlow({
                 structured()
               )
             ) : (
-              <div className="px-rb-other">{renderView?.(view, { selectedId: selP?.id ?? null, onPick: pick })}</div>
+              <ZoomStage zoom={zoom} viewportRef={otherVpRef} boardRef={otherBoardRef} className="px-rb-other" testId="rm-zoom-stage">
+                {renderView?.(view, { selectedId: selP?.id ?? null, onPick: pick })}
+              </ZoomStage>
             )}
           </div>
         </section>

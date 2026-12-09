@@ -3023,14 +3023,25 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 /* holds whichever board the view / layout switch shows, so the swap can blur it
    (tabSwap.ts); a flex column like the builder, so the boards size as before */
 .px-rb-stage { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-rb-other { min-height: 320px; display: flex; flex-direction: column; padding: 16px; overflow-x: auto; }
+/* Order, Mind map, Outline, List: laid out at the box's width, then scaled as a whole
+   (components/ZoomStage); the box scrolls the scaled view, like Flow's board. */
+.px-rb-other { min-height: 320px; max-height: 78vh; padding: 16px; overflow: auto; scrollbar-gutter: stable; touch-action: none; }
+.px-zp-wrap { position: relative; margin: 0 auto; }
+.px-zp-board { display: flex; flex-direction: column; box-sizing: border-box; transform-origin: 0 0; }
+.px-zp-board > * { flex: 1 1 auto; }
+/* inside the zoom box the Order runs as wide as its steps; the box scrolls, not the row */
+.px-rb-other .px-rm-steps { overflow: visible; }
+/* pan feedback (components/zoomPan.ts): Space held, then a pan under way */
+.px-zp--grab, .px-zp--grab * { cursor: grab !important; }
+.px-zp--panning, .px-zp--panning * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 .px-rf-toggle { display: inline-flex; align-items: center; gap: 7px; }
 .px-rf-sw { position: relative; flex: none; width: 24px; height: 14px; border-radius: 7px; background: var(--px-border-2); transition: background 140ms; }
 .px-rf-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left 140ms; }
 .px-rf-toggle[aria-pressed='true'] .px-rf-sw { background: var(--px-rf-ink); }
 .px-rf-toggle[aria-pressed='true'] .px-rf-sw::after { left: 12px; }
 .px-rf-zoom { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
-.px-rf-z { min-width: 40px; text-align: center; font: 500 11.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-z { min-width: 44px; height: 24px; padding: 0 4px; text-align: center; border: 0; border-radius: 6px; background: none; font: 500 11.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); cursor: pointer; }
+.px-rf-z:hover { background: var(--px-surface-2); color: var(--px-text); }
 .px-rf-outcomes-hint { font-size: 12px; color: var(--px-text-dim); }
 .px-rf-ochip { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 9px; text-align: left; border: 1px solid var(--px-border); border-radius: 8px; background: var(--px-surface); font: inherit; font-size: 12.5px; color: var(--px-text); cursor: pointer; }
 .px-rf-ochip:hover { border-color: var(--px-border-2); }
@@ -3089,7 +3100,7 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-emptystate { margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--px-border); font-size: 13px; line-height: 1.5; color: var(--px-text-dim); }
 .px-rf-warn { flex: none; fill: none; stroke: #b45309; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 
-.px-rf-scroll { flex: 1 1 auto; overflow: auto; max-height: 78vh; }
+.px-rf-scroll { flex: 1 1 auto; overflow: auto; max-height: 78vh; touch-action: none; }
 .px-rf-wrap { position: relative; margin: 0 auto; }
 .px-rf-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; touch-action: none; }
 .px-rf-board--free { background-color: var(--px-surface); background-image: radial-gradient(color-mix(in srgb, var(--px-border-2) 80%, transparent) 1px, transparent 1px); background-size: 16px 16px; background-position: 8px 8px; }
