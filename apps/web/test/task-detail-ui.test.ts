@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildFactContext, sortOrderBetween, SYNC_ROW_DEFAULTS, type Edge, type FactContext, type Node, type NodeType, type TaskStep } from '@prisms/core';
-import type { PromoteTarget } from '@prisms/ui';
+import type { PromoteTarget, TaskTimeEntry } from '@prisms/ui';
 
 import type { ActiveBreak } from '../src/break';
 import { clearDrafts } from '../src/drafts';
@@ -61,6 +61,7 @@ const state = {
   facts: null as unknown as FactContext,
   targets: [] as PromoteTarget[],
   steps: [] as TaskStep[],
+  entries: [] as TaskTimeEntry[],
   timers: [] as { entry: { id: string; task_id: string }; task: Node | undefined; elapsedMs: number }[],
 };
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
@@ -78,6 +79,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useFactContext: () => state.facts,
     usePromoteTargets: () => state.targets,
     useTaskSteps: (taskId: string) => state.steps.filter((s) => s.task_id === taskId),
+    useTaskTimeEntries: (taskId: string) => state.entries.filter((e) => e.task_id === taskId),
     useTaskProgress: () => ({ consumedMinutes: 45, estimateMinutes: 60, ratio: 0.75, percent: 75 }),
     useRunningTimers: () => ({ timers: state.timers, splitWays: state.timers.length }),
   };
@@ -174,6 +176,7 @@ beforeEach(() => {
   fieldLoad.resolve = null;
   clearDrafts(); // kept field text outlives a card; each test starts from a clean page load
   commandFns.clear();
+  state.entries = [];
   state.timers = [];
   timersApi.requestClockIn.mockClear();
   timersApi.clockOut.mockClear();
@@ -468,6 +471,45 @@ describe('the card’s fields', () => {
     expect(screen.getByTestId('td-project').getAttribute('data-value')).toBe(p1.id);
     expect(input('td-hours').value).toBe('1');
     expect(screen.getByTestId('td-logged').textContent).toBe('45m logged · 75% of duration');
+  });
+
+  it('toggles the time log from the logged pill, emphasizing it while expanded so clicking again collapses it', () => {
+    state.entries = [
+      {
+        id: uuid(900),
+        user_id: uuid(0),
+        created_at: T0,
+        updated_at: T0,
+        deleted_at: null,
+        ...SYNC_ROW_DEFAULTS,
+        task_id: task.id,
+        time_block_id: null,
+        started_at: '2026-11-01T14:00:00.000Z',
+        ended_at: '2026-11-01T14:45:00.000Z',
+        focus_factor: 1,
+        loggedMinutes: 45,
+        split: false,
+      },
+    ];
+    mount();
+    openCard();
+    const logged = screen.getByTestId('td-logged');
+    expect(logged.getAttribute('aria-expanded')).toBe('false');
+    expect(logged.classList.contains('px-td-logged--open')).toBe(false);
+    expect(screen.queryByTestId('td-timelog')).toBeNull();
+
+    fireEvent.click(logged);
+    expect(logged.getAttribute('aria-expanded')).toBe('true');
+    expect(logged.classList.contains('px-td-logged--open')).toBe(true);
+    expect(logged.getAttribute('title')).toBe('Collapse time log');
+    const list = screen.getByTestId('td-timelog-list');
+    expect(list.classList.contains('px-td-log')).toBe(true);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+
+    fireEvent.click(logged);
+    expect(logged.getAttribute('aria-expanded')).toBe('false');
+    expect(logged.classList.contains('px-td-logged--open')).toBe(false);
+    expect(screen.queryByTestId('td-timelog')).toBeNull();
   });
 
   it('is compact: only fields with a value show, the rest are "+" chips that add and focus them', () => {

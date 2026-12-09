@@ -2361,16 +2361,31 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-del { color: var(--px-text-dim); }
 .px-td-del:hover { color: var(--px-danger); }
 .px-td-confirm { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--px-text-dim); }
-/* The Duration row's "… logged" note, once time is logged: a quiet button that opens the time log */
-.px-td-logged { display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12px; cursor: pointer; }
+/* The Duration row's "… logged" note, once time is logged: a quiet button that
+   opens the time log, emphasized as an active pill while open so clicking it
+   again to collapse the log list reads as obvious. */
+.px-td-logged { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; margin: -3px -4px -3px -2px; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 12px; cursor: pointer; transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, box-shadow 0.1s ease; }
 .px-td-logged:hover { background: var(--px-surface-2); color: var(--px-text-dim); }
 .px-td-logged.px-td-note--over:hover { color: var(--px-danger); }
+.px-td-logged--open,
+.px-td-logged[aria-expanded='true'] { background: var(--px-blue-bg); border-color: var(--px-blue-brd); color: var(--px-blue-deep); font-weight: 560; box-shadow: 0 1px 2px rgba(47, 107, 255, 0.1); }
+.px-td-logged--open:hover,
+.px-td-logged[aria-expanded='true']:hover { background: #e1ebff; border-color: var(--px-blue); color: var(--px-blue-deep); }
+.px-td-logged.px-td-note--over.px-td-logged--open,
+.px-td-logged.px-td-note--over[aria-expanded='true'] { background: var(--px-red-bg); border-color: var(--px-red-brd); color: var(--px-danger); box-shadow: 0 1px 2px rgba(220, 38, 38, 0.1); }
+.px-td-logged.px-td-note--over.px-td-logged--open:hover,
+.px-td-logged.px-td-note--over[aria-expanded='true']:hover { background: #fbdada; border-color: var(--px-danger); color: var(--px-danger); }
 .px-td-logged:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
-.px-td-logged-chev { width: 11px; height: 11px; transition: transform 0.15s ease; }
+.px-td-logged-chev { width: 12px; height: 12px; flex: none; transition: transform 0.15s ease; }
 .px-td-logged-chev--open { transform: rotate(180deg); }
-/* Task details › time log: one row per session — day, start – end, length, delete */
-.px-td-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.px-td-log-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) {
+  .px-td-logged, .px-td-logged-chev { transition: none; }
+}
+/* Task details › time log: one row per session — day, start – end, length, delete.
+   Scrolls inside itself once past ~5 rows so a long history does not push Details
+   and the card footer off-screen on laptop viewports. */
+.px-td-log { list-style: none; margin: 0 -6px; padding: 2px 0; display: flex; flex-direction: column; gap: 1px; max-height: min(176px, 26vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--px-border-2) transparent; }
+.px-td-log-row { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
 .px-td-log-row:hover { background: var(--px-surface-2); }
 .px-td-log-day { flex: 0 0 auto; min-width: 92px; color: var(--px-text-dim); }
 .px-td-log-dash { color: var(--px-faint); }
