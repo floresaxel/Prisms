@@ -16,7 +16,7 @@ import {
   DEFAULT_TIMEZONE,
   formatDayLogTime,
   localInstant,
-  splitMinutesByTask,
+  splitEffectiveMinutesByTask,
   summarizeSplitSpans,
   type DayLogClockedEntry,
   type DayLogRef,
@@ -60,11 +60,13 @@ export interface ClockedTask {
   title: string;
   project: DayLogRef | null;
   vision: DayLogRef | null;
-  /** Split-credited minutes on THIS task (shared overlaps divided across concurrent tasks; same-task overlaps counted once). */
+  /** Counted minutes on THIS task (split-credited × focus_factor; same-task overlaps counted once). */
   minutes: number;
   sessions: number;
   /** One or more of this task's sessions overlapped another task and split that time. */
   split: boolean;
+  /** One or more of this task's sessions was manually edited from its original recorded time. */
+  edited: boolean;
   /** One of its sessions is still running (its time is not in `minutes` yet). */
   running: boolean;
   tone: ClockTone;
@@ -116,7 +118,7 @@ export function buildClockedDay(entries: readonly DayLogClockedEntry[], bounds: 
     const s = ms(e.started_at);
     const t = ms(e.ended_at);
     if (s !== null && t !== null && t > s) {
-      closedSpans.push({ id: e.entry_id, task_id: e.task_id, startMs: s, endMs: t });
+      closedSpans.push({ id: e.entry_id, task_id: e.task_id, startMs: s, endMs: t, focus_factor: e.focus_factor ?? 1.0 });
       entryById.set(e.entry_id, e);
     }
   }
@@ -125,14 +127,14 @@ export function buildClockedDay(entries: readonly DayLogClockedEntry[], bounds: 
   const adjustedFragments: SplitSpanFragment[] = [];
   for (const f of split.fragments) {
     const e = entryById.get(f.id);
-    const sameDay = split.byEntry.get(f.id)?.minutes ?? 0;
+    const sameDay = split.byEntry.get(f.id)?.effectiveMinutes ?? 0;
     if (e?.split && e.minutes !== null && sameDay > 0 && sameDay - e.minutes > 0.5) {
       adjustedFragments.push({ ...f, share: f.share * (e.minutes / sameDay) });
     } else {
       adjustedFragments.push(f);
     }
   }
-  const taskMinutes = splitMinutesByTask(adjustedFragments);
+  const taskMinutes = splitEffectiveMinutesByTask(adjustedFragments);
 
   const tasks: ClockedTask[] = order.map((taskId) => {
     const list = byTask.get(taskId)!;
@@ -145,6 +147,7 @@ export function buildClockedDay(entries: readonly DayLogClockedEntry[], bounds: 
       minutes: Math.round(taskMinutes.get(taskId) ?? 0),
       sessions: list.length,
       split: list.some((e) => e.split === true || split.byEntry.get(e.entry_id)?.split === true),
+      edited: list.some((e) => e.edited === true),
       running: list.some((e) => e.ended_at === null),
       tone: toneOf.get(taskId)!,
     };

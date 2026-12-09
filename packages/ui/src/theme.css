@@ -2375,8 +2375,21 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-log-day { flex: 0 0 auto; min-width: 92px; color: var(--px-text-dim); }
 .px-td-log-dash { color: var(--px-faint); }
 .px-td-log-running { font-size: 12px; font-weight: 560; color: var(--px-blue-deep); }
-.px-td-log-dur { margin-left: auto; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
-.px-td-log-focus { margin-left: 5px; font-size: 11.5px; color: var(--px-faint); }
+.px-td-log-dur { margin-left: auto; color: var(--px-text-dim); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 4px; }
+.px-td-log-focus { margin-left: 3px; font-size: 11.5px; color: var(--px-faint); }
+.px-edited-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 14px; height: 16px; padding: 0 2px; margin-left: 1px;
+  border: 0; border-radius: 4px; background: transparent;
+  color: var(--px-amber, var(--px-accent)); font: inherit; font-weight: 700; line-height: 1;
+  cursor: pointer; vertical-align: baseline;
+}
+.px-edited-mark:hover { background: var(--px-amber-bg, var(--px-surface-2)); }
+.px-edited-mark:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
+.px-edited-mark--static { cursor: default; }
+.px-edited-mark--static:hover { background: transparent; }
+.px-restore-lines { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.px-restore-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .px-td-log-acts { display: inline-flex; opacity: 0; }
 .px-td-log-row:hover .px-td-log-acts, .px-td-log-row:focus-within .px-td-log-acts { opacity: 1; }
 .px-td-log-confirm { display: inline-flex; gap: 6px; margin-left: auto; }

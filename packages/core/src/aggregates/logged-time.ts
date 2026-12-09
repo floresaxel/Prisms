@@ -84,7 +84,7 @@ export function loggedTimeByDay(
     const perProject = new Map<Uuid | null, number>();
     let total = 0;
     for (const [taskId, frags] of tasks) {
-      const minutes = mergeTimeEntries(frags).rawMinutes;
+      const minutes = mergeTimeEntries(frags).effectiveMinutes;
       if (minutes <= 0) continue;
       total += minutes;
       const p = projectFor(taskId);

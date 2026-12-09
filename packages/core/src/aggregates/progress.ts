@@ -41,7 +41,7 @@ function withDerived(consumedMinutes: number, estimateMinutes: number | null): P
  */
 export function canonicalProgress(task: Node, entries: readonly TimeEntry[]): ProgressValue {
   const own = splitConcurrent(entries).filter((e) => e.task_id === task.id);
-  return withDerived(mergeTimeEntries(own).rawMinutes, task.estimate_minutes);
+  return withDerived(mergeTimeEntries(own).effectiveMinutes, task.estimate_minutes);
 }
 
 /**
@@ -65,7 +65,7 @@ export function loggedMinutesByProject(tree: TreeIndex, entries: readonly TimeEn
   const totals = new Map<Uuid, number>();
   for (const [taskId, own] of byTask) {
     if (!tree.byId.has(taskId)) continue;
-    const minutes = mergeTimeEntries(own).rawMinutes;
+    const minutes = mergeTimeEntries(own).effectiveMinutes;
     if (minutes <= 0) continue;
     for (const above of ancestorsOf(tree, taskId)) {
       if (above.node_type === 'project') totals.set(above.id, (totals.get(above.id) ?? 0) + minutes);

@@ -89,20 +89,29 @@ describe('loggedTimeByDay', () => {
     expect(sums.get(P2)).toBeCloseTo(expected.get(P2)!);
   });
 
-  it('splits staggered multi-clockin sessions across tasks and totals exact wall-clock time regardless of focus_factor', () => {
-    // Hour 0–1: A & B (both under P1); Hour 1–2: A alone; Hour 2–3: B (P1) & C (P2)
-    // A = 30 + 60 = 90m, B = 30 + 30 = 60m → P1 = 150m; C = 30m → P2 = 30m; total = 180m (3h)
-    const entries = [
+  it('splits staggered multi-clockin sessions across tasks, then applies focus_factor to counted totals', () => {
+    // Unreviewed (focus_factor = null → 1.0): A=90m, B=60m → P1=150m; C=30m → P2=30m; total=180m (3h)
+    const fullFocus = [entry(A, 0, 120), entry(B, 0, 60), entry(B, 120, 180), entry(C, 120, 180)];
+    const [dayFull] = loggedTimeByDay(tree, fullFocus, UTC);
+    expect(dayFull!.totalMinutes).toBeCloseTo(180);
+    expect(dayFull!.projects).toEqual([
+      { projectId: P1, minutes: 150 },
+      { projectId: P2, minutes: 30 },
+    ]);
+
+    // With focus_factor applied on top of split shares:
+    // A: 90 * 0.5 = 45m, B1: 30 * 0.3 = 9m, B2: 30 * 0.8 = 24m → P1 = 78m; C: 30 * 0.6 = 18m → P2 = 18m; total = 96m
+    const withFocus = [
       makeEntry({ id: idOf(700), task_id: A, started_at: at(0), ended_at: at(120), focus_factor: 0.5 }),
       makeEntry({ id: idOf(701), task_id: B, started_at: at(0), ended_at: at(60), focus_factor: 0.3 }),
       makeEntry({ id: idOf(702), task_id: B, started_at: at(120), ended_at: at(180), focus_factor: 0.8 }),
       makeEntry({ id: idOf(703), task_id: C, started_at: at(120), ended_at: at(180), focus_factor: 0.6 }),
     ];
-    const [day] = loggedTimeByDay(tree, entries, UTC);
-    expect(day!.totalMinutes).toBeCloseTo(180);
-    expect(day!.projects).toEqual([
-      { projectId: P1, minutes: 150 },
-      { projectId: P2, minutes: 30 },
-    ]);
+    const [dayFocus] = loggedTimeByDay(tree, withFocus, UTC);
+    expect(dayFocus!.totalMinutes).toBeCloseTo(96);
+    expect(dayFocus!.projects[0]!.projectId).toBe(P1);
+    expect(dayFocus!.projects[0]!.minutes).toBeCloseTo(78);
+    expect(dayFocus!.projects[1]!.projectId).toBe(P2);
+    expect(dayFocus!.projects[1]!.minutes).toBeCloseTo(18);
   });
 });

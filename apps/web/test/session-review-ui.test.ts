@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Session review rows (`useRecentSessions` + `SessionReviewRow`) and task time
- * logs (`useTaskTimeEntries` + `TimeLogSection`): split-focus sessions report
- * their split-credited minutes (never using focus_factor for the split), note
- * that they were split, and multiply that calculated session time by the focus
- * multiple for `counted`.
+ * logs (`useTaskTimeEntries` + `TimeLogSection`):
+ * - split-focus sessions report split-credited minutes and note `split`,
+ * - counted time applies focus_factor as a separate multiplier,
+ * - edited sessions show `*` and open a "Restore original?" dialog on click.
  */
 import { createElement } from 'react';
 
@@ -20,18 +20,38 @@ const day = (hh: number, mm = 0) => `2026-01-02T${String(hh).padStart(2, '0')}:$
 const node = (id: string, title: string): Row => ({
   id, user_id: 'u1', node_type: 'task', parent_id: null, title, sort_order: id, attributes: '{}', deleted_at: null, created_at: T, updated_at: T,
 });
-const entry = (id: string, task_id: string, started_at: string, ended_at: string, focus_factor: number | null = null): Row => ({
-  id, user_id: 'u1', task_id, started_at, ended_at, focus_factor, completed_session: null, planned: 0, device_id: 'd1', deleted_at: null, created_at: started_at, updated_at: ended_at,
+const entry = (
+  id: string,
+  task_id: string,
+  started_at: string,
+  ended_at: string,
+  extra: Row = {},
+): Row => ({
+  id,
+  user_id: 'u1',
+  task_id,
+  started_at,
+  ended_at,
+  original_started_at: null,
+  original_ended_at: null,
+  focus_factor: null,
+  completed_session: null,
+  planned: 0,
+  device_id: 'd1',
+  deleted_at: null,
+  created_at: started_at,
+  updated_at: ended_at,
+  ...extra,
 });
 
 const NODES: Row[] = [node('tA', 'Task A'), node('tB', 'Task B'), node('tC', 'Task C'), node('tSolo', 'Solo Task')];
-// User scenario: A&B 09–10 (1h), A alone 10–11 (1h), B&C 11–12 (1h), plus an unsplit solo 13–14 (1h)
+// User scenario: A&B 09–10 (1h), A alone 10–11 (1h), B&C 11–12 (1h), plus an edited solo 13–14 (1h, focus 0.5)
 const ENTRIES: Row[] = [
   entry('eA', 'tA', day(9), day(11)),   // 90m (30m split + 60m solo), split
   entry('eB1', 'tB', day(9), day(10)),  // 30m, split
   entry('eB2', 'tB', day(11), day(12)), // 30m, split
   entry('eC', 'tC', day(11), day(12)),  // 30m, split
-  entry('eSolo', 'tSolo', day(13), day(14)), // 60m, not split
+  entry('eSolo', 'tSolo', day(13), day(14), { focus_factor: 0.5, original_started_at: day(13, 15) }), // 60m * 0.5 = 30m counted, edited
 ];
 const EMPTY: Row[] = [];
 
@@ -50,8 +70,6 @@ import { SessionReviewRow } from '../src/components/SessionReviewRow';
 import { TimeLogSection } from '../src/components/TimeLog';
 
 const CTX = { userId: 'u1', deviceId: 'web-1', now: () => '2026-01-02T15:00:00Z' };
-const NOOP_COMMANDS = {} as PrismsCommands;
-const NOOP_RUN = async () => undefined;
 
 function ReviewList() {
   const sessions = useRecentSessions(NOW);
@@ -75,7 +93,8 @@ describe('useRecentSessions + SessionReviewRow (split focus)', () => {
     expect(screen.getByTestId('sr-logged-eB1').textContent).toBe('30m logged (split)');
     expect(screen.getByTestId('sr-logged-eB2').textContent).toBe('30m logged (split)');
     expect(screen.getByTestId('sr-logged-eC').textContent).toBe('30m logged (split)');
-    expect(screen.getByTestId('sr-logged-eSolo').textContent).toBe('1h 0m logged');
+    expect(screen.getByTestId('sr-logged-eSolo').textContent).toBe('1h 0m logged*');
+    expect(screen.getByTestId('sr-edited-eSolo').textContent).toBe('*');
 
     // Focus multiple multiplies the split-calculated session time (90m * 0.5 = 45m)
     expect(screen.getByTestId('sr-counted-eA').textContent).toBe('1h 30m counted');
@@ -86,20 +105,36 @@ describe('useRecentSessions + SessionReviewRow (split focus)', () => {
   });
 });
 
-describe('useTaskTimeEntries + TimeLogSection (split focus)', () => {
-  it('shows split-credited duration and split badge on split sessions, and omits badge on unsplit sessions', () => {
+describe('useTaskTimeEntries + TimeLogSection (split focus, focus_factor, edit asterisk + restore)', () => {
+  it('shows counted duration, split badge, and opens "Restore original?" when clicking *', async () => {
+    const restoreEntry = vi.fn(async () => undefined);
+    const commands = { restoreEntry } as unknown as PrismsCommands;
+    const run = async (fn: () => Promise<void>) => fn();
+
     render(
       createElement(
         PrismsDataProvider,
         null,
-        createElement(TimeLogSection, { taskId: 'tA', timezone: 'UTC', commands: NOOP_COMMANDS, run: NOOP_RUN }),
-        createElement(TimeLogSection, { taskId: 'tSolo', timezone: 'UTC', commands: NOOP_COMMANDS, run: NOOP_RUN }),
+        createElement(TimeLogSection, { taskId: 'tA', timezone: 'UTC', commands, run }),
+        createElement(TimeLogSection, { taskId: 'tSolo', timezone: 'UTC', commands, run }),
       ),
     );
 
     expect(screen.getByTestId('td-log-dur-eA').textContent).toContain('1h 30m');
     expect(screen.getByTestId('td-log-split-eA').textContent).toBe('split');
-    expect(screen.getByTestId('td-log-dur-eSolo').textContent).toBe('1h 0m');
+    expect(screen.queryByTestId('td-log-edited-eA')).toBeNull();
+
+    // eSolo: 60m * 0.5 focus = 30m counted, edited (marked with *), not split
+    expect(screen.getByTestId('td-log-dur-eSolo').textContent).toContain('30m');
+    expect(screen.getByTestId('td-log-dur-eSolo').textContent).toContain('×0.5');
     expect(screen.queryByTestId('td-log-split-eSolo')).toBeNull();
+
+    const star = screen.getByTestId('td-log-edited-eSolo');
+    expect(star.textContent).toBe('*');
+    fireEvent.click(star);
+    expect(screen.getByTestId('restore-original-dialog')).toBeTruthy();
+    expect(screen.getByTestId('restore-original-range').textContent).toContain('1:15');
+    fireEvent.click(screen.getByTestId('restore-original-confirm'));
+    expect(restoreEntry).toHaveBeenCalledWith('eSolo');
   });
 });

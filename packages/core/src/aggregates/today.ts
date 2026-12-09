@@ -30,6 +30,6 @@ export function habitTodayMinutes(
     else list.push(e);
   }
   let minutes = 0;
-  for (const list of byTask.values()) minutes += mergeTimeEntries(list).rawMinutes;
+  for (const list of byTask.values()) minutes += mergeTimeEntries(list).effectiveMinutes;
   return minutes;
 }

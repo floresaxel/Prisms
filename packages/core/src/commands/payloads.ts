@@ -254,7 +254,7 @@ export const timerClockInSchema = z.strictObject({
   force: z.boolean().optional(),
 });
 export const timerClockOutSchema = z.strictObject({ entry_id: uuidSchema, ended_at: isoDateTimeSchema });
-/** Correct when a CLOSED session ended (long-session review: "how long did you really work?"). */
+/** Correct when a session started/ended, or restore the original recorded timestamps. */
 export const timerAdjustSchema = z
   .strictObject({
     entry_id: uuidSchema,
@@ -262,8 +262,13 @@ export const timerAdjustSchema = z
     started_at: isoDateTimeSchema.optional(),
     /** Move the end of a CLOSED session (long-session review, time log). */
     ended_at: isoDateTimeSchema.optional(),
+    /** Restore original_started_at / original_ended_at and clear the edited markers. */
+    restore: z.literal(true).optional(),
   })
-  .refine((p) => p.started_at !== undefined || p.ended_at !== undefined, 'timer.adjust needs started_at or ended_at');
+  .refine(
+    (p) => (p.restore === true ? p.started_at === undefined && p.ended_at === undefined : p.started_at !== undefined || p.ended_at !== undefined),
+    'timer.adjust needs started_at/ended_at, or restore: true alone',
+  );
 /** Remove one CLOSED session from the log (task details › time log); soft delete. */
 export const timerDeleteSchema = z.strictObject({ entry_id: uuidSchema });
 export const timerReviewSchema = z.strictObject({

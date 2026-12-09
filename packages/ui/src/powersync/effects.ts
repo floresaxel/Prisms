@@ -220,11 +220,13 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
     case 'timer.clock_out':
       return [upd('time_entries', p['entry_id'], { ended_at: p['ended_at'] })];
     case 'timer.adjust': {
+      // `restore: true` needs the row's stored originals, supplied by commands.ts via extraEffects
+      if (p['restore'] === true) return [];
       // only the instants it names: a start-only edit leaves the end alone
       const f: Record<string, unknown> = {};
       if (p['started_at'] !== undefined) f['started_at'] = p['started_at'];
       if (p['ended_at'] !== undefined) f['ended_at'] = p['ended_at'];
-      return [upd('time_entries', p['entry_id'], f)];
+      return Object.keys(f).length > 0 ? [upd('time_entries', p['entry_id'], f)] : [];
     }
     case 'timer.delete':
       return [del('time_entries', p['entry_id'])];

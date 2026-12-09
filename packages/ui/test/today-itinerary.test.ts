@@ -247,5 +247,12 @@ describe('loggedMinutesByTask', () => {
     // same-task overlap counts once
     const dup = loggedMinutesByTask([entry('A', at(9), at(11), 'd1'), entry('A', at(10), at(12), 'd2')], opts);
     expect(dup.get('A')).toBe(180);
+    // focusFactor multiplies the split-credited time
+    const focused = loggedMinutesByTask(
+      [{ ...entry('A', at(9), at(11), 'f1'), focusFactor: 0.5 }, { ...entry('B', at(9), at(10), 'f2'), focusFactor: 0.5 }],
+      opts,
+    );
+    expect(focused.get('A')).toBe(45); // 90 * 0.5
+    expect(focused.get('B')).toBe(15); // 30 * 0.5
   });
 });

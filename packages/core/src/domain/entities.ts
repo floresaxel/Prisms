@@ -202,6 +202,10 @@ export const timeEntrySchema = z.strictObject({
   started_at: isoDateTimeSchema,
   /** NULL = clock currently running (one open entry per user, invariant I5). */
   ended_at: isoDateTimeSchema.nullable(),
+  /** Captured on first manual edit of `started_at` via `timer.adjust`; null when unedited or restored. */
+  original_started_at: isoDateTimeSchema.nullable().optional(),
+  /** Captured on first manual edit of `ended_at` via `timer.adjust`; null when unedited or restored. */
+  original_ended_at: isoDateTimeSchema.nullable().optional(),
   /** CHECK (focus_factor BETWEEN 0 AND 1.0); set at clock-out review. null = not reviewed yet. */
   focus_factor: focusFactorSchema.nullable(),
   completed_session: z.boolean().nullable(),

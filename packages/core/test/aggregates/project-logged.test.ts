@@ -73,8 +73,9 @@ describe('loggedMinutesByProject', () => {
     expect(loggedMinutesByProject(withLoose, entries).size).toBe(0);
   });
 
-  it('counts an unfocused or low-focus session by its raw time, like the task does', () => {
+  it('applies focus_factor to counted minutes, matching canonicalProgress', () => {
     const entries = [entry(DIRECT, 0, 60, { focus_factor: 0.5 })];
-    expect(loggedMinutesByProject(tree, entries).get(P1)).toBe(canonicalProgress(tree.byId.get(DIRECT)!, entries).consumedMinutes);
+    expect(canonicalProgress(tree.byId.get(DIRECT)!, entries).consumedMinutes).toBe(30);
+    expect(loggedMinutesByProject(tree, entries).get(P1)).toBe(30);
   });
 });

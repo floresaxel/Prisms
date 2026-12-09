@@ -9,9 +9,11 @@ import {
   checkAdjustEntry,
   checkDeleteEntry,
   COMMAND_SCHEMAS,
+  isTimeEntryEdited,
   isoToEpochMillis,
   parseLongSessionDetail,
   planLongSessionScan,
+  resolveAdjustFields,
   type LongSessionDetail,
   type ScanEntry,
   type ScanItem,
@@ -130,6 +132,100 @@ describe('checkAdjustEntry (timer.adjust)', () => {
     // the end is still the clock-out's to set on a running session
     expect(code(checkAdjustEntry(running, 'e', { started_at: at(4), ended_at: at(1) }, NOW))).toBe('E_TIMER_ALREADY_RUNNING');
   });
+
+  it('validates restore: true against original timestamps', () => {
+    const code = (r: ReturnType<typeof checkAdjustEntry>) => (r.ok ? null : r.error.code);
+    const edited = { started_at: at(8), ended_at: at(2), original_started_at: at(10), original_ended_at: at(1) };
+    expect(checkAdjustEntry(edited, 'e', { restore: true }, NOW).ok).toBe(true);
+    // Unedited entry is an idempotent no-op
+    expect(checkAdjustEntry(closed, 'e', { restore: true }, NOW).ok).toBe(true);
+    // Corrupted original interval where end <= start is rejected
+    const badOrig = { started_at: at(8), ended_at: at(2), original_started_at: at(1), original_ended_at: at(2) };
+    expect(code(checkAdjustEntry(badOrig, 'e', { restore: true }, NOW))).toBe('E_INVALID_INTERVAL');
+    // Running entry whose original start was edited can restore
+    const editedRunning = { started_at: at(4), ended_at: null, original_started_at: at(3), original_ended_at: null };
+    expect(checkAdjustEntry(editedRunning, 'e', { restore: true }, NOW).ok).toBe(true);
+    // Missing entry rejects
+    expect(code(checkAdjustEntry(undefined, 'e', { restore: true }, NOW))).toBe('E_NOT_FOUND');
+  });
+});
+
+describe('isTimeEntryEdited & resolveAdjustFields', () => {
+  const apply = (
+    row: { started_at: string; ended_at: string | null; original_started_at: string | null; original_ended_at: string | null },
+    patch: ReturnType<typeof resolveAdjustFields>,
+  ) => ({
+    started_at: patch.started_at ?? row.started_at,
+    ended_at: patch.ended_at !== undefined ? patch.ended_at : row.ended_at,
+    original_started_at: patch.original_started_at !== undefined ? patch.original_started_at : row.original_started_at,
+    original_ended_at: patch.original_ended_at !== undefined ? patch.original_ended_at : row.original_ended_at,
+  });
+
+  it('captures originals on first edit, preserves them on subsequent edits, and clears on revert or restore', () => {
+    const orig = { started_at: at(10), ended_at: at(2), original_started_at: null, original_ended_at: null };
+    expect(isTimeEntryEdited(orig)).toBe(false);
+
+    // First edit captures only the changed side's original timestamp
+    const firstPatch = resolveAdjustFields(orig, { ended_at: at(3) });
+    expect(firstPatch).toEqual({
+      ended_at: at(3),
+      original_ended_at: at(2),
+    });
+    const first = apply(orig, firstPatch);
+    expect(isTimeEntryEdited(first)).toBe(true);
+
+    // Second edit on start captures original_started_at; third edit on end preserves the very first original_ended_at
+    const second = apply(first, resolveAdjustFields(first, { started_at: at(9) }));
+    expect(second).toEqual({
+      started_at: at(9),
+      ended_at: at(3),
+      original_started_at: at(10),
+      original_ended_at: at(2),
+    });
+    const third = apply(second, resolveAdjustFields(second, { ended_at: at(4) }));
+    expect(third.original_ended_at).toBe(at(2));
+    expect(isTimeEntryEdited(third)).toBe(true);
+
+    // Manually editing back to the original timestamps clears the edited markers
+    const manualRevert = apply(third, resolveAdjustFields(third, { started_at: at(10), ended_at: at(2) }));
+    expect(manualRevert).toEqual({
+      started_at: at(10),
+      ended_at: at(2),
+      original_started_at: null,
+      original_ended_at: null,
+    });
+    expect(isTimeEntryEdited(manualRevert)).toBe(false);
+
+    // Restore puts back original timestamps and clears markers
+    const restored = apply(third, resolveAdjustFields(third, { restore: true }));
+    expect(restored).toEqual({
+      started_at: at(10),
+      ended_at: at(2),
+      original_started_at: null,
+      original_ended_at: null,
+    });
+    expect(isTimeEntryEdited(restored)).toBe(false);
+  });
+
+  it('tracks start-only edits on a running session and restores cleanly', () => {
+    const running = { started_at: at(3), ended_at: null, original_started_at: null, original_ended_at: null };
+    const editPatch = resolveAdjustFields(running, { started_at: at(4) });
+    expect(editPatch).toEqual({
+      started_at: at(4),
+      original_started_at: at(3),
+    });
+    const edited = apply(running, editPatch);
+    expect(isTimeEntryEdited(edited)).toBe(true);
+
+    const restored = apply(edited, resolveAdjustFields(edited, { restore: true }));
+    expect(restored).toEqual({
+      started_at: at(3),
+      ended_at: null,
+      original_started_at: null,
+      original_ended_at: null,
+    });
+    expect(isTimeEntryEdited(restored)).toBe(false);
+  });
 });
 
 describe('checkDeleteEntry (timer.delete)', () => {
@@ -146,6 +242,8 @@ describe('timer.adjust / timer.delete payloads', () => {
   it('timer.adjust needs a start or an end; the old end-only payload still parses', () => {
     expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, ended_at: at(1) }).success).toBe(true);
     expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, started_at: at(2) }).success).toBe(true);
+    expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, restore: true }).success).toBe(true);
+    expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id, restore: true, ended_at: at(1) }).success).toBe(false);
     expect(COMMAND_SCHEMAS['timer.adjust'].safeParse({ entry_id: id }).success).toBe(false);
     expect(COMMAND_SCHEMAS['timer.delete'].safeParse({ entry_id: id }).success).toBe(true);
   });

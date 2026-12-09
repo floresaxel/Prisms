@@ -99,7 +99,7 @@ export function minutesByDay(
   const out = new Map<IsoDate, number>();
   for (const [day, tasks] of byDay) {
     let total = 0;
-    for (const frags of tasks.values()) total += mergeTimeEntries(frags).rawMinutes;
+    for (const frags of tasks.values()) total += mergeTimeEntries(frags).effectiveMinutes;
     if (total > 0) out.set(day, total);
   }
   return out;

@@ -97,29 +97,28 @@ describe('splitConcurrent + aggregates', () => {
     expect(minutesFor(A, entries) + minutesFor(B, entries) + minutesFor(C, entries)).toBeCloseTo(180);
 
     const summaries = splitEntrySummaries(entries);
-    expect(summaries.get(eA.id)).toEqual({ minutes: 90, wallMinutes: 120, split: true });
-    expect(summaries.get(eB1.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
-    expect(summaries.get(eB2.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
-    expect(summaries.get(eC.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
+    expect(summaries.get(eA.id)).toEqual({ minutes: 90, effectiveMinutes: 90, wallMinutes: 120, split: true });
+    expect(summaries.get(eB1.id)).toEqual({ minutes: 30, effectiveMinutes: 30, wallMinutes: 60, split: true });
+    expect(summaries.get(eB2.id)).toEqual({ minutes: 30, effectiveMinutes: 30, wallMinutes: 60, split: true });
+    expect(summaries.get(eC.id)).toEqual({ minutes: 30, effectiveMinutes: 30, wallMinutes: 60, split: true });
   });
 
-  it('split calculation ignores focus_factor and marks split=false for unsplit or same-task sessions', () => {
+  it('split calculation ignores focus_factor, then focus_factor multiplies counted time separately', () => {
     const solo = entry(1, A, 0, 60, { focus_factor: 0.5 });
     const overlapA = entry(2, A, 120, 240, { focus_factor: 0.4 });
     const overlapB = entry(3, B, 120, 180, { focus_factor: 0.8 });
     const entries = [solo, overlapA, overlapB];
 
     const summaries = splitEntrySummaries(entries);
-    expect(summaries.get(solo.id)).toEqual({ minutes: 60, wallMinutes: 60, split: false });
-    expect(summaries.get(overlapA.id)).toEqual({ minutes: 90, wallMinutes: 120, split: true });
-    expect(summaries.get(overlapB.id)).toEqual({ minutes: 30, wallMinutes: 60, split: true });
-    // focus_factor stays a separate multiplier applied only in effective/practice totals
-    expect(minutesFor(A, entries)).toBeCloseTo(150);
-    expect(minutesFor(B, entries)).toBeCloseTo(30);
+    expect(summaries.get(solo.id)).toEqual({ minutes: 60, effectiveMinutes: 30, wallMinutes: 60, split: false });
+    expect(summaries.get(overlapA.id)).toEqual({ minutes: 90, effectiveMinutes: 36, wallMinutes: 120, split: true });
+    expect(summaries.get(overlapB.id)).toEqual({ minutes: 30, effectiveMinutes: 24, wallMinutes: 60, split: true });
+    // counted totals apply focus_factor on top of the split-calculated session time
+    expect(minutesFor(A, entries)).toBeCloseTo(66); // 60*0.5 + 90*0.4
+    expect(minutesFor(B, entries)).toBeCloseTo(24); // 30*0.8
 
     const habit = { id: idOf(51), level_thresholds_hours: [1] } as Parameters<typeof canonicalPractice>[0];
     const practiceTask = makeNode({ id: A, node_type: 'task', habit_id: habit.id });
-    // solo: 60 * 0.5 = 30; overlapA: 90 * 0.4 = 36 → 66m effective
     expect(canonicalPractice(habit, [practiceTask], entries).minutes).toBeCloseTo(66);
 
     // Same-task offline double clock-in is not a cross-task split

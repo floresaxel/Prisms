@@ -83,6 +83,8 @@ const time_entries = new Table({
   task_id: column.text,
   started_at: column.text,
   ended_at: column.text,
+  original_started_at: column.text,
+  original_ended_at: column.text,
   focus_factor: column.real,
   completed_session: column.integer,
   planned: column.integer,

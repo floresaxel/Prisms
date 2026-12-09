@@ -31,12 +31,14 @@ const MS_PER_MIN = 60_000;
 
 export type SplitEntry = TimeEntry & { readonly share: number };
 
-/** Minimal interval input for split-focus calculation (independent of focus_factor). */
+/** Minimal interval input for split-focus calculation (focus_factor is carried through, never used to compute shares). */
 export interface SplitSpanInput {
   readonly id: string;
   readonly task_id: string;
   readonly startMs: number;
   readonly endMs: number;
+  /** Separate multiplier for counted/effective time (default 1.0); does NOT affect split shares. */
+  readonly focus_factor?: number | null;
 }
 
 /** A constant-share fragment produced by splitting concurrent spans. */
@@ -46,12 +48,16 @@ export interface SplitSpanFragment {
   readonly startMs: number;
   readonly endMs: number;
   readonly share: number;
+  /** Separate focus multiple carried from the parent span (default 1.0). */
+  readonly focus: number;
 }
 
-/** Per-entry result of split-focus calculation (excludes focus_factor). */
+/** Per-entry result of split-focus calculation. */
 export interface SplitEntrySummary {
-  /** Split-credited minutes (overlapping portions divided by concurrent task count). */
+  /** Split-credited minutes BEFORE focus_factor (overlapping portions divided by concurrent task count). */
   readonly minutes: number;
+  /** Counted minutes AFTER applying focus_factor (`minutes * (focus_factor ?? 1.0)`). */
+  readonly effectiveMinutes: number;
   /** Unsplit wall-clock duration of the entry in minutes. */
   readonly wallMinutes: number;
   /** True iff at least one portion of the entry overlapped another task (share < 1). */
@@ -77,7 +83,14 @@ export function splitSpans(spans: readonly SplitSpanInput[]): SplitSpanFragment[
   const bounds = Array.from(new Set(ivs.flatMap((iv) => [iv.startMs, iv.endMs]))).sort((a, b) => a - b);
   const current = new Map<SplitSpanInput, { start: number; end: number; share: number }>();
   const flush = (iv: SplitSpanInput, frag: { start: number; end: number; share: number }) => {
-    out.push({ id: iv.id, task_id: iv.task_id, startMs: frag.start, endMs: frag.end, share: frag.share });
+    out.push({
+      id: iv.id,
+      task_id: iv.task_id,
+      startMs: frag.start,
+      endMs: frag.end,
+      share: frag.share,
+      focus: iv.focus_factor ?? 1.0,
+    });
   };
 
   const byStart = [...ivs].sort((a, b) => a.startMs - b.startMs);
@@ -134,8 +147,32 @@ export function unionFragmentMinutes(fragments: readonly SplitSpanFragment[]): n
 }
 
 /**
+ * Union a set of fragments for ONE task with focus_factor applied (taking
+ * `max(share * focus)` per sub-interval, matching `mergeTimeEntries.effectiveMinutes`),
+ * returning exact unrounded counted minutes.
+ */
+export function unionFragmentEffectiveMinutes(fragments: readonly SplitSpanFragment[]): number {
+  if (fragments.length === 0) return 0;
+  const bounds = Array.from(new Set(fragments.flatMap((f) => [f.startMs, f.endMs]))).sort((a, b) => a - b);
+  let totalMs = 0;
+  for (let i = 0; i + 1 < bounds.length; i += 1) {
+    const lo = bounds[i]!;
+    const hi = bounds[i + 1]!;
+    let maxEff = 0;
+    for (const f of fragments) {
+      if (f.startMs <= lo && f.endMs >= hi) {
+        const eff = f.share * f.focus;
+        if (eff > maxEff) maxEff = eff;
+      }
+    }
+    if (maxEff > 0) totalMs += (hi - lo) * maxEff;
+  }
+  return totalMs / MS_PER_MIN;
+}
+
+/**
  * Union split fragments per task (so same-task offline double clock-ins count
- * once) and return exact unrounded minutes per `task_id`.
+ * once) and return exact unrounded minutes per `task_id` (pre-focus).
  */
 export function splitMinutesByTask(fragments: readonly SplitSpanFragment[]): Map<string, number> {
   const byTask = new Map<string, SplitSpanFragment[]>();
@@ -153,30 +190,56 @@ export function splitMinutesByTask(fragments: readonly SplitSpanFragment[]): Map
 }
 
 /**
- * Summarize each span's split-credited minutes, wall minutes, and whether any
- * portion of it overlapped another task.
+ * Union split fragments per task with focus_factor applied (`max(share * focus)`
+ * per instant), returning exact unrounded counted minutes per `task_id`.
+ */
+export function splitEffectiveMinutesByTask(fragments: readonly SplitSpanFragment[]): Map<string, number> {
+  const byTask = new Map<string, SplitSpanFragment[]>();
+  for (const frag of fragments) {
+    const list = byTask.get(frag.task_id);
+    if (list) list.push(frag);
+    else byTask.set(frag.task_id, [frag]);
+  }
+  const totals = new Map<string, number>();
+  for (const [taskId, list] of byTask) {
+    const minutes = unionFragmentEffectiveMinutes(list);
+    if (minutes > 0) totals.set(taskId, minutes);
+  }
+  return totals;
+}
+
+/**
+ * Summarize each span's split-credited minutes, focus-adjusted effective minutes,
+ * wall minutes, and whether any portion of it overlapped another task.
  */
 export function summarizeSplitSpans(spans: readonly SplitSpanInput[]): {
   fragments: SplitSpanFragment[];
   byEntry: Map<string, SplitEntrySummary>;
 } {
   const fragments = splitSpans(spans);
-  const acc = new Map<string, { creditedMs: number; wallMs: number; split: boolean }>();
+  const acc = new Map<string, { creditedMs: number; effectiveMs: number; wallMs: number; split: boolean }>();
   for (const f of fragments) {
     const dur = f.endMs - f.startMs;
     const prev = acc.get(f.id);
     if (prev) {
       prev.creditedMs += dur * f.share;
+      prev.effectiveMs += dur * f.share * f.focus;
       prev.wallMs += dur;
       if (f.share < 1) prev.split = true;
     } else {
-      acc.set(f.id, { creditedMs: dur * f.share, wallMs: dur, split: f.share < 1 });
+      acc.set(f.id, {
+        creditedMs: dur * f.share,
+        effectiveMs: dur * f.share * f.focus,
+        wallMs: dur,
+        split: f.share < 1,
+      });
     }
   }
   const byEntry = new Map<string, SplitEntrySummary>();
   for (const [id, v] of acc) {
     byEntry.set(id, {
       minutes: v.creditedMs / MS_PER_MIN,
+      effectiveMinutes: v.effectiveMs / MS_PER_MIN,
       wallMinutes: v.wallMs / MS_PER_MIN,
       split: v.split,
     });
@@ -259,7 +322,8 @@ export function splitConcurrent(entries: readonly TimeEntry[], nowMs?: number): 
 
 /**
  * Per-entry split summary over `entries` (memoised per array when `nowMs` is
- * omitted). Does NOT apply `focus_factor`.
+ * omitted). Split shares ignore `focus_factor`; `effectiveMinutes` applies
+ * `focus_factor` afterward as a separate multiple.
  */
 export function splitEntrySummaries(
   entries: readonly TimeEntry[],
@@ -269,24 +333,32 @@ export function splitEntrySummaries(
     const hit = summaryCache.get(entries);
     if (hit) return hit;
   }
-  const acc = new Map<Uuid, { creditedMs: number; wallMs: number; split: boolean }>();
+  const acc = new Map<Uuid, { creditedMs: number; effectiveMs: number; wallMs: number; split: boolean }>();
   for (const frag of splitConcurrent(entries, nowMs)) {
     if (frag.ended_at === null) continue;
     const dur = Math.max(0, isoToEpochMillis(frag.ended_at) - isoToEpochMillis(frag.started_at));
     if (dur <= 0) continue;
+    const focus = frag.focus_factor ?? 1.0;
     const prev = acc.get(frag.id);
     if (prev) {
       prev.creditedMs += dur * frag.share;
+      prev.effectiveMs += dur * frag.share * focus;
       prev.wallMs += dur;
       if (frag.share < 1) prev.split = true;
     } else {
-      acc.set(frag.id, { creditedMs: dur * frag.share, wallMs: dur, split: frag.share < 1 });
+      acc.set(frag.id, {
+        creditedMs: dur * frag.share,
+        effectiveMs: dur * frag.share * focus,
+        wallMs: dur,
+        split: frag.share < 1,
+      });
     }
   }
   const out = new Map<Uuid, SplitEntrySummary>();
   for (const [id, v] of acc) {
     out.set(id, {
       minutes: v.creditedMs / MS_PER_MIN,
+      effectiveMinutes: v.effectiveMs / MS_PER_MIN,
       wallMinutes: v.wallMs / MS_PER_MIN,
       split: v.split,
     });

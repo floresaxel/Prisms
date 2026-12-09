@@ -28,6 +28,7 @@ import { Ic, useTaskTimeEntries, type PrismsCommands, type TaskTimeEntry } from 
 import { formatClock, parseClockText, shiftClock, useClockFormatPref } from '../clock-format';
 import { formatMinutes } from '../format';
 import { clockTimeOf, crossesMidnight, endAfterStart, logEditError, startFromClockTime } from '../time-log-edit';
+import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 
 type Run = (write: () => Promise<void>) => Promise<void>;
 
@@ -38,6 +39,7 @@ function dayLabel(ms: number, tz: string): string {
 
 export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: string; timezone: string; commands: PrismsCommands; run: Run }) {
   const entries = useTaskTimeEntries(taskId);
+  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   return (
     <div className="px-td-sec" data-testid="td-timelog">
       <div className="px-td-sec-h">
@@ -49,23 +51,53 @@ export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: st
       ) : (
         <ul className="px-td-log">
           {entries.map((e) => (
-            <LogRow key={e.id} entry={e} timezone={timezone} commands={commands} run={run} />
+            <LogRow
+              key={e.id}
+              entry={e}
+              timezone={timezone}
+              commands={commands}
+              run={run}
+              onRequestRestore={() =>
+                setRestoreTarget({
+                  entryId: e.id,
+                  startedAt: e.started_at,
+                  endedAt: e.ended_at,
+                  originalStartedAt: e.original_started_at ?? null,
+                  originalEndedAt: e.original_ended_at ?? null,
+                  timezone,
+                  onRestore: () => run(() => commands.restoreEntry(e.id)),
+                })
+              }
+            />
           ))}
         </ul>
       )}
+      <RestoreLogModal target={restoreTarget} onClose={() => setRestoreTarget(null)} />
     </div>
   );
 }
 
-function LogRow({ entry, timezone, commands, run }: { entry: TaskTimeEntry; timezone: string; commands: PrismsCommands; run: Run }) {
+function LogRow({
+  entry,
+  timezone,
+  commands,
+  run,
+  onRequestRestore,
+}: {
+  entry: TaskTimeEntry;
+  timezone: string;
+  commands: PrismsCommands;
+  run: Run;
+  onRequestRestore: () => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const startMs = isoToEpochMillis(entry.started_at);
   const endMs = entry.ended_at === null ? null : isoToEpochMillis(entry.ended_at);
   const running = endMs === null;
-  // closed sessions use their split-credited minutes (excluding focus_factor);
+  // closed sessions show counted minutes (split-credited × focus_factor) so rows sum to the task's total;
   // a running session's length is as of this render (not ticked here)
-  const minutes = entry.loggedMinutes !== null ? Math.round(entry.loggedMinutes) : Math.max(0, Math.round((Date.now() - startMs) / 60_000));
+  const minutes = entry.countedMinutes !== null ? Math.round(entry.countedMinutes) : Math.max(0, Math.round((Date.now() - startMs) / 60_000));
   const id = entry.id;
 
   function save(change: { startMs?: number; endMs?: number }) {
@@ -131,6 +163,7 @@ function LogRow({ entry, timezone, commands, run }: { entry: TaskTimeEntry; time
         <>
           <span className="px-td-log-dur px-num" data-testid={`td-log-dur-${id}`}>
             {formatMinutes(minutes)}
+            {entry.edited && <EditedAsterisk testId={`td-log-edited-${id}`} onClick={onRequestRestore} />}
             {entry.split && (
               <span
                 className="px-daylog-mark"

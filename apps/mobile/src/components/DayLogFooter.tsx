@@ -46,7 +46,7 @@ export function DayLogFooter({ entries, timezone }: { entries: DayLogEntries | n
           <Text style={s.label}>Clocked · {formatDayLogDuration(entries.clocked_minutes)}</Text>
           {clocked.map((k) => (
             <View key={k.entry_id} style={s.row}>
-              <Text style={s.time}>{at(k.started_at)}–{k.ended_at === null ? '' : at(k.ended_at)}</Text>
+              <Text style={s.time}>{at(k.started_at)}–{k.ended_at === null ? '' : at(k.ended_at)}{k.edited ? '*' : ''}</Text>
               <Text style={s.title2} numberOfLines={1}>{k.title}</Text>
               {k.split && <Text style={s.mark}>split</Text>}
               <Text style={s.mark}>{k.minutes === null ? 'running' : formatDayLogDuration(k.minutes)}</Text>

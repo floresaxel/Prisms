@@ -393,4 +393,57 @@ describe('createCommands — special cases', () => {
     });
     expect(effects.some((e) => e.table === 'nodes' && e.row_id === rmId)).toBe(true);
   });
+
+  it('adjustEntry captures originals optimistically and restoreEntry restores original timestamps', async () => {
+    const { store, commands, effects } = captureStore();
+    store.replicaRows = async (table) =>
+      table === 'time_entries'
+        ? [
+            {
+              id: ENTRY,
+              user_id: 'u1',
+              task_id: TASK,
+              started_at: '2026-06-27T09:00:00.000Z',
+              ended_at: '2026-06-27T11:00:00.000Z',
+              original_started_at: null,
+              original_ended_at: null,
+              deleted_at: null,
+            },
+          ]
+        : [];
+    const cmds = createCommands(store, ctx, deps());
+
+    // First manual edit captures original_ended_at
+    await cmds.adjustEntry(ENTRY, { endedAt: '2026-06-27T10:30:00.000Z' });
+    expect(commands[0]).toMatchObject({
+      name: 'timer.adjust',
+      payload: { entry_id: ENTRY, ended_at: '2026-06-27T10:30:00.000Z' },
+    });
+    expect(effects).toContainEqual(
+      expect.objectContaining({
+        table: 'time_entries',
+        row_id: ENTRY,
+        op: 'update',
+        fields: { original_ended_at: '2026-06-27T11:00:00.000Z' },
+      }),
+    );
+
+    // Restore sends restore: true and puts back the original timestamps
+    await cmds.restoreEntry(ENTRY);
+    expect(commands[1]).toMatchObject({
+      name: 'timer.adjust',
+      payload: { entry_id: ENTRY, restore: true },
+    });
+    expect(effects[effects.length - 1]).toMatchObject({
+      table: 'time_entries',
+      row_id: ENTRY,
+      op: 'update',
+      fields: {
+        started_at: '2026-06-27T09:00:00.000Z',
+        ended_at: '2026-06-27T11:00:00.000Z',
+        original_started_at: null,
+        original_ended_at: null,
+      },
+    });
+  });
 });

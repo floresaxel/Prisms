@@ -12,7 +12,7 @@
  * are untouched — only the storage path moved from replica `db.execute` to the
  * overlay.
  */
-import { normalizeJournalTags } from '@prisms/core';
+import { normalizeJournalTags, resolveAdjustFields } from '@prisms/core';
 
 import type { VisionColor, VisionHorizon } from '../format';
 import { newId } from './client-runtime';
@@ -20,7 +20,7 @@ import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './dele
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
 import { createExecuteCommand, type ExecuteDeps } from './execute';
 import { readMergedRows, type OverlayStore } from './overlay-store';
-import { toDiagramLayout, toTaskStep } from './rows';
+import { toDiagramLayout, toTaskStep, toTimeEntry } from './rows';
 
 export interface CommandContext {
   userId: string;
@@ -324,20 +324,58 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('break.log', { id, started_at: input.startedAt, ended_at: input.endedAt, planned_minutes: input.plannedMinutes });
       return id;
     },
-    /** Correct when a CLOSED session ended (long-session review). */
-    async adjustEntryEnd(entryId: string, endedAt: string): Promise<void> {
-      await run('timer.adjust', { entry_id: entryId, ended_at: endedAt });
-    },
     /**
-     * Move a session's start and/or end (task details › time log). Only the
-     * instants given change; a running session takes a start only.
+     * Move a session's start and/or end (task details › time log, review tab).
+     * Only the instants given change; a running session takes a start only.
+     * Captures `original_started_at` / `original_ended_at` optimistically on
+     * first edit so the `*` marker shows before the server acks.
      */
     async adjustEntry(entryId: string, change: { startedAt?: string; endedAt?: string }): Promise<void> {
-      await run('timer.adjust', {
+      const payload = {
         entry_id: entryId,
         ...(change.startedAt !== undefined ? { started_at: change.startedAt } : {}),
         ...(change.endedAt !== undefined ? { ended_at: change.endedAt } : {}),
-      });
+      };
+      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const extraEffects: EffectSpec[] = [];
+      if (row) {
+        const patch = resolveAdjustFields(toTimeEntry(row), payload);
+        const origFields: Record<string, string | null> = {};
+        if ('original_started_at' in patch) origFields['original_started_at'] = patch.original_started_at ?? null;
+        if ('original_ended_at' in patch) origFields['original_ended_at'] = patch.original_ended_at ?? null;
+        if (Object.keys(origFields).length > 0) {
+          extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields: origFields });
+        }
+      }
+      await run('timer.adjust', payload, extraEffects.length > 0 ? { extraEffects } : undefined);
+    },
+    /** Correct when a CLOSED session ended (long-session review, session review). */
+    async adjustEntryEnd(entryId: string, endedAt: string): Promise<void> {
+      const payload = { entry_id: entryId, ended_at: endedAt };
+      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const extraEffects: EffectSpec[] = [];
+      if (row) {
+        const patch = resolveAdjustFields(toTimeEntry(row), payload);
+        if ('original_ended_at' in patch) {
+          extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields: { original_ended_at: patch.original_ended_at ?? null } });
+        }
+      }
+      await run('timer.adjust', payload, extraEffects.length > 0 ? { extraEffects } : undefined);
+    },
+    /** Restore an edited session's original recorded start/end timestamps. */
+    async restoreEntry(entryId: string): Promise<void> {
+      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const extraEffects: EffectSpec[] = [];
+      if (row) {
+        const patch = resolveAdjustFields(toTimeEntry(row), { restore: true });
+        const fields: Record<string, string | null> = {};
+        if (patch.started_at !== undefined) fields['started_at'] = patch.started_at;
+        if (patch.ended_at !== undefined) fields['ended_at'] = patch.ended_at;
+        if (patch.original_started_at !== undefined) fields['original_started_at'] = patch.original_started_at;
+        if (patch.original_ended_at !== undefined) fields['original_ended_at'] = patch.original_ended_at;
+        extraEffects.push({ table: 'time_entries', row_id: entryId, op: 'update', fields });
+      }
+      await run('timer.adjust', { entry_id: entryId, restore: true }, extraEffects.length > 0 ? { extraEffects } : undefined);
     },
     /** Take a closed session off the log (task details › time log). */
     async deleteEntry(entryId: string): Promise<void> {

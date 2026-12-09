@@ -29,6 +29,7 @@ import { focusText, parseFocus, stepFocus } from '../focus-factor';
 import { formatMinutes } from '../format';
 import { endError, endFromClockTime, toLocalInput } from '../long-session-edit';
 import { FocusStepper } from './FocusStepper';
+import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { TaskOpenLink } from './TaskDetail';
 
 /** "Mon, Dec 7, 6:45 PM" / "Mon, Dec 7, 18:45" — when a session started, in the user's timezone. */
@@ -47,6 +48,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
   const [draft, setDraft] = useState(focusText(1.0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   const shown = parseFocus(draft) ?? value;
 
   // ── the clock-out time, kept in the row until Clear ──
@@ -134,6 +136,22 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
             title={isSplit ? 'Overlapped with another task — shared time was split' : undefined}
           >
             {formatMinutes(minutes)} logged{isSplit ? ' (split)' : ''}
+            {s.edited && (
+              <EditedAsterisk
+                testId={`sr-edited-${s.entry.id}`}
+                onClick={() =>
+                  setRestoreTarget({
+                    entryId: s.entry.id,
+                    startedAt: s.entry.started_at,
+                    endedAt: s.entry.ended_at,
+                    originalStartedAt: s.entry.original_started_at ?? null,
+                    originalEndedAt: s.entry.original_ended_at ?? null,
+                    timezone,
+                    onRestore: () => commands.restoreEntry(s.entry.id),
+                  })
+                }
+              />
+            )}
           </span>
         </div>
         {shownError && <div className="px-error" role="alert" data-testid={`sr-error-${s.entry.id}`}>{shownError}</div>}
@@ -190,6 +208,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           Clear
         </button>
       </div>
+      <RestoreLogModal target={restoreTarget} onClose={() => setRestoreTarget(null)} />
     </li>
   );
 }

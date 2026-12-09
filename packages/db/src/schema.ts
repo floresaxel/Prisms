@@ -231,6 +231,9 @@ export const time_entries = pgTable(
     started_at: timestamptz('started_at').notNull(),
     // NULL = clock currently running
     ended_at: timestamptz('ended_at'),
+    // captured on first manual edit via timer.adjust; NULL when unedited or restored
+    original_started_at: timestamptz('original_started_at'),
+    original_ended_at: timestamptz('original_ended_at'),
     // set at clock-out review
     focus_factor: real('focus_factor'),
     // "was the task finished this session?"

@@ -136,23 +136,100 @@ export function longSessionTitle(kind: LongSessionKind, taskTitle: string): stri
 export interface CheckedEntry {
   started_at: IsoDateTime;
   ended_at: IsoDateTime | null;
+  original_started_at?: IsoDateTime | null;
+  original_ended_at?: IsoDateTime | null;
   deleted_at?: IsoDateTime | null;
+}
+
+/** True when a time entry's start or end was manually edited away from its original instant. */
+export function isTimeEntryEdited(entry: {
+  started_at: IsoDateTime;
+  ended_at: IsoDateTime | null;
+  original_started_at?: IsoDateTime | null;
+  original_ended_at?: IsoDateTime | null;
+}): boolean {
+  const origStart = entry.original_started_at ?? null;
+  const origEnd = entry.original_ended_at ?? null;
+  if (origStart !== null && isoToEpochMillis(origStart) !== isoToEpochMillis(entry.started_at)) return true;
+  if (origEnd !== null && (entry.ended_at === null || isoToEpochMillis(origEnd) !== isoToEpochMillis(entry.ended_at))) return true;
+  return false;
+}
+
+/**
+ * Pure field transition for `timer.adjust` (shared by server dispatcher and
+ * client optimistic effects). Preserves the very first pre-edit instant in
+ * `original_started_at` / `original_ended_at`, clears an original marker if
+ * edited back to the original instant, and restores both on `restore: true`.
+ */
+export function resolveAdjustFields(
+  entry: CheckedEntry,
+  payload: { started_at?: IsoDateTime; ended_at?: IsoDateTime; restore?: true },
+): {
+  started_at?: IsoDateTime;
+  ended_at?: IsoDateTime | null;
+  original_started_at?: IsoDateTime | null;
+  original_ended_at?: IsoDateTime | null;
+} {
+  const origStart = entry.original_started_at ?? null;
+  const origEnd = entry.original_ended_at ?? null;
+  if (payload.restore === true) {
+    return {
+      started_at: origStart ?? entry.started_at,
+      ...(entry.ended_at !== null ? { ended_at: origEnd ?? entry.ended_at } : {}),
+      original_started_at: null,
+      original_ended_at: null,
+    };
+  }
+  const fields: {
+    started_at?: IsoDateTime;
+    ended_at?: IsoDateTime | null;
+    original_started_at?: IsoDateTime | null;
+    original_ended_at?: IsoDateTime | null;
+  } = {};
+  if (payload.started_at !== undefined) {
+    fields.started_at = payload.started_at;
+    const nextMs = isoToEpochMillis(payload.started_at);
+    if (origStart === null) {
+      if (nextMs !== isoToEpochMillis(entry.started_at)) fields.original_started_at = entry.started_at;
+    } else if (nextMs === isoToEpochMillis(origStart)) {
+      fields.original_started_at = null;
+    }
+  }
+  if (payload.ended_at !== undefined) {
+    fields.ended_at = payload.ended_at;
+    const nextMs = isoToEpochMillis(payload.ended_at);
+    if (origEnd === null) {
+      if (entry.ended_at !== null && nextMs !== isoToEpochMillis(entry.ended_at)) fields.original_ended_at = entry.ended_at;
+    } else if (nextMs === isoToEpochMillis(origEnd)) {
+      fields.original_ended_at = null;
+    }
+  }
+  return fields;
 }
 
 /**
  * `timer.adjust`: correct when a session started and/or when a CLOSED one ended
- * (long-session review, task details › time log). A running session may move its
- * start, but its end comes from clocking out (`timer.clock_out` takes any end
- * time). The start must come before the end (I6) — before now, for a running
- * one — and neither can be in the future.
+ * (long-session review, task details › time log), or restore the original
+ * timestamps (`restore: true`). A running session may move its start, but its
+ * end comes from clocking out (`timer.clock_out` takes any end time). The start
+ * must come before the end (I6) — before now, for a running one — and neither
+ * can be in the future.
  */
 export function checkAdjustEntry(
   entry: CheckedEntry | undefined,
   entryId: Uuid,
-  payload: { started_at?: IsoDateTime; ended_at?: IsoDateTime },
+  payload: { started_at?: IsoDateTime; ended_at?: IsoDateTime; restore?: true },
   nowMs: number,
 ): Result<void> {
   if (!entry || (entry.deleted_at ?? null) !== null) return err(domainError('E_NOT_FOUND', `time entry ${entryId} does not exist`));
+  if (payload.restore === true) {
+    const startIso = entry.original_started_at ?? entry.started_at;
+    const endIso = entry.ended_at === null ? null : (entry.original_ended_at ?? entry.ended_at);
+    if (endIso !== null && !(isoToEpochMillis(endIso) > isoToEpochMillis(startIso))) {
+      return err(domainError('E_INVALID_INTERVAL', 'ends_at must be after starts_at (I6)'));
+    }
+    return ok(undefined);
+  }
   if (payload.ended_at !== undefined && entry.ended_at === null) {
     return err(domainError('E_TIMER_ALREADY_RUNNING', `time entry ${entryId} is still running; clock out instead`));
   }
