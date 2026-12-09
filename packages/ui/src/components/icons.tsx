@@ -81,7 +81,8 @@ export function IconSprite() {
       {/* a pushpin seen head-on: cap, tapering body, needle. Drawn upright so it
           reads the same pressed or not — the sidebar's "keep this open". */}
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6" /><path d="M10 3v6l-3 4h10l-3-4V3" /><path d="M12 13v8" /></symbol>
-      {/* rounded regular pentagon (Threshold brand geometry): outline by default, solid with .px-ic--solid */}
+      {/* rounded regular pentagon (Threshold brand geometry): outline by default, solid with .px-ic--solid.
+          The Vision nav item's icon. */}
       <symbol id="i-pentagon" viewBox="0 0 24 24"><path d="M 13.41 4.12 L 19.62 8.64 A 2.4 2.4 0 0 1 20.50 11.32 L 18.12 18.63 A 2.4 2.4 0 0 1 15.84 20.29 L 8.16 20.29 A 2.4 2.4 0 0 1 5.88 18.63 L 3.50 11.32 A 2.4 2.4 0 0 1 4.38 8.64 L 10.59 4.12 A 2.4 2.4 0 0 1 13.41 4.12 Z" /></symbol>
       {/* a page with two lines of writing — legible down to ~11px, where a
           book/journal glyph turns to mush. */}
@@ -96,9 +97,7 @@ export function IconSprite() {
           character: that is a colour emoji that ignores `color`. */}
       <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M4 10h13v6a4.5 4.5 0 0 1-4.5 4.5h-4A4.5 4.5 0 0 1 4 16Z" /><path d="M17 12h1.3a2.7 2.7 0 0 1 0 5.4H17" /><path d="M8 3.5v2.5M12 3.5v2.5" /></symbol>
       <symbol id="i-tasklist" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="m9 12 2 2 4-4" /></symbol>
-      {/* what you are looking towards — the Vision nav item. `route` (a path
-          between two points) already carries Roadmap, so the pair reads as
-          "where you are going" / "how you get there". */}
+      {/* what you are looking towards (the Vision nav item wears `pentagon` now, the app's shape) */}
       <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" /><circle cx="12" cy="12" r="2.8" /></symbol>
       {/* Plan › Roadmap's views: one box feeding two (what has to happen first),
           a centre with branches both ways, and a tree indented under a line. */}

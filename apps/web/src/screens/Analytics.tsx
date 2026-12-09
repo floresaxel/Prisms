@@ -14,7 +14,7 @@
  * offline; the projection carries a freshness label from the server aggregate's
  * computed_at (live client estimate until then).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { asEpochMillis, type BurndownValue, type Instant, type IsoDate } from '@prisms/core';
 import {
@@ -131,16 +131,11 @@ export function Analytics() {
   const habitsHydrated = useHabitsHydrated();
 
   const proj = data.burndown.projection;
-  const visions = useMemo(() => [...tree.byId.values()].filter((n) => n.node_type === 'vision'), [tree]);
 
   return (
     <section className="px-an" data-testid="dashboard">
       <PageHead>
         <h1>Analytics</h1>
-        {/* Vision angles (max 4, I2). Visions are made on the Vision screen. */}
-        <span className="px-page-sub" data-testid="visions">
-          Vision angles <span data-testid="vision-count">({visions.length})</span>: {visions.map((v) => v.title).join(', ') || 'none yet'}
-        </span>
       </PageHead>
 
       {/* Section 1: Time & effort */}

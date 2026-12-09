@@ -71,7 +71,7 @@ test('login → seed renders, airplane reload',async ({ page, context }) => {
   await expect(page.getByText('Task One')).toBeVisible({ timeout: 20_000 });
   await context.setOffline(false);
 
-  // --- the seeded visions show on the Dashboard --------------------------
-  await goto(page, 'dashboard');
-  await expect(page.getByTestId('vision-count')).toHaveText(`(${MAX_VISIONS})`);
+  // --- the seeded visions show on the Vision screen ------------------------
+  await goto(page, 'vision');
+  for (let i = 1; i <= MAX_VISIONS; i++) await expect(page.getByText(`Vision ${i}`, { exact: true }).first()).toBeVisible();
 });
