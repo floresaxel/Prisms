@@ -7,7 +7,7 @@
  * - Logged breaks (rendered in the same unified timeblock model)
  * - Start/end time & quick duration chips, lock/anchor, optional note, quick-open Task Details, unschedule/delete
  */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { Instant } from '@prisms/core';
@@ -125,12 +125,15 @@ function usePinnedBeside(
  * a click elsewhere), so the out animation plays on an inert copy left where
  * it stood, which removes itself once the animation ends. A StrictMode
  * re-mount leaves the card in the page, so the copy is only made once the
- * card has really gone.
+ * card has really gone. The copy goes back into the parent the card had (the
+ * window for the popover, the task list's panel for the inspector), so the
+ * same CSS places it where the card stood.
  */
-function useExitCopy(card: RefObject<HTMLDivElement | null>): void {
+function useExitCopy(card: RefObject<HTMLDivElement | null>, outClass: string): void {
   useLayoutEffect(() => {
     const el = card.current;
-    if (!el) return;
+    const parent = el?.parentElement;
+    if (!el || !parent) return;
     return () => {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
       const copy = el.cloneNode(true) as HTMLDivElement;
@@ -148,16 +151,17 @@ function useExitCopy(card: RefObject<HTMLDivElement | null>): void {
       copy.removeAttribute('role');
       copy.setAttribute('aria-hidden', 'true');
       copy.inert = true;
-      copy.classList.add('px-tb-popover--out');
+      copy.classList.add(outClass);
       queueMicrotask(() => {
-        if (el.isConnected) return;
-        document.body.appendChild(copy);
+        if (el.isConnected || !parent.isConnected) return;
+        parent.appendChild(copy);
         const done = () => copy.remove();
-        copy.addEventListener('animationend', done, { once: true });
+        // only its own animation: one playing inside it must not cut it short
+        copy.addEventListener('animationend', (e) => e.target === copy && done());
         window.setTimeout(done, 400); // in case the animation never runs
       });
     };
-  }, [card]);
+  }, [card, outClass]);
 }
 
 /**
@@ -199,7 +203,7 @@ export function TimeblockCreateCard({
 
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   usePinnedBeside(anchorRef, cardRef, placement);
-  useExitCopy(cardRef);
+  useExitCopy(cardRef, 'px-tb-popover--out');
 
   return (
     <>
@@ -424,10 +428,15 @@ export interface TimeblockEditCardProps {
   toIso: (date: string, minutesFromMidnight: number) => string;
   onOpenTask: (taskId: string) => void;
   onClose: () => void;
+  /** More about the block, between its note and its footer (the Agenda's tags). */
+  children?: ReactNode;
 }
 
 /**
- * Inspector card for an existing Agenda timeblock (task, blocked-off, custom, or break).
+ * Inspector card for an existing Agenda timeblock (task, blocked-off, custom, or
+ * break). It lies over the Agenda's task list (`.px-tb-card` is absolute in that
+ * panel): it grows in out of a blur, and on close an inert copy blurs back out
+ * where it stood (see `useExitCopy`), leaving the list as it was.
  */
 export function TimeblockEditCard({
   block,
@@ -438,7 +447,10 @@ export function TimeblockEditCard({
   toIso,
   onOpenTask,
   onClose,
+  children,
 }: TimeblockEditCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  useExitCopy(cardRef, 'px-tb-card--out');
   const isTask = block.blockKind === 'task' && block.taskId !== null;
   const isBreak = block.blockKind === 'break';
 
@@ -490,7 +502,20 @@ export function TimeblockEditCard({
   };
 
   return (
-    <div className="px-tb-card" data-testid="timeblock-card" data-block-id={block.id}>
+    <div
+      ref={cardRef}
+      className="px-tb-card"
+      data-testid="timeblock-card"
+      data-block-id={block.id}
+      role="dialog"
+      aria-label="Timeblock details"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
       <div className="px-tb-head">
         <div className="px-tb-head-left">
           <span
@@ -518,19 +543,7 @@ export function TimeblockEditCard({
       </div>
 
       {isTask ? (
-        <div className="px-tb-task-title-row">
-          <h3 className="px-tb-task-title">{block.title}</h3>
-          {block.taskId && (
-            <button
-              type="button"
-              className="px-btn px-btn--ghost px-tb-open-task"
-              data-testid="tb-open-task"
-              onClick={() => onOpenTask(block.taskId!)}
-            >
-              Open task
-            </button>
-          )}
-        </div>
+        <h3 className="px-tb-task-title">{block.title}</h3>
       ) : (
         <input
           className="px-input px-tb-title-input"
@@ -690,6 +703,8 @@ export function TimeblockEditCard({
         />
       </label>
 
+      {children}
+
       {block.status === 'suggested' && (
         <div className="px-tb-actions">
           <button
@@ -725,6 +740,17 @@ export function TimeblockEditCard({
           <Ic name="trash" />
           <span>{isTask ? 'Unschedule' : 'Delete timeblock'}</span>
         </button>
+        {isTask && block.taskId && (
+          <button
+            type="button"
+            className="px-btn px-btn--ghost px-tb-open-task"
+            data-testid="tb-open-task"
+            onClick={() => onOpenTask(block.taskId!)}
+          >
+            <span>Open task</span>
+            <Ic name="chevr" />
+          </button>
+        )}
       </div>
     </div>
   );

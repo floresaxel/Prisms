@@ -421,7 +421,7 @@ const ANSWER_COLOR: Record<BlockTagView['answer'], string> = {
  * one or create a new one inline). Pending is a real state — it persists even
  * after the task is completed.
  */
-function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: string; ctx: CommandContext }) {
+function BlockTagsPanel({ blockId, ctx }: { blockId: string; ctx: CommandContext }) {
   const tags = useBlockTags(blockId);
   const catalog = useTagCatalog();
   const commands = useCommands(ctx);
@@ -448,17 +448,12 @@ function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: strin
   }
 
   return (
-    <div className="px-block-tags" data-testid={`block-tags-${blockId}`} style={{ marginTop: 16 }}>
-      <h2 style={{ marginBottom: 4 }}>Tags</h2>
-      <p className="px-muted" style={{ marginTop: 0 }}>{title}</p>
-      {tags.length === 0 && <p className="px-muted">No tags on this scheduled task yet.</p>}
+    <div className="px-block-tags" data-testid={`block-tags-${blockId}`}>
+      <span className="px-tb-lbl">Tags</span>
+      {tags.length === 0 && <p className="px-block-tags-none">None yet</p>}
       {tags.map((t) => (
-        <div
-          key={t.placementId}
-          data-testid={`tag-${blockId}-${t.tag.id}`}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' }}
-        >
-          <span style={{ flex: 1 }}>{t.tag.label}</span>
+        <div key={t.placementId} className="px-block-tag" data-testid={`tag-${blockId}-${t.tag.id}`}>
+          <span className="px-block-tag-label">{t.tag.label}</span>
           <span data-testid={`tag-state-${t.placementId}`} style={{ color: ANSWER_COLOR[t.answer], fontSize: 12 }}>
             {t.answer}
           </span>
@@ -485,23 +480,30 @@ function BlockTagsPanel({ blockId, title, ctx }: { blockId: string; title: strin
       ))}
 
       {available.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+        <div className="px-tb-chips">
           {available.map((t) => (
-            <button key={t.id} className="px-btn" data-testid={`place-tag-${t.id}`} onClick={() => void commands.placeTag({ blockId, tagId: t.id })}>
+            <button key={t.id} type="button" className="px-tb-chip" data-testid={`place-tag-${t.id}`} onClick={() => void commands.placeTag({ blockId, tagId: t.id })}>
               + {t.label}
             </button>
           ))}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+      <div className="px-block-tags-new">
         <input
+          className="px-input"
           placeholder="New tag (e.g. on time?)"
+          aria-label="New tag"
           data-testid="new-tag-label"
           value={newLabel}
           onChange={(e) => setNewLabel(e.target.value)}
-          style={{ flex: 1 }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void createAndPlace();
+            }
+          }}
         />
-        <button className="px-btn px-btn--primary" data-testid="create-tag" onClick={() => void createAndPlace()}>Add</button>
+        <button type="button" className="px-btn px-btn--primary" data-testid="create-tag" disabled={!newLabel.trim()} onClick={() => void createAndPlace()}>Add</button>
       </div>
     </div>
   );
@@ -655,6 +657,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // once React has laid the new arrangement out, before it is painted.
   const journalRef = useRef<HTMLDivElement | null>(null);
   const todoRef = useRef<HTMLDivElement | null>(null);
+  // a block's card lies over the list: what it covers is out of reach (Tab,
+  // screen readers) until it closes
+  const covering = selectedBlock !== null;
+  useEffect(() => {
+    const host = todoRef.current;
+    if (!host || !covering) return;
+    const under = Array.from(host.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('px-tb-card'),
+    );
+    for (const el of under) el.inert = true;
+    return () => {
+      for (const el of under) el.inert = false;
+    };
+  }, [covering]);
   const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
   const panelGhosts = useRef<HTMLElement[]>([]);
   useLayoutEffect(() => {
@@ -1213,6 +1229,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             draggingId={drag?.taskId ?? undefined}
             onGrab={grabRow}
           />
+          {/* a clicked block's details lie over the list, not the note: the
+              day's note stays readable beside the block being looked at */}
+          {selectedBlock && (
+            <TimeblockEditCard
+              block={selectedBlock}
+              allTasks={agenda.allTasks}
+              commands={commands}
+              dateOf={(inst) => bucketDate(inst, 0, tz)}
+              minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
+              toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
+              onOpenTask={(taskId) => detail?.open(taskId)}
+              onClose={() => setSelectedBlockId(null)}
+            >
+              <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
+            </TimeblockEditCard>
+          )}
         </div>
 
         <div className="px-agenda-cal" ref={calRef}>
@@ -1553,33 +1585,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
       </div>
 
-        {/* journal / scheduled-task tags panel (right). The note alone — the day's
-            clocked log is the Journal tab's — and in the week views it is the
-            lower half of the left column, under the list, scrolling in its card. */}
+        {/* the day's note (right). The note alone — the day's clocked log is
+            the Journal tab's; a clicked block's details lie over the LIST — and
+            in the week views it is the lower half of the left column, under the
+            list, scrolling in its card. */}
         <div className="px-agenda-journal" ref={journalRef}>
-          {selectedBlock ? (
-            <>
-              <TimeblockEditCard
-                block={selectedBlock}
-                allTasks={agenda.allTasks}
-                commands={commands}
-                dateOf={(inst) => bucketDate(inst, 0, tz)}
-                minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
-                toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
-                onOpenTask={(taskId) => detail?.open(taskId)}
-                onClose={() => setSelectedBlockId(null)}
-              />
-              <BlockTagsPanel blockId={selectedBlock.id} title={selectedBlock.title} ctx={ctx} />
-            </>
-          ) : (
-            // key by day so the editor re-initializes per day (J4/D3); defaults to today.
-            // `lock`: just the lock/pencil toggle here — managing the note
-            // (export, delete) belongs to the Journal screen. NoteSwap holds the
-            // outgoing day on screen long enough to fade it out.
-            <NoteSwap swapKey={journalDay}>
-              <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
-            </NoteSwap>
-          )}
+          {/* key by day so the editor re-initializes per day (J4/D3); defaults to today.
+              `lock`: just the lock/pencil toggle here — managing the note
+              (export, delete) belongs to the Journal screen. NoteSwap holds the
+              outgoing day on screen long enough to fade it out. */}
+          <NoteSwap swapKey={journalDay}>
+            <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
+          </NoteSwap>
         </div>
       </div>
 
