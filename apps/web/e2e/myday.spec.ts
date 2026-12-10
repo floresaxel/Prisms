@@ -363,6 +363,24 @@ test('My Day: split focus — run two timers together, clock out of one, then sw
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('timer-menu')).toHaveCount(0);
 
+  // ── the menu hangs down over the page and must stay ON TOP of it — Tasks pins its own
+  // header there, which once covered it (toBeVisible alone can't tell: it was "visible", underneath) ──
+  await page.getByTestId('nav-tasks').click();
+  await expect(page.getByTestId('activity-title')).toBeVisible(); // the screen is in (it loads lazily)
+  await page.getByTestId('timer-menu-toggle').click();
+  await expect(page.getByTestId('timer-menu')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.getByTestId('timer-menu').evaluate((m) => {
+        const r = m.getBoundingClientRect();
+        return [0.25, 0.75].every((f) => m.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f)));
+      }),
+    )
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('nav-myday').click();
+  await expect(page.getByTestId('run-banner')).toHaveCount(2);
+
   // ── clicking a task in the menu opens THAT task's details card (and closes the menu) ──
   await page.getByTestId('timer-menu-toggle').click();
   await page.getByTestId(`timer-menu-open-${ids.a}`).click();
