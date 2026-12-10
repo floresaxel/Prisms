@@ -68,21 +68,14 @@ test('capture', async ({ page }) => {
     .click();
   await shot('tasks');
 
-  await goto(page, 'projects');
-  await shot('projects-board');
+  await goto(page, 'gallery');
+  await shot('projects-gallery');
 
-  // Timeline + Graph read the shared scope picker. The flowchart draws the
-  // scope root's DIRECT children, so pick a project whose tasks hang straight
-  // off it — "All projects" would only draw the two project boxes.
+  await goto(page, 'landscape');
+  await shot('projects-landscape');
+
   await goto(page, 'timeline');
-  await page.getByTestId('projects-scope').selectOption({ label: 'Analytics dashboard launch' });
   await shot('projects-timeline');
-
-  await goto(page, 'graph');
-  await page.getByTestId('projects-scope').selectOption({ label: 'Grow the team' });
-  await page.waitForTimeout(800);
-  await page.locator('.react-flow__controls-fitview').click(); // frame the whole DAG
-  await shot('projects-graph');
 
   await goto(page, 'decisions');
   await shot('projects-decisions');

@@ -266,154 +266,163 @@ export function Projects({
           </div>
         )}
 
-        {/* Empty workspace state */}
-        {portfolio.totals.total === 0 ? (
-          <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
-            <p>
-              No projects yet. A project lives under a roadmap, carries a clear finish line and window, and gathers the work
-              that moves your vision forward.
-            </p>
-            {portfolio.roadmaps.length > 0 ? (
-              newProjectBtn
-            ) : (
-              <div className="px-pj-empty-actions">
-                {onNavigate && (
+        {/* Lens Switcher + Controls — always visible so Decisions works even with 0 projects */}
+        <div className="px-pj-controls">
+          <TabBar tabs={TABS} active={tab} onSelect={selectTab} />
+
+          {portfolio.totals.total > 0 && tab !== 'decisions' && (
+            <div className="px-pj-filters" data-testid="pj-filters">
+              {/* Vision pills */}
+              {portfolio.visions.length > 1 && (
+                <div className="px-pj-vision-pills" role="group" aria-label="Filter by vision">
                   <button
                     type="button"
-                    className="px-btn px-btn--primary"
-                    onClick={() => onNavigate(portfolio.visions.length === 0 ? '/vision' : '/roadmap')}
+                    className={`px-pj-vpill${visionFilter === '' ? ' px-pj-vpill--on' : ''}`}
+                    onClick={() => setVisionFilter('')}
                   >
-                    <Ic name={portfolio.visions.length === 0 ? 'pentagon' : 'route'} />
-                    {portfolio.visions.length === 0 ? 'Create a vision first' : 'Create a roadmap first'}
+                    All visions
+                  </button>
+                  {portfolio.visions.map((v) => {
+                    const hex = visionHex(visionColorOf(v));
+                    const active = visionFilter === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        className={`px-pj-vpill${active ? ' px-pj-vpill--on' : ''}`}
+                        style={active ? { borderColor: hex, ['--pj-vc' as string]: hex } : undefined}
+                        data-testid={`pj-filter-vision-${v.id}`}
+                        onClick={() => setVisionFilter(active ? '' : v.id)}
+                      >
+                        <VisionMark hex={hex} />
+                        <span>{v.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="px-pj-filter-row">
+                {/* Standing filter */}
+                <div className="px-vd-units px-pj-standing-seg" role="radiogroup" aria-label="Filter by standing">
+                  {STANDING_FILTERS.map((s) => (
+                    <button
+                      key={s.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={standingFilter === s.value}
+                      className={`px-vd-unit${standingFilter === s.value ? ' px-vd-unit--on' : ''}`}
+                      data-testid={`pj-filter-standing-${s.value}`}
+                      onClick={() => setStandingFilter(s.value)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Gallery group-by control */}
+                {tab === 'gallery' && (
+                  <label className="px-pj-groupby">
+                    <span>Group</span>
+                    <select
+                      aria-label="Group projects by"
+                      data-testid="pj-groupby"
+                      value={groupBy}
+                      onChange={(e) => setGroupBy(e.target.value as GalleryGroupMode)}
+                    >
+                      <option value="vision">By vision</option>
+                      <option value="standing">By standing</option>
+                      <option value="none">No grouping</option>
+                    </select>
+                  </label>
+                )}
+
+                {/* Search input */}
+                <label className="px-pj-search">
+                  <Ic name="search" />
+                  <input
+                    type="search"
+                    data-testid="pj-search"
+                    placeholder="Filter projects…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+
+                {hasFilters && (
+                  <button
+                    type="button"
+                    className="px-btn px-btn--sm px-btn--ghost"
+                    data-testid="pj-clear-filters"
+                    onClick={() => {
+                      setVisionFilter('');
+                      setStandingFilter('all');
+                      setTagFilter('');
+                      setQuery('');
+                    }}
+                  >
+                    Reset
                   </button>
                 )}
               </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Lens Switcher + Controls */}
-            <div className="px-pj-controls">
-              <TabBar tabs={TABS} active={tab} onSelect={selectTab} />
 
-              {tab !== 'decisions' && (
-                <div className="px-pj-filters" data-testid="pj-filters">
-                  {/* Vision pills */}
-                  {portfolio.visions.length > 1 && (
-                    <div className="px-pj-vision-pills" role="group" aria-label="Filter by vision">
-                      <button
-                        type="button"
-                        className={`px-pj-vpill${visionFilter === '' ? ' px-pj-vpill--on' : ''}`}
-                        onClick={() => setVisionFilter('')}
-                      >
-                        All visions
-                      </button>
-                      {portfolio.visions.map((v) => {
-                        const hex = visionHex(visionColorOf(v));
-                        const active = visionFilter === v.id;
-                        return (
-                          <button
-                            key={v.id}
-                            type="button"
-                            className={`px-pj-vpill${active ? ' px-pj-vpill--on' : ''}`}
-                            style={active ? { borderColor: hex, ['--pj-vc' as string]: hex } : undefined}
-                            data-testid={`pj-filter-vision-${v.id}`}
-                            onClick={() => setVisionFilter(active ? '' : v.id)}
-                          >
-                            <VisionMark hex={hex} />
-                            <span>{v.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+              {/* Quick tag filter strip when tags exist */}
+              {portfolio.allTags.length > 0 && (
+                <div className="px-pj-tag-strip">
+                  <Ic name="tag" />
+                  {portfolio.allTags.slice(0, 10).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`px-pj-tag-btn${tagFilter === t ? ' px-pj-tag-btn--on' : ''}`}
+                      onClick={() => setTagFilter(tagFilter === t ? '' : t)}
+                    >
+                      #{t}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
-                  <div className="px-pj-filter-row">
-                    {/* Standing filter */}
-                    <div className="px-vd-units px-pj-standing-seg" role="radiogroup" aria-label="Filter by standing">
-                      {STANDING_FILTERS.map((s) => (
-                        <button
-                          key={s.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={standingFilter === s.value}
-                          className={`px-vd-unit${standingFilter === s.value ? ' px-vd-unit--on' : ''}`}
-                          data-testid={`pj-filter-standing-${s.value}`}
-                          onClick={() => setStandingFilter(s.value)}
-                        >
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Gallery group-by control */}
-                    {tab === 'gallery' && (
-                      <label className="px-pj-groupby">
-                        <span>Group</span>
-                        <select
-                          aria-label="Group projects by"
-                          data-testid="pj-groupby"
-                          value={groupBy}
-                          onChange={(e) => setGroupBy(e.target.value as GalleryGroupMode)}
-                        >
-                          <option value="vision">By vision</option>
-                          <option value="standing">By standing</option>
-                          <option value="none">No grouping</option>
-                        </select>
-                      </label>
-                    )}
-
-                    {/* Search input */}
-                    <label className="px-pj-search">
-                      <Ic name="search" />
-                      <input
-                        type="search"
-                        data-testid="pj-search"
-                        placeholder="Filter projects…"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                    </label>
-
-                    {hasFilters && (
-                      <button
-                        type="button"
-                        className="px-btn px-btn--sm px-btn--ghost"
-                        data-testid="pj-clear-filters"
-                        onClick={() => {
-                          setVisionFilter('');
-                          setStandingFilter('all');
-                          setTagFilter('');
-                          setQuery('');
-                        }}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Quick tag filter strip when tags exist */}
-                  {portfolio.allTags.length > 0 && (
-                    <div className="px-pj-tag-strip">
-                      <Ic name="tag" />
-                      {portfolio.allTags.slice(0, 10).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          className={`px-pj-tag-btn${tagFilter === t ? ' px-pj-tag-btn--on' : ''}`}
-                          onClick={() => setTagFilter(tagFilter === t ? '' : t)}
-                        >
-                          #{t}
-                        </button>
-                      ))}
-                    </div>
+        {/* Active Lens Stage */}
+        <div ref={panelRef} role="tabpanel" className="px-pj-stage">
+          {tab === 'decisions' ? (
+            <DecisionBoard ctx={ctx} onSelectProject={(id) => setSelectedId(id)} />
+          ) : portfolio.totals.total === 0 ? (
+            <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
+              <p>
+                No projects yet. A project lives under a roadmap, carries a clear finish line and window, and gathers the work
+                that moves your vision forward.
+              </p>
+              {portfolio.roadmaps.length > 0 ? (
+                <button
+                  type="button"
+                  className="px-btn px-btn--primary"
+                  data-testid="pj-empty-new-btn"
+                  disabled={busy}
+                  onClick={() => openCreate()}
+                >
+                  <Ic name="plus" /> New project
+                </button>
+              ) : (
+                <div className="px-pj-empty-actions">
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      className="px-btn px-btn--primary"
+                      onClick={() => onNavigate(portfolio.visions.length === 0 ? '/vision' : '/roadmap')}
+                    >
+                      <Ic name={portfolio.visions.length === 0 ? 'pentagon' : 'route'} />
+                      {portfolio.visions.length === 0 ? 'Create a vision first' : 'Create a roadmap first'}
+                    </button>
                   )}
                 </div>
               )}
             </div>
-
-            {/* Active Lens Stage */}
-            <div ref={panelRef} role="tabpanel" className="px-pj-stage">
+          ) : (
+            <>
               {tab === 'gallery' && (
                 <ProjectGallery
                   projects={filtered}
@@ -442,12 +451,9 @@ export function Projects({
                   onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
                 />
               )}
-              {tab === 'decisions' && (
-                <DecisionBoard ctx={ctx} onSelectProject={(id) => setSelectedId(id)} />
-              )}
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Interactive Project Details Editor (opens when any project is clicked) */}

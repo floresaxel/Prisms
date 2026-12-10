@@ -39,74 +39,79 @@ const chain = (ids: { v: string; r: string; p: string }) => [
   cmd('node.create', { id: ids.p, node_type: 'project', title: 'Project', sort_order: 'a0', parent_id: ids.r }),
 ];
 
-test('flowchart: add an edge, a cycle is rejected with E_CYCLE, group + collapse persist', async ({ page }) => {
-  await register(page, 'flow');
-  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t1: randomUUID(), t2: randomUUID(), t3: randomUUID() };
+test('projects: create a project, edit details & dependencies, and persist across reload', async ({ page }) => {
+  await register(page, 'proj-studio');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), p2: randomUUID(), t1: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
         ...chain(ids),
+        cmd('node.create', { id: ids.p2, node_type: 'project', title: 'Beta Rollout', sort_order: 'a1', parent_id: ids.r }),
         cmd('node.create', { id: ids.t1, node_type: 'task', title: 'Task A', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 60 }),
-        cmd('node.create', { id: ids.t2, node_type: 'task', title: 'Task B', sort_order: 'a1', parent_id: ids.p, estimate_minutes: 60 }),
-        cmd('node.create', { id: ids.t3, node_type: 'task', title: 'Task C', sort_order: 'a2', parent_id: ids.p, estimate_minutes: 60 }),
       ],
     },
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'graph');
-  await page.getByTestId('projects-scope').selectOption(ids.p);
-  await expect(page.getByTestId(`flow-node-${ids.t1}`)).toBeVisible({ timeout: 30_000 });
+  await goto(page, 'gallery');
+  await expect(page.getByTestId(`pj-card-${ids.p}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId(`pj-card-${ids.p2}`)).toBeVisible();
 
-  // add A → B
-  await page.getByTestId('edge-pred').selectOption(ids.t1);
-  await page.getByTestId('edge-succ').selectOption(ids.t2);
-  await page.getByTestId('edge-add').click();
-  await expect(page.getByTestId('edge-list')).toContainText('Dependencies (1)');
+  // Open Beta Rollout in the details panel, edit details + add dependency on Alpha (ids.p)
+  await page.getByTestId(`pj-card-${ids.p2}`).click();
+  await expect(page.getByTestId('pj-detail-panel')).toBeVisible();
+  await page.getByTestId('pj-detail-done-when').fill('Rolled out to 100% of users');
+  await page.getByTestId('pj-detail-done-when').blur();
+  await page.getByTestId('pj-detail-size-L').click();
+  await page.getByTestId('pj-dep-add-before').selectOption(ids.p);
 
-  // attempt B → A → would close a cycle → rejected with E_CYCLE, no new edge
-  await page.getByTestId('edge-pred').selectOption(ids.t2);
-  await page.getByTestId('edge-succ').selectOption(ids.t1);
-  await page.getByTestId('edge-add').click();
-  await expect(page.getByTestId('flow-toast')).toContainText('E_CYCLE');
-  await expect(page.getByTestId('edge-list')).toContainText('Dependencies (1)');
+  // Beta Rollout now shows as Blocked because Alpha has an open task
+  await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 
-  // group + collapse, then reload → both persist
-  await page.getByTestId('new-group').click();
-  await expect(page.getByTestId('group-count')).toHaveText('1 group(s)');
-  await page.getByTestId(`collapse-${ids.t1}`).click();
-  await expect(page.getByTestId(`collapse-${ids.t1}`)).toHaveText('expand');
+  // Cycle prevention: opening Alpha should NOT offer Beta Rollout under "Waits on"
+  await page.getByTestId(`pj-card-${ids.p}`).click();
+  await expect(page.getByTestId('pj-dep-add-before').locator(`option[value="${ids.p2}"]`)).toHaveCount(0);
 
+  // Add a brand new project through the New Project modal
+  await page.getByTestId('pj-new-btn').click();
+  await page.getByTestId('pj-new-title').fill('Gamma Polish');
+  await page.getByTestId('pj-new-submit').click();
+  await expect(page.getByTestId('pj-detail-title')).toHaveValue('Gamma Polish');
+
+  // Reload and confirm edits, dependency, and new project all persisted
   await page.reload();
-  await page.getByTestId('projects-scope').selectOption(ids.p);
-  await expect(page.getByTestId('group-count')).toHaveText('1 group(s)', { timeout: 20_000 });
-  await expect(page.getByTestId(`collapse-${ids.t1}`)).toHaveText('expand');
-  await expect(page.getByTestId('edge-list')).toContainText('Dependencies (1)');
+  await expect(page.getByText('Gamma Polish')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId(`pj-card-${ids.p2}`).click();
+  await expect(page.getByTestId('pj-detail-done-when')).toHaveValue('Rolled out to 100% of users');
+  await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 });
 
-test('gantt: a dependency arrow matches the edge between two dated tasks', async ({ page }) => {
-  await register(page, 'gantt');
-  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t1: randomUUID(), t2: randomUUID(), edge: randomUUID() };
+test('projects: Timeline runway and 2D Pentagon Landscape plot projects accurately', async ({ page }) => {
+  await register(page, 'proj-views');
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), p2: randomUUID(), edge: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
-        ...chain(ids),
-        cmd('node.create', { id: ids.t1, node_type: 'task', title: 'First', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 120, due_date: '2026-06-20' }),
-        cmd('node.create', { id: ids.t2, node_type: 'task', title: 'Second', sort_order: 'a1', parent_id: ids.p, estimate_minutes: 60, due_date: '2026-06-24' }),
-        cmd('edge.create', { id: ids.edge, predecessor_id: ids.t1, successor_id: ids.t2, edge_type: 'FS', lag_minutes: 0 }),
+        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
+        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+        cmd('node.create', { id: ids.p, node_type: 'project', title: 'First Project', sort_order: 'a0', parent_id: ids.r, start_date: '2026-06-01', due_date: '2026-06-20' }),
+        cmd('node.create', { id: ids.p2, node_type: 'project', title: 'Second Project', sort_order: 'a1', parent_id: ids.r, start_date: '2026-06-21', due_date: '2026-07-10' }),
+        cmd('edge.create', { id: ids.edge, predecessor_id: ids.p, successor_id: ids.p2, edge_type: 'FS', lag_minutes: 0 }),
       ],
     },
   });
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'timeline');
-  await page.getByTestId('projects-scope').selectOption(ids.p);
-  await expect(page.getByTestId(`gantt-bar-${ids.t1}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`gantt-bar-${ids.t2}`)).toBeVisible();
-  // the arrow matches the seeded edge
-  await expect(page.getByTestId(`gantt-arrow-${ids.t1}-${ids.t2}`)).toBeVisible();
+  await page.getByTestId('pj-tl-scale-fit').click();
+  await expect(page.getByTestId(`pj-tl-bar-${ids.p}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId(`pj-tl-bar-${ids.p2}`)).toBeVisible();
+
+  await goto(page, 'landscape');
+  await expect(page.getByTestId(`pj-land-node-${ids.p}`)).toBeVisible();
+  await expect(page.getByTestId(`pj-land-node-${ids.p2}`)).toBeVisible();
 });
 
 test('rules: a rule built in the editor spawns a task on completion', async ({ page }) => {

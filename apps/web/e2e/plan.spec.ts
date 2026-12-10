@@ -250,7 +250,7 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   // --- and the hub it left no longer carries the tab ---
   await goto(page, 'projects');
   await expect(page.getByTestId('tab-roadmap')).toHaveCount(0);
-  await expect(page.getByTestId('tab-board')).toBeVisible();
+  await expect(page.getByTestId('tab-gallery')).toBeVisible();
 
   // --- delete takes the subtree with it, and says so first ---
   await goto(page, 'roadmap');

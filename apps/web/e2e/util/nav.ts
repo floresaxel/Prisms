@@ -21,18 +21,17 @@ export type NavKey =
   | 'dashboard'
   | 'automations'
   | 'settings'
-  // Projects hub tabs (#web|#board|#timeline|#graph|#decisions)
-  | 'web'
-  | 'board'
+  // Projects hub tabs (#gallery|#landscape|#timeline|#decisions)
+  | 'gallery'
+  | 'landscape'
   | 'timeline'
-  | 'graph'
   | 'decisions'
   // Automations hub tabs (#rules|#blockers|#built-in)
   | 'rules'
   | 'blockers'
   | 'built-in';
 
-const PROJECT_TABS = new Set<NavKey>(['web', 'board', 'timeline', 'graph', 'decisions']);
+const PROJECT_TABS = new Set<NavKey>(['gallery', 'landscape', 'timeline', 'decisions']);
 const AUTOMATION_TABS = new Set<NavKey>(['rules', 'blockers', 'built-in']);
 
 /** The route each sidebar item shows. */
