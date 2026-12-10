@@ -16,6 +16,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -35,6 +36,7 @@ import {
 import { ProjectDot } from './ProjectDot';
 import { ScrollRows } from './ScrollRows';
 import { useTabSwap } from './tabSwap';
+import { useLegendLens } from './useLegendLens';
 
 export interface RowDragBindings {
   onMouseDown: (e: ReactMouseEvent) => void;
@@ -365,6 +367,10 @@ export function TasksByProjectView({
   // The filter lives in the legend card, so the card stays up while a
   // filter hides every project — otherwise there'd be no way to clear it.
   const showLegend = displayedGroups.length > 0 || liveProjects.length > 0 || filterActive;
+  // the Projects card's lens follows what the list is showing (List only)
+  const listMainRef = useRef<HTMLDivElement>(null);
+  const legendNavRef = useRef<HTMLElement>(null);
+  useLegendLens(listMainRef, legendNavRef, layout === 'vertical' && showLegend);
   const filterPicker = (placement: 'rail' | 'bar') => (
     <ProjectFilterPicker
       placement={placement}
@@ -418,7 +424,7 @@ export function TasksByProjectView({
 
       {layout === 'vertical' ? (
         <div className="px-byproj-split">
-          <div className="px-byproj-main">
+          <div ref={listMainRef} className="px-byproj-main">
             <div
               id="byproject-sec-unassigned"
               className={`px-sec${highlightedId === 'unassigned' ? ' px-byproj-hit' : ''}`}
@@ -483,6 +489,7 @@ export function TasksByProjectView({
           {showLegend && (
             <ProjectLegend
               variant="rail"
+              navRef={legendNavRef}
               tree={tree}
               sections={legendSections}
               unassignedCount={activities.length}
@@ -756,8 +763,11 @@ function ProjectLegend({
   highlightedId,
   onJump,
   filter,
+  navRef,
 }: {
   variant: 'rail' | 'bar';
+  /** The rail's row list, for the lens (useLegendLens). */
+  navRef?: RefObject<HTMLElement | null>;
   tree: TreeIndex;
   sections: ReturnType<typeof legendSectionsForGroups>;
   unassignedCount: number;
@@ -810,11 +820,14 @@ function ProjectLegend({
         <div className="px-proj-legend-hd">Projects</div>
         {filter}
       </div>
-      <nav className="px-proj-legend px-proj-legend--rail" data-testid="project-legend">
+      <nav ref={navRef} className="px-proj-legend px-proj-legend--rail" data-testid="project-legend">
+        {/* the lens's strips (useLegendLens); React renders none inside it */}
+        <div className="px-proj-lens-layer" aria-hidden="true" />
         <button
           type="button"
           className={`px-proj-legend-item${highlightedId === 'unassigned' ? ' px-proj-legend-item--on' : ''}`}
           data-testid="legend-item-unassigned"
+          data-lens-row="unassigned"
           onClick={() => onJump('unassigned')}
         >
           <span className="px-proj-legend-unassigned-dot" aria-hidden="true" />
@@ -835,6 +848,7 @@ function ProjectLegend({
                 type="button"
                 className={`px-proj-legend-item${highlightedId === g.project.id ? ' px-proj-legend-item--on' : ''}`}
                 data-testid={`legend-item-${g.project.id}`}
+                data-lens-row={g.project.id}
                 onClick={() => onJump(g.project.id)}
               >
                 <ProjectDot tree={tree} projectId={g.project.id} testId={`legend-dot-${g.project.id}`} />

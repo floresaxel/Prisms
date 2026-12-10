@@ -4314,8 +4314,39 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 }
 .px-proj-legend--rail {
   display: flex; flex-direction: column; gap: 3px;
-  min-height: 0; overflow-y: auto;
+  min-height: 0; overflow-y: auto; overflow-x: hidden;
+  /* room for rows the lens magnifies (they grow about their middle) */
+  position: relative; margin: 0 -7px; padding: 3px 7px;
+  scrollbar-width: none;
 }
+.px-proj-legend--rail::-webkit-scrollbar { display: none; }
+/* The lens (useLegendLens / legend-lens.ts): a strip of glass over the rows the list is
+   showing, sliding with the scroll; the rows under it are magnified, the rest give way.
+   A strip per run of rows (the list may not keep the card's vision order), in a layer
+   under the rows; each placed and sized every frame from JS (transform + height). It
+   fades in only while the list has more than fits. Rows ride above so their hover
+   tint still shows. */
+.px-proj-lens-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0; pointer-events: none; }
+.px-proj-lens {
+  position: absolute; left: 4px; right: 4px; top: 0; height: 0;
+  border-radius: 9px; pointer-events: none; opacity: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.45)),
+    color-mix(in srgb, var(--px-accent) 7%, var(--px-surface));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--px-accent) 20%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 color-mix(in srgb, var(--px-accent) 10%, transparent),
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 6px 14px -8px rgba(16, 24, 40, 0.18);
+}
+/* (the rows, not their vision groups, are positioned: the rail stays their offsetParent) */
+.px-proj-legend--rail .px-proj-legend-item,
+.px-proj-legend--rail .px-proj-legend-v { position: relative; z-index: 1; }
+.px-proj-legend--rail .px-proj-legend-item,
+.px-proj-legend--rail .px-proj-legend-v { transform-origin: 50% 50%; }
+.px-proj-legend--rail .px-proj-legend-item[data-lens='in'] { color: var(--px-text); }
+.px-proj-legend--rail .px-proj-legend-item[data-lens='in'] .px-proj-legend-cnt { color: var(--px-text-dim); }
 .px-proj-legend-hd {
   font-size: 11px; font-weight: 600; color: var(--px-faint);
   text-transform: uppercase; letter-spacing: 0.04em;
