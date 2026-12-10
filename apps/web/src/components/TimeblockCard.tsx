@@ -13,7 +13,6 @@ import { createPortal } from 'react-dom';
 import type { Instant } from '@prisms/core';
 import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
 
-import { WhyButton } from './Why';
 
 const QUICK_DURATIONS = [
   { label: '15m', minutes: 15 },
@@ -525,11 +524,6 @@ export function TimeblockEditCard({
             {isBreak && <Ic name="coffee" />}
             {kindLabel}
           </span>
-          <WhyButton
-            row={block.provenance}
-            suggestionReason={block.suggestionReason}
-            testId={`why-block-${block.id}`}
-          />
         </div>
         <button
           type="button"
@@ -747,7 +741,7 @@ export function TimeblockEditCard({
             data-testid="tb-open-task"
             onClick={() => onOpenTask(block.taskId!)}
           >
-            <span>Open task</span>
+            <span>Open details</span>
             <Ic name="chevr" />
           </button>
         )}
