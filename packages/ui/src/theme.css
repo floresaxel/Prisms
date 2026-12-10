@@ -1038,15 +1038,79 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @media (prefers-reduced-motion: reduce) {
   .px-tb-popover, .px-tb-popover--out { animation: none; }
 }
+/* A clicked block's details (TimeblockEditCard): a card of its own lying OVER
+   the Agenda's task list — the day's note beside it stays put. Its edges sit on
+   the list panel's (the -1px covers the panel's border), it is at least as
+   tall, and when it needs more it grows down to 460px (never past the
+   calendar's height), scrolling inside beyond that. It grows in out of a blur;
+   on close an inert copy (`--out`) blurs back out where it stood. */
+.px-agenda-todo { position: relative; }
 .px-tb-card {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  right: -1px;
+  z-index: 6;
+  box-sizing: border-box;
+  min-height: calc(100% + 2px);
+  max-height: max(calc(100% + 2px), min(460px, var(--px-cal-h, 460px)));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 10px;
   background: var(--px-surface);
-  border: 1px solid var(--px-border);
+  border: 1px solid var(--px-border-2);
+  box-shadow: 0 18px 40px -18px rgba(16, 24, 40, 0.3), 0 2px 6px rgba(16, 24, 40, 0.06);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--px-text);
+  cursor: default;
+  transform-origin: 50% 0;
+  animation: px-tb-card-in 260ms cubic-bezier(0.2, 0, 0, 1);
 }
+.px-tb-card--out { pointer-events: none; animation: px-tb-card-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+@keyframes px-tb-card-in {
+  from { opacity: 0; transform: scale(0.93); filter: blur(8px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+@keyframes px-tb-card-out {
+  from { opacity: 1; transform: none; filter: blur(0); }
+  to { opacity: 0; transform: scale(0.93); filter: blur(8px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-tb-card, .px-tb-card--out { animation: none; }
+}
+/* the card's own sizes: `.px-btn`/`.px-input` are page-sized */
+.px-tb-card .px-tb-badge { white-space: nowrap; }
+.px-tb-card .px-why-btn { padding: 1px 8px; font-size: 11px; line-height: 16px; box-shadow: none; }
+/* the explanation drops under the head, the card's width — beside the button
+   it would run out of the card and scroll it sideways */
+.px-tb-card .px-why { position: static; }
+.px-tb-card .px-why-pop { top: 42px; left: 12px; right: 12px; width: auto; }
+.px-tb-card .px-tb-toggles { gap: 4px; }
+.px-tb-card .px-tb-toggle { padding: 3px 8px; }
+.px-tb-card .px-input { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; font-size: 12.5px; }
+.px-tb-card .px-tb-select { padding: 6px 8px; }
+.px-tb-card .px-tb-times { gap: 6px; }
+.px-tb-card .px-tb-actions .px-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12px; }
+.px-tb-card .px-tb-actions .px-btn .px-ic { width: 13px; height: 13px; }
+/* the footer sits on the card's bottom edge however tall the card is */
+.px-tb-card .px-tb-actions--footer { margin-top: auto; justify-content: space-between; padding-top: 10px; }
+.px-tb-card .px-tb-open-task { padding: 5px 6px 5px 10px; }
+.px-tb-card .px-tb-open-task:hover { color: var(--px-blue-deep); }
+/* the block's tags (Agenda's BlockTagsPanel), a section of the card */
+.px-block-tags { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--px-border); }
+.px-block-tags-none { margin: 0; font-size: 11.5px; color: var(--px-text-dim); }
+.px-block-tag { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.px-block-tag-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-block-tag .px-btn { padding: 2px 8px; font-size: 11px; box-shadow: none; }
+.px-block-tags-new { display: flex; gap: 6px; }
+.px-block-tags-new .px-btn { flex: none; padding: 5px 10px; font-size: 12px; }
 .px-tb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .px-tb-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .px-tb-badge {
@@ -1067,8 +1131,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-tb-badge[data-kind='break'] { background: var(--px-amber-bg); color: var(--px-amber); border-color: var(--px-amber-brd); }
 .px-tb-close { padding: 3px; line-height: 0; }
 .px-tb-title-input { width: 100%; font-weight: 550; }
-.px-tb-task-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.px-tb-task-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--px-text); }
+.px-tb-task-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--px-text); overflow-wrap: anywhere; }
 .px-tb-open-task { flex: none; font-size: 11.5px; padding: 3px 8px; }
 .px-tb-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
 .px-tb-toggle {
