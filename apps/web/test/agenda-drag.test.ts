@@ -160,6 +160,13 @@ vi.mock('@prisms/ui', async (importOriginal) => {
   };
 });
 
+// a row's plain click opens the task's details
+const { openDetail } = vi.hoisted(() => ({ openDetail: vi.fn() }));
+vi.mock('../src/components/TaskDetail', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/TaskDetail')>()),
+  useOptionalTaskDetail: () => ({ open: openDetail, restoreEntry: vi.fn(), rowProps: vi.fn() }),
+}));
+
 // the note panel drags in TipTap, which cannot run in jsdom and has no part in this
 vi.mock('../src/components/DayJournal', async () => {
   const { createElement: h } = await import('react');
@@ -198,6 +205,7 @@ beforeEach(() => {
   storage = installMemoryStorage();
   restoreLayout = stubLayout();
   commandFns.clear();
+  openDetail.mockClear();
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date(NOW));
 });
@@ -210,6 +218,21 @@ afterEach(() => {
 });
 
 const mount = () => render(createElement(Agenda, { ctx: CTX }));
+/**
+ * Press an item and carry it past the lift distance, so it is picked up at
+ * once rather than after the hold (a plain press only opens it). The lift
+ * starts from where the press began, so the item is held from there.
+ */
+function pickUp(el: HTMLElement, init: { clientX?: number; clientY?: number }) {
+  fireEvent.mouseDown(el, { button: 0, ...init });
+  fireEvent.mouseMove(window, { clientX: (init.clientX ?? 0) + 20, clientY: init.clientY ?? 0 });
+}
+/** A plain click — press, release, click — on the same element, no travel. */
+function clickOn(el: HTMLElement, init: { clientX?: number; clientY?: number } = {}) {
+  fireEvent.mouseDown(el, { button: 0, ...init });
+  fireEvent.mouseUp(el, init);
+  fireEvent.click(el, init);
+}
 const col = (n: number) => screen.getByTestId(`drop-col-${n}`);
 const preview = (n: number) => screen.queryByTestId(`drop-preview-${n}`);
 const blockedShapes = (n: number) => [...col(n).querySelectorAll<HTMLElement>('.px-cal-blocked')];
@@ -225,7 +248,7 @@ const Y = px(6) + 150;
 
 /** Grab a to-do row and hold it so the slot it would fill starts at `top` in column `n`. */
 function dragTodoOver(n: number, top: number, testId = 'todo-t1') {
-  fireEvent.mouseDown(screen.getByTestId(testId), { clientX: 0, clientY: 0 });
+  pickUp(screen.getByTestId(testId), { clientX: 0, clientY: 0 });
   fireEvent.mouseMove(col(n), { clientY: top + HALF });
 }
 
@@ -243,7 +266,7 @@ describe('the item being dragged', () => {
   it('rides the cursor from the moment it is picked up', () => {
     mount();
     expect(screen.queryByTestId('drag-ghost')).toBeNull();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
     const ghost = screen.getByTestId('drag-ghost');
     expect(ghost.textContent).toContain('Write the retro');
     expect(ghost.textContent).toContain('1h');
@@ -259,7 +282,7 @@ describe('the item being dragged', () => {
 
   it('floats in a committed block’s colours for a task row (grey is for Inbox items)', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
     expect(screen.getByTestId('drag-ghost').classList.contains('px-drag-ghost--grey')).toBe(false);
   });
 
@@ -277,7 +300,7 @@ describe('the item being dragged', () => {
 describe('where the item does not fit', () => {
   it('stripes the out-of-hours ends of a free day, and leaves the hours it fits plain', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     const shapes = blockedShapes(FREE_COL);
     // midnight–8am and 8pm–midnight around the 8am–8pm day: ONE shape per stretch
     expect(shapes.map((el) => el.dataset.spanMin)).toEqual(['480', '240']);
@@ -288,21 +311,21 @@ describe('where the item does not fit', () => {
 
   it('stripes the hour another scheduled task already holds', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     const spans = blockedShapes(BUSY_COL).map((el) => el.dataset.spanMin);
     expect(spans).toEqual(['480', '60', '240']); // to 8am, the 9am block, from 8pm
   });
 
   it('no longer outlines the stretches it does fit', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     expect(document.querySelectorAll('.px-cal-free')).toHaveLength(0);
   });
 
   it('leaves no per-hour rectangles behind at all', () => {
     // the stacked-cell grid this replaced
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     expect(document.querySelectorAll('.px-cal-cell')).toHaveLength(0);
   });
 
@@ -315,7 +338,7 @@ describe('where the item does not fit', () => {
 describe('the outline where the drop would land', () => {
   it('appears only once the pointer is over the week', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     expect(document.querySelectorAll('.px-cal-preview')).toHaveLength(0);
     fireEvent.mouseMove(col(FREE_COL), { clientY: px(9, 30) });
     expect(document.querySelectorAll('.px-cal-preview')).toHaveLength(1);
@@ -341,7 +364,7 @@ describe('the outline where the drop would land', () => {
 
   it('is centred under the hand, like the floating block', () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
     fireEvent.mouseMove(col(FREE_COL), { clientY: px(10) }); // pointer at 10am, an hour-long task
     expect(preview(FREE_COL)!.dataset.startMin).toBe('570'); // so it would fill 9:30–10:30
   });
@@ -529,7 +552,7 @@ describe('two scheduled tasks on the same minutes', () => {
 
 describe('moving a block that is already placed', () => {
   /** Grab the 9am block by its middle (9:30), where a moved block is always held. */
-  const grabMidBlock = () => fireEvent.mouseDown(screen.getByTestId('block-b1'), { clientY: px(9, 30) });
+  const grabMidBlock = () => pickUp(screen.getByTestId('block-b1'), { clientY: px(9, 30) });
 
   it('is held by its middle, so a block grabbed there stays put', () => {
     mount();
@@ -574,18 +597,82 @@ describe('moving a block that is already placed', () => {
     mount();
     const grip = screen.getByTestId('move-b1');
     expect(screen.getByTestId('block-b1').firstElementChild).toBe(grip);
-    fireEvent.mouseDown(grip, { clientY: px(9) });
+    pickUp(grip, { clientY: px(9) });
     expect(screen.queryByTestId('drop-col-0')).not.toBeNull(); // the drag is live
   });
 
-  it('is only selected by a click — nothing is written', async () => {
+  it('is only selected by a click — nothing is picked up or written', async () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('block-b1'), { clientX: 40, clientY: px(9, 30) });
+    const block = screen.getByTestId('block-b1');
+    fireEvent.mouseDown(block, { button: 0, clientX: 40, clientY: px(9, 30) });
+    fireEvent.mouseMove(window, { clientX: 42, clientY: px(9, 30) + 2 }); // a hand's jitter
+    expect(screen.queryByTestId('drop-col-0')).toBeNull(); // not lifted
     await act(async () => {
-      fireEvent.mouseUp(col(BUSY_COL), { clientX: 41, clientY: px(9, 30) + 1 });
+      fireEvent.mouseUp(block, { clientX: 42, clientY: px(9, 30) + 2 });
+      fireEvent.click(block);
     });
     expect(command('moveBlock')).not.toHaveBeenCalled();
-    expect(screen.getByTestId('block-tags-b1')).toBeTruthy(); // its panel opened on the left
+    expect(screen.getByTestId('block-tags-b1')).toBeTruthy(); // its card opened over the list
+  });
+
+  it('is picked up once the press is held, and not before', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date(NOW));
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('block-b1'), { button: 0, clientX: 40, clientY: px(9, 30) });
+    act(() => void vi.advanceTimersByTime(200));
+    expect(screen.queryByTestId('drop-col-0')).toBeNull();
+    act(() => void vi.advanceTimersByTime(100));
+    expect(screen.queryByTestId('drop-col-0')).not.toBeNull(); // held: the drag is live
+    expect(screen.getByTestId('drag-ghost').style.visibility).toBe(''); // and shown at once
+  });
+
+  it('is not opened by the release that ends a drag', async () => {
+    mount();
+    const block = screen.getByTestId('block-b1');
+    pickUp(block, { clientX: 40, clientY: px(9, 30) });
+    await act(async () => {
+      fireEvent.mouseUp(col(BUSY_COL), { clientX: 40, clientY: px(9, 30) });
+      fireEvent.click(block); // a release over the block it came from
+    });
+    expect(screen.queryByTestId('timeblock-card')).toBeNull();
+  });
+});
+
+describe('a row of the task list', () => {
+  it('opens the task’s details on a plain click, and picks nothing up', () => {
+    mount();
+    clickOn(screen.getByTestId('todo-t1'), { clientX: 10, clientY: 10 });
+    expect(screen.queryByTestId('drag-ghost')).toBeNull();
+    expect(openDetail).toHaveBeenCalledWith('t1');
+  });
+
+  it('is carried, not opened, when dragged', () => {
+    mount();
+    const row = screen.getByTestId('todo-t1');
+    pickUp(row, { clientX: 10, clientY: 10 });
+    expect(screen.getByTestId('drag-ghost')).toBeTruthy();
+    fireEvent.mouseUp(row);
+    fireEvent.click(row);
+    expect(openDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe('the block card', () => {
+  it('closes on a press anywhere else, and stays for a press inside it', () => {
+    mount();
+    clickOn(screen.getByTestId('block-b1'));
+    fireEvent.mouseDown(screen.getByTestId('timeblock-card'));
+    expect(screen.getByTestId('timeblock-card')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByTestId('journal-stub'));
+    expect(screen.queryByTestId('timeblock-card')).toBeNull();
+  });
+
+  it('has no why? button, and offers the task’s details', () => {
+    mount();
+    clickOn(screen.getByTestId('block-b1'));
+    expect(screen.queryByTestId('why-block-b1')).toBeNull();
+    expect(screen.getByTestId('tb-open-task').textContent).toBe('Open details');
   });
 });
 
@@ -824,9 +911,8 @@ describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
 
   it('clicking an existing timeblock opens the edit card with blocking, task, lock, note, and unschedule controls', async () => {
     mount();
-    fireEvent.mouseDown(screen.getByTestId('block-b1'), { button: 0, clientX: 50, clientY: px(9, 30) });
     await act(async () => {
-      fireEvent.mouseUp(col(BUSY_COL), { clientX: 50, clientY: px(9, 30) });
+      clickOn(screen.getByTestId('block-b1'), { clientX: 50, clientY: px(9, 30) });
     });
 
     expect(screen.getByTestId('timeblock-card')).toBeTruthy();
@@ -866,7 +952,7 @@ describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
     expect(tile.className).toContain('px-cal-block--break');
 
     await act(async () => {
-      fireEvent.click(tile);
+      clickOn(tile, { clientX: 40, clientY: px(11, 5) });
     });
     expect(screen.getByTestId('tb-break-meta').textContent).toContain('15m taken (10m planned)');
   });

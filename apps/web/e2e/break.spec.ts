@@ -143,8 +143,16 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   const sql = postgres(DB_URL, { max: 1 });
   try {
     const userId = await age(page, 0);
-    const open = await sql`SELECT count(*)::int AS n FROM time_entries WHERE user_id = ${userId} AND ended_at IS NULL`;
-    expect(open[0]!['n']).toBe(0);
+    // the UI stops both at once; the server hears of it when the upload lands
+    await expect
+      .poll(
+        async () => {
+          const open = await sql`SELECT count(*)::int AS n FROM time_entries WHERE user_id = ${userId} AND ended_at IS NULL`;
+          return open[0]!['n'];
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(0);
 
     // a reload keeps the break
     await page.reload();

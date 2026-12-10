@@ -153,6 +153,16 @@ const blockPx = (ms: number, hourPx: number) => Math.min(HOURS * hourPx, Math.ma
 
 /** How far (px) a press has to travel before it counts as a drag, not a click. */
 const CLICK_SLOP = 4;
+/**
+ * A press on a placed block or a list row picks the item up only once it is
+ * HELD this long (ms) — a plain click opens it instead (the block's card, the
+ * task's details) and never moves it.
+ */
+const HOLD_MS = 250;
+/** …or once it has clearly travelled this far (px) first: a quick, deliberate drag still carries it. */
+const LIFT_SLOP = 8;
+/** What a press outside the block card may land on and still leave the card open. */
+const KEEPS_BLOCK_CARD = '.px-tb-card, .px-cal-block, .px-scrim, [role="dialog"], [role="menu"], [role="listbox"]';
 /** Shortest an item is drawn, so it can still be seen and clicked. */
 const MIN_ITEM_PX = 16;
 /**
@@ -697,6 +707,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       for (const el of under) el.inert = false;
     };
   }, [covering]);
+  // …and a press anywhere else closes it: not on the card, not on a block (a
+  // click there picks that block instead), not in a dialog or menu it opened
+  useEffect(() => {
+    if (!covering) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target;
+      if (!(t instanceof Element) || !t.isConnected || t.closest(KEEPS_BLOCK_CARD)) return;
+      setSelectedBlockId(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [covering]);
   const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
   const panelGhosts = useRef<HTMLElement[]>([]);
   useLayoutEffect(() => {
@@ -822,7 +844,55 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return w >= 40 ? w : GHOST_FALLBACK_W;
   }
 
-  function startTaskDrag(task: SchedulableTask, title: string, e: ReactMouseEvent, grey: boolean) {
+  /**
+   * A press on something that can be carried onto the week (a placed block, a
+   * list row) is held here until it is really a drag: held for HOLD_MS, or
+   * moved past LIFT_SLOP. Released before either, it was a click — the item's
+   * own onClick opens it, and nothing is picked up or written.
+   */
+  const press = useRef<{ x: number; y: number; lift: (x: number, y: number) => void } | null>(null);
+  const pressTimer = useRef<number | undefined>(undefined);
+  /** The latest press became a drag: the click its release may still fire is not a click. */
+  const carried = useRef(false);
+  const dropPress = () => {
+    window.clearTimeout(pressTimer.current);
+    press.current = null;
+  };
+  const liftPress = () => {
+    const p = press.current;
+    if (!p) return;
+    dropPress();
+    carried.current = true;
+    // from where the press began: the next pointer move brings the ghost to the hand
+    p.lift(p.x, p.y);
+  };
+  const armPress = (e: ReactMouseEvent, lift: (x: number, y: number) => void) => {
+    dropPress();
+    press.current = { x: e.clientX, y: e.clientY, lift };
+    pressTimer.current = window.setTimeout(liftPress, HOLD_MS);
+  };
+  useEffect(() => {
+    const onDown = () => {
+      carried.current = false;
+    };
+    const onMove = (e: MouseEvent) => {
+      const p = press.current;
+      if (!p) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > LIFT_SLOP) liftPress();
+    };
+    // capture: a new press forgets the last drag before any handler reads it
+    window.addEventListener('mousedown', onDown, true);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', dropPress);
+    return () => {
+      dropPress();
+      window.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', dropPress);
+    };
+  }, []); // the handlers only touch refs
+
+  function startTaskDrag(task: SchedulableTask, title: string, x: number, y: number, grey: boolean) {
     const ghostW = dayColumnWidth();
     setDrag({
       taskId: task.id,
@@ -830,22 +900,30 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       durationMs: task.estimateMinutes * MS_PER_MIN,
       valid: validWindowsFor(task, agenda.input),
       title,
-      originX: e.clientX,
-      originY: e.clientY,
+      originX: x,
+      originY: y,
       grabOffsetMin: task.estimateMinutes / 2, // held by its middle
       ghostW,
       grey,
     });
   }
   // The side list is memoised (a drag re-renders this screen once per snap line):
-  // hand it a grab handler that never changes, calling the latest one.
+  // hand it handlers that never change, calling the latest ones.
   const grabLatest = useRef(startTaskDrag);
   grabLatest.current = startTaskDrag;
+  const detailLatest = useRef(detail);
+  detailLatest.current = detail;
   // an Inbox item has no vision yet, so its block will land grey
   const grabRow = useCallback(
-    (t: AgendaTask, e: ReactMouseEvent) => grabLatest.current(t.schedulable, t.task.title, e, t.kind === 'activity'),
-    [],
+    (t: AgendaTask, e: ReactMouseEvent) =>
+      armPress(e, (x, y) => grabLatest.current(t.schedulable, t.task.title, x, y, t.kind === 'activity')),
+    [], // armPress only touches refs
   );
+  /** A row clicked rather than carried opens the task's details. */
+  const openRow = useCallback((t: AgendaTask) => {
+    if (carried.current) return;
+    detailLatest.current?.open(t.task.id);
+  }, []);
 
   /** Drag lookup over EVERYTHING listed, not just `tasksById` — that map is the
    *  scheduler's view (estimated tasks only), so a block on an estimate-less task
@@ -855,11 +933,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [agenda.allTasks],
   );
 
-  function startBlockDrag(block: AgendaBlock, e: ReactMouseEvent) {
-    if (block.anchored) return; // I7: anchored blocks refuse the drag
+  /** A committed block can be picked up (anchored ones refuse — I7). */
+  function canCarry(block: AgendaBlock): boolean {
+    if (block.anchored) return false;
+    return !(block.blockKind === 'task' && block.taskId !== null && !schedulableById.has(block.taskId));
+  }
+
+  function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number) {
     const task = block.taskId ? schedulableById.get(block.taskId) : undefined;
-    if (block.blockKind === 'task' && block.taskId !== null && !task) return;
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     // the block's OWN length: a block resized to 2h stays 2h when moved,
     // rather than snapping back to the task's estimate
     const durationMs = block.endsAt - block.startsAt;
@@ -870,10 +951,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       durationMs,
       valid: task ? validWindowsFor(task, agenda.input) : [],
       title: block.title,
-      originX: e.clientX,
-      originY: e.clientY,
+      originX: x,
+      originY: y,
       grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
-      ghostW: rect.width >= 40 ? rect.width : dayColumnWidth(),
+      ghostW: blockW >= 40 ? blockW : dayColumnWidth(),
       grey: !block.justified,
     });
   }
@@ -895,9 +976,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const el = ghostRef.current;
       if (!el) return;
       el.style.transform = ghostAt(drag, e.clientX, e.clientY);
-      // a placed block's card waits until the press is really a drag, so a
-      // plain click (which selects it) does not flash a card
-      if (Math.abs(e.clientX - drag.originX) > CLICK_SLOP || Math.abs(e.clientY - drag.originY) > CLICK_SLOP) el.style.visibility = 'visible';
     };
     window.addEventListener('mousemove', onMove);
     return () => window.removeEventListener('mousemove', onMove);
@@ -993,10 +1071,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   async function dropAt(cellStart: Instant, clientX: number, clientY: number) {
     const d = dragRef.current;
     if (!d) return;
-    // A press on a placed block that never travelled is a CLICK: it selects the
-    // block (its tags show on the left) and writes nothing.
+    // A placed block picked up and let go where it was lifted has not moved:
+    // nothing is written. (A plain click never gets this far — see armPress.)
     if (d.blockId && Math.abs(clientX - d.originX) <= CLICK_SLOP && Math.abs(clientY - d.originY) <= CLICK_SLOP) {
-      selectBlock(d.blockId);
       setDrag(null);
       clearPreview();
       return;
@@ -1279,6 +1356,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             running={running}
             draggingId={drag?.taskId ?? undefined}
             onGrab={grabRow}
+            onOpen={openRow}
           />
           {/* a clicked block's details lie over the list, not the note: the
               day's note stays readable beside the block being looked at */}
@@ -1472,12 +1550,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         // a press on a placed block (to pick or to move it) closes a draft being named
                         settleDraft();
                         // a break is a record: a press picks it (its click), never carries it
-                        if (b.status !== 'committed' || isBreak) return;
+                        if (b.status !== 'committed' || isBreak || !canCarry(b)) return;
                         e.preventDefault();
-                        startBlockDrag(b, e);
+                        // picked up only once held (or clearly dragged): a click just opens it
+                        const w = e.currentTarget.getBoundingClientRect().width;
+                        armPress(e, (x, y) => startBlockDrag(b, x, y, w));
                       }}
                       onClick={() => {
-                        // suggested/anchored blocks start no drag, so their click lands here
+                        if (carried.current) return; // the release of a drag, not a click
                         selectBlock(b.id);
                       }}
                     >
@@ -1674,7 +1754,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             width: drag.ghostW,
             height: blockPx(drag.durationMs, hourPx),
             transform: ghostAt(drag, drag.originX, drag.originY),
-            visibility: drag.blockId ? 'hidden' : undefined,
           }}
         >
           <div className="px-drag-ghost-block">

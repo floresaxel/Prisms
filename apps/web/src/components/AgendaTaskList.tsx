@@ -86,6 +86,7 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   running,
   draggingId,
   onGrab,
+  onOpen,
   rowCap,
 }: {
   todo: readonly AgendaTask[];
@@ -95,7 +96,10 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   running: ReadonlySet<string>;
   /** The task being dragged onto the week, if any — its row dims. */
   draggingId: string | undefined;
+  /** A press on a row: held (or dragged), it carries the task onto the week. */
   onGrab: (t: AgendaTask, e: ReactMouseEvent) => void;
+  /** A plain click on a row: the task's details. */
+  onOpen: (t: AgendaTask) => void;
   /** At most this many rows, whatever the window's height allows (the Agenda's left column). */
   rowCap?: number;
 }) {
@@ -195,9 +199,11 @@ export const AgendaTaskList = memo(function AgendaTaskList({
               data-scheduled={t.scheduled ? 'true' : undefined}
               title={rowTitle(t)}
               onMouseDown={(e) => {
+                if (e.button !== 0) return;
                 e.preventDefault();
                 onGrab(t, e);
               }}
+              onClick={() => onOpen(t)}
             >
               <RunningDot running={running.has(t.task.id)} />
               <span className="px-ag-row-main">
