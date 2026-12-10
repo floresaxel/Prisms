@@ -328,7 +328,12 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* main column: topbar over a scrolling content area */
 .px-shell { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.px-topbar { position: relative; height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
+/* z-index: the bar is its own layer, above the page under it. Without it the bar's
+   pieces (the timer tab at z 2) compete with whatever a page positions or pins
+   (Tasks' frozen header is z 6), and the timer tab's drop-down, which hangs down
+   over the page, went under it. Page overlays that must cover the bar (dialogs,
+   popovers) are fixed at z 50+. */
+.px-topbar { position: relative; z-index: 10; height: 42px; flex: none; background: var(--px-surface); border-bottom: 1px solid var(--px-border); display: flex; align-items: center; gap: 12px; padding: 0 12px 0 20px; }
 /* The breadcrumb is the ONLY thing in the bar allowed to give way. Without
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
