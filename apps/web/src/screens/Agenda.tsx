@@ -959,8 +959,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     // A press on a placed block that never travelled is a CLICK: it selects the
     // block (its tags show on the left) and writes nothing.
     if (d.blockId && Math.abs(clientX - d.originX) <= CLICK_SLOP && Math.abs(clientY - d.originY) <= CLICK_SLOP) {
-      setSelectedBlockId(d.blockId);
-      setSelectedDay(null);
+      selectBlock(d.blockId);
       setDrag(null);
       clearPreview();
       return;
@@ -1071,6 +1070,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setDraftFields(INITIAL_DRAFT_FIELDS);
   }
 
+  /**
+   * One thing on the grid is selected at a time: picking a placed block closes
+   * a new item still being named — kept if it was given a title (as a fresh
+   * press on the grid keeps it), dropped if it is still empty.
+   */
+  function settleDraft() {
+    if (draftRef.current?.phase === 'naming') void commitDraft();
+  }
+
+  function selectBlock(blockId: string) {
+    settleDraft();
+    setSelectedBlockId(blockId);
+    setSelectedDay(null);
+  }
+
   /** One-click shortcut in the toolbar to create Blocked-off time with a reason. */
   function openBlockOffDraft() {
     const todayDate = bucketDate(now, 0, tz);
@@ -1094,7 +1108,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry') !== null;
     if (!empty) return;
     e.preventDefault(); // no text selection while sizing — and focus stays put, so…
-    if (draftRef.current?.phase === 'naming') void commitDraft(); // …a draft being named is kept, not dropped
+    settleDraft(); // …a draft being named is kept, not dropped
     const bodyTop = e.currentTarget.getBoundingClientRect().top;
     const raw = ((e.clientY - bodyTop) / hourPx) * 60;
     const startMin = Math.min(BODY_MINUTES - snap, Math.max(0, Math.floor(raw / snap) * snap));
@@ -1412,14 +1426,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
                       }}
                       onMouseDown={(e) => {
-                        if (b.status !== 'committed' || e.button !== 0) return;
+                        if (e.button !== 0) return;
+                        // a press on a placed block (to pick or to move it) closes a draft being named
+                        settleDraft();
+                        if (b.status !== 'committed') return;
                         e.preventDefault();
                         startBlockDrag(b, e);
                       }}
                       onClick={() => {
                         // suggested/anchored blocks start no drag, so their click lands here
-                        setSelectedBlockId(b.id);
-                        setSelectedDay(null);
+                        selectBlock(b.id);
                       }}
                     >
                       {/* the move grip: grab the top to carry it elsewhere (the
