@@ -97,8 +97,28 @@ function reopenDone(commands: PrismsCommands, taskId: string): void {
   void commands.uncheck(taskId);
 }
 
+/**
+ * The frozen header's height, kept on the page as `--px-tasks-top-h`, so what else stays
+ * put (the Projects card) parks just under it — the capture bar wraps on narrow windows.
+ */
+function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const set = () => host.style.setProperty('--px-tasks-top-h', `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return ref;
+}
+
 export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [viewRef, viewWidth] = useMeasuredWidth();
+  const topRef = useFrozenTopHeight();
   // Status here is minute-stable; a single mount snapshot is enough (the reads
   // still re-run reactively when rows change).
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
@@ -207,6 +227,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <h1>Tasks</h1>
       </PageHead>
 
+      {/* capture bar + tab row stay frozen at the top while the tasks scroll under them */}
+      <div ref={topRef} className="px-tasks-top" data-testid="tasks-top">
       <form className="px-capture" onSubmit={capture}>
         <input
           ref={captureInput}
@@ -253,6 +275,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       </div>
         {/* By project's List | Columns toggle lands here, beside the tabs */}
         <div ref={tabsEndSlot} className="px-tabs-end" />
+      </div>
       </div>
 
       <div ref={panelRef} role="tabpanel" style={tab === 'byproject' ? undefined : { maxWidth: 900 }}>

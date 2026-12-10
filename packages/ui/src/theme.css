@@ -542,9 +542,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-tabs-end { flex: none; display: flex; align-items: center; }
 .px-tabs-end:empty { display: none; }
 .px-tabs-end .px-byproj-bar { margin: 0 0 3px; }
-.px-tabs-row + [role="tabpanel"] > .px-sec:first-child,
-.px-tabs-row + [role="tabpanel"] > :first-child > .px-sec:first-child,
-.px-tabs-row + [role="tabpanel"] .px-byproj-main > .px-sec:first-child { margin-top: 10px; }
+.px-tasks-top + [role="tabpanel"] > .px-sec:first-child,
+.px-tasks-top + [role="tabpanel"] > :first-child > .px-sec:first-child,
+.px-tasks-top + [role="tabpanel"] .px-byproj-main > .px-sec:first-child { margin-top: 10px; }
+/* Tasks: the capture bar + tab row are frozen at the top of the scroll box. The header
+   reaches over .px-content's padding (margin out, padding back in) so it looks the same
+   at rest and, once stuck, keeps that 20px of page above it and covers rows edge to edge
+   as they scroll under. The sticky edge is measured inside that padding, hence top -20px
+   (top: 0 would hold it 20px down, rows showing through above). */
+.px-tasks-top {
+  position: sticky; top: -20px; z-index: 6;
+  margin: -20px -26px 0; padding: 20px 26px 0;
+  background: var(--px-bg);
+}
 .px-tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 9px; font: inherit; font-size: 12.5px; font-weight: 520; color: var(--px-text-dim); background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; }
 .px-tab .px-ic { width: 14px; height: 14px; }
 .px-tab:hover { color: var(--px-text); }
@@ -4289,12 +4299,14 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 /* The card is the wrap: a fixed head (title + project filter) over the
    scrolling jump list. The filter sits outside the scroller so its menu
    isn't clipped. */
+/* Frozen too, parked 10px under the frozen capture bar + tabs (Tasks.tsx publishes the
+   header's height; it reaches 20px over .px-content's top padding, where sticky is measured). */
 .px-proj-legend-wrap {
-  position: sticky; top: 14px;
+  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 10px);
   padding: 10px; border-radius: 10px;
   background: var(--px-surface); border: 1px solid var(--px-border);
   display: flex; flex-direction: column;
-  max-height: calc(100vh - 140px);
+  max-height: calc(100vh - 42px - var(--px-tasks-top-h, 104px) - 30px);
 }
 .px-proj-legend-head {
   display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
@@ -4345,6 +4357,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 
 /* Horizontal mode: sleek jump bar above columns */
 .px-proj-legend--bar {
+  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 14px); z-index: 5; /* frozen under the tabs */
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 10px; padding: 6px 10px;
   border-radius: 9px; background: var(--px-surface); border: 1px solid var(--px-border);
