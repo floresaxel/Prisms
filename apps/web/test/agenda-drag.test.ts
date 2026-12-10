@@ -698,6 +698,19 @@ describe('resizing a placed block by its bottom edge', () => {
     });
     expect(command('moveBlock')).toHaveBeenCalledWith('b1', `${BUSY_DAY}T09:00:00.000Z`, `${BUSY_DAY}T09:15:00.000Z`);
   });
+
+  it('a press on the edge that never travels is a click: it writes nothing', async () => {
+    // a jitter used to snap the end to the nearest line — stretching a short block
+    // (a 4-second break became 15 minutes) out to a whole snap step
+    mount();
+    fireEvent.mouseDown(screen.getByTestId('resize-b1'), { clientY: px(10) });
+    fireEvent.mouseMove(window, { clientY: px(10) + 3 });
+    expect(screen.getByTestId('block-b1').dataset.durationMin).toBe('60');
+    await act(async () => {
+      fireEvent.mouseUp(window);
+    });
+    expect(command('moveBlock')).not.toHaveBeenCalled();
+  });
 });
 
 describe('adding a task by clicking an empty slot', () => {
@@ -942,5 +955,41 @@ describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
       clickOn(tile, { clientX: 40, clientY: px(11, 5) });
     });
     expect(screen.getByTestId('tb-break-meta').textContent).toContain('15m taken (10m planned)');
+  });
+
+  it('draws a break at the length actually taken, not the length planned', () => {
+    const twelve = block('brk1', null, 'Break', FREE_DAY, 11, 11.2, { blockKind: 'break', blocksOthers: false, plannedMinutes: 15 });
+    // ended moments after it began: still a visible sliver, nowhere near 15 minutes
+    const moment = { ...block('brk2', null, 'Break', FREE_DAY, 13, 13.25, { blockKind: 'break', blocksOthers: false, plannedMinutes: 15 }) };
+    moment.endsAt = asEpochMillis(moment.startsAt + 4_000);
+    extraBlocks = [twelve, moment];
+    mount();
+    expect(screen.getByTestId('block-brk1').style.height).toBe(`${px(11, 12) - px(11)}px`);
+    expect(screen.getByTestId('block-brk2').style.height).toBe('6px');
+    expect(screen.getByTestId('block-brk1').title).toBe('Break · 12m taken');
+    expect(screen.getByTestId('block-brk2').title).toBe('Break · <1m taken');
+  });
+
+  it('a break is a record: no move grip or resize edge, a press drags nothing, its card cannot retime it', async () => {
+    extraBlocks = [block('brk1', null, 'Break', FREE_DAY, 11, 11.2, { blockKind: 'break', blocksOthers: false, plannedMinutes: 15 })];
+    mount();
+    expect(screen.queryByTestId('move-brk1')).toBeNull();
+    expect(screen.queryByTestId('resize-brk1')).toBeNull();
+
+    const tile = screen.getByTestId('block-brk1');
+    fireEvent.mouseDown(tile, { button: 0, clientX: 40, clientY: px(11, 5) });
+    fireEvent.mouseMove(window, { clientX: 40, clientY: px(14) });
+    expect(screen.queryByTestId('drag-ghost')).toBeNull();
+    expect(screen.queryByTestId(`drop-col-${FREE_COL}`)).toBeNull(); // the drop layer only exists mid-drag
+    await act(async () => {
+      fireEvent.mouseUp(window, { clientX: 40, clientY: px(14) });
+      fireEvent.click(tile);
+    });
+    expect(command('moveBlock')).not.toHaveBeenCalled();
+
+    expect(screen.getByTestId('tb-break-meta').textContent).toContain('12m taken (15m planned)');
+    expect((screen.getByTestId('tb-start') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId('tb-end') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByTestId('tb-dur-15')).toBeNull();
   });
 });

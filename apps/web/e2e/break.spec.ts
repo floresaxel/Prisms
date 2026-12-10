@@ -98,6 +98,17 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   const full = Math.max(...sampled);
   expect(full).toBeGreaterThan(100);
   expect(sampled.filter((h) => h > 2 && h < full - 2).length).toBeGreaterThanOrEqual(2);
+  // open, the picker owns the footer: its Start replaces Review later / Cancel / Save …
+  await expect(page.getByTestId('break-start')).toBeVisible();
+  await expect(page.getByTestId('review-save')).toHaveCount(0);
+  await expect(page.getByTestId('review-later')).toHaveCount(0);
+  await expect(page.getByTestId('review-cancel')).toHaveCount(0);
+  // … and folding it shut gives them back
+  await page.getByTestId('review-break').click();
+  await expect(page.getByTestId('review-save')).toBeVisible();
+  await expect(page.getByTestId('review-later')).toBeVisible();
+  await expect(page.getByTestId('break-start')).toHaveCount(0);
+  await page.getByTestId('review-break').click();
   const slider = page.getByTestId('break-minutes');
   await expect(slider).toHaveAttribute('min', '5');
   await expect(slider).toHaveAttribute('max', '30');

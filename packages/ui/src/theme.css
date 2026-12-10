@@ -440,18 +440,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
-  /* Running ⇄ break, in turn, never at once: the outgoing content fades out first (0–110 ms)
-     while the tab starts to resize; the tab finishes resizing EMPTY; the new content fades in
-     only once the tab is all but its new width (from 200 ms, when the 260 ms width ease is
-     ~95% there). Shown together, the new row sat cut off inside the old width — Resume showed
-     the task's whole row crammed into the narrow break tab — and over the old one's text.
+  /* Running ⇄ break: a crossfade in place, riding the tab's 260 ms width ease — opacity only,
+     nothing moves up or down. The outgoing content is gone by 110 ms; the new one starts
+     fading in at 90 ms (barely visible while the old is nearly out) and is full at 290 ms,
+     so it is revealed as the tab extends, never shown whole and full-strength in the old
+     width, never over the old text, and the tab is never left standing empty.
      GlobalTimer's PILL_GHOST_MS keeps the swap class on until this has finished. */
-  .px-pill-inner--swap { animation: px-pill-in 130ms ease-out 200ms both; }
-  .px-pill-ghost { position: absolute; left: 0; bottom: 0; pointer-events: none; animation: px-pill-out 110ms ease-in forwards; }
+  .px-pill-inner--swap { animation: px-pill-in 200ms cubic-bezier(0.3, 0, 0.2, 1) 90ms both; }
+  .px-pill-ghost { position: absolute; left: 0; bottom: 0; pointer-events: none; animation: px-pill-out 110ms ease-out forwards; }
   .px-timer-pill-more { animation: px-pill-pop 220ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 }
-@keyframes px-pill-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@keyframes px-pill-out { to { opacity: 0; transform: translateY(-3px); } }
+@keyframes px-pill-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes px-pill-out { to { opacity: 0; } }
 @keyframes px-pill-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 .px-timer-pill svg { flex: none; }
 /* the bar is 42px: the pill's marks and icons run at 14px, not the app's 16px */
@@ -2051,7 +2051,11 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-break-pick .px-field { display: grid; gap: 6px; margin: 0; }
 .px-break-pick .px-steps { --px-steps-c: var(--px-amber); }
 .px-break-pick .px-muted { margin: 0; font-size: 12px; }
-.px-break-pick > .px-btn { justify-self: end; }
+/* The review's footer swaps between its own buttons and the break's Start while the
+   picker is open (Timers.tsx): the set taking over fades in, opacity only. */
+.px-review-act-in { animation: px-review-act-in 180ms ease-out both; }
+@keyframes px-review-act-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .px-review-act-in { animation: none; } }
 
 /* ── content that grows open and folds shut (Unfold.tsx) ──
    The same 0fr → 1fr grid collapse the journal's tag row and toolbar use: the row's
@@ -4179,8 +4183,8 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 }
 .px-td-pin:hover { background: var(--px-surface-2); color: var(--px-text); }
 .px-td-pin:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
-.px-td-pin--on { color: var(--px-accent); background: var(--px-accent-soft); border-color: var(--px-accent-line); }
-.px-td-pin--on:hover { background: var(--px-accent-soft); color: var(--px-accent); }
+/* pinned: just the blue double pentagon — no tinted square around it */
+.px-td-pin--on, .px-td-pin--on:hover { color: var(--px-accent); background: transparent; border-color: transparent; }
 .px-td-pin .px-ic { width: 15px; height: 15px; }
 .px-ic--solid { fill: currentColor; }
 .px-t-pinned {

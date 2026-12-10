@@ -53,9 +53,9 @@ export const PILL_EXIT_MS = 260;
  */
 const PILL_LEAVE_DELAY_MS = 80;
 /**
- * How long a running ⇄ break switch lasts: the outgoing content fades out, the tab
- * resizes empty, then the new content fades in (theme.css `.px-pill-inner--swap`,
- * 200 ms delay + 130 ms). The ghost and the swap class stay until the end of it.
+ * How long a running ⇄ break switch lasts: a crossfade riding the tab's resize — the
+ * outgoing content out by 110 ms, the new in from 90 to 290 ms (theme.css
+ * `.px-pill-inner--swap`). The ghost and the swap class stay until the end of it.
  */
 const PILL_GHOST_MS = 340;
 /** The pill's border, both sides (1.5px each) — added to its content's width. */
