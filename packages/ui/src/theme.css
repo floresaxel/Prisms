@@ -2051,7 +2051,11 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-break-pick .px-field { display: grid; gap: 6px; margin: 0; }
 .px-break-pick .px-steps { --px-steps-c: var(--px-amber); }
 .px-break-pick .px-muted { margin: 0; font-size: 12px; }
-.px-break-pick > .px-btn { justify-self: end; }
+/* The review's footer swaps between its own buttons and the break's Start while the
+   picker is open (Timers.tsx): the set taking over fades in, opacity only. */
+.px-review-act-in { animation: px-review-act-in 180ms ease-out both; }
+@keyframes px-review-act-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .px-review-act-in { animation: none; } }
 
 /* ── content that grows open and folds shut (Unfold.tsx) ──
    The same 0fr → 1fr grid collapse the journal's tag row and toolbar use: the row's
