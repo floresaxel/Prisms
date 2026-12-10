@@ -126,6 +126,8 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   const activeBreak = useActiveBreak(ctx.userId);
   /** The review's break picker is showing (after "Take a break"). */
   const [breakPicker, setBreakPicker] = useState(false);
+  /** The footer has swapped at least once this review — from then on each set fades in as it takes over. */
+  const [footerSwapped, setFooterSwapped] = useState(false);
   const [breakMinutes, setBreakMinutes] = useState(BREAK_DEFAULT_MINUTES);
 
   /**
@@ -242,6 +244,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     setFocus(1.0);
     setCompleted(false);
     setBreakPicker(false);
+    setFooterSwapped(false);
     setReviews((q) => q.slice(1));
   }
 
@@ -249,6 +252,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     const all = reviews;
     setReviews([]);
     setBreakPicker(false);
+    setFooterSwapped(false);
     for (const t of all) await stopHeld(t);
   }
 
@@ -274,6 +278,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     const minutes = breakMinutes;
     setReviews([]);
     setBreakPicker(false);
+    setFooterSwapped(false);
     const heldEntries = new Set(held.map((r) => r.entryId));
     for (const r of held) await stopHeld(r);
     for (const t of timers) if (!heldEntries.has(t.entry.id)) await commands.clockOut(t.entry.id).catch(() => undefined);
@@ -358,19 +363,44 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
         title="Session review"
         // Esc / backdrop: back out when the timer can still be kept, otherwise it is a Later
         onClose={() => void finishReview(review?.endedAt != null ? 'cancel' : 'later')}
+        // With the break picker open the footer is the break's: its Start button takes the
+        // place of Review later / Cancel / Save (folding the picker shut brings them back).
+        // Either set fades in when it takes over; on the dialog's first paint nothing fades.
         actions={
-          <>
-            <button type="button" className="px-review-later" data-testid="review-later" onClick={() => void finishReview('later')}>
-              Review later
+          breakPicker ? (
+            <button
+              key="break-start"
+              className="px-btn px-btn--primary px-review-act-in"
+              data-testid="break-start"
+              onClick={() => void startBreak()}
+            >
+              Start {breakMinutes}-min break
             </button>
-            {review?.endedAt != null && (
-              <button className="px-btn" data-testid="review-cancel" title="Don't clock out — keep timing this task" onClick={() => void finishReview('cancel')}>
-                Cancel
+          ) : (
+            <>
+              <button type="button" className={`px-review-later${footerSwapped ? ' px-review-act-in' : ''}`} data-testid="review-later" onClick={() => void finishReview('later')}>
+                Review later
               </button>
-            )}
-            {reviews.length > 1 && <button className="px-btn" onClick={() => void laterForAll()}>Later for all</button>}
-            <button className="px-btn px-btn--primary" data-testid="review-save" onClick={() => void finishReview('save')}>Save</button>
-          </>
+              {review?.endedAt != null && (
+                <button
+                  className={`px-btn${footerSwapped ? ' px-review-act-in' : ''}`}
+                  data-testid="review-cancel"
+                  title="Don't clock out — keep timing this task"
+                  onClick={() => void finishReview('cancel')}
+                >
+                  Cancel
+                </button>
+              )}
+              {reviews.length > 1 && (
+                <button className={`px-btn${footerSwapped ? ' px-review-act-in' : ''}`} onClick={() => void laterForAll()}>
+                  Later for all
+                </button>
+              )}
+              <button className={`px-btn px-btn--primary${footerSwapped ? ' px-review-act-in' : ''}`} data-testid="review-save" onClick={() => void finishReview('save')}>
+                Save
+              </button>
+            </>
+          )
         }
       >
         <p className="px-muted">
@@ -411,7 +441,10 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
             data-testid="review-break"
             aria-expanded={breakPicker}
             title="Clock out of everything for a while, then pick back up"
-            onClick={() => setBreakPicker((o) => !o)}
+            onClick={() => {
+              setFooterSwapped(true);
+              setBreakPicker((o) => !o);
+            }}
           >
             <Ic name="coffee" /> Take a break
           </button>
@@ -436,9 +469,6 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
               <p className="px-muted">
                 Clocks out of {breakTasks.map((t) => `“${t.title}”`).join(', ')}. With a minute left you'll be asked to clock back in.
               </p>
-              <button className="px-btn px-btn--primary" data-testid="break-start" onClick={() => void startBreak()}>
-                Start {breakMinutes}-min break
-              </button>
             </div>
         </Unfold>
       </Modal>
