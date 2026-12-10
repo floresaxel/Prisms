@@ -4179,8 +4179,8 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 }
 .px-td-pin:hover { background: var(--px-surface-2); color: var(--px-text); }
 .px-td-pin:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
-.px-td-pin--on { color: var(--px-accent); background: var(--px-accent-soft); border-color: var(--px-accent-line); }
-.px-td-pin--on:hover { background: var(--px-accent-soft); color: var(--px-accent); }
+/* pinned: just the blue double pentagon — no tinted square around it */
+.px-td-pin--on, .px-td-pin--on:hover { color: var(--px-accent); background: transparent; border-color: transparent; }
 .px-td-pin .px-ic { width: 15px; height: 15px; }
 .px-ic--solid { fill: currentColor; }
 .px-t-pinned {
