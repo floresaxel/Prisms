@@ -1,26 +1,22 @@
 import { useEffect, type RefObject } from 'react';
 
-import { easeToward, lensField, mergeSpans, rowShares, withMinHeight, type LensSection, type Span } from '../legend-lens';
+import { cardPoint, easeToward, lensAt, lensField, springStep, viewPoint, type LensOptions, type LensSection, type Span } from '../legend-lens';
 
-/** Rows fully under the lens are this much bigger. */
-const GAIN = 0.09;
-/** The lens's shoulders, px: the magnification eases off over this much either side. */
-const EDGE = 18;
-/** How hard the rim refracts: a row crossing it is squeezed top to bottom by up to this much. */
-const RIM = 0.22;
+/** The fisheye's shape (legend-lens.ts): 16% at the middle, a dome, hard refraction at the rims. */
+const SHAPE: Omit<LensOptions, 'gain' | 'rim'> & { gain: number; rim: number } = { gain: 0.16, dome: 0.4, edge: 16, rim: 0.42, rimWidth: 14 };
+/** The lens holds two rows at most: it is this many row pitches tall. */
+const ROWS = 2;
+/** How many rows it marks (darker text) at once: the ones nearest its middle. */
+const MAX_MARKED = 2;
+/** The spring the lens glides on (stiffness per ms): settles in ~250 ms, never overshoots. */
+const OMEGA = 0.018;
 /** The lens is there only while the list is being scrolled: it goes this long after the last move. */
 const IDLE_MS = 700;
 /** It comes in quickly as a scroll starts and goes gently (ms time constants). */
 const FADE_IN_TAU = 90;
 const FADE_OUT_TAU = 200;
-/** How quickly the lens follows the scroll (ms time constant): smooth, not floaty. */
-const TAU = 70;
-/** A strip is at least a row tall. */
-const MIN_PX = 28;
-/** The strip reaches this far past the rows it holds. */
-const PAD = 2;
-/** Lit rows closer than this merge into one strip (rows sit 3 px apart; a vision heading splits). */
-const MERGE_GAP = 8;
+/** Until it is this far in, it is pinned to where the list is; the spring takes over from there. */
+const APPEAR_PINNED = 0.25;
 
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -35,9 +31,10 @@ interface Row {
 /**
  * The lens on the Projects card (legend-lens.ts): follows the page as it
  * scrolls `main` (By project › List), over the card's rows in `nav`, whose
- * first child is the strips' layer (`.px-proj-lens-layer`). Runs a frame loop
- * only while the lens is moving; writes transforms, the strips and a `data-lens`
- * mark straight on the elements — never a React render.
+ * first child is the layer for the rims' blur (`.px-proj-lens-layer`). Runs a
+ * frame loop only while the lens is moving or fading; writes transforms, the
+ * blur's place and a `data-lens` mark straight on the elements — never a React
+ * render.
  *
  * Each section in `main` is `#byproject-sec-<id>` (`unassigned` included); its
  * card row is `[data-lens-row="<id>"]`. Vision headings (`.px-proj-legend-v`)
@@ -52,22 +49,25 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     const layer = navEl.querySelector<HTMLElement>(':scope > .px-proj-lens-layer');
     if (!scroller || !layer) return undefined;
 
+    const glass = document.createElement('div');
+    glass.className = 'px-proj-lens';
+    layer.appendChild(glass);
+
     let rows: Row[] = [];
     let height = 0;
-    /** per row id: where its lit share is going, and where it is now */
-    const want = new Map<string, Span>();
-    const cur = new Map<string, Span>();
+    let bounds: Span = { top: 0, bottom: 0 };
+    let lensH = 60;
+    /** where the lens's middle is going, and where it is (with its speed) */
+    let target: number | null = null;
+    let pos = 0;
+    let vel = 0;
     let shown = 0;
-    /** the whole list is on screen: nothing to point out */
     let fits = true;
-    /** the list is being scrolled now (until IDLE_MS after its last move) */
     let active = false;
     let idle = 0;
-    const wantShown = () => (active && !fits ? 1 : 0);
     let follow = false;
     let raf = 0;
     let last = 0;
-    const strips: HTMLElement[] = [];
 
     const measureRows = () => {
       height = navEl.scrollHeight;
@@ -77,6 +77,12 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
         bottom: el.offsetTop + el.offsetHeight,
         id: el.dataset.lensRow ?? null,
       }));
+      const items = rows.filter((r) => r.id !== null);
+      bounds = items.length ? { top: items[0]!.top, bottom: items[items.length - 1]!.bottom } : { top: 0, bottom: height };
+      // a row pitch: the smallest step between neighbouring rows (a vision heading makes some longer)
+      let pitch = items.length ? items[0]!.bottom - items[0]!.top : 30;
+      for (let i = 1; i < items.length; i++) pitch = Math.min(pitch, Math.max(1, items[i]!.top - items[i - 1]!.top));
+      lensH = ROWS * pitch - 2;
     };
 
     const measureTarget = () => {
@@ -84,74 +90,54 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       const secs = Array.from(mainEl.querySelectorAll<HTMLElement>('[id^="byproject-sec-"]'));
       const mainBottom = mainEl.getBoundingClientRect().bottom;
       const tops = secs.map((s) => s.getBoundingClientRect().top);
-      const ids: string[] = [];
       const sections: LensSection[] = [];
       secs.forEach((s, i) => {
-        const id = s.id.slice('byproject-sec-'.length);
-        const row = byId.get(id);
-        if (!row) return;
-        ids.push(id);
-        sections.push({ list: { top: tops[i]!, bottom: tops[i + 1] ?? mainBottom }, row: { top: row.top, bottom: row.bottom } });
+        const row = byId.get(s.id.slice('byproject-sec-'.length));
+        if (row) sections.push({ list: { top: tops[i]!, bottom: tops[i + 1] ?? mainBottom }, row: { top: row.top, bottom: row.bottom } });
       });
       const head = document.querySelector<HTMLElement>('.px-tasks-top');
       const sr = scroller.getBoundingClientRect();
       const view = { top: head ? Math.max(sr.top, head.getBoundingClientRect().bottom) : sr.top, bottom: sr.bottom };
-      const shares = rowShares(view, sections);
-      want.clear();
-      let all = sections.length > 0;
-      shares.forEach((s, i) => {
-        const id = ids[i]!;
-        want.set(id, s);
-        if (!cur.has(id)) cur.set(id, { ...s });
-        const r = sections[i]!.row;
-        if (s.bottom - s.top < r.bottom - r.top - 1) all = false;
-      });
-      for (const id of Array.from(cur.keys())) if (!want.has(id)) cur.delete(id);
-      // the whole list on screen: nothing to point out
-      fits = all;
-    };
-
-    const stripAt = (i: number): HTMLElement => {
-      let s = strips[i];
-      if (!s) {
-        s = document.createElement('div');
-        s.className = 'px-proj-lens';
-        s.dataset.testid = 'legend-lens';
-        layer.appendChild(s);
-        strips[i] = s;
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      fits = max <= 1 || sections.length === 0;
+      const p = cardPoint(viewPoint(view, max > 0 ? scroller.scrollTop / max : 0), sections);
+      target = p;
+      if (p !== null && shown < APPEAR_PINNED) {
+        // coming back after a rest: appear where the list is now, not glide over from where it was
+        pos = p;
+        vel = 0;
       }
-      return s;
     };
 
     const paint = () => {
-      const lit = mergeSpans(Array.from(cur.values()), MERGE_GAP);
-      const bounds = rows.length ? { top: rows[0]!.top, bottom: rows[rows.length - 1]!.bottom } : { top: 0, bottom: height };
-      const lenses = lit.map((s) => withMinHeight(s, MIN_PX, bounds));
-      const f = lensField(height, lenses, { gain: GAIN * shown, edge: EDGE, rim: RIM * shown });
+      const lens = lensAt(pos, lensH, bounds);
+      const f = lensField(height, lens, { ...SHAPE, gain: SHAPE.gain * shown, rim: SHAPE.rim * shown });
+      const mid = (lens.top + lens.bottom) / 2;
+      // the (at most) two rows nearest the middle, among those whose middle is inside
+      const marked = new Set(
+        rows
+          .filter((r) => r.id !== null && (r.top + r.bottom) / 2 >= lens.top && (r.top + r.bottom) / 2 <= lens.bottom)
+          .sort((a, b) => Math.abs((a.top + a.bottom) / 2 - mid) - Math.abs((b.top + b.bottom) / 2 - mid))
+          .slice(0, MAX_MARKED),
+      );
       for (const r of rows) {
-        const mid = (r.top + r.bottom) / 2;
-        const dy = f.at(mid) - mid;
-        const sx = f.scale(mid);
-        const sy = f.stretch(mid);
+        const c = (r.top + r.bottom) / 2;
+        const dy = f.at(c) - c;
+        const sx = f.scale(c);
+        const sy = f.stretch(c);
         r.el.style.transform = Math.abs(dy) < 0.01 && Math.abs(sx - 1) < 0.0005 && Math.abs(sy - 1) < 0.0005
           ? ''
-          : `translateY(${dy.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+          : `translate3d(0, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
         if (r.id !== null) {
-          const s = cur.get(r.id);
-          if (shown > 0.5 && s && s.bottom - s.top > (r.bottom - r.top) / 2) r.el.dataset.lens = 'in';
+          if (shown > 0.5 && marked.has(r)) r.el.dataset.lens = 'in';
           else delete r.el.dataset.lens;
         }
       }
-      lenses.forEach((l, i) => {
-        const s = stripAt(i);
-        const top = f.at(l.top) - PAD;
-        const bottom = f.at(l.bottom) + PAD;
-        s.style.transform = `translateY(${top.toFixed(2)}px)`;
-        s.style.height = `${Math.max(0, bottom - top).toFixed(2)}px`;
-        s.style.opacity = shown.toFixed(3);
-        s.hidden = false;
-      });
-      for (let i = lenses.length; i < strips.length; i++) strips[i]!.hidden = true;
+      const top = f.at(lens.top);
+      const bottom = f.at(lens.bottom);
+      glass.style.transform = `translate3d(0, ${top.toFixed(2)}px, 0)`;
+      glass.style.height = `${Math.max(0, bottom - top).toFixed(2)}px`;
+      glass.style.opacity = shown.toFixed(3);
     };
 
     const keepInView = (dt: number) => {
@@ -159,35 +145,37 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       const view = navEl.clientHeight;
       const max = navEl.scrollHeight - view;
       if (max <= 0) return;
-      const lit = mergeSpans(Array.from(cur.values()), MERGE_GAP);
-      if (lit.length === 0) return;
-      const top = lit[0]!.top;
-      const bottom = lit[lit.length - 1]!.bottom;
-      let target = navEl.scrollTop;
-      if (top - 8 < target) target = top - 8;
-      else if (bottom + 8 > target + view) target = Math.min(top - 8, bottom + 8 - view);
-      target = Math.max(0, Math.min(max, target));
-      if (Math.abs(target - navEl.scrollTop) > 0.5) navEl.scrollTop = easeToward(navEl.scrollTop, target, dt, reducedMotion() ? 0 : TAU * 1.5);
+      const lens = lensAt(pos, lensH, bounds);
+      let want = navEl.scrollTop;
+      if (lens.top - 12 < want) want = lens.top - 12;
+      else if (lens.bottom + 12 > want + view) want = lens.bottom + 12 - view;
+      want = Math.max(0, Math.min(max, want));
+      if (Math.abs(want - navEl.scrollTop) > 0.5) navEl.scrollTop = easeToward(navEl.scrollTop, want, dt, reducedMotion() ? 0 : 110);
     };
 
     const frame = (now: number) => {
       raf = 0;
-      const dt = last ? Math.min(64, now - last) : 16;
+      const dt = last ? Math.min(48, now - last) : 16;
       last = now;
-      const tau = reducedMotion() ? 0 : TAU;
+      const still = reducedMotion();
       let moving = false;
-      for (const [id, w] of want) {
-        const c = cur.get(id) ?? { ...w };
-        const top = easeToward(c.top, w.top, dt, tau);
-        const bottom = easeToward(c.bottom, w.bottom, dt, tau);
-        if (Math.abs(top - w.top) > 0.2 || Math.abs(bottom - w.bottom) > 0.2) {
-          moving = true;
-          cur.set(id, { top, bottom });
-        } else cur.set(id, { ...w });
+      if (target !== null && shown < APPEAR_PINNED) {
+        // still coming in: it sits where the list is (no glide from an old place while it shows)
+        pos = target;
+        vel = 0;
+      } else if (target !== null) {
+        const s = springStep(pos, vel, target, dt, still ? 0 : OMEGA);
+        pos = s.pos;
+        vel = s.vel;
+        if (Math.abs(pos - target) > 0.05 || Math.abs(vel) > 0.002) moving = true;
+        else {
+          pos = target;
+          vel = 0;
+        }
       }
       // in quickly as the scroll starts, out gently once it has stopped
-      const ws = wantShown();
-      shown = easeToward(shown, ws, dt, reducedMotion() ? 0 : ws > shown ? FADE_IN_TAU : FADE_OUT_TAU);
+      const ws = active && !fits ? 1 : 0;
+      shown = easeToward(shown, ws, dt, still ? 0 : ws > shown ? FADE_IN_TAU : FADE_OUT_TAU);
       if (Math.abs(shown - ws) > 0.003) moving = true;
       else shown = ws;
       paint();
@@ -207,10 +195,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
         active = false;
         kick();
       }, IDLE_MS);
-      const wasGone = shown < 0.02;
       measureTarget();
-      // coming back after a rest: appear where the list is now, not slide over from where it was
-      if (wasGone) for (const [id, w] of want) cur.set(id, { ...w });
       kick();
     };
     // the card scrolled by hand: stop steering it until the list moves again
@@ -231,7 +216,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(remeasure);
     ro?.observe(mainEl);
     ro?.observe(navEl);
-    // rows come and go (filter, new project) — but not the strips, which live in the layer
+    // rows come and go (filter, new project) — the glass in the layer is not one of them
     const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver((recs) => {
       if (recs.some((r) => r.target !== layer)) remeasure();
     });
@@ -246,7 +231,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       window.removeEventListener('resize', remeasure);
       ro?.disconnect();
       mo?.disconnect();
-      for (const s of strips) s.remove();
+      glass.remove();
       for (const r of rows) {
         r.el.style.transform = '';
         delete r.el.dataset.lens;

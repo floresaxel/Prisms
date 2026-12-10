@@ -4326,25 +4326,24 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
   scrollbar-width: none;
 }
 .px-proj-legend--rail::-webkit-scrollbar { display: none; }
-/* The lens (useLegendLens / legend-lens.ts): a strip of clear glass over the rows the
-   list is showing, sliding with the scroll; the rows under it are magnified, the rest
-   give way. A strip per run of rows (the list may not keep the card's vision order), in
-   a layer over the rows (never in the way of a click); each placed and sized every frame
-   from JS (transform + height). It fades in only while the list has more than fits.
-   The glass itself is invisible — no outline, tint, line or shadow: it shows only in
-   what it does to the rows, as the list ends do. Inside, they are magnified; crossing a
-   rim, they are squeezed top to bottom (useLegendLens: refraction) and go out of focus,
-   most right at the rim and fading both ways, so no edge is ever drawn. */
+/* The lens (useLegendLens / legend-lens.ts): one glass, two rows tall, the card's full
+   width, gliding on a spring as the list scrolls; only while it is being scrolled. In a
+   layer over the rows (never in the way of a click), placed every frame from JS
+   (transform + height). The glass itself is invisible — no outline, tint, line or
+   shadow: it shows only in what it does to the rows, as the list ends do. Under it they
+   are magnified, most at its middle; crossing a rim they are squeezed hard top to bottom
+   (refraction) and go out of focus, most right at the rim and fading both ways, so no
+   edge is ever drawn. */
 .px-proj-lens-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 2; pointer-events: none; }
 .px-proj-lens {
   position: absolute; left: 0; right: 0; top: 0; height: 0;
   pointer-events: none; opacity: 0;
-  --px-lens-rim: 14px;
+  --px-lens-rim: 16px;
 }
 .px-proj-lens::before,
 .px-proj-lens::after {
   content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
-  -webkit-backdrop-filter: blur(1.6px); backdrop-filter: blur(1.6px);
+  -webkit-backdrop-filter: blur(2.2px); backdrop-filter: blur(2.2px);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
 }
