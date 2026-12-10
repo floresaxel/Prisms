@@ -300,7 +300,7 @@ function Shell({
         '/journal': <Journal ctx={ctx} />,
         '/vision': <Vision ctx={ctx} onNavigate={navigate} />,
         '/roadmap': <Roadmap ctx={ctx} onNavigate={navigate} />,
-        '/projects': <Projects ctx={ctx} />,
+        '/projects': <Projects ctx={ctx} onNavigate={navigate} />,
         '/analytics': <Analytics />,
         '/automations': <Automations ctx={ctx} />,
         '/review': <Review ctx={ctx} />,

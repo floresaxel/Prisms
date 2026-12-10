@@ -192,6 +192,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       description?: string;
       startDate?: string | null;
       dueDate?: string | null;
+      estimateMinutes?: number | null;
       attributes?: Record<string, unknown>;
     }): Promise<string> {
       const id = input.id ?? newId();
@@ -202,6 +203,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         title: input.title,
         sort_order: input.sortOrder,
         ...nodeExtras(input),
+        ...(input.estimateMinutes != null ? { estimate_minutes: input.estimateMinutes } : {}),
       });
       return id;
     },

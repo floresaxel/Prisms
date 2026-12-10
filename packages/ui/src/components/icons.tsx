@@ -14,7 +14,8 @@ export type IconName =
   | 'alert' | 'flame' | 'trash' | 'cols' | 'gantt' | 'net' | 'scale' | 'list' | 'pen'
   | 'dots' | 'route' | 'note' | 'tasklist' | 'eye' | 'lockbody' | 'lockshackle' | 'pin'
   | 'pentagon' | 'pinned'
-  | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web';
+  | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
+  | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -112,7 +113,15 @@ export function IconSprite() {
           free flow: two loose cards and the link between them. */}
       <symbol id="i-flow" viewBox="0 0 24 24"><rect x="2" y="4" width="5" height="5" rx="1.2" /><rect x="9" y="4" width="5" height="5" rx="1.2" /><rect x="9" y="15" width="5" height="5" rx="1.2" /><path d="M7 6.5h2M14 17.5h2.5M18 20V8l2.5-2L23 8v12" /></symbol>
       <symbol id="i-freeflow" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1.5" /><rect x="13" y="14" width="8" height="5" rx="1.5" /><path d="M10 6.5c4 0 3 10 3 10" /></symbol>
-      <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="3" r="1.4" /><circle cx="20" cy="16.5" r="1.4" /><circle cx="4" cy="16.5" r="1.4" /><path d="M12 9.8V4.4M13.9 13.1l4.9 2.7M10.1 13.1l-4.9 2.7" /></symbol>    </svg>
+      <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="3" r="1.4" /><circle cx="20" cy="16.5" r="1.4" /><circle cx="4" cy="16.5" r="1.4" /><path d="M12 9.8V4.4M13.9 13.1l4.9 2.7M10.1 13.1l-4.9 2.7" /></symbol>
+      {/* Plan › Projects: Gallery grid, 2D Landscape field, links, milestones, tags. */}
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.8" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" /></symbol>
+      <symbol id="i-scatter" viewBox="0 0 24 24"><path d="M4 4v16h16" /><circle cx="9.5" cy="14.5" r="2" /><circle cx="15" cy="9" r="2.5" /><circle cx="18" cy="15.5" r="1.5" /><circle cx="9" cy="8.5" r="1.4" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7.1-7.1L11.5 5.3" /><path d="M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7.1 7.1l1.4-1.4" /></symbol>
+      <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 3v18" /><path d="M5 4h11l-2.5 4.5L16 13H5" /></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l7.8 7.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8L12.6 2.6Z" /><circle cx="7.5" cy="7.5" r="1.2" /></symbol>
+    </svg>
   );
 }
 
