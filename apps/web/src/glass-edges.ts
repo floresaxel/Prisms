@@ -462,17 +462,26 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     }
 
     // rows animating (opening, closing, sliding up, a hover easing in) are painted as they go —
-    // repainting only the end they are in
+    // repainting only the end they are in. One that never ends (the Agenda's pulsing now
+    // mark) keeps the loop awake only while it is under an end: anywhere else the glass
+    // has nothing to repaint, and following it would run this loop every frame forever.
     if (amt.top > 0 || amt.bot > 0) {
       const o = origin();
       for (const a of list.getAnimations?.({ subtree: true }) ?? []) {
         if (a.playState !== 'running') continue;
-        moving = true;
+        const forever = a.effect?.getComputedTiming().iterations === Infinity;
         const el = (a.effect as KeyframeEffect | null)?.target;
-        if (el === list) continue; // the list fading as a whole: the shader fades the picture with it (uOp)
+        if (el === list) {
+          // the list fading as a whole: the shader fades the picture with it (uOp)
+          if (!forever) moving = true;
+          continue;
+        }
         const b = el?.getBoundingClientRect();
-        if (!b || (b.bottom >= o.y - PAD && b.top <= o.y + len + REACH)) stale.top = true;
-        if (!b || (b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD)) stale.bot = true;
+        const top = !b || (b.bottom >= o.y - PAD && b.top <= o.y + len + REACH);
+        const bot = !b || (b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD);
+        if (top) stale.top = true;
+        if (bot) stale.bot = true;
+        if (!forever || top || bot) moving = true;
       }
     }
 

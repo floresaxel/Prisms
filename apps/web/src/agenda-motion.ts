@@ -9,14 +9,20 @@
  *  - SIZE (1 · 3 · 5 · 7 · 2w): columns grow and shrink. Every day in either the
  *    old or the new set is rendered; the track widths ease from the old shape to
  *    the new one, so a day that is going away narrows to nothing and a day that
- *    is arriving opens up, while the ones that stay widen or narrow to fit. A
- *    whole row that arrives or leaves (the second week of "2w") unfolds or folds.
+ *    is arriving opens up, while the ones that stay widen or narrow to fit.
+ *  - A whole row that arrives or leaves (the second week of "2w") slides up over
+ *    the bottom of the row that stays, or back down off it. The row that stays
+ *    keeps the taller of its two heights for the whole motion (theme.css
+ *    `.px-cal-rows--rise`), so nothing is resized while it plays: the moving row
+ *    is a transform on the compositor, and the one change of height at either
+ *    end happens under it, out of sight.
  *
  * Planning is pure (unit-tested); running is imperative — Web Animations for the
- * slide (transform only, on the compositor) and one rAF loop for the size, since
- * a grid's track widths are not something CSS can be relied on to tween. The
- * runner only ever writes inline styles React does not own, and clears them all
- * when it is done or interrupted.
+ * slide and the rising row (transform only, on the compositor) and one rAF loop
+ * for column widths, only on rows whose days actually change width, since a
+ * grid's track widths are not something CSS can be relied on to tween. The
+ * runner only ever writes inline styles and classes React does not own, and
+ * clears them all when it is done or interrupted.
  */
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -53,6 +59,8 @@ export interface SizeMotion {
   kind: 'size';
   id: number;
   rows: SizeRow[];
+  /** How tall each row's scrolling window was before (px): where a rising row's motion starts from. */
+  fromView: number;
   ms: number;
 }
 
@@ -86,20 +94,31 @@ export function planSlide(
   return { kind: 'slide', id, dir, rows, perRow, travel, ms: near ? SLIDE_FAR_MS : SLIDE_MS };
 }
 
-/** Old and new days, row by row, merged into one set whose widths ease across. */
-export function planSize(from: string[][], to: string[][], id = 0): SizeMotion {
+/**
+ * Old and new days, row by row, merged into one set whose widths ease across.
+ * A row that only arrives or only leaves moves as a whole, so its own days hold
+ * their width (1 → 1) and nothing in it is tweened. `fromView` is the height of
+ * each row's scrolling window before the change.
+ */
+export function planSize(from: string[][], to: string[][], fromView = 0, id = 0): SizeMotion {
   const rows: SizeRow[] = [];
   for (let r = 0; r < Math.max(from.length, to.length); r++) {
     const before = new Set(from[r] ?? []);
     const after = new Set(to[r] ?? []);
+    const whole = before.size === 0 || after.size === 0;
     const dates = [...new Set([...before, ...after])].sort(); // ISO dates sort as days
     rows.push({
-      cols: dates.map((date) => ({ date, from: before.has(date) ? 1 : 0, to: after.has(date) ? 1 : 0 })),
+      cols: dates.map((date) => (whole ? { date, from: 1, to: 1 } : { date, from: before.has(date) ? 1 : 0, to: after.has(date) ? 1 : 0 })),
       from: before.size > 0 ? 1 : 0,
       to: after.size > 0 ? 1 : 0,
     });
   }
-  return { kind: 'size', id, rows, ms: SIZE_MS };
+  return { kind: 'size', id, rows, fromView, ms: SIZE_MS };
+}
+
+/** Rows whose days change width (and so need their tracks eased frame by frame). */
+export function tweenedRows(m: SizeMotion): number[] {
+  return m.rows.flatMap((row, r) => (row.cols.some((c) => c.from !== c.to) ? [r] : []));
 }
 
 /** Easing for the rAF-driven size step, matching EASE closely enough by eye. */
@@ -171,55 +190,83 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
       else finish();
     } else {
       const rows = motion.rows;
-      // a row that arrives or leaves folds its height; measure it at full size first
-      const gridOf = (s: HTMLElement) => s.closest<HTMLElement>('.px-cal-grid');
-      const rowOf = (s: HTMLElement, i: number) => (s.dataset.row === undefined ? i : Number(s.dataset.row));
-      const heights = strips.map((s) => gridOf(s)?.offsetHeight ?? 0);
-      const frame = (e: number) => {
-        strips.forEach((strip, i) => {
-          const row = rows[rowOf(strip, i)];
-          if (!row) return;
-          strip.style.gridTemplateColumns = row.cols
-            .map((c) => `minmax(0, ${(c.from + (c.to - c.from) * e).toFixed(4)}fr)`)
-            .join(' ');
-          colsIn(strip).forEach((col, i) => {
-            const c = row.cols[i];
-            if (c && c.from !== c.to) col.style.opacity = String(c.from + (c.to - c.from) * e);
-          });
-          const grid = gridOf(strip);
-          if (grid && row.from !== row.to) {
-            const k = row.from + (row.to - row.from) * e;
-            grid.style.height = `${heights[i]! * k}px`;
-            grid.style.opacity = String(k);
-            grid.style.marginTop = `${-12 * (1 - k)}px`; // the rows' flex gap folds too
+      const done: Promise<unknown>[] = [];
+
+      // A row arriving or leaving slides over / off the bottom of the one that
+      // stays — a transform, on the compositor. The CSS keeps every height put
+      // until the end (see `.px-cal-rows--rise`), so no frame lays anything out.
+      const rowsEl = root.querySelector<HTMLElement>('.px-cal-rows');
+      if (rowsEl && rows.some((row) => row.from !== row.to)) {
+        const grids = [...rowsEl.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
+        rowsEl.style.setProperty('--px-rise-from', `${motion.fromView}px`);
+        rowsEl.classList.add('px-cal-rows--rise');
+        const off = 'translateY(100%)'; // just below the clipped bottom edge
+        const anims: Animation[] = [];
+        rows.forEach((row, r) => {
+          const grid = grids[r];
+          if (!grid) return;
+          if (row.from === row.to) {
+            grid.classList.add('px-cal-grid--hold');
+            return;
+          }
+          grid.classList.add('px-cal-grid--rise');
+          if (typeof grid.animate !== 'function') return;
+          const [a, b] = row.to ? [off, 'none'] : ['none', off];
+          anims.push(grid.animate([{ transform: a }, { transform: b }], { duration: motion.ms, easing: EASE, fill: 'forwards' }));
+        });
+        done.push(...anims.map((x) => x.finished));
+        cleanups.push(() => {
+          anims.forEach((x) => x.cancel());
+          rowsEl.classList.remove('px-cal-rows--rise');
+          rowsEl.style.removeProperty('--px-rise-from');
+          for (const g of grids) g.classList.remove('px-cal-grid--hold', 'px-cal-grid--rise');
+        });
+      }
+
+      // Only rows whose days change width ease their tracks, frame by frame.
+      const tweened = new Set(tweenedRows(motion));
+      const sizing = strips.filter((s, i) => tweened.has(s.dataset.row === undefined ? i : Number(s.dataset.row)));
+      if (sizing.length > 0) {
+        const frame = (e: number) => {
+          for (const strip of sizing) {
+            const row = rows[Number(strip.dataset.row ?? 0)];
+            if (!row) continue;
+            strip.style.gridTemplateColumns = row.cols
+              .map((c) => `minmax(0, ${(c.from + (c.to - c.from) * e).toFixed(4)}fr)`)
+              .join(' ');
+            colsIn(strip).forEach((col, i) => {
+              const c = row.cols[i];
+              if (c && c.from !== c.to) col.style.opacity = String(c.from + (c.to - c.from) * e);
+            });
+          }
+        };
+        for (const s of sizing) s.classList.add('px-cal-days--sizing');
+        frame(0);
+        let raf = 0;
+        done.push(
+          new Promise<void>((resolve) => {
+            const t0 = performance.now();
+            const tick = (now: number) => {
+              const t = (now - t0) / motion.ms;
+              frame(easeInOut(t));
+              if (t >= 1) resolve();
+              else raf = requestAnimationFrame(tick);
+            };
+            raf = requestAnimationFrame(tick);
+          }),
+        );
+        cleanups.push(() => {
+          cancelAnimationFrame(raf);
+          for (const strip of sizing) {
+            strip.classList.remove('px-cal-days--sizing');
+            strip.style.gridTemplateColumns = '';
+            for (const col of colsIn(strip)) col.style.opacity = '';
           }
         });
-      };
-      strips.forEach((s) => s.classList.add('px-cal-days--sizing'));
-      frame(0);
-      const t0 = performance.now();
-      let raf = 0;
-      const tick = (now: number) => {
-        const t = (now - t0) / motion.ms;
-        frame(easeInOut(t));
-        if (t >= 1) finish();
-        else raf = requestAnimationFrame(tick);
-      };
-      raf = requestAnimationFrame(tick);
-      cleanups.push(() => {
-        cancelAnimationFrame(raf);
-        for (const strip of strips) {
-          strip.classList.remove('px-cal-days--sizing');
-          strip.style.gridTemplateColumns = '';
-          for (const col of colsIn(strip)) col.style.opacity = '';
-          const grid = strip.closest<HTMLElement>('.px-cal-grid');
-          if (grid) {
-            grid.style.height = '';
-            grid.style.opacity = '';
-            grid.style.marginTop = '';
-          }
-        }
-      });
+      }
+
+      if (done.length > 0) Promise.all(done).then(finish, () => undefined);
+      else queueMicrotask(finish);
     }
 
     return () => {

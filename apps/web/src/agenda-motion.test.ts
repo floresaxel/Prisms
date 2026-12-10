@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { easeInOut, planSize, planSlide, SLIDE_FAR_MS, SLIDE_MS } from './agenda-motion';
+import { easeInOut, planSize, planSlide, SLIDE_FAR_MS, SLIDE_MS, tweenedRows } from './agenda-motion';
 
 const week = (start: number) => Array.from({ length: 3 }, (_, i) => `2026-12-${String(start + i).padStart(2, '0')}`);
 
@@ -47,11 +47,23 @@ describe('planSize', () => {
     expect(m.rows[0]).toMatchObject({ from: 1, to: 1 });
   });
 
-  it('a second row arriving unfolds; one leaving folds', () => {
+  it('a second row arriving or leaving moves whole: its days keep their width', () => {
     const a = [week(1)];
     const b = [week(1), week(4)];
-    expect(planSize(a, b).rows[1]).toMatchObject({ from: 0, to: 1 });
+    const grow = planSize(a, b, 600);
+    expect(grow.rows[1]).toMatchObject({ from: 0, to: 1 });
+    expect(grow.rows[1]!.cols.every((c) => c.from === 1 && c.to === 1)).toBe(true);
+    expect(grow.fromView).toBe(600);
     expect(planSize(b, a).rows[1]).toMatchObject({ from: 1, to: 0 });
+  });
+
+  it('7 days ↔ 2 weeks from today tweens no columns at all', () => {
+    const a = [week(1)];
+    const b = [week(1), week(4)];
+    expect(tweenedRows(planSize(a, b))).toEqual([]);
+    expect(tweenedRows(planSize(b, a))).toEqual([]);
+    // …but a first row whose days change still eases its tracks
+    expect(tweenedRows(planSize([week(8)], [week(1), week(4)]))).toEqual([0]);
   });
 
   it('disjoint sets merge in date order', () => {

@@ -704,6 +704,21 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-agenda-cal { min-width: 0; }
 /* multi-row spans (2 weeks) stack their grids */
 .px-cal-rows { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* A span change that adds or drops a row (7 days ↔ 2 weeks; agenda-motion.ts):
+   for the length of the motion nothing changes size. The row that stays keeps
+   the taller of its two windows (`--px-rise-from` = before, `--px-view` = now)
+   and pulls the row after it up by the difference, so that row sits exactly
+   where the shorter, two-row layout puts it — opaque, over the stayer's lower
+   half — and slides in or out under the clipped bottom edge as a transform. */
+.px-cal-rows--rise {
+  overflow: clip;
+  --px-rise-hi: max(var(--px-rise-from), var(--px-view));
+  --px-rise-lo: min(var(--px-rise-from), var(--px-view));
+}
+.px-cal-rows--rise > .px-cal-grid--hold { margin-bottom: calc(var(--px-rise-lo) - var(--px-rise-hi)); }
+.px-cal-rows--rise > .px-cal-grid--hold .px-cal-scroll { height: var(--px-rise-hi) !important; }
+.px-cal-rows--rise > .px-cal-grid--rise { position: relative; z-index: 1; background: var(--px-bg); will-change: transform; }
+.px-cal-rows--rise > .px-cal-grid--rise .px-cal-scroll { height: var(--px-rise-lo) !important; }
 
 /* segmented control — how many days the calendar shows */
 .px-seg { display: inline-flex; border: 1px solid var(--px-border); background: var(--px-surface); border-radius: 8px; overflow: hidden; box-shadow: var(--px-shadow); }
