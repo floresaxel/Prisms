@@ -542,9 +542,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-tabs-end { flex: none; display: flex; align-items: center; }
 .px-tabs-end:empty { display: none; }
 .px-tabs-end .px-byproj-bar { margin: 0 0 3px; }
-.px-tabs-row + [role="tabpanel"] > .px-sec:first-child,
-.px-tabs-row + [role="tabpanel"] > :first-child > .px-sec:first-child,
-.px-tabs-row + [role="tabpanel"] .px-byproj-main > .px-sec:first-child { margin-top: 10px; }
+.px-tasks-top + [role="tabpanel"] > .px-sec:first-child,
+.px-tasks-top + [role="tabpanel"] > :first-child > .px-sec:first-child,
+.px-tasks-top + [role="tabpanel"] .px-byproj-main > .px-sec:first-child { margin-top: 10px; }
+/* Tasks: the capture bar + tab row are frozen at the top of the scroll box. The header
+   reaches over .px-content's padding (margin out, padding back in) so it looks the same
+   at rest and, once stuck, keeps that 20px of page above it and covers rows edge to edge
+   as they scroll under. The sticky edge is measured inside that padding, hence top -20px
+   (top: 0 would hold it 20px down, rows showing through above). */
+.px-tasks-top {
+  position: sticky; top: -20px; z-index: 6;
+  margin: -20px -26px 0; padding: 20px 26px 0;
+  background: var(--px-bg);
+}
 .px-tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 9px; font: inherit; font-size: 12.5px; font-weight: 520; color: var(--px-text-dim); background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; }
 .px-tab .px-ic { width: 14px; height: 14px; }
 .px-tab:hover { color: var(--px-text); }
@@ -4289,12 +4299,14 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 /* The card is the wrap: a fixed head (title + project filter) over the
    scrolling jump list. The filter sits outside the scroller so its menu
    isn't clipped. */
+/* Frozen too, parked 10px under the frozen capture bar + tabs (Tasks.tsx publishes the
+   header's height; it reaches 20px over .px-content's top padding, where sticky is measured). */
 .px-proj-legend-wrap {
-  position: sticky; top: 14px;
+  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 10px);
   padding: 10px; border-radius: 10px;
   background: var(--px-surface); border: 1px solid var(--px-border);
   display: flex; flex-direction: column;
-  max-height: calc(100vh - 140px);
+  max-height: calc(100vh - 42px - var(--px-tasks-top-h, 104px) - 30px);
 }
 .px-proj-legend-head {
   display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
@@ -4302,8 +4314,44 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 }
 .px-proj-legend--rail {
   display: flex; flex-direction: column; gap: 3px;
-  min-height: 0; overflow-y: auto;
+  min-height: 0; overflow-y: auto; overflow-x: hidden;
+  /* reaches out to the card's sides (the card's 10px padding back inside): room for the
+     rows the lens magnifies about their middle, and the lens runs the card's full width */
+  position: relative; margin: 0 -10px; padding: 3px 10px;
+  scrollbar-width: none;
 }
+.px-proj-legend--rail::-webkit-scrollbar { display: none; }
+/* The lens (useLegendLens / legend-lens.ts): a strip of clear glass over the rows the
+   list is showing, sliding with the scroll; the rows under it are magnified, the rest
+   give way. A strip per run of rows (the list may not keep the card's vision order), in
+   a layer over the rows (never in the way of a click); each placed and sized every frame
+   from JS (transform + height). It fades in only while the list has more than fits.
+   The glass itself is invisible — no outline, tint, line or shadow: it shows only in
+   what it does to the rows, as the list ends do. Inside, they are magnified; crossing a
+   rim, they are squeezed top to bottom (useLegendLens: refraction) and go out of focus,
+   most right at the rim and fading both ways, so no edge is ever drawn. */
+.px-proj-lens-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 2; pointer-events: none; }
+.px-proj-lens {
+  position: absolute; left: 0; right: 0; top: 0; height: 0;
+  pointer-events: none; opacity: 0;
+  --px-lens-rim: 14px;
+}
+.px-proj-lens::before,
+.px-proj-lens::after {
+  content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
+  -webkit-backdrop-filter: blur(1.6px); backdrop-filter: blur(1.6px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
+}
+.px-proj-lens::before { top: calc(var(--px-lens-rim) / -2); }
+.px-proj-lens::after { bottom: calc(var(--px-lens-rim) / -2); }
+/* (the rows, not their vision groups, are positioned: the rail stays their offsetParent) */
+.px-proj-legend--rail .px-proj-legend-item,
+.px-proj-legend--rail .px-proj-legend-v { position: relative; z-index: 1; }
+.px-proj-legend--rail .px-proj-legend-item,
+.px-proj-legend--rail .px-proj-legend-v { transform-origin: 50% 50%; }
+.px-proj-legend--rail .px-proj-legend-item[data-lens='in'] { color: var(--px-text); }
+.px-proj-legend--rail .px-proj-legend-item[data-lens='in'] .px-proj-legend-cnt { color: var(--px-text-dim); }
 .px-proj-legend-hd {
   font-size: 11px; font-weight: 600; color: var(--px-faint);
   text-transform: uppercase; letter-spacing: 0.04em;
@@ -4345,6 +4393,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 
 /* Horizontal mode: sleek jump bar above columns */
 .px-proj-legend--bar {
+  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 14px); z-index: 5; /* frozen under the tabs */
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 10px; padding: 6px 10px;
   border-radius: 9px; background: var(--px-surface); border: 1px solid var(--px-border);
