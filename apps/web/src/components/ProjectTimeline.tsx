@@ -1,13 +1,13 @@
 /**
- * Plan › Projects › Timeline: a horizontal calendar runway presenting PROJECTS
- * themselves (never task bars). Each project spans its start → target window
- * tinted in its owning Vision's colour, filled proportionally to completion %
- * against the vertical Door-Blue Today line, with milestone diamonds plotted
- * directly on the runway and an interactive dock for undated projects.
+ * Plan › Projects › Timeline: each project's window on a calendar — the
+ * projects themselves, never their task bars. A row is the project (its
+ * pentagon, name and where it sits) and a slim bar from start to target date
+ * that fills with completion, its milestones as small pentagons on the bar, and
+ * the dates written above the bar so nothing sits on top of them. Today is the
+ * Agenda's now line: a red rule under a small pulsing pentagon. Projects with no
+ * dates wait underneath; clicking any project opens its details.
  */
 import { useMemo, useState } from 'react';
-
-import { Ic } from '@prisms/ui';
 
 import {
   buildTimelineRunway,
@@ -19,7 +19,33 @@ import {
   type ProjectOverview,
   type TimelineScale,
 } from '../projects-model';
+import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH, pentagonRing } from './pentagon';
+import { pentagonPath } from './ProjectDot';
 import { ProjectEmblem } from './ProjectEmblem';
+import { RunningDot } from './RunningDot';
+
+/** The now mark: the Agenda's rounded pentagon, turned to point DOWN into the line. */
+const NOW_ROUND = 0.28;
+const NOW_PATH = `M${PENTAGON_VERTICES.map(([x, y]) => `${x.toFixed(4)} ${(-y).toFixed(4)}`).join('L')}Z`;
+const NOW_VIEWBOX = [
+  -PENTAGON_WIDTH / 2 - NOW_ROUND,
+  -PENTAGON_INRADIUS - NOW_ROUND,
+  PENTAGON_WIDTH + 2 * NOW_ROUND,
+  1 + PENTAGON_INRADIUS + 2 * NOW_ROUND,
+].join(' ');
+
+const MS_RING = pentagonRing(1);
+const MS_VIEWBOX = '-1.25 -1.25 2.5 2.5';
+
+/** A milestone on its bar: a pentagon with a white rim, filling as its tasks are done. */
+function MilestoneMark({ color, pct, done }: { color: string; pct: number; done: boolean }) {
+  return (
+    <svg className="px-pj-tl-ms-mark" viewBox={MS_VIEWBOX} aria-hidden="true">
+      <path d={MS_RING} fill="var(--px-surface)" stroke="var(--px-surface)" strokeWidth={0.45} strokeLinejoin="round" />
+      <path d={pentagonPath(done ? 100 : pct)} fill={color} fillRule="evenodd" />
+    </svg>
+  );
+}
 
 export function ProjectTimeline({
   projects,
@@ -37,195 +63,157 @@ export function ProjectTimeline({
 
   if (projects.length === 0) {
     return (
-      <div className="px-pj-empty-filter" data-testid="pj-timeline-empty">
-        <p>No projects match these filters.</p>
-      </div>
+      <p className="px-pj-none" data-testid="pj-timeline-empty">
+        No projects match these filters.
+      </p>
     );
   }
 
   return (
-    <div className="px-pj-tl" data-testid="pj-timeline">
-      <div className="px-pj-tl-bar">
-        <div className="px-pj-land-ctrl">
-          <span className="px-pj-bar-lbl">Horizon</span>
-          <div className="px-vd-units" role="radiogroup" aria-label="Timeline horizon">
-            {TIMELINE_SCALES.map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="radio"
-                aria-checked={scale === s.value}
-                className={`px-vd-unit${scale === s.value ? ' px-vd-unit--on' : ''}`}
-                data-testid={`pj-tl-scale-${s.value}`}
-                onClick={() => setScale(s.value)}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
+    <div className="px-pj-view px-pj-tl" data-testid="pj-timeline">
+      <div className="px-pj-view-bar">
+        <span className="px-pj-view-lbl">Show</span>
+        <div className="px-vd-units" role="radiogroup" aria-label="Timeline span">
+          {TIMELINE_SCALES.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              role="radio"
+              aria-checked={scale === s.value}
+              className={`px-vd-unit${scale === s.value ? ' px-vd-unit--on' : ''}`}
+              data-testid={`pj-tl-scale-${s.value}`}
+              onClick={() => setScale(s.value)}
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
-
-        <div className="px-pj-tl-legend">
-          <span>
-            <i className="px-pj-tl-sw px-pj-tl-sw--solid" /> Scheduled
-          </span>
-          <span>
-            <i className="px-pj-tl-sw px-pj-tl-sw--inf" /> Inferred from milestones/tasks
-          </span>
-          <span>
-            <i className="px-pj-tl-sw px-pj-tl-sw--ms" /> Milestone
-          </span>
-          <span>
-            <i className="px-pj-tl-sw px-pj-tl-sw--today" /> Today
-          </span>
-        </div>
+        <span className="px-grow" />
+        <span className="px-pj-tl-key">
+          <i className="px-pj-tl-key-bar" /> dates set
+          <i className="px-pj-tl-key-bar px-pj-tl-key-bar--inferred" /> from its milestones &amp; tasks
+        </span>
       </div>
 
       {runway.bars.length === 0 ? (
-        <div className="px-pj-tl-nodates">
-          <p>None of these projects have dates yet. Pick one below to set a start or target date on its details panel.</p>
-        </div>
+        <p className="px-pj-none px-pj-none--in">
+          None of these projects has dates yet. Open one below to give it a start or a target date.
+        </p>
       ) : (
-        <div className="px-pj-tl-wrap">
-          <div className="px-pj-tl-grid">
-            {/* Header row */}
-            <div className="px-pj-tl-row px-pj-tl-row--head">
-              <div className="px-pj-tl-rail">Project</div>
-              <div className="px-pj-tl-lane">
-                {runway.months.map((m) => (
-                  <div
-                    key={m.key}
-                    className={`px-pj-tl-month${m.even ? ' px-pj-tl-month--even' : ''}`}
-                    style={{ left: `${m.x0}%`, width: `${m.x1 - m.x0}%` }}
-                  >
-                    <span>{m.label}</span>
-                  </div>
-                ))}
-                {runway.todayX !== null && (
-                  <div className="px-pj-tl-today-cap" style={{ left: `${runway.todayX}%` }}>
-                    Today
-                  </div>
-                )}
+        <div className="px-pj-tl-grid">
+          <div className="px-pj-tl-head">
+            <span className="px-pj-tl-rail">Project</span>
+            <span className="px-pj-tl-lane">
+              {runway.months.map((m) => (
+                <span key={m.key} className="px-pj-tl-month" style={{ left: `${m.x0}%` }}>
+                  {m.label}
+                </span>
+              ))}
+            </span>
+          </div>
+
+          {/* month rules behind the bars, the now line over them — one each, across every row */}
+          <div className="px-pj-tl-guides" aria-hidden="true">
+            {runway.months.map((m) => (
+              <span key={m.key} style={{ left: `${m.x0}%` }} />
+            ))}
+          </div>
+          {runway.todayX !== null && (
+            <div className="px-pj-tl-over" aria-hidden="true">
+              <div className="px-pj-tl-now" data-testid="pj-tl-now" style={{ left: `${runway.todayX}%` }}>
+                <svg className="px-pj-tl-now-mark" viewBox={NOW_VIEWBOX}>
+                  <path d={NOW_PATH} strokeWidth={2 * NOW_ROUND} strokeLinejoin="round" />
+                </svg>
               </div>
             </div>
+          )}
 
-            {/* Project rows */}
-            {runway.bars.map((bar) => {
-              const p = bar.project;
-              const isSel = p.id === selectedId;
-              const dueRel = relativeDueText(p.span.end, todayDate, p.standing === 'done');
-              const widthPct = Math.max(2, bar.x1 - bar.x0);
-              const wideEnough = widthPct >= 14;
+          {runway.bars.map((bar) => {
+            const p = bar.project;
+            const done = p.standing === 'done';
+            const dueRel = relativeDueText(p.span.end, todayDate, done);
+            const width = Math.max(1.5, bar.x1 - bar.x0);
+            // the date line reads from the bar's start, or back from its end near the right edge
+            const fromEnd = bar.x0 > 62;
+            const health =
+              p.scheduleHealth === 'overdue' ? ' px-pj-tl-when--over' : p.scheduleHealth === 'behind' ? ' px-pj-tl-when--warn' : '';
+            return (
+              <div
+                key={p.id}
+                className={`px-pj-tl-row${p.id === selectedId ? ' px-pj-tl-row--sel' : ''}`}
+                data-testid={`pj-tl-row-${p.id}`}
+                style={{ ['--pj-c' as string]: p.visionHex }}
+              >
+                <button type="button" className="px-pj-tl-rail px-pj-tl-pick" onClick={() => onSelect(p.id)}>
+                  <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={16} />
+                  <span className="px-pj-tl-name">
+                    <b>{p.node.title || 'Untitled project'}</b>
+                    <small>{[p.roadmap?.title ?? p.vision?.title, dueRel ?? STANDING_LABEL[p.standing]].filter(Boolean).join(' · ')}</small>
+                  </span>
+                  <RunningDot running={p.isRunning && !done} />
+                </button>
 
-              return (
-                <div
-                  key={p.id}
-                  className={`px-pj-tl-row${isSel ? ' px-pj-tl-row--sel' : ''}`}
-                  data-testid={`pj-tl-row-${p.id}`}
-                  style={{ ['--pj-c' as string]: p.visionHex }}
-                >
-                  <button type="button" className="px-pj-tl-rail px-pj-tl-pick" onClick={() => onSelect(p.id)}>
-                    <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={22} isRunning={p.isRunning} />
-                    <span className="px-pj-tl-rail-txt">
-                      <b>{p.node.title || 'Untitled project'}</b>
-                      <small>
-                        {p.roadmap?.title ?? p.vision?.title ?? 'No roadmap'}
-                        {dueRel ? ` · ${dueRel}` : ` · ${STANDING_LABEL[p.standing]}`}
-                      </small>
-                    </span>
+                <div className="px-pj-tl-lane">
+                  <span
+                    className={`px-pj-tl-when${fromEnd ? ' px-pj-tl-when--end' : ''}${health}`}
+                    style={fromEnd ? { right: `${100 - bar.x1}%` } : { left: `${bar.x0}%` }}
+                  >
+                    <b>{done ? 'Done' : `${p.pct}%`}</b> {formatDateRange(bar.startIso, bar.endIso)}
+                    {dueRel && !fromEnd ? ` · ${dueRel}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className={
+                      'px-pj-tl-span' +
+                      (p.span.inferred ? ' px-pj-tl-span--inferred' : '') +
+                      (bar.clampedLeft ? ' px-pj-tl-span--cut-l' : '') +
+                      (bar.clampedRight ? ' px-pj-tl-span--cut-r' : '')
+                    }
+                    style={{ left: `${bar.x0}%`, width: `${width}%` }}
+                    data-testid={`pj-tl-bar-${p.id}`}
+                    title={
+                      `${p.node.title}: ${formatDateRange(bar.startIso, bar.endIso)} · ${p.pct}% done` +
+                      (p.span.inferred ? ' — dates from its milestones and tasks; open it to set the project’s own' : '')
+                    }
+                    onClick={() => onSelect(p.id)}
+                  >
+                    <span className="px-pj-tl-fill" style={{ width: `${done ? 100 : p.exactPct}%` }} />
                   </button>
-
-                  <div className="px-pj-tl-lane">
-                    {/* Alternating month shading */}
-                    {runway.months.map((m) => (
-                      <div
-                        key={m.key}
-                        className={`px-pj-tl-cell${m.even ? ' px-pj-tl-cell--even' : ''}`}
-                        style={{ left: `${m.x0}%`, width: `${m.x1 - m.x0}%` }}
-                      />
-                    ))}
-
-                    {/* Today vertical line */}
-                    {runway.todayX !== null && (
-                      <div className="px-pj-tl-today" style={{ left: `${runway.todayX}%` }} aria-hidden="true" />
-                    )}
-
-                    {/* Project bar */}
-                    <button
-                      type="button"
-                      className={
-                        `px-pj-tl-span px-pj-tl-span--${p.standing}` +
-                        (p.span.inferred ? ' px-pj-tl-span--inferred' : '') +
-                        (p.scheduleHealth === 'overdue' ? ' px-pj-tl-span--overdue' : '') +
-                        (p.scheduleHealth === 'behind' ? ' px-pj-tl-span--behind' : '') +
-                        (isSel ? ' px-pj-tl-span--sel' : '')
-                      }
-                      style={{ left: `${bar.x0}%`, width: `${widthPct}%` }}
-                      data-testid={`pj-tl-bar-${p.id}`}
-                      title={
-                        `${p.node.title}: ${formatDateRange(bar.startIso, bar.endIso)} · ${p.pct}% done` +
-                        (p.span.inferred ? ' (inferred from milestones/tasks — click to set project dates)' : '')
-                      }
-                      onClick={() => onSelect(p.id)}
+                  {bar.milestones.map((m) => (
+                    <span
+                      key={m.id}
+                      className="px-pj-tl-ms"
+                      style={{ left: `${m.x}%` }}
+                      title={`Milestone: ${m.title} · ${formatShortDate(m.dueDate)}${m.done ? ' · reached' : ` · ${m.pct}%`}`}
                     >
-                      <span className="px-pj-tl-fill" style={{ width: `${p.exactPct}%` }} />
-                      <span className="px-pj-tl-edge" style={{ width: `${p.exactPct}%` }} />
-                      {wideEnough && (
-                        <span className="px-pj-tl-span-lbl">
-                          <strong>{p.pct}%</strong>
-                          <span>{formatDateRange(bar.startIso, bar.endIso)}</span>
-                        </span>
-                      )}
-                    </button>
-
-                    {/* Compact label beside short bars */}
-                    {!wideEnough && (
-                      <span
-                        className="px-pj-tl-float-lbl"
-                        style={{ left: `${Math.min(86, bar.x1 + 0.8)}%` }}
-                      >
-                        {p.pct}% · {formatShortDate(bar.endIso)}
-                      </span>
-                    )}
-
-                    {/* Milestone diamonds plotted on the runway */}
-                    {bar.milestones.map((m) => (
-                      <span
-                        key={m.id}
-                        className={`px-pj-tl-ms${m.done ? ' px-pj-tl-ms--done' : ''}`}
-                        style={{ left: `${m.x}%` }}
-                        title={`Milestone: ${m.title} (${formatShortDate(m.dueDate)} · ${m.pct}%)`}
-                      />
-                    ))}
-                  </div>
+                      <MilestoneMark color={p.visionHex} pct={m.pct} done={m.done} />
+                    </span>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Undated projects dock */}
       {runway.undated.length > 0 && (
         <div className="px-pj-tl-dock" data-testid="pj-tl-undated">
-          <div className="px-pj-tl-dock-head">
-            <Ic name="cal" />
-            <span>Unscheduled projects ({runway.undated.length})</span>
-            <small>Click any project to add start &amp; target dates</small>
+          <div className="px-sec">
+            No dates yet
+            <span className="px-sec-cnt">{runway.undated.length}</span>
+            <span className="px-sec-ln" />
           </div>
-          <div className="px-pj-tl-chips">
+          <div className="px-pj-chips">
             {runway.undated.map((p) => (
               <button
                 key={p.id}
                 type="button"
-                className={`px-pj-tl-chip${p.id === selectedId ? ' px-pj-tl-chip--sel' : ''}`}
-                style={{ ['--pj-c' as string]: p.visionHex }}
+                className={`px-pj-chip${p.id === selectedId ? ' px-pj-chip--on' : ''}`}
                 data-testid={`pj-tl-undated-${p.id}`}
                 onClick={() => onSelect(p.id)}
               >
-                <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={18} isRunning={p.isRunning} />
-                <span>{p.node.title || 'Untitled project'}</span>
-                <small>{p.pct}%</small>
+                <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={12} />
+                {p.node.title || 'Untitled project'}
               </button>
             ))}
           </div>

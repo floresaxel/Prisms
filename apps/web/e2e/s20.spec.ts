@@ -69,9 +69,15 @@ test('projects: create a project, edit details & dependencies, and persist acros
   // Beta Rollout now shows as Blocked because Alpha has an open task
   await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 
+  // The details card sits over the page: close it (Escape) before picking another project
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
+
   // Cycle prevention: opening Alpha should NOT offer Beta Rollout under "Waits on"
   await page.getByTestId(`pj-card-${ids.p}`).click();
   await expect(page.getByTestId('pj-dep-add-before').locator(`option[value="${ids.p2}"]`)).toHaveCount(0);
+  await page.getByTestId('pj-detail-done').click();
+  await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
   // Add a brand new project through the New Project modal
   await page.getByTestId('pj-new-btn').click();

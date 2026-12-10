@@ -1,8 +1,11 @@
 /**
- * Plan › Projects › Gallery: sculptural project cards presenting the projects
- * themselves (identity, progress emblem, brief/done-when, effort & window,
- * milestone bead track, tags, and dependencies) — never task checklists.
+ * Plan › Projects › Gallery: one quiet card per project, grouped under the
+ * platform's section headers (by vision, by state, or not at all). A card is the
+ * project itself — its pentagon, where it sits, its name, where it stands, how
+ * much is done, and a line of facts (milestones, window, links between
+ * projects, tags) — never its task list. Clicking a card opens its details.
  */
+import type { Node } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
 import {
@@ -13,13 +16,24 @@ import {
   STANDING_LABEL,
   type ProjectGroup,
   type ProjectOverview,
+  type ProjectStanding,
 } from '../projects-model';
 import { shortMinutes } from '../vision-shape';
 import { ProjectEmblem } from './ProjectEmblem';
+import { RunningDot } from './RunningDot';
 import { VisionMark } from './VisionMark';
-import type { Node } from '@prisms/core';
 
 export type GalleryGroupMode = 'vision' | 'standing' | 'none';
+
+/**
+ * The states worth a tag on a card. "In progress" needs none — the bar says it —
+ * and a project with no tasks says so where its progress would be.
+ */
+const CARD_TAG: Partial<Record<ProjectStanding, string>> = {
+  blocked: 'red',
+  ready: 'teal',
+  done: 'green',
+};
 
 function ProjectCard({
   project,
@@ -32,163 +46,126 @@ function ProjectCard({
   todayDate: string;
   onSelect: (id: string) => void;
 }) {
+  const done = project.standing === 'done';
   const dateText = formatDateRange(project.span.start, project.span.end);
-  const dueRel = relativeDueText(project.span.end, todayDate, project.standing === 'done');
-  const snippet = project.details.doneWhen || project.node.description.trim();
-  const snippetKind = project.details.doneWhen ? 'Done when' : project.node.description.trim() ? 'Brief' : null;
+  const dueRel = relativeDueText(project.span.end, todayDate, done);
   const doneMilestones = project.milestones.filter((m) => m.done).length;
+  const tagTone = CARD_TAG[project.standing];
+  const health =
+    project.scheduleHealth === 'overdue'
+      ? ' px-pj-meta--over'
+      : project.scheduleHealth === 'due_soon' || project.scheduleHealth === 'behind'
+        ? ' px-pj-meta--warn'
+        : '';
+  const crumb = [project.roadmap?.title ?? 'No roadmap', project.outcome?.name].filter(Boolean).join(' · ');
 
   return (
     <button
       type="button"
-      className={
-        `px-pj-card px-pj-card--${project.standing}` +
-        (selected ? ' px-pj-card--sel' : '') +
-        (project.isRunning ? ' px-pj-card--run' : '')
-      }
+      className={`px-pj-card${selected ? ' px-pj-card--sel' : ''}${done ? ' px-pj-card--done' : ''}`}
       style={{ ['--pj-c' as string]: project.visionHex }}
       data-testid={`pj-card-${project.id}`}
       aria-pressed={selected}
       onClick={() => onSelect(project.id)}
     >
-      <div className="px-pj-card-glow" aria-hidden="true" />
+      <span className="px-pj-card-top">
+        <ProjectEmblem color={project.visionHex} pct={project.pct} standing={project.standing} size={18} />
+        <span className="px-pj-card-crumb">{crumb}</span>
+        <RunningDot running={project.isRunning && !done} />
+        {project.details.size && (
+          <span className="px-pj-size" title={`Rough size: ${project.details.size}`}>
+            {project.details.size}
+          </span>
+        )}
+        {tagTone && <span className={`px-tag px-tag--${tagTone}`}>{STANDING_LABEL[project.standing]}</span>}
+      </span>
 
-      {/* Header: Pentagon progress emblem + Title + Provenance */}
-      <div className="px-pj-card-head">
-        <ProjectEmblem
-          color={project.visionHex}
-          pct={project.pct}
-          standing={project.standing}
-          size={36}
-          isRunning={project.isRunning}
-        />
-        <div className="px-pj-card-titles">
-          <div className="px-pj-card-crumb">
-            <span>{project.roadmap?.title ?? 'No roadmap'}</span>
-            {project.outcome && (
-              <>
-                <span className="px-pj-sep">·</span>
-                <span className="px-pj-card-outcome">{project.outcome.name}</span>
-              </>
-            )}
-          </div>
-          <h3 className="px-pj-card-name">{project.node.title || 'Untitled project'}</h3>
-        </div>
-        <div className="px-pj-card-badges">
-          {project.details.size && (
-            <span className="px-pj-size" title={`Size: ${project.details.size}`}>
-              {project.details.size}
+      <span className="px-pj-card-name">{project.node.title || 'Untitled project'}</span>
+      {project.details.statusNote && <span className="px-pj-card-pulse">{project.details.statusNote}</span>}
+      {project.details.doneWhen && (
+        <span className="px-pj-card-done" title="Done when">
+          <Ic name="check" />
+          {project.details.doneWhen}
+        </span>
+      )}
+
+      <span className="px-pj-card-progress">
+        <span className="px-pj-track">
+          <span style={{ width: `${done ? 100 : project.exactPct}%` }} />
+        </span>
+        <span className="px-pj-card-metrics">
+          {project.tasks === 0 && !done ? (
+            <span>No tasks yet</span>
+          ) : (
+            <>
+              <b>{project.pct}%</b>
+              <span>
+                {project.doneTasks}/{project.tasks} tasks
+              </span>
+            </>
+          )}
+          <span className="px-grow" />
+          {project.loggedMinutes > 0 && <span>{shortMinutes(project.loggedMinutes)} logged</span>}
+          {project.openMinutes > 0 && !done && <span>{shortMinutes(project.openMinutes)} left</span>}
+        </span>
+      </span>
+
+      {(project.milestones.length > 0 ||
+        dateText ||
+        project.blockedBy.length > 0 ||
+        project.unblocks.length > 0 ||
+        (project.priorityScore ?? 0) > 0 ||
+        project.details.links.length > 0 ||
+        project.details.tags.length > 0) && (
+        <span className="px-pj-card-foot">
+          {project.milestones.length > 0 && (
+            <span className="px-pj-meta" title={`${doneMilestones} of ${project.milestones.length} milestones reached`}>
+              <span className="px-pj-beads" aria-hidden="true">
+                {project.milestones.slice(0, 6).map((m) => (
+                  <ProjectEmblem key={m.id} color={project.visionHex} pct={m.pct} standing={m.done ? 'done' : 'active'} size={9} />
+                ))}
+              </span>
+              {doneMilestones}/{project.milestones.length}
             </span>
           )}
-          <span className={`px-pj-pill px-pj-pill--${project.standing}`}>{STANDING_LABEL[project.standing]}</span>
-        </div>
-      </div>
-
-      {/* Live status pulse note, if set */}
-      {project.details.statusNote && (
-        <div className="px-pj-card-pulse">
-          <span className="px-pj-pulse-dot" aria-hidden="true" />
-          <span>{project.details.statusNote}</span>
-        </div>
+          {dateText && (
+            <span className={`px-pj-meta${health}`}>
+              <Ic name="cal" />
+              {dueRel ?? dateText}
+            </span>
+          )}
+          {project.blockedBy.length > 0 && (
+            <span className="px-pj-meta px-pj-meta--warn">
+              <Ic name="lock" />
+              Waits on {project.blockedBy.length}
+            </span>
+          )}
+          {project.unblocks.length > 0 && (
+            <span className="px-pj-meta">
+              <Ic name="net" />
+              Unlocks {project.unblocks.length}
+            </span>
+          )}
+          {project.priorityScore !== null && project.priorityScore > 0 && (
+            <span className="px-pj-meta" title="Priority on the decision board">
+              <Ic name="scale" />
+              {project.priorityScore.toFixed(1)}
+            </span>
+          )}
+          {project.details.links.length > 0 && (
+            <span className="px-pj-meta" title={`${project.details.links.length} link${project.details.links.length === 1 ? '' : 's'}`}>
+              <Ic name="link" />
+              {project.details.links.length}
+            </span>
+          )}
+          {project.details.tags.slice(0, 2).map((t) => (
+            <span key={t} className="px-pj-tag">
+              #{t}
+            </span>
+          ))}
+          {project.details.tags.length > 2 && <span className="px-pj-meta">+{project.details.tags.length - 2}</span>}
+        </span>
       )}
-
-      {/* Project identity snippet: Done when or Brief */}
-      <div className="px-pj-card-body">
-        {snippet ? (
-          <p className="px-pj-card-snippet">
-            {snippetKind && <span className="px-pj-card-kicker">{snippetKind}: </span>}
-            {snippet}
-          </p>
-        ) : (
-          <p className="px-pj-card-placeholder">Click to add a brief, definition of done, or target window…</p>
-        )}
-      </div>
-
-      {/* Milestone bead track (visual checkpoints — never tasks) */}
-      {project.milestones.length > 0 && (
-        <div className="px-pj-card-beads" title={`${doneMilestones} of ${project.milestones.length} milestones finished`}>
-          <span className="px-pj-beads-track" aria-hidden="true">
-            {project.milestones.slice(0, 8).map((m) => (
-              <span
-                key={m.id}
-                className={`px-pj-bead${m.done ? ' px-pj-bead--done' : m.pct > 0 ? ' px-pj-bead--mid' : ''}`}
-                title={`${m.title} (${m.pct}%)`}
-              />
-            ))}
-          </span>
-          <span className="px-pj-beads-lbl">
-            {doneMilestones}/{project.milestones.length} milestone{project.milestones.length === 1 ? '' : 's'}
-          </span>
-        </div>
-      )}
-
-      {/* Progress & effort composition bar */}
-      <div className="px-pj-card-progress">
-        <div className="px-pj-card-track">
-          <span className="px-pj-card-fill" style={{ width: `${project.exactPct}%` }} />
-        </div>
-        <div className="px-pj-card-metrics">
-          <span className="px-pj-card-pct">
-            {project.tasks === 0 && project.standing !== 'done' ? 'No tasks yet' : `${project.pct}%`}
-          </span>
-          <span className="px-pj-card-effort">
-            {project.loggedMinutes > 0 && <span>{shortMinutes(project.loggedMinutes)} logged</span>}
-            {project.openMinutes > 0 && project.standing !== 'done' && (
-              <span>{shortMinutes(project.openMinutes)} left</span>
-            )}
-            {project.budgetMinutes != null && project.loggedMinutes === 0 && project.openMinutes === 0 && (
-              <span>{shortMinutes(project.budgetMinutes)} budget</span>
-            )}
-          </span>
-        </div>
-      </div>
-
-      {/* Footer: window, dependencies, tags, priority */}
-      <div className="px-pj-card-foot">
-        {dateText && (
-          <span
-            className={
-              `px-pj-meta-chip` +
-              (project.scheduleHealth === 'overdue'
-                ? ' px-pj-meta-chip--danger'
-                : project.scheduleHealth === 'due_soon' || project.scheduleHealth === 'behind'
-                  ? ' px-pj-meta-chip--warn'
-                  : '')
-            }
-          >
-            <Ic name="cal" />
-            <span>{dueRel ?? dateText}</span>
-          </span>
-        )}
-        {project.blockedBy.length > 0 && (
-          <span className="px-pj-meta-chip px-pj-meta-chip--warn">
-            Waits on {project.blockedBy.length}
-          </span>
-        )}
-        {project.unblocks.length > 0 && (
-          <span className="px-pj-meta-chip">
-            Unlocks {project.unblocks.length}
-          </span>
-        )}
-        {project.priorityScore !== null && (
-          <span className="px-pj-meta-chip px-pj-meta-chip--score" title="Decision board priority score">
-            <Ic name="scale" />
-            <span>{project.priorityScore.toFixed(1)}</span>
-          </span>
-        )}
-        {project.details.tags.slice(0, 2).map((t) => (
-          <span key={t} className="px-pj-card-tag">
-            #{t}
-          </span>
-        ))}
-        {project.details.tags.length > 2 && <span className="px-pj-card-tag">+{project.details.tags.length - 2}</span>}
-        {project.details.links.length > 0 && (
-          <span className="px-pj-meta-chip px-pj-meta-chip--quiet" title={`${project.details.links.length} resource link(s)`}>
-            <Ic name="link" />
-            <span>{project.details.links.length}</span>
-          </span>
-        )}
-      </div>
     </button>
   );
 }
@@ -214,9 +191,9 @@ export function ProjectGallery({
 }) {
   if (projects.length === 0) {
     return (
-      <div className="px-pj-empty-filter" data-testid="pj-gallery-empty">
-        <p>No projects match these filters.</p>
-      </div>
+      <p className="px-pj-none" data-testid="pj-gallery-empty">
+        No projects match these filters.
+      </p>
     );
   }
 
@@ -232,42 +209,29 @@ export function ProjectGallery({
   return (
     <div className="px-pj-gallery" data-testid="pj-gallery">
       {groups.map((g) => {
-        const visionPct =
-          g.projects.length > 0
-            ? Math.round(g.projects.reduce((s, p) => s + p.pct, 0) / g.projects.length)
-            : 0;
+        const avg = g.projects.length > 0 ? Math.round(g.projects.reduce((s, p) => s + p.pct, 0) / g.projects.length) : 0;
         const addRoadmapId = g.vision && onAddInVision ? firstRoadmapInVision(g.vision.id) : null;
-
         return (
           <section key={g.key} className="px-pj-group" data-testid={`pj-group-${g.key}`}>
             {g.label && (
-              <header className="px-pj-group-head">
+              <div className="px-sec">
                 {g.color && <VisionMark hex={g.color} />}
-                <h2>{g.label}</h2>
-                {g.subtitle && <span className="px-pj-group-sub">{g.subtitle}</span>}
-                {groupBy === 'vision' && (
-                  <span className="px-pj-group-avg">{visionPct}% avg</span>
-                )}
+                {g.label}
+                <span className="px-sec-cnt">
+                  {g.projects.length}
+                  {groupBy === 'vision' && ` · ${avg}% done`}
+                </span>
+                <span className="px-sec-ln" />
                 {addRoadmapId && onAddInVision && (
-                  <button
-                    type="button"
-                    className="px-btn px-btn--sm px-btn--ghost px-pj-group-add"
-                    onClick={() => onAddInVision(addRoadmapId)}
-                  >
-                    <Ic name="plus" /> Add project
+                  <button type="button" className="px-pj-sec-add" onClick={() => onAddInVision(addRoadmapId)}>
+                    <Ic name="plus" /> Project
                   </button>
                 )}
-              </header>
+              </div>
             )}
             <div className="px-pj-grid">
               {g.projects.map((p) => (
-                <ProjectCard
-                  key={p.id}
-                  project={p}
-                  selected={p.id === selectedId}
-                  todayDate={todayDate}
-                  onSelect={onSelect}
-                />
+                <ProjectCard key={p.id} project={p} selected={p.id === selectedId} todayDate={todayDate} onSelect={onSelect} />
               ))}
             </div>
           </section>

@@ -593,19 +593,20 @@ export interface ProjectGroup {
   readonly projects: readonly ProjectOverview[];
 }
 
+// The words Roadmap and My Day already use for a project's state.
 const STANDING_META: Record<ProjectStanding, { label: string; subtitle: string; order: number }> = {
-  active: { label: 'In motion', subtitle: 'Work has started or time is logged', order: 0 },
-  blocked: { label: 'Waiting', subtitle: 'Held by an upstream project', order: 1 },
-  ready: { label: 'Ready to start', subtitle: 'Clear runway, not started yet', order: 2 },
-  empty: { label: 'Shaping', subtitle: 'Defined, awaiting breakdown', order: 3 },
+  active: { label: 'In progress', subtitle: 'Work has started or time is logged', order: 0 },
+  blocked: { label: 'Blocked', subtitle: 'Waiting for another project to finish', order: 1 },
+  ready: { label: 'Ready to start', subtitle: 'Nothing has to come first', order: 2 },
+  empty: { label: 'No tasks yet', subtitle: 'Defined, not broken down yet', order: 3 },
   done: { label: 'Finished', subtitle: 'Completed projects', order: 4 },
 };
 
 export const STANDING_LABEL: Record<ProjectStanding, string> = {
-  active: 'In motion',
+  active: 'In progress',
   blocked: 'Blocked',
-  ready: 'Ready',
-  empty: 'Shaping',
+  ready: 'Ready to start',
+  empty: 'No tasks yet',
   done: 'Finished',
 };
 
@@ -910,12 +911,10 @@ export function buildTimelineRunway(
   while (cursor < endMs && idx < 60) {
     const next = addMonthsUtc(cursor, 1);
     const d = new Date(cursor);
+    // the year in full where it starts ("Jan 2027"): "Nov 26" reads as a day
     const showYear = idx === 0 || d.getUTCMonth() === 0;
-    const label = d.toLocaleDateString('en-US', {
-      month: 'short',
-      ...(showYear ? { year: '2-digit' } : {}),
-      timeZone: 'UTC',
-    });
+    const month = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+    const label = showYear ? `${month} ${d.getUTCFullYear()}` : month;
     months.push({
       key: `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`,
       label,

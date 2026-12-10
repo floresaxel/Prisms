@@ -1,11 +1,13 @@
 /**
- * Sculptural pentagon progress emblem for Plan › Projects.
+ * A project's pentagon at any size (Plan › Projects): the same grammar as
+ * `ProjectDot` and Roadmap's doors — the band thickens inward with completion,
+ * in the vision's colour, and closes solid at 100 %. A finished project is the
+ * solid pentagon with a white tick; one waiting on unfinished work, with
+ * nothing done yet, is a grey dashed outline (Roadmap's "waiting" door).
  *
- * Mirrors Prisms' signature pentagon grammar (`ProjectDot` / `RoadmapFlow Door`),
- * scaled up for cards, headers, and the detail inspector: the pentagon's band
- * thickens inward linearly with completion %, closing solid at 100% with a
- * crisp checkmark. Blocked projects at 0% show an amber dashed outline; a live
- * running timer adds a subtle Door-Blue beacon dot.
+ * Inline SVG, never a CSS clip-path: lists of these scroll, and a clip-path
+ * would get its own compositor layer that drifts out of step with the page.
+ * A running timer is not drawn here — rows wear the shared `RunningDot`.
  */
 import { useMemo } from 'react';
 
@@ -13,63 +15,51 @@ import type { ProjectStanding } from '../projects-model';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 import { pentagonPath } from './ProjectDot';
 
-const VIEWBOX = `${-PENTAGON_WIDTH / 2 - 0.12} -1.12 ${PENTAGON_WIDTH + 0.24} ${PENTAGON_HEIGHT + 0.24}`;
+/** The pentagon's box, with a little room for the dashed outline's stroke. */
+const PAD = 0.1;
+const VIEWBOX = `${-PENTAGON_WIDTH / 2 - PAD} ${-1 - PAD} ${PENTAGON_WIDTH + 2 * PAD} ${PENTAGON_HEIGHT + 2 * PAD}`;
 const OUTER_RING = pentagonRing(1);
+/** The tick inside a finished pentagon (the pentagon's centroid sits a little low). */
+const TICK = 'M -0.36 0.08 L -0.1 0.33 L 0.38 -0.17';
 
 export function ProjectEmblem({
   color,
   pct,
   standing,
-  size = 34,
-  isRunning = false,
+  size = 18,
 }: {
   color: string;
   pct: number;
   standing: ProjectStanding;
   size?: number;
-  isRunning?: boolean;
 }) {
-  const filled = standing === 'done' ? 100 : pct;
-  const band = useMemo(() => pentagonPath(filled), [filled]);
-  const strokeColor = standing === 'blocked' && filled <= 0 ? 'var(--px-amber)' : standing === 'done' ? 'var(--px-green)' : color;
-
+  const done = standing === 'done';
+  const waiting = standing === 'blocked' && pct <= 0;
+  const band = useMemo(() => pentagonPath(done ? 100 : pct), [done, pct]);
   return (
-    <span
-      className={`px-pj-emblem px-pj-emblem--${standing}${isRunning ? ' px-pj-emblem--run' : ''}`}
-      style={{ width: size, height: size, ['--pj-c' as string]: color }}
+    <svg
+      className="px-pj-emblem"
+      viewBox={VIEWBOX}
+      width={size}
+      height={(size * (PENTAGON_HEIGHT + 2 * PAD)) / (PENTAGON_WIDTH + 2 * PAD)}
       aria-hidden="true"
+      data-standing={standing}
     >
-      <svg viewBox={VIEWBOX} width={size} height={size}>
-        {/* Soft interior tint */}
+      {waiting ? (
         <path
           d={OUTER_RING}
-          fill={standing === 'done' ? 'var(--px-green)' : color}
-          fillOpacity={standing === 'done' ? 0.18 : 0.09}
+          fill="none"
+          stroke="var(--px-faint)"
+          strokeWidth={0.13}
+          strokeDasharray="0.24 0.18"
+          strokeLinejoin="round"
         />
-        {standing === 'blocked' && filled <= 0 ? (
-          <path
-            d={OUTER_RING}
-            fill="none"
-            stroke="var(--px-amber)"
-            strokeWidth={0.14}
-            strokeDasharray="0.26 0.2"
-            strokeLinejoin="round"
-          />
-        ) : (
-          <path d={band} fill={strokeColor} fillRule="evenodd" />
-        )}
-        {standing === 'done' && (
-          <path
-            d="M -0.34 0.04 L -0.08 0.30 L 0.40 -0.22"
-            fill="none"
-            stroke="#ffffff"
-            strokeWidth={0.22}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-      </svg>
-      {isRunning && <span className="px-pj-emblem-live" title="Timer running" />}
-    </span>
+      ) : (
+        <path d={band} fill={color} fillRule="evenodd" />
+      )}
+      {done && (
+        <path d={TICK} fill="none" stroke="#fff" strokeWidth={0.2} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
   );
 }

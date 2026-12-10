@@ -133,6 +133,9 @@ test('projects: editing project dates in the details panel moves it onto Timelin
   await expect(page.getByTestId('pj-detail-panel')).toBeVisible();
   await page.getByTestId('pj-detail-start').fill('2026-06-01');
   await page.getByTestId('pj-detail-due').fill('2026-07-15');
+  // the details card sits over the page: close it (Ok) before using the tabs
+  await page.getByTestId('pj-detail-done').click();
+  await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
   // switch to Timeline — the project now sits as a bar on the calendar runway
   await goto(page, 'timeline');
