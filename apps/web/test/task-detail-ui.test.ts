@@ -941,17 +941,26 @@ describe('closing', () => {
     expect(screen.getByTestId('td-error').textContent).toContain('already done');
   });
 
-  it('toggles universal pin with rounded pentagon icon (outline -> solid) via setNodeAttributes', async () => {
+  it('toggles universal pin (outline pentagon -> double pentagon) via setNodeAttributes', async () => {
     world({ attributes: { location: 'Studio' } });
     mount();
     openCard();
 
     const pinBtn = screen.getByTestId('td-pin');
     expect(pinBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(pinBtn.querySelector('svg')?.classList.contains('px-ic--solid')).toBe(false);
+    expect(pinBtn.querySelector('use')?.getAttribute('href')).toBe('#i-pentagon');
 
     await act(async () => fireEvent.click(pinBtn));
     expect(command('setNodeAttributes')).toHaveBeenCalledWith(task.id, { location: 'Studio', pinned: true });
+  });
+
+  it('a pinned task wears the double pentagon on its pin button', () => {
+    world({ attributes: { pinned: true } });
+    mount();
+    openCard();
+    const pinBtn = screen.getByTestId('td-pin');
+    expect(pinBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(pinBtn.querySelector('use')?.getAttribute('href')).toBe('#i-pinned');
   });
 });
 

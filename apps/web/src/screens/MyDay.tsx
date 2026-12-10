@@ -920,7 +920,7 @@ function CapturedRow({ activity, targets, newProject, commands, detail, onComple
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={activity} commands={commands} />
-          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pentagon" className="px-ic px-ic--solid" /></span>}
+          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
         </div>
       </div>
       <span className="px-due px-due--today"><Ic name="cal" />Today</span>
