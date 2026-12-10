@@ -71,6 +71,7 @@ import { EASE as CAL_EASE, planSize, planSlide, SIZE_MS, useCalMotion } from '..
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
+import { breakTakenText } from '../break';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { useRunningTaskIds } from '../components/RunningDot';
@@ -152,6 +153,14 @@ const blockPx = (ms: number, hourPx: number) => Math.min(HOURS * hourPx, Math.ma
 
 /** How far (px) a press has to travel before it counts as a drag, not a click. */
 const CLICK_SLOP = 4;
+/** Shortest an item is drawn, so it can still be seen and clicked. */
+const MIN_ITEM_PX = 16;
+/**
+ * …but a break is a record of time actually taken, so it is drawn at its true
+ * length: only a sliver this thin is added for one ended within moments (a 16px
+ * floor drew a 2-minute break as ~20 minutes, the planned length's size).
+ */
+const MIN_BREAK_PX = 6;
 /** A plain click on an empty slot proposes this long a stretch (a calendar's usual hour). */
 const CLICK_MINUTES = 60;
 /** A resize may stretch a block to the end of its day, past the last shown hour. */
@@ -607,15 +616,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // resize: drag a committed block's bottom edge to change its end (block.move).
   // The end follows the pointer and lands on the Settings snap grid — the same
   // lines a drop lands on — never shorter than one snap step, never past the
-  // end of the day. Independent of the move/create drag above.
-  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; bodyTop: number } | null>(null);
+  // end of the day. Independent of the move/create drag above. A press that never
+  // travels past CLICK_SLOP is a click on the edge and changes nothing: a jitter
+  // used to snap a short block out to a whole snap step.
+  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; bodyTop: number; originY: number } | null>(null);
   const [resizeEnd, setResizeEnd] = useState<Instant | null>(null);
   const resizeEndRef = useRef<Instant | null>(null);
   resizeEndRef.current = resizeEnd;
 
   useEffect(() => {
     if (!resize) return;
+    let moved = false;
     const onMove = (e: MouseEvent) => {
+      if (!moved && Math.abs(e.clientY - resize.originY) <= CLICK_SLOP) return;
+      moved = true;
       const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / hourPx) * 60) / snap) * snap);
       const minEnd = resize.startInstant + snap * MS_PER_MIN;
       setResizeEnd(asEpochMillis(Math.max(minEnd, localInstant(resize.date, GRID_START_HOUR, tz, endMin))));
@@ -790,14 +804,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * and drew up over the day header. `clipPx` is how much was cut off the top, so
    * a drag can still grab the item where it really is.
    */
-  function place(start: Instant, end: Instant, date: string): { top: number; height: number; clipPx: number } | null {
+  function place(start: Instant, end: Instant, date: string, minPx = MIN_ITEM_PX): { top: number; height: number; clipPx: number } | null {
     if (bucketDate(start, 0, tz) !== date) return null;
     const base = localInstant(date, GRID_START_HOUR, tz);
     const rawTop = ((start - base) / MS_PER_MIN / 60) * hourPx;
-    const rawBottom = rawTop + Math.max(16, ((end - start) / MS_PER_MIN / 60) * hourPx);
+    const rawBottom = rawTop + Math.max(minPx, ((end - start) / MS_PER_MIN / 60) * hourPx);
     if (rawBottom <= 0 || rawTop >= bodyHeight) return null; // wholly outside the shown hours
-    const top = Math.min(Math.max(0, rawTop), bodyHeight - 16);
-    const height = Math.max(16, Math.min(bodyHeight, rawBottom) - top);
+    const top = Math.min(Math.max(0, rawTop), bodyHeight - minPx);
+    const height = Math.max(minPx, Math.min(bodyHeight, rawBottom) - top);
     return { top, height, clipPx: top - rawTop };
   }
 
@@ -1406,7 +1420,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 {agenda.blocks.map((b) => {
                   const resizing = resize?.blockId === b.id && resizeEnd !== null;
                   const endForDisplay = resizing ? (resizeEnd as Instant) : b.endsAt;
-                  const p = place(b.startsAt, endForDisplay, date);
+                  // A break records the time actually taken: drawn at that length,
+                  // and neither moved nor stretched on the grid (a click selects it).
+                  const isBreak = b.blockKind === 'break';
+                  const movable = b.status === 'committed' && !b.anchored && !isBreak;
+                  const p = place(b.startsAt, endForDisplay, date, isBreak ? MIN_BREAK_PX : MIN_ITEM_PX);
                   if (p === null) return null;
                   const problems = problemsByBlock.get(b.id) ?? [];
                   const clash = conflictMessage(problems);
@@ -1438,6 +1456,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       data-conflict={clash ? 'true' : 'false'}
                       data-text-fit={fit}
                       data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
+                      title={isBreak ? `${b.title} · ${breakTakenText(b.endsAt - b.startsAt)} taken` : undefined}
                       style={{
                         top: p.top,
                         height: p.height,
@@ -1445,14 +1464,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         // with rather than under it — hiding its own caution.
                         left: `${(lane / laneCount) * 100}%`,
                         right: `${((laneCount - lane - 1) / laneCount) * 100}%`,
-                        cursor: b.anchored ? 'not-allowed' : 'grab',
+                        cursor: isBreak ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
                         outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
                       }}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
                         // a press on a placed block (to pick or to move it) closes a draft being named
                         settleDraft();
-                        if (b.status !== 'committed') return;
+                        // a break is a record: a press picks it (its click), never carries it
+                        if (b.status !== 'committed' || isBreak) return;
                         e.preventDefault();
                         startBlockDrag(b, e);
                       }}
@@ -1463,7 +1483,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     >
                       {/* the move grip: grab the top to carry it elsewhere (the
                           body drags too — the grip says where to hold it) */}
-                      {b.status === 'committed' && !b.anchored && (
+                      {movable && (
                         <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
                       )}
                       {resizing && fit !== 'none' && (
@@ -1499,7 +1519,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                           <button className="px-btn px-btn--danger" data-testid={tid(`reject-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.rejectSuggestion(b.id)}>✕</button>
                         </span>
                       )}
-                      {b.status === 'committed' && !b.anchored && (
+                      {movable && (
                         <div
                           className="px-cal-resize"
                           data-testid={tid(`resize-${b.id}`)}
@@ -1510,7 +1530,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                             e.preventDefault();
                             const body = e.currentTarget.closest('.px-cal-col-body');
                             const bodyTop = body ? body.getBoundingClientRect().top : 0;
-                            setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop });
+                            setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop, originY: e.clientY });
                             setResizeEnd(b.endsAt);
                           }}
                           // a release on the edge must not also count as a click on the block

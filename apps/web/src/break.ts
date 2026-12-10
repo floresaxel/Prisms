@@ -92,6 +92,12 @@ export function breakLogEnd(b: ActiveBreak, endAt: number): number {
   return b.startedAt + breakTakenMs(b, endAt);
 }
 
+/** How long a recorded break lasted, as its card and Agenda tile say it: "12m", or "<1m" for one ended at once. */
+export function breakTakenText(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  return m < 1 ? '<1m' : `${m}m`;
+}
+
 // --- persistence (this device, per account) ---------------------------------
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>;
