@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import type { Instant } from '@prisms/core';
 import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
 
+import { breakTakenText } from '../break';
 import { WhyButton } from './Why';
 
 const QUICK_DURATIONS = [
@@ -496,8 +497,10 @@ export function TimeblockEditCard({
     void commands.updateBlock({ id: block.id, note: noteDraft });
   };
 
+  /** A break's times are the record of when it was actually taken: shown, never rewritten. */
+  const timesFixed = block.anchored || isBreak;
   const applyTimes = (nextStart: number, nextEnd: number) => {
-    if (block.anchored || nextEnd <= nextStart) return;
+    if (timesFixed || nextEnd <= nextStart) return;
     void commands.moveBlock(block.id, toIso(date, nextStart), toIso(date, nextEnd));
   };
 
@@ -563,7 +566,7 @@ export function TimeblockEditCard({
 
       {isBreak && block.plannedMinutes !== null && (
         <div className="px-tb-hint" data-testid="tb-break-meta">
-          Logged break · {duration}m taken ({block.plannedMinutes}m planned)
+          Logged break · {breakTakenText(block.endsAt - block.startsAt)} taken ({block.plannedMinutes}m planned)
         </div>
       )}
 
@@ -645,7 +648,7 @@ export function TimeblockEditCard({
             type="time"
             className="px-input px-num"
             data-testid="tb-start"
-            disabled={block.anchored}
+            disabled={timesFixed}
             value={minsToTimeInput(startMin)}
             onChange={(e) => {
               const nextStart = parseTimeInput(e.target.value);
@@ -661,7 +664,7 @@ export function TimeblockEditCard({
             type="time"
             className="px-input px-num"
             data-testid="tb-end"
-            disabled={block.anchored}
+            disabled={timesFixed}
             value={minsToTimeInput(endMin)}
             onChange={(e) => {
               const nextEnd = parseTimeInput(e.target.value);
@@ -672,7 +675,7 @@ export function TimeblockEditCard({
         </label>
       </div>
 
-      {block.anchored ? (
+      {isBreak ? null : block.anchored ? (
         <div className="px-tb-hint">Time is locked. Unlock above to change start or end time.</div>
       ) : (
         <div className="px-tb-chips" aria-label="Quick duration">
