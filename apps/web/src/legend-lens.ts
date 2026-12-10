@@ -1,15 +1,17 @@
 /**
- * The lens on Tasks' Projects card (By project › List): glass over the card's
- * rows that shows which projects the list is showing now, and follows the
- * scroll. The rows under it are magnified, a fisheye with smooth shoulders, and
- * the rest give way a little so the first and last rows stay where they are.
+ * The lens on Tasks' Projects card (By project › List): an invisible glass of a
+ * fixed height over the card's rows that shows where the list is, gliding as it
+ * scrolls. It is seen only in what it does to the rows: magnified most at its
+ * middle (a dome), squeezed hard top to bottom and out of focus where they cross
+ * its rims (refraction), the rest giving way a little so the card's first and
+ * last rows stay where they are.
  *
- * Each row holds the share of itself that its section has on screen: a section
- * half scrolled out lights the half of its row on that side, so the glass slides
- * through the rows continuously as the list scrolls, not row by row. Rows lit
- * side by side merge into one strip. The card groups projects by vision while
- * the list may not, so what the list shows can be more than one run of rows —
- * each run gets its own strip.
+ * Where it sits: the scroll's progress picks a point down the window (its top at
+ * the start, its bottom at the end, so both ends of the list are reachable), and
+ * that point, found in its section, lands as far through the section's card row
+ * as it is through the section — continuous as the list scrolls. (The card groups
+ * projects by vision, the list may not: then the point moves between rows that
+ * aren't neighbours, and the lens glides there.)
  *
  * Pure geometry here (tested); `useLegendLens` drives it from the page.
  */
@@ -26,93 +28,85 @@ export interface LensSection {
 }
 
 /**
- * The part of each section's row that is on screen, in the sections' order: as
- * far through the row as the window's ends are through the section. A section
- * wholly off screen is an empty span at the row's edge on that side (above the
- * window: its bottom; below: its top), so it grows in from where the glass comes.
+ * The point down the window the lens follows: `progress` (0 at the list's top,
+ * 1 at its end) of the way from the window's top to its bottom.
  */
-export function rowShares(view: Span, sections: readonly LensSection[]): Span[] {
-  return sections.map(({ list, row }) => {
-    const h = list.bottom - list.top;
-    const rh = row.bottom - row.top;
-    if (h <= 0 || list.bottom <= view.top) return { top: row.bottom, bottom: row.bottom };
-    if (list.top >= view.bottom) return { top: row.top, bottom: row.top };
-    const f0 = Math.max(0, (view.top - list.top) / h);
-    const f1 = Math.min(1, (view.bottom - list.top) / h);
-    return { top: row.top + f0 * rh, bottom: row.top + f1 * rh };
-  });
+export function viewPoint(view: Span, progress: number): number {
+  const p = Math.min(1, Math.max(0, progress));
+  return view.top + p * (view.bottom - view.top);
 }
 
-/** The lit shares as strips: empty ones dropped, ones within `gap` px of each other merged. */
-export function mergeSpans(spans: readonly Span[], gap: number, minLen = 0.5): Span[] {
-  const lit = spans.filter((s) => s.bottom - s.top >= minLen).sort((a, b) => a.top - b.top);
-  const out: Span[] = [];
-  for (const s of lit) {
-    const prev = out[out.length - 1];
-    if (prev && s.top - prev.bottom <= gap) prev.bottom = Math.max(prev.bottom, s.bottom);
-    else out.push({ ...s });
+/** Where page point `y` falls on the card: as far through its section's row as it is through the section. */
+export function cardPoint(y: number, sections: readonly LensSection[]): number | null {
+  if (sections.length === 0) return null;
+  for (const s of sections) {
+    if (y >= s.list.top && y < s.list.bottom) {
+      const h = s.list.bottom - s.list.top;
+      const f = h > 0 ? (y - s.list.top) / h : 0;
+      return s.row.top + f * (s.row.bottom - s.row.top);
+    }
   }
-  return out;
+  // outside every section: the nearest end of the list
+  const first = sections.reduce((a, b) => (b.list.top < a.list.top ? b : a));
+  const last = sections.reduce((a, b) => (b.list.bottom > a.list.bottom ? b : a));
+  return y < first.list.top ? first.row.top : last.row.bottom;
 }
 
-/** A strip is never thinner than this (a row's height, about): a window inside one tall section still reads. */
-export function withMinHeight(span: Span, min: number, bounds: Span): Span {
-  const h = span.bottom - span.top;
-  if (h >= min) return span;
-  const mid = (span.top + span.bottom) / 2;
-  let top = mid - min / 2;
-  top = Math.max(bounds.top, Math.min(top, bounds.bottom - min));
-  return { top, bottom: top + min };
+/** The lens: `height` tall, centred on `center`, kept inside `bounds` (the card's rows). */
+export function lensAt(center: number, height: number, bounds: Span): Span {
+  const span = bounds.bottom - bounds.top;
+  if (span <= height) return { top: bounds.top + (span - height) / 2, bottom: bounds.top + (span + height) / 2 };
+  const top = Math.min(bounds.bottom - height, Math.max(bounds.top, center - height / 2));
+  return { top, bottom: top + height };
 }
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** How much the lenses hold `y`: 1 inside one, easing to 0 over `edge` px outside its ends. */
-export function lensWeight(y: number, lenses: readonly Span[], edge: number): number {
-  let w = 0;
-  for (const lens of lenses) {
-    if (y >= lens.top && y <= lens.bottom) return 1;
-    const d = y < lens.top ? lens.top - y : y - lens.bottom;
-    if (edge > 0) w = Math.max(w, 1 - smooth(d / edge));
-  }
-  return w;
-}
-
-/**
- * The rim, where light bends hardest: 0 inside a lens and far from one, rising
- * to 1 and back over the `edge` px just outside each of its ends (a sine hump).
- */
-export function rimWeight(y: number, lenses: readonly Span[], edge: number): number {
-  let r = 0;
-  if (edge <= 0) return 0;
-  for (const lens of lenses) {
-    if (y >= lens.top && y <= lens.bottom) return 0;
-    const d = y < lens.top ? lens.top - y : y - lens.bottom;
-    if (d < edge) r = Math.max(r, Math.sin((Math.PI * d) / edge));
-  }
-  return r;
-}
-
 export interface LensOptions {
-  /** How much bigger a row fully under the lens is (0.09 = 9%). */
+  /** How much bigger a row at the lens's middle is (0.16 = 16%). */
   gain: number;
+  /** How much less the lens magnifies at its rims than at its middle (0.4: the rims at 60%). */
+  dome: number;
   /** The shoulder: how far outside the lens the magnification eases off, px. */
   edge: number;
-  /** How much the rim squeezes what passes it, top to bottom (0.25 = to 75%). */
-  rim?: number;
+  /** How hard a rim squeezes what crosses it, top to bottom (0.4 = down to 60%, before the magnification). */
+  rim: number;
+  /** How wide each rim's band of refraction is, px (centred on the rim). */
+  rimWidth: number;
+}
+
+/** How much the lens magnifies at `y`: a dome inside (1 at its middle), easing to 0 over the shoulder outside. */
+export function lensWeight(y: number, lens: Span, o: Pick<LensOptions, 'dome' | 'edge'>): number {
+  const half = (lens.bottom - lens.top) / 2;
+  const mid = lens.top + half;
+  const d = Math.abs(y - mid);
+  if (d <= half) {
+    const t = half > 0 ? d / half : 0;
+    return 1 - o.dome * t * t;
+  }
+  const rimW = 1 - o.dome;
+  return o.edge > 0 ? rimW * (1 - smooth((d - half) / o.edge)) : 0;
+}
+
+/** The rims, where light bends hardest: a smooth hump centred on each, `width` wide; 0 elsewhere. */
+export function rimWeight(y: number, lens: Span, width: number): number {
+  if (width <= 0) return 0;
+  const d = Math.min(Math.abs(y - lens.top), Math.abs(y - lens.bottom));
+  const t = d / (width / 2);
+  if (t >= 1) return 0;
+  const c = Math.cos((Math.PI / 2) * t);
+  return c * c;
 }
 
 /**
- * The fisheye: the card's content [0, height] stretched where the lenses are,
- * pinched at their rims (refraction: a row crossing one is squeezed top to
- * bottom) and squeezed evenly elsewhere, so both ends stay put. Returns a map
- * from where a point is to where it is drawn, its magnification there (`scale`,
- * across) and how much it is stretched top to bottom (`stretch`: the map's slope).
+ * The fisheye: the card's content [0, height] stretched under the lens, pinched
+ * at its rims and squeezed evenly elsewhere, so both ends stay put. Returns a map
+ * from where a point is to where it is drawn, its magnification across (`scale`)
+ * and how much it is stretched top to bottom (`stretch`, the map's slope).
  */
-export function lensField(height: number, lenses: readonly Span[], o: LensOptions): { at: (y: number) => number; scale: (y: number) => number; stretch: (y: number) => number } {
+export function lensField(height: number, lens: Span, o: LensOptions): { at: (y: number) => number; scale: (y: number) => number; stretch: (y: number) => number } {
   const n = Math.max(1, Math.ceil(height));
-  const rim = o.rim ?? 0;
-  const local = (y: number) => o.gain * lensWeight(y, lenses, o.edge) - rim * rimWeight(y, lenses, o.edge);
+  const local = (y: number) => o.gain * lensWeight(y, lens, o) - o.rim * rimWeight(y, lens, o.rimWidth);
   // cumulative extra length, 1 px steps (cheap: a card is a few hundred px)
   const cum = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) cum[i + 1] = cum[i]! + local(i + 0.5);
@@ -126,10 +120,23 @@ export function lensField(height: number, lenses: readonly Span[], o: LensOption
   };
   return {
     at: (y) => y + extra(y) - squeeze * y,
-    // across, only the lens magnifies (there's room); top to bottom, the map's own slope
-    scale: (y) => 1 + o.gain * lensWeight(y, lenses, o.edge),
+    // across, only the dome magnifies (there's room); top to bottom, the map's own slope
+    scale: (y) => 1 + o.gain * lensWeight(y, lens, o),
     stretch: (y) => 1 + local(y) - squeeze,
   };
+}
+
+/**
+ * One frame of a critically damped spring from `pos` (moving at `vel` px/ms)
+ * toward `target`: it glides — a new target bends its path rather than kicking
+ * it, as plain easing would on every scroll step. `omega` is its stiffness (/ms).
+ */
+export function springStep(pos: number, vel: number, target: number, dt: number, omega: number): { pos: number; vel: number } {
+  if (omega <= 0) return { pos: target, vel: 0 };
+  const x = pos - target;
+  const e = Math.exp(-omega * dt);
+  const a = vel + omega * x;
+  return { pos: target + (x + a * dt) * e, vel: (vel - omega * a * dt) * e };
 }
 
 /** One frame of easing `cur` toward `want`, time constant `tau` ms (0 = at once). */
