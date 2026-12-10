@@ -52,8 +52,12 @@ export const PILL_EXIT_MS = 260;
  * wait the pill would blink out and back in across that gap.
  */
 const PILL_LEAVE_DELAY_MS = 80;
-/** How long the outgoing content of a running ⇄ break switch lingers under the new. */
-const PILL_GHOST_MS = 200;
+/**
+ * How long a running ⇄ break switch lasts: the outgoing content fades out, the tab
+ * resizes empty, then the new content fades in (theme.css `.px-pill-inner--swap`,
+ * 200 ms delay + 130 ms). The ghost and the swap class stay until the end of it.
+ */
+const PILL_GHOST_MS = 340;
 /** The pill's border, both sides (1.5px each) — added to its content's width. */
 const PILL_BORDER_PX = 3;
 
@@ -154,7 +158,9 @@ export function GlobalTimer() {
   const [ghost, setGhost] = useState<PillView | null>(null);
   const before = useRef<PillView | null>(null);
   const kind = current?.kind ?? null;
-  useEffect(() => {
+  // a LAYOUT effect: the swap class must be on before the new content is first painted,
+  // or that first frame shows it at full opacity, crammed into the old width
+  useLayoutEffect(() => {
     const was = before.current;
     if (current && was && was.kind !== current.kind && !reducedMotion()) {
       setGhost(was);
