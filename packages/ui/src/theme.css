@@ -4326,32 +4326,25 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
    give way. A strip per run of rows (the list may not keep the card's vision order), in
    a layer over the rows (never in the way of a click); each placed and sized every frame
    from JS (transform + height). It fades in only while the list has more than fits.
-   Mostly light, not a thing: no outline, no tint, no shadow cast — the card's full width,
-   with a rounded bevel at the top and bottom (a thin shade at the very edge, a line of
-   light just inside it, a soft shade curving away), and the rows passing under a bevel
-   softened a touch, as the list ends soften theirs. */
+   The glass itself is invisible — no outline, tint, line or shadow: it shows only in
+   what it does to the rows, as the list ends do. Inside, they are magnified; crossing a
+   rim, they are squeezed top to bottom (useLegendLens: refraction) and go out of focus,
+   most right at the rim and fading both ways, so no edge is ever drawn. */
 .px-proj-lens-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 2; pointer-events: none; }
 .px-proj-lens {
   position: absolute; left: 0; right: 0; top: 0; height: 0;
   pointer-events: none; opacity: 0;
-  --px-lens-bevel: 9px;
-  background:
-    linear-gradient(180deg,
-      rgba(16, 24, 40, 0.07) 0, rgba(255, 255, 255, 0.95) 1.5px, rgba(255, 255, 255, 0.5) 3px,
-      rgba(16, 24, 40, 0.028) 5px, rgba(16, 24, 40, 0) var(--px-lens-bevel)) top / 100% var(--px-lens-bevel) no-repeat,
-    linear-gradient(0deg,
-      rgba(16, 24, 40, 0.08) 0, rgba(255, 255, 255, 0.9) 1.5px, rgba(255, 255, 255, 0.45) 3px,
-      rgba(16, 24, 40, 0.03) 5px, rgba(16, 24, 40, 0) var(--px-lens-bevel)) bottom / 100% var(--px-lens-bevel) no-repeat,
-    rgba(255, 255, 255, 0.06);
+  --px-lens-rim: 14px;
 }
-/* the bevels bend the light: what passes under them goes slightly out of focus, most at the very edge */
 .px-proj-lens::before,
 .px-proj-lens::after {
-  content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-bevel); pointer-events: none;
-  -webkit-backdrop-filter: blur(1.1px); backdrop-filter: blur(1.1px);
+  content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
+  -webkit-backdrop-filter: blur(1.6px); backdrop-filter: blur(1.6px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
 }
-.px-proj-lens::before { top: 0; -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent); }
-.px-proj-lens::after { bottom: 0; -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent); }
+.px-proj-lens::before { top: calc(var(--px-lens-rim) / -2); }
+.px-proj-lens::after { bottom: calc(var(--px-lens-rim) / -2); }
 /* (the rows, not their vision groups, are positioned: the rail stays their offsetParent) */
 .px-proj-legend--rail .px-proj-legend-item,
 .px-proj-legend--rail .px-proj-legend-v { position: relative; z-index: 1; }

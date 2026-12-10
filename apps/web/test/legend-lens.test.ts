@@ -72,8 +72,23 @@ describe('lensField', () => {
   });
   it('magnifies under the lens and squeezes a little elsewhere', () => {
     expect(f.scale(130)).toBeGreaterThan(1.05);
-    expect(f.scale(20)).toBeLessThan(1);
-    expect(f.scale(20)).toBeGreaterThan(0.97);
+    expect(f.stretch(130)).toBeGreaterThan(1.05);
+    expect(f.scale(20)).toBe(1);
+    expect(f.stretch(20)).toBeLessThan(1);
+    expect(f.stretch(20)).toBeGreaterThan(0.97);
+  });
+  it('the rim refracts: a row crossing it is squeezed top to bottom, more than across', () => {
+    const r = lensField(300, [{ top: 100, bottom: 160 }], { gain: 0.1, edge: 16, rim: 0.3 });
+    expect(r.stretch(168)).toBeLessThan(0.85);
+    expect(r.stretch(168)).toBeLessThan(r.scale(168));
+    expect(r.stretch(130)).toBeGreaterThan(1.05);
+    expect(r.at(0)).toBeCloseTo(0);
+    expect(r.at(300)).toBeCloseTo(300, 5);
+    let prev = -Infinity;
+    for (let y = 0; y <= 300; y += 2) {
+      expect(r.at(y)).toBeGreaterThan(prev);
+      prev = r.at(y);
+    }
   });
   it('spreads the lens: rows inside move apart', () => {
     expect(f.at(160) - f.at(100)).toBeGreaterThan(60 * 1.05);

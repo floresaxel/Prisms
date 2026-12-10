@@ -78,23 +78,44 @@ export function lensWeight(y: number, lenses: readonly Span[], edge: number): nu
   return w;
 }
 
+/**
+ * The rim, where light bends hardest: 0 inside a lens and far from one, rising
+ * to 1 and back over the `edge` px just outside each of its ends (a sine hump).
+ */
+export function rimWeight(y: number, lenses: readonly Span[], edge: number): number {
+  let r = 0;
+  if (edge <= 0) return 0;
+  for (const lens of lenses) {
+    if (y >= lens.top && y <= lens.bottom) return 0;
+    const d = y < lens.top ? lens.top - y : y - lens.bottom;
+    if (d < edge) r = Math.max(r, Math.sin((Math.PI * d) / edge));
+  }
+  return r;
+}
+
 export interface LensOptions {
   /** How much bigger a row fully under the lens is (0.09 = 9%). */
   gain: number;
   /** The shoulder: how far outside the lens the magnification eases off, px. */
   edge: number;
+  /** How much the rim squeezes what passes it, top to bottom (0.25 = to 75%). */
+  rim?: number;
 }
 
 /**
- * The fisheye: the card's content [0, height] stretched where the lenses are and
- * squeezed evenly elsewhere, so both ends stay put. Returns a map from where a
- * point is to where it is drawn, and the local scale there.
+ * The fisheye: the card's content [0, height] stretched where the lenses are,
+ * pinched at their rims (refraction: a row crossing one is squeezed top to
+ * bottom) and squeezed evenly elsewhere, so both ends stay put. Returns a map
+ * from where a point is to where it is drawn, its magnification there (`scale`,
+ * across) and how much it is stretched top to bottom (`stretch`: the map's slope).
  */
-export function lensField(height: number, lenses: readonly Span[], o: LensOptions): { at: (y: number) => number; scale: (y: number) => number } {
+export function lensField(height: number, lenses: readonly Span[], o: LensOptions): { at: (y: number) => number; scale: (y: number) => number; stretch: (y: number) => number } {
   const n = Math.max(1, Math.ceil(height));
+  const rim = o.rim ?? 0;
+  const local = (y: number) => o.gain * lensWeight(y, lenses, o.edge) - rim * rimWeight(y, lenses, o.edge);
   // cumulative extra length, 1 px steps (cheap: a card is a few hundred px)
   const cum = new Float64Array(n + 1);
-  for (let i = 0; i < n; i++) cum[i + 1] = cum[i]! + o.gain * lensWeight(i + 0.5, lenses, o.edge);
+  for (let i = 0; i < n; i++) cum[i + 1] = cum[i]! + local(i + 0.5);
   const total = cum[n]!;
   const squeeze = height > 0 ? total / height : 0;
   const extra = (y: number) => {
@@ -105,7 +126,9 @@ export function lensField(height: number, lenses: readonly Span[], o: LensOption
   };
   return {
     at: (y) => y + extra(y) - squeeze * y,
-    scale: (y) => 1 + o.gain * lensWeight(y, lenses, o.edge) - squeeze,
+    // across, only the lens magnifies (there's room); top to bottom, the map's own slope
+    scale: (y) => 1 + o.gain * lensWeight(y, lenses, o.edge),
+    stretch: (y) => 1 + local(y) - squeeze,
   };
 }
 

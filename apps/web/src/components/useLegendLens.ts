@@ -6,6 +6,13 @@ import { easeToward, lensField, mergeSpans, rowShares, withMinHeight, type LensS
 const GAIN = 0.09;
 /** The lens's shoulders, px: the magnification eases off over this much either side. */
 const EDGE = 18;
+/** How hard the rim refracts: a row crossing it is squeezed top to bottom by up to this much. */
+const RIM = 0.22;
+/** The lens is there only while the list is being scrolled: it goes this long after the last move. */
+const IDLE_MS = 700;
+/** It comes in quickly as a scroll starts and goes gently (ms time constants). */
+const FADE_IN_TAU = 90;
+const FADE_OUT_TAU = 200;
 /** How quickly the lens follows the scroll (ms time constant): smooth, not floaty. */
 const TAU = 70;
 /** A strip is at least a row tall. */
@@ -51,7 +58,12 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     const want = new Map<string, Span>();
     const cur = new Map<string, Span>();
     let shown = 0;
-    let wantShown = 0;
+    /** the whole list is on screen: nothing to point out */
+    let fits = true;
+    /** the list is being scrolled now (until IDLE_MS after its last move) */
+    let active = false;
+    let idle = 0;
+    const wantShown = () => (active && !fits ? 1 : 0);
     let follow = false;
     let raf = 0;
     let last = 0;
@@ -96,7 +108,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       });
       for (const id of Array.from(cur.keys())) if (!want.has(id)) cur.delete(id);
       // the whole list on screen: nothing to point out
-      wantShown = all ? 0 : 1;
+      fits = all;
     };
 
     const stripAt = (i: number): HTMLElement => {
@@ -115,12 +127,15 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       const lit = mergeSpans(Array.from(cur.values()), MERGE_GAP);
       const bounds = rows.length ? { top: rows[0]!.top, bottom: rows[rows.length - 1]!.bottom } : { top: 0, bottom: height };
       const lenses = lit.map((s) => withMinHeight(s, MIN_PX, bounds));
-      const f = lensField(height, lenses, { gain: GAIN * shown, edge: EDGE });
+      const f = lensField(height, lenses, { gain: GAIN * shown, edge: EDGE, rim: RIM * shown });
       for (const r of rows) {
         const mid = (r.top + r.bottom) / 2;
         const dy = f.at(mid) - mid;
-        const sc = f.scale(mid);
-        r.el.style.transform = Math.abs(dy) < 0.01 && Math.abs(sc - 1) < 0.0005 ? '' : `translateY(${dy.toFixed(2)}px) scale(${sc.toFixed(4)})`;
+        const sx = f.scale(mid);
+        const sy = f.stretch(mid);
+        r.el.style.transform = Math.abs(dy) < 0.01 && Math.abs(sx - 1) < 0.0005 && Math.abs(sy - 1) < 0.0005
+          ? ''
+          : `translateY(${dy.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
         if (r.id !== null) {
           const s = cur.get(r.id);
           if (shown > 0.5 && s && s.bottom - s.top > (r.bottom - r.top) / 2) r.el.dataset.lens = 'in';
@@ -170,9 +185,11 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
           cur.set(id, { top, bottom });
         } else cur.set(id, { ...w });
       }
-      shown = easeToward(shown, wantShown, dt, reducedMotion() ? 0 : 120);
-      if (Math.abs(shown - wantShown) > 0.004) moving = true;
-      else shown = wantShown;
+      // in quickly as the scroll starts, out gently once it has stopped
+      const ws = wantShown();
+      shown = easeToward(shown, ws, dt, reducedMotion() ? 0 : ws > shown ? FADE_IN_TAU : FADE_OUT_TAU);
+      if (Math.abs(shown - ws) > 0.003) moving = true;
+      else shown = ws;
       paint();
       keepInView(dt);
       if (moving) raf = requestAnimationFrame(frame);
@@ -184,7 +201,16 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     };
     const onScroll = () => {
       follow = true;
+      active = true;
+      window.clearTimeout(idle);
+      idle = window.setTimeout(() => {
+        active = false;
+        kick();
+      }, IDLE_MS);
+      const wasGone = shown < 0.02;
       measureTarget();
+      // coming back after a rest: appear where the list is now, not slide over from where it was
+      if (wasGone) for (const [id, w] of want) cur.set(id, { ...w });
       kick();
     };
     // the card scrolled by hand: stop steering it until the list moves again
@@ -213,6 +239,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(idle);
       scroller.removeEventListener('scroll', onScroll);
       navEl.removeEventListener('wheel', onCardScroll);
       navEl.removeEventListener('touchstart', onCardScroll);
