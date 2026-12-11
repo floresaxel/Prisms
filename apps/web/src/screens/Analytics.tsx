@@ -142,7 +142,6 @@ export function Analytics() {
       <div className="px-an-sec" aria-labelledby="an-sec-time">
         <div className="px-an-sechead">
           <h2 id="an-sec-time" className="px-an-sectitle">Time &amp; effort</h2>
-          <span className="px-an-secsub">Cumulative logged hours across visions and projects, plus recent daily activity</span>
         </div>
         <div className="px-an-stack">
           <VisionHoursCard now={now} tree={tree} hydrated={sessionHydrated} />
