@@ -430,6 +430,8 @@ function VisionDetail({
             dueDate: spec.dueDate,
             estimateMinutes: spec.estimateMinutes ?? undefined,
             attributes: spec.attributes,
+            // a copy is exact: its steps come over with copyRoadmapExtras, not the project's defaults
+            projectDefaults: false,
           });
         }
       }

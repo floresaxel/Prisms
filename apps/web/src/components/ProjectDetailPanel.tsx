@@ -28,7 +28,23 @@ import {
   type Node,
   type TreeIndex,
 } from '@prisms/core';
-import { Ic, Modal, newId, type IconName, type PrismsCommands } from '@prisms/ui';
+import {
+  DURATION_MAX,
+  DURATION_UNITS,
+  durationEndDate,
+  hasTaskDefaults,
+  Ic,
+  isDurationAmount,
+  Modal,
+  newId,
+  readTaskDefaults,
+  withDurationEstimate,
+  withTaskDefaults,
+  type DurationUnit,
+  type IconName,
+  type PrismsCommands,
+  type TaskDefaults,
+} from '@prisms/ui';
 
 import { formatMinutes } from '../format';
 import {
@@ -200,13 +216,46 @@ function ProjectDetailBody({
   // `node.set_attributes` replaces the whole bag: keep the latest bag here across
   // quick edits so one never drops a sibling's change before sync catches up.
   const attrsRef = useRef<{ attrs: Record<string, unknown>; at: number } | null>(null);
-  const patchDetails = (patch: Partial<ProjectDetails>) => {
+  const patchAttrs = (change: (base: Record<string, unknown>) => Record<string, unknown>) => {
     const cached = attrsRef.current;
     const base = cached && Date.now() - cached.at < 8000 ? cached.attrs : { ...project.node.attributes };
-    const next = withProjectDetails(base, patch);
+    const next = change(base);
     attrsRef.current = { attrs: next, at: Date.now() };
     run(() => commands.setNodeAttributes(project.id, next));
   };
+  const patchDetails = (patch: Partial<ProjectDetails>) => patchAttrs((base) => withProjectDetails(base, patch));
+  /** A patch, or a function of the latest defaults (so quick edits — two steps added in a row — build on each other). */
+  const patchTaskDefaults = (patch: TaskDefaultsPatch) =>
+    patchAttrs((base) => withTaskDefaults(base, typeof patch === 'function' ? patch(readTaskDefaults(base)) : patch));
+
+  // ── estimated duration: a whole number of days / weeks / months ──
+  const [durAmount, setDurAmount] = useState(project.durationEstimate ? String(project.durationEstimate.amount) : '');
+  const [durUnit, setDurUnit] = useState<DurationUnit>(project.durationEstimate?.unit ?? 'weeks');
+  const durEditing = useRef(false);
+  useEffect(() => {
+    if (durEditing.current) return;
+    setDurAmount(project.durationEstimate ? String(project.durationEstimate.amount) : '');
+    if (project.durationEstimate) setDurUnit(project.durationEstimate.unit);
+  }, [project.durationEstimate]);
+  function saveDuration(amountText: string, unit: DurationUnit) {
+    durEditing.current = false;
+    const t = amountText.trim();
+    const current = project.durationEstimate;
+    if (t === '') {
+      if (current) patchAttrs((base) => withDurationEstimate(base, null));
+      return;
+    }
+    const amount = Number(t);
+    if (!isDurationAmount(amount)) {
+      setDurAmount(current ? String(current.amount) : '');
+      return;
+    }
+    if (current && current.amount === amount && current.unit === unit) return;
+    patchAttrs((base) => withDurationEstimate(base, { amount, unit }));
+  }
+  const durationEnd =
+    project.durationEstimate && project.node.start_date ? durationEndDate(project.node.start_date, project.durationEstimate) : null;
+  const durationPastTarget = durationEnd !== null && project.node.due_date !== null && durationEnd > project.node.due_date;
 
   // ── title: a one-row textarea that grows to as many lines as the name wraps to ──
   const [title, setTitle] = useState(project.node.title);
@@ -546,6 +595,57 @@ function ProjectDetailBody({
           )}
         </Prop>
 
+        <Prop icon="gantt" label="Estimated duration" htmlFor="pj-detail-duration">
+          <input
+            id="pj-detail-duration"
+            className="px-td-in px-td-hours"
+            data-testid="pj-detail-duration"
+            inputMode="numeric"
+            placeholder="—"
+            maxLength={String(DURATION_MAX).length}
+            value={durAmount}
+            onFocus={() => (durEditing.current = true)}
+            onChange={(e) => setDurAmount(e.target.value.replace(/\D/g, ''))}
+            onBlur={() => saveDuration(durAmount, durUnit)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape' && durAmount !== (project.durationEstimate ? String(project.durationEstimate.amount) : '')) {
+                e.stopPropagation();
+                setDurAmount(project.durationEstimate ? String(project.durationEstimate.amount) : '');
+              }
+            }}
+          />
+          <select
+            className="px-td-in"
+            data-testid="pj-detail-duration-unit"
+            aria-label="Duration unit"
+            value={durUnit}
+            onChange={(e) => {
+              const unit = e.target.value as DurationUnit;
+              setDurUnit(unit);
+              if (durAmount.trim() !== '') saveDuration(durAmount, unit);
+            }}
+          >
+            {DURATION_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {durAmount === '1' ? u.slice(0, -1) : u}
+              </option>
+            ))}
+          </select>
+          {project.durationEstimate &&
+            (durationEnd ? (
+              <span className={`px-td-note${durationPastTarget ? ' px-td-note--over' : ''}`} data-testid="pj-detail-duration-note">
+                {durationPastTarget ? `ends ${formatShortDate(durationEnd)} — after the target date` : `ends ${formatShortDate(durationEnd)} from its start`}
+              </span>
+            ) : (
+              <span className="px-td-note" data-testid="pj-detail-duration-note">
+                from its start date
+              </span>
+            ))}
+        </Prop>
+
         <Prop icon="clock" label="Hours budget" htmlFor="pj-detail-budget">
           <input
             id="pj-detail-budget"
@@ -611,6 +711,8 @@ function ProjectDetailBody({
           onCommit={(v) => run(() => commands.setDescription(project.id, v.trimEnd()))}
         />
       </div>
+
+      <TaskDefaultsSection defaults={project.taskDefaults} onPatch={patchTaskDefaults} />
 
       <div className="px-td-sec">
         <div className="px-td-sec-h">
@@ -973,6 +1075,162 @@ function ProjectDetailBody({
         <button type="button" className="px-btn px-btn--primary" data-testid="pj-detail-done" onClick={onClose}>
           Ok
         </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Task defaults: what every new task in the project starts with. Each field left
+ * blank reads "per task" — tasks set it themselves, as before. A filled-in field
+ * pre-fills new tasks (created here or assigned here from the Inbox); a task's
+ * own value always wins, and existing tasks are not touched.
+ */
+type TaskDefaultsPatch = Partial<TaskDefaults> | ((current: TaskDefaults) => Partial<TaskDefaults>);
+
+function TaskDefaultsSection({ defaults, onPatch }: { defaults: TaskDefaults; onPatch: (patch: TaskDefaultsPatch) => void }) {
+  const [hours, setHours] = useState(hoursText(defaults.estimateMinutes));
+  const hoursEditing = useRef(false);
+  useEffect(() => {
+    if (!hoursEditing.current) setHours(hoursText(defaults.estimateMinutes));
+  }, [defaults.estimateMinutes]);
+  function saveHours() {
+    hoursEditing.current = false;
+    const t = hours.trim().replace(',', '.');
+    if (t === '') {
+      if (defaults.estimateMinutes !== null) onPatch({ estimateMinutes: null });
+      return;
+    }
+    const h = Number(t);
+    if (!Number.isFinite(h) || h <= 0) {
+      setHours(hoursText(defaults.estimateMinutes));
+      return;
+    }
+    const minutes = Math.max(1, Math.round(h * 60));
+    if (minutes !== defaults.estimateMinutes) onPatch({ estimateMinutes: minutes });
+  }
+
+  const [stepDraft, setStepDraft] = useState('');
+  function addStep(e: FormEvent) {
+    e.preventDefault();
+    const t = stepDraft.trim();
+    if (!t) return;
+    onPatch((cur) => ({ steps: [...cur.steps, t] }));
+    setStepDraft('');
+  }
+  const set = hasTaskDefaults(defaults);
+
+  return (
+    <div className="px-td-sec" data-testid="pj-task-defaults">
+      <div className="px-td-sec-h">
+        <Ic name="sliders" />
+        Task defaults
+        {set && <span className="px-td-count">new tasks start with these</span>}
+      </div>
+      <p className="px-td-hint px-pjd-defaults-hint">
+        Fill a field in and every new task in this project starts with it. Leave it blank to set it per task.
+      </p>
+      <div className="px-td-props px-pjd-defaults">
+        <Prop icon="clock" label="Duration" htmlFor="pj-default-hours">
+          <input
+            id="pj-default-hours"
+            className="px-td-in px-td-hours"
+            data-testid="pj-default-hours"
+            inputMode="decimal"
+            placeholder="per task"
+            value={hours}
+            onFocus={() => (hoursEditing.current = true)}
+            onChange={(e) => setHours(e.target.value)}
+            onBlur={saveHours}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape' && hours !== hoursText(defaults.estimateMinutes)) {
+                e.stopPropagation();
+                setHours(hoursText(defaults.estimateMinutes));
+              }
+            }}
+          />
+          <span className="px-td-unit">hours each</span>
+        </Prop>
+
+        <Prop icon="pin" label="Location" htmlFor="pj-default-location">
+          <CommitField
+            id="pj-default-location"
+            label="Default location"
+            className="px-td-in px-td-in--grow"
+            value={defaults.location}
+            placeholder="per task"
+            onCommit={(v) => onPatch({ location: v.trim() })}
+          />
+        </Prop>
+
+        <Prop icon="note" label="Details" htmlFor="pj-default-details">
+          <CommitField
+            id="pj-default-details"
+            label="Default details"
+            multiline
+            rows={Math.min(8, Math.max(2, defaults.description.split('\n').length + 1))}
+            className="px-td-in px-td-desc"
+            value={defaults.description}
+            placeholder="per task"
+            onCommit={(v) => onPatch({ description: v.trimEnd() })}
+          />
+        </Prop>
+
+        <Prop icon="tasklist" label="Steps" htmlFor="pj-default-step-new">
+          <div className="px-pjd-defsteps">
+            {defaults.steps.length > 0 && (
+              <ol className="px-pjd-defsteps-list" data-testid="pj-default-steps">
+                {defaults.steps.map((s, i) => (
+                  <li key={`${i}:${s}`} className="px-pjd-ms-row">
+                    <span className="px-pjd-defsteps-n">{i + 1}</span>
+                    <CommitField
+                      id={`pj-default-step-${i}`}
+                      label={`Default step ${i + 1}`}
+                      className="px-pjd-ms-title"
+                      value={s}
+                      onCommit={(t) => {
+                        const clean = t.trim();
+                        onPatch((cur) => ({ steps: clean ? cur.steps.map((x, j) => (j === i ? clean : x)) : cur.steps.filter((_, j) => j !== i) }));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="px-td-ib px-td-ib--danger"
+                      aria-label={`Remove default step ${s}`}
+                      onClick={() => onPatch((cur) => ({ steps: cur.steps.filter((_, j) => j !== i) }))}
+                    >
+                      <Ic name="x" />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <form className="px-addstep px-pjd-ms-add" onSubmit={addStep}>
+              <input
+                id="pj-default-step-new"
+                data-testid="pj-default-step-new"
+                aria-label="Add a default step"
+                placeholder={defaults.steps.length === 0 ? 'per task' : 'Add a step — Enter to save'}
+                value={stepDraft}
+                onChange={(e) => setStepDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && stepDraft !== '') {
+                    e.stopPropagation();
+                    setStepDraft('');
+                  }
+                }}
+              />
+              {stepDraft.trim() !== '' && (
+                <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-default-step-add">
+                  Add
+                </button>
+              )}
+            </form>
+          </div>
+        </Prop>
       </div>
     </div>
   );

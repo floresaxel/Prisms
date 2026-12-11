@@ -86,6 +86,25 @@ export {
   type HorizonUnit,
   type VisionHorizon,
 } from './format';
+export {
+  EMPTY_TASK_DEFAULTS,
+  TASK_DEFAULT_LIMITS,
+  readTaskDefaults,
+  hasTaskDefaults,
+  withTaskDefaults,
+  applyTaskDefaults,
+  DURATION_UNITS,
+  DURATION_MAX,
+  isDurationAmount,
+  readDurationEstimate,
+  withDurationEstimate,
+  formatDuration,
+  durationEndDate,
+  type TaskDefaults,
+  type DefaultedTaskFields,
+  type DurationUnit,
+  type DurationEstimate,
+} from './project-defaults';
 
 // two-layer client store (1.3 §7.2, R15) — M0 spike
 export {

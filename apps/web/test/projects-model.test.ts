@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { buildTreeIndex } from '@prisms/core';
+
 import {
   buildLandscapeLayout,
   buildProjectsPortfolio,
@@ -72,6 +74,26 @@ describe('projects portfolio rollup', () => {
     expect(portfolio.byId.get(ids.p7.id)!.standing).toBe('empty');
     expect(portfolio.byId.get(ids.p3.id)!.milestones.length).toBe(1);
     expect(portfolio.byId.get(ids.p3.id)!.milestones[0]!.title).toBe('Opening');
+  });
+
+  it('a start date + estimated duration (no target date) gives the span its expected end', () => {
+    const fx = roadmapFixture();
+    const p7 = fx.ids.p7;
+    const rows = fx.rows.map((n) =>
+      n.id === p7.id
+        ? {
+            ...n,
+            start_date: '2026-06-01',
+            due_date: null,
+            attributes: { duration_estimate: { amount: 2, unit: 'weeks' }, task_defaults: { location: 'Lab' } },
+          }
+        : n,
+    );
+    const portfolio = buildProjectsPortfolio({ tree: buildTreeIndex(rows), edges: fx.edges, todayDate: '2026-06-03' });
+    const p = portfolio.byId.get(p7.id)!;
+    expect(p.durationEstimate).toEqual({ amount: 2, unit: 'weeks' });
+    expect(p.span).toEqual({ start: '2026-06-01', end: '2026-06-14', inferred: true });
+    expect(p.taskDefaults.location).toBe('Lab');
   });
 
   it('filters and groups projects by vision and standing', () => {
