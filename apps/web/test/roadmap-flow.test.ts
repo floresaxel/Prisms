@@ -22,6 +22,7 @@ import {
   type FlowOutcome,
 } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
+import { buildOpen } from '../src/roadmap-open';
 
 import { roadmapFixture } from './util/roadmap-fixture';
 
@@ -124,6 +125,18 @@ describe('the structured layout', () => {
     ]);
     expect(flow.capX).toBeGreaterThan(Math.max(...flow.cards.map((c) => c.x + S.W)));
     expect(flow.thX).toBeGreaterThan(flow.capX);
+  });
+
+  it('is the same board whether or not it is told that nothing is open', () => {
+    const { model, flow } = setup();
+    const none: ReadonlySet<string> = new Set();
+    const shut = buildFlow(model, OUTCOMES, buildOpen(model, none, none, none), new Map());
+    expect(shut.lanes).toEqual(flow.lanes);
+    expect(shut.cards).toEqual(flow.cards);
+    expect(shut.routed.map((r) => [r.key, r.d, r.head, r.n])).toEqual(flow.routed.map((r) => [r.key, r.d, r.head, r.n]));
+    // one route per project link, weighing what is behind it
+    expect(flow.routed.map((r) => r.link)).toEqual(model.links);
+    expect(flow.routed.map((r) => r.n)).toEqual(model.links.map(() => 1));
   });
 
   it('lists the gaps between the roadmap and its vision', () => {

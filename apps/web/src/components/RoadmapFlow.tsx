@@ -28,7 +28,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { readRoadmapMilestones, withRoadmapMilestones, type Node, type RoadmapMilestone } from '@prisms/core';
+import { readRoadmapMilestones, withRoadmapMilestones, type Edge, type Node, type RoadmapMilestone } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
 import { loggedText } from '../format';
@@ -63,6 +63,7 @@ import {
   type ProjectSize,
 } from '../roadmap-flow';
 import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
+import { weightOf } from '../roadmap-open';
 
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
@@ -945,7 +946,13 @@ export function RoadmapFlow({
       const by = b ? b.cy : d.y;
       preview = d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
-    const routed = flow.routed.map((r) => ({ ...r, ...linkStyle(r.key, r.link) })).sort((a, b) => a.z - b.z);
+    // A link is as thick as the dependencies behind it are many; what is selected still sets its colour.
+    const routed = flow.routed
+      .map((r) => {
+        const look = linkStyle(linkKey(r.link), r.link);
+        return { ...r, ...look, w: Math.max(look.w, weightOf(r.n)) };
+      })
+      .sort((a, b) => a.z - b.z);
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     return (
       <>
@@ -1756,6 +1763,8 @@ export function RoadmapFlow({
             key={linkKey(selL)}
             l={selL}
             flow={flow}
+            behind={flow.routed.find((r) => linkKey(r.link) === linkKey(selL))?.item.edges ?? []}
+            titleOf={(id) => model.tree.byId.get(id)?.title ?? 'Untitled'}
             onPick={pick}
             onClose={clearSel}
             onKind={(k) => void setLinkKind(selL, k)}
@@ -2263,9 +2272,14 @@ function OutcomePanel({
   );
 }
 
+/** How many of the dependencies behind a link the details column spells out. */
+const BEHIND_MAX = 8;
+
 function LinkPanel({
   l,
   flow,
+  behind,
+  titleOf,
   onPick,
   onClose,
   onKind,
@@ -2274,6 +2288,9 @@ function LinkPanel({
 }: {
   l: RoadmapLink;
   flow: FlowModel;
+  /** Every dependency it rolls up. */
+  behind: readonly Edge[];
+  titleOf: (id: string) => string;
   onPick: (id: string) => void;
   onClose: () => void;
   onKind: (k: LinkKind) => void;
@@ -2302,6 +2319,22 @@ function LinkPanel({
           <span className="px-rf-dep-kind px-rf-dep-kind--static">then</span>
         </div>
       </div>
+      {behind.length > 0 && (
+        <div className="px-rf-field">
+          <span className="px-rf-label" id="rf-link-behind-l">
+            Behind this link
+          </span>
+          <ul className="px-rf-behind" aria-labelledby="rf-link-behind-l" data-testid="rf-link-behind">
+            {behind.slice(0, BEHIND_MAX).map((e) => (
+              <li key={e.id}>
+                {titleOf(e.predecessor_id)} → {titleOf(e.successor_id)}
+                {e.edge_type !== 'FS' && <span className="px-rf-behind-kind">{e.edge_type === 'SS' ? kindLabel('SS', 'after') : e.edge_type}</span>}
+              </li>
+            ))}
+          </ul>
+          {behind.length > BEHIND_MAX && <p className="px-rf-hint">{behind.length - BEHIND_MAX} more</p>}
+        </div>
+      )}
       {l.edge ? (
         <>
           <div className="px-rf-field">

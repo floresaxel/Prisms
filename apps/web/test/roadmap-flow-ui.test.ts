@@ -9,7 +9,7 @@
  */
 import { createElement } from 'react';
 
-import { buildTreeIndex, type Node } from '@prisms/core';
+import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,16 +25,20 @@ const OUTCOMES = [
   { id: 'o-cover', name: 'Cover', statement: 'A cover people pick up', measure: '' },
 ];
 
-function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}) {
+type Fixture = ReturnType<typeof roadmapFixture>;
+
+/** `grow` adds rows to the fixture before it is rendered, and returns any edges to add with them. */
+function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx: Fixture) => Edge[] = () => []) {
   const fx = roadmapFixture();
   const { ids } = fx;
+  const edges = [...fx.edges, ...grow(fx)];
   const rows: Node[] = fx.rows.map((r) => {
     if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES } };
     if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
     return r;
   });
   const tree = buildTreeIndex(rows);
-  const model = buildRoadmapModel(tree, fx.edges, ids.r.id)!;
+  const model = buildRoadmapModel(tree, edges, ids.r.id)!;
   const actions: FlowActions = {
     createProject: vi.fn(async () => 'new-project'),
     rename: vi.fn(async () => undefined),
@@ -189,6 +193,38 @@ describe('Structured (the default)', () => {
     expect(panel().dataset.kind).toBe('roadmap');
     expect(screen.getByTestId('rf-vision-title').textContent).toBe('Write a novel');
     expect(panel().textContent).toContain('A full draft exists');
+  });
+});
+
+describe('weighted links', () => {
+  /** Three dependencies between Draft act two and Beta readers, one of them start-together. */
+  const three = (fx: Fixture): Edge[] => [fx.edge(fx.ids.t2, fx.ids.t8), { ...fx.edge(fx.ids.p2, fx.ids.p4), edge_type: 'SS' }];
+
+  it('are as thick as the dependencies behind them, and spell them out when selected', () => {
+    const { ids } = setup({}, three);
+    const key = `${ids.p2.id}>${ids.p4.id}`;
+    const line = (k: string) => screen.getByTestId(`rf-link-${k}`).querySelector('path')!;
+    expect(line(key).getAttribute('stroke-width')).toBe('3');
+    expect(line(`${ids.p1.id}>${ids.p2.id}`).getAttribute('stroke-width')).toBe('1.5');
+    // Free flow's links can be picked; its details panel lists what is behind one
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(line(key).getAttribute('stroke-width')).toBe('1.5'); // no weights there
+    fireEvent.pointerDown(screen.getByTestId(`rf-hit-${key}`), { button: 0 });
+    expect(panel().dataset.kind).toBe('link');
+    const lines = [...screen.getByTestId('rf-link-behind').querySelectorAll('li')].map((li) => li.textContent);
+    expect(lines).toEqual(['Write ch. 11 → Send manuscript', 'Outline → Send manuscript', 'Draft act two → Beta readersstart together']);
+    // back in Structured it is still the one selected
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(line(key).getAttribute('stroke')).toBe('var(--px-accent)');
+    expect(line(key).getAttribute('stroke-width')).toBe('3');
+  });
+
+  it('stop at eight lines and count the rest', () => {
+    const { ids } = setup({}, (fx) => Array.from({ length: 10 }, (_, i) => fx.edge(fx.node('task', `Extra ${i}`, fx.ids.p2), fx.ids.t8)));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    fireEvent.pointerDown(screen.getByTestId(`rf-hit-${ids.p2.id}>${ids.p4.id}`), { button: 0 });
+    expect(screen.getByTestId('rf-link-behind').querySelectorAll('li')).toHaveLength(8);
+    expect(panel().textContent).toContain('3 more');
   });
 });
 
