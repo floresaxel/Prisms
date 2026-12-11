@@ -65,7 +65,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(page.getByTestId(`title-${ids.task}`)).toHaveText('Write the launch note');
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
 
-  // ── a drag across the title (selecting it) that ends on the row opens nothing ──
+  // ── a drag across the title that ends on the row opens nothing ──
   await page.getByTestId(`title-${ids.task}`).hover({ position: { x: 4, y: 6 } });
   await page.mouse.down();
   await row.locator('.px-t-meta').hover();
@@ -73,19 +73,18 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
   await expect(page.getByTestId(`title-input-${ids.task}`)).toHaveCount(0);
 
-  // ── the title is text: a text cursor, and a drag within it selects part of it ──
+  // ── a text cursor (a click renames), but the title is only selectable while
+  //    it is being edited: a drag within it selects nothing and opens nothing ──
   const title = page.getByTestId(`title-${ids.task}`);
   expect(await title.evaluate((el) => getComputedStyle(el).cursor)).toBe('text');
+  expect(await title.evaluate((el) => getComputedStyle(el).userSelect)).toBe('none');
   const tb = (await title.boundingBox())!;
-  // (the drag above left text selected; pressing on a selection would drag it instead)
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
   await title.hover({ position: { x: 5, y: tb.height / 2 } });
   await page.mouse.down();
   await title.hover({ position: { x: tb.width / 2, y: tb.height / 2 } });
   await page.mouse.up();
-  const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '');
-  expect(selected.length).toBeGreaterThan(2);
-  expect('Write the launch note').toContain(selected);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
   await expect(page.getByTestId(`title-input-${ids.task}`)).toHaveCount(0);
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
 

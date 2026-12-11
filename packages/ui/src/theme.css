@@ -68,7 +68,15 @@ body {
      cursors on buttons/links/drag handles win over this inherited default. */
   cursor: default;
   caret-color: transparent;
+  /* Same idea for selection: the app is not a document, so a drag or a
+     double-click across it never paints a highlight over labels, rows, cards or
+     buttons. Text is selectable only where you write it (fields, a task title
+     while it is being renamed, the journal and description editors) and in
+     note text you read (`.px-md`, also a locked journal note). */
+  -webkit-user-select: none;
+  user-select: none;
 }
+input, textarea, [contenteditable]:not([contenteditable='false']), .px-md { -webkit-user-select: text; user-select: text; }
 input, textarea, [contenteditable]:not([contenteditable='false']) { caret-color: var(--px-text); }
 textarea,
 [contenteditable]:not([contenteditable='false']),
@@ -2285,7 +2293,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 /* A task's title with its notebook mark: one no-wrap line of items, so a long title wraps
    inside its own box and the mark stays to the right of it, not underneath. */
 .px-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.px-title-btn { background: none; border: 0; padding: 1px 4px; margin: -1px -4px; font: inherit; color: inherit; text-align: left; cursor: text; user-select: text; border-radius: 5px; min-width: 0; overflow-wrap: anywhere; }
+.px-title-btn { background: none; border: 0; padding: 1px 4px; margin: -1px -4px; font: inherit; color: inherit; text-align: left; cursor: text; border-radius: 5px; min-width: 0; overflow-wrap: anywhere; }
 .px-title-btn:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
 .px-title-input { flex: 1; min-width: 140px; display: block; border: 1.5px solid var(--px-border-2); border-radius: 5px; padding: 1px 5px; margin: -2.5px -6.5px; font: inherit; background: var(--px-surface); color: var(--px-text); resize: none; overflow: hidden; overflow-wrap: anywhere; }
 .px-title-input:focus { outline: none; box-shadow: none; }
