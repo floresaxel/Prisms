@@ -598,6 +598,12 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-tab::view-transition-old(px-tabaux) { animation: px-tab-out 90ms ease-in both; }
 .px-vt-tab::view-transition-new(px-tabpanel),
 .px-vt-tab::view-transition-new(px-tabaux) { animation: px-tab-in 140ms ease-out 40ms both; }
+/* On a scrolled page the snapshots would run up over the frozen header and the top
+   bar (a named panel is drawn over the whole page, clipped by nothing), and a tab
+   that moves the scroll would carry the outgoing one with it. tabSwap.ts measures
+   where the panel may show, and how far it moved. */
+.px-vt-tab::view-transition-group(px-tabpanel) { clip-path: var(--px-tab-clip, none); }
+.px-vt-tab::view-transition-old(px-tabpanel) { translate: 0 var(--px-tab-dy, 0px); }
 /* Each snapshot keeps its own width: panels of different widths (By project is
    full width, the other Tasks tabs stop at 900px) would otherwise be scaled to
    the group's — the outgoing one zooming in or out as it fades. */
