@@ -37,6 +37,7 @@ import {
   addDays,
   asEpochMillis,
   bucketDate,
+  daysBetween,
   epochMillisToIso,
   expandWindows,
   initialSortOrder,
@@ -737,7 +738,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       else growIn(el);
     }
   }, [span]);
-  const chooseSpan = (value: number) => {
+  /**
+   * Switch to `value` days. Pages are span-sized, so the old offset means
+   * something else: it lands on `toPage` of the new span — today's page unless
+   * told otherwise (a double-clicked day opens the 1-day view ON that day).
+   */
+  const chooseSpan = (value: number, toPage = 0) => {
     if (value === span) return;
     const next = agendaLayout(width, value);
     // only when the cards change places — 7 days ↔ 2 weeks keeps them where they are
@@ -747,11 +753,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       moves && !calm
         ? [journalRef.current, todoRef.current].filter((el): el is HTMLDivElement => el !== null).map((el) => [el, el.getBoundingClientRect()])
         : null;
-    // pages are span-sized, so the old offset means something else: back to today
-    startMotion(planSize(dayRows, rowsAt(0, next.shownDays, next.perRow, next.rowCount), viewportPx));
+    startMotion(planSize(dayRows, rowsAt(toPage, next.shownDays, next.perRow, next.rowCount), viewportPx));
     setRangeDir(null);
     setSpan(value);
-    setPageOffset(0);
+    setPageOffset(toPage);
     try {
       localStorage.setItem(SPAN_KEY, String(value));
     } catch {
@@ -1402,10 +1407,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 data-testid={tid(`day-head-${col}`)}
                 role="button"
                 tabIndex={0}
-                title={noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}
+                title={`${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`}
                 onClick={() => {
                   setSelectedDay(date);
                   setSelectedBlockId(null);
+                }}
+                // …and a double-click opens that day on its own (the 1-day view,
+                // paged to it); its first click has already picked its note
+                onDoubleClick={() => {
+                  if (col >= 0) chooseSpan(1, daysBetween(todayDate, date));
                 }}
               >
                 {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
