@@ -139,10 +139,7 @@ export function Analytics() {
       </PageHead>
 
       {/* Section 1: Time & effort */}
-      <div className="px-an-sec" aria-labelledby="an-sec-time">
-        <div className="px-an-sechead">
-          <h2 id="an-sec-time" className="px-an-sectitle">Time &amp; effort</h2>
-        </div>
+      <div className="px-an-sec" role="group" aria-label="Time &amp; effort">
         <div className="px-an-stack">
           <VisionHoursCard now={now} tree={tree} hydrated={sessionHydrated} />
           <LoggedTimeCard now={now} tree={tree} />
