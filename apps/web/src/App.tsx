@@ -106,13 +106,13 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/': { section: 'My work', page: 'My Day' },
   '/tasks': { section: 'My work', page: 'Tasks' },
   '/agenda': { section: 'My work', page: 'Agenda' },
-  '/habits': { section: 'My work', page: 'Habits & Skills' },
+  '/habits': { section: 'Track & automate', page: 'Habits & Skills' },
   '/journal': { section: 'My work', page: 'Journal' },
   '/vision': { section: 'Plan', page: 'Vision' },
   '/roadmap': { section: 'Plan', page: 'Roadmap' },
   '/projects': { section: 'Plan', page: 'Projects' },
-  '/analytics': { section: 'Plan', page: 'Analytics' },
-  '/automations': { section: 'Automate', page: 'Automations' },
+  '/analytics': { section: 'Track & automate', page: 'Analytics' },
+  '/automations': { section: 'Track & automate', page: 'Automations' },
   '/review': { section: 'My work', page: 'Review' },
   '/settings': { section: 'Workspace', page: 'Settings' },
 };
@@ -258,17 +258,14 @@ function Shell({
 
   const groups: NavGroupSpec[] = [
     {
-      items: [
-        { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
-        { key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' },
-      ],
+      items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
     },
     {
       label: 'My work',
       items: [
+        { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
         { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
         { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
-        { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
         { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
       ],
     },
@@ -280,12 +277,17 @@ function Shell({
         { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
         { key: 'roadmap', label: 'Roadmap', href: '/roadmap', icon: 'route' },
         { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
-        { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
       ],
     },
     {
-      label: 'Automate',
-      items: [{ key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' }],
+      // what runs on its own and what it adds up to: habits that repeat,
+      // the hours they log, and the rules that act for you
+      label: 'Track & automate',
+      items: [
+        { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
+        { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
+        { key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' },
+      ],
     },
   ];
   const foot: NavItemSpec[] = [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }];
