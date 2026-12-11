@@ -7,13 +7,14 @@
  *   anchors     where a dependency attaches: the deepest thing you can see
  *   item links  the roadmap's edges grouped by anchor, so one bundle between two
  *               closed projects splits into item-to-item links as they open
+ *   tracing     everything up and down the chain from what the pointer is on
  *
  * A roll-up for DISPLAY only: a project's step, state, "waits on" and "unblocks"
  * stay roadmap-model's and never depend on what is open.
  */
-import type { Edge } from '@prisms/core';
+import { ancestorsOf, buildEdgeIndex, descendantsOf, incomingEdges, outgoingEdges, type Edge, type EdgeIndex } from '@prisms/core';
 
-import { itemDone, MAP, type LinkKind, type RoadmapLink, type RoadmapModel, type RoadmapProject } from './roadmap-model';
+import { itemDone, MAP, projectFinder, type LinkKind, type RoadmapLink, type RoadmapModel, type RoadmapProject } from './roadmap-model';
 import type { ShapeNode } from './vision-shape';
 
 export const OPEN = {
@@ -227,3 +228,83 @@ export function buildOpen(
 
 /** Links inside one project are never drawn; they only take part in tracing. */
 export const isInternal = (l: ItemLink): boolean => l.fromProject === l.toProject;
+
+// --- tracing ------------------------------------------------------------------------------
+
+export interface Trace {
+  /** Everything on the chain, up and down, and whatever was asked about. */
+  readonly nodes: ReadonlySet<string>;
+  /** The dependencies that make it one. */
+  readonly edges: ReadonlySet<string>;
+}
+
+const edgeIndexes = new WeakMap<RoadmapModel, EdgeIndex>();
+function edgeIndexOf(model: RoadmapModel): EdgeIndex {
+  let idx = edgeIndexes.get(model);
+  if (!idx) edgeIndexes.set(model, (idx = buildEdgeIndex(model.edges)));
+  return idx;
+}
+
+/** `ids` and everything inside them. */
+const withInside = (model: RoadmapModel, ids: readonly string[]): Set<string> =>
+  new Set(ids.flatMap((id) => [id, ...descendantsOf(model.tree, id).map((n) => n.id)]));
+
+/**
+ * The full chain through `ids`: all they wait on, all the way back, and all that
+ * waits on them. A dependency on a project or a task group covers everything
+ * inside it; one that leaves this roadmap is not followed.
+ */
+export function traceFrom(model: RoadmapModel, ids: readonly string[]): Trace {
+  const idx = edgeIndexOf(model);
+  const projectOf = projectFinder(model.tree, model.byId);
+  const seeds = withInside(model, ids);
+  const nodes = new Set(seeds);
+  const edges = new Set<string>();
+  for (const dir of ['up', 'down'] as const) {
+    // Its own set per direction: on a rolled-up loop the same thing can be both before and after.
+    const reached = new Set(seeds);
+    const followed = new Set<string>();
+    const queue = [...seeds];
+    while (queue.length > 0) {
+      const x = queue.pop()!;
+      for (const a of [x, ...ancestorsOf(model.tree, x).map((n) => n.id)]) {
+        if (followed.has(a)) continue;
+        followed.add(a);
+        if (projectOf(a) === null) continue; // above the project
+        for (const e of dir === 'up' ? incomingEdges(idx, a) : outgoingEdges(idx, a)) {
+          const other = dir === 'up' ? e.predecessor_id : e.successor_id;
+          if (projectOf(other) === null) continue;
+          edges.add(e.id);
+          for (const y of withInside(model, [other])) {
+            if (reached.has(y)) continue;
+            reached.add(y);
+            nodes.add(y);
+            queue.push(y);
+          }
+        }
+      }
+    }
+  }
+  return { nodes, edges };
+}
+
+/** What lights up: everything on the chain, and the task groups and projects that hold any of it. */
+export function litIds(model: RoadmapModel, trace: Trace): ReadonlySet<string> {
+  const lit = new Set(trace.nodes);
+  for (const id of trace.nodes) for (const a of ancestorsOf(model.tree, id)) lit.add(a.id);
+  return lit;
+}
+
+/** "Draft · waits on 2 from Research · unblocks 1 in Release": the dependencies straight in and out of `ids`. */
+export function traceReadout(model: RoadmapModel, ids: readonly string[], title: string): string {
+  const projectOf = projectFinder(model.tree, model.byId);
+  const seeds = withInside(model, ids);
+  const side = (near: 'predecessor_id' | 'successor_id', far: 'predecessor_id' | 'successor_id') => {
+    const projects = model.edges.filter((e) => seeds.has(e[near]) && !seeds.has(e[far])).flatMap((e) => projectOf(e[far]) ?? []);
+    const names = model.projects.filter((p) => projects.includes(p.node.id)).map((p) => p.node.title);
+    return { n: projects.length, names: names.join(', ') };
+  };
+  const before = side('successor_id', 'predecessor_id');
+  const after = side('predecessor_id', 'successor_id');
+  return [title, before.n > 0 && `waits on ${before.n} from ${before.names}`, after.n > 0 && `unblocks ${after.n} in ${after.names}`].filter(Boolean).join(' · ');
+}

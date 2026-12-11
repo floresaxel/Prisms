@@ -9,7 +9,7 @@
  *               to say which comes first. Columns follow from the links. A card
  *               opens in place into its task groups and tasks (roadmap-open.ts),
  *               pushing what is under it down; its links then leave from the
- *               row they belong to.
+ *               row they belong to. Pointing at anything lights its whole chain.
  *   Free flow   move anything. A group IS an outcome: drop a card into one to
  *               deliver it. Double-click to add, click a dot to add the next
  *               step, drag a dot to link (or onto empty space for a new step),
@@ -66,7 +66,7 @@ import {
   type ProjectSize,
 } from '../roadmap-flow';
 import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
-import { buildOpen, OPEN, openableIds, weightOf, type FlowRow } from '../roadmap-open';
+import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
@@ -375,6 +375,42 @@ export function RoadmapFlow({
   const selM = sel.kind === 'milestone' ? model.milestoneById.get(sel.id) : undefined;
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
   const multiOn = multi.length > 1;
+
+  // Structured, with nothing selected: whatever the pointer is on lights its whole chain, up and
+  // down. `hover` is that thing's id (or "more:<id>"); crossing the gap between two cards doesn't
+  // clear it, only resting on empty board or leaving does.
+  const [hover, setHover] = useState<string | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverAt = (id: string | null, wait = 0) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    if (wait === 0) setHover(id);
+    else hoverTimer.current = setTimeout(() => setHover(id), wait);
+  };
+  const onHover = (e: ReactPointerEvent) => {
+    if (e.pointerType === 'touch') return; // a finger doesn't hover; selecting dims the rest instead
+    const id = (e.target as Element).closest<HTMLElement>('[data-trace]')?.dataset['trace'];
+    if (id) hoverAt(id);
+    else hoverAt(null, OPEN.LEAVE_MS);
+  };
+  useEffect(() => () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
+  useEffect(() => setHover(null), [layout, view]); // the board it was on is gone
+  const traceId = sel.kind === 'roadmap' && !multiOn && !chain && !drag ? hover : null;
+  const trace = useMemo(() => {
+    if (traceId === null) return null;
+    const rest = [...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
+    const ids = rest?.kind === 'more' ? rest.hidden : [traceId];
+    const node = model.tree.byId.get(rest?.kind === 'more' ? rest.parentId : traceId);
+    if (!node) return null;
+    const { nodes, edges } = traceFrom(model, ids);
+    return {
+      edges,
+      lit: litIds(model, { nodes, edges }),
+      text: traceReadout(model, ids, rest ? `${ids.length} more in ${node.title}` : node.title),
+    };
+  }, [traceId, model, openModel]);
   // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
   const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
@@ -961,7 +997,9 @@ export function RoadmapFlow({
     setShowAll((s) => new Set(s).add(parentId));
     if (byKeyboard) focusParent(parentId); // the row it was on goes away
   };
-  const flowRow = (r: FlowRow) => {
+  const flowRow = (r: FlowRow, cardLit: boolean) => {
+    // On a card that is off the chain altogether the whole card dims, rows and all.
+    const lit = !trace || !cardLit || (r.kind === 'more' ? r.hidden.some((id) => trace.lit.has(id)) : trace.lit.has(r.id));
     const style: CSSProperties = {
       top: r.y - S.H,
       left: OPEN.INSET + r.depth * OPEN.INDENT,
@@ -974,8 +1012,9 @@ export function RoadmapFlow({
         <button
           key={r.id}
           type="button"
-          className="px-rf-row px-rf-row--more"
+          className={`px-rf-row px-rf-row--more${lit ? '' : ' px-rf-row--dim'}`}
           data-testid={`rf-more-${r.parentId}`}
+          data-trace={r.id}
           style={style}
           onClick={(e) => showRest(r.parentId, e.detail === 0)}
           onKeyDown={(e) => {
@@ -991,8 +1030,9 @@ export function RoadmapFlow({
       );
     const task = r.item.node.node_type === 'task';
     const common = {
-      className: ['px-rf-row', !task && 'px-rf-row--group', r.done && 'px-rf-row--done'].filter(Boolean).join(' '),
+      className: ['px-rf-row', !task && 'px-rf-row--group', r.done && 'px-rf-row--done', !lit && 'px-rf-row--dim'].filter(Boolean).join(' '),
       'data-testid': `rf-row-${r.id}`,
+      'data-trace': r.id,
       title: r.item.node.title,
       style,
     };
@@ -1052,10 +1092,14 @@ export function RoadmapFlow({
       const by = b ? b.cy : d.y;
       preview = d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
-    // A link is as thick as the dependencies behind it are many; what is selected still sets its colour.
+    // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
       .map((r) => {
-        const look = linkStyle(linkKey(r.link), r.link);
+        const look = trace
+          ? r.item.edges.some((e) => trace.edges.has(e.id))
+            ? { stroke: 'var(--px-rf-ink)', w: 2, z: 3 }
+            : { stroke: 'var(--px-border)', w: 1.5, z: 1 }
+          : linkStyle(linkKey(r.link), r.link);
         return { ...r, ...look, w: Math.max(look.w, weightOf(r.n)) };
       })
       .sort((a, b) => a.z - b.z);
@@ -1072,6 +1116,8 @@ export function RoadmapFlow({
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
+              onPointerOver={onHover}
+              onPointerLeave={() => hoverAt(null)}
             >
               {sflow.lanes.map((l) => (
                 <div
@@ -1118,8 +1164,8 @@ export function RoadmapFlow({
                   );
                 })}
                 {routed.map((r) => (
-                  <g key={r.key} data-testid={`rf-link-${r.key}`} data-kind={r.link.kind}>
-                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.link.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+                  <g key={r.key} className="px-rf-route" data-testid={`rf-link-${r.key}`} data-kind={r.item.kind}>
+                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
                   </g>
                 ))}
@@ -1150,7 +1196,7 @@ export function RoadmapFlow({
                   className={[
                     'px-rf-card',
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
-                    dimCard(c) && 'px-rf-card--dim',
+                    (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
                     chain && sflow.onChain.has(c.id) && 'px-rf-card--chain',
                     c.state === 'done' && 'px-rf-card--done',
                     opens(c) && 'px-rf-card--opens',
@@ -1160,6 +1206,7 @@ export function RoadmapFlow({
                     .filter(Boolean)
                     .join(' ')}
                   data-testid={`rf-card-${c.id}`}
+                  data-trace={c.id}
                   data-state={c.state}
                   data-step={c.step ?? 'any'}
                   data-lane={c.lane}
@@ -1194,7 +1241,7 @@ export function RoadmapFlow({
                   )}
                   {c.rows.length > 0 && (
                     <div className="px-rf-rows" style={{ ['--px-rf-t' as string]: openness.get(c.id) ?? 0 }}>
-                      {c.rows.map((r) => flowRow(r))}
+                      {c.rows.map((r) => flowRow(r, !trace || trace.lit.has(c.id)))}
                     </div>
                   )}
                   <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'l', 'slink')} />
@@ -1249,6 +1296,9 @@ export function RoadmapFlow({
             </div>
           </div>
         </div>
+        <p className="px-rf-trace" data-testid="rf-trace" aria-live="polite">
+          {trace?.text}
+        </p>
         <div className="px-rf-legend">
           <span><Door state="done" pct={100} />Done</span>
           <span><Door state="now" pct={50} />In progress</span>

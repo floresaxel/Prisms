@@ -343,6 +343,105 @@ describe('opening a card in place', () => {
   });
 });
 
+describe('pointing at something', () => {
+  const at = (id: string) => screen.getByTestId(`rf-card-${id}`);
+  const dim = (id: string) => at(id).className.includes('px-rf-card--dim');
+  const colour = (from: Node, to: Node) => screen.getByTestId(`rf-link-${from.id}>${to.id}`).querySelector('path')!.getAttribute('stroke');
+  const readout = () => screen.getByTestId('rf-trace').textContent;
+  const point = (el: Element, init = {}) => fireEvent.pointerOver(el, init);
+  const board = () => screen.getByTestId('rf-board');
+  const INK = 'var(--px-rf-ink)';
+  const FAINT = 'var(--px-border)';
+
+  it('lights its whole chain, dims the rest, and says so', () => {
+    const { ids } = setup();
+    expect(readout()).toBe('');
+    point(body(ids.p2.id)); // Draft act two: Research before it, Beta and Final after
+    expect([ids.p1, ids.p2, ids.p4, ids.p5].map((p) => dim(p.id))).toEqual([false, false, false, false]);
+    expect([ids.p3, ids.p6, ids.p7].map((p) => dim(p.id))).toEqual([true, true, true]);
+    expect([colour(ids.p1, ids.p2), colour(ids.p2, ids.p4), colour(ids.p4, ids.p5)]).toEqual([INK, INK, INK]);
+    expect([colour(ids.p1, ids.p3), colour(ids.p3, ids.p4)]).toEqual([FAINT, FAINT]);
+    expect(readout()).toBe('Draft act two · waits on 1 from Research · unblocks 1 in Beta readers');
+    fireEvent.pointerLeave(board());
+    expect(dim(ids.p6.id)).toBe(false);
+    expect(readout()).toBe('');
+  });
+
+  it('traces the one row it is on, and steps the other rows back', () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));
+    point(screen.getByTestId(`rf-row-${ids.t7.id}`)); // Fix POV slips: only Research, through the project
+    expect(dim(ids.p1.id)).toBe(false);
+    expect(dim(ids.p4.id)).toBe(true);
+    const faded = (id: string) => screen.getByTestId(`rf-row-${id}`).className.includes('px-rf-row--dim');
+    expect([faded(ids.t7.id), faded(ids.m1.id)]).toEqual([false, true]);
+    point(screen.getByTestId(`rf-row-${ids.m1.id}`)); // Opening holds the task Beta readers waits on
+    expect(dim(ids.p4.id)).toBe(false);
+    expect([faded(ids.t7.id), faded(ids.m1.id)]).toEqual([true, false]);
+    // a card off the chain dims as a whole, not its rows again on top
+    point(body(ids.p6.id));
+    expect([dim(ids.p3.id), faded(ids.t7.id)]).toEqual([true, false]);
+  });
+
+  it('traces what "+N more" hides', () => {
+    const { ids } = setup({}, (fx) => {
+      let last!: Node;
+      for (let i = 0; i < 6; i++) last = fx.node('task', `Extra ${i}`, fx.ids.p6);
+      return [fx.edge(last, fx.ids.t9)];
+    });
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p6.id}`));
+    point(screen.getByTestId(`rf-more-${ids.p6.id}`));
+    expect(dim(ids.p5.id)).toBe(false);
+    expect(dim(ids.p1.id)).toBe(true);
+    expect(readout()).toBe('3 more in Writing habit · unblocks 1 in Final draft');
+  });
+
+  it('stays quiet while something is selected, the longest chain is on, or a finger is down', () => {
+    const { ids } = setup();
+    point(body(ids.p2.id), { pointerType: 'touch' });
+    expect(readout()).toBe('');
+    fireEvent.click(body(ids.p6.id));
+    point(body(ids.p2.id));
+    expect(readout()).toBe('');
+    expect(dim(ids.p2.id)).toBe(true); // selection's own dimming
+    fireEvent.click(screen.getByTestId('rf-vision')); // nothing selected
+    expect(readout()).not.toBe('');
+    fireEvent.click(screen.getByTestId('rf-chain'));
+    expect(readout()).toBe('');
+  });
+
+  it('holds across the gap between two cards, and lets go on empty board', () => {
+    vi.useFakeTimers();
+    try {
+      const { ids } = setup();
+      point(body(ids.p2.id));
+      point(screen.getByTestId('rf-lane-o-draft')); // the gap
+      act(() => void vi.advanceTimersByTime(60));
+      expect(readout()).toContain('Draft act two');
+      point(body(ids.p4.id));
+      act(() => void vi.advanceTimersByTime(500));
+      expect(readout()).toContain('Beta readers'); // the gap's timer was called off
+      point(screen.getByTestId('rf-lane-none'));
+      act(() => void vi.advanceTimersByTime(79));
+      expect(readout()).toContain('Beta readers');
+      act(() => void vi.advanceTimersByTime(1));
+      expect(readout()).toBe('');
+      expect(dim(ids.p6.id)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not follow you out of Structured', () => {
+    const { ids } = setup();
+    point(body(ids.p2.id));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.getByTestId(`rf-fcard-${ids.p6.id}`).className).not.toContain('px-rf-card--dim');
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(readout()).toBe('');
+  });
+});
+
 describe('weighted links', () => {
   /** Three dependencies between Draft act two and Beta readers, one of them start-together. */
   const three = (fx: Fixture): Edge[] => [fx.edge(fx.ids.t2, fx.ids.t8), { ...fx.edge(fx.ids.p2, fx.ids.p4), edge_type: 'SS' }];

@@ -6,7 +6,7 @@
 import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
-import { buildOpen, ease, isInternal, moreId, weightOf, type OpenModel } from '../src/roadmap-open';
+import { buildOpen, ease, isInternal, litIds, moreId, openableIds, traceFrom, traceReadout, weightOf, type OpenModel } from '../src/roadmap-open';
 import { buildRoadmapModel, type RoadmapModel } from '../src/roadmap-model';
 
 import { roadmapFixture } from './util/roadmap-fixture';
@@ -85,6 +85,16 @@ describe('what an open card lists', () => {
     const o = buildOpen(model, NONE, new Set([ids.p3.id]), NONE);
     expect(o.rows.get(ids.p3.id)!.map((r) => r.id)).toEqual([ids.m1.id, ids.t7.id]);
     expect(ends(o, fx.edges[3]!)).toEqual([[ids.p3.id, ids.p4.id]]);
+  });
+});
+
+describe('what can be opened', () => {
+  it('is every project and task group that holds something', () => {
+    const { model, ids } = setup((fx) => {
+      fx.node('milestone', 'Empty', fx.ids.p2);
+      return [];
+    });
+    expect(openableIds(model)).toEqual([ids.p1.id, ids.p2.id, ids.p3.id, ids.m1.id, ids.p4.id, ids.p5.id, ids.p6.id]); // not Cover ideas: it has no tasks
   });
 });
 
@@ -192,6 +202,61 @@ describe('links between what is showing', () => {
     expect(links.find((l) => l.to === ids.p7.id)!.kind).toBe('SS');
     expect(links.find((l) => l.from === ids.p6.id && l.to === ids.p5.id)!.kind).toBe('FS'); // a task's edge
     expect(kind(ids.p4.id)).toBe('FS');
+  });
+});
+
+describe('tracing a chain', () => {
+  const has = (set: ReadonlySet<string>, ...nodes: Node[]) => nodes.map((n) => set.has(n.id));
+
+  it('follows dependencies all the way up and down, and no further', () => {
+    const { model, ids, fx } = setup();
+    const { nodes, edges } = traceFrom(model, [ids.t8.id]); // Send manuscript, in Beta readers
+    // up: Draft's chapter and Revise's opening; then what Revise as a whole waits on
+    expect(has(nodes, ids.t3, ids.t6, ids.p1, ids.t1)).toEqual([true, true, true, true]);
+    // down: what waits on Beta readers as a whole
+    expect(has(nodes, ids.t9)).toEqual([true]);
+    // not on the way: an unlinked project, and a sibling task nothing here needs
+    expect(has(nodes, ids.p6, ids.t10, ids.t7, ids.t4)).toEqual([false, false, false, false]);
+    expect([...edges].sort()).toEqual([1, 2, 3, 4].map((i) => fx.edges[i]!.id));
+  });
+
+  it('a dependency on a project covers every task in it, and one on a task group its tasks', () => {
+    const { model, ids } = setup((fx) => [fx.edge(fx.ids.m1, fx.ids.t10)]);
+    expect(has(traceFrom(model, [ids.p1.id]).nodes, ids.p3, ids.m1, ids.t5, ids.t6, ids.t7)).toEqual(Array(5).fill(true)); // Research → Revise
+    expect(has(traceFrom(model, [ids.t5.id]).nodes, ids.t10)).toEqual([true]); // in Opening, which Morning pages waits on
+    expect(has(traceFrom(model, [ids.t7.id]).nodes, ids.t10)).toEqual([false]); // beside it, not in it
+  });
+
+  it('does not leave the roadmap', () => {
+    const { model, ids } = setup();
+    const { nodes, edges } = traceFrom(model, [ids.t10.id]); // only a task in another roadmap leads to it
+    expect([[...nodes], edges.size]).toEqual([[ids.t10.id], 0]);
+  });
+
+  it('goes both ways round a loop rolled up from tasks', () => {
+    // Draft waits on Research (t1→t2); now Research's new task waits on Draft, and Habit waits on that
+    let late!: Node;
+    const { model, ids, edges } = setup((fx) => {
+      late = fx.node('task', 'Follow up', fx.ids.p1);
+      return [fx.edge(fx.ids.p2, late), fx.edge(fx.ids.p1, fx.ids.p2), fx.edge(late, fx.ids.t10)];
+    });
+    const trace = traceFrom(model, [ids.p2.id]);
+    expect(has(trace.nodes, late, ids.t10)).toEqual([true, true]);
+    expect(trace.edges.has(edges.at(-1)!.id)).toBe(true);
+  });
+
+  it('lights what holds any of it', () => {
+    const { model, ids } = setup();
+    const lit = litIds(model, traceFrom(model, [ids.t8.id]));
+    expect(has(lit, ids.m1, ids.p3, ids.p4)).toEqual([true, true, true]); // Opening holds t6
+    expect(has(lit, ids.p6, ids.p7)).toEqual([false, false]);
+  });
+
+  it('reads out the dependencies straight in and out', () => {
+    const { model, ids } = setup((fx) => [fx.edge(fx.ids.t2, fx.ids.t8)]);
+    expect(traceReadout(model, [ids.p4.id], 'Beta readers')).toBe('Beta readers · waits on 3 from Draft act two, Revise act one · unblocks 1 in Final draft');
+    expect(traceReadout(model, [ids.t6.id], 'Rewrite opening')).toBe('Rewrite opening · unblocks 1 in Beta readers');
+    expect(traceReadout(model, [ids.p6.id], 'Writing habit')).toBe('Writing habit');
   });
 });
 
