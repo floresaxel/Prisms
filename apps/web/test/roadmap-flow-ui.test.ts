@@ -9,7 +9,7 @@
  */
 import { createElement } from 'react';
 
-import { buildTreeIndex, type Node } from '@prisms/core';
+import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +18,7 @@ import { FLOW_LAYOUT_KEY } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
 
 import { installMemoryStorage } from './util/memory-storage';
+import { reduceMotion } from './util/reduced-motion';
 import { roadmapFixture } from './util/roadmap-fixture';
 
 const OUTCOMES = [
@@ -25,16 +26,20 @@ const OUTCOMES = [
   { id: 'o-cover', name: 'Cover', statement: 'A cover people pick up', measure: '' },
 ];
 
-function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}) {
+type Fixture = ReturnType<typeof roadmapFixture>;
+
+/** `grow` adds rows to the fixture before it is rendered, and returns any edges to add with them. */
+function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx: Fixture) => Edge[] = () => []) {
   const fx = roadmapFixture();
   const { ids } = fx;
+  const edges = [...fx.edges, ...grow(fx)];
   const rows: Node[] = fx.rows.map((r) => {
     if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES } };
     if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
     return r;
   });
   const tree = buildTreeIndex(rows);
-  const model = buildRoadmapModel(tree, fx.edges, ids.r.id)!;
+  const model = buildRoadmapModel(tree, edges, ids.r.id)!;
   const actions: FlowActions = {
     createProject: vi.fn(async () => 'new-project'),
     rename: vi.fn(async () => undefined),
@@ -63,7 +68,14 @@ function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}) {
 const body = (id: string) => within(screen.getByTestId(`rf-card-${id}`)).getAllByRole('button')[0]!;
 const panel = () => screen.getByTestId('rf-inspector');
 const flush = () => act(async () => {});
-
+/** Where things end up, without waiting for them to get there. */
+const withoutMotion = () => {
+  let restore = () => {};
+  beforeEach(() => {
+    restore = reduceMotion();
+  });
+  afterEach(() => restore());
+};
 beforeEach(() => installMemoryStorage());
 afterEach(cleanup);
 
@@ -189,6 +201,373 @@ describe('Structured (the default)', () => {
     expect(panel().dataset.kind).toBe('roadmap');
     expect(screen.getByTestId('rf-vision-title').textContent).toBe('Write a novel');
     expect(panel().textContent).toContain('A full draft exists');
+  });
+});
+
+describe('opening a card in place', () => {
+  withoutMotion();
+  const chevron = (id: string) => screen.getByTestId(`rf-open-${id}`);
+  const row = (id: string) => screen.queryByTestId(`rf-row-${id}`);
+  const KEY = (id: string) => `prisms.roadmap.open.${id}`;
+
+  it('shows what is inside, in the same card, and pushes the next one down', () => {
+    const { ids } = setup();
+    const card = screen.getByTestId(`rf-card-${ids.p6.id}`);
+    const below = screen.getByTestId(`rf-card-${ids.p7.id}`); // same lane and column, next row
+    const was = { top: parseFloat(below.style.top), left: below.style.left };
+    expect(chevron(ids.p6.id).getAttribute('aria-expanded')).toBe('false');
+    expect(chevron(ids.p6.id).getAttribute('aria-label')).toBe('Show 1 task in Writing habit');
+    expect(card.style.height).toBe('');
+    fireEvent.click(chevron(ids.p6.id));
+    expect(chevron(ids.p6.id).getAttribute('aria-expanded')).toBe('true');
+    expect(card.contains(row(ids.t10.id))).toBe(true);
+    expect(card.style.height).toBe('110px'); // 76 + 8 + one 26px row
+    expect(card.style.getPropertyValue('--px-rf-rows-h')).toBe('34px');
+    expect(parseFloat(below.style.top)).toBe(was.top + 34);
+    expect(below.style.left).toBe(was.left);
+    expect(panel().dataset.kind).toBe('roadmap'); // opening is not selecting
+    fireEvent.click(chevron(ids.p6.id));
+    expect(row(ids.t10.id)).toBeNull();
+    expect(parseFloat(below.style.top)).toBe(was.top);
+  });
+
+  it('has nothing to open on a project with nothing in it', () => {
+    const { ids } = setup();
+    expect(screen.queryByTestId(`rf-open-${ids.p7.id}`)).toBeNull();
+  });
+
+  it('opens a task group into its tasks; a task is only a row', () => {
+    const { ids } = setup();
+    expect(chevron(ids.p3.id).getAttribute('aria-label')).toBe('Show 1 task group and 1 task in Revise act one');
+    fireEvent.click(chevron(ids.p3.id));
+    const group = row(ids.m1.id)!;
+    expect(group.tagName).toBe('BUTTON');
+    expect(group.textContent).toBe('Opening1/2');
+    expect(row(ids.t7.id)!.tagName).toBe('DIV');
+    expect(row(ids.t6.id)).toBeNull();
+    fireEvent.click(group);
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(row(ids.t6.id)).toBeTruthy();
+    expect(row(ids.t5.id)!.querySelector('.px-rf-dot--done')).toBeTruthy();
+    // the link out of the task now leaves from it
+    expect(screen.getByTestId(`rf-link-${ids.t6.id}>${ids.p4.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`rf-link-${ids.p3.id}>${ids.p4.id}`)).toBeNull();
+  });
+
+  it('lists four and "+N more", which shows them all', () => {
+    const { ids } = setup({}, (fx) => {
+      for (let i = 0; i < 6; i++) fx.node('task', `Extra ${i}`, fx.ids.p6);
+      return [];
+    });
+    fireEvent.click(chevron(ids.p6.id));
+    const inside = () => screen.getByTestId(`rf-card-${ids.p6.id}`).querySelectorAll('[data-testid^="rf-row-"]').length;
+    expect(inside()).toBe(4);
+    const more = screen.getByTestId(`rf-more-${ids.p6.id}`);
+    expect(more.textContent).toBe('+3 more');
+    fireEvent.click(more); // by keyboard (detail 0): the button goes away, so focus goes to its card
+    expect(inside()).toBe(7);
+    expect(document.activeElement).toBe(body(ids.p6.id));
+  });
+
+  it('opens and closes from the keyboard', () => {
+    const { ids } = setup({}, (fx) => {
+      for (let i = 0; i < 6; i++) fx.node('task', `Extra ${i}`, fx.ids.m1);
+      return [];
+    });
+    fireEvent.keyDown(body(ids.p3.id), { key: 'ArrowRight' });
+    const group = row(ids.m1.id)!;
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    // ← inside the task group closes it, and takes focus back to its row
+    const more = screen.getByTestId(`rf-more-${ids.m1.id}`);
+    more.focus();
+    fireEvent.keyDown(more, { key: 'ArrowLeft' });
+    expect(group.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(group);
+    fireEvent.keyDown(body(ids.p3.id), { key: 'ArrowLeft', ctrlKey: true }); // a shortcut, not ours
+    expect(row(ids.m1.id)).toBeTruthy();
+    fireEvent.keyDown(body(ids.p3.id), { key: 'ArrowLeft' });
+    expect(row(ids.m1.id)).toBeNull();
+    // nothing to open: the key does nothing
+    fireEvent.keyDown(body(ids.p7.id), { key: 'ArrowRight' });
+    expect(localStorage.getItem(KEY(ids.r.id))).toBeNull();
+  });
+
+  it('remembers what is open on this device, and drops what is gone', () => {
+    const first = setup();
+    const key = KEY(first.ids.r.id);
+    fireEvent.click(chevron(first.ids.p3.id));
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([first.ids.p3.id]);
+    cleanup();
+    localStorage.setItem(key, JSON.stringify([first.ids.p3.id, 'deleted-long-ago']));
+    const { ids, actions } = setup();
+    expect(row(ids.m1.id)).toBeTruthy();
+    fireEvent.click(chevron(ids.p2.id));
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([ids.p3.id, ids.p2.id]);
+    // it is how this screen looks, not data: nothing was written
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    expect(actions.setPosition).not.toHaveBeenCalled();
+  });
+
+  it('starts closed when what was stored cannot be read', () => {
+    const id = roadmapFixture().ids.r.id;
+    localStorage.setItem(KEY(id), '{not json');
+    const { ids } = setup();
+    expect(document.querySelector('.px-rf-rows')).toBeNull();
+    fireEvent.click(chevron(ids.p3.id));
+    expect(row(ids.m1.id)).toBeTruthy();
+  });
+
+  it('still opens when storage throws', () => {
+    const blocked = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const { ids } = setup();
+    fireEvent.click(chevron(ids.p3.id));
+    expect(blocked).toHaveBeenCalled();
+    expect(row(ids.m1.id)).toBeTruthy();
+  });
+
+  it('opens everything at once, and shuts it again', () => {
+    const { ids } = setup();
+    const all = screen.getByTestId('rf-open-all');
+    expect(all.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(all);
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    for (const n of [ids.t1, ids.t3, ids.m1, ids.t6, ids.t8, ids.t9, ids.t10]) expect(row(n.id)).toBeTruthy();
+    // shut one and it is no longer everything: the next press opens it again
+    fireEvent.click(chevron(ids.p1.id));
+    expect(all.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(all);
+    expect(row(ids.t1.id)).toBeTruthy();
+    fireEvent.click(all);
+    expect(document.querySelector('.px-rf-rows')).toBeNull();
+    expect(localStorage.getItem(KEY(ids.r.id))).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.queryByTestId('rf-open-all')).toBeNull(); // Structured's alone
+  });
+
+  it('opening everything keeps long lists short', () => {
+    const { ids } = setup({}, (fx) => {
+      for (let i = 0; i < 6; i++) fx.node('task', `Extra ${i}`, fx.ids.p6);
+      return [];
+    });
+    fireEvent.click(screen.getByTestId('rf-open-all'));
+    expect(screen.getByTestId(`rf-more-${ids.p6.id}`)).toBeTruthy();
+  });
+
+  it('drags by its header alone, leaving the open card where it is', () => {
+    const { ids } = setup();
+    fireEvent.click(chevron(ids.p3.id));
+    fireEvent.pointerDown(body(ids.p3.id), { button: 0, clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: 240, clientY: 340 });
+    const ghost = document.querySelector<HTMLElement>('.px-rf-card--ghost')!;
+    expect(ghost.textContent).toContain('Revise act one');
+    expect(ghost.querySelector('.px-rf-rows')).toBeNull();
+    expect(ghost.style.height).toBe('');
+    const card = screen.getByTestId(`rf-card-${ids.p3.id}`);
+    expect(card.className).toContain('px-rf-card--lifted');
+    expect(card.style.height).not.toBe('');
+  });
+
+  it('leaves free flow alone', () => {
+    const { ids } = setup();
+    fireEvent.click(chevron(ids.p3.id));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(document.querySelector('.px-rf-rows')).toBeNull();
+    expect(screen.queryByTestId(`rf-open-${ids.p3.id}`)).toBeNull();
+    expect(screen.getByTestId(`rf-link-${ids.p3.id}>${ids.p4.id}`)).toBeTruthy(); // project to project
+  });
+});
+
+describe('a card on its way open and shut', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const run = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('grows frame by frame, with its chevron, while its links switch at once', () => {
+    const { ids } = setup();
+    const card = () => screen.getByTestId(`rf-card-${ids.p3.id}`);
+    const height = () => parseFloat(card().style.height || '76');
+    const turn = () => /rotate\((.+)deg\)/.exec(card().querySelector<SVGElement>('.px-rf-chev')!.style.transform)![1];
+    const chevron = screen.getByTestId(`rf-open-${ids.p3.id}`);
+    expect([height(), turn()]).toEqual([76, '0']);
+    fireEvent.click(chevron);
+    // asked for: the bundle has split already; the card has yet to move
+    expect(screen.getByTestId(`rf-link-${ids.m1.id}>${ids.p4.id}`)).toBeTruthy();
+    expect(height()).toBe(76);
+    run(150);
+    const half = height();
+    expect(half).toBeGreaterThan(76);
+    expect(half).toBeLessThan(136);
+    expect(Number(turn())).toBeGreaterThan(0);
+    run(200);
+    expect([height(), turn()]).toEqual([136, '90']); // 76 + 8 + two rows
+    // closing: the links merge at once, the rows stay until it has shut
+    fireEvent.click(chevron);
+    expect(screen.getByTestId(`rf-link-${ids.p3.id}>${ids.p4.id}`)).toBeTruthy();
+    run(100);
+    expect(screen.getByTestId(`rf-row-${ids.m1.id}`)).toBeTruthy();
+    expect(height()).toBeLessThan(136);
+    run(300);
+    expect(screen.queryByTestId(`rf-row-${ids.m1.id}`)).toBeNull();
+    expect([height(), turn()]).toEqual([76, '0']);
+  });
+
+  it('keeps a scrolled board its full height until it has shut', () => {
+    const { ids } = setup();
+    const board = () => parseFloat(screen.getByTestId('rf-board').style.height);
+    const chevron = screen.getByTestId(`rf-open-${ids.p3.id}`);
+    const shut = board();
+    fireEvent.click(chevron);
+    run(400);
+    const open = board();
+    expect(open).toBeGreaterThan(shut);
+    // not scrolled: it simply follows
+    fireEvent.click(chevron);
+    run(150);
+    expect(board()).toBeLessThan(open);
+    run(400);
+    fireEvent.click(chevron);
+    run(400);
+    document.querySelector('.px-rf-scroll')!.scrollTop = 40;
+    fireEvent.click(chevron);
+    run(150);
+    expect(board()).toBe(open);
+    run(400);
+    expect(board()).toBe(shut);
+  });
+});
+
+describe('pointing at something', () => {
+  withoutMotion();
+  const at = (id: string) => screen.getByTestId(`rf-card-${id}`);
+  const dim = (id: string) => at(id).className.includes('px-rf-card--dim');
+  const colour = (from: Node, to: Node) => screen.getByTestId(`rf-link-${from.id}>${to.id}`).querySelector('path')!.getAttribute('stroke');
+  const readout = () => screen.getByTestId('rf-trace').textContent;
+  const point = (el: Element, init = {}) => fireEvent.pointerOver(el, init);
+  const board = () => screen.getByTestId('rf-board');
+  const INK = 'var(--px-rf-ink)';
+  const FAINT = 'var(--px-border)';
+
+  it('lights its whole chain, dims the rest, and says so', () => {
+    const { ids } = setup();
+    expect(readout()).toBe('');
+    point(body(ids.p2.id)); // Draft act two: Research before it, Beta and Final after
+    expect([ids.p1, ids.p2, ids.p4, ids.p5].map((p) => dim(p.id))).toEqual([false, false, false, false]);
+    expect([ids.p3, ids.p6, ids.p7].map((p) => dim(p.id))).toEqual([true, true, true]);
+    expect([colour(ids.p1, ids.p2), colour(ids.p2, ids.p4), colour(ids.p4, ids.p5)]).toEqual([INK, INK, INK]);
+    expect([colour(ids.p1, ids.p3), colour(ids.p3, ids.p4)]).toEqual([FAINT, FAINT]);
+    expect(readout()).toBe('Draft act two · waits on 1 from Research · unblocks 1 in Beta readers');
+    fireEvent.pointerLeave(board());
+    expect(dim(ids.p6.id)).toBe(false);
+    expect(readout()).toBe('');
+  });
+
+  it('traces the one row it is on, and steps the other rows back', () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));
+    point(screen.getByTestId(`rf-row-${ids.t7.id}`)); // Fix POV slips: only Research, through the project
+    expect(dim(ids.p1.id)).toBe(false);
+    expect(dim(ids.p4.id)).toBe(true);
+    const faded = (id: string) => screen.getByTestId(`rf-row-${id}`).className.includes('px-rf-row--dim');
+    expect([faded(ids.t7.id), faded(ids.m1.id)]).toEqual([false, true]);
+    point(screen.getByTestId(`rf-row-${ids.m1.id}`)); // Opening holds the task Beta readers waits on
+    expect(dim(ids.p4.id)).toBe(false);
+    expect([faded(ids.t7.id), faded(ids.m1.id)]).toEqual([true, false]);
+    // a card off the chain dims as a whole, not its rows again on top
+    point(body(ids.p6.id));
+    expect([dim(ids.p3.id), faded(ids.t7.id)]).toEqual([true, false]);
+  });
+
+  it('traces what "+N more" hides', () => {
+    const { ids } = setup({}, (fx) => {
+      let last!: Node;
+      for (let i = 0; i < 6; i++) last = fx.node('task', `Extra ${i}`, fx.ids.p6);
+      return [fx.edge(last, fx.ids.t9)];
+    });
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p6.id}`));
+    point(screen.getByTestId(`rf-more-${ids.p6.id}`));
+    expect(dim(ids.p5.id)).toBe(false);
+    expect(dim(ids.p1.id)).toBe(true);
+    expect(readout()).toBe('3 more in Writing habit · unblocks 1 in Final draft');
+  });
+
+  it('stays quiet while something is selected, the longest chain is on, or a finger is down', () => {
+    const { ids } = setup();
+    point(body(ids.p2.id), { pointerType: 'touch' });
+    expect(readout()).toBe('');
+    fireEvent.click(body(ids.p6.id));
+    point(body(ids.p2.id));
+    expect(readout()).toBe('');
+    expect(dim(ids.p2.id)).toBe(true); // selection's own dimming
+    fireEvent.click(screen.getByTestId('rf-vision')); // nothing selected
+    expect(readout()).not.toBe('');
+    fireEvent.click(screen.getByTestId('rf-chain'));
+    expect(readout()).toBe('');
+  });
+
+  it('holds across the gap between two cards, and lets go on empty board', () => {
+    vi.useFakeTimers();
+    try {
+      const { ids } = setup();
+      point(body(ids.p2.id));
+      point(screen.getByTestId('rf-lane-o-draft')); // the gap
+      act(() => void vi.advanceTimersByTime(60));
+      expect(readout()).toContain('Draft act two');
+      point(body(ids.p4.id));
+      act(() => void vi.advanceTimersByTime(500));
+      expect(readout()).toContain('Beta readers'); // the gap's timer was called off
+      point(screen.getByTestId('rf-lane-none'));
+      act(() => void vi.advanceTimersByTime(79));
+      expect(readout()).toContain('Beta readers');
+      act(() => void vi.advanceTimersByTime(1));
+      expect(readout()).toBe('');
+      expect(dim(ids.p6.id)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not follow you out of Structured', () => {
+    const { ids } = setup();
+    point(body(ids.p2.id));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.getByTestId(`rf-fcard-${ids.p6.id}`).className).not.toContain('px-rf-card--dim');
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(readout()).toBe('');
+  });
+});
+
+describe('weighted links', () => {
+  /** Three dependencies between Draft act two and Beta readers, one of them start-together. */
+  const three = (fx: Fixture): Edge[] => [fx.edge(fx.ids.t2, fx.ids.t8), { ...fx.edge(fx.ids.p2, fx.ids.p4), edge_type: 'SS' }];
+
+  it('are as thick as the dependencies behind them, and spell them out when selected', () => {
+    const { ids } = setup({}, three);
+    const key = `${ids.p2.id}>${ids.p4.id}`;
+    const line = (k: string) => screen.getByTestId(`rf-link-${k}`).querySelector('path')!;
+    expect(line(key).getAttribute('stroke-width')).toBe('3');
+    expect(line(`${ids.p1.id}>${ids.p2.id}`).getAttribute('stroke-width')).toBe('1.5');
+    // Free flow's links can be picked; its details panel lists what is behind one
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(line(key).getAttribute('stroke-width')).toBe('1.5'); // no weights there
+    fireEvent.pointerDown(screen.getByTestId(`rf-hit-${key}`), { button: 0 });
+    expect(panel().dataset.kind).toBe('link');
+    const lines = [...screen.getByTestId('rf-link-behind').querySelectorAll('li')].map((li) => li.textContent);
+    expect(lines).toEqual(['Write ch. 11 → Send manuscript', 'Outline → Send manuscript', 'Draft act two → Beta readersstart together']);
+    // back in Structured it is still the one selected
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(line(key).getAttribute('stroke')).toBe('var(--px-accent)');
+    expect(line(key).getAttribute('stroke-width')).toBe('3');
+  });
+
+  it('stop at eight lines and count the rest', () => {
+    const { ids } = setup({}, (fx) => Array.from({ length: 10 }, (_, i) => fx.edge(fx.node('task', `Extra ${i}`, fx.ids.p2), fx.ids.t8)));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    fireEvent.pointerDown(screen.getByTestId(`rf-hit-${ids.p2.id}>${ids.p4.id}`), { button: 0 });
+    expect(screen.getByTestId('rf-link-behind').querySelectorAll('li')).toHaveLength(8);
+    expect(panel().textContent).toContain('3 more');
   });
 });
 

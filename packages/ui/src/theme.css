@@ -3475,11 +3475,13 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 
 @media (prefers-reduced-motion: reduce) {
   .px-rf-sw, .px-rf-sw::after, .px-rf-gaps-btn .px-ic { transition: none; }
+  .px-rf-body, .px-rf-open, .px-rf-rows, .px-rf-row-in, .px-rf-route path { transition-duration: 0ms !important; }
 }
 .px-rf-emptystate { margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--px-border); font-size: 13px; line-height: 1.5; color: var(--px-text-dim); }
 .px-rf-warn { flex: none; fill: none; stroke: #b45309; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 
-.px-rf-scroll { flex: 1 1 auto; overflow: auto; max-height: 78vh; touch-action: none; }
+/* the gutter is always there: a card that opens past the box's height brings in a scrollbar, and nothing may move sideways */
+.px-rf-scroll { flex: 1 1 auto; overflow: auto; scrollbar-gutter: stable; max-height: 78vh; touch-action: none; }
 .px-rf-wrap { position: relative; margin: 0 auto; }
 .px-rf-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; touch-action: none; }
 .px-rf-board--free { background-color: var(--px-surface); background-image: radial-gradient(color-mix(in srgb, var(--px-border-2) 80%, transparent) 1px, transparent 1px); background-size: 16px 16px; background-position: 8px 8px; }
@@ -3493,12 +3495,13 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-step-h { position: absolute; top: 14px; display: flex; gap: 6px; font: 600 10.5px var(--px-font-mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; color: var(--px-rf-ink); pointer-events: none; white-space: nowrap; }
 .px-rf-step-h span { color: var(--px-text-dim); font-weight: 500; letter-spacing: .02em; text-transform: none; }
 .px-rf-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.px-rf-route path { transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
 .px-rf-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 
 .px-rf-card, .px-rf-fcard { position: absolute; }
 .px-rf-card { width: 136px; height: 76px; }
 .px-rf-fcard { width: 164px; height: 60px; }
-.px-rf-body { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 7px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; color: var(--px-text); text-align: left; cursor: pointer; transition: opacity 140ms, box-shadow 140ms, border-color 140ms; }
+.px-rf-body { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 7px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; color: var(--px-text); text-align: left; cursor: pointer; transition: opacity 150ms, box-shadow 140ms, border-color 140ms; }
 .px-rf-body:hover { border-color: var(--px-border-2); box-shadow: var(--px-shadow-pop); }
 .px-rf-body:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: 2px; }
 .px-rf-fcard .px-rf-body { gap: 0; justify-content: space-between; padding: 8px 10px 7px; cursor: grab; }
@@ -3522,6 +3525,34 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-ftitle { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12.5px; line-height: 16px; font-weight: 600; }
 .px-rf-dead { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--px-rf-amber-ink); }
 .px-rf-finput { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--px-focus); border-radius: 10px; box-shadow: none; background: var(--px-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-text); outline: none; }
+
+/* A Structured card opens in place (roadmap-open.ts): the rows hang under its header inside
+   the same border, which grows with it; the padding keeps the header's own 76px as it was. */
+.px-rf-card > .px-rf-body { padding-bottom: calc(7px + var(--px-rf-rows-h, 0px)); }
+.px-rf-card--opens .px-rf-title { padding-right: 18px; }
+.px-rf-open { position: absolute; z-index: 3; top: 4px; right: 4px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--px-text-dim); cursor: pointer; transition: opacity 150ms; }
+.px-rf-open:hover { color: var(--px-rf-ink); }
+.px-rf-open:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: -2px; }
+.px-rf-chev { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.px-rf-rows { position: absolute; z-index: 2; top: 76px; left: 0; right: 0; transition: opacity 150ms; }
+.px-rf-rows::before { content: ''; position: absolute; top: 0; left: 1px; right: 1px; height: 1px; background: var(--px-border); opacity: var(--px-rf-t, 1); }
+.px-rf-row { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; overflow: hidden; font: inherit; font-size: 11.5px; line-height: 14px; color: var(--px-text); text-align: left; }
+button.px-rf-row { cursor: pointer; }
+.px-rf-row:hover { background: var(--px-surface-2); }
+.px-rf-row:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: -2px; }
+.px-rf-row-in { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; transition: opacity 150ms; }
+/* pointing at something lights its chain; the rest of an open card's rows step back with the other cards */
+.px-rf-row--dim .px-rf-row-in { opacity: .4; }
+.px-rf-row-lead { flex: none; display: grid; place-items: center; width: 10px; height: 10px; color: var(--px-text-dim); }
+.px-rf-row-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-rf-row--group .px-rf-row-t { font-weight: 500; }
+.px-rf-row--done .px-rf-row-t, .px-rf-row--more .px-rf-row-t { color: var(--px-text-dim); }
+.px-rf-row--more:hover .px-rf-row-t { color: var(--px-text); }
+.px-rf-row-n { flex: none; font: 500 10px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-dot { width: 6px; height: 6px; box-sizing: border-box; border: 1.5px solid var(--px-faint); border-radius: 50%; }
+.px-rf-dot--done { border-color: var(--px-rf-door); background: var(--px-rf-door); }
+.px-rf-card--dim .px-rf-rows, .px-rf-card--dim .px-rf-open { opacity: .42; }
+.px-rf-card--lifted .px-rf-rows, .px-rf-card--lifted .px-rf-open { opacity: .3; }
 
 .px-rf-door { flex: none; overflow: visible; }
 /* The band is the outline, thickening with completion (`Door` in RoadmapFlow.tsx);
@@ -3600,6 +3631,8 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-chip-note { padding: 4px 8px; font-size: 11.5px; color: var(--px-text-dim); }
 .px-rf-stroke path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .px-rf-marquee { position: absolute; z-index: 7; border: 1px solid var(--px-rf-sel); border-radius: 3px; background: color-mix(in srgb, var(--px-rf-sel) 8%, transparent); pointer-events: none; }
+/* the chain under the pointer in words; always there, so it coming and going moves nothing */
+.px-rf-trace { box-sizing: border-box; height: 28px; margin: 0; padding: 0 14px; border-top: 1px solid var(--px-border); font-size: 11px; line-height: 27px; color: var(--px-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-rf-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 14px; border-top: 1px solid var(--px-border); font-size: 11.5px; color: var(--px-text-dim); }
 .px-rf-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .px-rf-legend kbd { padding: 0 5px; border: 1px solid var(--px-border-2); border-bottom-width: 2px; border-radius: 4px; background: var(--px-surface); font: 500 10.5px/16px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text); }
@@ -3645,6 +3678,8 @@ button.px-rf-dep-kind:hover { border-color: var(--px-border-2); color: var(--px-
 .px-rf-addbtn .px-ic { width: 12px; height: 12px; }
 .px-rf-empty { margin: 0; font-size: 12.5px; color: var(--px-text-dim); }
 .px-rf-hint { margin: 0; font-size: 11.5px; line-height: 16px; color: var(--px-text-dim); }
+.px-rf-behind { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 17px; overflow-wrap: anywhere; }
+.px-rf-behind-kind { margin-left: 6px; font: 500 10.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); white-space: nowrap; }
 .px-rf-logged { font-size: 13px; line-height: 19px; color: var(--px-text); font-variant-numeric: tabular-nums; }
 .px-rf-ms { display: flex; align-items: center; gap: 9px; padding: 2px 0; font-size: 13px; }
 .px-rf-ms-box { flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 1.5px solid var(--px-border-2); border-radius: 4px; }

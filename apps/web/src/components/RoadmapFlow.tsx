@@ -6,7 +6,10 @@
  *
  *   Structured  one row per outcome, one column per step. Drag a card up or
  *               down to change its outcome; drag a card's dot onto another card
- *               to say which comes first. Columns follow from the links.
+ *               to say which comes first. Columns follow from the links. A card
+ *               opens in place into its task groups and tasks (roadmap-open.ts),
+ *               pushing what is under it down; its links then leave from the
+ *               row they belong to. Pointing at anything lights its whole chain.
  *   Free flow   move anything. A group IS an outcome: drop a card into one to
  *               deliver it. Double-click to add, click a dot to add the next
  *               step, drag a dot to link (or onto empty space for a new step),
@@ -15,7 +18,7 @@
  * It lays out the whole roadmap screen the way the builder mockup does: the
  * picker (`top`), a header card (vision, name, "Realized when" outcome chips,
  * steps / projects / done / in progress), the builder card (view switch,
- * + Project, + Outcome, Longest chain, zoom; then Structured | Free flow; then
+ * + Project, + Outcome, Longest chain, Open all, zoom; then Structured | Free flow; then
  * the gaps and the board), and a details column down the right-hand side.
  *
  * The details column edits whatever is selected: a project (what it delivers,
@@ -26,11 +29,12 @@
  * Presentational: everything it writes goes through `actions`, so it renders in
  * tests without a sync runtime (Roadmap.tsx wires the real commands).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { readRoadmapMilestones, withRoadmapMilestones, type Node, type RoadmapMilestone } from '@prisms/core';
+import { readRoadmapMilestones, withRoadmapMilestones, type Edge, type Node, type RoadmapMilestone } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
+import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
   boxOf,
@@ -63,9 +67,12 @@ import {
   type ProjectSize,
 } from '../roadmap-flow';
 import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
+import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
+import { useOpenness } from './useOpenness';
+import { useOpenSet } from './useOpenSet';
 import { VisionMark } from './VisionMark';
 import { useZoomPan } from './zoomPan';
 import { ZoomStage } from './ZoomStage';
@@ -148,6 +155,37 @@ function Warn({ size = 12 }: { size?: number }) {
     </svg>
   );
 }
+/** Points right when closed (`t` 0) and down when open (1), turning with it. */
+function Chevron({ t }: { t: number }) {
+  return (
+    <svg className="px-rf-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style={{ transform: `rotate(${90 * t}deg)` }}>
+      <path d="M3.5 1.5 L7 5 L3.5 8.5" />
+    </svg>
+  );
+}
+/**
+ * A link on the Structured board, fading in when it first appears (a bundle that
+ * has just split). Once, from here: a CSS animation would run again every time the
+ * links are re-stacked to bring the lit ones to the front.
+ */
+function Route({ id, kind, children }: { id: string; kind: LinkKind; children: ReactNode }) {
+  const ref = useRef<SVGGElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && typeof el.animate === 'function' && !prefersReducedMotion()) el.animate({ opacity: [0, 1] }, OPEN.FADE_MS);
+  }, []);
+  return (
+    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind}>
+      {children}
+    </g>
+  );
+}
+/** "2 task groups and 3 tasks": what opening a project's card shows. */
+function insideOf(c: FlowCard): string {
+  const groups = c.project.shape.children.filter((x) => x.node.node_type !== 'task').length;
+  const tasks = c.project.shape.children.length - groups;
+  return [groups > 0 && plural(groups, 'task group'), tasks > 0 && plural(tasks, 'task')].filter(Boolean).join(' and ');
+}
 function VisionDoor({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="6 0 188 188" aria-hidden="true" className="px-rf-mark">
@@ -193,6 +231,22 @@ export function RoadmapFlow({
   const outcomes = useMemo(() => readOutcomes(roadmap.attributes), [roadmap.attributes]);
   const flow = useMemo(() => buildFlow(model, outcomes), [model, outcomes]);
 
+  // Structured's cards open in place: which ones is remembered per roadmap on this device.
+  const openable = useMemo(() => openableIds(model), [model]);
+  const openSet = useOpenSet(`prisms.roadmap.open.${roadmap.id}`, openable);
+  const allOpen = openable.every(openSet.isOpen);
+  /** Parents whose "+N more" has been asked for; forgotten with the screen. */
+  const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set());
+  /** How open each one is right now, 0–1, easing toward `openSet`. */
+  const openness = useOpenness(openSet.ids);
+  // What is closing keeps its rows until it has closed. The same set for every frame in between,
+  // so only the geometry (sflow) is worked out per frame.
+  const displayKey = [...new Set([...openSet.ids, ...openness.keys()])].sort().join(' ');
+  const displayed = useMemo(() => new Set(displayKey === '' ? [] : displayKey.split(' ')), [displayKey]);
+  const openModel = useMemo(() => buildOpen(model, openSet.ids, displayed, showAll), [model, openSet.ids, displayed, showAll]);
+  /** The board Structured draws. Free flow, the gaps and the panels read `flow`, where every card is closed. */
+  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness), [model, outcomes, openModel, openness]);
+
   const [storedView, setViewState] = useState<RoadmapView>(() => readRoadmapView(true));
   const view: RoadmapView = renderView ? storedView : 'flow';
   const [layout, setLayoutState] = useState<FlowLayout>(readFlowLayout);
@@ -223,6 +277,14 @@ export function RoadmapFlow({
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // While cards open and close on a board that has been scrolled, it stays as tall as it gets:
+  // shrinking under the scroll would drag what you are looking at along with it.
+  const settled = openness.size === openSet.ids.size && [...openSet.ids].every((id) => openness.get(id) === 1);
+  const heldH = useRef(0);
+  if (settled) heldH.current = 0;
+  else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sflow.boardH);
+  const sBoardH = Math.max(sflow.boardH, heldH.current);
 
   // Zoom and pan (zoomPan.ts) on whichever board is showing. A plain drag pans only
   // where the board gives it no other job: Structured's empty lanes, never Free flow's
@@ -346,6 +408,42 @@ export function RoadmapFlow({
   const selM = sel.kind === 'milestone' ? model.milestoneById.get(sel.id) : undefined;
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
   const multiOn = multi.length > 1;
+
+  // Structured, with nothing selected: whatever the pointer is on lights its whole chain, up and
+  // down. `hover` is that thing's id (or "more:<id>"); crossing the gap between two cards doesn't
+  // clear it, only resting on empty board or leaving does.
+  const [hover, setHover] = useState<string | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverAt = (id: string | null, wait = 0) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    if (wait === 0) setHover(id);
+    else hoverTimer.current = setTimeout(() => setHover(id), wait);
+  };
+  const onHover = (e: ReactPointerEvent) => {
+    if (e.pointerType === 'touch') return; // a finger doesn't hover; selecting dims the rest instead
+    const id = (e.target as Element).closest<HTMLElement>('[data-trace]')?.dataset['trace'];
+    if (id) hoverAt(id);
+    else hoverAt(null, OPEN.LEAVE_MS);
+  };
+  useEffect(() => () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+  }, []);
+  useEffect(() => setHover(null), [layout, view]); // the board it was on is gone
+  const traceId = sel.kind === 'roadmap' && !multiOn && !chain && !drag ? hover : null;
+  const trace = useMemo(() => {
+    if (traceId === null) return null;
+    const rest = [...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
+    const ids = rest?.kind === 'more' ? rest.hidden : [traceId];
+    const node = model.tree.byId.get(rest?.kind === 'more' ? rest.parentId : traceId);
+    if (!node) return null;
+    const { nodes, edges } = traceFrom(model, ids);
+    return {
+      edges,
+      lit: litIds(model, { nodes, edges }),
+      text: traceReadout(model, ids, rest ? `${ids.length} more in ${node.title}` : node.title),
+    };
+  }, [traceId, model, openModel]);
   // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
   const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
@@ -605,7 +703,7 @@ export function RoadmapFlow({
   };
 
   // --- pointer plumbing -------------------------------------------------------------------
-  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: flow.boardW, h: flow.boardH, vx: 0, vh: 0 };
+  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH, vx: 0, vh: 0 };
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -633,8 +731,8 @@ export function RoadmapFlow({
     }
     return false;
   };
-  const sCardAt = (p: Point) => flow.cards.find((c) => p.x >= c.x && p.x <= c.x + S.W && p.y >= c.y && p.y <= c.y + S.H);
-  const sLaneAt = (p: Point) => flow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= flow.capX - 8);
+  const sCardAt = (p: Point) => sflow.cards.find((c) => p.x >= c.x && p.x <= c.x + S.W && p.y >= c.y && p.y <= c.y + c.h);
+  const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
   const frozenBoxes = (dragIds: readonly string[]) =>
@@ -657,7 +755,7 @@ export function RoadmapFlow({
     commitEdit();
     capture(e);
     const p = pt(e);
-    const c = card(id)!;
+    const c = sflow.byId.get(id)!;
     begin({ kind: 'scard', id, start: p, off: { x: p.x - c.x, y: p.y - c.y }, moved: false, shift: e.shiftKey });
   };
   const portDown = (e: ReactPointerEvent, id: string, side: 'l' | 'r', kind: 'slink' | 'flink') => {
@@ -914,6 +1012,88 @@ export function RoadmapFlow({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // --- opening cards (structured) -------------------------------------------------------------
+  const opens = (c: FlowCard) => c.project.shape.children.length > 0;
+  const focusIn = (selector: string) => boardRef.current?.querySelector<HTMLElement>(selector)?.focus();
+  /** → opens, ← closes. Says whether the key did anything. */
+  const arrowKey = (e: ReactKeyboardEvent, id: string): boolean => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+    if (e.key === 'ArrowRight' && !openSet.isOpen(id)) openSet.open(id);
+    else if (e.key === 'ArrowLeft' && openSet.isOpen(id)) openSet.close(id);
+    else return false;
+    e.preventDefault();
+    return true;
+  };
+  /** Focuses what `parentId`'s rows hang from: the card, or the task group's own row. */
+  const focusParent = (parentId: string) => focusIn(flow.byId.has(parentId) ? `[data-testid="rf-card-${parentId}"] > .px-rf-body` : `[data-testid="rf-row-${parentId}"]`);
+  const showRest = (parentId: string, byKeyboard: boolean) => {
+    setShowAll((s) => new Set(s).add(parentId));
+    if (byKeyboard) focusParent(parentId); // the row it was on goes away
+  };
+  const flowRow = (r: FlowRow, cardLit: boolean) => {
+    // On a card that is off the chain altogether the whole card dims, rows and all.
+    const lit = !trace || !cardLit || (r.kind === 'more' ? r.hidden.some((id) => trace.lit.has(id)) : trace.lit.has(r.id));
+    const style: CSSProperties = {
+      top: r.y - S.H,
+      left: OPEN.INSET + r.depth * OPEN.INDENT,
+      right: OPEN.INSET,
+      height: OPEN.ROW_H * r.vis,
+      opacity: r.vis,
+    };
+    if (r.kind === 'more')
+      return (
+        <button
+          key={r.id}
+          type="button"
+          className={`px-rf-row px-rf-row--more${lit ? '' : ' px-rf-row--dim'}`}
+          data-testid={`rf-more-${r.parentId}`}
+          data-trace={r.id}
+          style={style}
+          onClick={(e) => showRest(r.parentId, e.detail === 0)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' || r.depth === 0 || !arrowKey(e, r.parentId)) return;
+            focusParent(r.parentId);
+          }}
+        >
+          <span className="px-rf-row-in">
+            <span className="px-rf-row-lead" />
+            <span className="px-rf-row-t">+{r.hidden.length} more</span>
+          </span>
+        </button>
+      );
+    const task = r.item.node.node_type === 'task';
+    const common = {
+      className: ['px-rf-row', !task && 'px-rf-row--group', r.done && 'px-rf-row--done', !lit && 'px-rf-row--dim'].filter(Boolean).join(' '),
+      'data-testid': `rf-row-${r.id}`,
+      'data-trace': r.id,
+      title: r.item.node.title,
+      style,
+    };
+    const inner = (
+      <span className="px-rf-row-in">
+        <span className="px-rf-row-lead">
+          {task ? <span className={`px-rf-dot${r.done ? ' px-rf-dot--done' : ''}`} /> : r.canOpen && <Chevron t={openness.get(r.id) ?? 0} />}
+        </span>
+        <span className="px-rf-row-t">{r.item.node.title}</span>
+        {!task && (
+          <span className="px-rf-row-n">
+            {r.item.tasks - r.item.openTasks}/{r.item.tasks}
+          </span>
+        )}
+      </span>
+    );
+    // Only a task group that holds something does anything: tasks are edited in Projects.
+    return r.canOpen ? (
+      <button key={r.id} type="button" {...common} aria-expanded={openSet.isOpen(r.id)} onClick={() => openSet.toggle(r.id)} onKeyDown={(e) => void arrowKey(e, r.id)}>
+        {inner}
+      </button>
+    ) : (
+      <div key={r.id} {...common}>
+        {inner}
+      </div>
+    );
+  };
+
   // --- shared look --------------------------------------------------------------------------
   const inMulti = (id: string) => multiOn && multi.includes(id);
   const dimCard = (c: FlowCard) => {
@@ -938,29 +1118,41 @@ export function RoadmapFlow({
     const d = drag;
     let preview: { d: string; head: string } | null = null;
     if (d && d.kind === 'slink' && d.moved) {
-      const a = card(d.id)!;
-      const b = d.over ? card(d.over) : undefined;
+      const a = sflow.byId.get(d.id)!;
+      const b = d.over ? sflow.byId.get(d.over) : undefined;
       const ax = d.side === 'r' ? a.x + S.W : a.x;
       const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
       const by = b ? b.cy : d.y;
       preview = d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
-    const routed = flow.routed.map((r) => ({ ...r, ...linkStyle(r.key, r.link) })).sort((a, b) => a.z - b.z);
+    // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
+    const routed = sflow.routed
+      .map((r) => {
+        const look = trace
+          ? r.item.edges.some((e) => trace.edges.has(e.id))
+            ? { stroke: 'var(--px-rf-ink)', w: 2, z: 3 }
+            : { stroke: 'var(--px-border)', w: 1.5, z: 1 }
+          : linkStyle(linkKey(r.link), r.link);
+        return { ...r, ...look, w: Math.max(look.w, weightOf(r.n)) };
+      })
+      .sort((a, b) => a.z - b.z);
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     return (
       <>
-        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(flow.boardH)}>
-          <div className="px-rf-wrap" style={{ width: flow.boardW * zoom, height: flow.boardH * zoom }}>
+        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(sBoardH)}>
+          <div className="px-rf-wrap" style={{ width: sflow.boardW * zoom, height: sBoardH * zoom }}>
             <div
               ref={boardRef}
               className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}`}
               data-testid="rf-board"
-              style={{ width: flow.boardW, height: flow.boardH, transform: `scale(${zoom})` }}
+              style={{ width: sflow.boardW, height: sBoardH, transform: `scale(${zoom})` }}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
+              onPointerOver={onHover}
+              onPointerLeave={() => hoverAt(null)}
             >
-              {flow.lanes.map((l) => (
+              {sflow.lanes.map((l) => (
                 <div
                   key={`lane-${l.id}`}
                   className={`px-rf-lane${l.index % 2 ? ' px-rf-lane--alt' : ''}${lifted?.lane === l.id ? ' px-rf-lane--drop' : ''}`}
@@ -979,8 +1171,8 @@ export function RoadmapFlow({
                   </span>
                 </div>
               ))}
-              {Array.from({ length: flow.maxStep }, (_, i) => {
-                const n = flow.cards.filter((c) => c.step !== null && c.col === i).length;
+              {Array.from({ length: sflow.maxStep }, (_, i) => {
+                const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
                 return (
                   <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * S.PITCH }}>
                     Step {i + 1}
@@ -988,13 +1180,13 @@ export function RoadmapFlow({
                   </div>
                 );
               })}
-              {flow.caps.length > 0 && (
-                <div className="px-rf-step-h" style={{ left: flow.capX }}>
+              {sflow.caps.length > 0 && (
+                <div className="px-rf-step-h" style={{ left: sflow.capX }}>
                   Outcomes
                 </div>
               )}
-              <svg className="px-rf-edges" width={flow.boardW} height={flow.boardH} aria-hidden="true">
-                {flow.decor.map((r) => {
+              <svg className="px-rf-edges" width={sflow.boardW} height={sBoardH} aria-hidden="true">
+                {sflow.decor.map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || sel.kind === 'roadmap');
                   const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
                   return (
@@ -1005,10 +1197,10 @@ export function RoadmapFlow({
                   );
                 })}
                 {routed.map((r) => (
-                  <g key={r.key} data-testid={`rf-link-${r.key}`} data-kind={r.link.kind}>
-                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.link.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+                  <Route key={r.key} id={r.key} kind={r.item.kind}>
+                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
-                  </g>
+                  </Route>
                 ))}
                 {preview && (
                   <g>
@@ -1017,7 +1209,7 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
-              {flow.caps
+              {sflow.caps
                 .filter((c) => c.count === 0)
                 .map((c) => (
                   <button
@@ -1031,25 +1223,27 @@ export function RoadmapFlow({
                     <Ic name="plus" /> Add the first project for this outcome
                   </button>
                 ))}
-              {flow.cards.map((c) => (
+              {sflow.cards.map((c) => (
                 <div
                   key={c.id}
                   className={[
                     'px-rf-card',
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
-                    dimCard(c) && 'px-rf-card--dim',
-                    chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
+                    (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
+                    chain && sflow.onChain.has(c.id) && 'px-rf-card--chain',
                     c.state === 'done' && 'px-rf-card--done',
+                    opens(c) && 'px-rf-card--opens',
                     d && d.kind === 'slink' && d.over === c.id && 'px-rf-card--target',
                     lifted?.id === c.id && 'px-rf-card--lifted',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   data-testid={`rf-card-${c.id}`}
+                  data-trace={c.id}
                   data-state={c.state}
                   data-step={c.step ?? 'any'}
                   data-lane={c.lane}
-                  style={{ left: c.x, top: c.y }}
+                  style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
                 >
                   <button
                     type="button"
@@ -1060,14 +1254,34 @@ export function RoadmapFlow({
                     onClick={(e) => {
                       if (e.detail === 0) pick(c.id); // keyboard; pointer picks on release
                     }}
+                    onKeyDown={(e) => {
+                      if (opens(c)) arrowKey(e, c.id);
+                    }}
                   >
                     <CardFace c={c} warn={cardWarn(c)} />
                   </button>
+                  {opens(c) && (
+                    <button
+                      type="button"
+                      className="px-rf-open"
+                      data-testid={`rf-open-${c.id}`}
+                      aria-expanded={openSet.isOpen(c.id)}
+                      aria-label={`Show ${insideOf(c)} in ${c.title}`}
+                      onClick={() => openSet.toggle(c.id)}
+                    >
+                      <Chevron t={openness.get(c.id) ?? 0} />
+                    </button>
+                  )}
+                  {c.rows.length > 0 && (
+                    <div className="px-rf-rows" style={{ ['--px-rf-t' as string]: openness.get(c.id) ?? 0 }}>
+                      {c.rows.map((r) => flowRow(r, !trace || trace.lit.has(c.id)))}
+                    </div>
+                  )}
                   <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'l', 'slink')} />
                   <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
                 </div>
               ))}
-              {flow.caps.map((c) => (
+              {sflow.caps.map((c) => (
                 <button
                   key={`cap-${c.outcome.id}`}
                   type="button"
@@ -1097,7 +1311,7 @@ export function RoadmapFlow({
                 type="button"
                 className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
                 data-testid="rf-vision"
-                style={{ left: flow.thX, top: flow.thTop, height: flow.thH }}
+                style={{ left: sflow.thX, top: sflow.thTop, height: sflow.thH }}
                 aria-label={`The vision: ${vision?.title ?? ''}`}
                 onClick={clearSel}
               >
@@ -1106,7 +1320,7 @@ export function RoadmapFlow({
                 <span className="px-rf-threshold-floor" />
               </button>
               {lifted && lifted.x !== undefined && (
-                <div className="px-rf-card px-rf-card--ghost" style={{ left: lifted.x, top: lifted.y }}>
+                <div className={`px-rf-card px-rf-card--ghost${opens(card(lifted.id)!) ? ' px-rf-card--opens' : ''}`} style={{ left: lifted.x, top: lifted.y }}>
                   <span className="px-rf-body">
                     <CardFace c={card(lifted.id)!} warn={false} />
                   </span>
@@ -1115,6 +1329,9 @@ export function RoadmapFlow({
             </div>
           </div>
         </div>
+        <p className="px-rf-trace" data-testid="rf-trace" aria-live="polite">
+          {trace?.text}
+        </p>
         <div className="px-rf-legend">
           <span><Door state="done" pct={100} />Done</span>
           <span><Door state="now" pct={50} />In progress</span>
@@ -1563,6 +1780,17 @@ export function RoadmapFlow({
                 <span className="px-rf-sw" aria-hidden="true" /> Longest chain
               </button>
             )}
+            {view === 'flow' && layout === 'structured' && openable.length > 0 && (
+              <button
+                type="button"
+                className="px-rb-btn px-rf-toggle"
+                data-testid="rf-open-all"
+                aria-pressed={allOpen}
+                onClick={() => (allOpen ? openSet.clear() : openSet.setAll(openable))}
+              >
+                <span className="px-rf-sw" aria-hidden="true" /> Open all
+              </button>
+            )}
             <div
               className="px-rf-zoom"
               data-testid="rm-zoom"
@@ -1756,6 +1984,8 @@ export function RoadmapFlow({
             key={linkKey(selL)}
             l={selL}
             flow={flow}
+            behind={flow.routed.find((r) => linkKey(r.link) === linkKey(selL))?.item.edges ?? []}
+            titleOf={(id) => model.tree.byId.get(id)?.title ?? 'Untitled'}
             onPick={pick}
             onClose={clearSel}
             onKind={(k) => void setLinkKind(selL, k)}
@@ -2263,9 +2493,14 @@ function OutcomePanel({
   );
 }
 
+/** How many of the dependencies behind a link the details column spells out. */
+const BEHIND_MAX = 8;
+
 function LinkPanel({
   l,
   flow,
+  behind,
+  titleOf,
   onPick,
   onClose,
   onKind,
@@ -2274,6 +2509,9 @@ function LinkPanel({
 }: {
   l: RoadmapLink;
   flow: FlowModel;
+  /** Every dependency it rolls up. */
+  behind: readonly Edge[];
+  titleOf: (id: string) => string;
   onPick: (id: string) => void;
   onClose: () => void;
   onKind: (k: LinkKind) => void;
@@ -2302,6 +2540,22 @@ function LinkPanel({
           <span className="px-rf-dep-kind px-rf-dep-kind--static">then</span>
         </div>
       </div>
+      {behind.length > 0 && (
+        <div className="px-rf-field">
+          <span className="px-rf-label" id="rf-link-behind-l">
+            Behind this link
+          </span>
+          <ul className="px-rf-behind" aria-labelledby="rf-link-behind-l" data-testid="rf-link-behind">
+            {behind.slice(0, BEHIND_MAX).map((e) => (
+              <li key={e.id}>
+                {titleOf(e.predecessor_id)} → {titleOf(e.successor_id)}
+                {e.edge_type !== 'FS' && <span className="px-rf-behind-kind">{e.edge_type === 'SS' ? kindLabel('SS', 'after') : e.edge_type}</span>}
+              </li>
+            ))}
+          </ul>
+          {behind.length > BEHIND_MAX && <p className="px-rf-hint">{behind.length - BEHIND_MAX} more</p>}
+        </div>
+      )}
       {l.edge ? (
         <>
           <div className="px-rf-field">

@@ -21,6 +21,7 @@
  * Order / Mind map / Outline / List views and with Plan › Vision.
  */
 import type { RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
+import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
 
 // --- what lives in attributes ----------------------------------------------------
 
@@ -237,7 +238,12 @@ export interface FlowCard {
   readonly row: number;
   readonly x: number;
   readonly y: number;
+  /** The middle of its header, where links to the project itself meet it. */
   readonly cy: number;
+  /** Full height: the header, plus its rows while it is open. */
+  readonly h: number;
+  /** What it lists while it is open (Structured). */
+  readonly rows: readonly FlowRow[];
 }
 
 export interface FlowLane {
@@ -261,7 +267,11 @@ export interface FlowCap {
 
 export interface RoutedLink {
   readonly key: string;
+  /** The project link it is drawn for; several routes share one while cards are open. */
   readonly link: RoadmapLink;
+  readonly item: ItemLink;
+  /** How many dependencies are behind it. */
+  readonly n: number;
   readonly d: string;
   readonly head: string;
 }
@@ -309,7 +319,34 @@ export function cardMeta(card: Pick<FlowCard, 'state' | 'pct' | 'step' | 'projec
   return `Waits on ${count}`;
 }
 
-export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[]): FlowModel {
+const CLOSED: ReadonlySet<string> = new Set();
+/** The space between two cards stacked in a column. */
+const GAP = S.ROW - S.H;
+
+/** An open card's rows placed under its header, and the height they give it. */
+function openCard(id: string, rows: readonly FlowRow[], t: ReadonlyMap<string, number> | undefined): { rows: readonly FlowRow[]; h: number } {
+  if (rows.length === 0) return { rows, h: S.H };
+  const own = t?.get(id) ?? 0;
+  let y = S.H + (OPEN.PAD / 2) * own;
+  const placed = rows.map((r) => {
+    const vis = r.depth === 0 ? own : own * (t?.get(rowParent(r)) ?? 0);
+    const row = { ...r, vis, y };
+    y += OPEN.ROW_H * vis;
+    return row;
+  });
+  return { rows: placed, h: y + (OPEN.PAD / 2) * own };
+}
+
+/**
+ * @param open what is open (Structured); everything closed without it
+ * @param t how open each id is, 0–1; only geometry depends on it
+ */
+export function buildFlow(
+  model: RoadmapModel,
+  outcomes: readonly FlowOutcome[],
+  open: OpenModel = buildOpen(model, CLOSED, CLOSED, CLOSED),
+  t?: ReadonlyMap<string, number>,
+): FlowModel {
   const known = new Set(outcomes.map((o) => o.id));
   const projects = model.projects;
 
@@ -349,11 +386,14 @@ export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[])
       x: 0,
       y: 0,
       cy: 0,
+      ...openCard(card.id, open.rows.get(card.id) ?? [], t),
     };
   });
   const laneDefs: { id: string; outcome: FlowOutcome | null }[] = outcomes.map((o) => ({ id: o.id, outcome: o }));
   if (outcomes.length === 0 || drafts.some((c) => c.outcomeId === null)) laneDefs.push({ id: NONE_LANE, outcome: null });
   let y: number = S.TOP;
+  /** Where the band each card is in ends: the gap under it is clear of every card. */
+  const bandFloor = new Map<string, number>();
   const lanes: FlowLane[] = laneDefs.map((l, index) => {
     const members = drafts.filter((c) => c.lane === l.id);
     const cols = new Map<number, Draft[]>();
@@ -364,12 +404,23 @@ export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[])
       rows = Math.max(rows, list.length);
     }
     const top = y;
+    // Each row of cards is a band as tall as its tallest card, so one that opens
+    // pushes everything under it down and nothing sideways.
+    const band = Array<number>(rows).fill(S.H);
+    for (const c of members) band[c.row] = Math.max(band[c.row]!, c.h);
+    let below = top + 24;
+    const bandTop = band.map((bh) => {
+      const at = below;
+      below += bh + GAP;
+      return at;
+    });
     for (const c of members) {
       c.x = S.X0 + c.col * S.PITCH;
-      c.y = top + 24 + c.row * S.ROW;
+      c.y = bandTop[c.row]!;
       c.cy = c.y + S.H / 2;
+      bandFloor.set(c.id, c.y + band[c.row]!);
     }
-    const h = rows * S.ROW + 24;
+    const h = below - top;
     y += h;
     return { id: l.id, outcome: l.outcome, members, rows, top, h, index };
   });
@@ -412,22 +463,29 @@ export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[])
     return true;
   };
   const gapX = (c: number) => S.X0 + c * S.PITCH + S.W + 14;
+  /** Where a link meets a card: its header, or the row (or "+N more") of the thing it is about. */
+  const anchorY = (c: FlowCard, anchor: string) => {
+    const row = anchor === c.id ? undefined : c.rows.find((r) => r.id === anchor);
+    return row ? c.y + row.y + (OPEN.ROW_H * row.vis) / 2 : c.cy;
+  };
   type Vert = { gap: number; key: string };
-  const plans = model.links.flatMap((l) => {
-    const s = byId.get(l.from);
-    const t = byId.get(l.to);
-    if (!s || !t) return [];
-    const fromSource: Vert = { gap: s.col, key: `s:${s.id}` };
-    const intoTarget: Vert = { gap: t.col - 1, key: `t:${t.id}` };
+  const plans = open.itemLinks.flatMap((l) => {
+    const s = byId.get(l.fromProject);
+    const to = byId.get(l.toProject);
+    if (!l.project || !s || !to) return [];
+    const sy = anchorY(s, l.from);
+    const ty = anchorY(to, l.to);
+    const fromSource: Vert = { gap: s.col, key: `s:${l.from}` };
+    const intoTarget: Vert = { gap: to.col - 1, key: `t:${l.to}` };
     let kind: 'bracket' | 'straight' | 'elbow' | 'channel';
     let verts: Vert[] = [];
-    if (t.col <= s.col) kind = 'bracket';
-    else if (s.cy === t.cy && clear(s.lane, s.row, s.col + 1, t.col - 1)) kind = 'straight';
-    else if (t.col === s.col + 1) [kind, verts] = ['elbow', [fromSource]];
-    else if (clear(s.lane, s.row, s.col + 1, t.col - 1)) [kind, verts] = ['elbow', [intoTarget]];
-    else if (clear(t.lane, t.row, s.col + 1, t.col - 1)) [kind, verts] = ['elbow', [fromSource]];
+    if (to.col <= s.col) kind = 'bracket';
+    else if (sy === ty && clear(s.lane, s.row, s.col + 1, to.col - 1)) kind = 'straight';
+    else if (to.col === s.col + 1) [kind, verts] = ['elbow', [fromSource]];
+    else if (clear(s.lane, s.row, s.col + 1, to.col - 1)) [kind, verts] = ['elbow', [intoTarget]];
+    else if (clear(to.lane, to.row, s.col + 1, to.col - 1)) [kind, verts] = ['elbow', [fromSource]];
     else [kind, verts] = ['channel', [fromSource, intoTarget]];
-    return [{ l, s, t, kind, verts }];
+    return [{ l, link: l.project, s, to, sy, ty, kind, verts }];
   });
   const slots = new Map<number, string[]>();
   for (const pl of plans)
@@ -435,15 +493,18 @@ export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[])
       const a = slots.get(v.gap) ?? slots.set(v.gap, []).get(v.gap)!;
       if (!a.includes(v.key)) a.push(v.key);
     }
+  // Rows give a gap many more verticals than cards do: past five, they close up to stay in it.
+  const spread = open.rows.size > 0 ? 24 : Infinity;
   const off = (v: Vert) => {
     const a = slots.get(v.gap)!;
-    return Math.round((a.indexOf(v.key) - (a.length - 1) / 2) * 6);
+    const step = Math.min(6, spread / Math.max(1, a.length - 1));
+    return Math.round((a.indexOf(v.key) - (a.length - 1) / 2) * step);
   };
-  const routed: RoutedLink[] = plans.map(({ l, s, t, kind, verts }) => {
-    const sx = s.x + S.W, sy = s.cy, tx = t.x, ty = t.cy;
+  const routed: RoutedLink[] = plans.map(({ l, link, s, to, sy, ty, kind, verts }) => {
+    const sx = s.x + S.W, tx = to.x;
     let pts: [number, number][];
     if (kind === 'bracket') {
-      const bx = Math.min(s.x, t.x) - 13;
+      const bx = Math.min(s.x, to.x) - 13;
       pts = [[s.x, sy], [bx, sy], [bx, ty], [tx - 7, ty]];
     } else if (kind === 'straight') pts = [[sx, sy], [tx - 7, ty]];
     else if (kind === 'elbow') {
@@ -452,10 +513,10 @@ export function buildFlow(model: RoadmapModel, outcomes: readonly FlowOutcome[])
     } else {
       const g1 = gapX(verts[0]!.gap) + off(verts[0]!);
       const g2 = gapX(verts[1]!.gap) + off(verts[1]!);
-      const cy = s.y + S.H + 6;
+      const cy = bandFloor.get(s.id)! + 6;
       pts = [[sx, sy], [g1, sy], [g1, cy], [g2, cy], [g2, ty], [tx - 7, ty]];
     }
-    return { key: linkKey(l), link: l, d: roundPath(pts, 7), head: headAt(tx, ty) };
+    return { key: l.key, link, item: l, n: l.edges.length, d: roundPath(pts, 7), head: headAt(tx, ty) };
   });
 
   const caps: FlowCap[] = lanes
