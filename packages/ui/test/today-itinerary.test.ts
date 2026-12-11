@@ -24,6 +24,7 @@ const block = (over: Partial<AgendaBlock> & { id: string; taskId: string | null 
   note: '',
   blocksOthers: false,
   plannedMinutes: null,
+  allDay: false,
   startsAt: at(9),
   endsAt: at(10),
   status: 'committed',
@@ -85,6 +86,14 @@ describe('buildItinerary — which blocks are "today"', () => {
   it('drops 03:59 of today, which belongs to yesterday', () => {
     const rows = build({ blocks: [block({ id: 'b-early', taskId: 't1', startsAt: at(3, 59), endsAt: at(4, 30) })] });
     expect(rows).toEqual([]);
+  });
+
+  it('keeps an all-day item on its calendar date (its midnight start is not pushed back by the reset), with no length of its own', () => {
+    const allDay = (id: string, dayOffset: number) =>
+      block({ id, taskId: `t-${id}`, allDay: true, startsAt: at(0, 0, dayOffset), endsAt: at(0, 0, dayOffset + 1) });
+    const rows = build({ blocks: [allDay('today', 0), allDay('tomorrow', 1), allDay('yesterday', -1)] });
+    expect(rows.map((r) => r.blockId)).toEqual(['today']);
+    expect(rows[0]!.plannedMinutes).toBe(0);
   });
 
   it('excludes suggested blocks — those belong to the day panel', () => {

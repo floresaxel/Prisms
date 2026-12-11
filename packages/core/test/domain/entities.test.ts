@@ -70,6 +70,7 @@ const validRows: { [K in EntityTable]: unknown } = {
     note: '',
     blocks_others: false,
     planned_minutes: null,
+    all_day: false,
     rrule: null,
     status: 'suggested',
     suggestion_reason: 'past_due_reschedule',

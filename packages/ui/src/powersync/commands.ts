@@ -405,6 +405,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       note?: string;
       blocksOthers?: boolean;
       plannedMinutes?: number | null;
+      /** An all-day item: give its day's local midnight → next midnight. */
+      allDay?: boolean;
     }): Promise<string> {
       const id = input.id ?? newId();
       const taskId = input.taskId ?? null;
@@ -420,11 +422,13 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.note !== undefined ? { note: input.note } : {}),
         ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
         ...(input.plannedMinutes !== undefined ? { planned_minutes: input.plannedMinutes } : {}),
+        ...(input.allDay ? { all_day: true } : {}),
       });
       return id;
     },
-    async moveBlock(id: string, startsAt: string, endsAt: string): Promise<void> {
-      await run('block.move', { id, starts_at: startsAt, ends_at: endsAt });
+    /** `allDay` given = the move crosses between the all-day row and the timed grid. */
+    async moveBlock(id: string, startsAt: string, endsAt: string, allDay?: boolean): Promise<void> {
+      await run('block.move', { id, starts_at: startsAt, ends_at: endsAt, ...(allDay !== undefined ? { all_day: allDay } : {}) });
     },
     async updateBlock(input: {
       id: string;

@@ -156,6 +156,7 @@ export const blockCreateSchema = z
     note: blockNoteSchema.optional(),
     blocks_others: z.boolean().optional(),
     planned_minutes: z.number().int().min(1).max(240).nullable().optional(),
+    all_day: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
@@ -195,6 +196,8 @@ export const blockMoveSchema = z.strictObject({
   id: uuidSchema,
   starts_at: isoDateTimeSchema,
   ends_at: isoDateTimeSchema,
+  /** Present when the move crosses between the all-day row and the timed grid. */
+  all_day: z.boolean().optional(),
 });
 export const blockUpdateSchema = z
   .strictObject({

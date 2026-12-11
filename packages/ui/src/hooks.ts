@@ -789,6 +789,8 @@ export interface AgendaBlock {
   note: string;
   blocksOthers: boolean;
   plannedMinutes: number | null;
+  /** An all-day item: shown in the day's header row, never busy time (0027). */
+  allDay: boolean;
   startsAt: Instant;
   endsAt: Instant;
   status: 'committed' | 'suggested';
@@ -911,7 +913,8 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
 
     const blocksRaw = blockRows.map(toScheduleBlock);
     const committed: CommittedBlock[] = blocksRaw
-      .filter((b) => b.status === 'committed')
+      // an all-day item is a day's marker, not busy time
+      .filter((b) => b.status === 'committed' && !b.all_day)
       .map((b) => ({
         id: b.id,
         taskId: b.task_id,
@@ -946,6 +949,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         note: b.note ?? '',
         blocksOthers: b.blocks_others,
         plannedMinutes: b.planned_minutes,
+        allDay: b.all_day,
         startsAt: isoToEpochMillis(b.starts_at),
         endsAt: isoToEpochMillis(b.ends_at),
         status: b.status,
@@ -977,6 +981,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         note: '',
         blocksOthers: false,
         plannedMinutes: br.planned_minutes,
+        allDay: false,
         startsAt: startMs,
         endsAt: rawEndMs > startMs ? rawEndMs : asEpochMillis(startMs + 1000),
         status: 'committed',
@@ -1009,7 +1014,10 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         ...(isTimeEntryEdited(e) ? { edited: true } : {}),
       }));
 
-    const scheduledTaskIds = new Set(committed.map((b) => b.taskId).filter((id): id is string => id !== null));
+    // an all-day item schedules its task too, though it is no busy time (not in `committed`)
+    const scheduledTaskIds = new Set(
+      blocksRaw.filter((b) => b.status === 'committed' && b.task_id !== null).map((b) => b.task_id as string),
+    );
 
     // The full list. Two things `tasks` above deliberately excludes have to come
     // back here, because both are things the user thinks of as "my tasks":
@@ -1549,7 +1557,8 @@ export function useTodayItinerary(now: Instant): TodayItinerary {
     // the account's own window config — no second setting to keep in sync.
     const dayStart = localInstant(today, 0, ctx.timezone);
     const dayMap = buildDayMap({
-      blocks: blocksForDay(agenda.blocks, { today, timezone: ctx.timezone, dayResetHour: ctx.dayResetHour }),
+      // the day map is a time bar: all-day items have no place on it
+      blocks: blocksForDay(agenda.blocks.filter((b) => !b.allDay), { today, timezone: ctx.timezone, dayResetHour: ctx.dayResetHour }),
       loggedMinutesByTask: logged,
       projectIdByTask,
       windows: expandWindows(agenda.input.windows, ctx.timezone, { from: dayStart, to: localInstant(today, 24, ctx.timezone) }),

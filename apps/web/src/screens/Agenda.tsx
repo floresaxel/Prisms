@@ -117,6 +117,8 @@ interface DragState {
   durationMs: number;
   /** Set when moving an existing block rather than placing a new one. */
   blockId?: string;
+  /** The calendar date of the all-day item being moved (absent for a timed one or a new one). */
+  allDayDate?: string;
   valid: Interval[];
   /** Shown on the card that follows the cursor. */
   title: string;
@@ -198,7 +200,7 @@ interface DraftSlot {
  * borders, the gap between rows). Remeasured when the window or the layout
  * changes; outside the app shell (unit tests) it shows the whole day.
  */
-function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number, full: number): number {
+function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number, full: number, allDayPx: number): number {
   const [viewport, setViewport] = useState(full);
   useLayoutEffect(() => {
     const fit = () => {
@@ -216,7 +218,7 @@ function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, 
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [calRef, rows, width, full]);
+  }, [calRef, rows, width, full, allDayPx]); // the all-day lane's height is part of each row's header
   return viewport;
 }
 
@@ -325,6 +327,12 @@ function CalScroll({ height, sync, spanChange, testId, children }: { height: num
 const OPEN_AT_HOUR = 6;
 /** A grid's day header plus its borders, and the gap between two grids (theme.css). */
 const COL_CHROME_PX = 30;
+/** One all-day item's row in the header lane, the lane's padding, and how many rows it shows before scrolling. */
+const ALL_DAY_ROW_PX = 22;
+const ALL_DAY_PAD_PX = 5;
+const ALL_DAY_MAX_ROWS = 3;
+/** The all-day lane's height (its bottom border included) for a day holding `n` items: one empty row is the drop target. */
+const allDayLanePx = (n: number): number => ALL_DAY_PAD_PX + Math.min(ALL_DAY_MAX_ROWS, Math.max(1, n)) * ALL_DAY_ROW_PX;
 const ROW_GAP_PX = 12;
 /** What the note under the list keeps at the least (week views), with the gap above it. */
 const SIDE_NOTE_MIN_PX = 230 + 18;
@@ -579,10 +587,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const { stacked, narrow, perRow, rowCount, shownDays, side } = agendaLayout(width, span);
   const hourPx = HOUR_PX;
   const bodyHeight = HOURS * hourPx;
-  /** How tall each row's scrolling window onto the day is: what fits the screen. */
-  const viewportPx = useFitViewport(calRef, rowCount, width, bodyHeight);
-  /** The whole calendar's height: what the panels beside it are held to. */
-  const calHeight = rowCount * (viewportPx + COL_CHROME_PX) + (rowCount - 1) * ROW_GAP_PX;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
   const detail = useOptionalTaskDetail();
@@ -664,6 +668,31 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const base = addDays(bucketDate(now, 0, tz), pageOffset * shownDays);
     return Array.from({ length: shownDays }, (_, i) => addDays(base, i));
   }, [now, tz, pageOffset, shownDays]);
+
+  /**
+   * All-day items by the calendar date they sit on (an item starts at its day's
+   * local midnight), each day's in title order — the header's all-day lane.
+   */
+  const allDayByDate = useMemo(() => {
+    const map = new Map<string, AgendaBlock[]>();
+    for (const b of agenda.blocks) {
+      if (!b.allDay || b.superseded) continue;
+      const date = bucketDate(b.startsAt, 0, tz);
+      const list = map.get(date);
+      if (list) list.push(b);
+      else map.set(date, [b]);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.title.localeCompare(b.title));
+    return map;
+  }, [agenda.blocks, tz]);
+  /** The timed blocks: everything the hour grid draws, clashes and lanes. */
+  const timedBlocks = useMemo(() => agenda.blocks.filter((b) => !b.allDay), [agenda.blocks]);
+  /** The all-day lane's height: as many rows as the fullest shown day needs (one at least, a few at most). */
+  const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)));
+  /** How tall each row's scrolling window onto the day is: what fits the screen. */
+  const viewportPx = useFitViewport(calRef, rowCount, width, bodyHeight, allDayPx);
+  /** The whole calendar's height: what the panels beside it are held to. */
+  const calHeight = rowCount * (viewportPx + COL_CHROME_PX + allDayPx) + (rowCount - 1) * ROW_GAP_PX;
 
   /** `days` split into the rendered rows (one grid each). */
   const dayRows = useMemo(
@@ -942,19 +971,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number) {
     const task = block.taskId ? schedulableById.get(block.taskId) : undefined;
     // the block's OWN length: a block resized to 2h stays 2h when moved,
-    // rather than snapping back to the task's estimate
-    const durationMs = block.endsAt - block.startsAt;
+    // rather than snapping back to the task's estimate. An all-day item has no
+    // length of its own — carried into the hours it takes the task's estimate.
+    const durationMs = block.allDay ? (task?.estimateMinutes ?? 60) * MS_PER_MIN : block.endsAt - block.startsAt;
     setDrag({
       taskId: block.taskId,
       blockKind: block.blockKind,
       blockId: block.id,
+      ...(block.allDay ? { allDayDate: bucketDate(block.startsAt, 0, tz) } : {}),
       durationMs,
       valid: task ? validWindowsFor(task, agenda.input) : [],
       title: block.title,
       originX: x,
       originY: y,
       grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
-      ghostW: blockW >= 40 ? blockW : dayColumnWidth(),
+      ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
       grey: !block.justified,
     });
   }
@@ -999,10 +1030,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** Only committed timeblocks marked as blocking (`blocksOthers`) count as busy/occupied. */
   const blockingSpans = useMemo(
     () =>
-      agenda.blocks
+      timedBlocks
         .filter((b) => b.status === 'committed' && b.blocksOthers)
         .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })),
-    [agenda.blocks],
+    [timedBlocks],
   );
 
   /**
@@ -1013,21 +1044,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    */
   const problemsByBlock = useMemo(() => {
     const map = new Map<string, FitProblem[]>();
-    const committedSpans = agenda.blocks
+    const committedSpans = timedBlocks
       .filter((b) => b.status === 'committed')
       .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }));
-    for (const b of agenda.blocks) {
+    for (const b of timedBlocks) {
       const others = (b.blocksOthers ? committedSpans : blockingSpans).filter((s) => s.id !== b.id);
       const hours = b.blockKind === 'task' ? dayHours : [];
       map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, hours));
     }
     return map;
-  }, [agenda.blocks, blockingSpans, dayHours]);
+  }, [timedBlocks, blockingSpans, dayHours]);
 
   /** Overlapping blocks share the column instead of hiding one another. */
   const lanes = useMemo(
-    () => laneLayout(agenda.blocks.map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }))),
-    [agenda.blocks],
+    () => laneLayout(timedBlocks.map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }))),
+    [timedBlocks],
   );
 
   /**
@@ -1080,10 +1111,28 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     }
     const startsAt = epochMillisToIso(cellStart);
     const endsAt = epochMillisToIso(asEpochMillis(cellStart + d.durationMs));
-    if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
+    // an all-day item carried into the hours becomes a timed block
+    if (d.blockId && d.allDayDate !== undefined) await commands.moveBlock(d.blockId, startsAt, endsAt, false);
+    else if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
     else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt });
     setDrag(null);
     clearPreview();
+  }
+
+  /**
+   * A drop on a day's header: the task (or block) is scheduled for that whole
+   * day, as a calendar's all-day item — its day's local midnight to the next.
+   */
+  async function dropAllDay(date: string) {
+    const d = dragRef.current;
+    if (!d) return;
+    setDrag(null);
+    clearPreview();
+    if (d.blockId && d.allDayDate === date) return; // let go where it already was
+    const startsAt = epochMillisToIso(localInstant(date, 0, tz));
+    const endsAt = epochMillisToIso(localInstant(addDays(date, 1), 0, tz));
+    if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt, true);
+    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt, allDay: true });
   }
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
@@ -1094,6 +1143,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     anchored: false,
     note: '',
     linkedTaskId: null,
+    allDay: false,
   };
   const [draft, setDraftState] = useState<DraftSlot | null>(null);
   const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
@@ -1133,8 +1183,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setDraft(null);
     setDraftFields(INITIAL_DRAFT_FIELDS);
     if (!d || d.phase !== 'naming') return;
-    const startsAt = epochMillisToIso(instantAt(d.date, d.startMin));
-    const endsAt = epochMillisToIso(instantAt(d.date, d.endMin));
+    // all day: the drafted day's local midnight → the next, in the header lane
+    const startsAt = epochMillisToIso(f.allDay ? localInstant(d.date, 0, tz) : instantAt(d.date, d.startMin));
+    const endsAt = epochMillisToIso(f.allDay ? localInstant(addDays(d.date, 1), 0, tz) : instantAt(d.date, d.endMin));
+    const allDay = f.allDay ? { allDay: true } : {};
     const anchorType = f.anchored ? ('both' as const) : undefined;
     const trimmedNote = f.note.trim();
 
@@ -1147,6 +1199,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           ...(anchorType ? { anchorType } : {}),
           ...(f.blocksOthers ? { blocksOthers: true } : {}),
           ...(trimmedNote ? { note: trimmedNote } : {}),
+          ...allDay,
         });
         return;
       }
@@ -1161,6 +1214,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         ...(anchorType ? { anchorType } : {}),
         ...(f.blocksOthers ? { blocksOthers: true } : {}),
         ...(trimmedNote ? { note: trimmedNote } : {}),
+        ...allDay,
       });
       return;
     }
@@ -1176,6 +1230,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       ...(anchorType ? { anchorType } : {}),
       blocksOthers: f.blocksOthers,
       ...(trimmedNote ? { note: trimmedNote } : {}),
+      ...allDay,
     });
   }
 
@@ -1368,6 +1423,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               dateOf={(inst) => bucketDate(inst, 0, tz)}
               minutesOf={(inst) => Math.round((inst - localInstant(bucketDate(inst, 0, tz), 0, tz)) / MS_PER_MIN)}
               toIso={(date, mins) => epochMillisToIso(localInstant(date, 0, tz, mins))}
+              dayBounds={(date) => ({ startsAt: epochMillisToIso(localInstant(date, 0, tz)), endsAt: epochMillisToIso(localInstant(addDays(date, 1), 0, tz)) })}
               onOpenTask={(taskId) => detail?.open(taskId)}
               onClose={() => setSelectedBlockId(null)}
             >
@@ -1389,13 +1445,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         return (
         <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
           {/* the day headers stay put; only the hours under them scroll */}
-          <div className="px-cal-corner" />
-          <div className={`${stripClass} px-cal-days--head`} data-row={r} style={stripStyle}>
+          <div className="px-cal-corner px-cal-corner--head">
+            <span className="px-cal-allday-label" style={{ height: allDayPx }}>All day</span>
+          </div>
+          <div className={`${stripClass} px-cal-days--head${drag ? ' px-cal-days--dropping' : ''}`} data-row={r} style={stripStyle}>
           {rowDays.map((date) => {
             const col = days.indexOf(date);
             const tid = (id: string) => (col >= 0 ? id : undefined);
             return (
-            <div key={date} className={colClass(date)}>
+            <div
+              key={date}
+              className={colClass(date)}
+              // the whole header takes a drop: the task becomes the day's all-day item
+              onMouseUp={drag && col >= 0 ? () => void dropAllDay(date) : undefined}
+            >
               <div
                 className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
@@ -1416,6 +1479,47 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     <Ic name="note" />
                   </span>
                 )}
+              </div>
+              {/* the day's all-day items, a calendar's all-day lane */}
+              <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
+                {(allDayByDate.get(date) ?? []).map((b) => (
+                  <div
+                    key={b.id}
+                    className={[
+                      'px-cal-allday-item',
+                      !b.justified ? 'px-cal-allday-item--unjustified' : '',
+                      b.blockKind === 'timeblock' ? 'px-cal-allday-item--timeblock' : '',
+                      b.status === 'suggested' ? 'px-cal-allday-item--suggested' : '',
+                      b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
+                    ].filter(Boolean).join(' ')}
+                    data-testid={tid(`allday-block-${b.id}`)}
+                    role="button"
+                    tabIndex={0}
+                    title={`${b.title} · all day`}
+                    style={{ cursor: b.anchored ? 'pointer' : 'grab' }}
+                    onMouseDown={(e) => {
+                      if (e.button !== 0) return;
+                      settleDraft();
+                      if (b.status !== 'committed' || !canCarry(b)) return;
+                      e.preventDefault();
+                      // held (or clearly dragged) to carry it; a click opens it
+                      armPress(e, (x, y) => startBlockDrag(b, x, y, 0));
+                    }}
+                    onClick={() => {
+                      if (carried.current) return;
+                      selectBlock(b.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectBlock(b.id);
+                      }
+                    }}
+                  >
+                    {b.anchored && <span aria-label="anchored">🔒 </span>}
+                    {b.title}
+                  </div>
+                ))}
               </div>
             </div>
             );
@@ -1494,8 +1598,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   );
                 })}
 
-                {/* blocks */}
-                {agenda.blocks.map((b) => {
+                {/* blocks (the all-day ones sit in the header lane instead) */}
+                {timedBlocks.map((b) => {
                   const resizing = resize?.blockId === b.id && resizeEnd !== null;
                   const endForDisplay = resizing ? (resizeEnd as Instant) : b.endsAt;
                   // A break records the time actually taken: drawn at that length,

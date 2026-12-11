@@ -967,6 +967,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    no scroll bar, the list's glass (or fade and blur) at the end with more of
    the day behind it. The corner sits over the hour gutter, beside the headers. */
 .px-cal-corner { border-right: 1px solid var(--px-border); border-bottom: 1px solid var(--px-border); background: var(--px-surface); }
+/* the all-day lane under each day's name (its height set inline, border included) */
+.px-cal-corner--head { display: flex; flex-direction: column; justify-content: flex-end; }
+.px-cal-allday-label { box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; padding-top: 7px; font-size: 9.5px; line-height: 1; color: var(--px-text-faint, var(--px-text-dim)); letter-spacing: 0.02em; }
+.px-cal-allday { box-sizing: border-box; padding: 2px 3px 2px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; background: var(--px-surface); border-bottom: 1px solid var(--px-border); scrollbar-width: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
+.px-cal-allday-item { flex: none; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep); user-select: none; }
+.px-cal-allday-item--unjustified { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
+.px-cal-allday-item--timeblock { background: var(--px-surface); border-color: var(--px-border-2); color: var(--px-text); }
+.px-cal-allday-item--suggested { background: transparent; border-style: dashed; }
+.px-cal-allday-item--sel { outline: 2px solid var(--px-accent, #4c8bf5); outline-offset: -1px; }
+/* while something is carried, every day's header is a drop target: the one under the hand lights up */
+.px-cal-days--dropping .px-cal-col:hover .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 0 0 1.5px var(--px-blue-brd); }
+.px-cal-days--dropping .px-cal-col:hover .px-cal-col-head { color: var(--px-blue-deep); }
 .px-cal-scroll-card { grid-column: 1 / -1; min-width: 0; }
 .px-cal-body-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-width: 0; }
 .px-cal-hour-label { position: absolute; right: 6px; font-size: 10px; color: var(--px-text-dim); transform: translateY(-6px); }

@@ -57,6 +57,7 @@ const schedule_blocks = new Table({
   note: column.text,
   blocks_others: column.integer,
   planned_minutes: column.integer,
+  all_day: column.integer,
   rrule: column.text,
   status: column.text,
   suggestion_reason: column.text,

@@ -86,7 +86,9 @@ export interface DayBucketOptions {
  * itinerary then drops the suggestions; the day map keeps them.
  */
 export function blocksForDay(blocks: readonly AgendaBlock[], opts: DayBucketOptions): AgendaBlock[] {
-  return blocks.filter((b) => bucketDate(b.startsAt, opts.dayResetHour, opts.timezone) === opts.today);
+  // an all-day item starts at midnight: it belongs to its calendar date, which
+  // a reset hour would otherwise push back onto the day before
+  return blocks.filter((b) => bucketDate(b.startsAt, b.allDay ? 0 : opts.dayResetHour, opts.timezone) === opts.today);
 }
 
 /**
@@ -141,7 +143,8 @@ export function buildItinerary(args: {
     if (block.status !== 'committed' || block.taskId === null) continue;
 
     const projectId = args.projectIdByTask.get(block.taskId) ?? null;
-    const blockMinutes = Math.max(0, Math.round((block.endsAt - block.startsAt) / 60_000));
+    // an all-day item has no length of its own — only the task's estimate
+    const blockMinutes = block.allDay ? 0 : Math.max(0, Math.round((block.endsAt - block.startsAt) / 60_000));
 
     rows.push({
       blockId: block.id,

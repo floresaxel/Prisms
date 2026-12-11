@@ -101,6 +101,24 @@ describe('burndown series (§7.2)', () => {
     expect(days.find((d) => d.date === '2026-06-04')!.scheduledMinutes).toBe(0);
   });
 
+  it('an all-day item adds no scheduled minutes: it is planned for the day, not for 24 hours', () => {
+    const { days } = canonicalBurndown({
+      tasks: [task(1, 100, '2026-05-30')],
+      schedule_blocks: [
+        makeBlock({
+          id: idOf(13),
+          task_id: idOf(1),
+          starts_at: '2026-06-03T04:00:00.000Z',
+          ends_at: '2026-06-04T04:00:00.000Z',
+          all_day: true,
+        }),
+      ],
+      settings: SETTINGS,
+      range: RANGE,
+    });
+    expect(days.every((d) => d.scheduledMinutes === 0)).toBe(true);
+  });
+
   it('projection: steady burn projects a finish date; flat burn projects none', () => {
     const steady = projectFinish(
       Array.from({ length: 6 }, (_, i) => ({

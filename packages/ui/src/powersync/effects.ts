@@ -171,12 +171,19 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           note: p['note'] ?? '',
           blocks_others: b(p['blocks_others'] ?? false),
           planned_minutes: p['planned_minutes'] ?? null,
+          ...(p['all_day'] !== undefined ? { all_day: b(p['all_day']) } : {}),
           status: 'committed',
         }),
       ];
     }
     case 'block.move':
-      return [upd('schedule_blocks', id, { starts_at: p['starts_at'], ends_at: p['ends_at'] })];
+      return [
+        upd('schedule_blocks', id, {
+          starts_at: p['starts_at'],
+          ends_at: p['ends_at'],
+          ...(p['all_day'] !== undefined ? { all_day: b(p['all_day']) } : {}),
+        }),
+      ];
     case 'block.update': {
       const fields: Record<string, unknown> = {};
       if ('block_kind' in p) fields['block_kind'] = p['block_kind'];

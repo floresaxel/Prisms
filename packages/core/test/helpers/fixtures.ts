@@ -114,6 +114,7 @@ export function makeBlock(
     note: '',
     blocks_others: false,
     planned_minutes: null,
+    all_day: false,
     rrule: null,
     status: 'committed',
     suggestion_reason: null,
