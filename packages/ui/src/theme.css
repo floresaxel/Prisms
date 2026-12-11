@@ -4335,23 +4335,25 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
    (transform + height). The glass itself is invisible — no outline, tint, line or
    shadow: it shows only in what it does to the rows, as the list ends do. Under it they
    are magnified, most at its middle; crossing a rim they are squeezed hard top to bottom
-   (refraction) and go out of focus, most right at the rim and fading both ways, so no
-   edge is ever drawn. */
+   (refraction), warped and parted into a hint of colour, most right at the rim and
+   fading both ways, so no edge is ever drawn. */
 .px-proj-lens-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 2; pointer-events: none; }
 .px-proj-lens {
   position: absolute; left: 0; right: 0; top: 0; height: 0;
   pointer-events: none; opacity: 0;
   --px-lens-rim: 28px;
 }
-.px-proj-lens::before,
-.px-proj-lens::after {
-  content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
+/* Each rim: where the engine can (Chromium), useLegendLens gives it an SVG filter — the
+   rows warp smoothly through it with their colours parting a little, as at a list's
+   ends; elsewhere it is this soft focus, fading both ways. */
+.px-proj-lens-rim {
+  position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
   -webkit-backdrop-filter: blur(2.4px); backdrop-filter: blur(2.4px);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
 }
-.px-proj-lens::before { top: calc(var(--px-lens-rim) / -2); }
-.px-proj-lens::after { bottom: calc(var(--px-lens-rim) / -2); }
+.px-proj-lens-rim--top { top: calc(var(--px-lens-rim) / -2 - var(--px-lens-out, 0px)); }
+.px-proj-lens-rim--bottom { bottom: calc(var(--px-lens-rim) / -2 - var(--px-lens-out, 0px)); }
 /* (the rows, not their vision groups, are positioned: the rail stays their offsetParent) */
 .px-proj-legend--rail .px-proj-legend-item,
 .px-proj-legend--rail .px-proj-legend-v { position: relative; z-index: 1; }

@@ -144,3 +144,49 @@ export function easeToward(cur: number, want: number, dt: number, tau: number): 
   if (tau <= 0) return want;
   return cur + (want - cur) * (1 - Math.exp(-dt / tau));
 }
+
+/**
+ * Where the lens may go: the card's rows, plus room past the first and last so
+ * that over either end row it can sit centred on it and its rim falls outside
+ * the row (never across it).
+ */
+export function lensRange(rows: Span, lensH: number, rim: number, firstH: number, lastH: number): Span {
+  return {
+    top: rows.top - Math.max(rim / 2, lensH / 2 - firstH / 2),
+    bottom: rows.bottom + Math.max(rim / 2, lensH / 2 - lastH / 2),
+  };
+}
+
+/**
+ * A rim's refraction, `t` 0→1 down the rim's band: how far (as a share of the
+ * most) what shows there is taken from below — 0 at both sides of the band (no
+ * seam), most at the rim. Taken from below on the band's upper half and less so
+ * on its lower half, the rows are squeezed going into the rim and stretched
+ * coming out of it: a smooth warp, as at a list's ends. (The lower rim is the
+ * mirror: taken from above.)
+ */
+export function rimShift(t: number): number {
+  const c = Math.min(1, Math.max(0, t));
+  const s = Math.sin(Math.PI * c);
+  // squared: it leaves the band's sides flat, so the glass hands back to the rows there unseen
+  return s * s;
+}
+
+/**
+ * How much of a rim's band is glass at all, `t` 0→1 down it: all of it but its
+ * outer few px, where it hands back to the rows as they are (the warp is ~0
+ * there already). Keeps the band's very edge rows untouched.
+ */
+export function rimWindow(t: number): number {
+  const ease = (a: number, b: number, x: number) => {
+    const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+  return ease(0.07, 0.25, t) * ease(0.93, 0.75, t);
+}
+
+/** How much a rim softens, `t` 0→1 down its band: none at its sides, most at the rim. */
+export function rimSoftness(t: number): number {
+  const s = rimShift(t);
+  return s * s;
+}

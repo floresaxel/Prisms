@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 
-import { cardPoint, easeToward, lensAt, lensField, springStep, viewPoint, type LensOptions, type LensSection, type Span } from '../legend-lens';
+import { cardPoint, easeToward, lensAt, lensField, lensRange, rimShift, rimSoftness, rimWindow, springStep, viewPoint, type LensOptions, type LensSection, type Span } from '../legend-lens';
 
 /** The fisheye's shape (legend-lens.ts): 16% at the middle, a dome, hard refraction at the rims. */
 const SHAPE: Omit<LensOptions, 'gain' | 'rim'> & { gain: number; rim: number } = { gain: 0.16, dome: 0.4, edge: 26, rim: 0.4, rimWidth: 24 };
@@ -18,7 +18,98 @@ const FADE_OUT_TAU = 200;
 /** Until it is this far in, it is pinned to where the list is; the spring takes over from there. */
 const APPEAR_PINNED = 0.25;
 
+/** Each rim's band, px top to bottom, centred a little outside the rim (OUT px): the warp is mostly over what is leaving the lens, and a picked row's own edges, inside, stay clean. */
+const RIM = 28;
+const OUT = 6;
+/** The most a rim's warp takes from (px), for green; red reaches this share further and blue this much less: the colours part a little. */
+const SHIFT = 4.5;
+const SPREAD = 0.12;
+/** px of softening right at a rim (none at its band's sides). */
+const SOFT = 0.7;
+/** Scroll keys: pressed, the page is being moved by hand again. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * Chromium draws an SVG filter as a backdrop-filter (the rims' warp); other
+ * engines get the plain softening in theme.css.
+ */
+const svgBackdrop = (): boolean => {
+  const brands = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
+  return !!brands?.some((b) => /Chromium/i.test(b.brand)) && typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'url(#x)');
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let filterSeq = 0;
+
+/** A vertical strip, top to bottom, as a picture for feImage: `color(t)` at 17 stops. */
+const stripImage = (color: (t: number) => string): string => {
+  let stops = '';
+  for (let i = 0; i <= 16; i++) stops += `<stop offset='${(i / 16).toFixed(4)}' stop-color='${color(i / 16)}'/>`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' preserveAspectRatio='none'><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'>${stops}</linearGradient><rect width='1' height='1' fill='url(%23g)'/></svg>`;
+  return `data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E')}`;
+};
+
+interface RimFilter {
+  id: string;
+  el: SVGFilterElement;
+  images: SVGFEImageElement[];
+  maps: SVGFEDisplacementMapElement[];
+  blur: SVGFEGaussianBlurElement;
+}
+
+/**
+ * One rim's glass as an SVG filter over what is behind it: the band is warped
+ * smoothly (squeezed going in, stretched coming out — rimShift), red, green and
+ * blue each by a little more than the next, so the colours part at the rim, and
+ * it softens right at the rim. `dir` 1 takes from below (the upper rim), -1 from
+ * above (the lower rim).
+ */
+function makeRimFilter(dir: 1 | -1): RimFilter {
+  const id = `px-lens-rim-${++filterSeq}`;
+  const f = document.createElementNS(SVG_NS, 'filter');
+  f.id = id;
+  f.setAttribute('filterUnits', 'userSpaceOnUse');
+  f.setAttribute('primitiveUnits', 'userSpaceOnUse');
+  f.setAttribute('color-interpolation-filters', 'sRGB');
+  f.setAttribute('x', '0');
+  f.setAttribute('y', '0');
+  const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    f.appendChild(n);
+    return n;
+  };
+  const map = el('feImage', {
+    href: stripImage((t) => `rgb(128,${Math.round(255 * (0.5 + 0.5 * dir * rimShift(t)))},128)`),
+    x: '0', y: '0', preserveAspectRatio: 'none', result: 'mapImage',
+  });
+  // the map never runs out: past its picture it is neutral (no shift)
+  el('feFlood', { 'flood-color': 'rgb(128,128,128)', result: 'neutral' });
+  el('feComposite', { in: 'mapImage', in2: 'neutral', operator: 'over', result: 'map' });
+  const soft = el('feImage', {
+    href: stripImage((t) => `rgba(0,0,0,${rimSoftness(t).toFixed(3)})`),
+    x: '0', y: '0', preserveAspectRatio: 'none', result: 'soft',
+  });
+  const win = el('feImage', {
+    href: stripImage((t) => `rgba(0,0,0,${rimWindow(t).toFixed(3)})`),
+    x: '0', y: '0', preserveAspectRatio: 'none', result: 'window',
+  });
+  const maps = (['r', 'g', 'b'] as const).map((c) => el('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', scale: '0', xChannelSelector: 'R', yChannelSelector: 'G', result: `d${c}` }));
+  el('feColorMatrix', { in: 'dr', type: 'matrix', values: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'cr' });
+  el('feColorMatrix', { in: 'dg', type: 'matrix', values: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'cg' });
+  el('feColorMatrix', { in: 'db', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', result: 'cb' });
+  el('feComposite', { in: 'cr', in2: 'cg', operator: 'arithmetic', k2: '1', k3: '1', result: 'rg' });
+  el('feComposite', { in: 'rg', in2: 'cb', operator: 'arithmetic', k2: '1', k3: '1', result: 'sharp' });
+  const blur = el('feGaussianBlur', { in: 'sharp', stdDeviation: '0', result: 'blurred' });
+  el('feComposite', { in: 'blurred', in2: 'soft', operator: 'in', result: 'softened' });
+  el('feComposite', { in: 'softened', in2: 'sharp', operator: 'over', result: 'glass' });
+  // the band's outer few px are the rows as they are (its very edge would otherwise draw a line)
+  el('feComposite', { in: 'glass', in2: 'window', operator: 'in', result: 'framed' });
+  el('feComposite', { in: 'framed', in2: 'SourceGraphic', operator: 'over' });
+  return { id, el: f, images: [map, soft, win], maps, blur };
+}
 
 interface Row {
   el: HTMLElement;
@@ -51,7 +142,57 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
 
     const glass = document.createElement('div');
     glass.className = 'px-proj-lens';
+    glass.style.setProperty('--px-lens-rim', `${RIM}px`);
+    glass.style.setProperty('--px-lens-out', `${OUT}px`);
+    const rimEls = (['top', 'bottom'] as const).map((side) => {
+      const r = document.createElement('div');
+      r.className = `px-proj-lens-rim px-proj-lens-rim--${side}`;
+      glass.appendChild(r);
+      return r;
+    });
     layer.appendChild(glass);
+
+    // the rims' warp and colour parting, where the engine can draw it
+    const warp = svgBackdrop();
+    const filters = warp ? [makeRimFilter(1), makeRimFilter(-1)] : [];
+    let filterHost: SVGSVGElement | null = null;
+    if (warp) {
+      filterHost = document.createElementNS(SVG_NS, 'svg');
+      filterHost.setAttribute('aria-hidden', 'true');
+      filterHost.setAttribute('width', '0');
+      filterHost.setAttribute('height', '0');
+      filterHost.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+      for (const f of filters) filterHost.appendChild(f.el);
+      document.body.appendChild(filterHost);
+      filters.forEach((f, i) => {
+        const r = rimEls[i]!;
+        r.style.setProperty('backdrop-filter', `url(#${f.id})`);
+        r.style.setProperty('-webkit-backdrop-filter', `url(#${f.id})`);
+        r.style.setProperty('mask-image', 'none');
+        r.style.setProperty('-webkit-mask-image', 'none');
+      });
+    }
+    /** the rims' filters sized to the card (px) */
+    const sizeFilters = (w: number) => {
+      for (const f of filters) {
+        for (const n of [f.el, ...f.images]) {
+          n.setAttribute('width', String(w));
+          n.setAttribute('height', String(RIM));
+        }
+      }
+    };
+    let warpAt = -1;
+    /** the warp's strength follows the lens in and out (a fade would show the rows twice) */
+    const setWarp = (to: number) => {
+      const k = to < 0.01 ? 0 : to > 0.99 ? 1 : to;
+      // a filter change redraws the rims: only for a step worth seeing, or to land on 0 / 1
+      if (!warp || k === warpAt || (Math.abs(k - warpAt) < 0.02 && k !== 0 && k !== 1)) return;
+      warpAt = k;
+      for (const f of filters) {
+        f.maps.forEach((m, i) => m.setAttribute('scale', (2 * SHIFT * k * (1 + SPREAD * (1 - i))).toFixed(3)));
+        f.blur.setAttribute('stdDeviation', (SOFT * k).toFixed(3));
+      }
+    };
 
     let rows: Row[] = [];
     let height = 0;
@@ -68,6 +209,8 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     let follow = false;
     let raf = 0;
     let last = 0;
+    /** a row picked on the card: the lens goes to it, until the page is moved by hand */
+    let aim: string | null = null;
 
     const measureRows = () => {
       height = navEl.scrollHeight;
@@ -78,11 +221,17 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
         id: el.dataset.lensRow ?? null,
       }));
       const items = rows.filter((r) => r.id !== null);
-      bounds = items.length ? { top: items[0]!.top, bottom: items[items.length - 1]!.bottom } : { top: 0, bottom: height };
       // a row pitch: the smallest step between neighbouring rows (a vision heading makes some longer)
       let pitch = items.length ? items[0]!.bottom - items[0]!.top : 30;
       for (let i = 1; i < items.length; i++) pitch = Math.min(pitch, Math.max(1, items[i]!.top - items[i - 1]!.top));
       lensH = ROWS * pitch;
+      if (items.length) {
+        const first = items[0]!;
+        const lastRow = items[items.length - 1]!;
+        // room past the end rows, so over them the lens is centred and its rims clear them
+        bounds = lensRange({ top: first.top, bottom: lastRow.bottom }, lensH, RIM, first.bottom - first.top, lastRow.bottom - lastRow.top);
+      } else bounds = { top: 0, bottom: height };
+      sizeFilters(navEl.clientWidth);
     };
 
     const measureTarget = () => {
@@ -100,7 +249,10 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       const view = { top: head ? Math.max(sr.top, head.getBoundingClientRect().bottom) : sr.top, bottom: sr.bottom };
       const max = scroller.scrollHeight - scroller.clientHeight;
       fits = max <= 1 || sections.length === 0;
-      const p = cardPoint(viewPoint(view, max > 0 ? scroller.scrollTop / max : 0), sections);
+      const picked = aim === null ? undefined : rows.find((r) => r.id === aim);
+      if (aim !== null && !picked) aim = null;
+      // a picked row: right on it; else where the list is
+      const p = picked ? (picked.top + picked.bottom) / 2 : cardPoint(viewPoint(view, max > 0 ? scroller.scrollTop / max : 0), sections);
       target = p;
       if (p !== null && shown < APPEAR_PINNED) {
         // coming back after a rest: appear where the list is now, not glide over from where it was
@@ -137,7 +289,11 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       const bottom = f.at(lens.bottom);
       glass.style.transform = `translate3d(0, ${top.toFixed(2)}px, 0)`;
       glass.style.height = `${Math.max(0, bottom - top).toFixed(2)}px`;
-      glass.style.opacity = shown.toFixed(3);
+      if (warp) {
+        // the warp itself grows and shrinks; the glass is there whole or not at all
+        setWarp(shown);
+        glass.style.opacity = shown > 0 ? '1' : '0';
+      } else glass.style.opacity = shown.toFixed(3);
     };
 
     const keepInView = (dt: number) => {
@@ -187,20 +343,40 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     const kick = () => {
       if (!raf) raf = requestAnimationFrame(frame);
     };
-    const onScroll = () => {
-      follow = true;
+    const wake = () => {
       active = true;
       window.clearTimeout(idle);
       idle = window.setTimeout(() => {
         active = false;
+        aim = null;
         kick();
       }, IDLE_MS);
+    };
+    const onScroll = () => {
+      follow = true;
+      wake();
       measureTarget();
       kick();
     };
     // the card scrolled by hand: stop steering it until the list moves again
     const onCardScroll = () => {
       follow = false;
+    };
+    // a row picked on the card: the list goes there, and the lens lands right on the row
+    const onPick = (e: MouseEvent) => {
+      const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-lens-row]');
+      if (!row || !navEl.contains(row)) return;
+      aim = row.dataset.lensRow ?? null;
+      wake();
+      measureTarget();
+      kick();
+    };
+    // the page moved by hand: back to following where the list is
+    const onHand = () => {
+      aim = null;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key)) aim = null;
     };
     const remeasure = () => {
       measureRows();
@@ -212,6 +388,11 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     scroller.addEventListener('scroll', onScroll, { passive: true });
     navEl.addEventListener('wheel', onCardScroll, { passive: true });
     navEl.addEventListener('touchstart', onCardScroll, { passive: true });
+    navEl.addEventListener('click', onPick, true);
+    scroller.addEventListener('wheel', onHand, { passive: true });
+    scroller.addEventListener('touchstart', onHand, { passive: true });
+    scroller.addEventListener('pointerdown', onHand, { passive: true });
+    window.addEventListener('keydown', onKey);
     window.addEventListener('resize', remeasure);
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(remeasure);
     ro?.observe(mainEl);
@@ -228,10 +409,16 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       scroller.removeEventListener('scroll', onScroll);
       navEl.removeEventListener('wheel', onCardScroll);
       navEl.removeEventListener('touchstart', onCardScroll);
+      navEl.removeEventListener('click', onPick, true);
+      scroller.removeEventListener('wheel', onHand);
+      scroller.removeEventListener('touchstart', onHand);
+      scroller.removeEventListener('pointerdown', onHand);
+      window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', remeasure);
       ro?.disconnect();
       mo?.disconnect();
       glass.remove();
+      filterHost?.remove();
       for (const r of rows) {
         r.el.style.transform = '';
         delete r.el.dataset.lens;
