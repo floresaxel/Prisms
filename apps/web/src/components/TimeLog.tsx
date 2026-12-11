@@ -1,6 +1,7 @@
 /**
- * Task details › time log: every session clocked on the task, newest first,
- * opened by clicking the "… logged" note on the Duration row.
+ * Task details › time log: every session clocked on the task, newest first. It
+ * opens right under the "… logged" note beside the duration; clicking that note
+ * again closes it.
  *
  * Each row is the day it started, its start and end as wall times in the user's
  * timezone — text fields written the way Settings › Clock says (9:10 PM or
@@ -20,7 +21,7 @@
  * td-log-dur-<entryId>, td-log-del-<entryId>, td-log-del-confirm-<entryId>,
  * td-log-error-<entryId>.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { isoToEpochMillis } from '@prisms/core';
 import { Ic, useTaskTimeEntries, type PrismsCommands, type TaskTimeEntry } from '@prisms/ui';
@@ -29,6 +30,8 @@ import { formatClock, parseClockText, shiftClock, useClockFormatPref } from '../
 import { formatMinutes } from '../format';
 import { clockTimeOf, crossesMidnight, endAfterStart, logEditError, startFromClockTime } from '../time-log-edit';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
+import { RunMark } from './RunMark';
+import { useScrollFade } from './useScrollFade';
 
 type Run = (write: () => Promise<void>) => Promise<void>;
 
@@ -41,15 +44,11 @@ export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: st
   const entries = useTaskTimeEntries(taskId);
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   return (
-    <div className="px-td-sec" data-testid="td-timelog">
-      <div className="px-td-sec-h">
-        <Ic name="clock" />Time log
-        {entries.length > 0 && <span className="px-td-count">{entries.length} {entries.length === 1 ? 'session' : 'sessions'}</span>}
-      </div>
+    <div className="px-td-logbox" role="group" aria-label="Time log" data-testid="td-timelog">
       {entries.length === 0 ? (
         <p className="px-td-hint">Nothing logged yet.</p>
       ) : (
-        <ul className="px-td-log" data-testid="td-timelog-list">
+        <LogList>
           {entries.map((e) => (
             <LogRow
               key={e.id}
@@ -70,9 +69,22 @@ export function TimeLogSection({ taskId, timezone, commands, run }: { taskId: st
               }
             />
           ))}
-        </ul>
+        </LogList>
       )}
       <RestoreLogModal target={restoreTarget} onClose={() => setRestoreTarget(null)} />
+    </div>
+  );
+}
+
+/** The sessions: a long list scrolls in place, fading at the end with more behind it. */
+function LogList({ children }: { children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const list = useScrollFade<HTMLUListElement>(32, host);
+  return (
+    <div ref={host} className="px-td-fade">
+      <ul ref={list} className="px-td-fade-in px-td-log" data-testid="td-timelog-list">
+        {children}
+      </ul>
     </div>
   );
 }
@@ -130,7 +142,10 @@ function LogRow({
       />
       <span className="px-td-log-dash" aria-hidden="true">–</span>
       {endMs === null ? (
-        <span className="px-td-log-running" data-testid={`td-log-running-${id}`}>running</span>
+        <span className="px-td-log-running" data-testid={`td-log-running-${id}`}>
+          <RunMark tone="blue" size={10} shape="pentagon" wave={false} />
+          running
+        </span>
       ) : (
         <ClockField
           testId={`td-log-end-${id}`}
@@ -162,7 +177,8 @@ function LogRow({
       ) : (
         <>
           <span className="px-td-log-dur px-num" data-testid={`td-log-dur-${id}`}>
-            {formatMinutes(minutes)}
+            {/* the marks read before the length on screen (theme.css), after it to a screen reader */}
+            <span className="px-td-log-min">{formatMinutes(minutes)}</span>
             {entry.edited && <EditedAsterisk testId={`td-log-edited-${id}`} onClick={onRequestRestore} />}
             {entry.split && (
               <span

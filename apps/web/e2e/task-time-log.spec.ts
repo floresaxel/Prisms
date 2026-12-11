@@ -70,9 +70,29 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   const logged = page.getByTestId('td-logged');
   await expect(logged).toContainText('logged');
   await expect(page.getByTestId('td-timelog')).toHaveCount(0);
+  // the live editor is in and the typefaces are down: nothing moves from here on but the log
+  await expect(page.locator('[data-testid="td-details"][contenteditable="true"]')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const height = async (css: string) => Math.round((await page.locator(css).boundingBox())!.height);
+  const cardAtRest = await height('.px-modal.px-td');
+  const pageAtRest = await height('.px-td-write');
   await logged.click();
   await expect(logged).toHaveAttribute('aria-expanded', 'true');
   const log = page.getByTestId('td-timelog');
+
+  // ── right under its button, in room the writing area gives up: the card keeps its size… ──
+  await expect.poll(() => height('.px-td-write')).toBeLessThan(pageAtRest - 60);
+  await expect(page.locator('[data-sliding]')).toHaveCount(0);
+  expect(Math.abs((await height('.px-modal.px-td')) - cardAtRest)).toBeLessThanOrEqual(1);
+  const button = (await logged.boundingBox())!;
+  const below = (await log.boundingBox())!.y - (button.y + button.height);
+  expect(below).toBeGreaterThan(0);
+  expect(below).toBeLessThan(20);
+  // ── …and the writing area has it back once the log is closed ──
+  await logged.click();
+  await expect(log).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await height('.px-td-write')) - pageAtRest)).toBeLessThanOrEqual(1);
+  await logged.click();
   await expect(log.locator('.px-td-log-row')).toHaveCount(2);
   await expect(log.locator('.px-td-log-row').first()).toHaveAttribute('data-testid', `td-log-${ids.b}`);
   await expect(page.getByTestId(`td-log-start-${ids.a}`)).toHaveValue(/^(9:00 AM|09:00)$/);

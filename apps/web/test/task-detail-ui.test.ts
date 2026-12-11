@@ -470,7 +470,7 @@ describe('the card’s fields', () => {
     expect(dlg.textContent).toContain('Work › Plan › Launch');
     expect(screen.getByTestId('td-project').getAttribute('data-value')).toBe(p1.id);
     expect(input('td-hours').value).toBe('1');
-    expect(screen.getByTestId('td-logged').textContent).toBe('45m logged · 75% of duration');
+    expect(screen.getByTestId('td-logged').textContent).toBe('45m logged (75% of duration)');
   });
 
   it('toggles the time log from the logged pill, emphasizing it while expanded so clicking again collapses it', () => {
@@ -777,7 +777,9 @@ describe('steps', () => {
     mount();
     openCard();
     const steps = screen.getByTestId('td-steps');
-    expect(steps.textContent).toContain('1/2');
+    expect(steps.textContent).toContain('1 of 2'); // folded: how far along it is
+    expect(screen.queryByTestId('td-step-add')).toBeNull();
+    fireEvent.click(screen.getByTestId('td-steps-toggle'));
 
     fireEvent.change(input('td-step-add'), { target: { value: 'Proofread' } });
     fireEvent.keyDown(input('td-step-add'), { key: 'Enter' });
@@ -807,6 +809,7 @@ describe('steps', () => {
     state.steps = [step(task, 'Outline', 'a1')];
     mount();
     openCard();
+    fireEvent.click(screen.getByTestId('td-steps-toggle'));
     expect(screen.queryByTestId('td-step-add')).toBeNull();
     expect(screen.getByTestId('td-steps').textContent).toContain('frozen');
     expect(screen.getByTestId('td-status').textContent).toContain('done');
@@ -819,6 +822,10 @@ describe('dependencies', () => {
   it('lists what the task waits on, and offers only links that keep the graph acyclic', () => {
     mount();
     openCard();
+    // folded: it says what holds the task up
+    expect(screen.getByTestId('td-deps').textContent).toContain('waiting on Pick a date');
+    expect(screen.queryByTestId(`td-dep-${link.id}`)).toBeNull();
+    fireEvent.click(screen.getByTestId('td-deps-toggle'));
     expect(screen.getByTestId(`td-dep-${link.id}`).textContent).toContain('Pick a date');
     // waits on: not itself, not the already-linked task, not a done task
     expect(optionIds('td-dep-add-before')).toEqual([other.id]);
@@ -829,6 +836,7 @@ describe('dependencies', () => {
   it('links and unlinks', () => {
     mount();
     openCard();
+    fireEvent.click(screen.getByTestId('td-deps-toggle'));
     fireEvent.change(input('td-dep-add-before'), { target: { value: other.id } });
     expect(command('createEdge')).toHaveBeenCalledWith({ predecessorId: other.id, successorId: task.id });
     fireEvent.change(input('td-dep-add-after'), { target: { value: other.id } });
@@ -840,10 +848,13 @@ describe('dependencies', () => {
   it('a linked task opens in the same card', () => {
     mount();
     openCard();
+    fireEvent.click(screen.getByTestId('td-deps-toggle'));
     fireEvent.click(within(screen.getByTestId(`td-dep-${link.id}`)).getByRole('button', { name: 'Pick a date' }));
     expect(card()?.dataset.task).toBe(waitsFor.id);
     expect(input('td-title').value).toBe('Pick a date');
     // and from there, the press release is what it blocks
+    expect(screen.getByTestId('td-deps').textContent).toContain('waits on 0, blocks 1');
+    fireEvent.click(screen.getByTestId('td-deps-toggle'));
     expect(card()!.textContent).toContain('Write the press release');
   });
 });

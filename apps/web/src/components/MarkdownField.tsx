@@ -5,13 +5,16 @@
  * text, so storage and every other client are unchanged.
  *
  * The task card's Details. It is the journal's editor (TipTap + tiptap-markdown,
- * the same schema and sanitizing via `richMarkdownExtensions`) without the
- * toolbar. Loaded on demand (`markdown-field-loader`): TipTap stays out of the
+ * the same schema and sanitizing via `richMarkdownExtensions`), with a short bar
+ * of editing tools of its own. Loaded on demand (`markdown-field-loader`): TipTap stays out of the
  * startup chunk. Browser only; the jsdom tests never load it.
  */
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+
+import { Ic } from '@prisms/ui';
 
 import { followCaret, growDown, track, useGrow } from './editor-grow';
 import { editorMarkdown, richMarkdownExtensions } from './RichJournalEditor';
@@ -25,23 +28,22 @@ export interface MarkdownFieldProps {
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
   /** Bump to put `value` into the field even while it is focused (Escape reverting an edit). */
   revision?: number;
+  /** Where the editing tools go (an element outside the part that scrolls); none without it. */
+  tools?: HTMLElement | null;
   id: string;
   testId: string;
   label: string;
   placeholder?: string;
 }
 
-export function MarkdownField({ value, onChange, onFocus, onBlur, onKeyDown, revision = 0, id, testId, label, placeholder }: MarkdownFieldProps) {
+export function MarkdownField({ value, onChange, onFocus, onBlur, onKeyDown, revision = 0, tools = null, id, testId, label, placeholder }: MarkdownFieldProps) {
   // TipTap keeps the callbacks it was created with: route them through refs.
   const handlers = useRef({ onChange, onFocus, onBlur });
   handlers.current = { onChange, onFocus, onBlur };
 
   /**
-   * The box grows down as lines are added, like the day's note (editor-grow.ts).
-   * What slides is the bordered BOX, not the editable inside it: the border is
-   * the box's. Once the task card is as tall as the window the box is held at
-   * that size and scrolls inside instead (theme.css), so its height stops
-   * changing and nothing animates.
+   * The box grows down as lines are added, like the day's note (editor-grow.ts),
+   * and the card with it; once the page it is on is out of room, that scrolls.
    */
   const grow = useGrow();
   const box = useRef<HTMLDivElement>(null);
@@ -60,11 +62,13 @@ export function MarkdownField({ value, onChange, onFocus, onBlur, onKeyDown, rev
         'aria-label': label,
         writingsuggestions: 'false',
       },
-      // glide the capped box (or the card) to the caret rather than snapping
+      // glide the page to the caret rather than snapping
       handleScrollToSelection: followCaret,
     },
     onUpdate: ({ editor: e }) => {
-      growDown(grow);
+      // a page already scrolling has no edge to slide, and holding the text back would hide the new line
+      const page = box.current?.parentElement;
+      if (!page || page.scrollHeight <= page.clientHeight + 1) growDown(grow);
       handlers.current.onChange(editorMarkdown(e));
     },
     onFocus: () => {
@@ -89,13 +93,72 @@ export function MarkdownField({ value, onChange, onFocus, onBlur, onKeyDown, rev
   }, [editor, revision, value]);
 
   return (
-    <div ref={box} className="px-td-in px-td-desc px-td-mdbox" data-testid={`${testId}-box`} onKeyDown={onKeyDown}>
-      <EditorContent editor={editor} />
-      {value.trim() === '' && placeholder && (
-        <span className="px-td-mdbox-ph" aria-hidden="true">
-          {placeholder}
-        </span>
-      )}
+    <>
+      <div ref={box} className="px-td-in px-td-desc px-td-mdbox" data-testid={`${testId}-box`} onKeyDown={onKeyDown}>
+        <EditorContent editor={editor} />
+        {value.trim() === '' && placeholder && (
+          <span className="px-td-mdbox-ph" aria-hidden="true">
+            {placeholder}
+          </span>
+        )}
+      </div>
+      {editor && tools && createPortal(<EditTools editor={editor} />, tools)}
+    </>
+  );
+}
+
+interface Tool {
+  key: string;
+  icon: ReactNode;
+  label: string;
+  /** How to do the same from the keyboard, for the tooltip. */
+  typed: string;
+  on: (e: Editor) => boolean;
+  run: (e: Editor) => void;
+}
+
+const TOOLS: readonly Tool[] = [
+  {
+    key: 'heading',
+    icon: <b>H</b>,
+    label: 'Heading',
+    typed: '# then a space',
+    on: (e) => e.isActive('heading'),
+    run: (e) => (e.isActive('heading') ? e.chain().focus().setParagraph().run() : e.chain().focus().toggleHeading({ level: 2 }).run()),
+  },
+  { key: 'bold', icon: <b>B</b>, label: 'Bold', typed: '**bold**', on: (e) => e.isActive('bold'), run: (e) => e.chain().focus().toggleBold().run() },
+  { key: 'italic', icon: <i>I</i>, label: 'Italic', typed: '_italic_', on: (e) => e.isActive('italic'), run: (e) => e.chain().focus().toggleItalic().run() },
+  { key: 'list', icon: <Ic name="list" />, label: 'List', typed: '- then a space', on: (e) => e.isActive('bulletList'), run: (e) => e.chain().focus().toggleBulletList().run() },
+  { key: 'checklist', icon: <Ic name="tasklist" />, label: 'Checklist', typed: '[ ] then a space', on: (e) => e.isActive('taskList'), run: (e) => e.chain().focus().toggleTaskList().run() },
+  { key: 'quote', icon: <span className="px-td-tool-q">”</span>, label: 'Quote', typed: '> then a space', on: (e) => e.isActive('blockquote'), run: (e) => e.chain().focus().toggleBlockquote().run() },
+];
+
+/**
+ * The floating bar under the text, there while the text is being written in
+ * (theme.css). A press never takes the focus, so the caret and the selection stay
+ * where they are and the text is not saved and reloaded under them. Out of the
+ * tab order: Tab still goes from the text to the next field, and the keyboard has
+ * its own way to each of these (the tooltip says which).
+ */
+function EditTools({ editor }: { editor: Editor }) {
+  const on = useEditorState({ editor, selector: ({ editor: e }) => TOOLS.map((t) => t.on(e)) });
+  return (
+    <div className="px-td-toolbar" role="toolbar" aria-label="Text formatting" onMouseDown={(e) => e.preventDefault()}>
+      {TOOLS.map((t, i) => (
+        <button
+          key={t.key}
+          type="button"
+          tabIndex={-1}
+          className="px-td-tool"
+          data-testid={`td-tool-${t.key}`}
+          aria-pressed={on[i] ?? false}
+          title={`${t.label} — or type ${t.typed}`}
+          onClick={() => t.run(editor)}
+        >
+          <span className="px-td-tool-i" aria-hidden="true">{t.icon}</span>
+          <span className="px-td-tool-l">{t.label}</span>
+        </button>
+      ))}
     </div>
   );
 }
