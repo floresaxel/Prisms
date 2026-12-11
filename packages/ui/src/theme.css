@@ -3523,6 +3523,32 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-dead { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--px-rf-amber-ink); }
 .px-rf-finput { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--px-focus); border-radius: 10px; box-shadow: none; background: var(--px-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-text); outline: none; }
 
+/* A Structured card opens in place (roadmap-open.ts): the rows hang under its header inside
+   the same border, which grows with it; the padding keeps the header's own 76px as it was. */
+.px-rf-card > .px-rf-body { padding-bottom: calc(7px + var(--px-rf-rows-h, 0px)); }
+.px-rf-card--opens .px-rf-title { padding-right: 18px; }
+.px-rf-open { position: absolute; z-index: 3; top: 4px; right: 4px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--px-text-dim); cursor: pointer; transition: opacity 140ms; }
+.px-rf-open:hover { color: var(--px-rf-ink); }
+.px-rf-open:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: -2px; }
+.px-rf-chev { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.px-rf-rows { position: absolute; z-index: 2; top: 76px; left: 0; right: 0; transition: opacity 140ms; }
+.px-rf-rows::before { content: ''; position: absolute; top: 0; left: 1px; right: 1px; height: 1px; background: var(--px-border); opacity: var(--px-rf-t, 1); }
+.px-rf-row { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; overflow: hidden; font: inherit; font-size: 11.5px; line-height: 14px; color: var(--px-text); text-align: left; }
+button.px-rf-row { cursor: pointer; }
+.px-rf-row:hover { background: var(--px-surface-2); }
+.px-rf-row:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: -2px; }
+.px-rf-row-in { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; }
+.px-rf-row-lead { flex: none; display: grid; place-items: center; width: 10px; height: 10px; color: var(--px-text-dim); }
+.px-rf-row-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-rf-row--group .px-rf-row-t { font-weight: 500; }
+.px-rf-row--done .px-rf-row-t, .px-rf-row--more .px-rf-row-t { color: var(--px-text-dim); }
+.px-rf-row--more:hover .px-rf-row-t { color: var(--px-text); }
+.px-rf-row-n { flex: none; font: 500 10px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-dot { width: 6px; height: 6px; box-sizing: border-box; border: 1.5px solid var(--px-faint); border-radius: 50%; }
+.px-rf-dot--done { border-color: var(--px-rf-door); background: var(--px-rf-door); }
+.px-rf-card--dim .px-rf-rows, .px-rf-card--dim .px-rf-open { opacity: .42; }
+.px-rf-card--lifted .px-rf-rows, .px-rf-card--lifted .px-rf-open { opacity: .3; }
+
 .px-rf-door { flex: none; overflow: visible; }
 /* The band is the outline, thickening with completion (`Door` in RoadmapFlow.tsx);
    the polygon is only the dashed outline of a waiting project with nothing done. */

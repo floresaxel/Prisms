@@ -8,7 +8,8 @@
  */
 import { useCallback, useState } from 'react';
 
-function read(key: string): ReadonlySet<string> {
+/** A set of ids kept in localStorage under `key`; unreadable storage reads as empty. */
+export function readIds(key: string): ReadonlySet<string> {
   try {
     const raw = localStorage.getItem(key);
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
@@ -18,7 +19,7 @@ function read(key: string): ReadonlySet<string> {
   }
 }
 
-function write(key: string, set: ReadonlySet<string>): void {
+export function writeIds(key: string, set: ReadonlySet<string>): void {
   try {
     if (set.size === 0) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify([...set]));
@@ -35,14 +36,14 @@ export interface CollapsedSet {
 }
 
 export function useCollapsedSet(key: string): CollapsedSet {
-  const [set, setSet] = useState<ReadonlySet<string>>(() => read(key));
+  const [set, setSet] = useState<ReadonlySet<string>>(() => readIds(key));
   const update = useCallback(
     (change: (s: Set<string>) => void) =>
       setSet((prev) => {
         const next = new Set(prev);
         change(next);
         if (next.size === prev.size && [...next].every((id) => prev.has(id))) return prev;
-        write(key, next);
+        writeIds(key, next);
         return next;
       }),
     [key],

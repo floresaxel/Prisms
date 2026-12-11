@@ -113,6 +113,13 @@ function rowsOf(project: RoadmapProject, open: ReadonlySet<string>, showAll: Rea
   return rows;
 }
 
+/** Everything that can be opened: the projects, and the task groups in them, that hold something. */
+export function openableIds(model: RoadmapModel): string[] {
+  return model.projects.flatMap((p) =>
+    [p.shape, ...p.shape.children].filter((x) => x.node.node_type !== 'task' && x.children.length > 0).map((x) => x.node.id),
+  );
+}
+
 // --- links between what is showing ------------------------------------------------------
 
 export interface ItemLink {

@@ -3,7 +3,7 @@
  * structured layout (a row per outcome, a column per step), the gaps between a
  * roadmap and its vision, the longest chain, and the free-flow layout.
  */
-import { buildTreeIndex, type Node } from '@prisms/core';
+import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -22,7 +22,7 @@ import {
   type FlowOutcome,
 } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
-import { buildOpen } from '../src/roadmap-open';
+import { buildOpen, OPEN } from '../src/roadmap-open';
 
 import { roadmapFixture } from './util/roadmap-fixture';
 
@@ -172,6 +172,111 @@ describe('the structured layout', () => {
     const { flow, ids } = setup();
     expect([...flow.onChain].sort()).toEqual([ids.p1.id, ids.p2.id, ids.p3.id, ids.p4.id, ids.p5.id].sort());
     expect(flow.chainLinks.has(`${ids.p4.id}>${ids.p5.id}`)).toBe(true);
+  });
+});
+
+describe('a card opened in place', () => {
+  type Fixture = ReturnType<typeof roadmapFixture>;
+  /** The board with everything in one lane (or in `lanes`, by outcome), closed and then with `open` open. */
+  function board(
+    open: (ids: Fixture['ids']) => readonly Node[],
+    { lanes, grow = () => [] }: { lanes?: (ids: Fixture['ids']) => readonly (readonly Node[])[]; grow?: (fx: Fixture) => Edge[] } = {},
+  ) {
+    const fx = roadmapFixture();
+    const { ids } = fx;
+    const extra = grow(fx);
+    const groups = lanes?.(ids) ?? [];
+    const outcomes = groups.map((_, i): FlowOutcome => ({ id: `o${i}`, name: `O${i}`, statement: '', measure: '' }));
+    const rows = fx.rows.map((r) => {
+      const i = groups.findIndex((g) => g.some((p) => p.id === r.id));
+      return i < 0 ? r : { ...r, attributes: { outcome_id: `o${i}` } };
+    });
+    const model = buildRoadmapModel(buildTreeIndex(rows), [...fx.edges, ...extra], ids.r.id)!;
+    const set = new Set(open(ids).map((n) => n.id));
+    const shut = buildFlow(model, outcomes);
+    const flow = buildFlow(model, outcomes, buildOpen(model, set, set, new Set()), new Map([...set].map((id) => [id, 1])));
+    const route = (from: Node, to: Node) => flow.routed.find((r) => r.key === `${from.id}>${to.id}`)!;
+    const at = (n: Node) => flow.byId.get(n.id)!;
+    return { ids, shut, flow, route, at };
+  }
+  const pushed = (b: ReturnType<typeof board>) => new Map(b.flow.cards.map((c) => [c.id, c.y - b.shut.byId.get(c.id)!.y]));
+
+  it('is as tall as its rows, under a header that stays put', () => {
+    const { ids, at, shut } = board((x) => [x.p3, x.m1]);
+    const c = at(ids.p3);
+    expect(c.rows.map((r) => r.id)).toEqual([ids.m1.id, ids.t6.id, ids.t5.id, ids.t7.id]);
+    expect(c.h).toBe(S.H + OPEN.PAD + 4 * OPEN.ROW_H);
+    expect(c.rows.map((r) => r.y)).toEqual([0, 1, 2, 3].map((i) => S.H + OPEN.PAD / 2 + i * OPEN.ROW_H));
+    expect(c.cy).toBe(c.y + S.H / 2);
+    expect(c.y).toBe(shut.byId.get(ids.p3.id)!.y);
+  });
+
+  it('pushes the rest of its lane and every lane below down, and nothing sideways', () => {
+    // lane 0: Research over Cover ideas (both first column), Draft beside Research; lane 1: the rest
+    const b = board((x) => [x.p2], { lanes: (x) => [[x.p1, x.p7, x.p2], [x.p3, x.p4, x.p5, x.p6]] });
+    const { ids, at, shut, flow } = b;
+    const grew = at(ids.p2).h - S.H;
+    expect(grew).toBe(OPEN.PAD + 3 * OPEN.ROW_H);
+    const by = pushed(b);
+    expect([by.get(ids.p1.id), by.get(ids.p2.id)]).toEqual([0, 0]); // the opened card's own row stays
+    expect(by.get(ids.p7.id)).toBe(grew); // the next row of its lane
+    for (const p of [ids.p3, ids.p4, ids.p5, ids.p6]) expect(by.get(p.id)).toBe(grew); // the lane below
+    expect(flow.cards.map((c) => c.x)).toEqual(shut.cards.map((c) => c.x));
+    expect(flow.boardH).toBe(shut.boardH + grew);
+    expect([flow.boardW, flow.capX, flow.thX]).toEqual([shut.boardW, shut.capX, shut.thX]);
+    // only the opened card is taller; its neighbour keeps its own height
+    expect(flow.cards.filter((c) => c.h > S.H).map((c) => c.id)).toEqual([ids.p2.id]);
+  });
+
+  it('two open side by side push by the taller one only', () => {
+    const b = board((x) => [x.p1, x.p2], { lanes: (x) => [[x.p1, x.p7, x.p2]] });
+    expect(pushed(b).get(b.ids.p7.id)).toBe(b.at(b.ids.p2).h - S.H);
+  });
+
+  it('opens nothing for a project with nothing in it', () => {
+    const { ids, at, flow, shut } = board((x) => [x.p7]);
+    expect(at(ids.p7).h).toBe(S.H);
+    expect(flow.boardH).toBe(shut.boardH);
+  });
+
+  it('keeps a link between two headers in one row straight', () => {
+    const { ids, route, at } = board((x) => [x.p1, x.p3], { lanes: (x) => [[x.p1, x.p3]] });
+    const a = at(ids.p1);
+    expect(route(ids.p1, ids.p3).d).toBe(`M ${a.x + S.W} ${a.cy} L ${at(ids.p3).x - 7} ${a.cy}`);
+  });
+
+  it('sends a link from the row it belongs to, each row up its own line in the gap', () => {
+    const { ids, route, at } = board((x) => [x.p3], { grow: (fx) => [fx.edge(fx.ids.t7, fx.ids.t8)] });
+    const c = at(ids.p3);
+    const row = (n: Node) => c.rows.find((r) => r.id === n.id)!;
+    const gapX = (n: Node) => Number(/Q (\S+) /.exec(route(n, ids.p4).d)![1]);
+    for (const n of [ids.m1, ids.t7]) expect(route(n, ids.p4).d.startsWith(`M ${c.x + S.W} ${c.y + row(n).y + OPEN.ROW_H / 2} `)).toBe(true);
+    expect(gapX(ids.m1)).not.toBe(gapX(ids.t7));
+    expect(route(ids.m1, ids.p4).link).toBe(route(ids.t7, ids.p4).link); // still the one project link
+  });
+
+  it('keeps every line of a busy gap inside it', () => {
+    const { ids, flow, at } = board((x) => [x.p3, x.m1], {
+      grow: (fx) => {
+        const tasks = Array.from({ length: 5 }, (_, i) => fx.node('task', `Extra ${i}`, fx.ids.m1));
+        return [...tasks, fx.ids.t7].map((n) => fx.edge(n, fx.ids.t8));
+      },
+    });
+    const c = at(ids.p3);
+    const xs = flow.routed.filter((r) => r.item.fromProject === ids.p3.id).map((r) => Number(/Q (\S+) /.exec(r.d)![1]));
+    expect(xs.length).toBeGreaterThan(5);
+    expect(new Set(xs).size).toBe(xs.length);
+    for (const x of xs) expect(x > c.x + S.W && x < c.x + S.PITCH).toBe(true);
+  });
+
+  it('runs a link that skips a column under the whole row, clear of an open neighbour', () => {
+    const { ids, route, at } = board((x) => [x.p2], {
+      lanes: (x) => [[x.p1, x.p2, x.p4]],
+      grow: (fx) => [fx.edge(fx.ids.p1, fx.ids.p4)],
+    });
+    const under = at(ids.p2).y + at(ids.p2).h + 6;
+    const ys = [...route(ids.p1, ids.p4).d.matchAll(/[ML] \S+ (\S+)/g)].map((m) => Number(m[1]));
+    expect(Math.max(...ys)).toBe(under);
   });
 });
 
