@@ -20,7 +20,16 @@ import {
   type ProjectPhase,
   type TreeIndex,
 } from '@prisms/core';
-import { visionColorOf, visionHex, type VisionColor } from '@prisms/ui';
+import {
+  durationEndDate,
+  readDurationEstimate,
+  readTaskDefaults,
+  visionColorOf,
+  visionHex,
+  type DurationEstimate,
+  type TaskDefaults,
+  type VisionColor,
+} from '@prisms/ui';
 
 import {
   readExtras,
@@ -194,6 +203,10 @@ export interface ProjectOverview {
   readonly openUnestimated: number;
   readonly loggedMinutes: number;
   readonly budgetMinutes: number | null;
+  /** How long it is expected to take on the calendar ("6 weeks"); null = not estimated. */
+  readonly durationEstimate: DurationEstimate | null;
+  /** What a new task in this project starts with; blank fields are set per task. */
+  readonly taskDefaults: TaskDefaults;
   readonly milestones: readonly ProjectMilestone[];
   readonly waitsOn: readonly string[];
   readonly blockedBy: readonly string[];
@@ -250,7 +263,12 @@ export function daysBetweenIso(fromIso: string, toIso: string): number | null {
   return Math.round((b - a) / MS_PER_DAY);
 }
 
-function inferSpan(project: Node, shape: ShapeNode): ProjectSpan {
+function inferSpan(project: Node, shape: ShapeNode, duration: DurationEstimate | null): ProjectSpan {
+  // a start date and an estimated duration, but no target date: it is expected to end start + duration
+  if (project.start_date && !project.due_date && duration) {
+    const end = durationEndDate(project.start_date, duration);
+    if (end) return { start: project.start_date, end, inferred: true };
+  }
   if (project.start_date || project.due_date) {
     return { start: project.start_date, end: project.due_date, inferred: false };
   }
@@ -446,7 +464,8 @@ export function buildProjectsPortfolio(input: {
 
     const pct = node.completed_at !== null ? 100 : donePercentLabel(shape);
     const exactPct = node.completed_at !== null ? 100 : donePercent(shape);
-    const span = inferSpan(node, shape);
+    const durationEstimate = readDurationEstimate(node.attributes);
+    const span = inferSpan(node, shape, durationEstimate);
     const scheduleHealth = computeScheduleHealth(isDone, span, pct, todayDate);
 
     // Direct milestone children (structural checkpoints, not tasks)
@@ -493,6 +512,8 @@ export function buildProjectsPortfolio(input: {
       openUnestimated: shape.openUnestimated,
       loggedMinutes: logged,
       budgetMinutes: node.estimate_minutes,
+      durationEstimate,
+      taskDefaults: readTaskDefaults(node.attributes),
       milestones,
       waitsOn,
       blockedBy,

@@ -12,15 +12,16 @@
  * are untouched — only the storage path moved from replica `db.execute` to the
  * overlay.
  */
-import { normalizeJournalTags, resolveAdjustFields } from '@prisms/core';
+import { initialSortOrder, normalizeJournalTags, resolveAdjustFields, sortOrderBetween, type Node } from '@prisms/core';
 
 import type { VisionColor, VisionHorizon } from '../format';
+import { applyTaskDefaults, EMPTY_TASK_DEFAULTS, readTaskDefaults, type TaskDefaults } from '../project-defaults';
 import { newId } from './client-runtime';
 import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './deleted-snapshots';
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
 import { createExecuteCommand, type ExecuteDeps } from './execute';
 import { readMergedRows, type OverlayStore } from './overlay-store';
-import { toDiagramLayout, toTaskStep, toTimeEntry } from './rows';
+import { toDiagramLayout, toNode, toTaskStep, toTimeEntry } from './rows';
 
 export interface CommandContext {
   userId: string;
@@ -64,6 +65,36 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     const started = entry ? Date.parse(String(entry['started_at'])) : NaN;
     if (Number.isFinite(started) && !(Date.parse(end) > started)) end = new Date(started + 1000).toISOString();
     await run('timer.clock_out', { entry_id: entryId, ended_at: end });
+  };
+
+  /**
+   * The task defaults of the project a node sits in (the node itself, or the
+   * nearest project above it — a task under a milestone gets its project's).
+   * Read from the merged store, so a project created offline a moment ago counts.
+   */
+  const projectTaskDefaults = async (nodeId: string): Promise<{ defaults: TaskDefaults; nodes: Map<string, Node> }> => {
+    const nodes = new Map(
+      (await readMergedRows(store, 'nodes')).map((r) => {
+        const n = toNode(r as Record<string, unknown>);
+        return [n.id, n] as const;
+      }),
+    );
+    for (let n = nodes.get(nodeId), hops = 0; n && hops < 64; n = n.parent_id ? nodes.get(n.parent_id) : undefined, hops++) {
+      if (n.deleted_at !== null) break;
+      if (n.node_type === 'project') return { defaults: readTaskDefaults(n.attributes), nodes };
+      if (n.node_type === 'roadmap' || n.node_type === 'vision') break;
+    }
+    return { defaults: EMPTY_TASK_DEFAULTS, nodes };
+  };
+
+  /** Give a task that has no steps yet its project's default checklist, in order. */
+  const addDefaultSteps = async (taskId: string, titles: readonly string[]): Promise<void> => {
+    let prev: string | null = null;
+    for (const title of titles) {
+      const sortOrder: string = prev === null ? initialSortOrder() : sortOrderBetween(prev, null);
+      await run('step.add', { id: newId(), task_id: taskId, title, sort_order: sortOrder });
+      prev = sortOrder;
+    }
   };
 
   return {
@@ -176,9 +207,34 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       });
       return id;
     },
-    /** activity.promote (§8.1, I3): an inbox item becomes a real task by gaining a justification. */
+    /**
+     * activity.promote (§8.1, I3): an inbox item becomes a real task by gaining a
+     * justification. Assigned to a project, it then takes that project's task
+     * defaults for whatever it does not have yet (a capture is only a title, a
+     * date at most) — what it already carries is kept.
+     */
     async promoteActivity(id: string, target: { parentId: string } | { habitId: string }): Promise<void> {
       await run('activity.promote', 'parentId' in target ? { id, parent_id: target.parentId } : { id, habit_id: target.habitId });
+      if (!('parentId' in target)) return;
+      const { defaults, nodes } = await projectTaskDefaults(target.parentId);
+      const task = nodes.get(id);
+      if (!task) return;
+      const filled = applyTaskDefaults(defaults, {
+        ...(task.estimate_minutes !== null ? { estimateMinutes: task.estimate_minutes } : {}),
+        description: task.description,
+        attributes: task.attributes,
+      });
+      if (task.estimate_minutes === null && filled.estimateMinutes !== undefined) {
+        await run('node.set_estimate', { id, estimate_minutes: filled.estimateMinutes });
+      }
+      if (task.description.trim() === '' && filled.description !== undefined) {
+        await run('node.set_description', { id, description: filled.description });
+      }
+      if (filled.attributes && filled.attributes['location'] !== task.attributes['location']) {
+        await run('node.set_attributes', { id, attributes: filled.attributes });
+      }
+      const hasSteps = (await readMergedRows(store, 'task_steps')).some((s) => s['task_id'] === id && s['deleted_at'] == null);
+      if (!hasSteps) await addDefaultSteps(id, filled.steps);
     },
     /**
      * A project under a roadmap (I1: `project`'s only legal parent). Roadmap tab.
@@ -249,6 +305,12 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       });
       return id;
     },
+    /**
+     * A task under a project or milestone. It starts with its project's task
+     * defaults (duration, details, location, checklist) for every field the
+     * caller did not give — a field left "per task" on the project stays blank.
+     * `projectDefaults: false` creates it exactly as given (copying a roadmap).
+     */
     async createTask(input: {
       id?: string;
       parentId: string;
@@ -259,17 +321,21 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       startDate?: string | null;
       dueDate?: string | null;
       attributes?: Record<string, unknown>;
+      projectDefaults?: boolean;
     }): Promise<string> {
       const id = input.id ?? newId();
+      const { defaults } = input.projectDefaults === false ? { defaults: EMPTY_TASK_DEFAULTS } : await projectTaskDefaults(input.parentId);
+      const filled = applyTaskDefaults(defaults, input);
       await run('node.create', {
         id,
         parent_id: input.parentId,
         node_type: 'task',
         title: input.title,
         sort_order: input.sortOrder,
-        ...(input.estimateMinutes !== undefined && input.estimateMinutes > 0 ? { estimate_minutes: input.estimateMinutes } : {}),
-        ...nodeExtras(input),
+        ...(filled.estimateMinutes !== undefined && filled.estimateMinutes > 0 ? { estimate_minutes: filled.estimateMinutes } : {}),
+        ...nodeExtras({ ...input, description: filled.description, attributes: filled.attributes }),
       });
+      await addDefaultSteps(id, filled.steps);
       return id;
     },
     /**

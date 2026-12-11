@@ -4994,6 +4994,17 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-pjd-ms-row:hover .px-pjd-ms-date, .px-pjd-ms-row .px-pjd-ms-date:focus { border-color: var(--px-border); background: var(--px-surface); }
 .px-pjd-ms-add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .px-pjd-ms-add .px-pjd-ms-date { width: auto; padding: 3px 6px; border: 1px solid var(--px-border); border-radius: 7px; font-size: 12px; }
+/* Task defaults: the property grid inside its own section, no rules of its own */
+.px-pjd-defaults-hint { margin: -2px 0 4px; }
+.px-pjd .px-pjd-defaults { padding: 6px 0 0; border: 0; align-items: start; }
+.px-pjd-defaults .px-td-k { min-height: 30px; }
+.px-pjd-defaults .px-td-v { min-height: 30px; }
+.px-pjd-defaults .px-td-desc { flex: 1 1 100%; min-height: calc(2 * 1.55em + 14px); }
+.px-pjd-defaults .px-td-in::placeholder, .px-pjd-defsteps .px-addstep input::placeholder { font-style: italic; }
+.px-pjd-defsteps { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.px-pjd-defsteps-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.px-pjd-defsteps-n { flex: none; width: 14px; text-align: right; font-size: 11.5px; color: var(--px-faint); font-variant-numeric: tabular-nums; }
+.px-pjd-defsteps .px-addstep { margin-top: 0; }
 .px-pjd-kind { border: 0; font: inherit; font-size: 11px; font-weight: 560; cursor: pointer; }
 .px-pjd-kind:hover { color: var(--px-text); }
 .px-pjd-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
