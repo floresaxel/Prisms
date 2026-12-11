@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cardPoint, easeToward, lensAt, lensField, lensWeight, rimWeight, springStep, viewPoint } from '../src/legend-lens';
+import { cardPoint, easeToward, lensAt, lensField, lensRange, lensWeight, rimShift, rimSoftness, rimWeight, rimWindow, springStep, viewPoint } from '../src/legend-lens';
 
 const sections = [
   { list: { top: 0, bottom: 400 }, row: { top: 0, bottom: 30 } },
@@ -101,6 +101,43 @@ describe('lensField with wide rims (as the card uses)', () => {
     expect(f.stretch(200 + 5)).toBeLessThan(0.95);
     const narrow = lensField(400, { top: 150, bottom: 200 }, { gain: 0.16, dome: 0.4, edge: 16, rim: 0.42, rimWidth: 14 });
     expect(f.stretch(150 + 5)).toBeLessThan(narrow.stretch(150 + 5));
+  });
+});
+
+describe('lensRange', () => {
+  it('reaches past the end rows so the lens can sit centred on them', () => {
+    const r = lensRange({ top: 3, bottom: 300 }, 49, 28, 26, 26);
+    // centred on the first row (middle 16): the lens's top is 16 - 24.5
+    expect(r.top).toBeLessThanOrEqual(16 - 49 / 2);
+    expect(r.bottom).toBeGreaterThanOrEqual(287 + 49 / 2);
+  });
+  it('keeps a rim off an end row even when the lens is short', () => {
+    const r = lensRange({ top: 3, bottom: 300 }, 20, 28, 26, 26);
+    expect(r.top).toBe(3 - 14);
+    expect(r.bottom).toBe(300 + 14);
+  });
+  it('lands a lens centred on the first row', () => {
+    const r = lensRange({ top: 3, bottom: 300 }, 49, 28, 26, 26);
+    const l = lensAt(16, 49, r);
+    expect((l.top + l.bottom) / 2).toBeCloseTo(16, 6);
+  });
+});
+
+describe('rim profiles', () => {
+  it('start and end at nothing (no seam) and peak at the rim', () => {
+    expect(rimShift(0)).toBeCloseTo(0, 6);
+    expect(rimShift(1)).toBeCloseTo(0, 6);
+    expect(rimShift(0.5)).toBeCloseTo(1, 6);
+    expect(rimSoftness(0)).toBeCloseTo(0, 6);
+    expect(rimSoftness(0.5)).toBeCloseTo(1, 6);
+    expect(rimSoftness(0.25)).toBeLessThan(rimShift(0.25));
+  });
+  it("leave the band's outer rows as they are", () => {
+    expect(rimWindow(0.03)).toBe(0);
+    expect(rimWindow(0.97)).toBe(0);
+    expect(rimWindow(0.5)).toBe(1);
+    // where the window closes, the warp is already all but gone
+    expect(rimShift(0.16)).toBeLessThan(0.25);
   });
 });
 
