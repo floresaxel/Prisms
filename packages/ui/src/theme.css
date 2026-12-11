@@ -4317,7 +4317,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
   scrollbar-width: none;
 }
 .px-proj-legend--rail::-webkit-scrollbar { display: none; }
-/* The lens (useLegendLens / legend-lens.ts): one glass, two rows tall, the card's full
+/* The lens (useLegendLens / legend-lens.ts): one glass, just under two rows tall, the card's full
    width, gliding on a spring as the list scrolls; only while it is being scrolled. In a
    layer over the rows (never in the way of a click), placed every frame from JS
    (transform + height). The glass itself is invisible — no outline, tint, line or
@@ -4329,12 +4329,12 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-proj-lens {
   position: absolute; left: 0; right: 0; top: 0; height: 0;
   pointer-events: none; opacity: 0;
-  --px-lens-rim: 16px;
+  --px-lens-rim: 28px;
 }
 .px-proj-lens::before,
 .px-proj-lens::after {
   content: ''; position: absolute; left: 0; right: 0; height: var(--px-lens-rim); pointer-events: none;
-  -webkit-backdrop-filter: blur(2.2px); backdrop-filter: blur(2.2px);
+  -webkit-backdrop-filter: blur(2.4px); backdrop-filter: blur(2.4px);
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 50%, transparent);
 }

@@ -84,6 +84,26 @@ describe('lensField', () => {
   });
 });
 
+describe('lensField with wide rims (as the card uses)', () => {
+  const f = lensField(400, { top: 150, bottom: 200 }, { gain: 0.16, dome: 0.4, edge: 26, rim: 0.4, rimWidth: 24 });
+  it('still never folds over and keeps both ends', () => {
+    let prev = -Infinity;
+    for (let y = 0; y <= 400; y += 1) {
+      expect(f.at(y)).toBeGreaterThan(prev);
+      prev = f.at(y);
+    }
+    expect(f.at(400)).toBeCloseTo(400, 5);
+  });
+  it('refracts over a wider band', () => {
+    // 5 px either side of a rim is still squeezed (a 14 px band no longer reached that far in strongly)
+    expect(f.stretch(150 + 5)).toBeLessThan(0.95);
+    expect(f.stretch(150 - 5)).toBeLessThan(0.95);
+    expect(f.stretch(200 + 5)).toBeLessThan(0.95);
+    const narrow = lensField(400, { top: 150, bottom: 200 }, { gain: 0.16, dome: 0.4, edge: 16, rim: 0.42, rimWidth: 14 });
+    expect(f.stretch(150 + 5)).toBeLessThan(narrow.stretch(150 + 5));
+  });
+});
+
 describe('springStep', () => {
   it('glides to the target without overshooting', () => {
     let s = { pos: 0, vel: 0 };

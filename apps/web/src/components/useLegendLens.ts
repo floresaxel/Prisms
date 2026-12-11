@@ -3,9 +3,9 @@ import { useEffect, type RefObject } from 'react';
 import { cardPoint, easeToward, lensAt, lensField, springStep, viewPoint, type LensOptions, type LensSection, type Span } from '../legend-lens';
 
 /** The fisheye's shape (legend-lens.ts): 16% at the middle, a dome, hard refraction at the rims. */
-const SHAPE: Omit<LensOptions, 'gain' | 'rim'> & { gain: number; rim: number } = { gain: 0.16, dome: 0.4, edge: 16, rim: 0.42, rimWidth: 14 };
-/** The lens holds two rows at most: it is this many row pitches tall. */
-const ROWS = 2;
+const SHAPE: Omit<LensOptions, 'gain' | 'rim'> & { gain: number; rim: number } = { gain: 0.16, dome: 0.4, edge: 26, rim: 0.4, rimWidth: 24 };
+/** The lens is this many row pitches tall: under two, so it holds two rows at most, with wide rims around them. */
+const ROWS = 1.7;
 /** How many rows it marks (darker text) at once: the ones nearest its middle. */
 const MAX_MARKED = 2;
 /** The spring the lens glides on (stiffness per ms): settles in ~250 ms, never overshoots. */
@@ -82,7 +82,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       // a row pitch: the smallest step between neighbouring rows (a vision heading makes some longer)
       let pitch = items.length ? items[0]!.bottom - items[0]!.top : 30;
       for (let i = 1; i < items.length; i++) pitch = Math.min(pitch, Math.max(1, items[i]!.top - items[i - 1]!.top));
-      lensH = ROWS * pitch - 2;
+      lensH = ROWS * pitch;
     };
 
     const measureTarget = () => {
