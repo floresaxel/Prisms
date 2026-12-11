@@ -241,6 +241,34 @@ describe('tabSwap', () => {
     expect(panel.style.getPropertyValue('view-transition-name')).toBe('');
   });
 
+  it('on a scrolled page, keeps the snapshots under the frozen header and the outgoing one in place', async () => {
+    // a scroll box (42–600) with a frozen header down to 145 and the panel scrolled under it
+    document.body.innerHTML = '<div id="box" style="overflow-x: auto; overflow-y: auto"><div class="px-tasks-top"></div><div id="panel"></div></div>';
+    const panel = document.getElementById('panel') as HTMLElement;
+    const at = (el: Element, left: number, top: number, right: number, bottom: number) => {
+      el.getBoundingClientRect = () => ({ left, top, right, bottom }) as DOMRect;
+    };
+    at(document.getElementById('box') as HTMLElement, 211, 42, 1417, 600);
+    at(document.querySelector('.px-tasks-top') as HTMLElement, 211, 42, 1417, 145);
+    at(panel, 237, -77, 1137, 625);
+    const root = document.documentElement;
+    let during: { clip: string; dy: string } | null = null;
+
+    (document as Document & { startViewTransition?: (cb: () => Promise<void>) => { finished: Promise<void> } }).startViewTransition = (cb) => ({
+      finished: Promise.resolve(cb()).then(() => {
+        during = { clip: root.style.getPropertyValue('--px-tab-clip'), dy: root.style.getPropertyValue('--px-tab-dy') };
+      }),
+    });
+
+    // the new tab is shorter: the scroll falls back 100px, carrying the panel down
+    swapTab(panel, () => at(panel, 237, 23, 1137, 400));
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(during).toEqual({ clip: 'inset(122px -280px -200px -26px)', dy: '-100px' });
+    // and nothing is left behind for the next transition
+    expect(root.style.getPropertyValue('--px-tab-clip')).toBe('');
+    expect(root.style.getPropertyValue('--px-tab-dy')).toBe('');
+  });
   it('falls back to CSS hold + blur-in when startViewTransition is unavailable', async () => {
     const panel = document.createElement('div');
     document.body.appendChild(panel);

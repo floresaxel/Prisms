@@ -13,7 +13,11 @@
  * fallback waits on the same settle lifecycle.
  *
  * The panel gets its `view-transition-name` only for the length of the swap, so
- * two tabbed areas on one screen never claim the same name. Where reduced
+ * two tabbed areas on one screen never claim the same name. A named panel's
+ * snapshots are drawn over the whole page, free of the scroll box and the frozen
+ * header that normally cut it off, so on a scrolled page they are held to what
+ * those leave in view (`--px-tab-clip`) and the outgoing one stays put when the
+ * new tab's height moves the scroll (`--px-tab-dy`). Where reduced
  * motion is asked for, or there is no `matchMedia` (jsdom), the update runs
  * immediately.
  */
@@ -33,6 +37,11 @@ const NAME = 'px-tabpanel';
 /** The companion's name: something outside the panel that comes and goes with the tab. */
 const AUX_NAME = 'px-tabaux';
 const ROOT_CLASS = 'px-vt-tab';
+/** Where the panel's snapshots may be drawn, and how far the outgoing one is put back (theme.css). */
+const CLIP_VAR = '--px-tab-clip';
+const DY_VAR = '--px-tab-dy';
+/** A header frozen at the top of the scroll box, over the panel scrolling under it (Tasks). */
+const FROZEN_TOP = '.px-tasks-top';
 /** Longest a tab swap waits for incoming content to settle before blurring in anyway. */
 export const TAB_SETTLE_MAX_MS = 280;
 /** Matches `px-tab-in` in theme.css (plus slack), for the non-VT fallback. */
@@ -52,6 +61,33 @@ export interface TabSwapOptions {
    * panel instead of popping, since the rest of the page changes at once.
    */
   companion?: HTMLElement | null;
+}
+
+/**
+ * The part of the page `panel` is allowed to show in, as a `clip-path` on its own
+ * box: inside every box that clips or scrolls it, and under a frozen header. Sides
+ * nothing cuts come out negative, leaving room for what overflows the panel (the
+ * blur, a wider outgoing tab). `none` when nothing clips it.
+ */
+export function panelClip(panel: HTMLElement): string {
+  let top = -Infinity;
+  let left = -Infinity;
+  let right = Infinity;
+  let bottom = Infinity;
+  for (let el = panel.parentElement; el && el !== document.body; el = el.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(el);
+    if (overflowX === 'visible' && overflowY === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    top = Math.max(top, box.top);
+    left = Math.max(left, box.left);
+    right = Math.min(right, box.right);
+    bottom = Math.min(bottom, box.bottom);
+    const frozen = el.querySelector(FROZEN_TOP);
+    if (frozen && !frozen.contains(panel)) top = Math.max(top, frozen.getBoundingClientRect().bottom);
+  }
+  if (top === -Infinity) return 'none';
+  const p = panel.getBoundingClientRect();
+  return `inset(${top - p.top}px ${p.right - right}px ${p.bottom - bottom}px ${left - p.left}px)`;
 }
 
 function playTabIn(panel: HTMLElement, owns: () => boolean): void {
@@ -92,12 +128,20 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
       panel.style.removeProperty('view-transition-name');
       companion?.style.removeProperty('view-transition-name');
       root.classList.remove(ROOT_CLASS);
+      root.style.removeProperty(CLIP_VAR);
+      root.style.removeProperty(DY_VAR);
     };
     try {
       doc
         .startViewTransition(async () => {
+          const topBefore = panel.getBoundingClientRect().top;
           flushSync(update);
           await settleForSwap(options?.gate, settleMaxMs, isCurrent);
+          if (!isCurrent()) return;
+          // both snapshots are drawn at the panel's new place, which a shorter tab
+          // moves (the scroll has less room); put the outgoing one back where it was
+          root.style.setProperty(DY_VAR, `${topBefore - panel.getBoundingClientRect().top}px`);
+          root.style.setProperty(CLIP_VAR, panelClip(panel));
         })
         .finished.then(done, done);
     } catch {
