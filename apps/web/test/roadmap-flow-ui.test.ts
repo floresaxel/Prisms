@@ -18,6 +18,7 @@ import { FLOW_LAYOUT_KEY } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
 
 import { installMemoryStorage } from './util/memory-storage';
+import { reduceMotion } from './util/reduced-motion';
 import { roadmapFixture } from './util/roadmap-fixture';
 
 const OUTCOMES = [
@@ -67,7 +68,14 @@ function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx
 const body = (id: string) => within(screen.getByTestId(`rf-card-${id}`)).getAllByRole('button')[0]!;
 const panel = () => screen.getByTestId('rf-inspector');
 const flush = () => act(async () => {});
-
+/** Where things end up, without waiting for them to get there. */
+const withoutMotion = () => {
+  let restore = () => {};
+  beforeEach(() => {
+    restore = reduceMotion();
+  });
+  afterEach(() => restore());
+};
 beforeEach(() => installMemoryStorage());
 afterEach(cleanup);
 
@@ -197,6 +205,7 @@ describe('Structured (the default)', () => {
 });
 
 describe('opening a card in place', () => {
+  withoutMotion();
   const chevron = (id: string) => screen.getByTestId(`rf-open-${id}`);
   const row = (id: string) => screen.queryByTestId(`rf-row-${id}`);
   const KEY = (id: string) => `prisms.roadmap.open.${id}`;
@@ -343,7 +352,67 @@ describe('opening a card in place', () => {
   });
 });
 
+describe('a card on its way open and shut', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const run = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('grows frame by frame, with its chevron, while its links switch at once', () => {
+    const { ids } = setup();
+    const card = () => screen.getByTestId(`rf-card-${ids.p3.id}`);
+    const height = () => parseFloat(card().style.height || '76');
+    const turn = () => /rotate\((.+)deg\)/.exec(card().querySelector<SVGElement>('.px-rf-chev')!.style.transform)![1];
+    const chevron = screen.getByTestId(`rf-open-${ids.p3.id}`);
+    expect([height(), turn()]).toEqual([76, '0']);
+    fireEvent.click(chevron);
+    // asked for: the bundle has split already; the card has yet to move
+    expect(screen.getByTestId(`rf-link-${ids.m1.id}>${ids.p4.id}`)).toBeTruthy();
+    expect(height()).toBe(76);
+    run(150);
+    const half = height();
+    expect(half).toBeGreaterThan(76);
+    expect(half).toBeLessThan(136);
+    expect(Number(turn())).toBeGreaterThan(0);
+    run(200);
+    expect([height(), turn()]).toEqual([136, '90']); // 76 + 8 + two rows
+    // closing: the links merge at once, the rows stay until it has shut
+    fireEvent.click(chevron);
+    expect(screen.getByTestId(`rf-link-${ids.p3.id}>${ids.p4.id}`)).toBeTruthy();
+    run(100);
+    expect(screen.getByTestId(`rf-row-${ids.m1.id}`)).toBeTruthy();
+    expect(height()).toBeLessThan(136);
+    run(300);
+    expect(screen.queryByTestId(`rf-row-${ids.m1.id}`)).toBeNull();
+    expect([height(), turn()]).toEqual([76, '0']);
+  });
+
+  it('keeps a scrolled board its full height until it has shut', () => {
+    const { ids } = setup();
+    const board = () => parseFloat(screen.getByTestId('rf-board').style.height);
+    const chevron = screen.getByTestId(`rf-open-${ids.p3.id}`);
+    const shut = board();
+    fireEvent.click(chevron);
+    run(400);
+    const open = board();
+    expect(open).toBeGreaterThan(shut);
+    // not scrolled: it simply follows
+    fireEvent.click(chevron);
+    run(150);
+    expect(board()).toBeLessThan(open);
+    run(400);
+    fireEvent.click(chevron);
+    run(400);
+    document.querySelector('.px-rf-scroll')!.scrollTop = 40;
+    fireEvent.click(chevron);
+    run(150);
+    expect(board()).toBe(open);
+    run(400);
+    expect(board()).toBe(shut);
+  });
+});
+
 describe('pointing at something', () => {
+  withoutMotion();
   const at = (id: string) => screen.getByTestId(`rf-card-${id}`);
   const dim = (id: string) => at(id).className.includes('px-rf-card--dim');
   const colour = (from: Node, to: Node) => screen.getByTestId(`rf-link-${from.id}>${to.id}`).querySelector('path')!.getAttribute('stroke');

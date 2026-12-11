@@ -29,11 +29,12 @@
  * Presentational: everything it writes goes through `actions`, so it renders in
  * tests without a sync runtime (Roadmap.tsx wires the real commands).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { readRoadmapMilestones, withRoadmapMilestones, type Edge, type Node, type RoadmapMilestone } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
+import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
   boxOf,
@@ -70,6 +71,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { pentagonPath } from './ProjectDot';
 import { useTabSwap } from './tabSwap';
+import { useOpenness } from './useOpenness';
 import { useOpenSet } from './useOpenSet';
 import { VisionMark } from './VisionMark';
 import { useZoomPan } from './zoomPan';
@@ -161,6 +163,23 @@ function Chevron({ t }: { t: number }) {
     </svg>
   );
 }
+/**
+ * A link on the Structured board, fading in when it first appears (a bundle that
+ * has just split). Once, from here: a CSS animation would run again every time the
+ * links are re-stacked to bring the lit ones to the front.
+ */
+function Route({ id, kind, children }: { id: string; kind: LinkKind; children: ReactNode }) {
+  const ref = useRef<SVGGElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && typeof el.animate === 'function' && !prefersReducedMotion()) el.animate({ opacity: [0, 1] }, OPEN.FADE_MS);
+  }, []);
+  return (
+    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind}>
+      {children}
+    </g>
+  );
+}
 /** "2 task groups and 3 tasks": what opening a project's card shows. */
 function insideOf(c: FlowCard): string {
   const groups = c.project.shape.children.filter((x) => x.node.node_type !== 'task').length;
@@ -217,8 +236,13 @@ export function RoadmapFlow({
   const openSet = useOpenSet(`prisms.roadmap.open.${roadmap.id}`, openable);
   /** Parents whose "+N more" has been asked for; forgotten with the screen. */
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set());
-  const openness = useMemo<ReadonlyMap<string, number>>(() => new Map([...openSet.ids].map((id) => [id, 1])), [openSet.ids]);
-  const openModel = useMemo(() => buildOpen(model, openSet.ids, openSet.ids, showAll), [model, openSet.ids, showAll]);
+  /** How open each one is right now, 0–1, easing toward `openSet`. */
+  const openness = useOpenness(openSet.ids);
+  // What is closing keeps its rows until it has closed. The same set for every frame in between,
+  // so only the geometry (sflow) is worked out per frame.
+  const displayKey = [...new Set([...openSet.ids, ...openness.keys()])].sort().join(' ');
+  const displayed = useMemo(() => new Set(displayKey === '' ? [] : displayKey.split(' ')), [displayKey]);
+  const openModel = useMemo(() => buildOpen(model, openSet.ids, displayed, showAll), [model, openSet.ids, displayed, showAll]);
   /** The board Structured draws. Free flow, the gaps and the panels read `flow`, where every card is closed. */
   const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness), [model, outcomes, openModel, openness]);
 
@@ -252,6 +276,14 @@ export function RoadmapFlow({
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // While cards open and close on a board that has been scrolled, it stays as tall as it gets:
+  // shrinking under the scroll would drag what you are looking at along with it.
+  const settled = openness.size === openSet.ids.size && [...openSet.ids].every((id) => openness.get(id) === 1);
+  const heldH = useRef(0);
+  if (settled) heldH.current = 0;
+  else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sflow.boardH);
+  const sBoardH = Math.max(sflow.boardH, heldH.current);
 
   // Zoom and pan (zoomPan.ts) on whichever board is showing. A plain drag pans only
   // where the board gives it no other job: Structured's empty lanes, never Free flow's
@@ -670,7 +702,7 @@ export function RoadmapFlow({
   };
 
   // --- pointer plumbing -------------------------------------------------------------------
-  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sflow.boardH, vx: 0, vh: 0 };
+  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH, vx: 0, vh: 0 };
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -1106,13 +1138,13 @@ export function RoadmapFlow({
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     return (
       <>
-        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(sflow.boardH)}>
-          <div className="px-rf-wrap" style={{ width: sflow.boardW * zoom, height: sflow.boardH * zoom }}>
+        <div className="px-rf-scroll" ref={scrollRef} style={boxHeight(sBoardH)}>
+          <div className="px-rf-wrap" style={{ width: sflow.boardW * zoom, height: sBoardH * zoom }}>
             <div
               ref={boardRef}
               className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}`}
               data-testid="rf-board"
-              style={{ width: sflow.boardW, height: sflow.boardH, transform: `scale(${zoom})` }}
+              style={{ width: sflow.boardW, height: sBoardH, transform: `scale(${zoom})` }}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
@@ -1152,7 +1184,7 @@ export function RoadmapFlow({
                   Outcomes
                 </div>
               )}
-              <svg className="px-rf-edges" width={sflow.boardW} height={sflow.boardH} aria-hidden="true">
+              <svg className="px-rf-edges" width={sflow.boardW} height={sBoardH} aria-hidden="true">
                 {sflow.decor.map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || sel.kind === 'roadmap');
                   const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
@@ -1164,10 +1196,10 @@ export function RoadmapFlow({
                   );
                 })}
                 {routed.map((r) => (
-                  <g key={r.key} className="px-rf-route" data-testid={`rf-link-${r.key}`} data-kind={r.item.kind}>
+                  <Route key={r.key} id={r.key} kind={r.item.kind}>
                     <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
-                  </g>
+                  </Route>
                 ))}
                 {preview && (
                   <g>

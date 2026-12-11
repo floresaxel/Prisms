@@ -180,7 +180,16 @@ describe('a card opened in place', () => {
   /** The board with everything in one lane (or in `lanes`, by outcome), closed and then with `open` open. */
   function board(
     open: (ids: Fixture['ids']) => readonly Node[],
-    { lanes, grow = () => [] }: { lanes?: (ids: Fixture['ids']) => readonly (readonly Node[])[]; grow?: (fx: Fixture) => Edge[] } = {},
+    {
+      lanes,
+      grow = () => [],
+      t = () => 1,
+    }: {
+      lanes?: (ids: Fixture['ids']) => readonly (readonly Node[])[];
+      grow?: (fx: Fixture) => Edge[];
+      /** How far open each one is, part-way through opening or closing. */
+      t?: (n: Node) => number;
+    } = {},
   ) {
     const fx = roadmapFixture();
     const { ids } = fx;
@@ -194,7 +203,7 @@ describe('a card opened in place', () => {
     const model = buildRoadmapModel(buildTreeIndex(rows), [...fx.edges, ...extra], ids.r.id)!;
     const set = new Set(open(ids).map((n) => n.id));
     const shut = buildFlow(model, outcomes);
-    const flow = buildFlow(model, outcomes, buildOpen(model, set, set, new Set()), new Map([...set].map((id) => [id, 1])));
+    const flow = buildFlow(model, outcomes, buildOpen(model, set, set, new Set()), new Map(open(ids).map((n) => [n.id, t(n)])));
     const route = (from: Node, to: Node) => flow.routed.find((r) => r.key === `${from.id}>${to.id}`)!;
     const at = (n: Node) => flow.byId.get(n.id)!;
     return { ids, shut, flow, route, at };
@@ -253,6 +262,32 @@ describe('a card opened in place', () => {
     for (const n of [ids.m1, ids.t7]) expect(route(n, ids.p4).d.startsWith(`M ${c.x + S.W} ${c.y + row(n).y + OPEN.ROW_H / 2} `)).toBe(true);
     expect(gapX(ids.m1)).not.toBe(gapX(ids.t7));
     expect(route(ids.m1, ids.p4).link).toBe(route(ids.t7, ids.p4).link); // still the one project link
+  });
+
+  it('grows steadily as it opens, from exactly shut to exactly open', () => {
+    const h = (t: number) => {
+      const b = board((x) => [x.p3, x.m1], { t: () => t });
+      return b.at(b.ids.p3).h;
+    };
+    const steps = Array.from({ length: 21 }, (_, i) => h(i / 20));
+    expect(steps[0]).toBe(S.H);
+    expect(steps.at(-1)).toBe(S.H + OPEN.PAD + 4 * OPEN.ROW_H);
+    for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThan(steps[i - 1]!);
+  });
+
+  it('a closing task group shrinks its own tasks and nothing else', () => {
+    const { ids, at } = board((x) => [x.p3, x.m1], { t: (n) => (n.node_type === 'milestone' ? 0.25 : 1) });
+    const c = at(ids.p3);
+    expect(c.rows.map((r) => [r.id, r.vis])).toEqual([
+      [ids.m1.id, 1],
+      [ids.t6.id, 0.25],
+      [ids.t5.id, 0.25],
+      [ids.t7.id, 1],
+    ]);
+    expect(c.h).toBe(S.H + OPEN.PAD + 2 * OPEN.ROW_H + 2 * 0.25 * OPEN.ROW_H);
+    // and inside a card that is itself closing, both count
+    const both = board((x) => [x.p3, x.m1], { t: () => 0.5 });
+    expect(both.at(both.ids.p3).rows.map((r) => r.vis)).toEqual([0.5, 0.25, 0.25, 0.5]);
   });
 
   it('keeps every line of a busy gap inside it', () => {
