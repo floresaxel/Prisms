@@ -83,6 +83,9 @@ export interface RoadmapProject {
 
 export interface RoadmapModel {
   readonly roadmap: Node;
+  /** What it was built from: an open card (roadmap-open) reads below the project level. */
+  readonly tree: TreeIndex;
+  readonly edges: readonly Edge[];
   readonly projects: readonly RoadmapProject[];
   readonly byId: ReadonlyMap<string, RoadmapProject>;
   /** Roadmap milestones defined on this roadmap, in order. */
@@ -103,6 +106,17 @@ export interface RoadmapModel {
 /** A project is finished when it has tasks and none of them is open. */
 export const isFinished = (shape: ShapeNode): boolean => shape.tasks > 0 && shape.openTasks === 0;
 
+/** Finds the project, of the ones in `projectIds`, that a node sits in (or is), if any. */
+export function projectFinder(tree: TreeIndex, projectIds: { has(id: string): boolean }): (id: string) => string | null {
+  return (id) => {
+    for (let n = tree.byId.get(id); n; n = n.parent_id ? tree.byId.get(n.parent_id) : undefined) {
+      if (projectIds.has(n.id)) return n.id;
+      if (n.node_type === 'project' || n.node_type === 'roadmap') return null;
+    }
+    return null;
+  };
+}
+
 export function buildRoadmapModel(
   tree: TreeIndex,
   edges: readonly Edge[],
@@ -116,14 +130,8 @@ export function buildRoadmapModel(
   const projectIds = new Set(shapes.map((s) => s.node.id));
   const order = new Map(shapes.map((s, i) => [s.node.id, i]));
 
-  /** The project of this roadmap that `id` sits in (or is), if any. */
-  const projectOf = (id: string): string | null => {
-    for (let n = tree.byId.get(id); n; n = n.parent_id ? tree.byId.get(n.parent_id) : undefined) {
-      if (projectIds.has(n.id)) return n.id;
-      if (n.node_type === 'project' || n.node_type === 'roadmap') return null;
-    }
-    return null;
-  };
+  /** The project of this roadmap that a node sits in (or is), if any. */
+  const projectOf = projectFinder(tree, projectIds);
 
   const waits = new Map<string, Set<string>>();
   const unblocks = new Map<string, Set<string>>();
@@ -238,6 +246,8 @@ export function buildRoadmapModel(
 
   return {
     roadmap,
+    tree,
+    edges,
     projects,
     byId: new Map(projects.map((p) => [p.node.id, p])),
     milestones,
