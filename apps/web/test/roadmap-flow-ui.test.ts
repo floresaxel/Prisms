@@ -328,6 +328,34 @@ describe('opening a card in place', () => {
     expect(row(ids.m1.id)).toBeTruthy();
   });
 
+  it('opens everything at once, and shuts it again', () => {
+    const { ids } = setup();
+    const all = screen.getByTestId('rf-open-all');
+    expect(all.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(all);
+    expect(all.getAttribute('aria-pressed')).toBe('true');
+    for (const n of [ids.t1, ids.t3, ids.m1, ids.t6, ids.t8, ids.t9, ids.t10]) expect(row(n.id)).toBeTruthy();
+    // shut one and it is no longer everything: the next press opens it again
+    fireEvent.click(chevron(ids.p1.id));
+    expect(all.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(all);
+    expect(row(ids.t1.id)).toBeTruthy();
+    fireEvent.click(all);
+    expect(document.querySelector('.px-rf-rows')).toBeNull();
+    expect(localStorage.getItem(KEY(ids.r.id))).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.queryByTestId('rf-open-all')).toBeNull(); // Structured's alone
+  });
+
+  it('opening everything keeps long lists short', () => {
+    const { ids } = setup({}, (fx) => {
+      for (let i = 0; i < 6; i++) fx.node('task', `Extra ${i}`, fx.ids.p6);
+      return [];
+    });
+    fireEvent.click(screen.getByTestId('rf-open-all'));
+    expect(screen.getByTestId(`rf-more-${ids.p6.id}`)).toBeTruthy();
+  });
+
   it('drags by its header alone, leaving the open card where it is', () => {
     const { ids } = setup();
     fireEvent.click(chevron(ids.p3.id));

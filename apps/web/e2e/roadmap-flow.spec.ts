@@ -10,12 +10,16 @@
  *   links             → edge.create / edge.delete, FS or SS, project to project
  *   free-flow spots   → layout.set_position, the roadmap as the diagram
  *
+ * …and Structured's cards open in place, in a real browser: what is under a card
+ * moves down and nothing moves sideways, a link leaves the row it belongs to, and
+ * pointing at something dims the rest. What is open stays open after a reload.
+ *
  * The layout rules are unit tested in test/roadmap-flow*.test.ts; this proves
  * the builder's writes survive the round trip. Requires the live stack.
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
 
@@ -177,4 +181,132 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await expect(flow2.getByTestId(`rf-cap-${space}`)).toContainText('Studio open, safe and equipped');
   await flow2.getByTestId(`rf-card-${id.p3}`).locator('.px-rf-body').click();
   await expect(flow2.getByTestId(`rf-dep-${id.p2}-${id.p3}`)).toContainText('start together');
+});
+
+/** Where a link starts and where its arrow points, on screen. */
+const ends = (link: Locator) =>
+  link.evaluate((g) => {
+    const [line, head] = g.querySelectorAll('path') as unknown as [SVGPathElement, SVGPathElement];
+    const start = line.getPointAtLength(0).matrixTransform(line.getScreenCTM()!);
+    const tip = head.getBoundingClientRect();
+    return { start: { x: start.x, y: start.y }, tip: { x: tip.right, y: tip.top + tip.height / 2 } };
+  });
+const boxOf = async (l: Locator) => (await l.boundingBox())!;
+
+test('Plan › Roadmap › Flow opens its cards in place', async ({ page }) => {
+  test.setTimeout(120_000);
+  await register(page);
+
+  //   Write the book
+  //   ├─ Research
+  //   │  ├─ Sources               a task group
+  //   │  │  ├─ Find the archives  s1 ─┐
+  //   │  │  └─ Book interviews    s2 ─┼─┐
+  //   │  └─ Read the classics         │ │
+  //   ├─ Draft                        │ │
+  //   │  ├─ Chapter one           d1 ◂┘ │
+  //   │  └─ Chapter two           d2 ◂──┘
+  //   └─ Website                          (under Research, linked to nothing)
+  const id = { v: randomUUID(), r: randomUUID(), research: randomUUID(), draft: randomUUID(), website: randomUUID(), sources: randomUUID(), s1: randomUUID(), s2: randomUUID(), r1: randomUUID(), d1: randomUUID(), d2: randomUUID(), w1: randomUUID() };
+  const node = (nid: string, node_type: string, title: string, sort_order: string, parent_id: string) => cmd('node.create', { id: nid, node_type, title, sort_order, parent_id });
+  const edge = (predecessor_id: string, successor_id: string) => cmd('edge.create', { id: randomUUID(), predecessor_id, successor_id, edge_type: 'FS', lag_minutes: 0 });
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: id.v, node_type: 'vision', title: 'A book worth reading', sort_order: 'a0', attributes: { color: 'blue' } }),
+        node(id.r, 'roadmap', 'Write the book', 'a0', id.v),
+        node(id.research, 'project', 'Research', 'a0', id.r),
+        node(id.draft, 'project', 'Draft', 'a1', id.r),
+        node(id.website, 'project', 'Website', 'a2', id.r),
+        node(id.sources, 'milestone', 'Sources', 'a0', id.research),
+        node(id.s1, 'task', 'Find the archives', 'a0', id.sources),
+        node(id.s2, 'task', 'Book interviews', 'a1', id.sources),
+        node(id.r1, 'task', 'Read the classics', 'a1', id.research),
+        node(id.d1, 'task', 'Chapter one', 'a0', id.draft),
+        node(id.d2, 'task', 'Chapter two', 'a1', id.draft),
+        node(id.w1, 'task', 'Pick a name', 'a0', id.website),
+        edge(id.s1, id.d1),
+        edge(id.s2, id.d2),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'roadmap');
+  await page.getByTestId(`rm-item-${id.r}`).click({ timeout: 30_000 });
+  const flow = page.getByTestId('rf');
+  await expect(flow).toHaveAttribute('data-layout', 'structured');
+  const card = (pid: string) => flow.getByTestId(`rf-card-${pid}`);
+  const row = (rid: string) => flow.getByTestId(`rf-row-${rid}`);
+  const link = (from: string, to: string) => flow.getByTestId(`rf-link-${from}>${to}`);
+  const chevron = (pid: string) => flow.getByTestId(`rf-open-${pid}`);
+
+  // --- closed: one bundle, thicker than a single link ---
+  await expect(card(id.draft)).toHaveAttribute('data-step', '2', { timeout: 30_000 });
+  await expect(link(id.research, id.draft).locator('path').first()).toHaveAttribute('stroke-width', '2.25', { timeout: 30_000 });
+  await expect(chevron(id.website)).toBeVisible({ timeout: 30_000 });
+  await synced(page);
+
+  // --- opening a card: what is under it moves straight down, what is beside it stays put ---
+  const meta = card(id.research).locator('.px-rf-meta');
+  const metaTop = await meta.evaluate((el: HTMLElement) => el.offsetTop);
+  const below = await boxOf(card(id.website));
+  const beside = await boxOf(card(id.draft));
+  await chevron(id.research).click();
+  await expect(chevron(id.research)).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(id.sources)).toBeVisible();
+  await row(id.sources).click();
+  await expect(row(id.s1)).toBeVisible();
+  // four rows of it, once it has eased open
+  await expect.poll(async () => (await boxOf(card(id.website))).y - below.y).toBeGreaterThan(80);
+  expect((await boxOf(card(id.website))).x).toBeCloseTo(below.x, 1);
+  expect((await boxOf(card(id.draft))).x).toBeCloseTo(beside.x, 1);
+  expect((await boxOf(card(id.draft))).y).toBeCloseTo(beside.y, 1);
+  // the header keeps its shape: its last line doesn't slide down with the card's foot
+  expect(await meta.evaluate((el: HTMLElement) => el.offsetTop)).toBe(metaTop);
+
+  // --- the bundle has split: a link leaves the task's row and ends at the card's left edge ---
+  await expect(link(id.research, id.draft)).toHaveCount(0);
+  await expect(link(id.s2, id.draft)).toHaveCount(1);
+  await expect(async () => {
+    const { start, tip } = await ends(link(id.s1, id.draft));
+    const from = await boxOf(row(id.s1));
+    const source = await boxOf(card(id.research));
+    const target = await boxOf(card(id.draft));
+    expect(Math.abs(start.x - (source.x + source.width))).toBeLessThan(1);
+    expect(start.y).toBeGreaterThan(from.y);
+    expect(start.y).toBeLessThan(from.y + from.height);
+    expect(Math.abs(tip.x - target.x)).toBeLessThan(2); // an arrow stops 1px short of the card
+    expect(Math.abs(tip.y - (target.y + target.height / 2))).toBeLessThan(1);
+  }).toPass({ timeout: 15_000 });
+
+  // --- pointing at a task lights its chain and dims the rest ---
+  await row(id.s1).hover();
+  await expect(card(id.website).locator('.px-rf-body')).toHaveCSS('opacity', '0.42');
+  await expect(card(id.draft).locator('.px-rf-body')).toHaveCSS('opacity', '1');
+  await expect(card(id.research).locator('.px-rf-body')).toHaveCSS('opacity', '1');
+  await expect(row(id.s2)).toHaveClass(/px-rf-row--dim/);
+  await expect(flow.getByTestId('rf-trace')).toHaveText('Find the archives · unblocks 1 in Draft');
+  await page.getByTestId('rm-views').hover({ position: { x: 4, y: 4 } });
+  await expect(card(id.website).locator('.px-rf-body')).toHaveCSS('opacity', '1');
+
+  // --- a reload keeps it open ---
+  await page.reload();
+  await expect(chevron(id.research)).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 });
+  await expect(row(id.s1)).toBeVisible({ timeout: 30_000 });
+  await expect(link(id.s1, id.draft)).toHaveCount(1);
+
+  // --- open all, then shut all: one bundle again ---
+  const all = flow.getByTestId('rf-open-all');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(row(id.w1)).toBeVisible();
+  await expect(link(id.s1, id.d1)).toHaveCount(1);
+  await expect(link(id.s2, id.d2)).toHaveCount(1);
+  await all.click();
+  await expect(flow.locator('.px-rf-row')).toHaveCount(0);
+  await expect(link(id.research, id.draft)).toHaveCount(1);
+  expect((await boxOf(card(id.draft))).height).toBe(beside.height);
 });

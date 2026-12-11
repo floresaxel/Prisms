@@ -3480,7 +3480,8 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-emptystate { margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--px-border); font-size: 13px; line-height: 1.5; color: var(--px-text-dim); }
 .px-rf-warn { flex: none; fill: none; stroke: #b45309; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 
-.px-rf-scroll { flex: 1 1 auto; overflow: auto; max-height: 78vh; touch-action: none; }
+/* the gutter is always there: a card that opens past the box's height brings in a scrollbar, and nothing may move sideways */
+.px-rf-scroll { flex: 1 1 auto; overflow: auto; scrollbar-gutter: stable; max-height: 78vh; touch-action: none; }
 .px-rf-wrap { position: relative; margin: 0 auto; }
 .px-rf-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; touch-action: none; }
 .px-rf-board--free { background-color: var(--px-surface); background-image: radial-gradient(color-mix(in srgb, var(--px-border-2) 80%, transparent) 1px, transparent 1px); background-size: 16px 16px; background-position: 8px 8px; }

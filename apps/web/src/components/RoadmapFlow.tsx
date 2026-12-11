@@ -18,7 +18,7 @@
  * It lays out the whole roadmap screen the way the builder mockup does: the
  * picker (`top`), a header card (vision, name, "Realized when" outcome chips,
  * steps / projects / done / in progress), the builder card (view switch,
- * + Project, + Outcome, Longest chain, zoom; then Structured | Free flow; then
+ * + Project, + Outcome, Longest chain, Open all, zoom; then Structured | Free flow; then
  * the gaps and the board), and a details column down the right-hand side.
  *
  * The details column edits whatever is selected: a project (what it delivers,
@@ -234,6 +234,7 @@ export function RoadmapFlow({
   // Structured's cards open in place: which ones is remembered per roadmap on this device.
   const openable = useMemo(() => openableIds(model), [model]);
   const openSet = useOpenSet(`prisms.roadmap.open.${roadmap.id}`, openable);
+  const allOpen = openable.every(openSet.isOpen);
   /** Parents whose "+N more" has been asked for; forgotten with the screen. */
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set());
   /** How open each one is right now, 0–1, easing toward `openSet`. */
@@ -1777,6 +1778,17 @@ export function RoadmapFlow({
             {view === 'flow' && (
               <button type="button" className="px-rb-btn px-rf-toggle" data-testid="rf-chain" aria-pressed={chain} onClick={() => setChain(!chain)}>
                 <span className="px-rf-sw" aria-hidden="true" /> Longest chain
+              </button>
+            )}
+            {view === 'flow' && layout === 'structured' && openable.length > 0 && (
+              <button
+                type="button"
+                className="px-rb-btn px-rf-toggle"
+                data-testid="rf-open-all"
+                aria-pressed={allOpen}
+                onClick={() => (allOpen ? openSet.clear() : openSet.setAll(openable))}
+              >
+                <span className="px-rf-sw" aria-hidden="true" /> Open all
               </button>
             )}
             <div
