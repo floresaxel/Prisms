@@ -807,6 +807,27 @@ describe('Agenda — journal integration', () => {
     expect(screen.getByTestId(`journal-${tomorrow}`)).toBeTruthy();
   });
 
+  it('double-clicking a day header opens that day on its own: the 1-day view, paged to it', () => {
+    const later = addDays(today, 3);
+    render(createElement(Agenda, { ctx: CTX }));
+    expect(screen.getByTestId('day-head-6')).toBeTruthy(); // a week is showing
+    const head = screen.getByTestId('day-head-3');
+    expect(head.title).toContain('Double-click to open this day on its own');
+
+    // a real double-click: two clicks (the first picks the day's note), then dblclick
+    fireEvent.click(head);
+    fireEvent.click(head);
+    fireEvent.doubleClick(head);
+
+    expect(screen.getByTestId('span-1').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('day-head-1')).toBeNull(); // one day only…
+    expect(screen.getByTestId('day-head-0').textContent).toContain(later.slice(8)); // …and it is that day
+    expect(screen.getByTestId(`journal-${later}`)).toBeTruthy(); // its note beside it
+    expect(screen.getByTestId('day-head-0').title).not.toContain('Double-click'); // nothing more to open
+
+    fireEvent.click(screen.getByTestId('span-7')); // leave the stored span as the other tests expect it
+  });
+
   it('displays the week number identifier across spans and updates with the week format setting', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // Sun 2026-12-06: W49 in ISO (Mon–Sun), W50 in US (Sun–Sat)
