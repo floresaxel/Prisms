@@ -2362,14 +2362,12 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-sr-end.px-sr-end--changed { color: var(--px-blue-deep); background: var(--px-blue-bg); }
 .px-sr-end.px-sr-end--bad { color: var(--px-red); background: var(--px-red-bg); border-color: var(--px-red-brd); }
 .px-cl-counted { flex: none; min-width: 104px; text-align: right; font-size: 12px; color: var(--px-text-dim); }
-.px-td-date { display: inline-flex; align-items: center; gap: 2px; }
 /* a field's remove button: pushed to the far end of its row / heading */
 .px-td-rm { margin-left: auto; }
 .px-td-rm .px-ic { width: 12px; height: 12px; }
 .px-td-rm-confirm { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--px-text-dim); }
 .px-td-note { font-size: 12px; color: var(--px-faint); }
 .px-td-note--over { color: var(--px-danger); }
-.px-td-note--warn { color: var(--px-amber); }
 /* the "+" chips that add an optional field to the card (empty ones stay hidden) */
 .px-td-adds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .px-td-add { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border: 1px dashed var(--px-border-2); border-radius: 999px; background: none; color: var(--px-text-dim); font: inherit; font-size: 12.5px; line-height: 16px; cursor: pointer; }
@@ -2382,51 +2380,32 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-count { font-weight: 560; letter-spacing: 0; text-transform: none; color: var(--px-faint); }
 /* no resize grip: the box already grows with its text (rows follow the line count) */
 .px-td-desc { display: block; width: 100%; resize: none; line-height: 1.55; }
-/* Details, live: the journal's editor in the same framed box as the other fields. Markdown
-   renders as it is typed; the box grows with its content from a three-line minimum. */
-.px-td-mdbox { position: relative; box-sizing: border-box; padding: 0; cursor: text; }
-.px-td-mdbox:focus-within { border-color: var(--px-focus); }
-.px-td-mdbox .px-td-md { min-height: calc(3 * 1.55em + 12px); padding: 6px 9px; outline: none; background: none; border: none; border-radius: 0; margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
-.px-td-mdbox .px-td-md > :first-child { margin-top: 0; }
-.px-td-mdbox .px-td-md > :last-child { margin-bottom: 0; }
-.px-td-mdbox-ph { position: absolute; left: 10px; top: 7px; right: 10px; font-size: 13px; line-height: 1.55; color: var(--px-faint); pointer-events: none; }
-
-/* ── Details gives way; the card never scrolls because of it ──
-   The card is as tall as its content up to the window (`.px-modal--card`'s
-   max-height). Past that, a long Details text used to make the whole CARD
-   scroll, title and all. Now the card is a flex column down through Modal's two
-   wrappers to the body, every part of it keeps its own height, and the Details
-   box is the one item allowed to shrink: held at what is left, it scrolls
-   INSIDE, down to its three-line minimum. Only if the rest of the card cannot fit
-   even then does the card's own `overflow-y: auto` take over.
-   The Details section is `display: contents` so its heading and box are items of
-   the body in their own right — the box can shrink without the section having
-   to; the section's top margin moves to the heading. (Flex margins do not
-   collapse: the one pair that did, an error above the footer, is zeroed.) */
+/* ── The card is as tall as its content, up to the window ──
+   A flex column down through Modal's two wrappers to the body, so that one part
+   of the body can be the part that gives way. In a task's card that is the page
+   its details are on (`.px-td-write`, below). The project's card has
+   no such part: past the window's height it scrolls as a whole. (Flex margins do
+   not collapse: the one pair that did, an error above the footer, is zeroed.) */
 .px-modal--card.px-td { display: flex; flex-direction: column; }
 /* …and the card grows DOWN from where it opened (`usePinnedTop` in TaskDetail):
    the scrim stacks a spacer of the measured top above the card. The card keeps
    its height (capped at the window by its max-height); the spacer is what gives,
-   so a card reaching the bottom rises into the room above before Details has to
-   scroll. */
+   so a card reaching the bottom rises into the room above before anything in it
+   has to scroll. */
 .px-scrim[data-td-pinned] { flex-direction: column; justify-content: flex-start; }
 .px-scrim[data-td-pinned]::before { content: ''; flex: 0 1 var(--px-td-top, 0px); min-height: 0; }
 .px-scrim[data-td-pinned] > .px-modal--card { flex-shrink: 0; }
 .px-modal--card.px-td > div, .px-td .px-modal-body, .px-td-body { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .px-td-body > * { flex-shrink: 0; }
 .px-td-body > .px-error { margin-bottom: 0; }
-.px-td-sec--details { display: contents; }
-.px-td-sec--details > .px-td-sec-h { margin-top: 18px; flex-shrink: 0; }
-.px-td-sec--details > .px-td-desc { flex: 0 1 auto; min-height: calc(3 * 1.55em + 14px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
 /* While a box slides to a new height (`growDown` in editor-grow.ts) its text is
    already laid out at the new size: `clip` hides the line the edge has not
    reached yet, and `min-height: 0` lifts the flex item's content-sized minimum,
    which would otherwise pin the box at the new height and skip the slide. `clip`
    rather than `hidden`, which would make the editor a scroll container that
-   could scroll its own text. After the rules above so it wins over the Details
-   box's `overflow-y: auto` for the length of a slide. */
-.px-ed-growing, .px-td-sec--details > .px-td-desc.px-ed-growing { overflow: clip; min-height: 0; }
+   could scroll its own text. */
+.px-ed-growing { overflow: clip; min-height: 0; }
 .px-td-hint { margin: 10px 0 0; font-size: 12.5px; color: var(--px-faint); }
 .px-td-steps { display: flex; flex-direction: column; gap: 1px; }
 .px-td-step { margin: 0 -8px; }
@@ -2487,17 +2466,21 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 @media (prefers-reduced-motion: reduce) {
   .px-td-logged, .px-td-logged-chev { transition: none; }
 }
-/* Task details › time log: one row per session — day, start – end, length, delete.
-   Scrolls inside itself once past ~5 rows so a long history does not push Details
-   and the card footer off-screen on laptop viewports. */
-.px-td-log { list-style: none; margin: 0 -6px; padding: 2px 0; display: flex; flex-direction: column; gap: 1px; max-height: min(176px, 26vh); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--px-border-2) transparent; }
-.px-td-log-row { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
-.px-td-log-row:hover { background: var(--px-surface-2); }
-.px-td-log-day { flex: 0 0 auto; min-width: 92px; color: var(--px-text-dim); }
+/* Task details › time log: one row per session — day, start – end, its marks, then
+   length and delete at the far end. Past ~6 rows it scrolls inside itself (its
+   ends fading, `.px-td-fade`), so a long history does not fill the card. */
+.px-td-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: min(232px, 34vh); }
+.px-td-log-row { flex-shrink: 0; box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 38px; font-size: 13px; }
+.px-td-log-row + .px-td-log-row { border-top: 1px dashed #edf0f3; }
+.px-td-log-day { flex: 0 0 auto; min-width: 86px; color: var(--px-text-dim); }
 .px-td-log-dash { color: var(--px-faint); }
-.px-td-log-running { font-size: 12px; font-weight: 560; color: var(--px-blue-deep); }
-.px-td-log-dur { margin-left: auto; color: var(--px-text-dim); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 4px; }
-.px-td-log-focus { margin-left: 3px; font-size: 11.5px; color: var(--px-faint); }
+.px-td-log-row .px-sr-end { font-size: 13px; padding: 4px 6px; }
+.px-td-log-row .px-sr-end:not(.px-sr-end--changed, .px-sr-end--bad, :hover, :focus) { border-color: transparent; background: none; }
+.px-td-log-row .px-sr-nextday { padding: 1px 6px; border-radius: 999px; background: var(--px-amber-bg); color: var(--px-amber); font-size: 11px; }
+.px-td-log-running { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 500; color: var(--px-blue-deep); }
+.px-td-log-dur { flex: 1; display: inline-flex; align-items: center; gap: 6px; color: var(--px-text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.px-td-log-min { order: 1; margin-left: auto; }
+.px-td-log-focus { padding: 1px 6px; border-radius: 999px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11.5px; font-weight: 400; }
 .px-edited-mark {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 14px; height: 16px; padding: 0 2px; margin-left: 1px;
@@ -2511,19 +2494,262 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-edited-mark--static:hover { background: transparent; }
 .px-restore-lines { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .px-restore-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.px-td-log-acts { display: inline-flex; opacity: 0; }
-.px-td-log-row:hover .px-td-log-acts, .px-td-log-row:focus-within .px-td-log-acts { opacity: 1; }
+.px-td-log-acts { display: inline-flex; }
+.px-td-log-acts .px-td-ib { padding: 6px; border-radius: 7px; }
 .px-td-log-confirm { display: inline-flex; gap: 6px; margin-left: auto; }
 .px-td-log-error { flex-basis: 100%; font-size: 12px; color: var(--px-danger); }
-@media (hover: none) {
-  .px-td-log-acts { opacity: 1; }
-}
 @media (max-width: 560px) {
   .px-td-props { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .px-td-k { margin-top: 8px; }
   .px-td-deps { grid-template-columns: minmax(0, 1fr); }
   .px-td-step-acts { opacity: 1; }
-  .px-td-log-acts { opacity: 1; }
+}
+
+/* ── The task's card: an open page ──
+   Title first, then a page to write on, with no boxes around either; under them
+   one line of borderless properties and the folded sections. `--page` is the
+   task's card alone: the project's card shares the `px-td-*` parts above and
+   keeps their look.
+   Header, title and footer stay put. Between them the page (`.px-td-write`) and
+   what is under it (`.px-td-lower`) each scroll when they run out of room — the
+   page gives up its room first. */
+.px-modal--card.px-td--page { width: min(700px, 100%); padding: 0; overflow: hidden; border: 0; border-radius: 18px; box-shadow: 0 0 0 1px rgba(14,23,38,.06), 0 2px 4px rgba(14,23,38,.04), 0 30px 70px -24px rgba(14,23,38,.30); }
+.px-td--page { --px-td-page-h: clamp(190px, 38vh, 420px); --px-td-page-min: clamp(96px, 17vh, 136px); }
+.px-td--page .px-td-write { flex: 1 99999 auto; min-height: var(--px-td-page-min); }
+.px-td--page .px-td-lower { flex: 0 1 auto; min-height: 0; }
+/* A section slid open (SlideOpen.tsx): the card holds the height it had and the page
+   takes whatever is left of it, so what opens takes its room from the page. The
+   card only grows once the page is down to a few lines. All the motion is the
+   section's own height; the page follows it, there and back. */
+.px-td-body:has(.px-td-slide) { min-height: min(var(--px-td-hold, min(80vh, 680px)), calc(100dvh - 48px)); }
+.px-td-body:has(.px-td-slide) .px-td-write { flex-basis: var(--px-td-page-min); }
+.px-td-slide[data-sliding] { overflow: clip; }
+
+/* a part that scrolls with no scroll bar: the end with more behind it fades out
+   (Fading.tsx). useScrollFade sets the three --px-edge-* on the box around it, as
+   for the row cards (`.px-rows--scroll`); here there is no blur, just the fade. */
+.px-td-fade { display: flex; flex-direction: column; transition: --px-edge-top 200ms ease, --px-edge-bot 200ms ease; }
+.px-td-fade > .px-td-fade-in {
+  flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, calc(1 - var(--px-edge-top))) 0, #000 var(--px-edge-len), #000 calc(100% - var(--px-edge-len)), rgba(0, 0, 0, calc(1 - var(--px-edge-bot))) 100%);
+}
+.px-td-fade > .px-td-fade-in::-webkit-scrollbar { display: none; }
+.px-td-fade[data-fade='off'] { transition: none; }
+.px-td-fade[data-fade='off'] > .px-td-fade-in { mask-image: none; }
+@media (prefers-reduced-motion: reduce) { .px-td-fade { transition: none; } }
+/* every focus ring in the card is grey, like a focused text field — never the accent */
+.px-modal.px-td--page :focus-visible { outline-color: var(--px-focus); }
+
+/* header: what it is / where it lives, and the pin and × */
+.px-td--page .px-td-kicker { box-sizing: border-box; flex-wrap: nowrap; min-height: 44px; margin: 0; padding: 14px 14px 0 40px; font-size: 13px; }
+.px-td--page .px-td-kind { flex: none; font-size: inherit; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.px-td-slash, .px-td-crumb-sep { color: var(--px-floor); }
+.px-td-crumb-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-td--page .px-td-crumb > .px-pdot { width: 13px; height: 12.4px; }
+.px-td--page .px-td-crumb > .px-ic { flex: none; width: 15px; height: 15px; }
+.px-td--page .px-td-kicker > .px-tag { flex: none; height: 22px; padding: 0 8px; margin-left: 2px; border-radius: 999px; font-size: 12px; }
+.px-td--page .px-td-kicker-acts { gap: 8px; }
+.px-td--page .px-td-pin, .px-td--page .px-td-x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; }
+
+.px-td--page .px-td-title { width: calc(100% - 80px); margin: 10px 40px 0; padding: 2px 0; border: 0; border-radius: 0; font: 600 31px/1.16 var(--px-font-display); letter-spacing: -0.022em; }
+.px-td--page .px-td-title:focus { background: none; }
+.px-td--page .px-td-body--done .px-td-title { color: var(--px-text-dim); }
+
+/* the page: Details, as much room as about half the window (the ::before, which
+   takes up that room when nothing else does). Markdown renders as it is typed; the
+   page grows with its text, then scrolls it. */
+.px-td-write { position: relative; display: grid; grid-template: minmax(0, 1fr) 42px / minmax(0, 1fr); padding-top: 14px; overflow: clip; cursor: text; }
+.px-td-write::before { content: ''; grid-area: 1 / 1; width: 0; height: var(--px-td-page-h); }
+.px-td-page { grid-area: 1 / 1; min-height: 0; }
+.px-td-page > .px-td-fade-in { display: flex; flex-direction: column; padding: 0 40px 6px; }
+.px-td--page .px-td-desc { padding: 0; border: 0; border-radius: 0; background: none; color: #243044; font-size: 16px; line-height: 1.65; }
+.px-td--page textarea.px-td-desc { flex: 1 0 auto; field-sizing: content; }
+/* the editor fills the page, so a click anywhere on it lands in the text */
+.px-td-mdbox, .px-td-mdbox > div { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; }
+.px-td-mdbox .px-td-md { flex: 1 0 auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; outline: none; font-size: inherit; line-height: inherit; overflow-wrap: anywhere; }
+.px-td-mdbox .px-td-md > :first-child { margin-top: 0; }
+.px-td-mdbox .px-td-md > :last-child { margin-bottom: 0; }
+.px-td-md p { margin: 0 0 .7em; }
+.px-td-md h1, .px-td-md h2 { margin: 1em 0 .35em; font-family: var(--px-font-display); font-weight: 600; letter-spacing: -0.01em; color: var(--px-text); }
+.px-td-md h1 { font-size: 22px; line-height: 1.3; }
+.px-td-md h2 { font-size: 17.5px; line-height: 1.35; }
+.px-td-md h3 { margin: .8em 0 .3em; font-size: 16px; color: var(--px-text); }
+.px-td-mdbox-ph { position: absolute; inset: 0 0 auto; color: var(--px-faint); pointer-events: none; }
+/* the editing tools: a small bar floating under the text, there only while it is
+   being written in (MarkdownField's EditTools) */
+.px-td-tools { grid-row: 2; display: flex; align-items: center; padding: 0 32px 4px; }
+.px-td-toolbar { display: flex; gap: 1px; padding: 2px; border-radius: 10px; background: var(--px-surface); box-shadow: 0 0 0 1px rgba(14,23,38,.07), 0 2px 8px -2px rgba(14,23,38,.14); visibility: hidden; opacity: 0; transform: translateY(4px); cursor: default; }
+.px-td-write:focus-within .px-td-toolbar { visibility: visible; opacity: 1; transform: none; }
+.px-td-tool { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--px-text-dim); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.px-td-tool:hover { background: #f1f3f6; color: var(--px-text); }
+.px-td-tool[aria-pressed='true'] { background: #e9ecf1; color: var(--px-text); }
+.px-td-tool-i { display: grid; place-items: center; width: 15px; height: 15px; font-size: 13px; line-height: 1; color: var(--px-text); }
+.px-td-tool-i .px-ic { width: 14px; height: 14px; }
+.px-td-tool-i i { font-family: Georgia, serif; }
+.px-td-tool-q { height: 8px; font: 700 20px/1 Georgia, serif; }
+
+/* the property line: one wrapping row of values, each a control, none boxed */
+.px-td-lower { border-top: 1px solid #eef0f4; }
+.px-td-line { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 12px 32px 10px; }
+/* the time log, under the row of the button that opens it (TaskDetail's placeLog) */
+.px-td-logw { flex: 0 0 100%; min-width: 0; }
+.px-td-logbox { margin: 4px 0 6px; padding: 3px 8px 3px 15px; border-radius: 12px; background: #f7f8fa; }
+.px-td-logbox .px-td-log-row + .px-td-log-row { border-top-color: #e6e9ee; }
+.px-td-logbox .px-td-hint { margin: 8px 0; }
+.px-td-line > .px-td-hint { flex-basis: 100%; margin: 2px 9px 4px; font-size: 13px; }
+.px-td-tokw { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.px-td-tok { position: relative; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 34px; padding: 0 9px; border-radius: 9px; font-size: 13.5px; white-space: nowrap; color: var(--px-text); }
+.px-td-tokw:hover > .px-td-tok, .px-td-tok:focus-within { background: #f5f6f8; }
+.px-td-tok--static { color: var(--px-text-dim); }
+.px-td-tok-k { flex: none; align-self: stretch; display: inline-flex; align-items: center; gap: 7px; color: var(--px-text-dim); cursor: pointer; }
+.px-td-tok-k .px-ic, .px-td-tok--static .px-ic { flex: none; width: 15px; height: 15px; color: var(--px-faint); }
+.px-td-tok-warn { margin-left: 2px; font-size: 12px; color: var(--px-red); }
+/* takes the field off the card: shows with the pointer (or the focus) on it */
+.px-td-tok-x { position: absolute; z-index: 1; right: -3px; top: 50%; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: var(--px-surface); color: var(--px-faint); box-shadow: 0 0 0 1px var(--px-border); cursor: pointer; opacity: 0; transform: translateY(-50%) scale(.8); }
+.px-td-tok-x .px-ic { width: 12px; height: 12px; }
+.px-td-tok-x:hover { color: var(--px-red); box-shadow: 0 0 0 1px var(--px-red-brd); }
+.px-td-tokw:hover .px-td-tok-x, .px-td-tokw:focus-within .px-td-tok-x { opacity: 1; transform: translateY(-50%); }
+/* project: the picker, out of its box — its focus shows on the whole token */
+.px-td--page .px-td-tok .px-ppick { flex: 0 1 auto; align-self: stretch; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.px-modal.px-td--page .px-td-tok .px-ppick:focus-visible, .px-modal.px-td--page .px-td-tok .px-ppick[aria-expanded='true'] { outline: none; box-shadow: none; }
+.px-td-tok--project:has(.px-ppick:focus-visible) { box-shadow: 0 0 0 2px var(--px-focus); }
+.px-td--page .px-td-tok .px-ppick .px-ic { margin-left: 0; }
+.px-td-tok--project .px-ppick-tag { padding: 2.5px 9px; font-size: 12.5px; }
+.px-td--page .px-td-tok--project .px-ppick-empty { font-size: 13.5px; }
+/* a date: plain text at rest, with the real input under the same spot, which
+   shows itself while it has the focus. Both share one cell, so nothing moves. */
+.px-td-date { display: inline-grid; align-items: center; min-width: 78px; }
+.px-td-date > * { grid-area: 1 / 1; }
+.px-td-date-txt--empty { color: var(--px-faint); }
+.px-td-date-in { box-sizing: border-box; width: 0; min-width: 100%; height: 26px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; opacity: 0; cursor: pointer; }
+.px-td-date-in:focus { outline: none; opacity: 1; cursor: text; }
+.px-td-date-in::-webkit-calendar-picker-indicator { display: none; }
+.px-td-date:focus-within .px-td-date-txt { visibility: hidden; }
+/* duration: the hours, their arrows, then the way into the time log */
+.px-td--page .px-td-tok--hours { gap: 6px; }
+.px-td--page .px-td-hours { box-sizing: border-box; width: 46px; height: 26px; padding: 0 4px; border-color: transparent; background: none; font-size: 13.5px; }
+.px-td--page .px-td-hours:hover { border-color: var(--px-border); background: var(--px-surface); }
+.px-td--page .px-td-hours:focus { border-color: var(--px-focus); background: var(--px-surface); }
+.px-td--page .px-td-spin { gap: 0; }
+.px-td--page .px-td-spin button { width: 18px; height: 14px; border: 0; background: none; color: var(--px-faint); }
+.px-td--page .px-td-unit { font-size: 13px; }
+.px-td--page .px-td-tok--hours .px-td-note { font-size: 13px; }
+.px-td--page .px-td-logged { height: 28px; margin: 0; padding: 3px 6px; border-radius: 7px; }
+.px-td--page .px-td-logged:not([aria-expanded='true']):not(.px-td-note--over) { color: var(--px-text-dim); }
+.px-td--page .px-td-logged:not([aria-expanded='true']):not(.px-td-note--over) .px-td-pct { color: var(--px-faint); }
+/* location: as wide as what is typed */
+.px-td--page .px-td-tok--location .px-td-in { width: 250px; height: 26px; padding: 0 8px 0 0; border: 0; border-radius: 0; background: none; font-size: 13.5px; text-overflow: ellipsis; }
+@supports (field-sizing: content) {
+  .px-td--page .px-td-tok--location .px-td-in { field-sizing: content; width: auto; min-width: 60px; max-width: 360px; }
+}
+/* what can still be added: faint tokens at the end of the same line */
+.px-td--page .px-td-adds { display: contents; }
+.px-td--page .px-td-add { height: 30px; padding: 0 8px; border: 0; border-radius: 9px; color: var(--px-faint); font-size: 13.5px; }
+.px-td--page .px-td-add:hover { background: #f5f6f8; color: var(--px-text); }
+.px-modal.px-td--page .px-td-add:focus-visible { outline: 2px solid var(--px-focus); outline-offset: -1px; box-shadow: none; }
+
+/* the folded sections: a row each, closed until clicked */
+.px-td-folds { padding: 0 24px 8px; }
+.px-td-fold { border-top: 1px solid #f0f2f5; }
+.px-td-fold-h { display: flex; align-items: center; gap: 6px; min-height: 46px; padding-right: 8px; }
+.px-td-fold-tg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 8px 0 16px; border: 0; border-radius: 10px; background: none; color: var(--px-text); font: inherit; font-size: 14px; font-weight: 550; text-align: left; cursor: pointer; }
+.px-td-fold-tg:hover { background: #f8f9fa; }
+.px-td-fold-tg > .px-ic { flex: none; width: 15px; height: 15px; color: var(--px-faint); }
+.px-td-fold-lbl { flex: none; }
+.px-td-fold-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--px-text-dim); }
+.px-td-fold-sum--warn { color: var(--px-red); }
+.px-td-bar { flex: none; width: 56px; height: 4px; border-radius: 2px; background: #e8ebf0; overflow: hidden; }
+.px-td-bar > i { display: block; height: 100%; border-radius: 2px; background: var(--px-blue); }
+.px-td-fold-tg > .px-td-fold-chev { margin-left: auto; }
+.px-td-fold--open .px-td-fold-chev { transform: rotate(180deg); }
+.px-td--page .px-td-fold-h > .px-td-rm { flex: none; justify-content: center; align-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 8px; }
+.px-td--page .px-td-fold-h > .px-td-rm:hover { background: var(--px-red-bg); color: var(--px-red); }
+.px-td--page .px-td-rm-confirm { flex: none; }
+.px-td--page .px-btn--sm:hover { border-color: var(--px-border-2); }
+.px-td-fold-b { padding: 0 8px 14px 42px; }
+.px-td-fold-b > .px-td-hint:first-child { margin-top: 0; }
+
+/* the app's pentagon as a tick */
+.px-td-tick { flex: none; display: grid; place-items: center; width: 19px; height: 19px; color: #b7c0cd; }
+.px-td-tick > svg { grid-area: 1 / 1; }
+.px-td-tick-p { width: 100%; height: 100%; }
+.px-td-tick-c { width: 10px; height: 10px; color: #fff; stroke-width: 3; opacity: 0; }
+.px-td-tick--done { color: var(--px-blue); }
+.px-td-tick--done .px-td-tick-p { fill: currentColor; }
+.px-td-tick--done .px-td-tick-c { opacity: 1; }
+.px-td-ck { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.px-td-ck:disabled { cursor: default; }
+.px-td-ck:hover:not(:disabled) .px-td-tick { color: var(--px-blue); }
+
+.px-td--page .px-td-step { gap: 10px; min-height: 34px; margin: 0; padding: 0 4px; border-radius: 8px; font-size: 14px; }
+.px-td--page .px-td-step:hover { background: #f7f8fa; }
+.px-td--page .px-sstep-input { font-size: 14px; }
+.px-td--page .px-td-step-acts .px-td-ib, .px-td--page .px-td-dep-row .px-td-ib { justify-content: center; align-items: center; width: 24px; height: 24px; padding: 0; }
+.px-td--page .px-td-addstep { display: flex; align-items: center; gap: 13px; height: 34px; margin: 0; padding: 0 9px; border-radius: 8px; color: var(--px-faint); }
+.px-td--page .px-td-addstep:focus-within { background: #f7f8fa; }
+.px-td-addstep > .px-ic { flex: none; width: 14px; height: 14px; }
+.px-td--page .px-td-addstep input { flex: 1; width: auto; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; font-size: 14px; }
+
+.px-td--page .px-td-deps { gap: 6px 26px; }
+.px-td--page .px-td-dep-h { margin: 2px 0 4px; font-weight: 400; color: var(--px-text-dim); }
+.px-td--page .px-td-dep-h .px-td-note { font-size: inherit; }
+.px-td--page .px-td-dep-row { min-height: 30px; margin: 0; padding: 0; font-size: 13.5px; }
+.px-td--page .px-td-dep-row:hover { background: none; }
+.px-td--page .px-td-dep-row--done .px-td-dep-link { text-decoration: none; }
+.px-td--page .px-td-dep-row--holding .px-td-dep-link, .px-td-dep-row--holding .px-td-tick { color: var(--px-red); }
+.px-td-dep-row .px-td-tick { width: 15px; height: 15px; }
+.px-td-dep-row .px-td-tick-c { width: 8px; height: 8px; }
+.px-td--page .px-td-dep-row .px-td-ib { opacity: 0; }
+.px-td--page .px-td-dep-row:hover .px-td-ib, .px-td--page .px-td-dep-row:focus-within .px-td-ib { opacity: 1; }
+.px-td--page .px-td-dep-add { height: 30px; padding: 0 10px; border-radius: 8px; background: none; appearance: none; cursor: pointer; }
+.px-td--page .px-td-dep-add:disabled { cursor: default; }
+
+.px-td-err { display: flex; align-items: flex-start; gap: 8px; }
+.px-td--page .px-td-err { margin: 0 40px 10px; padding: 9px 12px; border-radius: 10px; background: var(--px-red-bg); color: #b91c1c; }
+.px-td-err > .px-ic { flex: none; width: 15px; height: 15px; margin-top: 1px; }
+
+.px-td--page .px-td-foot { margin: 0; padding: 12px 16px 14px 32px; border-top-color: #eef0f4; }
+.px-td--page .px-td-foot > .px-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: 10px; box-shadow: none; font-size: 14px; font-weight: 550; white-space: nowrap; }
+.px-td--page .px-td-foot > .px-btn:hover:not(:disabled):not(.px-btn--primary) { border-color: var(--px-border-2); background: var(--px-surface-2); }
+.px-td--page .px-td-foot > .px-btn:disabled { opacity: .45; cursor: not-allowed; }
+.px-td--page .px-td-foot > .px-btn--primary { min-width: 64px; }
+.px-td--page .px-td-foot > .px-btn--danger { border-color: var(--px-red-brd); }
+.px-td--page .px-td-foot > .px-btn--danger:hover:not(:disabled) { border-color: var(--px-red-brd); background: var(--px-red-bg); }
+.px-td--page .px-td-foot > .px-td-del { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--px-faint); font-size: 13px; font-weight: 400; }
+.px-td--page .px-td-foot > .px-td-del:hover:not(:disabled) { background: var(--px-red-bg); color: var(--px-red); }
+.px-td--page .px-td-running { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.px-td-elapsed { min-width: 2.6em; }
+/* the question keeps to one line: a long title is cut short */
+.px-td-confirm-q { display: inline-flex; white-space: nowrap; }
+.px-td-confirm-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+
+/* motion: a section slides only as it is opened or closed (SlideOpen.tsx) */
+@media (prefers-reduced-motion: no-preference) {
+  .px-td-fold-chev { transition: transform .2s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .px-td-bar > i { transition: width .3s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .px-td-toolbar { transition: opacity .18s, transform .18s cubic-bezier(0.2, 0.7, 0.2, 1), visibility .18s; }
+  .px-td-tok-x { transition: opacity .12s, transform .12s; }
+}
+/* no pointer to hover with: what hovering shows is there all the time */
+@media (hover: none) {
+  .px-td-tok-x { opacity: 1; transform: translateY(-50%); }
+  .px-td-step-acts, .px-td--page .px-td-dep-row .px-td-ib { opacity: 1; }
+}
+@media (max-width: 640px) {
+  .px-td--page .px-td-kicker { padding-left: 22px; }
+  .px-td--page .px-td-title { width: calc(100% - 44px); margin: 8px 22px 0; font-size: 25px; }
+  .px-td-page > .px-td-fade-in { padding: 0 22px 6px; }
+  .px-td-tools { padding: 0 16px 4px; }
+  /* the bar keeps to its icons, and they are easier to hit */
+  .px-td-tool { padding: 0 9px; }
+  .px-td-tool-l { display: none; }
+  .px-td-line { padding: 10px 14px; }
+  .px-td--page .px-td-tok--hours { flex-wrap: wrap; height: auto; min-height: 34px; }
+  .px-td-folds { padding: 0 8px 8px; }
+  .px-td-fold-b { padding-left: 16px; }
+  .px-td--page .px-td-deps { grid-template-columns: minmax(0, 1fr); }
+  .px-td--page .px-td-err { margin: 0 22px 10px; }
+  .px-td--page .px-td-foot { justify-content: flex-end; padding-left: 16px; }
 }
 
 /* ── Projects hub (W5) — shared scope picker + tab re-skins ── */

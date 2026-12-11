@@ -126,18 +126,23 @@ test('rename a task in place, then edit every detail in its card — all of it s
   // Details is the live markdown editor (fetched when the card opens)
   const details = page.locator('[data-testid="td-details"][contenteditable="true"]');
   await expect(details).toBeVisible();
-  // a focused text field gets a light grey outline, not the accent blue
+  // Details is an open page: no frame of its own, focused or not
   await details.click();
-  expect(await page.getByTestId('td-details-box').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(197, 203, 214)');
+  expect(await page.getByTestId('td-details-box').evaluate((el) => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).outlineStyle])).toEqual(['0px', 'none']);
   await page.keyboard.type('Quote the mayor. Embargo until 9am.');
   await page.getByTestId('td-add-due').click();
   await page.getByTestId('td-due').fill('2026-12-01');
+  // a focused text field gets a light grey outline, not the accent blue
+  await page.getByTestId('td-hours').click();
+  expect(await page.getByTestId('td-hours').evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(197, 203, 214)');
   await page.getByTestId('td-hours').fill('2.5');
   await page.getByTestId('td-add-location').click();
   await page.getByTestId('td-location').fill('Studio B');
   await page.getByTestId('td-location').press('Enter');
 
+  // a section added from its "+" opens, ready to type in
   await page.getByTestId('td-add-steps').click();
+  await expect(page.getByTestId('td-step-add')).toBeFocused();
   await page.getByTestId('td-step-add').fill('Draft the quotes');
   await page.getByTestId('td-step-add').press('Enter');
   await expect(page.getByTestId('td-steps')).toContainText('Draft the quotes');
@@ -189,7 +194,18 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await page.keyboard.type('- [ ] Proof it');
   await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
   await expect(details).not.toContainText('[ ]');
+  // ── the tools floating under the text do the same with a click, and the caret stays in it ──
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.getByTestId('td-tool-quote').click();
+  await page.keyboard.type('She said ');
+  await page.getByTestId('td-tool-bold').click();
+  await expect(page.getByTestId('td-tool-bold')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('yes');
+  await expect(details.locator('blockquote strong')).toHaveText('yes');
+  await expect(details).toBeFocused();
   await page.getByTestId('td-title').click(); // leave the box: it saves
+  await expect(page.getByTestId('td-tool-quote')).toBeHidden(); // …and the tools go
   // ── stored as markdown: after a reload it renders the same ──
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
   await page.reload();
@@ -200,11 +216,17 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(details.locator('li strong')).toHaveText('Quote');
   await expect(details.locator('li em')).toHaveText('Embargo');
   await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
+  await expect(details.locator('blockquote')).toHaveText('She said yes');
   await expect(page.getByTestId('td-due')).toHaveValue('2026-12-01');
   await expect(page.getByTestId('td-hours')).toHaveValue('2.5');
   await expect(page.getByTestId('td-location')).toHaveValue('Studio B');
-  await expect(page.getByTestId('td-steps')).toContainText('Draft the quotes', { timeout: 30_000 });
-  await expect(page.getByTestId('td-deps')).toContainText('Pick a date');
+  // the sections come back folded, saying what is in them; a click opens one
+  await expect(page.getByTestId('td-steps')).toContainText('0 of 1', { timeout: 30_000 });
+  await page.getByTestId('td-steps-toggle').click();
+  await expect(page.getByTestId('td-steps')).toContainText('Draft the quotes');
+  await expect(page.getByTestId('td-deps')).toContainText('waiting on Pick a date');
+  await page.getByTestId('td-deps-toggle').click();
+  await expect(page.getByTestId('td-deps').locator('.px-td-dep-link')).toHaveText('Pick a date');
 });
 
 test('My Day: clicking the running-timer banner opens that task’s card; Clock out still just clocks out', async ({ page }) => {

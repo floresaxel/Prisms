@@ -10,14 +10,27 @@
  *   node.move for a task, activity.promote for an Inbox capture · steps → step.*
  *   · dependencies → edge.* (finish-to-start).
  *
- * The card is compact: beyond the title and project, a field shows only when
- * the task has a value for it or once it is added from the "+" chips under the
- * project (td-add-<start|due|hours|location|details|steps|deps>), which focus
- * the new field; a new start / expected-by date starts as today. Start date,
- * expected by, location, steps and dependencies carry a remove button
- * (td-<start|due|location>-remove, td-<steps|deps>-remove) that clears the value
- * and takes the field off the card; steps and dependencies ask first when they
- * hold items.
+ * The card reads as an open page, top to bottom: a quiet header (kind, where the
+ * task lives, pin, close), the title, and a writing area for its details that
+ * takes about the top half. Under that, one line of borderless tokens carries the
+ * project, dates, duration and location, then folded rows hold the steps and
+ * dependencies. Opening one of those — or the time log, under the duration —
+ * takes its room from the writing area, which has it back once they are all
+ * closed: the card keeps its size. The text scrolls on its own when it is longer
+ * than its room, and so does everything under it; neither has a scroll bar, the
+ * end with more behind it fades out (Fading.tsx).
+ *
+ * A field shows only when the task has a value for it or once it is added from
+ * the faint "+" tokens on that line (td-add-<start|due|hours|location|steps|deps>),
+ * which focus the new field; a new start / expected-by date starts as today, and
+ * a new steps / dependencies section opens. Start date, expected by, location,
+ * steps and dependencies carry a remove button (td-<start|due|location>-remove,
+ * td-<steps|deps>-remove) that clears the value and takes the field off the card;
+ * steps and dependencies ask first when they hold items.
+ *
+ * Steps and dependencies start closed, each with a one-line summary; a click on
+ * the row (td-steps-toggle / td-deps-toggle) opens it. A step left half-typed on
+ * an earlier visit opens Steps by itself, so the text is not hidden.
  *
  * Fields save when they lose focus (Enter too, for one-line fields), and closing
  * the card blurs the focused field first so an edit in progress is kept. Escape
@@ -28,13 +41,14 @@
  * shell) owns it, and a row opts in with `useTaskDetail().rowProps(taskId)`.
  *
  * Testids: td-dialog, td-title, td-project, td-start, td-due, td-hours,
- * td-logged (once time is logged, a button that opens the time log — TimeLog.tsx), td-location, td-details (the live markdown editor, or its plain stand-in), td-step-add, td-step-<id>, td-dep-add-before,
+ * td-logged (once time is logged, a button that opens the time log — TimeLog.tsx), td-location, td-details (the live markdown editor, or its plain stand-in), td-tool-<heading|bold|italic|list|checklist|quote> (while it is being written in), td-step-add, td-step-<id>, td-dep-add-before,
  * td-dep-add-after, td-dep-<edgeId>, td-delete, td-done, td-complete, td-clock-in, td-clock-out,
  * td-running; rows' titles are
  * title-<taskId> (button) / title-input-<taskId> (inline rename).
  */
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -76,23 +90,28 @@ import {
   useTaskProgress,
   useTaskSteps,
   type CommandContext,
+  type IconName,
   type PrismsCommands,
   type PromoteTarget,
 } from '@prisms/ui';
 
 import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
-import { formatMinutes, rejectionMessage } from '../format';
+import { formatElapsed, formatMinutes, rejectionMessage } from '../format';
 import { isUniversallyPinned, withUniversalPin } from '../myday-lists';
 import { markCompleted, markReopened } from '../row-exit';
 import { fitHeight, usePinnedTop } from './detailCard';
 import { DetailsMark } from './DetailsMark';
+import { Fading } from './Fading';
+import { FoldSection } from './FoldSection';
 import { ProjectDot } from './ProjectDot';
 import { ProjectPicker } from './ProjectPicker';
 import { RunMark } from './RunMark';
+import { SlideOpen } from './SlideOpen';
 import { ON_BREAK_TITLE } from '../break';
 import { TimeLogSection } from './TimeLog';
 import { useTimers } from './Timers';
+import { useSecondClock } from './useSecondClock';
 
 import { loadMarkdownField, peekMarkdownField, type MarkdownFieldComponent } from './markdown-field-loader';
 import { newProjectFor } from './useNewProject';
@@ -448,7 +467,7 @@ function TaskDetailDialog({ taskId, ctx, onOpenTask, onClose }: { taskId: string
   }, [taskId, node, onClose]);
 
   return (
-    <Modal open={open} size="card" label={node ? `Task details: ${node.title}` : 'Task details'} onClose={onClose} className="px-td">
+    <Modal open={open} size="card" label={node ? `Task details: ${node.title}` : 'Task details'} onClose={onClose} className="px-td px-td--page">
       {/* keyed by task: every field's draft starts over when the card switches task */}
       {node && <TaskDetailBody key={node.id} node={node} facts={facts} ctx={ctx} onOpenTask={onOpenTask} onClose={onClose} />}
     </Modal>
@@ -555,9 +574,38 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const targets = usePromoteTargets();
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  /** The time log under the fields, opened from the Duration row's "… logged" note. */
+  /** The time log, under the row of the Duration token whose "… logged" note opens it. */
   const [logOpen, setLogOpen] = useState(false);
   const pinned = usePinnedTop();
+  /**
+   * Something is about to slide open, and nothing is yet: note how tall the card
+   * is. It keeps that height until everything is closed again (theme.css), so the
+   * room comes out of the page the details are on, not out of the window.
+   */
+  function holdHeight() {
+    const card = pinned.current;
+    if (card && !card.querySelector('.px-td-slide')) card.style.setProperty('--px-td-hold', `${card.offsetHeight}px`);
+  }
+  function toggleLog() {
+    holdHeight();
+    setLogOpen((o) => !o);
+  }
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (line.current) placeLog(line.current);
+  });
+  useEffect(() => {
+    const el = line.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      placeLog(el); // its tokens may have wrapped differently
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   /** Run a write; a refusal shows in the card instead of vanishing. */
   const run = useCallback(async (write: () => Promise<void>) => {
@@ -604,7 +652,13 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
       fitHeight(el);
     });
     watch.observe(el);
-    return () => watch.disconnect();
+    // …and once its typeface has arrived (it is fetched the first time a card opens)
+    let live = true;
+    void document.fonts?.ready.then(() => live && fitHeight(el));
+    return () => {
+      live = false;
+      watch.disconnect();
+    };
   }, []);
 
   async function remove() {
@@ -634,6 +688,20 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const [removed, setRemoved] = useState<ReadonlySet<Extra>>(() => new Set());
   const shows = (k: Extra) => !removed.has(k) && (has[k] || added.has(k));
   const offer = EXTRAS.filter((k) => !shows(k) && (isTask || !TASK_ONLY.has(k)) && !(k === 'steps' && frozen));
+  // ── the folded sections: closed until clicked — but a step left half-typed shows ──
+  const [openSections, setOpenSections] = useState<ReadonlySet<Fold>>(() => new Set<Fold>(peekDraft(`step-draft.${node.id}`) !== undefined ? ['steps'] : []));
+  /** The section the user opened last: the only one that slides in. */
+  const [fresh, setFresh] = useState<Fold | null>(null);
+  function setSection(k: Fold, open: boolean) {
+    holdHeight();
+    setOpenSections((s) => {
+      const next = new Set(s);
+      if (open) next.add(k);
+      else next.delete(k);
+      return next;
+    });
+    setFresh(open ? k : null);
+  }
   /** The field just added: focused once it is on screen. */
   const [focusNext, setFocusNext] = useState<string | null>(null);
   useEffect(() => {
@@ -648,6 +716,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
       return next;
     });
     setAdded((s) => new Set(s).add(k));
+    if (k === 'steps' || k === 'deps') setSection(k, true);
     setFocusNext(EXTRA_UI[k].focus);
     // A date added from its chip starts as today rather than blank.
     if (k === 'start' || k === 'due') {
@@ -674,8 +743,10 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
       delete next['location'];
       void run(() => commands.setNodeAttributes(node.id, next));
     } else if (k === 'steps') {
+      setSection(k, false);
       for (const s of steps) void run(() => commands.removeStep(s.id));
     } else if (k === 'deps') {
+      setSection(k, false);
       for (const e of [...incomingEdges(facts.edgeIndex, node.id), ...outgoingEdges(facts.edgeIndex, node.id)]) {
         void run(() => commands.deleteEdge(e.id));
       }
@@ -688,15 +759,31 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
     void run(() => commands.setNodeAttributes(node.id, withUniversalPin(fresh, !universallyPinned)));
   }
 
+  const isHabitTask = isTask && node.habit_id !== null;
   return (
-    <div ref={pinned} className="px-td-body" data-testid="td-dialog" data-task={node.id}>
+    <div ref={pinned} className={`px-td-body${done ? ' px-td-body--done' : ''}`} data-testid="td-dialog" data-task={node.id}>
       <div className="px-td-kicker">
         <span className="px-td-kind">{kind}</span>
-        {trail.length > 0 && (
+        {(trail.length > 0 || isHabitTask) && <span className="px-td-slash" aria-hidden="true">/</span>}
+        {trail.length > 0 ? (
           <span className="px-td-crumb" title={trail.map((n) => n.title).join(' › ')}>
             {project && <ProjectDot tree={facts.tree} projectId={project.id} />}
-            {trail.map((n) => n.title).join(' › ')}
+            <span className="px-td-crumb-t">
+              {trail.map((n, i) => (
+                <Fragment key={n.id}>
+                  {i > 0 && <span className="px-td-crumb-sep"> › </span>}
+                  {n.title}
+                </Fragment>
+              ))}
+            </span>
           </span>
+        ) : (
+          isHabitTask && (
+            <span className="px-td-crumb">
+              <Ic name="repeat" />
+              <span className="px-td-crumb-t">Repeats with a habit</span>
+            </span>
+          )
         )}
         {done && <span className="px-tag px-tag--green" data-testid="td-status"><Ic name="check" />{node.completion_disposition === 'obsolete' ? 'obsolete' : 'done'}</span>}
         {status === 'blocked' && <span className="px-tag px-tag--red" data-testid="td-status"><Ic name="alert" />blocked</span>}
@@ -738,48 +825,73 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
         }}
       />
 
-      <div className="px-td-props">
-        <ProjectField node={node} facts={facts} targets={targets} commands={commands} run={run} />
-        <DateRow node={node} start={shows('start')} due={shows('due')} commands={commands} run={run} onRemove={removeField} />
-        {shows('hours') && <BudgetField node={node} commands={commands} run={run} logOpen={logOpen} onToggleLog={() => setLogOpen((o) => !o)} />}
-        {shows('location') && <LocationField node={node} commands={commands} run={run} onRemove={() => removeField('location')} />}
-      </div>
-
-      {offer.length > 0 && (
-        <div className="px-td-adds" data-testid="td-adds">
-          {offer.map((k) => (
-            <button key={k} type="button" className="px-td-add" data-testid={`td-add-${k}`} onClick={() => add(k)}>
-              <Ic name="plus" />
-              {EXTRA_UI[k].label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {logOpen && shows('hours') && (
-        <div id="td-timelog">
-          <TimeLogSection taskId={node.id} timezone={facts.timezone} commands={commands} run={run} />
-        </div>
-      )}
-
-      {/* always there, even empty: notes are the most-used field, so no "+" chip first */}
+      {/* always there, even empty: the card is first of all a page to write on */}
       <DetailsField node={node} commands={commands} run={run} />
 
-      {isTask ? (
-        <>
-          {shows('steps') && <StepsSection node={node} commands={commands} run={run} onRemove={() => removeField('steps')} />}
-          {shows('deps') && <DependenciesSection node={node} facts={facts} commands={commands} run={run} onOpenTask={onOpenTask} onRemove={() => removeField('deps')} />}
-        </>
-      ) : (
-        <p className="px-td-hint" data-testid="td-capture-hint">Assign this capture to a project to give it a start date, a duration, steps and dependencies.</p>
-      )}
+      <Fading className="px-td-lower">
+        <div ref={line} className="px-td-line">
+          <ProjectField node={node} facts={facts} targets={targets} commands={commands} run={run} />
+          <DateTokens node={node} start={shows('start')} due={shows('due')} commands={commands} run={run} onRemove={removeField} />
+          {shows('hours') && <BudgetField node={node} commands={commands} run={run} logOpen={logOpen} onToggleLog={toggleLog} />}
+          <SlideOpen open={logOpen && shows('hours')} id="td-timelog" className="px-td-logw">
+            <TimeLogSection taskId={node.id} timezone={facts.timezone} commands={commands} run={run} />
+          </SlideOpen>
+          {shows('location') && <LocationField node={node} commands={commands} run={run} onRemove={() => removeField('location')} />}
+          {offer.length > 0 && (
+            <div className="px-td-adds" data-testid="td-adds">
+              {offer.map((k) => (
+                <button key={k} type="button" className="px-td-add" data-testid={`td-add-${k}`} onClick={() => add(k)}>
+                  <Ic name="plus" />
+                  {EXTRA_UI[k].label}
+                </button>
+              ))}
+            </div>
+          )}
+          {!isTask && (
+            <p className="px-td-hint" data-testid="td-capture-hint">Assign this capture to a project to give it a start date, a duration, steps and dependencies.</p>
+          )}
+        </div>
 
-      {error && <p className="px-error" role="alert" data-testid="td-error">{error}</p>}
+        <div className="px-td-folds">
+          {isTask && shows('steps') && (
+            <StepsSection
+              node={node}
+              commands={commands}
+              run={run}
+              open={openSections.has('steps')}
+              fresh={fresh === 'steps'}
+              onToggle={() => setSection('steps', !openSections.has('steps'))}
+              onRemove={() => removeField('steps')}
+            />
+          )}
+          {isTask && shows('deps') && (
+            <DependenciesSection
+              node={node}
+              facts={facts}
+              blocked={status === 'blocked'}
+              commands={commands}
+              run={run}
+              open={openSections.has('deps')}
+              fresh={fresh === 'deps'}
+              onToggle={() => setSection('deps', !openSections.has('deps'))}
+              onOpenTask={onOpenTask}
+              onRemove={() => removeField('deps')}
+            />
+          )}
+        </div>
+      </Fading>
+
+      {error && (
+        <p className="px-error px-td-err" role="alert" data-testid="td-error">
+          <Ic name="alert" />
+          <span>{error}</span>
+        </p>
+      )}
 
       <div className="px-td-foot">
         {confirmDelete ? (
           <span className="px-td-confirm">
-            Delete “{node.title}”?
+            <span className="px-td-confirm-q">Delete “<span className="px-td-confirm-name">{node.title}</span>”?</span>
             <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="td-delete-confirm" onClick={() => void remove()}>Delete</button>
             <button type="button" className="px-btn px-btn--sm" onClick={() => setConfirmDelete(false)}>Keep</button>
           </span>
@@ -827,6 +939,31 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
 }
 
 /**
+ * The time log opens under the ROW its "… logged" button is on: the tokens that
+ * share that row stay beside the button, and only those wrapped below it move
+ * down past the log. Which row a wrapped item landed on is not something CSS can
+ * ask, so it is measured here — with the log out of the way — and said with
+ * `order`. (Left as it is once the log closes: it then reads in the same order.)
+ */
+function placeLog(line: HTMLElement): void {
+  const log = line.querySelector<HTMLElement>(':scope > .px-td-slide');
+  const button = line.querySelector('[data-testid="td-logged"]');
+  const items = Array.from(line.children)
+    // the "+" tokens are items of the line themselves (their box is `display: contents`)
+    .flatMap((el) => (el.classList.contains('px-td-adds') ? Array.from(el.children) : [el]))
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el !== log);
+  for (const el of items) el.style.order = '';
+  const anchor = items.find((el) => el.contains(button));
+  if (!log || !anchor) return;
+  const middle = (el: HTMLElement) => el.offsetTop + el.offsetHeight / 2;
+  log.style.position = 'absolute';
+  const below = items.filter((el) => middle(el) > middle(anchor) + 10);
+  log.style.position = '';
+  log.style.order = '1';
+  for (const el of below) el.style.order = '2';
+}
+
+/**
  * Clock in / out from the card, through the same `TimersProvider` the My Day rows
  * use — so a second timer still asks switch-or-split, a clock-out still opens the
  * focus review, and a blocked task needs the explicit force override. Shows the
@@ -842,8 +979,8 @@ function ClockControl({ taskId, blocked }: { taskId: string; blocked: boolean })
     return (
       <>
         <span className="px-td-running" data-testid="td-running">
-          <RunMark tone="blue" size={10} wave={false} />
-          Clocked in
+          <RunMark tone="blue" size={12} shape="pentagon" wave={false} />
+          Clocked in <RunningFor taskId={taskId} />
         </span>
         <button type="button" className="px-btn px-clockin-btn" data-testid="td-clock-out" onClick={() => void timersApi.clockOut([mine])}>
           <Ic name="stop" className="px-ic px-ic--solid" /> Clock out
@@ -875,10 +1012,17 @@ function ClockControl({ taskId, blocked }: { taskId: string; blocked: boolean })
   );
 }
 
+/** How long this task's timer has run, ticking. On its own so only it re-renders each second. */
+function RunningFor({ taskId }: { taskId: string }) {
+  const { timers } = useRunningTimers(useSecondClock());
+  const mine = timers.find((t) => t.entry.task_id === taskId);
+  return mine ? <span className="px-td-elapsed">{formatElapsed(mine.elapsedMs)}</span> : null;
+}
+
 /**
  * The card's optional fields. Each shows only once it has a value or is added
- * from the card's "+" chips, so a bare task opens as a short card: kind, title,
- * project, and a row of what can be added.
+ * from the card's "+" tokens, so a bare task opens as a title, a page to write
+ * on, its project, and a row of what can be added.
  */
 const EXTRAS = ['start', 'due', 'hours', 'location', 'steps', 'deps'] as const;
 type Extra = (typeof EXTRAS)[number];
@@ -887,7 +1031,9 @@ type Extra = (typeof EXTRAS)[number];
  * once it is assigned one. (A capture that already carries a value keeps showing it.)
  */
 const TASK_ONLY: ReadonlySet<Extra> = new Set(['start', 'hours', 'steps', 'deps']);
-/** Each chip's label, and the element id focused when it is added. */
+/** The folded sections (the time log opens and closes from the Duration token instead). */
+type Fold = 'steps' | 'deps';
+/** Each "+" token's label, and the element id focused when it is added. */
 const EXTRA_UI: Record<Extra, { label: string; focus: string }> = {
   start: { label: 'Start date', focus: 'td-start' },
   due: { label: 'Expected by', focus: 'td-due' },
@@ -904,19 +1050,46 @@ interface FieldProps {
   run: Run;
 }
 
-function Prop({ icon, label, htmlFor, onRemove, removeId, children }: { icon: Parameters<typeof Ic>[0]['name']; label: string; htmlFor?: string; onRemove?: () => void; removeId?: string; children: ReactNode }) {
+/**
+ * One token on the property line: an icon, a word where the value alone would not
+ * say what it is ("Starts"), the value, and — for a field that can be taken off —
+ * a × that shows on hover. No box around it: the value is the control.
+ */
+function Token({
+  icon,
+  name,
+  word,
+  variant,
+  htmlFor,
+  onRemove,
+  removeId,
+  children,
+}: {
+  icon: IconName;
+  /** The field's name; hidden (but read out) when there is no `word`. */
+  name: string;
+  word?: string;
+  variant?: 'project' | 'date' | 'hours' | 'location';
+  htmlFor?: string;
+  onRemove?: () => void;
+  removeId?: string;
+  children: ReactNode;
+}) {
   return (
-    <>
-      <label className="px-td-k" htmlFor={htmlFor}><Ic name={icon} />{label}</label>
-      <div className="px-td-v">
+    <span className="px-td-tokw">
+      <span className={`px-td-tok${variant ? ` px-td-tok--${variant}` : ''}`}>
+        <label className="px-td-tok-k" htmlFor={htmlFor} title={word === undefined ? name : undefined}>
+          <Ic name={icon} />
+          {word ?? <span className="px-sr-only">{name}</span>}
+        </label>
         {children}
-        {onRemove && (
-          <button type="button" className="px-td-ib px-td-ib--danger px-td-rm" aria-label={`Remove ${label.toLowerCase()}`} title={`Remove ${label.toLowerCase()}`} data-testid={removeId} onClick={onRemove}>
-            <Ic name="x" />
-          </button>
-        )}
-      </div>
-    </>
+      </span>
+      {onRemove && (
+        <button type="button" className="px-td-tok-x" aria-label={`Remove ${name.toLowerCase()}`} title={`Remove ${name.toLowerCase()}`} data-testid={removeId} onClick={onRemove}>
+          <Ic name="x" />
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -925,19 +1098,19 @@ function Prop({ icon, label, htmlFor, onRemove, removeId, children }: { icon: Pa
  * section it just takes it off the card; with items it asks first, since it
  * deletes all of them.
  */
-function SectionRemove({ count, noun, testId, onRemove }: { count: number; noun: string; testId: string; onRemove: () => void }) {
+function SectionRemove({ count, noun, plural, testId, onRemove }: { count: number; noun: string; plural: string; testId: string; onRemove: () => void }) {
   const [confirm, setConfirm] = useState(false);
   if (confirm) {
     return (
       <span className="px-td-rm-confirm">
-        Remove {count} {noun}{count === 1 ? '' : 's'}?
+        Remove {count} {count === 1 ? noun : plural}?
         <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid={`${testId}-confirm`} onClick={onRemove}>Remove</button>
         <button type="button" className="px-btn px-btn--sm" onClick={() => setConfirm(false)}>Keep</button>
       </span>
     );
   }
   return (
-    <button type="button" className="px-td-ib px-td-ib--danger px-td-rm" aria-label={`Remove ${noun}s`} title={`Remove ${noun}s`} data-testid={testId} onClick={() => (count === 0 ? onRemove() : setConfirm(true))}>
+    <button type="button" className="px-td-ib px-td-ib--danger px-td-rm" aria-label={`Remove ${plural}`} title={`Remove ${plural}`} data-testid={testId} onClick={() => (count === 0 ? onRemove() : setConfirm(true))}>
       <Ic name="x" />
     </button>
   );
@@ -951,9 +1124,10 @@ function SectionRemove({ count, noun, testId, onRemove }: { count: number; noun:
 function ProjectField({ node, facts, targets, commands, run }: FieldProps & { facts: FactContext; targets: PromoteTarget[] }) {
   if (node.node_type === 'task' && node.habit_id !== null) {
     return (
-      <Prop icon="repeat" label="Project">
-        <span className="px-td-note">Repeats with a habit — not in a project</span>
-      </Prop>
+      <span className="px-td-tok px-td-tok--static">
+        <Ic name="repeat" />
+        Repeats with a habit — not in a project
+      </span>
     );
   }
   const isCapture = node.node_type === 'activity';
@@ -978,7 +1152,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
   }
 
   return (
-    <Prop icon="layers" label="Project" htmlFor="td-project">
+    <Token icon="layers" name="Project" variant="project" htmlFor="td-project">
       <ProjectPicker
         variant="field"
         id="td-project"
@@ -990,12 +1164,24 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
         placeholder="Unassigned — not in a project yet"
         newProject={newProjectFor(facts.tree, commands)}
       />
-    </Prop>
+    </Token>
   );
 }
 
-/** One date input that saves as soon as a whole date is picked, and a clear on blur. */
-function DateInput({ id, testId, value, onSave }: { id: string; testId: string; value: string | null; onSave: (v: string | null) => void }) {
+/** A stored date as the card shows it: "Sat, Dec 12", with the year when it is not this one. */
+function dateText(iso: string): string {
+  const day = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return iso;
+  const thisYear = iso.startsWith(`${new Date().getFullYear()}-`);
+  return new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }) }).format(day);
+}
+
+/**
+ * One date input that saves as soon as a whole date is picked, and a clear on
+ * blur. At rest it reads as plain text; a click opens the date picker, and while
+ * it has focus the input itself shows so a date can be typed.
+ */
+function DateInput({ id, testId, label, value, onSave }: { id: string; testId: string; label: string; value: string | null; onSave: (v: string | null) => void }) {
   const d = useDraft(value ?? '');
   function save(v: string) {
     if (v === (value ?? '')) return;
@@ -1004,13 +1190,22 @@ function DateInput({ id, testId, value, onSave }: { id: string; testId: string; 
   }
   return (
     <span className="px-td-date">
+      <span className={`px-td-date-txt${d.draft === '' ? ' px-td-date-txt--empty' : ''}`} aria-hidden="true">{d.draft === '' ? 'pick a date' : dateText(d.draft)}</span>
       <input
         id={id}
         type="date"
-        className="px-td-in"
+        className="px-td-date-in"
         data-testid={testId}
+        aria-label={label}
         value={d.draft}
         onFocus={d.onFocus}
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker?.();
+          } catch {
+            // no picker here (an older browser, or a click a script made): the field still takes a typed date
+          }
+        }}
         onChange={(e) => {
           d.setDraft(e.target.value);
           // a picked date saves at once; a cleared/partial one waits for blur
@@ -1023,20 +1218,20 @@ function DateInput({ id, testId, value, onSave }: { id: string; testId: string; 
   );
 }
 
-function DateRow({ node, start, due, commands, run, onRemove }: FieldProps & { start: boolean; due: boolean; onRemove: (k: 'start' | 'due') => void }) {
+function DateTokens({ node, start, due, commands, run, onRemove }: FieldProps & { start: boolean; due: boolean; onRemove: (k: 'start' | 'due') => void }) {
   const backwards = node.start_date !== null && node.due_date !== null && node.start_date > node.due_date;
   return (
     <>
       {start && (
-        <Prop icon="play" label="Start date" htmlFor="td-start" removeId="td-start-remove" onRemove={() => onRemove('start')}>
-          <DateInput id="td-start" testId="td-start" value={node.start_date} onSave={(v) => void run(() => commands.setDates(node.id, { startDate: v }))} />
-        </Prop>
+        <Token icon="play" name="Start date" word="Starts" variant="date" htmlFor="td-start" removeId="td-start-remove" onRemove={() => onRemove('start')}>
+          <DateInput id="td-start" testId="td-start" label="Start date" value={node.start_date} onSave={(v) => void run(() => commands.setDates(node.id, { startDate: v }))} />
+        </Token>
       )}
       {due && (
-        <Prop icon="cal" label="Expected by" htmlFor="td-due" removeId="td-due-remove" onRemove={() => onRemove('due')}>
-          <DateInput id="td-due" testId="td-due" value={node.due_date} onSave={(v) => void run(() => commands.setDates(node.id, { dueDate: v }))} />
-          {backwards && <span className="px-td-note px-td-note--warn" data-testid="td-dates-warn">ends before it starts</span>}
-        </Prop>
+        <Token icon="cal" name="Expected by" word="Expected by" variant="date" htmlFor="td-due" removeId="td-due-remove" onRemove={() => onRemove('due')}>
+          <DateInput id="td-due" testId="td-due" label="Expected by" value={node.due_date} onSave={(v) => void run(() => commands.setDates(node.id, { dueDate: v }))} />
+          {backwards && <span className="px-td-tok-warn" data-testid="td-dates-warn">ends before it starts</span>}
+        </Token>
       )}
     </>
   );
@@ -1070,7 +1265,7 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
   const logged = progress ? Math.round(progress.consumedMinutes) : 0;
   const over = progress?.ratio != null && progress.ratio > 1;
   return (
-    <Prop icon="clock" label="Duration" htmlFor="td-hours">
+    <Token icon="clock" name="Duration" variant="hours" htmlFor="td-hours">
       <input
         id="td-hours"
         className="px-td-in px-td-hours"
@@ -1101,7 +1296,7 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
       </span>
       <span className="px-td-unit">hours</span>
       {logged > 0 ? (
-        // opens the task's time log under the fields, where each session can be edited
+        // opens the task's time log below, where each session can be edited
         <button
           type="button"
           className={`px-td-note px-td-logged${logOpen ? ' px-td-logged--open' : ''}${over ? ' px-td-note--over' : ''}`}
@@ -1112,13 +1307,13 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
           onClick={onToggleLog}
         >
           {formatMinutes(logged)} logged
-          {progress?.ratio != null && ` · ${Math.round(progress.ratio * 100)}% of duration`}
+          {progress?.ratio != null && <span className="px-td-pct"> ({Math.round(progress.ratio * 100)}% of duration)</span>}
           <Ic name="chevd" className={logOpen ? 'px-ic px-td-logged-chev px-td-logged-chev--open' : 'px-ic px-td-logged-chev'} />
         </button>
       ) : (
         <span className="px-td-note" data-testid="td-logged">nothing logged yet</span>
       )}
-    </Prop>
+    </Token>
   );
 }
 
@@ -1138,10 +1333,10 @@ function LocationField({ node, commands, run, onRemove }: FieldProps & { onRemov
     void run(() => commands.setNodeAttributes(node.id, next));
   }
   return (
-    <Prop icon="pin" label="Location" htmlFor="td-location" removeId="td-location-remove" onRemove={onRemove}>
+    <Token icon="pin" name="Location" variant="location" htmlFor="td-location" removeId="td-location-remove" onRemove={onRemove}>
       <input
         id="td-location"
-        className="px-td-in px-td-in--grow"
+        className="px-td-in"
         data-testid="td-location"
         placeholder="Where it happens — an address, a room, “online”…"
         maxLength={MAX_LABEL_LENGTH}
@@ -1156,7 +1351,7 @@ function LocationField({ node, commands, run, onRemove }: FieldProps & { onRemov
           } else escapeReverts(e, d);
         }}
       />
-    </Prop>
+    </Token>
   );
 }
 
@@ -1178,10 +1373,12 @@ function useMarkdownField(): MarkdownFieldComponent | null {
 }
 
 /**
- * Details: notes in markdown, rendered AS THEY ARE TYPED — closing `**bold**` or
+ * Details: the card's open writing area, with no label or box of its own. Notes
+ * in markdown, rendered AS THEY ARE TYPED — closing `**bold**` or
  * `_italic_` formats it at once, and `# `, `- `, `1. `, `- [ ] `, `> ` start a
- * heading, list, task list or quote (the journal's editor, no toolbar). The stored
- * value is the markdown text, unchanged.
+ * heading, list, task list or quote (the journal's editor). While it is being
+ * written in, a small floating bar under the text does the same with a click
+ * (MarkdownField's `EditTools`). The stored value is the markdown text, unchanged.
  *
  * The editor loads on demand; until it has, this is a plain text box bound to the
  * same draft. The swap never happens under the caret: while the plain box is
@@ -1201,67 +1398,77 @@ function DetailsField({ node, commands, run }: FieldProps) {
     }
     void run(() => commands.setDescription(node.id, text));
   }
-  const placeholder = 'Notes, links, acceptance criteria — anything someone doing this needs to know.';
+  /** Where the live field puts its editing tools: under the text, not scrolling with it. */
+  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  const placeholder = 'Describe the task: what done looks like, links, anything someone doing this needs to know.';
   const live = Field !== null && !plainFocused;
   return (
-    // `--details`: the one part of the card that gives way when the card is as
-    // tall as the window — the box scrolls inside, the card never does (theme.css)
-    <div className="px-td-sec px-td-sec--details">
-      <label
-        className="px-td-sec-h"
-        htmlFor="td-details"
-        // the live field is a contenteditable, which a label does not focus by itself
-        onClick={() => document.getElementById('td-details')?.focus()}
-      >
-        <Ic name="note" />
-        Details
-      </label>
-      {live ? (
-        <Field
-          id="td-details"
-          testId="td-details"
-          label="Details"
-          placeholder={placeholder}
-          value={d.draft}
-          revision={revision}
-          onChange={d.setDraft}
-          onFocus={d.onFocus}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || !d.dirty) return;
-            e.stopPropagation();
-            d.reset();
-            setRevision((r) => r + 1);
-          }}
-        />
-      ) : (
-        <textarea
-          id="td-details"
-          className="px-td-in px-td-desc"
-          data-testid="td-details"
-          placeholder={placeholder}
-          maxLength={MAX_DESCRIPTION_LENGTH}
-          rows={Math.min(14, Math.max(3, d.draft.split('\n').length + 1))}
-          value={d.draft}
-          onFocus={() => {
-            d.onFocus();
-            setPlainFocused(true);
-          }}
-          onChange={(e) => d.setDraft(e.target.value)}
-          onBlur={() => {
-            save();
-            setPlainFocused(false);
-          }}
-          onKeyDown={(e) => escapeReverts(e, d)}
-        />
-      )}
+    <div
+      className="px-td-write"
+      // the page's margins are part of the page: a click there starts writing too
+      onClick={(e) => {
+        if (e.target instanceof Element && !e.target.closest('#td-details, .px-td-tools')) document.getElementById('td-details')?.focus();
+      }}
+    >
+      <Fading className="px-td-page" fadePx={28}>
+        {live ? (
+          <Field
+            id="td-details"
+            testId="td-details"
+            label="Details"
+            placeholder={placeholder}
+            value={d.draft}
+            revision={revision}
+            tools={tools}
+            onChange={d.setDraft}
+            onFocus={d.onFocus}
+            onBlur={save}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || !d.dirty) return;
+              e.stopPropagation();
+              d.reset();
+              setRevision((r) => r + 1);
+            }}
+          />
+        ) : (
+          <textarea
+            id="td-details"
+            className="px-td-in px-td-desc"
+            data-testid="td-details"
+            aria-label="Details"
+            placeholder={placeholder}
+            maxLength={MAX_DESCRIPTION_LENGTH}
+            rows={Math.min(14, Math.max(3, d.draft.split('\n').length + 1))}
+            value={d.draft}
+            onFocus={() => {
+              d.onFocus();
+              setPlainFocused(true);
+            }}
+            onChange={(e) => d.setDraft(e.target.value)}
+            onBlur={() => {
+              save();
+              setPlainFocused(false);
+            }}
+            onKeyDown={(e) => escapeReverts(e, d)}
+          />
+        )}
+      </Fading>
+      <div ref={setTools} className="px-td-tools" />
     </div>
   );
 }
 
 // --- steps ----------------------------------------------------------------------------
 
-function StepsSection({ node, commands, run, onRemove }: FieldProps & { onRemove: () => void }) {
+/** What a folded section is told by the card, which keeps track of what is open. */
+interface FoldProps {
+  open: boolean;
+  fresh: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}
+
+function StepsSection({ node, commands, run, open, fresh, onToggle, onRemove }: FieldProps & FoldProps) {
   const steps = useTaskSteps(node.id);
   const frozen = node.completed_at !== null; // I8 spirit: a done task's checklist is frozen
   const [draft, setDraft] = usePersistedText(`step-draft.${node.id}`);
@@ -1288,12 +1495,25 @@ function StepsSection({ node, commands, run, onRemove }: FieldProps & { onRemove
   }
 
   return (
-    <div className="px-td-sec" data-testid="td-steps">
-      <div className="px-td-sec-h">
-        <Ic name="tasklist" />Steps
-        {steps.length > 0 && <span className="px-td-count">{doneCount}/{steps.length}</span>}
-        {!frozen && <SectionRemove count={steps.length} noun="step" testId="td-steps-remove" onRemove={onRemove} />}
-      </div>
+    <FoldSection
+      icon="tasklist"
+      label="Steps"
+      testId="td-steps"
+      open={open}
+      fresh={fresh}
+      onToggle={onToggle}
+      summary={
+        steps.length === 0 ? (
+          <span className="px-td-fold-sum">none yet</span>
+        ) : (
+          <>
+            <span className="px-td-fold-sum">{doneCount} of {steps.length}</span>
+            <span className="px-td-bar" aria-hidden="true"><i style={{ width: `${(doneCount / steps.length) * 100}%` }} /></span>
+          </>
+        )
+      }
+      remove={!frozen && <SectionRemove count={steps.length} noun="step" plural="steps" testId="td-steps-remove" onRemove={onRemove} />}
+    >
       {steps.length === 0 && frozen && <p className="px-td-hint">No steps.</p>}
       <div className="px-td-steps">
         {steps.map((s, i) => (
@@ -1313,7 +1533,8 @@ function StepsSection({ node, commands, run, onRemove }: FieldProps & { onRemove
       {frozen ? (
         steps.length > 0 && <p className="px-td-hint">The task is done, so its steps are frozen.</p>
       ) : (
-        <div className="px-addstep">
+        <div className="px-addstep px-td-addstep">
+          <Ic name="plus" />
           <input
             id="td-step-add"
             data-testid="td-step-add"
@@ -1334,7 +1555,17 @@ function StepsSection({ node, commands, run, onRemove }: FieldProps & { onRemove
           />
         </div>
       )}
-    </div>
+    </FoldSection>
+  );
+}
+
+/** The app's pentagon as a tick: an outline, filled blue with a check once done. */
+function Tick({ done }: { done: boolean }) {
+  return (
+    <span className={`px-td-tick${done ? ' px-td-tick--done' : ''}`} aria-hidden="true">
+      <Ic name="pentagon" className="px-td-tick-p" />
+      <Ic name="check" className="px-td-tick-c" />
+    </span>
   );
 }
 
@@ -1351,12 +1582,12 @@ function StepRow({ step, frozen, first, last, commands, run, onUp, onDown }: { s
     <div className={`px-sstep px-td-step${step.done ? ' px-sstep--done' : ''}`} data-testid={`td-step-${step.id}`}>
       <button
         type="button"
-        className={`px-ss-ck${step.done ? ' px-ss-ck--done' : ''}`}
+        className="px-td-ck"
         aria-label={step.done ? `Mark “${step.title}” not done` : `Mark “${step.title}” done`}
         disabled={frozen}
         onClick={() => void run(() => commands.toggleStep(step.id, !step.done))}
       >
-        <Ic name="check" />
+        <Tick done={step.done} />
       </button>
       {editing ? (
         <input
@@ -1433,46 +1664,83 @@ function dependencyCandidates(node: Node, facts: FactContext, side: 'before' | '
   return new Map([...groups.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function DependenciesSection({ node, facts, commands, run, onOpenTask, onRemove }: FieldProps & { facts: FactContext; onOpenTask: (id: string) => void; onRemove: () => void }) {
+/** What the task waits on that is holding it back: the predecessors not finished (or, start-to-start, not started). */
+function holdingBack(node: Node, facts: FactContext): Node[] {
+  return incomingEdges(facts.edgeIndex, node.id).flatMap((e) => {
+    const t = facts.tree.byId.get(e.predecessor_id);
+    if (t === undefined || t.completed_at !== null) return [];
+    if (e.edge_type === 'SS') return facts.hasAnyEntry(t.id) ? [] : [t];
+    return e.edge_type === 'FS' ? [t] : [];
+  });
+}
+
+function DependenciesSection({ node, facts, blocked, commands, run, open, fresh, onToggle, onOpenTask, onRemove }: FieldProps & FoldProps & { facts: FactContext; blocked: boolean; onOpenTask: (id: string) => void }) {
+  const waitsOn = incomingEdges(facts.edgeIndex, node.id);
+  const blocks = outgoingEdges(facts.edgeIndex, node.id);
+  const holding = blocked ? holdingBack(node, facts) : [];
+  const first = holding[0];
+  return (
+    <FoldSection
+      icon="net"
+      label="Dependencies"
+      testId="td-deps"
+      open={open}
+      fresh={fresh}
+      onToggle={onToggle}
+      summary={
+        first ? (
+          <span className="px-td-fold-sum px-td-fold-sum--warn">
+            waiting on {first.title}
+            {holding.length > 1 && ` and ${holding.length - 1} more`}
+          </span>
+        ) : (
+          <span className="px-td-fold-sum">
+            {waitsOn.length + blocks.length === 0 ? 'none yet' : `waits on ${waitsOn.length}, blocks ${blocks.length}`}
+          </span>
+        )
+      }
+      remove={<SectionRemove count={waitsOn.length + blocks.length} noun="dependency" plural="dependencies" testId="td-deps-remove" onRemove={onRemove} />}
+    >
+      <DependencyLists node={node} facts={facts} holding={holding} commands={commands} run={run} onOpenTask={onOpenTask} />
+    </FoldSection>
+  );
+}
+
+/** Both sides of the open section. On its own so the pickers' lists are only worked out while it shows. */
+function DependencyLists({ node, facts, holding, commands, run, onOpenTask }: FieldProps & { facts: FactContext; holding: readonly Node[]; onOpenTask: (id: string) => void }) {
   const waitsOn = incomingEdges(facts.edgeIndex, node.id);
   const blocks = outgoingEdges(facts.edgeIndex, node.id);
   const before = useMemo(() => dependencyCandidates(node, facts, 'before'), [node, facts]);
   const after = useMemo(() => dependencyCandidates(node, facts, 'after'), [node, facts]);
-
   return (
-    <div className="px-td-sec" data-testid="td-deps">
-      <div className="px-td-sec-h">
-        <Ic name="net" />Dependencies
-        <SectionRemove count={waitsOn.length + blocks.length} noun="dependency" testId="td-deps-remove" onRemove={onRemove} />
-      </div>
-      <div className="px-td-deps">
-        <DepList
-          heading="Waits on"
-          hint="must finish before this can start"
-          edges={waitsOn}
-          other={(e) => e.predecessor_id}
-          facts={facts}
-          testId="td-dep-add-before"
-          candidates={before}
-          placeholder="+ Add a task this waits on…"
-          onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: id, successorId: node.id }); })}
-          onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
-          onOpenTask={onOpenTask}
-        />
-        <DepList
-          heading="Blocks"
-          hint="can't start until this is done"
-          edges={blocks}
-          other={(e) => e.successor_id}
-          facts={facts}
-          testId="td-dep-add-after"
-          candidates={after}
-          placeholder="+ Add a task this blocks…"
-          onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: node.id, successorId: id }); })}
-          onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
-          onOpenTask={onOpenTask}
-        />
-      </div>
+    <div className="px-td-deps">
+      <DepList
+        heading="Waits on"
+        hint="must finish before this can start"
+        edges={waitsOn}
+        other={(e) => e.predecessor_id}
+        holding={holding}
+        facts={facts}
+        testId="td-dep-add-before"
+        candidates={before}
+        placeholder="+ Add a task this waits on…"
+        onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: id, successorId: node.id }); })}
+        onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
+        onOpenTask={onOpenTask}
+      />
+      <DepList
+        heading="Blocks"
+        hint="can't start until this is done"
+        edges={blocks}
+        other={(e) => e.successor_id}
+        facts={facts}
+        testId="td-dep-add-after"
+        candidates={after}
+        placeholder="+ Add a task this blocks…"
+        onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: node.id, successorId: id }); })}
+        onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
+        onOpenTask={onOpenTask}
+      />
     </div>
   );
 }
@@ -1482,6 +1750,7 @@ function DepList({
   hint,
   edges,
   other,
+  holding = [],
   facts,
   testId,
   candidates,
@@ -1494,6 +1763,8 @@ function DepList({
   hint: string;
   edges: readonly Edge[];
   other: (e: Edge) => string;
+  /** The linked tasks holding this one back: named in red. */
+  holding?: readonly Node[];
   facts: FactContext;
   testId: string;
   candidates: Map<string, DepCandidate[]>;
@@ -1511,8 +1782,8 @@ function DepList({
           {linked.map(({ edge, task }) => {
             const taskDone = task.completed_at !== null;
             return (
-              <li key={edge.id} className={`px-td-dep-row${taskDone ? ' px-td-dep-row--done' : ''}`} data-testid={`td-dep-${edge.id}`}>
-                <span className={`px-mini-ckb${taskDone ? ' px-mini-ckb--done' : ''}`}><Ic name="check" /></span>
+              <li key={edge.id} className={`px-td-dep-row${taskDone ? ' px-td-dep-row--done' : ''}${holding.includes(task) ? ' px-td-dep-row--holding' : ''}`} data-testid={`td-dep-${edge.id}`}>
+                <Tick done={taskDone} />
                 <button type="button" className="px-td-dep-link" title="Open this task" onClick={() => onOpenTask(task.id)}>{task.title}</button>
                 {edge.edge_type !== 'FS' && <span className="px-tag px-tag--grey" title="Dependency type">{edge.edge_type}</span>}
                 <button type="button" className="px-td-ib px-td-ib--danger" aria-label={`Remove dependency on “${task.title}”`} onClick={() => onRemove(edge)}><Ic name="x" /></button>
