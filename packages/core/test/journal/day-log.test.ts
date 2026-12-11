@@ -925,4 +925,24 @@ describe('unified timeblocks & breaks in day log', () => {
     const md = renderDayLogMarkdown(log, { timezone: NY });
     expect(md).toContain('- 10:00–11:00 Dentist appointment (blocked)');
   });
+
+  it('files an all-day item under its calendar date despite the 4am reset, and prints it as All day', () => {
+    const allDay = makeBlock({
+      id: idOf(9003),
+      task_id: null,
+      block_kind: 'timeblock',
+      title: 'Conference',
+      // New York midnight → midnight: before the reset hour, so a timed block
+      // here would read as the day before
+      starts_at: '2026-05-08T04:00:00.000Z',
+      ends_at: '2026-05-09T04:00:00.000Z',
+      all_day: true,
+    });
+    const log = computeDayLog({ date: day, nodes: [], blocks: [allDay], ...settings })!;
+    expect(log.scheduled).toHaveLength(1);
+    expect(log.scheduled[0]).toMatchObject({ block_id: allDay.id, title: 'Conference', all_day: true });
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+    expect(renderDayLogMarkdown(log, { timezone: NY })).toContain('- All day Conference');
+    expect(computeDayLog({ date: '2026-05-07', nodes: [], blocks: [allDay], ...settings })?.scheduled ?? []).toHaveLength(0);
+  });
 });

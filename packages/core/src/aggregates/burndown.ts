@@ -124,6 +124,7 @@ export function canonicalBurndown(inputs: BurndownInputs): BurndownValue {
   const scheduled = new Map<IsoDate, number>();
   for (const block of inputs.schedule_blocks ?? []) {
     if (block.deleted_at !== null || block.status !== 'committed' || block.task_id === null) continue;
+    if (block.all_day) continue; // planned for the day, not for 24 hours
     const day = bucketOf(block.starts_at, settings);
     scheduled.set(
       day,

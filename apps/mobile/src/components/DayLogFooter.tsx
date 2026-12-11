@@ -31,7 +31,7 @@ export function DayLogFooter({ entries, timezone }: { entries: DayLogEntries | n
           {scheduled.map((b) => (
             <View key={b.block_id} style={s.row}>
               <View style={[s.box, b.done ? s.boxOn : null]} />
-              <Text style={s.time}>{at(b.starts_at)}–{at(b.ends_at)}</Text>
+              <Text style={s.time}>{b.all_day ? 'All day' : `${at(b.starts_at)}–${at(b.ends_at)}`}</Text>
               <Text style={[s.title2, b.done ? s.done : null]} numberOfLines={1}>{b.title}</Text>
             </View>
           ))}

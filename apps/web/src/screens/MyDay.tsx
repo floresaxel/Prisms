@@ -967,7 +967,7 @@ function TodayPlan({
   const clockFormat = useClockFormatPref();
   const today = ctxFacts.today(now);
   const blocks = agenda.blocks
-    .filter((b) => !b.superseded && bucketDate(b.startsAt, ctxFacts.dayResetHour, ctxFacts.timezone) === today)
+    .filter((b) => !b.superseded && bucketDate(b.startsAt, b.allDay ? 0 : ctxFacts.dayResetHour, ctxFacts.timezone) === today)
     .sort((a, b) => a.startsAt - b.startsAt);
 
   return (
@@ -978,9 +978,9 @@ function TodayPlan({
         {blocks.map((b) => {
           const node = b.taskId ? ctxFacts.tree.byId.get(b.taskId) : undefined;
           const isHabit = node?.habit_id != null;
-          const now2 = b.startsAt <= now && now <= b.endsAt;
+          const now2 = !b.allDay && b.startsAt <= now && now <= b.endsAt;
           const tone = b.status === 'suggested' ? 'sugg' : b.anchored ? 'anchored' : isHabit ? 'habit' : 'committed';
-          const range = `${fmtClock(b.startsAt, clockFormat)} – ${fmtClock(b.endsAt, clockFormat)}`;
+          const range = b.allDay ? 'All day' : `${fmtClock(b.startsAt, clockFormat)} – ${fmtClock(b.endsAt, clockFormat)}`;
           return (
             <div className={`px-rail-block px-rail-block--${tone}`} key={b.id}>
               <span className="px-rail-time">{range}</span>

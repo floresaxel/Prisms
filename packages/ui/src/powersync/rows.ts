@@ -149,6 +149,7 @@ export const toScheduleBlock = (r: Row): ScheduleBlock => {
     note: String(r['note'] ?? ''),
     blocks_others: bool(r['blocks_others']),
     planned_minutes: r['planned_minutes'] == null ? null : Number(r['planned_minutes']),
+    all_day: bool(r['all_day']),
     rrule: str(r['rrule']),
     status: r['status'] as ScheduleBlock['status'],
     suggestion_reason: str(r['suggestion_reason']),

@@ -24,6 +24,7 @@ const block = (over: Partial<AgendaBlock> & { id: string; taskId: string | null 
   note: '',
   blocksOthers: false,
   plannedMinutes: null,
+  allDay: false,
   startsAt: at(9),
   endsAt: at(10),
   status: 'committed',

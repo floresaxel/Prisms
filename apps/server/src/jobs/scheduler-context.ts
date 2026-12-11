@@ -83,7 +83,8 @@ export async function loadSchedulerInput(
   }
 
   const committed: CommittedBlock[] = blockRows
-    .filter((b) => b.status === 'committed')
+    // an all-day item is a day's marker, not busy time
+    .filter((b) => b.status === 'committed' && !b.all_day)
     .map((b) => ({
       id: b.id,
       taskId: b.task_id,

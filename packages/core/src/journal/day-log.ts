@@ -70,6 +70,8 @@ export const dayLogScheduledEntrySchema = z.strictObject({
   done: z.boolean(),
   /** Present and true for blocked-off non-task timeblocks. */
   blocks_others: z.boolean().optional(),
+  /** Present and true for an all-day item (filed by calendar date, no clock range). */
+  all_day: z.boolean().optional(),
 });
 export type DayLogScheduledEntry = z.infer<typeof dayLogScheduledEntrySchema>;
 
@@ -191,7 +193,7 @@ export type DayLogBlock = Pick<
   ScheduleBlock,
   'id' | 'task_id' | 'status' | 'starts_at' | 'ends_at' | 'superseded_at' | 'deleted_at'
 > &
-  Partial<Pick<ScheduleBlock, 'block_kind' | 'title' | 'blocks_others' | 'planned_minutes'>>;
+  Partial<Pick<ScheduleBlock, 'block_kind' | 'title' | 'blocks_others' | 'planned_minutes' | 'all_day'>>;
 
 export type DayLogTimeEntry = Pick<
   TimeEntry,
@@ -371,7 +373,10 @@ function collect(
     const startsMs = epochOf(block.starts_at);
     const endsMs = epochOf(block.ends_at);
     if (startsMs === null || endsMs === null || endsMs < startsMs) continue;
-    const date = bucketOf(startsMs);
+    // an all-day item belongs to its calendar date: it starts at midnight,
+    // which a reset hour would push back onto the day before
+    const allDay = block.all_day === true;
+    const date = allDay ? bucketDate(startsMs as EpochMillis, 0, resolved.timezone) : bucketOf(startsMs);
     if (onlyDate !== null && date !== onlyDate) continue;
 
     const kind = block.block_kind ?? (block.task_id ? 'task' : 'timeblock');
@@ -414,6 +419,7 @@ function collect(
           starts_at: block.starts_at,
           ends_at: block.ends_at,
           done: node.completed_at !== null,
+          ...(allDay ? { all_day: true } : {}),
         },
       });
       continue;
@@ -433,6 +439,7 @@ function collect(
         ends_at: block.ends_at,
         done: false,
         ...(block.blocks_others ? { blocks_others: true } : {}),
+        ...(allDay ? { all_day: true } : {}),
       },
     });
   }
@@ -858,7 +865,7 @@ export function renderDayLogMarkdown(
   if (entries.scheduled.length > 0) {
     lines.push('', '**Scheduled**', '');
     for (const s of entries.scheduled) {
-      const range = `${formatDayLogTime(s.starts_at, tz)}–${formatDayLogTime(s.ends_at, tz)}`;
+      const range = s.all_day ? 'All day' : `${formatDayLogTime(s.starts_at, tz)}–${formatDayLogTime(s.ends_at, tz)}`;
       if (s.task_id === null) {
         const suffix = s.blocks_others ? ' (blocked)' : '';
         lines.push(`- ${range} ${inlineTitle(s.title)}${suffix}`);

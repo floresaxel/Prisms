@@ -96,4 +96,17 @@ describe('minutesUntilNextBlock', () => {
     expect(minutesUntilNextBlock(blocks, now, idOf(12))).toBeNull();
     expect(minutesUntilNextBlock([], now)).toBeNull();
   });
+
+  it('skips an all-day item: it marks the day, it does not start at a time', () => {
+    const allDay = makeBlock({
+      id: idOf(5),
+      task_id: idOf(14),
+      starts_at: '2026-06-13T04:00:00.000Z', // tomorrow's midnight in New York
+      ends_at: '2026-06-14T04:00:00.000Z',
+      all_day: true,
+    });
+    expect(minutesUntilNextBlock([allDay], now)).toBeNull();
+    expect(minutesUntilNextBlock([...blocks, allDay], now)).toBe(60);
+    expect(minutesUntilNextBlock([allDay], now, idOf(14))).toBeNull();
+  });
 });

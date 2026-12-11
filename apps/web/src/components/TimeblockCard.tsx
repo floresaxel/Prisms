@@ -24,6 +24,15 @@ const QUICK_DURATIONS = [
 
 const QUICK_REASONS = ['Appointment', 'Commute', 'Lunch', 'Focus buffer'] as const;
 
+/** Where an all-day item turned back into a timed one starts (minutes from midnight): 9 am. */
+const ALL_DAY_OFF_START_MIN = 9 * 60;
+
+/** "Thu 10 Dec" for an ISO date, read as a calendar date (no time zone). */
+function fmtDayHeading(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
 /** Format minutes-from-midnight (0..1439) as "HH:MM" for `<input type="time">`. */
 export function minsToTimeInput(mins: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
@@ -49,6 +58,8 @@ export interface CreateDraftFields {
   anchored: boolean;
   note: string;
   linkedTaskId: string | null;
+  /** Scheduled for the whole day (the header's all-day lane), not a stretch of hours. */
+  allDay: boolean;
 }
 
 export interface TimeblockCreateCardProps {
@@ -189,6 +200,7 @@ export function TimeblockCreateCard({
     : fields.blocksOthers
       ? 'Blocked-off time · marks this window unavailable'
       : 'Timeblock · note on schedule (non-blocking)';
+  const summary = fields.allDay ? `All day · ${fields.isTask ? 'scheduled task' : 'timeblock'} for the whole day` : modeSummary;
 
   const handleToggleTask = () => {
     const nextIsTask = !fields.isTask;
@@ -337,9 +349,22 @@ export function TimeblockCreateCard({
           <Ic name="lock" />
           <span>Lock</span>
         </button>
+        <button
+          type="button"
+          className={`px-tb-toggle${fields.allDay ? ' px-tb-toggle--on' : ''}`}
+          data-testid="tb-toggle-allday"
+          aria-pressed={fields.allDay}
+          onClick={() => onChangeFields({ allDay: !fields.allDay })}
+          title="Schedule it for the whole day"
+        >
+          <Ic name="cal" />
+          <span>All day</span>
+        </button>
       </div>
-      <div className="px-tb-hint">{modeSummary}</div>
+      <div className="px-tb-hint">{summary}</div>
 
+      {!fields.allDay && (
+      <>
       <div className="px-tb-times">
         <label className="px-tb-time-field">
           <span className="px-tb-lbl">Start</span>
@@ -385,6 +410,8 @@ export function TimeblockCreateCard({
           </button>
         ))}
       </div>
+      </>
+      )}
 
       <label className="px-tb-field">
         <span className="px-tb-lbl">Note</span>
@@ -426,6 +453,8 @@ export interface TimeblockEditCardProps {
   dateOf: (instant: Instant) => string;
   minutesOf: (instant: Instant) => number;
   toIso: (date: string, minutesFromMidnight: number) => string;
+  /** A date's whole day as an all-day item's span: its local midnight → the next one. */
+  dayBounds: (date: string) => { startsAt: string; endsAt: string };
   onOpenTask: (taskId: string) => void;
   onClose: () => void;
   /** More about the block, between its note and its footer (the Agenda's tags). */
@@ -445,6 +474,7 @@ export function TimeblockEditCard({
   dateOf,
   minutesOf,
   toIso,
+  dayBounds,
   onOpenTask,
   onClose,
   children,
@@ -501,6 +531,24 @@ export function TimeblockEditCard({
   const applyTimes = (nextStart: number, nextEnd: number) => {
     if (timesFixed || nextEnd <= nextStart) return;
     void commands.moveBlock(block.id, toIso(date, nextStart), toIso(date, nextEnd));
+  };
+
+  /**
+   * All day on: the item moves to its day's header lane. Off: it takes a
+   * morning slot as long as the task's estimate (an hour without one), to be
+   * dragged or retimed from there.
+   */
+  const toggleAllDay = () => {
+    if (timesFixed) return;
+    if (block.allDay) {
+      const estimate = isTask ? allTasks.find((t) => t.task.id === block.taskId)?.schedulable.estimateMinutes : undefined;
+      const start = ALL_DAY_OFF_START_MIN;
+      const end = Math.min(24 * 60 - 1, start + (estimate && estimate > 0 ? estimate : 60));
+      void commands.moveBlock(block.id, toIso(date, start), toIso(date, end), false);
+    } else {
+      const { startsAt, endsAt } = dayBounds(date);
+      void commands.moveBlock(block.id, startsAt, endsAt, true);
+    }
   };
 
   return (
@@ -609,6 +657,20 @@ export function TimeblockEditCard({
           <Ic name="lock" />
           <span>{block.anchored ? 'Locked' : 'Lock'}</span>
         </button>
+        {!isBreak && (
+          <button
+            type="button"
+            className={`px-tb-toggle${block.allDay ? ' px-tb-toggle--on' : ''}`}
+            data-testid="tb-toggle-allday"
+            aria-pressed={block.allDay}
+            disabled={block.anchored}
+            onClick={toggleAllDay}
+            title={block.allDay ? 'Give it a time instead' : 'Schedule it for the whole day'}
+          >
+            <Ic name="cal" />
+            <span>All day</span>
+          </button>
+        )}
       </div>
 
       {pickingTask && !isTask && (
@@ -635,6 +697,10 @@ export function TimeblockEditCard({
         </label>
       )}
 
+      {block.allDay ? (
+        <div className="px-tb-hint" data-testid="tb-allday-meta">All day · {fmtDayHeading(date)}</div>
+      ) : (
+      <>
       <div className="px-tb-times">
         <label className="px-tb-time-field">
           <span className="px-tb-lbl">Start</span>
@@ -685,6 +751,8 @@ export function TimeblockEditCard({
             </button>
           ))}
         </div>
+      )}
+      </>
       )}
 
       <label className="px-tb-field">

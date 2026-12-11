@@ -163,6 +163,11 @@ export const scheduleBlockSchema = z.strictObject({
   blocks_others: z.boolean(),
   /** Planned duration in minutes when block_kind === 'break'. */
   planned_minutes: z.number().int().min(1).max(240).nullable(),
+  /**
+   * All-day item (0027): spans its day's local midnight → next midnight and is
+   * never busy time — the scheduler, clashes and time sums skip it.
+   */
+  all_day: z.boolean(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,

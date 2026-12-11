@@ -212,6 +212,22 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
       fields: { blocks_others: 0, note: 'Rescheduled' },
     });
   });
+  it('createBlock / moveBlock carry all_day to the server and the overlay (0/1); a plain move leaves it alone', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const id = await api.createBlock({ taskId: TASK, startsAt: '2026-06-28T04:00:00.000Z', endsAt: '2026-06-29T04:00:00.000Z', allDay: true });
+    expect(commands[0]).toMatchObject({ name: 'block.create', payload: { id, all_day: true } });
+    expect(effects[0]).toMatchObject({ table: 'schedule_blocks', op: 'insert', fields: expect.objectContaining({ all_day: 1 }) });
+
+    await api.moveBlock(id, '2026-06-28T13:00:00.000Z', '2026-06-28T14:00:00.000Z', false);
+    expect(commands[1]).toMatchObject({ name: 'block.move', payload: { id, all_day: false } });
+    expect(effects[1]).toMatchObject({ op: 'update', fields: { starts_at: '2026-06-28T13:00:00.000Z', ends_at: '2026-06-28T14:00:00.000Z', all_day: 0 } });
+
+    await api.moveBlock(id, '2026-06-28T15:00:00.000Z', '2026-06-28T16:00:00.000Z');
+    expect(commands[2]!.payload).not.toHaveProperty('all_day');
+    expect(effects[2]).toMatchObject({ fields: { starts_at: '2026-06-28T15:00:00.000Z', ends_at: '2026-06-28T16:00:00.000Z' } });
+    expect(effects[2]!.fields).not.toHaveProperty('all_day');
+  });
   it('updateSettings carries "Use this device’s timezone" to the server and the overlay (0/1)', async () => {
     const { store, commands, effects } = captureStore();
     await createCommands(store, ctx, deps()).updateSettings({ timezone_follow_device: false });

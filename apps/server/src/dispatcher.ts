@@ -866,6 +866,7 @@ export function createDispatcher(
           note: p.note ?? '',
           blocks_others: p.blocks_others ?? false,
           planned_minutes: p.planned_minutes ?? null,
+          all_day: p.all_day ?? false,
           status: 'committed',
           ...born,
         });
@@ -880,7 +881,11 @@ export function createDispatcher(
         const task = block!.task_id ? await loadNodeRow(tx, block!.task_id) : undefined;
         const bad = fromCheck(checkBlockMove(block!, p.id, task as CoreNode | undefined, p));
         if (bad) return bad;
-        const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, { starts_at: p.starts_at, ends_at: p.ends_at });
+        const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, {
+          starts_at: p.starts_at,
+          ends_at: p.ends_at,
+          ...(p.all_day !== undefined ? { all_day: p.all_day } : {}),
+        });
         if (Object.keys(win).length > 0) await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));
         return applied();
       }

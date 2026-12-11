@@ -77,6 +77,7 @@ const block = (
   note: opts.note ?? '',
   blocksOthers: opts.blocksOthers ?? true,
   plannedMinutes: opts.plannedMinutes ?? null,
+  allDay: false,
   startsAt: at(date, Math.floor(fromHour), Math.round((fromHour % 1) * 60)),
   endsAt: at(date, Math.floor(toHour), Math.round((toHour % 1) * 60)),
   status: 'committed',

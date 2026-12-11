@@ -74,6 +74,7 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
       title: schedule_blocks.title,
       blocks_others: schedule_blocks.blocks_others,
       planned_minutes: schedule_blocks.planned_minutes,
+      all_day: schedule_blocks.all_day,
       status: schedule_blocks.status,
       starts_at: schedule_blocks.starts_at,
       ends_at: schedule_blocks.ends_at,

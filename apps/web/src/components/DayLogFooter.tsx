@@ -73,7 +73,7 @@ export function DayLogFooter({
                     aria-label={s.blocks_others ? 'blocked-off time' : 'timeblock'}
                   />
                 )}
-                <span className="px-daylog-time px-num">{at(s.starts_at)}–{at(s.ends_at)}</span>
+                <span className="px-daylog-time px-num">{s.all_day ? 'All day' : `${at(s.starts_at)}–${at(s.ends_at)}`}</span>
                 {s.task_id !== null ? (
                   <TaskOpenLink
                     taskId={s.task_id}

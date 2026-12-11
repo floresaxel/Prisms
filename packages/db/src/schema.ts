@@ -179,6 +179,8 @@ export const schedule_blocks = pgTable(
     note: text('note').notNull().default(''),
     blocks_others: boolean('blocks_others').notNull().default(false),
     planned_minutes: smallint('planned_minutes'),
+    // all-day item: spans local midnight → next midnight, never busy time (0027)
+    all_day: boolean('all_day').notNull().default(false),
     // recurrence (habit-generated blocks)
     rrule: text('rrule'),
     status: text('status').$type<BlockStatus>().notNull().default('committed'),
