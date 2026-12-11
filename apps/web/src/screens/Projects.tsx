@@ -1,72 +1,412 @@
 /**
- * Projects hub (web redesign W1/W5) — one screen hosting Web / Board /
- * Timeline / Graph / Decisions under hash tabs (`#web|#board|#timeline|#graph|#decisions`).
- * W5 adds a SHARED scope picker (a project, or "All projects"): it focuses Web,
- * filters Board (Kanban), and scopes Timeline (Gantt) + Graph (Flowchart) to that
- * project; Decisions is scope-independent, so the picker hides there. Old flat
- * routes redirect into these hashes on boot (App.tsx).
+ * Projects screen (Plan › Projects) — the projects themselves (never their task
+ * checklists), through four tabs:
  *
- * The Roadmap tab left for its own Plan route (Plan › Roadmap), where a roadmap
- * is managed rather than just drawn; `/projects#roadmap` redirects there.
+ *   • Gallery    a card per project, grouped by vision or state.
+ *   • Landscape  every project plotted by completion against effort left, time
+ *                invested or leverage, with the links between projects.
+ *   • Timeline   project windows on a calendar, with milestones and the now line.
+ *   • Decisions  the weighted priority matrix.
+ *
+ * The page works like the rest of Prisms: the tabs sit in the tab row and blur
+ * across on a switch (the filter row rides inside the panel, so it blurs with
+ * it); clicking a project anywhere opens its details card — the same centred
+ * card a task opens — where every part of the project can be edited.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { Ic, useNodeTree, type CommandContext } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import {
+  asEpochMillis,
+  childrenOf,
+  initialSortOrder,
+  sortOrderBetween,
+  type Instant,
+} from '@prisms/core';
+import {
+  Ic,
+  Skeleton,
+  useCommands,
+  useDecisionBoards,
+  useDependencyEdges,
+  useFactContext,
+  useIsHydrated,
+  useNodeTree,
+  useProjectLoggedMinutes,
+  visionColorOf,
+  visionHex,
+  type CommandContext,
+} from '@prisms/ui';
 
 import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
+import { NewProjectDialog, type NewProjectPayload } from '../components/NewProjectDialog';
+import { PageActions, PageHead } from '../components/PageHead';
+import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
+import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
+import { ProjectLandscape } from '../components/ProjectLandscape';
+import { ProjectTimeline } from '../components/ProjectTimeline';
+import { useRunningTaskIds } from '../components/RunningDot';
+import { VisionMark } from '../components/VisionMark';
+import { buildProjectsPortfolio, filterProjects, type ProjectStanding } from '../projects-model';
+import { useTodayDate } from '../use-today-date';
+import { shortMinutes } from '../vision-shape';
 import { DecisionBoard } from './DecisionBoard';
-import { Flowchart } from './Flowchart';
-import { Gantt } from './Gantt';
-import { Kanban } from './Kanban';
-import { ProjectWeb } from './ProjectWeb';
 
 const TABS: readonly TabSpec[] = [
-  { key: 'web', label: 'Web', icon: 'web' },
-  { key: 'board', label: 'Board', icon: 'cols' },
+  { key: 'gallery', label: 'Gallery', icon: 'grid' },
+  { key: 'landscape', label: 'Landscape', icon: 'scatter' },
   { key: 'timeline', label: 'Timeline', icon: 'gantt' },
-  { key: 'graph', label: 'Graph', icon: 'net' },
   { key: 'decisions', label: 'Decisions', icon: 'scale' },
 ];
 
-/** Tabs that bring their own scoping and so hide the shared project picker. */
-const UNSCOPED = new Set(['decisions']);
+const STANDING_FILTERS: readonly { value: 'all' | 'open' | ProjectStanding; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'open', label: 'Open' },
+  { value: 'active', label: 'In progress' },
+  { value: 'blocked', label: 'Blocked' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'done', label: 'Finished' },
+];
 
-export function Projects({ ctx }: { ctx: CommandContext }) {
-  const [tab, select, panelRef] = useHashTab(TABS, 'web');
+const GROUP_MODES: readonly { value: GalleryGroupMode; label: string }[] = [
+  { value: 'vision', label: 'Vision' },
+  { value: 'standing', label: 'State' },
+  { value: 'none', label: 'None' },
+];
+
+export function Projects({
+  ctx,
+  onNavigate,
+}: {
+  ctx: CommandContext;
+  onNavigate?: (href: string) => void;
+}) {
+  const [tab, selectTab, panelRef] = useHashTab(TABS, 'gallery');
   const tree = useNodeTree();
-  const projects = useMemo(
-    () => [...tree.byId.values()].filter((n) => n.node_type === 'project').sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)),
-    [tree],
+  const edges = useDependencyEdges();
+  const factContext = useFactContext();
+  const commands = useCommands(ctx);
+  const hydrated = useIsHydrated();
+  const loggedMinutes = useProjectLoggedMinutes();
+  const runningTaskIds = useRunningTaskIds();
+  const boards = useDecisionBoards();
+  const todayDate = useTodayDate();
+
+  const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
+  useEffect(() => {
+    const t = setInterval(() => setNow(asEpochMillis(Date.now())), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Priority scores from the first decision board, when there is one
+  const priorityScores = useMemo(() => {
+    const first = boards[0];
+    if (!first) return undefined;
+    return new Map(first.ranking.map((r) => [r.project.id, r.priority]));
+  }, [boards]);
+
+  const portfolio = useMemo(
+    () =>
+      buildProjectsPortfolio({
+        tree,
+        edges,
+        loggedMinutes,
+        runningTaskIds,
+        priorityScores,
+        todayDate,
+        factContext,
+        now,
+      }),
+    [tree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate, factContext, now],
   );
-  const [scope, setScope] = useState<string>(''); // '' = All projects (persists across tabs)
+
+  // Filters & view state
+  const [visionFilter, setVisionFilter] = useState<string>('');
+  const [standingFilter, setStandingFilter] = useState<'all' | 'open' | ProjectStanding>('all');
+  const [tagFilter, setTagFilter] = useState<string>('');
+  const [query, setQuery] = useState<string>('');
+  const [groupBy, setGroupBy] = useState<GalleryGroupMode>('vision');
+
+  // The project whose details card is open (`?p=<id>` opens one on arrival)
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('p');
+    } catch {
+      return null;
+    }
+  });
+  const selected = selectedId ? (portfolio.byId.get(selectedId) ?? null) : null;
+
+  // Create-project dialog state
+  const [creating, setCreating] = useState(false);
+  const [defaultRoadmapId, setDefaultRoadmapId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const openCreate = (roadmapId?: string | null) => {
+    setDefaultRoadmapId(roadmapId ?? null);
+    setCreating(true);
+  };
+
+  async function handleCreateProject(values: NewProjectPayload) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const last = childrenOf(tree, values.roadmapId).at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      const id = await commands.createProject({
+        roadmapId: values.roadmapId,
+        title: values.title,
+        sortOrder,
+        description: values.description,
+        startDate: values.startDate,
+        dueDate: values.dueDate,
+        estimateMinutes: values.estimateMinutes,
+        attributes: values.attributes,
+      });
+      setCreating(false);
+      setSelectedId(id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filtered = useMemo(
+    () =>
+      filterProjects(portfolio.projects, {
+        visionId: visionFilter || null,
+        standing: standingFilter,
+        tag: tagFilter || null,
+        query,
+      }),
+    [portfolio.projects, visionFilter, standingFilter, tagFilter, query],
+  );
+
+  const hasFilters = Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
+  const open = (id: string) => setSelectedId(id);
+
+  if (portfolio.totals.total === 0 && !hydrated) {
+    return <Skeleton testId="projects-skeleton" rows={4} />;
+  }
 
   return (
-    <section>
+    <section className="px-pj" data-testid="projects-screen">
       <PageHead>
         <h1>Projects</h1>
-        {!UNSCOPED.has(tab) && (
-          <label className="px-scope">
-            <Ic name="layers" />
-            <select data-testid="projects-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="">All projects</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.title}</option>
-              ))}
-            </select>
-          </label>
+        {portfolio.totals.total > 0 && (
+          <span className="px-page-sub" data-testid="pj-summary">
+            {portfolio.totals.total} project{portfolio.totals.total === 1 ? '' : 's'}
+            {portfolio.totals.active > 0 && ` · ${portfolio.totals.active} in progress`}
+            {portfolio.totals.blocked > 0 && ` · ${portfolio.totals.blocked} blocked`}
+            {portfolio.totals.done > 0 && ` · ${portfolio.totals.done} finished`}
+            {portfolio.totals.loggedMinutes > 0 && ` · ${shortMinutes(portfolio.totals.loggedMinutes)} logged`}
+          </span>
         )}
+        <PageActions>
+          <button
+            type="button"
+            className="px-btn px-btn--primary"
+            data-testid="pj-new-btn"
+            disabled={busy}
+            onClick={() => openCreate()}
+          >
+            <Ic name="plus" /> New project
+          </button>
+        </PageActions>
       </PageHead>
 
-      <TabBar tabs={TABS} active={tab} onSelect={select} />
-
-      <div ref={panelRef} role="tabpanel">
-        {tab === 'web' && <ProjectWeb ctx={ctx} projectId={scope || null} onSelectProject={setScope} />}
-        {tab === 'board' && <Kanban ctx={ctx} projectId={scope || null} />}
-        {tab === 'timeline' && <Gantt projectId={scope || null} />}
-        {tab === 'graph' && <Flowchart ctx={ctx} rootId={scope || null} />}
-        {tab === 'decisions' && <DecisionBoard ctx={ctx} />}
+      <div className="px-tabs-row">
+        <TabBar tabs={TABS} active={tab} onSelect={selectTab} />
       </div>
+
+      <div ref={panelRef} role="tabpanel" className="px-pj-stage">
+        {tab !== 'decisions' && portfolio.totals.total > 0 && (
+          <div className="px-pj-filters" data-testid="pj-filters">
+            <div className="px-vd-units" role="radiogroup" aria-label="Show projects">
+              {STANDING_FILTERS.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={standingFilter === s.value}
+                  className={`px-vd-unit${standingFilter === s.value ? ' px-vd-unit--on' : ''}`}
+                  data-testid={`pj-filter-standing-${s.value}`}
+                  onClick={() => setStandingFilter(s.value)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {portfolio.visions.length > 1 && (
+              <div className="px-pj-chips" role="group" aria-label="Vision">
+                {portfolio.visions.map((v) => {
+                  const on = visionFilter === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`px-pj-chip${on ? ' px-pj-chip--on' : ''}`}
+                      aria-pressed={on}
+                      data-testid={`pj-filter-vision-${v.id}`}
+                      onClick={() => setVisionFilter(on ? '' : v.id)}
+                    >
+                      <VisionMark hex={visionHex(visionColorOf(v))} />
+                      {v.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {portfolio.allTags.length > 0 && (
+              <div className="px-pj-chips" role="group" aria-label="Tag">
+                {portfolio.allTags.slice(0, 8).map((t) => {
+                  const on = tagFilter === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`px-pj-chip${on ? ' px-pj-chip--on' : ''}`}
+                      aria-pressed={on}
+                      data-testid={`pj-filter-tag-${t}`}
+                      onClick={() => setTagFilter(on ? '' : t)}
+                    >
+                      #{t}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {hasFilters && (
+              <button
+                type="button"
+                className="px-btn px-btn--sm px-btn--ghost"
+                data-testid="pj-clear-filters"
+                onClick={() => {
+                  setVisionFilter('');
+                  setStandingFilter('all');
+                  setTagFilter('');
+                  setQuery('');
+                }}
+              >
+                Reset
+              </button>
+            )}
+
+            <span className="px-grow" />
+
+            {tab === 'gallery' && (
+              <div className="px-pj-group-by">
+                <span>Group</span>
+                <div className="px-vd-units" role="radiogroup" aria-label="Group projects by" data-testid="pj-groupby">
+                  {GROUP_MODES.map((g) => (
+                    <button
+                      key={g.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={groupBy === g.value}
+                      className={`px-vd-unit${groupBy === g.value ? ' px-vd-unit--on' : ''}`}
+                      data-testid={`pj-groupby-${g.value}`}
+                      onClick={() => setGroupBy(g.value)}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <label className="px-pj-search">
+              <Ic name="search" />
+              <input
+                type="search"
+                data-testid="pj-search"
+                aria-label="Find a project"
+                placeholder="Find a project"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+
+        {tab === 'decisions' ? (
+          <DecisionBoard ctx={ctx} onSelectProject={open} />
+        ) : portfolio.totals.total === 0 ? (
+          <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
+            <p>
+              No projects yet. A project sits under a roadmap, has a clear finish line and a window, and gathers the
+              work that moves a vision forward.
+            </p>
+            {portfolio.roadmaps.length > 0 ? (
+              <button
+                type="button"
+                className="px-btn px-btn--primary"
+                data-testid="pj-empty-new-btn"
+                disabled={busy}
+                onClick={() => openCreate()}
+              >
+                <Ic name="plus" /> New project
+              </button>
+            ) : (
+              onNavigate && (
+                <button
+                  type="button"
+                  className="px-btn px-btn--primary"
+                  onClick={() => onNavigate(portfolio.visions.length === 0 ? '/vision' : '/roadmap')}
+                >
+                  <Ic name={portfolio.visions.length === 0 ? 'pentagon' : 'route'} />
+                  {portfolio.visions.length === 0 ? 'Create a vision first' : 'Create a roadmap first'}
+                </button>
+              )
+            )}
+          </div>
+        ) : (
+          <>
+            {tab === 'gallery' && (
+              <ProjectGallery
+                projects={filtered}
+                visions={portfolio.visions}
+                roadmaps={portfolio.roadmaps}
+                groupBy={groupBy}
+                selectedId={selected?.id ?? null}
+                todayDate={todayDate}
+                onSelect={open}
+                onAddInVision={(rid) => openCreate(rid)}
+              />
+            )}
+            {tab === 'landscape' && (
+              <ProjectLandscape projects={filtered} links={portfolio.links} selectedId={selected?.id ?? null} onSelect={open} />
+            )}
+            {tab === 'timeline' && (
+              <ProjectTimeline projects={filtered} todayDate={todayDate} selectedId={selected?.id ?? null} onSelect={open} />
+            )}
+          </>
+        )}
+      </div>
+
+      {/* The project's details card: opens over the page from anywhere on the tab */}
+      <ProjectDetailPanel
+        project={selected}
+        portfolio={portfolio}
+        tree={tree}
+        todayDate={todayDate}
+        commands={commands}
+        onSelectProject={open}
+        onClose={() => setSelectedId(null)}
+        onNavigate={onNavigate}
+      />
+
+      <NewProjectDialog
+        open={creating}
+        busy={busy}
+        visions={portfolio.visions}
+        roadmaps={portfolio.roadmaps}
+        defaultRoadmapId={defaultRoadmapId}
+        onClose={() => setCreating(false)}
+        onCreate={(values) => void handleCreateProject(values)}
+        onNavigate={onNavigate}
+      />
     </section>
   );
 }

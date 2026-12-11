@@ -108,8 +108,8 @@ test('habit CRUD: create, edit (daily target), delete through the UI', async ({ 
   await expect(page.getByTestId('habits')).not.toContainText('Read');
 });
 
-test('kanban: dragging a card to another day re-dates it and persists', async ({ page }) => {
-  await register(page, 'kanban');
+test('projects: editing project dates in the details panel moves it onto Timeline and persists', async ({ page }) => {
+  await register(page, 'proj-dates');
 
   const ids = { vision: randomUUID(), roadmap: randomUUID(), project: randomUUID(), task: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -118,34 +118,32 @@ test('kanban: dragging a card to another day re-dates it and persists', async ({
       commands: [
         cmd('node.create', { id: ids.vision, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
         cmd('node.create', { id: ids.roadmap, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.vision }),
-        cmd('node.create', { id: ids.project, node_type: 'project', title: 'Project', sort_order: 'a0', parent_id: ids.roadmap }),
-        // no due_date → starts in the backlog column
-        cmd('node.create', { id: ids.task, node_type: 'task', title: 'Move Me', sort_order: 'a0', parent_id: ids.project, estimate_minutes: 30 }),
+        cmd('node.create', { id: ids.project, node_type: 'project', title: 'Ship v2', sort_order: 'a0', parent_id: ids.roadmap }),
+        cmd('node.create', { id: ids.task, node_type: 'task', title: 'Build core', sort_order: 'a0', parent_id: ids.project, estimate_minutes: 30 }),
       ],
     },
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'board');
-  const card = page.getByTestId(`kanban-card-${ids.task}`);
+  await goto(page, 'gallery');
+  const card = page.getByTestId(`pj-card-${ids.project}`);
   await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.click();
 
-  // it starts in the backlog (first column)
-  const backlog = page.locator('.px-kanban-col').nth(0);
-  await expect(backlog.getByTestId(`kanban-card-${ids.task}`)).toBeVisible();
+  await expect(page.getByTestId('pj-detail-panel')).toBeVisible();
+  await page.getByTestId('pj-detail-start').fill('2026-06-01');
+  await page.getByTestId('pj-detail-due').fill('2026-07-15');
+  // the details card sits over the page: close it (Ok) before using the tabs
+  await page.getByTestId('pj-detail-done').click();
+  await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
-  // drag it to the "tomorrow" column (backlog, today, +1 → index 2)
-  const tomorrow = page.locator('.px-kanban-col').nth(2);
-  await card.hover();
-  await page.mouse.down();
-  await tomorrow.hover();
-  await page.mouse.up();
+  // switch to Timeline — the project now sits as a bar on the calendar runway
+  await goto(page, 'timeline');
+  await page.getByTestId('pj-tl-scale-fit').click();
+  await expect(page.getByTestId(`pj-tl-bar-${ids.project}`)).toBeVisible();
 
-  // it moved out of the backlog into the tomorrow column
-  await expect(tomorrow.getByTestId(`kanban-card-${ids.task}`)).toBeVisible();
-  await expect(backlog.getByTestId(`kanban-card-${ids.task}`)).toHaveCount(0);
-
-  // …and the re-dating persists across a reload (local OPFS + synced)
+  // …and the dates persist across a reload (local OPFS + synced)
   await page.reload();
-  await expect(page.locator('.px-kanban-col').nth(2).getByTestId(`kanban-card-${ids.task}`)).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('pj-tl-scale-fit').click();
+  await expect(page.getByTestId(`pj-tl-bar-${ids.project}`)).toBeVisible({ timeout: 20_000 });
 });

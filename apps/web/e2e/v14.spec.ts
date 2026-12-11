@@ -75,15 +75,14 @@ test('warm revisit: Decisions / Habits / Flowchart return prior rows with no emp
   await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
   await expect(page.getByText('No habits yet')).toHaveCount(0);
 
-  // ── Flowchart (diagram_* screen-local + provider tree) ─────────────────────
-  await goto(page, 'graph');
-  await page.getByTestId('projects-scope').selectOption(ids.p);
-  await expect(page.getByTestId(`flow-node-${ids.t}`)).toBeVisible({ timeout: 30_000 });
+  // ── Projects Gallery (provider tree + decision scores) ─────────────────────
+  await goto(page, 'gallery');
+  await expect(page.getByTestId(`pj-card-${ids.p}`)).toBeVisible({ timeout: 30_000 });
   await goto(page, 'myday');
-  await goto(page, 'graph');
-  await page.getByTestId('projects-scope').selectOption(ids.p);
-  await expect(page.getByTestId(`flow-node-${ids.t}`)).toBeVisible();
-  await expect(page.getByTestId('edge-skeleton')).toHaveCount(0);
+  await goto(page, 'gallery');
+  await expect(page.getByTestId(`pj-card-${ids.p}`)).toBeVisible();
+  await expect(page.getByTestId('projects-skeleton')).toHaveCount(0);
+  await expect(page.getByTestId('projects-empty')).toHaveCount(0);
 });
 
 test('fresh account: confirmed-empty screens render the empty branch (not a stuck skeleton) after sync', async ({ page }) => {

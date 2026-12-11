@@ -204,6 +204,8 @@ vi.mock('@prisms/ui', async (importOriginal) => {
       return store.cachedFacts;
     },
     useRunningTimers: () => ({ timers: [], splitWays: 0 }),
+    useProjectLoggedMinutes: () => new Map(),
+    useDecisionBoards: () => [],
     useCommands: () => commandSpies,
   };
 });
@@ -276,42 +278,39 @@ afterEach(() => {
   store.listeners.clear();
 });
 
-describe('Projects hub — Web default first tab & scope handling', () => {
-  it('opens Web as the default first tab and preserves Board / Timeline / Graph / Decisions tabs', () => {
+describe('Projects hub — project-first studio tabs & inline details editor', () => {
+  it('opens Gallery by default, opens project details on click, and switches across Landscape / Timeline / Decisions', () => {
     const { alpha, beta } = seedFixture();
     render(createElement(Projects, { ctx: CTX }));
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((el) => el.textContent?.trim())).toEqual([
-      'Web',
-      'Board',
+      'Gallery',
+      'Landscape',
       'Timeline',
-      'Graph',
       'Decisions',
     ]);
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
 
-    // Graceful "All projects" handling: shows Alpha Launch + quick project switcher pills
-    const web = screen.getByTestId('project-web');
-    expect(web.dataset.projectId).toBe(alpha.id);
-    expect(screen.getByTestId('web-project-pills')).toBeTruthy();
+    // Shows project cards (not task boards) and opens details panel on click
+    expect(screen.getByTestId('pj-gallery')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`pj-card-${alpha.id}`));
+    expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(alpha.id);
 
-    // Switching via pill updates both Web and top projects-scope select
-    fireEvent.click(screen.getByTestId(`web-project-pill-${beta.id}`));
-    expect(screen.getByTestId('project-web').dataset.projectId).toBe(beta.id);
-    expect((screen.getByTestId('projects-scope') as HTMLSelectElement).value).toBe(beta.id);
+    // Switching tabs preserves project-first lenses
+    fireEvent.click(screen.getByTestId('tab-landscape'));
+    expect(screen.getByTestId('pj-landscape')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`pj-land-node-${beta.id}`));
+    expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(beta.id);
 
-    // Existing tabs still work
-    fireEvent.click(screen.getByTestId('tab-board'));
-    expect(screen.getByTestId('mock-kanban')).toBeTruthy();
     fireEvent.click(screen.getByTestId('tab-timeline'));
-    expect(screen.getByTestId('mock-gantt')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('tab-graph'));
-    expect(screen.getByTestId('mock-flowchart')).toBeTruthy();
+    expect(screen.getByTestId('pj-timeline')).toBeTruthy();
+
     fireEvent.click(screen.getByTestId('tab-decisions'));
     expect(screen.getByTestId('mock-decisions')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('tab-web'));
-    expect(screen.getByTestId('project-web')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('tab-gallery'));
+    expect(screen.getByTestId('pj-gallery')).toBeTruthy();
   });
 });
 
