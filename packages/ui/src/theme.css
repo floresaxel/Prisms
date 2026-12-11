@@ -1311,6 +1311,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* the same rule as a block's text: one small centred line when a full one would be cut */
 .px-cal-entry-title { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-cal-entry--compact { padding-top: 0; padding-bottom: 0; font-size: 10px; line-height: 12px; display: flex; align-items: center; }
+/* a session being logged now: the same dashed record, in blue, and it opens its task */
+.px-cal-entry--live { background: var(--px-blue-bg); border-color: var(--px-blue); color: var(--px-blue-deep); cursor: pointer; user-select: none; }
+/* the live dot inside a grid item's one-line title */
+.px-cal-entry-title .px-rdot, .px-cal-block-title .px-rdot, .px-cal-allday-item .px-rdot { margin-right: 5px; vertical-align: -1px; }
 
 /* Mid-drag each column takes the pointer; it draws nothing of its own, so the
    week stays as it was apart from the stripes and the one outline below. */

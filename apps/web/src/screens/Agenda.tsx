@@ -13,7 +13,8 @@
  * Committed blocks drag to move; anchored blocks show a lock and refuse the drag
  * (I7). Suggested blocks render dashed with accept/reject (§2.6); blocks whose
  * ancestry reaches no vision render dark grey (§12.2); past time_entries are a
- * faint history layer.
+ * faint history layer, and each running timer is a blue entry growing down to
+ * the now line, led by the pulsing live dot — as is today's block of its task.
  *
  * Drag is pointer-based (mousedown→mouseup) rather than HTML5 DnD so the live
  * window-hint state is observable mid-drag and it drives reliably in tests.
@@ -41,6 +42,7 @@ import {
   epochMillisToIso,
   expandWindows,
   initialSortOrder,
+  isoToEpochMillis,
   localInstant,
   sortOrderBetween,
   validWindowsFor,
@@ -58,6 +60,7 @@ import {
   useCommands,
   useIsHydrated,
   useJournalMonths,
+  useRunningTimers,
   useTagCatalog,
   type AgendaBlock,
   type AgendaTask,
@@ -75,7 +78,7 @@ import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
-import { useRunningTaskIds } from '../components/RunningDot';
+import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { useOptionalTaskDetail } from '../components/TaskDetail';
@@ -593,6 +596,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const detail = useOptionalTaskDetail();
   const hydrated = useIsHydrated();
   const running = useRunningTaskIds(); // tasks with a live timer: a pulsing dot before the title in the lists
+  const { timers } = useRunningTimers(now);
+  /** The sessions being logged right now: each runs from its clock-in to the now line. */
+  const liveSessions = useMemo(
+    () =>
+      timers.map(({ entry, task }) => {
+        const startsAt = isoToEpochMillis(entry.started_at);
+        return {
+          id: entry.id,
+          taskId: entry.task_id,
+          title: task?.title ?? 'Task',
+          startsAt,
+          // `now` steps once a minute: a timer started since the last step has no length yet
+          endsAt: asEpochMillis(Math.max(now, startsAt)),
+        };
+      }),
+    [timers, now],
+  );
   const tz = agenda.input.timezone;
   const selectedBlock = agenda.blocks.find((b) => b.id === selectedBlockId) ?? null;
 
@@ -871,6 +891,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return { top, height, clipPx: top - rawTop };
   }
 
+  /** Today's block of a task whose timer is running wears the live dot; its blocks on other days do not. */
+  const isLive = (b: AgendaBlock, date: string) =>
+    date === todayDate && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+
+  /**
+   * Where a running session sits on `date`. Unlike a finished entry (drawn on the
+   * day it began) it also shows on every day it has run into, from that day's top,
+   * so a timer left on past midnight is still there under today's now line.
+   */
+  function placeLive(start: Instant, end: Instant, date: string) {
+    const dayStart = localInstant(date, GRID_START_HOUR, tz);
+    if (end < dayStart) return null; // a day it has not reached
+    return place(asEpochMillis(Math.max(start, dayStart)), end, date);
+  }
+
   /** A day column's width right now, less the block's side margins. */
   function dayColumnWidth(): number {
     const col = calRef.current?.querySelector<HTMLElement>('.px-cal-days > .px-cal-col');
@@ -1060,11 +1095,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return map;
   }, [timedBlocks, blockingSpans, dayHours]);
 
-  /** Overlapping blocks share the column instead of hiding one another. */
-  const lanes = useMemo(
-    () => laneLayout(timedBlocks.map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }))),
-    [timedBlocks],
-  );
+  /**
+   * Overlapping blocks share the column instead of hiding one another. So do the
+   * running sessions, and any logged entry that ran alongside one (split focus),
+   * which the session would otherwise cover.
+   */
+  const lanes = useMemo(() => {
+    const beside = agenda.entries.filter((e) => liveSessions.some((s) => e.startsAt < s.endsAt && s.startsAt < e.endsAt));
+    return laneLayout([...timedBlocks, ...liveSessions, ...beside].map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })));
+  }, [timedBlocks, liveSessions, agenda.entries]);
+
+  /** A logged item's sides: its lane, inside the column's 3px margins. */
+  const entrySides = (id: string): CSSProperties => {
+    const { lane, lanes: laneCount } = lanes.get(id) ?? { lane: 0, lanes: 1 };
+    return {
+      left: `calc(${(lane / laneCount) * 100}% + 3px)`,
+      right: `calc(${((laneCount - lane - 1) / laneCount) * 100}% + 3px)`,
+    };
+  };
 
   /**
    * Where the dragged item actually fits, per day column, as one merged shape
@@ -1279,7 +1327,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function startDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
     if (e.button !== 0 || drag || resize) return;
     const t = e.target as HTMLElement;
-    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry') !== null;
+    const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry:not(.px-cal-entry--live)') !== null;
     if (!empty) return;
     e.preventDefault(); // no text selection while sizing — and focus stays put, so…
     settleDraft(); // …a draft being named is kept, not dropped
@@ -1527,6 +1575,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     }}
                   >
                     {b.anchored && <span aria-label="anchored">🔒 </span>}
+                    <RunningDot running={isLive(b, date)} />
                     {b.title}
                   </div>
                 ))}
@@ -1600,10 +1649,43 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     <div
                       key={e.id}
                       className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
-                      style={{ top: p.top, height: p.height }}
+                      style={{ top: p.top, height: p.height, ...entrySides(e.id) }}
                       title={`${e.title} (logged${e.split ? ', split' : ''}${e.edited ? ', edited' : ''})`}
                     >
                       {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
+                    </div>
+                  );
+                })}
+
+                {/* the sessions being logged now: clocked in, growing to the now line */}
+                {liveSessions.map((s) => {
+                  const p = placeLive(s.startsAt, s.endsAt, date);
+                  if (p === null) return null;
+                  return (
+
+                    <div
+                      key={s.id}
+                      className={`px-cal-entry px-cal-entry--live${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
+                      data-testid={tid(`live-session-${s.id}`)}
+                      role="button"
+                      tabIndex={0}
+                      title={`${s.title} (clocked in)`}
+                      style={{ top: p.top, height: p.height, ...entrySides(s.id) }}
+                      onMouseDown={(e) => {
+                        if (e.button === 0) settleDraft();
+                      }}
+                      onClick={() => detail?.open(s.taskId)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          detail?.open(s.taskId);
+                        }
+                      }}
+                    >
+                      <span className="px-cal-entry-title">
+                        <RunningDot running />
+                        {s.title}
+                      </span>
                     </div>
                   );
                 })}
@@ -1701,6 +1783,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                             </span>
                           )}
                           {b.anchored && <span aria-label="anchored">🔒 </span>}
+                          <RunningDot running={isLive(b, date)} />
                           {b.title}
                         </span>
                       )}
