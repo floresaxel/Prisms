@@ -495,6 +495,52 @@ describe('opening a card in place', () => {
   });
 });
 
+describe('switching layouts glides, as the canvas does', () => {
+  // motion on: jsdom has no matchMedia, which reads as "skip it"
+  let before: typeof window.matchMedia;
+  beforeEach(() => {
+    before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false })) as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = before;
+  });
+  const glide = () => document.querySelector('.px-rf-glide');
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 600)));
+
+  it('carries every card across, drawing the links from them, then hands back to the layout', async () => {
+    const { ids } = setup();
+    const key = `${ids.p3.id}>${ids.p4.id}`;
+    expect(screen.getByTestId(`rf-link-${key}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.getByTestId('rf').getAttribute('data-layout')).toBe('free');
+    // under way: its own layer draws the links, the layout's wait, and each card is on the move
+    expect(glide()?.querySelectorAll('path').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId(`rf-link-${key}`)).toBeNull();
+    expect(screen.getByTestId(`rf-fcard-${ids.p3.id}`).style.transform).toMatch(/^translate\(/);
+    await settle();
+    expect(glide()).toBeNull();
+    expect(screen.getByTestId(`rf-link-${key}`)).toBeTruthy();
+    const card = screen.getByTestId(`rf-fcard-${ids.p3.id}`);
+    expect([card.style.transform, card.style.width, card.style.height]).toEqual(['', '', '']);
+    // and back again the same way
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(glide()).not.toBeNull();
+    await settle();
+    expect(glide()).toBeNull();
+    expect(screen.getByTestId(`rf-link-${key}`)).toBeTruthy();
+  });
+
+  it('lands at once when the board is pressed on the way', () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(glide()).not.toBeNull();
+    fireEvent.pointerDown(document.querySelector('.px-rf-scroll')!);
+    expect(glide()).toBeNull();
+    expect(screen.getByTestId(`rf-fcard-${ids.p3.id}`).style.transform).toBe('');
+  });
+});
+
 describe('a card on its way open and shut', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());

@@ -128,13 +128,17 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-brand-lbl,
 .px-navlink-lbl,
 .px-nav-badge,
+.px-sidebar-user .px-avatar,
 .px-sidebar-email,
 .px-sidebar-actions {
   transition: opacity var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
 }
+/* The rail's foot is its divider and Settings alone, as the canvas mockup draws it:
+   the account fades out with the words, avatar and all, and back in as it opens. */
 .px-sidebar--rail .px-brand-lbl,
 .px-sidebar--rail .px-navlink-lbl,
 .px-sidebar--rail .px-nav-badge,
+.px-sidebar--rail .px-sidebar-user .px-avatar,
 .px-sidebar--rail .px-sidebar-email,
 .px-sidebar--rail .px-sidebar-actions {
   opacity: 0;
@@ -156,7 +160,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
 @media (prefers-reduced-motion: reduce) {
   .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
-  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-email, .px-sidebar-actions { transition: none; }
+  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
    tile around them would put a second shape in the corner. Still a 22px box, so
