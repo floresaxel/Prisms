@@ -92,7 +92,8 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await row.hover();
     await page.mouse.down();
     await expect(page.locator('.px-cal-drop').first()).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('allday-1').hover();
+    // an empty lane is no more than its border: aim at the day's name, the header takes the drop
+    await page.getByTestId('day-head-1').hover();
     await page.mouse.up();
     const lane1 = page.getByTestId('allday-1');
     await expect(lane1.locator('.px-cal-allday-item', { hasText: 'Whole Day Task' })).toBeVisible();
