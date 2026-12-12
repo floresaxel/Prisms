@@ -206,6 +206,11 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
    browser's own bar, which therefore runs along the nav's foot. Only the rail overflows
    (its hidden words and counts keep their width), so only the rail draws it: ◂ ● ▸. */
 .px-nav-in { box-sizing: border-box; min-height: 100%; padding: 0 4px; overflow-x: auto; overflow-y: hidden; }
+/* The mockup's rail overflows by its count badges (68px of content in 43px of room);
+   an account with no counts would have none, and no bar. This keeps the content at the
+   mockup's width whatever is counted: it fits the open column, and on the rail it is
+   the overflow the bar shows (its thumb growing as the column opens, gone once it fits). */
+.px-nav-in::after { content: ''; display: block; width: 60px; height: 0; }
 /* In a very short window the nav still scrolls (wheel, touch, keyboard) — it just never draws a bar. */
 .px-nav::-webkit-scrollbar { display: none; }
 /* Scroll cue: with the bar gone, the edge that has more behind it fades into the

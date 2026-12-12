@@ -180,7 +180,8 @@ interface SidebarState {
   /** A shut rail the pointer may open: CSS `:hover` opens its look at once. */
   hoverable: boolean;
   togglePin: () => void;
-  setHovering: (on: boolean) => void;
+  /** The pointer arrived (`at`: where the arriving event says it is) or left. */
+  setHovering: (on: boolean, at?: { x: number; y: number }) => void;
   setFocused: (on: boolean) => void;
   /** The sidebar itself, so the peek can check the pointer is really on it. */
   asideRef: RefObject<HTMLElement | null>;
@@ -311,8 +312,16 @@ function useSidebar(): SidebarState {
         setArmed(false);
       }
     },
-    setHovering: (on: boolean) => {
-      if (on && pointerOff()) return; // an entry from nowhere: it was never really here
+    setHovering: (on: boolean, at?: { x: number; y: number }) => {
+      if (on) {
+        // Straight after unpinning, an entry is the browser re-reporting a pointer that
+        // never moved (the pin unmounted under it): it is not an arrival.
+        if (!armedRef.current) return;
+        // `mouseenter` comes BEFORE the `mousemove` that brought the pointer here, so the
+        // last recorded position is where it came FROM: take where this event says it is.
+        if (at) lastPointer.current = at;
+        if (pointerOff()) return; // an entry from nowhere: it was never really here
+      }
       startTransition(() => setHovering(on));
       if (!on) setArmed(true); // a real leave: the next entry may open it
     },
@@ -578,7 +587,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         data-state={rail ? 'rail' : peeking ? 'peek' : 'open'}
         data-pinned={pinned ? 'true' : 'false'}
         // the peek's whole input: resting here opens it, leaving closes it again
-        onMouseEnter={() => setHovering(true)}
+        onMouseEnter={(e) => setHovering(true, { x: e.clientX, y: e.clientY })}
         onMouseLeave={() => setHovering(false)}
         // The brand mark is the one thing here that does NOT peek. It is the
         // rail's explicit way open, and a focus peek would open the sidebar the

@@ -74,6 +74,16 @@ const navlink = () => document.querySelector('.px-navlink') as HTMLElement;
 const markExpand = () => screen.queryByTestId('brand-expand');
 const markHome = () => screen.queryByTestId('brand-home');
 
+/**
+ * Unpin, and walk the pointer away as a person does: right after the press the rail
+ * ignores entries until the pointer has really left (the pin unmounting under a still
+ * pointer re-reports one).
+ */
+function unpinAndLeave() {
+  fireEvent.click(pin()!);
+  fireEvent.mouseLeave(aside());
+}
+
 /** Rest the pointer on the sidebar for `ms`, in one uninterrupted stay. */
 function hoverFor(ms: number) {
   fireEvent.mouseEnter(aside());
@@ -172,7 +182,7 @@ describe('a counted item, once the count has folded away', () => {
 });
 
 describe('resting the pointer on the rail', () => {
-  const collapse = () => fireEvent.click(pin()!);
+  const collapse = unpinAndLeave;
 
   it('opens it as the pointer arrives', () => {
     mount();
@@ -250,20 +260,27 @@ describe('resting the pointer on the rail', () => {
   });
 
   it('ignores an entry the pointer never made', () => {
-    // the pin unmounting under a still pointer reports a fresh entry, and once
-    // the rail has shrunk out from under it no leave follows: where the pointer
-    // really is decides
+    // the pin unmounting under a still pointer reports a fresh entry: right after
+    // unpinning, no entry counts until the pointer has really left
     mount();
     fireEvent.click(pin()!);
-    const box = { left: 0, top: 0, right: 52, bottom: 800, width: 52, height: 800, x: 0, y: 0 };
-    aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
-    fireEvent.mouseMove(window, { clientX: 900, clientY: 400 });
     hoverFor(PEEK_DELAY_MS * 3);
     expect(state()).toBe('rail');
     // …while one it did make still opens it
-    fireEvent.mouseMove(window, { clientX: 20, clientY: 300 });
     fireEvent.mouseLeave(aside());
-    hoverFor(PEEK_DELAY_MS);
+    fireEvent.mouseEnter(aside(), { clientX: 20, clientY: 300 });
+    expect(state()).toBe('peek');
+  });
+
+  it('reads where the pointer is from the entry itself, which comes before its move', () => {
+    // the browser fires mouseenter BEFORE the mousemove that brought the pointer, so the
+    // last move seen is where it came from (off the rail): the entry's own spot decides
+    mount();
+    unpinAndLeave();
+    const box = { left: 0, top: 0, right: 52, bottom: 800, width: 52, height: 800, x: 0, y: 0 };
+    aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 400 }); // last seen: off it
+    fireEvent.mouseEnter(aside(), { clientX: 20, clientY: 300 }); // arriving on it
     expect(state()).toBe('peek');
   });
 
@@ -271,11 +288,11 @@ describe('resting the pointer on the rail', () => {
     // a peek that opened on that phantom entry gets no leave either: a real
     // move anywhere off the sidebar is what counts
     mount();
-    fireEvent.click(pin()!);
+    unpinAndLeave();
     const box = { left: 0, top: 0, right: 211, bottom: 800, width: 211, height: 800, x: 0, y: 0 };
     aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
     fireEvent.mouseMove(window, { clientX: 100, clientY: 300 });
-    hoverFor(PEEK_DELAY_MS);
+    fireEvent.mouseEnter(aside(), { clientX: 100, clientY: 300 });
     expect(state()).toBe('peek');
     fireEvent.mouseMove(window, { clientX: 150, clientY: 500 }); // still on it
     expect(state()).toBe('peek');
@@ -300,20 +317,19 @@ describe('the pin holds on every screen', () => {
 });
 
 describe('opening on the pointer, in CSS, as the canvas mockup does', () => {
-  const collapse = () => fireEvent.click(pin()!);
+  const collapse = unpinAndLeave;
 
   it('marks a shut rail as one the pointer may open, so `:hover` opens its look at once', () => {
     mount();
     expect(aside().className).not.toContain('px-sidebar--hover'); // pinned open: nothing to open
-    collapse();
-    fireEvent.mouseLeave(aside()); // the unpinning click counted as leaving; this re-arms it
+    collapse(); // unpin, and the pointer walks away: re-armed
     expect(aside().className).toContain('px-sidebar--rail');
     expect(aside().className).toContain('px-sidebar--hover');
   });
 
   it('does not spring open under the pointer that just unpinned it, until it leaves', () => {
     mount();
-    collapse();
+    fireEvent.click(pin()!); // the pointer is still resting where the pin was
     expect(aside().className).not.toContain('px-sidebar--hover');
     fireEvent.mouseLeave(aside());
     expect(aside().className).toContain('px-sidebar--hover');
@@ -322,7 +338,6 @@ describe('opening on the pointer, in CSS, as the canvas mockup does', () => {
   it('marks a pointer peek, so it looks shut the moment the pointer is off it', () => {
     mount();
     collapse();
-    fireEvent.mouseLeave(aside());
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
     expect(aside().className).toContain('px-sidebar--ptr');
@@ -361,7 +376,7 @@ describe('the pin', () => {
   it('says what pressing it will do', () => {
     mount();
     expect(pin()!.getAttribute('title')).toContain('collapse');
-    fireEvent.click(pin()!);
+    unpinAndLeave();
     hoverFor(PEEK_DELAY_MS);
     expect(pin()!.getAttribute('aria-pressed')).toBe('false');
     expect(pin()!.getAttribute('title')).toContain('keep the sidebar expanded');
@@ -376,7 +391,7 @@ describe('the pin', () => {
 
   it('can be set from a peek, holding open what the pointer opened', () => {
     mount();
-    fireEvent.click(pin()!);
+    unpinAndLeave();
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
     fireEvent.click(pin()!);
@@ -389,7 +404,7 @@ describe('the pin', () => {
     // unpinning IS the collapse now, so re-arming beneath the pointer that just
     // pressed it would undo the press a beat later
     mount();
-    fireEvent.click(pin()!);
+    unpinAndLeave();
     fireEvent.mouseEnter(aside());
     act(() => void vi.advanceTimersByTime(PEEK_DELAY_MS));
     fireEvent.click(pin()!); // pin from the peek
@@ -403,7 +418,7 @@ describe('the pin', () => {
 describe('the brand mark', () => {
   // One mark, two jobs, decided by what the sidebar is already doing: shut, it
   // opens; open, there is nothing left to expand so it goes home.
-  const collapse = () => fireEvent.click(pin()!);
+  const collapse = unpinAndLeave;
 
   it('opens the sidebar when it is shut', () => {
     mount({ brandHref: HOME });
@@ -578,7 +593,7 @@ describe('reaching a rail by keyboard', () => {
   // mark is one press, but landing anywhere on the rail should already show you
   // what you are choosing between. A focus only counts while the KEYBOARD is
   // driving, so each of these tabs first — exactly as a keyboard user arrives.
-  const collapse = () => fireEvent.click(pin()!);
+  const collapse = unpinAndLeave;
   const focusIn = (el: HTMLElement) =>
     act(() => {
       fireEvent.keyDown(window, { key: 'Tab' });
