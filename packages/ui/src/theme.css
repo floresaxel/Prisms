@@ -168,7 +168,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-ctl .px-pin-toggle--on,
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
 @media (prefers-reduced-motion: reduce) {
-  .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
+  .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-nav-group::before, .px-sidebar-foot, .px-sidebar-user,
   .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
@@ -223,10 +223,20 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
 }
-/* Section headings: quiet sentence-case labels. On the rail they keep their height and only
-   fade (160ms), so every icon sits exactly where its row is once the column opens. */
-.px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) ease; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { opacity: 0; }
+/* Section headings: quiet sentence-case labels. On the rail they keep their height, so every
+   icon sits exactly where its row is once the column opens, and a faint hairline holds the
+   heading's place: 20px, starting where the words start and centred under the icons. Opening,
+   it stretches out along the words and fades as they fade in (160ms); folding, the words fade
+   and the line draws back in. */
+.px-nav-group { position: relative; height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: color var(--px-rail-ms) ease; }
+.px-nav-group::before {
+  content: ''; position: absolute; left: 8px; top: 20px; width: 20px; height: 1px; border-radius: 1px;
+  background: var(--px-border); transform-origin: left center;
+  opacity: 0; transform: scaleX(1.6);
+  transition: opacity var(--px-rail-ms) ease, transform var(--px-rail-ms) var(--px-rail-ease);
+}
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { color: transparent; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group::before { opacity: 1; transform: scaleX(1); }
 .px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
 .px-navlink-lbl { flex: 1 1 auto; }
