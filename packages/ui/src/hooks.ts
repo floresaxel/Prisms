@@ -26,6 +26,7 @@ import {
   type HabitHistory,
   canonicalProgress,
   canonicalStreak,
+  consumedMinutesByTask,
   loggedMinutesByProject,
   loggedTimeByDay,
   type LoggedDay,
@@ -47,9 +48,9 @@ import {
   localInstant,
   mergeTable,
   minutesLeftInDay,
-  minutesLeftInTask,
   minutesUntilNextBlock,
   parseLongSessionDetail,
+  progressFromConsumed,
   rankProjects,
   rawMinutes,
   resolveOpenTimeEntries,
@@ -118,7 +119,6 @@ import {
   toJournalEntry,
   toMembership,
   toNode,
-  toScheduleBlock,
   toSprint,
   toTag,
   toTagAnswer,
@@ -412,16 +412,19 @@ function pickCommittedBlock(blocks: readonly ScheduleBlock[], now: Instant): str
  * progress (§7.2) and time-left-in-task indicator.
  */
 export function useWorklist(now: Instant): WorklistItem[] {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
-  const blockRows = useMemo(() => rows.schedule_blocks.filter((r) => r['status'] === 'committed'), [rows.schedule_blocks]);
+  const { factContext: ctx, mappedScheduleBlocks, mappedTimeEntries, consumedByTask } = usePrismsData();
+  const committedBlocks = useMemo(
+    () => mappedScheduleBlocks.filter((b) => b.status === 'committed'),
+    [mappedScheduleBlocks],
+  );
   return useMemo(() => {
-    const entries = entryRows.map(toTimeEntry);
     // while a timer runs, its session so far counts as logged (and every task's
-    // split shares see it), so a task you are clocked into reads as started
-    const liveNow = entries.some((e) => e.ended_at === null && e.deleted_at === null) ? now : undefined;
+    // split shares see it), so a task you are clocked into reads as started.
+    // Otherwise the provider's per-task minutes (one split pass) serve as they are.
+    const liveNow = mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null) ? now : undefined;
+    const liveConsumed = liveNow === undefined ? consumedByTask : consumedMinutesByTask(mappedTimeEntries, liveNow);
     const blocksByTask = new Map<string, ScheduleBlock[]>();
-    for (const b of blockRows.map(toScheduleBlock)) {
+    for (const b of committedBlocks) {
       if (b.task_id === null) continue;
       const list = blocksByTask.get(b.task_id);
       if (list) list.push(b);
@@ -434,6 +437,7 @@ export function useWorklist(now: Instant): WorklistItem[] {
       if (status === 'done' || status === 'blocked') continue;
       const open = ctx.openEntryFor(node.id);
       const taskBlocks = blocksByTask.get(node.id) ?? [];
+      const consumed = consumedByTask.get(node.id) ?? 0;
       // advisory: in-scope blocker rules that returned `unknown` (e.g. weather
       // unverified, §10.3). The task is not blocked — this only drives a badge.
       const unverified = evaluateBlockerRules(node, ctx, now).unverified.map((r) => r.label);
@@ -441,8 +445,8 @@ export function useWorklist(now: Instant): WorklistItem[] {
         task: node,
         status,
         openEntryId: open?.id,
-        progress: canonicalProgress(node, entries, liveNow),
-        minutesLeftInTask: minutesLeftInTask(node, entries),
+        progress: progressFromConsumed(liveConsumed.get(node.id) ?? 0, node.estimate_minutes),
+        minutesLeftInTask: node.estimate_minutes === null ? null : node.estimate_minutes - consumed,
         scheduled: taskBlocks.length > 0,
         committedBlockId: pickCommittedBlock(taskBlocks, now),
         unverified,
@@ -450,7 +454,7 @@ export function useWorklist(now: Instant): WorklistItem[] {
     }
     const rank: Record<TaskStatus, number> = { ongoing: 0, scheduled: 1, prioritized: 2, available: 3, blocked: 4, done: 5 };
     return items.sort((a, b) => rank[a.status] - rank[b.status] || (a.task.title < b.task.title ? -1 : 1));
-  }, [ctx, entryRows, blockRows, now]);
+  }, [ctx, committedBlocks, mappedTimeEntries, consumedByTask, now]);
 }
 
 export interface TimeBlockOption {
@@ -462,13 +466,11 @@ export interface TimeBlockOption {
 
 /** Committed blocks bucketed to the current day — options for the "which block?" picker (Phase 3). */
 export function useTimeBlocksForDay(now: Instant): TimeBlockOption[] {
-  const { factContext: ctx, rows } = usePrismsData();
-  const blockRows = useMemo(() => rows.schedule_blocks.filter((r) => r['status'] === 'committed'), [rows.schedule_blocks]);
+  const { factContext: ctx, mappedScheduleBlocks } = usePrismsData();
   return useMemo(() => {
     const today = bucketDate(now, ctx.dayResetHour, ctx.timezone);
-    return blockRows
-      .map(toScheduleBlock)
-      .filter((b) => b.task_id !== null && bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today)
+    return mappedScheduleBlocks
+      .filter((b) => b.status === 'committed' && b.task_id !== null && bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today)
       .map((b) => ({
         id: b.id,
         title: (b.task_id ? ctx.tree.byId.get(b.task_id)?.title : b.title) ?? 'Block',
@@ -476,7 +478,7 @@ export function useTimeBlocksForDay(now: Instant): TimeBlockOption[] {
         endsAt: isoToEpochMillis(b.ends_at),
       }))
       .sort((a, b) => a.startsAt - b.startsAt);
-  }, [blockRows, ctx, now]);
+  }, [mappedScheduleBlocks, ctx, now]);
 }
 
 /** The worklist grouped by scheduled vs unscheduled (Phase 4a). */
@@ -543,17 +545,18 @@ export function useTaskSteps(taskId: string): TaskStep[] {
  * clock keeps it live); otherwise only closed sessions count.
  */
 export function useTaskProgress(taskId: string | null, now?: Instant): ProgressValue | null {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
+  const { factContext: ctx, mappedTimeEntries, consumedByTask } = usePrismsData();
   // the clock matters only while this task has a session running: a stopped
   // task's value stays put instead of recomputing every tick
-  const running = taskId !== null && entryRows.some((r) => r['task_id'] === taskId && r['ended_at'] == null && r['deleted_at'] == null);
+  const running = taskId !== null && mappedTimeEntries.some((e) => e.task_id === taskId && e.ended_at === null && e.deleted_at === null);
   const liveNow = running ? now : undefined;
   return useMemo(() => {
     const task = taskId === null ? undefined : ctx.tree.byId.get(taskId);
     if (!task) return null;
-    return canonicalProgress(task, entryRows.map(toTimeEntry), liveNow);
-  }, [ctx, entryRows, taskId, liveNow]);
+    // running: split again with the clock; stopped: the provider's precomputed minutes
+    if (liveNow !== undefined) return canonicalProgress(task, mappedTimeEntries, liveNow);
+    return progressFromConsumed(consumedByTask.get(task.id) ?? 0, task.estimate_minutes);
+  }, [ctx, mappedTimeEntries, consumedByTask, taskId, liveNow]);
 }
 
 /** One session of a task (task details › time log), with its split-focus & edit summary. */
@@ -575,10 +578,9 @@ export type TaskTimeEntry = TimeEntry & {
  * tasks. Overlay-merged, so an edit or a delete shows before the server has it.
  */
 export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
-  const { rows } = usePrismsData();
-  const entryRows = rows.time_entries;
+  const { mappedTimeEntries } = usePrismsData();
   return useMemo(() => {
-    const all = entryRows.map(toTimeEntry);
+    const all = mappedTimeEntries;
     const splitStats = splitEntrySummaries(all);
     return all
       .filter((e) => e.task_id === taskId && e.deleted_at === null)
@@ -591,7 +593,7 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
         const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
         return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
       });
-  }, [entryRows, taskId]);
+  }, [mappedTimeEntries, taskId]);
 }
 
 /**
@@ -603,9 +605,8 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
  * `useLoggedTimeByDay`).
  */
 export function useProjectLoggedMinutes(now?: Instant): ReadonlyMap<string, number> {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
-  return useMemo(() => loggedMinutesByProject(ctx.tree, entryRows.map(toTimeEntry), now), [ctx, entryRows, now]);
+  const { factContext: ctx, mappedTimeEntries } = usePrismsData();
+  return useMemo(() => loggedMinutesByProject(ctx.tree, mappedTimeEntries, now), [ctx, mappedTimeEntries, now]);
 }
 
 /**
@@ -615,15 +616,14 @@ export function useProjectLoggedMinutes(now?: Instant): ReadonlyMap<string, numb
  * Dashboard counter moves while you work. `today` is the current day's bucket.
  */
 export function useLoggedTimeByDay(now: Instant): { today: IsoDate; days: LoggedDay[] } {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
+  const { factContext: ctx, mappedTimeEntries } = usePrismsData();
   return useMemo(() => {
     const settings = { dayResetHour: ctx.dayResetHour, timezone: ctx.timezone };
     return {
       today: bucketDate(now, ctx.dayResetHour, ctx.timezone),
-      days: loggedTimeByDay(ctx.tree, entryRows.map(toTimeEntry), settings, now),
+      days: loggedTimeByDay(ctx.tree, mappedTimeEntries, settings, now),
     };
-  }, [ctx, entryRows, now]);
+  }, [ctx, mappedTimeEntries, now]);
 }
 
 export interface ProjectTasksGroup {
@@ -731,13 +731,12 @@ export interface RunningTimers {
  * shows a timer that is about to be closed.
  */
 export function useRunningTimers(now: Instant): RunningTimers {
-  const { rows, tree } = usePrismsData();
-  const openRows = useMemo(
-    () => rows.time_entries.filter((r) => r['ended_at'] == null && r['deleted_at'] == null),
-    [rows.time_entries],
+  const { mappedTimeEntries, tree } = usePrismsData();
+  const open = useMemo(
+    () => mappedTimeEntries.filter((e) => e.ended_at === null && e.deleted_at === null),
+    [mappedTimeEntries],
   );
   return useMemo(() => {
-    const open = openRows.map(toTimeEntry);
     const res = resolveOpenTimeEntries(open);
     const kept = res ? open.filter((e) => res.keepOpenIds.includes(e.id)) : open;
     const timers = kept
@@ -748,7 +747,7 @@ export function useRunningTimers(now: Instant): RunningTimers {
         elapsedMs: Math.max(0, now - isoToEpochMillis(entry.started_at)),
       }));
     return { timers, splitWays: timers.length };
-  }, [openRows, tree, now]);
+  }, [open, tree, now]);
 }
 
 /**
@@ -767,13 +766,10 @@ export function useActivityInbox(): Node[] {
   return useMemo(
     () =>
       rows.nodes
+        // Filter raw rows first so non-activity/deleted/completed nodes skip toNode + JSON.parse.
+        // An optimistic activity.promote flips node_type 'activity'→'task' in the overlay.
+        .filter((r) => r['node_type'] === 'activity' && r['deleted_at'] == null && r['completed_at'] == null)
         .map(toNode)
-        // Filter the shared (unfiltered) node set down to live activities: an
-        // optimistic activity.promote flips node_type 'activity'→'task' in the
-        // overlay, so re-apply the predicate on the MERGED row here.
-        // A completed capture (checked off as an unfocused task) has left the
-        // Inbox — it shows in Done today instead.
-        .filter((n) => n.node_type === 'activity' && n.deleted_at === null && n.completed_at === null)
         .sort((a, b) => (a.sort_order < b.sort_order ? -1 : a.sort_order > b.sort_order ? 1 : a.id < b.id ? -1 : 1)),
     [rows.nodes],
   );
@@ -805,8 +801,8 @@ export function useDayTimeLeft(now: Instant): number {
 
 /** Minutes until the next committed block starts (§7.2 time-left trio); null when none ahead. */
 export function useNextBlockMinutes(now: Instant, taskId?: string): number | null {
-  const { rows } = usePrismsData();
-  return useMemo(() => minutesUntilNextBlock(rows.schedule_blocks.map(toScheduleBlock), now, taskId), [rows.schedule_blocks, now, taskId]);
+  const { mappedScheduleBlocks } = usePrismsData();
+  return useMemo(() => minutesUntilNextBlock(mappedScheduleBlocks, now, taskId), [mappedScheduleBlocks, now, taskId]);
 }
 
 export interface AgendaBlock {
@@ -898,10 +894,8 @@ export const DEFAULT_DRAG_MINUTES = 30;
  * (unjustified) rule, and the time-entry history layer all work offline.
  */
 export function useAgenda(now: Instant, horizonDays = 7): Agenda {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, rows, mappedTimeEntries, mappedScheduleBlocks } = usePrismsData();
   const edgeRows = rows.edges;
-  const blockRows = rows.schedule_blocks;
-  const entryRows = rows.time_entries;
   const sprintRows = rows.sprints;
   const membershipRows = rows.sprint_memberships;
   const legacyBreaks = useBreaks();
@@ -939,7 +933,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
       tasksById.set(node.id, t);
     }
 
-    const blocksRaw = blockRows.map(toScheduleBlock);
+    const blocksRaw = mappedScheduleBlocks;
     const committed: CommittedBlock[] = blocksRaw
       // an all-day item is a day's marker, not busy time
       .filter((b) => b.status === 'committed' && !b.all_day)
@@ -1027,9 +1021,8 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
       });
     }
 
-    const mappedEntries = entryRows.map(toTimeEntry);
-    const splitStats = splitEntrySummaries(mappedEntries);
-    const entries: AgendaEntry[] = mappedEntries
+    const splitStats = splitEntrySummaries(mappedTimeEntries);
+    const entries: AgendaEntry[] = mappedTimeEntries
       .filter((e) => e.ended_at !== null)
       .map((e) => ({
         id: e.id,
@@ -1085,7 +1078,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
     const todo: AgendaTask[] = allTasks.filter((t) => !t.scheduled);
 
     return { input, tasksById, blocks, entries, todo, allTasks };
-  }, [ctx, edgeRows, blockRows, entryRows, sprintRows, membershipRows, legacyBreaks, now, horizonDays]);
+  }, [ctx, edgeRows, mappedScheduleBlocks, mappedTimeEntries, sprintRows, membershipRows, legacyBreaks, now, horizonDays]);
 }
 
 export interface HabitView {
@@ -1125,11 +1118,9 @@ export interface HabitView {
  * server aggregate's `computed_at` is surfaced for the freshness label.
  */
 export function useHabits(now: Instant): HabitView[] {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, mappedTimeEntries, mappedScheduleBlocks } = usePrismsData();
   const habitRows = useRows(Q_HABITS);
   const completionRows = useRows('SELECT * FROM habit_completions WHERE deleted_at IS NULL');
-  const entryRows = rows.time_entries;
-  const blockRows = rows.schedule_blocks;
   const tagRows = useRows('SELECT * FROM tags WHERE deleted_at IS NULL');
   const placementRows = useRows('SELECT * FROM tag_placements WHERE deleted_at IS NULL');
   const answerRows = useRows('SELECT * FROM tag_answers WHERE deleted_at IS NULL');
@@ -1137,9 +1128,9 @@ export function useHabits(now: Instant): HabitView[] {
 
   return useMemo(() => {
     const nodes = [...ctx.tree.byId.values()];
-    const entries = entryRows.map(toTimeEntry);
+    const entries = mappedTimeEntries;
     const completions = completionRows.map(toHabitCompletion);
-    const blocks = blockRows.map(toScheduleBlock);
+    const blocks = mappedScheduleBlocks;
     const tags = tagRows.map(toTag);
     const placements = placementRows.map(toTagPlacement);
     const answers = answerRows.map(toTagAnswer);
@@ -1199,11 +1190,12 @@ export function useHabits(now: Instant): HabitView[] {
       });
     }
     return views.sort((a, b) => (a.habit.title < b.habit.title ? -1 : a.habit.title > b.habit.title ? 1 : 0));
-  }, [ctx, habitRows, completionRows, entryRows, blockRows, tagRows, placementRows, answerRows, aggRows, now]);
+  }, [ctx, habitRows, completionRows, mappedTimeEntries, mappedScheduleBlocks, tagRows, placementRows, answerRows, aggRows, now]);
 }
 
-/** How often the auto-complete watcher re-checks (it recomputes every habit). */
+/** How often the auto-complete watcher re-checks while a timer runs vs idle. */
 const AUTO_COMPLETE_TICK_MS = 30_000;
+const AUTO_COMPLETE_IDLE_TICK_MS = 300_000;
 
 /**
  * Auto-complete: when the clock meets a habit's time goal — a quota met this
@@ -1215,14 +1207,19 @@ const AUTO_COMPLETE_TICK_MS = 30_000;
  * also ignores a second completion for the same habit and day.
  */
 export function useHabitAutoComplete(ctx: CommandContext): void {
+  const { factContext, mappedTimeEntries } = usePrismsData();
+  const hasRunningTimer = useMemo(
+    () => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null),
+    [mappedTimeEntries],
+  );
   const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
   useEffect(() => {
-    const t = setInterval(() => setNow(asEpochMillis(Date.now())), AUTO_COMPLETE_TICK_MS);
+    const ms = hasRunningTimer ? AUTO_COMPLETE_TICK_MS : AUTO_COMPLETE_IDLE_TICK_MS;
+    const t = setInterval(() => setNow(asEpochMillis(Date.now())), ms);
     return () => clearInterval(t);
-  }, []);
+  }, [hasRunningTimer]);
   const habits = useHabits(now);
   const hydrated = useHabitsHydrated();
-  const { factContext } = usePrismsData();
   const commands = useCommands(ctx);
   const written = useRef(new Set<string>());
 
@@ -1251,13 +1248,12 @@ export function useHabitHistory(
   from: IsoDate,
   to: IsoDate,
 ): { today: IsoDate; histories: { view: HabitView; history: HabitHistory }[]; totalMinutesByDay: Map<IsoDate, number> } {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, mappedTimeEntries } = usePrismsData();
   const habits = useHabits(now);
   const completionRows = useRows('SELECT * FROM habit_completions WHERE deleted_at IS NULL');
-  const entryRows = rows.time_entries;
   return useMemo(() => {
     const nodes = [...ctx.tree.byId.values()];
-    const entries = entryRows.map(toTimeEntry);
+    const entries = mappedTimeEntries;
     const completions = completionRows.map(toHabitCompletion);
     const settings = { day_reset_hour: ctx.dayResetHour, timezone: ctx.timezone };
     const inputs = { completions, nodes, entries, settings };
@@ -1271,7 +1267,7 @@ export function useHabitHistory(
       if (m) totalMinutesByDay.set(d, m);
     }
     return { today: ctx.today(now), histories, totalMinutesByDay };
-  }, [ctx, habits, completionRows, entryRows, from, to, now]);
+  }, [ctx, habits, completionRows, mappedTimeEntries, from, to, now]);
 }
 
 export interface KanbanColumn {
@@ -1438,16 +1434,14 @@ export interface DoneTodayItem {
  * Inbox captures checked off as unfocused tasks count too (`unfocused`).
  */
 export function useDoneToday(now: Instant): DoneTodayItem[] {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
+  const { factContext: ctx, consumedByTask } = usePrismsData();
   return useMemo(() => {
-    const entries = entryRows.map(toTimeEntry);
     const today = ctx.today(now);
     const out: DoneTodayItem[] = [];
     for (const node of ctx.tree.byId.values()) {
       if ((node.node_type !== 'task' && node.node_type !== 'activity') || node.completed_at === null) continue;
       if (bucketDate(isoToEpochMillis(node.completed_at), ctx.dayResetHour, ctx.timezone) !== today) continue;
-      const progress = canonicalProgress(node, entries);
+      const progress = progressFromConsumed(consumedByTask.get(node.id) ?? 0, node.estimate_minutes);
       const project = ancestorsOf(ctx.tree, node.id).find((a) => a.node_type === 'project') ?? null;
       out.push({
         task: node,
@@ -1463,7 +1457,7 @@ export function useDoneToday(now: Instant): DoneTodayItem[] {
       const cb = b.task.completed_at ?? '';
       return cb < ca ? -1 : cb > ca ? 1 : 0; // most-recent completion first
     });
-  }, [ctx, entryRows, now]);
+  }, [ctx, consumedByTask, now]);
 }
 
 /**
@@ -1472,14 +1466,12 @@ export function useDoneToday(now: Instant): DoneTodayItem[] {
  * Same item shape as Done today, so both lists render with one row.
  */
 export function useCompletedTasks(): DoneTodayItem[] {
-  const { factContext: ctx, rows } = usePrismsData();
-  const entryRows = rows.time_entries;
+  const { factContext: ctx, consumedByTask } = usePrismsData();
   return useMemo(() => {
-    const entries = entryRows.map(toTimeEntry);
     const out: DoneTodayItem[] = [];
     for (const node of ctx.tree.byId.values()) {
       if ((node.node_type !== 'task' && node.node_type !== 'activity') || node.completed_at === null) continue;
-      const progress = canonicalProgress(node, entries);
+      const progress = progressFromConsumed(consumedByTask.get(node.id) ?? 0, node.estimate_minutes);
       const project = projectAbove(ctx.tree, node);
       out.push({
         task: node,
@@ -1495,7 +1487,7 @@ export function useCompletedTasks(): DoneTodayItem[] {
       const cb = b.task.completed_at ?? '';
       return cb < ca ? -1 : cb > ca ? 1 : a.task.id < b.task.id ? -1 : 1;
     });
-  }, [ctx, entryRows]);
+  }, [ctx, consumedByTask]);
 }
 
 /**
@@ -1621,11 +1613,10 @@ export interface DashboardData {
  * the dashboard renders fully offline.
  */
 export function useDashboard(now: Instant, days = 14): DashboardData {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, rows, mappedScheduleBlocks } = usePrismsData();
   // include soft-deleted tasks so the burndown scope-out (a deleted task
   // leaving the series) is reflected — the shared `nodes` set is unfiltered.
   const taskRows = useMemo(() => rows.nodes.filter((r) => r['node_type'] === 'task'), [rows.nodes]);
-  const blockRows = rows.schedule_blocks;
   const aggRows = useRows("SELECT * FROM computed_aggregates WHERE deleted_at IS NULL AND subject_kind = 'user'");
   const steps = useTaskStepsByTask();
 
@@ -1634,7 +1625,7 @@ export function useDashboard(now: Instant, days = 14): DashboardData {
     const today = ctx.today(now);
     const burndown = canonicalBurndown({
       tasks: taskRows.map(toNode),
-      schedule_blocks: blockRows.map(toScheduleBlock),
+      schedule_blocks: mappedScheduleBlocks,
       settings,
       range: { from: addDays(today, -(days - 1)), to: today },
     });
@@ -1652,7 +1643,7 @@ export function useDashboard(now: Instant, days = 14): DashboardData {
       .sort((a, b) => b.value.percent - a.value.percent || (a.project.title < b.project.title ? -1 : 1));
 
     return { burndown, projectionComputedAt, completion };
-  }, [ctx, taskRows, blockRows, aggRows, steps, now, days]);
+  }, [ctx, taskRows, mappedScheduleBlocks, aggRows, steps, now, days]);
 }
 
 export interface FlowNode {
@@ -1785,9 +1776,8 @@ export interface GanttView {
  * item so the screen can lay out a simple time axis.
  */
 export function useGantt(projectId: string | null, now: Instant): GanttView {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, rows, mappedScheduleBlocks } = usePrismsData();
   const edgeRows = rows.edges;
-  const blockRows = rows.schedule_blocks;
 
   return useMemo(() => {
     if (projectId === null) return { bars: [], edges: [], fromDate: null, days: 0, criticalPathIds: [] };
@@ -1799,7 +1789,7 @@ export function useGantt(projectId: string | null, now: Instant): GanttView {
 
     // committed-block span per task
     const span = new Map<string, { start: IsoDate; end: IsoDate }>();
-    for (const b of blockRows.map(toScheduleBlock)) {
+    for (const b of mappedScheduleBlocks) {
       if (b.status !== 'committed' || b.task_id === null || !taskIds.has(b.task_id)) continue;
       const s = bucketDate(b.starts_at, dr, tz);
       const e = bucketDate(b.ends_at, dr, tz);
@@ -1848,7 +1838,7 @@ export function useGantt(projectId: string | null, now: Instant): GanttView {
       .map((e) => ({ predecessorId: e.predecessor_id, successorId: e.successor_id }));
 
     return { bars, edges, fromDate, days, criticalPathIds };
-  }, [ctx, edgeRows, blockRows, projectId, now]);
+  }, [ctx, edgeRows, mappedScheduleBlocks, projectId, now]);
 }
 
 /** Automation rules (§9) for the rule editor. */
@@ -1915,10 +1905,8 @@ export function useUserSettings(): UserSettingsView {
  * `useWorklist` it never recomputes on the 1-second tick.
  */
 export function useDayLog(date: IsoDate): DayLogEntries | null {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, mappedScheduleBlocks, mappedTimeEntries } = usePrismsData();
   const { journalDayLog } = useUserSettings();
-  const blockRows = rows.schedule_blocks;
-  const entryRows = rows.time_entries;
   const breaks = useBreaks();
   const timezoneChanges = useTimezoneChanges();
   return useMemo(() => {
@@ -1926,14 +1914,14 @@ export function useDayLog(date: IsoDate): DayLogEntries | null {
     return computeDayLog({
       date,
       nodes: ctx.tree.byId.values(), // live nodes only (tombstones excluded)
-      blocks: blockRows.map(toScheduleBlock),
-      timeEntries: entryRows.map(toTimeEntry),
+      blocks: mappedScheduleBlocks,
+      timeEntries: mappedTimeEntries,
       breaks,
       timezoneChanges,
       dayResetHour: ctx.dayResetHour,
       timezone: ctx.timezone,
     });
-  }, [ctx, blockRows, entryRows, breaks, timezoneChanges, date, journalDayLog]);
+  }, [ctx, mappedScheduleBlocks, mappedTimeEntries, breaks, timezoneChanges, date, journalDayLog]);
 }
 
 /**
@@ -1985,10 +1973,8 @@ export function useTimezoneChanges(): DayLogTimezoneChange[] {
  * automation is off.
  */
 export function useDayLogsByDate(): ReadonlyMap<IsoDate, DayLogEntries> {
-  const { factContext: ctx, rows } = usePrismsData();
+  const { factContext: ctx, mappedScheduleBlocks, mappedTimeEntries } = usePrismsData();
   const { journalDayLog } = useUserSettings();
-  const blockRows = rows.schedule_blocks;
-  const entryRows = rows.time_entries;
   const breaks = useBreaks();
   const timezoneChanges = useTimezoneChanges();
   return useMemo(() => {
@@ -1996,14 +1982,14 @@ export function useDayLogsByDate(): ReadonlyMap<IsoDate, DayLogEntries> {
     return computeDayLogsByDate(
       {
         nodes: ctx.tree.byId.values(),
-        blocks: blockRows.map(toScheduleBlock),
-        timeEntries: entryRows.map(toTimeEntry),
+        blocks: mappedScheduleBlocks,
+        timeEntries: mappedTimeEntries,
         breaks,
         timezoneChanges,
       },
       { dayResetHour: ctx.dayResetHour, timezone: ctx.timezone },
     );
-  }, [ctx, blockRows, entryRows, breaks, timezoneChanges, journalDayLog]);
+  }, [ctx, mappedScheduleBlocks, mappedTimeEntries, breaks, timezoneChanges, journalDayLog]);
 }
 
 /** Server-computed aggregates (burndown, streaks, …) with their freshness. */
@@ -2196,10 +2182,10 @@ export interface LoggedSession {
  * multiple (§1.2) is assigned; until then they count at 1.0.
  */
 export function useRecentSessions(now: Instant): LoggedSession[] {
-  const { rows, tree } = usePrismsData();
+  const { mappedTimeEntries, tree } = usePrismsData();
   return useMemo(() => {
     const since = now - CLOCK_LOG_DAYS * 24 * 60 * 60 * 1000;
-    const all = rows.time_entries.map(toTimeEntry);
+    const all = mappedTimeEntries;
     const splitStats = splitEntrySummaries(all);
     const out: LoggedSession[] = [];
     for (const entry of all) {
@@ -2224,7 +2210,7 @@ export function useRecentSessions(now: Instant): LoggedSession[] {
       });
     }
     return out.sort((a, b) => (a.entry.started_at < b.entry.started_at ? 1 : a.entry.started_at > b.entry.started_at ? -1 : a.entry.id < b.entry.id ? 1 : -1));
-  }, [rows.time_entries, tree, now]);
+  }, [mappedTimeEntries, tree, now]);
 }
 
 // --- tags (confirmable event tags) ----------------------------------------

@@ -6,7 +6,7 @@
  * every subscriber gets the same `now` in the same tick — so the same timer
  * always reads the same time everywhere.
  */
-import { useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { asEpochMillis, type Instant } from '@prisms/core';
 
@@ -38,13 +38,27 @@ function subscribe(notify: () => void): () => void {
   };
 }
 
+const noopSubscribe = () => () => {};
+
 function getSnapshot(): Instant {
   // nobody is ticking it: don't hand a first render an arbitrarily old time
   if (subscribers.size === 0 && Date.now() - current >= 1000) current = asEpochMillis(Date.now());
   return current;
 }
 
-/** The current time, re-rendered once per wall-clock second, shared by all callers. */
-export function useSecondClock(): Instant {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+/**
+ * The current time, re-rendered once per wall-clock second, shared by all callers.
+ * Pass `enabled = false` to pause ticking (zero scheduled timers) when no live readout is shown.
+ */
+export function useSecondClock(enabled = true): Instant {
+  const frozenRef = useRef<Instant>(asEpochMillis(Date.now()));
+  useEffect(() => {
+    if (!enabled) frozenRef.current = asEpochMillis(Date.now());
+  }, [enabled]);
+  const getFrozen = useCallback(() => frozenRef.current, []);
+  return useSyncExternalStore(
+    enabled ? subscribe : noopSubscribe,
+    enabled ? getSnapshot : getFrozen,
+    enabled ? getSnapshot : getFrozen,
+  );
 }

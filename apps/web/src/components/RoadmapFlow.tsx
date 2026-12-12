@@ -310,6 +310,7 @@ export function RoadmapFlow({
   /** The open popover's island wrapper (its trigger and its body): a press outside it shuts it. */
   const popRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
+  const dragRafRef = useRef<number>(0);
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -375,6 +376,7 @@ export function RoadmapFlow({
   }, [layouts, pending]);
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
+    if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
   }, []);
   useEffect(() => {
     if (flow.gaps.length === 0 && pop === 'gaps') setPop(null);
@@ -965,6 +967,8 @@ export function RoadmapFlow({
     if (!d) return;
     const p = pt(e);
     if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) < 5) return;
+    // the move that lifts it shows at once; later ones are drawn once per frame
+    const lifting = !d.moved;
     d.moved = true;
     if (d.kind === 'scard') {
       const l = sLaneAt(p);
@@ -987,10 +991,25 @@ export function RoadmapFlow({
       d.x1 = p.x;
       d.y1 = p.y;
     }
-    setDrag({ ...d } as Drag);
+    if (lifting || typeof requestAnimationFrame !== 'function') {
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = 0;
+      }
+      setDrag({ ...d } as Drag);
+    } else if (!dragRafRef.current) {
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = 0;
+        if (dragRef.current) setDrag({ ...dragRef.current } as Drag);
+      });
+    }
   };
 
   const onUp = (e: ReactPointerEvent) => {
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = 0;
+    }
     const d = dragRef.current;
     dragRef.current = null;
     setDrag(null);

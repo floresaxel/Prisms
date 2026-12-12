@@ -62,10 +62,18 @@ export function deviceTimezone(): string | null {
   }
 }
 
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+const zonePartFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** HH:MM (24 h) on the wall clock of `tz`. */
 export function clockInZone(tz: string, at: Date = new Date()): string {
   try {
-    return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+    let fmt = clockFormatters.get(tz);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      clockFormatters.set(tz, fmt);
+    }
+    return fmt.format(at);
   } catch {
     return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
   }
@@ -82,7 +90,13 @@ export interface TimezoneInfo {
 
 function zonePart(tz: string, at: Date, style: 'long' | 'shortOffset'): string {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: style }).formatToParts(at);
+    const key = `${tz}|${style}`;
+    let fmt = zonePartFormatters.get(key);
+    if (!fmt) {
+      fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: style });
+      zonePartFormatters.set(key, fmt);
+    }
+    const parts = fmt.formatToParts(at);
     return parts.find((p) => p.type === 'timeZoneName')?.value ?? '';
   } catch {
     return '';

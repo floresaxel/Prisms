@@ -488,16 +488,16 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    out, the next screen is made ready, and it blurs in already drawn. Stronger
    and a little longer than the tab swap, so a change of screen reads as one.
    PAGE_OUT_MS = 112 there; the out state holds (`forwards`) until the swap. */
-@keyframes px-page-out { to { opacity: 0; filter: blur(6px); } }
-@keyframes px-page-in { from { opacity: 0; filter: blur(6px); } }
+@keyframes px-page-out { to { opacity: 0; transform: translateY(3px); } }
+@keyframes px-page-in { from { opacity: 0; transform: translateY(3px); } }
 .px-page--out { animation: px-page-out 112ms ease-in forwards; pointer-events: none; }
-/* first load (pageSwap.ts holdPage / revealPage) and mid-swap settle: hidden and
-   blurred until the incoming screen has settled, then `.px-page--in` takes over */
+/* first load (pageSwap.ts holdPage / revealPage) and mid-swap settle: hidden
+   until the incoming screen has settled, then `.px-page--in` takes over */
 .px-page--boot,
-.px-page--hold { opacity: 0; filter: blur(6px); pointer-events: none; }
+.px-page--hold { opacity: 0; pointer-events: none; }
 .px-page--in { animation: px-page-in 165ms ease-out; }
-@keyframes px-tab-out { to { opacity: 0; filter: blur(2.5px); } }
-@keyframes px-tab-in { from { opacity: 0; filter: blur(2.5px); } }
+@keyframes px-tab-out { to { opacity: 0; } }
+@keyframes px-tab-in { from { opacity: 0; } }
 .px-tab--hold { opacity: 0; filter: blur(2.5px); pointer-events: none; }
 .px-tab--in { animation: px-tab-in 140ms ease-out; }
 .px-vt-tab::view-transition-old(root),
@@ -537,12 +537,13 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 
 /* loading-aware reads (§7.15, M12): skeletons render while a read hydrates, so a
    fresh login / cold read shows shimmer bars instead of flashing the empty state. */
-.px-skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--px-surface-2) 25%, var(--px-border) 37%, var(--px-surface-2) 63%); background-size: 400% 100%; animation: px-shimmer 1.4s ease infinite; }
+.px-skeleton { position: relative; overflow: hidden; display: block; border-radius: 6px; background: var(--px-surface-2); }
+.px-skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, var(--px-border) 50%, transparent 100%); transform: translateX(-100%); animation: px-shimmer 1.4s ease infinite; will-change: transform; }
 .px-skeleton-line { height: 14px; margin: 5px 0; width: 100%; }
 .px-skeleton-block { padding: 6px 0; }
 .px-skeleton-item .px-skeleton-line { margin: 0; }
-@keyframes px-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
-@media (prefers-reduced-motion: reduce) { .px-skeleton { animation: none; } }
+@keyframes px-shimmer { 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .px-skeleton::after { animation: none; display: none; } }
 
 .px-badge { font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; padding: 3px 8px; border-radius: 999px; background: var(--px-surface-2); color: var(--px-text-dim); }
 .px-badge--ongoing { background: var(--px-blue-bg); color: var(--px-blue-deep); }
@@ -781,10 +782,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    new ones fade in one after another from the top (--i = the row's place, set
    only for the swap) while ScrollRows grows the card to its new height.
    LIST_OUT_MS / LIST_IN_MS / LIST_STAGGER_MS in AgendaTaskList.tsx. */
-.px-ag-list--out { opacity: 0; filter: blur(2px); transition: opacity 120ms ease-in, filter 120ms ease-in; pointer-events: none; }
+.px-ag-list--out { opacity: 0; transition: opacity 120ms ease-in; pointer-events: none; }
 /* (no translate on the rows: a transform counts as scrollable overflow, so a short
-   list would look scrollable — fade and blur — while its rows slid in) */
-@keyframes px-ag-row-in { from { opacity: 0; filter: blur(2px); } }
+   list would look scrollable — fade — while its rows slid in) */
+@keyframes px-ag-row-in { from { opacity: 0; } }
 .px-ag-list--in > .px-ag-row,
 .px-ag-list--in > .px-ag-empty { animation: px-ag-row-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 24ms); }
 @media (prefers-reduced-motion: reduce) {
@@ -1362,9 +1363,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    (Unprefixed `backdrop-filter` only, as above: with both spellings the minifier
    kept just the prefixed one here too, so the blur never animated in Chromium.) */
 @keyframes px-scrim-out {
-  to { background-color: transparent; backdrop-filter: blur(0) saturate(100%); }
+  to { opacity: 0; }
 }
-@keyframes px-modal-out { to { opacity: 0; filter: blur(4px); transform: scale(0.985); } }
+@keyframes px-modal-out { to { opacity: 0; transform: translateY(4px) scale(0.985); } }
 .px-scrim--out { pointer-events: none; animation: px-scrim-out 180ms ease-out forwards; }
 .px-scrim--out > .px-modal { animation: px-modal-out 140ms ease-in forwards; }
 /* card dialog: a wider centered card over the same blurred page as the compact
@@ -1826,6 +1827,10 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-rows--glass::before,
 .px-rows--glass::after { display: none; }
 .px-rows-glass { position: absolute; pointer-events: none; z-index: 1; }
+/* low-resource fallback (glass-edges.ts LITE_CLASS): native compositor scrolling + lightweight CSS edge fade without backdrop-filter */
+.px-rows--lite { transition: none; }
+.px-rows--lite::before,
+.px-rows--lite::after { display: none; }
 /* a row on its way out of a list (apps/web/src/row-exit.ts): a copy that collapses, then goes */
 .px-row-ghost { overflow: hidden; box-sizing: border-box; pointer-events: none; }
 /* a task checked off (row-exit.ts, apps/web/src/complete-glass.ts): its check fills and draws itself
@@ -1870,7 +1875,7 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .px-trow--flipping, .px-trow--flip-lead { will-change: auto; box-shadow: none; }
 }
-.px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); }
+.px-trow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--px-border); contain: style; }
 .px-trow:last-child { border-bottom: none; }
 .px-trow:hover { background: #fafbfc; }
 .px-rows--muted .px-trow:hover { background: #eceef2; }
@@ -2122,26 +2127,26 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
   border-radius: 0;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-9 -9.6 18 18'%3E%3Cpath d='M1.76 -8.72L7.75 -4.37A3 3 0 0 1 8.84 -1.02L6.55 6.02A3 3 0 0 1 3.7 8.09L-3.7 8.09A3 3 0 0 1 -6.55 6.02L-8.84 -1.02A3 3 0 0 1 -7.75 -4.37L-1.76 -8.72A3 3 0 0 1 1.76 -8.72Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-/* The pulse animates two REGISTERED custom properties, and opacity / transform just
-   read them. Animating `opacity` + `transform` directly hands the dot to the
-   compositor as its own layer, and that layer scrolls out of step with the page
-   (it lags or runs ahead of its row). A custom-property animation runs on the main
-   thread, so the dot is painted with the row and moves with it. */
-@property --px-run-o { syntax: '<number>'; inherits: false; initial-value: 1; }
-@property --px-run-s { syntax: '<number>'; inherits: false; initial-value: 1; }
-.px-run-core, .px-run-wave { opacity: var(--px-run-o); transform: scale(var(--px-run-s)); }
+/* GPU-composited transform + opacity pulse (eliminates continuous main-thread repaints) */
+.px-run-core, .px-run-wave { will-change: transform, opacity; }
 .px-run-core { animation: px-run-pulse 1.8s ease-in-out var(--px-run-phase, 0ms) infinite; }
-.px-run-wave { --px-run-o: 0; --px-run-s: 0.8; animation: px-run-wave 1.8s ease-out var(--px-run-phase, 0ms) infinite; }
-@keyframes px-run-pulse { 50% { --px-run-o: 0.55; --px-run-s: 0.8; } }
-@keyframes px-run-wave {
-  0%, 45% { --px-run-o: 0; --px-run-s: 0.8; }
-  50% { --px-run-o: 0.5; }
-  100% { --px-run-o: 0; --px-run-s: 1.6; }
+.px-run-wave { opacity: 0; transform: scale(0.8); animation: px-run-wave 1.8s ease-out var(--px-run-phase, 0ms) infinite; }
+@keyframes px-run-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.8); }
 }
-.px-card { background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow); }
+@keyframes px-run-wave {
+  0%, 45% { opacity: 0; transform: scale(0.8); }
+  50% { opacity: 0.5; transform: scale(0.88); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-run-core, .px-run-wave { animation: none; will-change: auto; }
+}
+.px-card { background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow); contain: style; }
 .px-card-h { display: flex; align-items: center; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--px-border); font-weight: 600; font-size: 13px; }
 .px-card-h .px-hint { margin-left: auto; font-weight: 400; font-size: 11.5px; color: var(--px-faint); }
-.px-rail-block { display: flex; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--px-border); margin: 6px 10px; font-size: 12px; align-items: center; }
+.px-rail-block { display: flex; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--px-border); margin: 6px 10px; font-size: 12px; align-items: center; contain: layout style; }
 .px-rail-time { font-size: 11px; color: var(--px-faint); width: 96px; flex: none; font-variant-numeric: tabular-nums; }
 .px-rail-block--committed { background: var(--px-blue-bg); border-color: var(--px-blue-brd); }
 .px-rail-block--anchored { background: var(--px-slate-bg); border-color: var(--px-border-2); }
@@ -3007,10 +3012,10 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-flow-step { background: var(--px-surface-2); border: 1px solid var(--px-border); border-radius: 6px; padding: 3px 8px; font-size: 11.5px; }
 .px-flow-step code { font-family: Consolas, monospace; font-size: 11px; color: var(--px-blue-deep); }
 .px-flow-arr { color: var(--px-faint); }
-.px-toggle { width: 32px; height: 18px; border-radius: 9px; background: var(--px-border-2); position: relative; flex: none; margin-top: 2px; transition: 0.15s; border: none; cursor: pointer; padding: 0; }
-.px-toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: 0.15s; }
+.px-toggle { width: 32px; height: 18px; border-radius: 9px; background: var(--px-border-2); position: relative; flex: none; margin-top: 2px; transition: background-color 0.15s; border: none; cursor: pointer; padding: 0; }
+.px-toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.15s; }
 .px-toggle--on { background: var(--px-green); }
-.px-toggle--on::after { left: 16px; }
+.px-toggle--on::after { transform: translateX(14px); }
 .px-rule-impact { font-size: 11.5px; margin-top: 6px; color: var(--px-text-dim); }
 
 /* settings rows */
