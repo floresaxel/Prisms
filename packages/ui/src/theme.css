@@ -112,16 +112,20 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
      the words and headings fade with it, and everything else simply changes. */
   transition: width var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease);
 }
-/* the rail: a 16px glyph centred in a 32px row, inside 8px of gutter */
-.px-sidebar--rail { width: 52px; padding-left: 8px; padding-right: 8px; }
+/* The rail: a 16px glyph centred in a 32px row, inside 8px of gutter. Its look (this rule
+   and every rail rule below) is keyed in CSS on the pointer, as the canvas mockup's
+   `.sb--rail:hover` is, so it opens and shuts in the pointer's own frame: a rail the
+   pointer may open (`--hover`) looks open while hovered, and a pointer peek (`--ptr`)
+   looks shut the moment the pointer is off it, before React has caught up. */
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) { width: 52px; padding-left: 8px; padding-right: 8px; }
 /* opened from the rail it is floating over the page for a moment, and says so */
-.px-sidebar--peek { box-shadow: 12px 0 30px -18px rgba(16,24,40,.3); }
+.px-sidebar--hover:hover, .px-sidebar--peek:not(.px-sidebar--ptr) { box-shadow: 12px 0 30px -18px rgba(16,24,40,.3); }
 
 /* `min-height` holds the row open across the pin coming and going (the rail and a
    folded screen render none). */
 .px-brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; min-height: 38px; white-space: nowrap; }
 /* 8px of rail gutter + 7 = the 22px mark centred in the 52px rail */
-.px-sidebar--rail .px-brand { padding: 2px 7px 12px; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-brand { padding: 2px 7px 12px; }
 
 /* The links' words fade as the column folds (160ms, a plain ease, as the mockup has
    it) and keep their place while they do, so nothing jumps sideways on the first
@@ -140,12 +144,12 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 }
 /* The rail's foot is its divider and Settings alone, as the canvas mockup draws it:
    the account goes with the words, avatar and all, and comes back as it opens. */
-.px-sidebar--rail .px-brand-lbl,
-.px-sidebar--rail .px-navlink-lbl,
-.px-sidebar--rail .px-nav-badge,
-.px-sidebar--rail .px-sidebar-user .px-avatar,
-.px-sidebar--rail .px-sidebar-email,
-.px-sidebar--rail .px-sidebar-actions {
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-brand-lbl,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-navlink-lbl,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-badge,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-user .px-avatar,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-email,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-actions {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -164,7 +168,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-ctl .px-pin-toggle--on,
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
 @media (prefers-reduced-motion: reduce) {
-  .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
+  .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-nav-group::before, .px-sidebar-foot, .px-sidebar-user,
   .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
@@ -197,7 +201,16 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 @media (prefers-reduced-motion: reduce) { .px-brand-logo--act { transition: none; } }
 /* min-height:0 — a flex item defaults to min-height:auto, which refuses to
    shrink below its content and would push the foot out of the column again. */
-.px-nav { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; scrollbar-width: none; -ms-overflow-style: none; }
+.px-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -4px; scrollbar-width: none; -ms-overflow-style: none; }
+/* The canvas mockup's `.sb-nav`, sideways: as tall as the nav, scrolling sideways with the
+   browser's own bar, which therefore runs along the nav's foot. Only the rail overflows
+   (its hidden words and counts keep their width), so only the rail draws it: ◂ ● ▸. */
+.px-nav-in { box-sizing: border-box; min-height: 100%; padding: 0 4px; overflow-x: auto; overflow-y: hidden; }
+/* The mockup's rail overflows by its count badges (68px of content in 43px of room);
+   an account with no counts would have none, and no bar. This keeps the content at the
+   mockup's width whatever is counted: it fits the open column, and on the rail it is
+   the overflow the bar shows (its thumb growing as the column opens, gone once it fits). */
+.px-nav-in::after { content: ''; display: block; width: 60px; height: 0; }
 /* In a very short window the nav still scrolls (wheel, touch, keyboard) — it just never draws a bar. */
 .px-nav::-webkit-scrollbar { display: none; }
 /* Scroll cue: with the bar gone, the edge that has more behind it fades into the
@@ -210,10 +223,20 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
 }
-/* Section headings: quiet sentence-case labels. On the rail each one closes to a
-   10px gap between its groups at once and fades (160ms), as the canvas mockup's do. */
-.px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) ease; }
-.px-sidebar--rail .px-nav-group { opacity: 0; height: 10px; padding: 0 8px; }
+/* Section headings: quiet sentence-case labels. On the rail they keep their height, so every
+   icon sits exactly where its row is once the column opens, and a faint hairline holds the
+   heading's place: 20px, starting where the words start and centred under the icons. Opening,
+   it stretches out along the words and fades as they fade in (160ms); folding, the words fade
+   and the line draws back in. */
+.px-nav-group { position: relative; height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: color var(--px-rail-ms) ease; }
+.px-nav-group::before {
+  content: ''; position: absolute; left: 8px; top: 20px; width: 20px; height: 1px; border-radius: 1px;
+  background: var(--px-border); transform-origin: left center;
+  opacity: 0; transform: scaleX(1.6);
+  transition: opacity var(--px-rail-ms) ease, transform var(--px-rail-ms) var(--px-rail-ease);
+}
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { color: transparent; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group::before { opacity: 1; transform: scaleX(1); }
 .px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
 .px-navlink-lbl { flex: 1 1 auto; }
@@ -222,15 +245,15 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-navlink--active, .px-navlink--active:hover { background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 560; }
 .px-navlink--active .px-ic { color: var(--px-blue); }
 /* rail: 10px either side of the glyph fills the 36px row exactly */
-.px-sidebar--rail .px-navlink { padding: 0 10px; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-navlink { padding: 0 10px; }
 .px-nav-badge { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; }
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
 /* a counted item keeps a dot on the rail, where its count has folded away */
 .px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; }
-.px-sidebar--rail .px-nav-dot { opacity: 1; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; }
-.px-sidebar--rail .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
 .px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners
    rounded (4px tangent arcs). `polygon()` cannot round a corner, so this is a
@@ -3791,7 +3814,9 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
 
-.px-rf-group { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 14px; background: color-mix(in srgb, var(--px-surface-2) 70%, transparent); transition: background 120ms, border-color 120ms; }
+.px-rf-group { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 14px; background: color-mix(in srgb, var(--px-surface-2) 70%, transparent); transition: background 120ms, border-color 120ms; cursor: grab; }
+/* held anywhere, the whole group is being carried */
+.px-rf-board--drag .px-rf-group, .px-rf-board--drag .px-rf-group-head { cursor: grabbing; }
 .px-rf-group--empty { border: 1.5px dashed var(--px-rf-amber-line); background: color-mix(in srgb, var(--px-rf-amber-bg) 90%, transparent); }
 .px-rf-group--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 1px var(--px-rf-sel); }
 .px-rf-group--drop { border: 1.5px dashed var(--px-rf-sel); background: var(--px-rf-sel-bg); }

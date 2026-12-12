@@ -1,6 +1,8 @@
 /**
  * The sidebar nav in a window too short for it: it still scrolls, but never
- * draws a scroll bar — it fades the edge that has more behind it instead.
+ * draws an up-and-down scroll bar — it fades the edge that has more behind it
+ * instead. Sideways is the other way round: the rail draws the browser's own bar,
+ * as the canvas mockup's does.
  *
  * Its own file because Playwright's headless Chromium launches with
  * --hide-scrollbars, which would make a "no scroll bar" check pass whether or not
@@ -55,4 +57,36 @@ test('the nav scrolls without drawing a scroll bar, and fades the edge that has 
   await expect.poll(fade).toEqual({ top: '44px', bot: '0px' }); // at the bottom: more above
   // the foot (the user, sign out) stays on screen the whole time
   await expect(page.getByTestId('sign-out')).toBeInViewport();
+});
+
+test('the rail draws the canvas mockup’s sideways bar over its divider, and opening takes it away', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.locator('input[autocomplete="name"]').fill('Sidebar Bar User');
+  await page.getByTestId('email').fill(`e2e-sidebar-bar-${Date.now()}@prisms.test`);
+  await page.getByTestId('password').fill('e2e-password-123');
+  await page.getByTestId('submit').click();
+  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
+  await page.setViewportSize({ width: 1280, height: 900 }); // tall enough: no up-and-down overflow
+
+  const inner = page.getByTestId('nav-in');
+  /** The sideways bar's height: the box's border box less its client box, 0 with no bar. */
+  const bar = () => inner.evaluate((el) => (el as HTMLElement).offsetHeight - el.clientHeight);
+  const aside = page.locator('.px-sidebar');
+
+  await expect.poll(bar).toBe(0); // open: everything fits, no bar
+  await page.getByRole('button', { name: 'unpin sidebar' }).click();
+  await page.mouse.move(900, 450); // off the sidebar, so it stays a rail
+  await expect(aside).toHaveAttribute('data-state', 'rail');
+  await expect.poll(bar).toBeGreaterThan(5); // the rail: ◂ ● ▸
+  // …running along the nav's foot, just over the divider
+  const [barBottom, footTop] = await Promise.all([
+    inner.evaluate((el) => el.getBoundingClientRect().bottom),
+    page.locator('.px-sidebar-foot').evaluate((el) => el.getBoundingClientRect().top),
+  ]);
+  expect(Math.abs(footTop - barBottom)).toBeLessThanOrEqual(10);
+
+  await aside.hover(); // opening it: everything fits again, the bar is gone
+  await expect(aside).toHaveAttribute('data-state', 'peek');
+  await expect.poll(bar).toBe(0);
 });

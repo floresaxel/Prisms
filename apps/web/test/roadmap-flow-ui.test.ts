@@ -892,6 +892,30 @@ describe('free flow', () => {
     const placed = (actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
     expect(new Set(placed)).toEqual(new Set([ids.p1.id, ids.p2.id, ids.p3.id, ids.p4.id, ids.p5.id, ids.p6.id, ids.p7.id]));
   });
+  it('carries a whole group when it is held anywhere on it, not just by its name', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const group = screen.getByTestId('rf-group-o-draft');
+    const spot = (id: string) => {
+      const el = screen.getByTestId(`rf-fcard-${id}`);
+      return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
+    };
+    const before = [ids.p1.id, ids.p2.id].map(spot);
+    // the group's lower right, well clear of its name and of its cards
+    const at = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
+    fireEvent.pointerDown(group, { button: 0, ...at });
+    expect(panel().dataset.kind).toBe('outcome');
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
+    await flush();
+    const moved = new Map((actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[0], c[1]]));
+    [ids.p1.id, ids.p2.id].forEach((id, i) => {
+      const p = moved.get(id) as { x: number; y: number }; // set down on the board's 8px grid
+      expect(Math.abs(p.x - (before[i]!.x + 60))).toBeLessThanOrEqual(4);
+      expect(Math.abs(p.y - (before[i]!.y + 40))).toBeLessThanOrEqual(4);
+    });
+    expect(document.querySelector('.px-rf-marquee')).toBeNull(); // not a selection box
+  });
 });
 
 describe('roadmap milestones & per-milestone blocking toggle', () => {
