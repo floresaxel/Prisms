@@ -255,17 +255,28 @@ function useSidebar(fold = false): SidebarState {
    * Where the pointer last really was. `mouseenter` is not proof of arrival:
    * when something under a still pointer unmounts (the pin, as it unpins), the
    * browser reports a fresh entry from nowhere, and once the sidebar has shrunk
-   * out from under the pointer no leave ever follows. So when the beat is up the
-   * peek asks where the pointer actually is before it opens.
+   * out from under the pointer no leave ever follows. So the pointer's real
+   * position has the last word: the peek asks where it is before it opens, and
+   * a real move anywhere off the sidebar counts as leaving, leave event or not.
    */
   const asideRef = useRef<HTMLElement>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const hoveringRef = useRef(hovering);
+  hoveringRef.current = hovering;
+  /** Is the pointer (where it last really was) off the sidebar? Unknown counts as on. */
+  const pointerOff = (): boolean => {
+    const at = lastPointer.current;
+    const box = asideRef.current?.getBoundingClientRect();
+    return !!at && !!box && box.width > 0 && (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom);
+  };
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       lastPointer.current = { x: e.clientX, y: e.clientY };
+      if (hoveringRef.current && pointerOff()) setHovering(false);
     };
     window.addEventListener('mousemove', onMove, { capture: true, passive: true });
     return () => window.removeEventListener('mousemove', onMove, true);
+    // reads only refs, so one listener for the sidebar's life
   }, []);
   useEffect(() => {
     if (!waiting) {
@@ -273,9 +284,7 @@ function useSidebar(fold = false): SidebarState {
       return;
     }
     const t = setTimeout(() => {
-      const at = lastPointer.current;
-      const box = asideRef.current?.getBoundingClientRect();
-      if (at && box && box.width > 0 && (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom)) {
+      if (pointerOff()) {
         setHovering(false); // it was never really here
         return;
       }

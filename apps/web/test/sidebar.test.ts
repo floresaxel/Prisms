@@ -240,6 +240,22 @@ describe('resting the pointer on the rail', () => {
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
   });
+
+  it('shuts a peek when the pointer really moves off it, leave event or not', () => {
+    // a peek that opened on that phantom entry gets no leave either: a real
+    // move anywhere off the sidebar is what counts
+    mount();
+    fireEvent.click(pin()!);
+    const box = { left: 0, top: 0, right: 211, bottom: 800, width: 211, height: 800, x: 0, y: 0 };
+    aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
+    fireEvent.mouseMove(window, { clientX: 100, clientY: 300 });
+    hoverFor(PEEK_DELAY_MS);
+    expect(state()).toBe('peek');
+    fireEvent.mouseMove(window, { clientX: 150, clientY: 500 }); // still on it
+    expect(state()).toBe('peek');
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 400 }); // no mouseLeave fired
+    expect(state()).toBe('rail');
+  });
 });
 
 describe('on a screen that folds it (the roadmap canvas)', () => {
