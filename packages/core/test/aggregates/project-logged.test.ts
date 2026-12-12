@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { canonicalProgress, loggedMinutesByProject } from '../../src/aggregates/progress';
+import { canonicalProgress, consumedMinutesByTask, loggedMinutesByProject, progressFromConsumed } from '../../src/aggregates/progress';
 import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeEntry, makeNode } from '../helpers/fixtures';
 
@@ -76,5 +76,14 @@ describe('loggedMinutesByProject', () => {
   it('counts an unfocused or low-focus session by its raw time, like the task does', () => {
     const entries = [entry(DIRECT, 0, 60, { focus_factor: 0.5 })];
     expect(loggedMinutesByProject(tree, entries).get(P1)).toBe(canonicalProgress(tree.byId.get(DIRECT)!, entries).consumedMinutes);
+  });
+
+  it('consumedMinutesByTask + progressFromConsumed matches canonicalProgress across overlapping timers', () => {
+    const entries = [entry(DIRECT, 0, 30), entry(NESTED, 10, 50), entry(OTHER, 20, 40), entry(DIRECT, 60, 70)];
+    const byTask = consumedMinutesByTask(entries);
+    for (const id of [DIRECT, NESTED, OTHER, DONE]) {
+      const node = tree.byId.get(id)!;
+      expect(progressFromConsumed(byTask.get(id) ?? 0, node.estimate_minutes)).toEqual(canonicalProgress(node, entries));
+    }
   });
 });

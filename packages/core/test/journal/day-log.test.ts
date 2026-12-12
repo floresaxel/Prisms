@@ -560,19 +560,79 @@ describe('computeDayLog — clocked time + project/vision attribution', () => {
     expect(log.clocked[0]).toMatchObject({ project: null, vision: null });
   });
 
-  it('overlapping timers (split focus) count their shared time ONCE in the day total', () => {
-    // two tasks clocked 08:00–09:30 and 09:00–10:00 → 2h of wall time, not 2h30
+  it('overlapping timers (split focus) split only the overlapping portion, note split, and never exceed wall time', () => {
+    // Task 4: 08:00–09:30 (overlaps Task 7 during 08:15–08:45 and 09:00–09:30) → 30m solo + 60m/2 = 60m (split)
+    // Task 7 #1: 08:15–08:45 (overlaps Task 4) → 30m/2 = 15m (split)
+    // Task 7 #2: 09:00–10:00 (overlaps Task 4 09:00–09:30, solo 09:30–10:00) → 15m + 30m = 45m (split)
     const both = [
       makeEntry({ id: idOf(520), task_id: idOf(4), started_at: runStart, ended_at: runEnd }),
       makeEntry({ id: idOf(521), task_id: idOf(7), started_at: '2026-05-08T13:00:00.000Z', ended_at: '2026-05-08T14:00:00.000Z' }),
-      // and one nested entirely inside the first adds nothing
       makeEntry({ id: idOf(522), task_id: idOf(7), started_at: '2026-05-08T12:15:00.000Z', ended_at: '2026-05-08T12:45:00.000Z' }),
     ];
     const log = computeDayLog({ date: day, nodes: tree, blocks: [], timeEntries: both, ...settings })!;
-    expect(log.clocked.map((c) => c.minutes)).toEqual([90, 30, 60]); // each line keeps its own duration
+    expect(log.clocked.map((c) => [c.minutes, c.split])).toEqual([
+      [60, true],
+      [15, true],
+      [45, true],
+    ]);
     expect(log.clocked_minutes).toBe(120);
-    // a filter narrows to one task's lines and totals THOSE (still overlap-safe)
-    expect(filterDayLog(log, { project_id: idOf(6), vision_id: null })?.clocked_minutes).toBe(90);
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+    // a filter narrows to one project's lines and keeps their split-credited total
+    expect(filterDayLog(log, { project_id: idOf(3), vision_id: null })?.clocked_minutes).toBe(60);
+    expect(filterDayLog(log, { project_id: idOf(6), vision_id: null })?.clocked_minutes).toBe(60);
+    // markdown notes split sessions without touching unsplit ones
+    const md = renderDayLogMarkdown(log, { timezone: NY });
+    expect(md).toContain('- 08:00–09:30 (1h, split) Long run');
+    expect(md).toContain('- 08:15–08:45 (15m, split) Draft ch. 3');
+    expect(md).toContain('- 09:00–10:00 (45m, split) Draft ch. 3');
+  });
+
+  it('staggered multi-clockin (A&B 1h, A alone 1h, B&C 1h) totals 3h and marks split only on overlapping entries', () => {
+    const taskC = makeNode({ id: idOf(10), node_type: 'task', parent_id: idOf(6), title: 'Edit ch. 3' });
+    const solo = makeEntry({ id: idOf(530), task_id: idOf(10), started_at: '2026-05-08T17:00:00.000Z', ended_at: '2026-05-08T17:30:00.000Z' });
+    const staggered = [
+      // 12:00–14:00 (08:00–10:00 EDT): Task 4 runs 2h (first 1h with Task 7, second 1h alone) → 90m (split)
+      makeEntry({ id: idOf(531), task_id: idOf(4), started_at: '2026-05-08T12:00:00.000Z', ended_at: '2026-05-08T14:00:00.000Z' }),
+      // 12:00–13:00 (08:00–09:00 EDT): Task 7 with Task 4 → 30m (split)
+      makeEntry({ id: idOf(532), task_id: idOf(7), started_at: '2026-05-08T12:00:00.000Z', ended_at: '2026-05-08T13:00:00.000Z' }),
+      // 14:00–15:00 (10:00–11:00 EDT): Task 7 & Task 10 together → 30m each (split)
+      makeEntry({ id: idOf(533), task_id: idOf(7), started_at: '2026-05-08T14:00:00.000Z', ended_at: '2026-05-08T15:00:00.000Z' }),
+      makeEntry({ id: idOf(534), task_id: idOf(10), started_at: '2026-05-08T14:00:00.000Z', ended_at: '2026-05-08T15:00:00.000Z' }),
+    ];
+    const log = computeDayLog({ date: day, nodes: [...tree, taskC], blocks: [], timeEntries: staggered, ...settings })!;
+    expect(log.clocked_minutes).toBe(180);
+    expect(log.clocked.map((c) => [c.entry_id, c.minutes, c.split])).toEqual([
+      [idOf(531), 90, true],
+      [idOf(532), 30, true],
+      [idOf(533), 30, true],
+      [idOf(534), 30, true],
+    ]);
+    // adding a separate unsplit 30m session does not mark it split
+    const withSolo = computeDayLog({ date: day, nodes: [...tree, taskC], blocks: [], timeEntries: [...staggered, solo], ...settings })!;
+    expect(withSolo.clocked_minutes).toBe(210);
+    const soloLine = withSolo.clocked.find((c) => c.entry_id === idOf(530))!;
+    expect(soloLine.minutes).toBe(30);
+    expect(soloLine.split).toBeUndefined();
+  });
+
+  it('splits overlaps across the day-reset boundary identically in single-day and by-date paths', () => {
+    // 03:30–05:00 EDT on May 9 → bucketed to May 8 (before 04:00 reset)
+    const late = makeEntry({ id: idOf(540), task_id: idOf(4), started_at: '2026-05-09T07:30:00.000Z', ended_at: '2026-05-09T09:00:00.000Z' });
+    // 04:00–05:00 EDT on May 9 → bucketed to May 9 (overlaps `late` for 1h)
+    const next = makeEntry({ id: idOf(541), task_id: idOf(7), started_at: '2026-05-09T08:00:00.000Z', ended_at: '2026-05-09T09:00:00.000Z' });
+    const facts = { nodes: tree, blocks: [], timeEntries: [late, next] };
+    const day8 = computeDayLog({ date: '2026-05-08', ...facts, ...settings })!;
+    const day9 = computeDayLog({ date: '2026-05-09', ...facts, ...settings })!;
+    expect(day8.clocked[0]).toMatchObject({ minutes: 60, split: true });
+    expect(day8.clocked_minutes).toBe(60);
+    expect(day9.clocked[0]).toMatchObject({ minutes: 30, split: true });
+    expect(day9.clocked_minutes).toBe(30);
+    // filtered day 9 preserves the cross-day split
+    expect(filterDayLog(day9, { project_id: idOf(6), vision_id: null })?.clocked_minutes).toBe(30);
+    // by-date agrees
+    const byDate = computeDayLogsByDate(facts, settings);
+    expect(byDate.get('2026-05-08')).toEqual(day8);
+    expect(byDate.get('2026-05-09')).toEqual(day9);
   });
 
   it('the day total counts every entry even when the list is capped', () => {

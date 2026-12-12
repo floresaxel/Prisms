@@ -147,10 +147,21 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('activity.promote', 'parentId' in target ? { id, parent_id: target.parentId } : { id, habit_id: target.habitId });
     },
     /**
-     * A project under a roadmap (I1: `project`'s only legal parent). Roadmap tab.
-     * `attributes` lets Plan › Roadmap › Flow create it already delivering an outcome.
+     * A project under a roadmap (I1: `project`'s only legal parent).
+     * Carries optional brief, schedule window, effort budget and attributes in
+     * one atomic `node.create` command so new projects arrive complete offline.
      */
-    async createProject(input: { id?: string; roadmapId: string; title: string; sortOrder: string; attributes?: Record<string, unknown> }): Promise<string> {
+    async createProject(input: {
+      id?: string;
+      roadmapId: string;
+      title: string;
+      sortOrder: string;
+      description?: string;
+      startDate?: string | null;
+      dueDate?: string | null;
+      estimateMinutes?: number | null;
+      attributes?: Record<string, unknown>;
+    }): Promise<string> {
       const id = input.id ?? newId();
       await run('node.create', {
         id,
@@ -158,7 +169,24 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         node_type: 'project',
         title: input.title,
         sort_order: input.sortOrder,
+        ...(input.description ? { description: input.description } : {}),
+        ...(input.startDate ? { start_date: input.startDate } : {}),
+        ...(input.dueDate ? { due_date: input.dueDate } : {}),
+        ...(input.estimateMinutes != null ? { estimate_minutes: input.estimateMinutes } : {}),
         ...(input.attributes && Object.keys(input.attributes).length > 0 ? { attributes: input.attributes } : {}),
+      });
+      return id;
+    },
+    /** A milestone under a project (I1: `milestone`'s only legal parent). */
+    async createMilestone(input: { id?: string; projectId: string; title: string; sortOrder: string; dueDate?: string | null }): Promise<string> {
+      const id = input.id ?? newId();
+      await run('node.create', {
+        id,
+        parent_id: input.projectId,
+        node_type: 'milestone',
+        title: input.title,
+        sort_order: input.sortOrder,
+        ...(input.dueDate ? { due_date: input.dueDate } : {}),
       });
       return id;
     },

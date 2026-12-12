@@ -26,7 +26,19 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 
 import { useQuery, useStatus } from '@powersync/react';
-import { asEpochMillis, mergeTable, StatusIndex, type FactContext, type FactRows, type OverlayEffect, type StatusEffect, type TreeIndex } from '@prisms/core';
+import {
+  asEpochMillis,
+  consumedMinutesByTask,
+  mergeTable,
+  StatusIndex,
+  type FactContext,
+  type FactRows,
+  type OverlayEffect,
+  type ScheduleBlock,
+  type StatusEffect,
+  type TimeEntry,
+  type TreeIndex,
+} from '@prisms/core';
 
 import {
   toBlockerRule,
@@ -216,6 +228,12 @@ export interface PrismsData {
   tree: TreeIndex;
   /** The merged shared row sets. */
   rows: SharedRows;
+  /** Pre-mapped time entries (memoized once per rows.time_entries change). */
+  mappedTimeEntries: readonly TimeEntry[];
+  /** Pre-mapped schedule blocks (memoized once per rows.schedule_blocks change). */
+  mappedScheduleBlocks: readonly ScheduleBlock[];
+  /** Pre-split consumed minutes per task (memoized once per time_entries change). */
+  consumedByTask: ReadonlyMap<string, number>;
   /** The shared overlay read, for the screen-local merges in `hooks.ts`. */
   overlay: OverlayRead;
   /** A shared subscription is refetching (any base table). */
@@ -315,6 +333,10 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<Engine>({ index: null, tables: new Map(), settingsRaw: undefined });
   const factContext = useMemo(() => maintain(engineRef.current, rows), [rows]);
 
+  const mappedTimeEntries = useMemo(() => rows.time_entries.map(toTimeEntry), [rows.time_entries]);
+  const mappedScheduleBlocks = useMemo(() => rows.schedule_blocks.map(toScheduleBlock), [rows.schedule_blocks]);
+  const consumedByTask = useMemo(() => consumedMinutesByTask(mappedTimeEntries), [mappedTimeEntries]);
+
   const isFetching =
     overlayQ.isFetching ||
     nodesQ.isFetching ||
@@ -330,8 +352,22 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   // §7.14 isHydrated: a base result has been produced AND (first sync done OR a
   // row already exists locally). The `hasSynced` conjunct avoids the empty-before-
   // first-sync flash; the row-exists disjunct avoids a stuck skeleton on an
-  // offline populated reload.
-  const firstResult = !nodesQ.isLoading;
+  // offline populated reload. "A base result" means EVERY base read has answered
+  // (settings included): the reads resolve one at a time, and a screen that
+  // shows figures derived from settings (My Day's time left, computed from the
+  // day-reset hour and timezone) or from time entries would otherwise show the
+  // defaults' numbers for a moment, then change.
+  const firstResult =
+    !overlayQ.isLoading &&
+    !nodesQ.isLoading &&
+    !edgesQ.isLoading &&
+    !entriesQ.isLoading &&
+    !blocksQ.isLoading &&
+    !sprintsQ.isLoading &&
+    !membershipsQ.isLoading &&
+    !blockersQ.isLoading &&
+    !factsQ.isLoading &&
+    !settingsQ.isLoading;
   const anyRow =
     rows.nodes.length > 0 ||
     rows.edges.length > 0 ||
@@ -348,8 +384,18 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PrismsData>(
-    () => ({ factContext, tree: factContext.tree, rows, overlay, isFetching, isHydrated }),
-    [factContext, rows, overlay, isFetching, isHydrated],
+    () => ({
+      factContext,
+      tree: factContext.tree,
+      rows,
+      mappedTimeEntries,
+      mappedScheduleBlocks,
+      consumedByTask,
+      overlay,
+      isFetching,
+      isHydrated,
+    }),
+    [factContext, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask, overlay, isFetching, isHydrated],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;

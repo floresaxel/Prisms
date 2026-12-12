@@ -22,8 +22,16 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(new Date());
+    const first = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000) + 50);
+    return () => {
+      clearTimeout(first);
+      if (interval !== undefined) clearInterval(interval);
+    };
   }, []);
 
   const [open, setOpen] = useState(false);
@@ -49,13 +57,13 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
     };
   }, [open]);
 
-  // read every render (the clock ticks each second), so a device that moves shows its new zone
-  const device = deviceTimezone();
+  const device = useMemo(() => (open ? deviceTimezone() : null), [open]);
   const matches = useMemo(() => {
+    if (!open) return [];
     const q = query.trim().toLowerCase().replace(/\s+/g, '_');
     const all = allTimezones();
     return (q ? all.filter((z) => z.toLowerCase().includes(q)) : all).slice(0, MAX_SHOWN);
-  }, [query]);
+  }, [open, query]);
 
   async function choose(next: string) {
     if (!isValidTimezone(next)) {
@@ -72,7 +80,8 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
     await commands.changeTimezone({ from: tz, to: next, cause: 'manual' });
   }
 
-  const current = describeTimezone(tz, now);
+  const current = useMemo(() => describeTimezone(tz, now), [tz, now]);
+  const titleText = useMemo(() => `${timezoneTitle(tz, now)} — click to change`, [tz, now]);
   const [hh = '', mm = ''] = clockInZone(tz, now).split(':');
   // Start the cycle at the top of a wall-clock second (a negative delay rewinds it).
   const blinkPhase = useMemo(() => -(Date.now() % 1000), []);
@@ -83,7 +92,7 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
         type="button"
         className="px-now-clock"
         data-testid="now-clock"
-        title={`${timezoneTitle(tz, now)} — click to change`}
+        title={titleText}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {

@@ -998,7 +998,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       key={e.id}
                       className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
                       style={{ top: p.top, height: p.height }}
-                      title={`${e.title} (logged)`}
+                      title={`${e.title} (logged${e.split ? ', split' : ''})`}
                     >
                       {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
                     </div>

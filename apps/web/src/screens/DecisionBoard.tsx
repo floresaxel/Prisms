@@ -10,7 +10,7 @@ import { usePersistedText } from '../drafts';
 
 import { Skeleton, useCommands, useDecisionBoards, useDecisionsHydrated, type CommandContext, type DecisionBoardView } from '@prisms/ui';
 
-function BoardGrid({ view, ctx }: { view: DecisionBoardView; ctx: CommandContext }) {
+function BoardGrid({ view, ctx, onSelectProject }: { view: DecisionBoardView; ctx: CommandContext; onSelectProject?: (id: string) => void }) {
   const commands = useCommands(ctx);
   const [label, setLabel] = usePersistedText(`decisions.new-criterion.${view.board.id}`);
   const [weight, setWeight] = useState('1');
@@ -60,7 +60,15 @@ function BoardGrid({ view, ctx }: { view: DecisionBoardView; ctx: CommandContext
           <tbody>
             {view.projects.map((project) => (
               <tr key={project.id}>
-                <td>{project.title}</td>
+                <td>
+                  {onSelectProject ? (
+                    <button type="button" className="px-pj-dec-pick" onClick={() => onSelectProject(project.id)}>
+                      {project.title}
+                    </button>
+                  ) : (
+                    project.title
+                  )}
+                </td>
                 {view.criteria.map((c) => {
                   const cell = view.scores.get(`${c.id}:${project.id}`);
                   return (
@@ -89,7 +97,14 @@ function BoardGrid({ view, ctx }: { view: DecisionBoardView; ctx: CommandContext
       <ol className="px-ranking" data-testid={`ranking-${view.board.id}`}>
         {view.ranking.map((r) => (
           <li key={r.project.id} data-testid={`rank-${r.project.id}`}>
-            {r.project.title} <span className="px-muted">{r.priority.toFixed(2)}</span>
+            {onSelectProject ? (
+              <button type="button" className="px-pj-dec-pick" onClick={() => onSelectProject(r.project.id)}>
+                {r.project.title}
+              </button>
+            ) : (
+              r.project.title
+            )}{' '}
+            <span className="px-muted">{r.priority.toFixed(2)}</span>
           </li>
         ))}
       </ol>
@@ -97,7 +112,7 @@ function BoardGrid({ view, ctx }: { view: DecisionBoardView; ctx: CommandContext
   );
 }
 
-export function DecisionBoard({ ctx }: { ctx: CommandContext }) {
+export function DecisionBoard({ ctx, onSelectProject }: { ctx: CommandContext; onSelectProject?: (id: string) => void }) {
   const boards = useDecisionBoards();
   const commands = useCommands(ctx);
   const hydrated = useDecisionsHydrated();
@@ -113,7 +128,7 @@ export function DecisionBoard({ ctx }: { ctx: CommandContext }) {
         ) : (
           <Skeleton testId="decisions-skeleton" />
         ))}
-      {boards.map((view) => <BoardGrid key={view.board.id} view={view} ctx={ctx} />)}
+      {boards.map((view) => <BoardGrid key={view.board.id} view={view} ctx={ctx} onSelectProject={onSelectProject} />)}
     </section>
   );
 }

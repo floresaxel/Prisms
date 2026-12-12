@@ -18,6 +18,7 @@
  * No WebGL (or a context the browser refuses) is no glass: the check still
  * fills and the row still closes on the same timing.
  */
+import { isLowResourceMode } from './glass-edges';
 import { backdrop, Icons, isDark, paintTree } from './glass-paint';
 
 /**
@@ -112,12 +113,12 @@ const FS = `
   vec3 frost(vec2 q, float r){
     if (r < 0.05) return tex(q);
     vec3 s = vec3(0.0);
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 8; i++) {
       float fi = float(i) + 0.5;
       float a = fi * 2.39996;
-      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 16.0));
+      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 8.0));
     }
-    return s / 16.0;
+    return s / 8.0;
   }
   void main(){
     vec2 p = gl_FragCoord.xy / uDpr;               // css px from the bottom-left; the glass is flat, so this is all there is
@@ -136,10 +137,13 @@ const FS = `
     // the rim refracts hard, strongest along the bottom (light along the top, where the task is
     // leaving, or it shows a doubled copy there), each colour a little differently
     float pull = PULL * rimness * uForm * (0.3 + 0.7 * max(-g.y, 0.0));
-    vec3 col = vec3(
-      frost(m - g * pull * (1.0 + SPLIT), uBlur).r,
-      frost(m - g * pull, uBlur).g,
-      frost(m - g * pull * (1.0 - SPLIT), uBlur).b);
+    vec2 center = m - g * pull;
+    vec3 col = frost(center, uBlur);
+    if (pull > 0.05) {
+      vec3 c0 = tex(center);
+      col.r += tex(m - g * pull * (1.0 + SPLIT)).r - c0.r;
+      col.b += tex(m - g * pull * (1.0 - SPLIT)).b - c0.b;
+    }
 
     // liquid glass: what's seen through it is a touch more vivid, and it's clear, not tinted
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -172,22 +176,34 @@ export function webglAvailable(): boolean {
   return typeof WebGLRenderingContext !== 'undefined';
 }
 
-interface Glass {
-  render(t: number): void;
-  dispose(): void;
+interface SharedRenderer {
+  off: HTMLCanvasElement;
+  gl: WebGLRenderingContext;
+  uTexSize: WebGLUniformLocation | null;
+  uPad: WebGLUniformLocation | null;
+  uSize: WebGLUniformLocation | null;
+  uDpr: WebGLUniformLocation | null;
+  uDark: WebGLUniformLocation | null;
+  uForm: WebGLUniformLocation | null;
+  uMag: WebGLUniformLocation | null;
+  uBlur: WebGLUniformLocation | null;
+  uLight: WebGLUniformLocation | null;
+  uAlpha: WebGLUniformLocation | null;
+  busy: boolean;
 }
 
-function makeGlass(row: HTMLElement, tex: HTMLCanvasElement, w: number, h: number, dpr: number): Glass | null {
-  const cv = document.createElement('canvas');
-  cv.className = 'px-row-glass';
-  cv.setAttribute('aria-hidden', 'true');
-  cv.width = Math.round(w * dpr);
-  cv.height = Math.round(h * dpr);
-  cv.style.width = `${w}px`;
-  cv.style.height = `${h}px`;
-  cv.style.visibility = 'hidden';
-  const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
-  if (!gl) return null;
+let shared: SharedRenderer | null = null;
+let sharedFailed = false;
+
+function getSharedRenderer(): SharedRenderer | null {
+  if (shared) return shared;
+  if (sharedFailed || !webglAvailable()) return null;
+  const off = document.createElement('canvas');
+  const gl = off.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
+  if (!gl) {
+    sharedFailed = true;
+    return null;
+  }
   const sh = (type: number, src: string) => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
@@ -200,6 +216,7 @@ function makeGlass(row: HTMLElement, tex: HTMLCanvasElement, w: number, h: numbe
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
+    sharedFailed = true;
     return null;
   }
   gl.useProgram(prog);
@@ -209,23 +226,67 @@ function makeGlass(row: HTMLElement, tex: HTMLCanvasElement, w: number, h: numbe
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  off.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    shared = null;
+  });
   const U = (n: string) => gl.getUniformLocation(prog, n);
-  const uForm = U('uForm');
-  const uMag = U('uMag');
-  const uBlur = U('uBlur');
-  const uLight = U('uLight');
-  const uAlpha = U('uAlpha');
-  gl.uniform2f(U('uTexSize'), w + PAD * 2, h + PAD * 2);
-  gl.uniform1f(U('uPad'), PAD);
-  gl.uniform2f(U('uSize'), w, h);
-  gl.uniform1f(U('uDpr'), cv.width / w);
-  gl.uniform1f(U('uDark'), isDark(backdrop(row)) ? 1 : 0);
-  gl.viewport(0, 0, cv.width, cv.height);
+  shared = {
+    off,
+    gl,
+    uTexSize: U('uTexSize'),
+    uPad: U('uPad'),
+    uSize: U('uSize'),
+    uDpr: U('uDpr'),
+    uDark: U('uDark'),
+    uForm: U('uForm'),
+    uMag: U('uMag'),
+    uBlur: U('uBlur'),
+    uLight: U('uLight'),
+    uAlpha: U('uAlpha'),
+    busy: false,
+  };
+  return shared;
+}
+
+interface Glass {
+  render(t: number): void;
+  dispose(): void;
+}
+
+function makeGlass(row: HTMLElement, tex: HTMLCanvasElement, w: number, h: number, dpr: number): Glass | null {
+  const r = getSharedRenderer();
+  if (!r || r.busy) return null;
+  const cw = Math.round(w * dpr);
+  const ch = Math.round(h * dpr);
+  const cv = document.createElement('canvas');
+  cv.className = 'px-row-glass';
+  cv.setAttribute('aria-hidden', 'true');
+  cv.width = cw;
+  cv.height = ch;
+  cv.style.width = `${w}px`;
+  cv.style.height = `${h}px`;
+  cv.style.visibility = 'hidden';
+  const ctx2d = cv.getContext('2d');
+  if (!ctx2d) return null;
+
+  r.busy = true;
+  const { off, gl } = r;
+  if (off.width !== cw || off.height !== ch) {
+    off.width = cw;
+    off.height = ch;
+  }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tex);
+  gl.uniform2f(r.uTexSize, w + PAD * 2, h + PAD * 2);
+  gl.uniform1f(r.uPad, PAD);
+  gl.uniform2f(r.uSize, w, h);
+  gl.uniform1f(r.uDpr, cw / w);
+  gl.uniform1f(r.uDark, isDark(backdrop(row)) ? 1 : 0);
+  gl.viewport(0, 0, cw, ch);
   row.appendChild(cv);
 
   // the row's own content (all but its check) gives way to the glass
@@ -240,17 +301,19 @@ function makeGlass(row: HTMLElement, tex: HTMLCanvasElement, w: number, h: numbe
       if (check) check.style.visibility = 'visible';
       if (!on) return;
       const s = glassState(t);
-      gl.uniform1f(uForm, s.form);
-      gl.uniform1f(uMag, s.mag);
-      gl.uniform1f(uBlur, s.blur);
-      gl.uniform1f(uLight, s.light);
-      gl.uniform1f(uAlpha, s.alpha);
+      gl.uniform1f(r.uForm, s.form);
+      gl.uniform1f(r.uMag, s.mag);
+      gl.uniform1f(r.uBlur, s.blur);
+      gl.uniform1f(r.uLight, s.light);
+      gl.uniform1f(r.uAlpha, s.alpha);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      ctx2d.clearRect(0, 0, cw, ch);
+      ctx2d.drawImage(off, 0, 0, cw, ch);
     },
     dispose() {
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      r.busy = false;
       cv.remove();
     },
   };
@@ -271,7 +334,6 @@ function warpCheck(row: HTMLElement, h: number): void {
       translate: `0 ${-(g.mag * h * (0.2 + 0.8 * sy)).toFixed(2)}px`,
       scale: `1 ${(1 / (1 - 0.8 * g.mag)).toFixed(3)}`,
       opacity: g.alpha,
-      filter: `blur(${(g.blur * 0.5).toFixed(2)}px)`,
     });
   }
   check.animate(frames, { duration: (WARP_TO - GLASS_AT) * PACE, delay: GLASS_AT * PACE, fill: 'both' });
@@ -290,6 +352,10 @@ export function runGlass(row: HTMLElement): void {
   if (!(w > 0 && h > 0)) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   warpCheck(row, h);
+  if (isLowResourceMode()) {
+    for (const el of row.children) if (el instanceof HTMLElement && !el.matches(CHECK)) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: (WARP_TO - GLASS_AT) * PACE, fill: 'both' });
+    return;
+  }
   void paintRow(row, w, h, dpr).then((tex) => {
     if (!tex || !row.isConnected) return;
     const glass = makeGlass(row, tex, w, h, dpr);

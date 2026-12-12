@@ -35,6 +35,12 @@ import {
   type IsoDateTime,
   type Uuid,
 } from '../domain/primitives';
+import {
+  splitMinutesByTask,
+  summarizeSplitSpans,
+  type SplitSpanFragment,
+  type SplitSpanInput,
+} from '../merge/split-focus';
 import { DEFAULT_DAY_RESET_HOUR, DEFAULT_TIMEZONE } from '../status/context';
 import { bucketDate, localParts } from '../time/bucket';
 import { asEpochMillis, type EpochMillis } from '../time/instant';
@@ -77,7 +83,7 @@ export const dayLogCompletedEntrySchema = z.strictObject({
 });
 export type DayLogCompletedEntry = z.infer<typeof dayLogCompletedEntrySchema>;
 
-/** Time clocked in (a 	ime_entries row), bucketed to the day it STARTED on. */
+/** Time clocked in (a `time_entries` row), bucketed to the day it STARTED on. */
 export const dayLogClockedEntrySchema = z.strictObject({
   entry_id: uuidSchema,
   task_id: uuidSchema,
@@ -87,8 +93,10 @@ export const dayLogClockedEntrySchema = z.strictObject({
   started_at: isoDateTimeSchema,
   /** null = the clock is still running, so there is no end and no duration yet. */
   ended_at: isoDateTimeSchema.nullable(),
-  /** Whole minutes (rounded); null while running. */
+  /** Whole split-credited minutes (rounded), excluding focus_factor; null while running. */
   minutes: z.number().int().nonnegative().nullable(),
+  /** Present (true) when any portion of this session overlapped another task's session. */
+  split: z.boolean().optional(),
 });
 export type DayLogClockedEntry = z.infer<typeof dayLogClockedEntrySchema>;
 
@@ -262,6 +270,8 @@ function idOf(value: unknown): Uuid | null {
 interface Draft {
   scheduled: { ms: number; entry: DayLogScheduledEntry }[];
   clocked: { ms: number; entry: DayLogClockedEntry }[];
+  /** Split-focus fragments for every finished entry bucketed to this day (pre-cap). */
+  clockedFragments: SplitSpanFragment[];
   completed: { ms: number; entry: DayLogCompletedEntry }[];
   breaks: { ms: number; entry: DayLogBreakEntry }[];
   timezoneChanges: { ms: number; entry: DayLogTimezoneChangeEntry }[];
@@ -270,7 +280,7 @@ interface Draft {
 }
 
 function draft(): Draft {
-  return { scheduled: [], clocked: [], completed: [], breaks: [], timezoneChanges: [], plannedTaskIds: new Set() };
+  return { scheduled: [], clocked: [], clockedFragments: [], completed: [], breaks: [], timezoneChanges: [], plannedTaskIds: new Set() };
 }
 
 /**
@@ -366,6 +376,23 @@ function collect(
   // crosses the reset hour stays on its start day, like a block). Soft-deleted
   // rows and rows pointing at a gone task are skipped; a missing or backwards end
   // reads as still running rather than as a negative duration.
+  //
+  // Split-focus shares are computed across ALL valid closed entries (not filtered
+  // to `onlyDate` first), so an entry that crosses a day boundary and overlaps a
+  // next-day session splits identically in `computeDayLog` and `computeDayLogsByDate`.
+  interface ClockedCandidate {
+    date: IsoDate;
+    entryId: Uuid;
+    taskId: Uuid;
+    node: DayLogNode;
+    startedAt: IsoDateTime;
+    endedAt: IsoDateTime | null;
+    startMs: number;
+    closed: boolean;
+  }
+  const closedSpans: SplitSpanInput[] = [];
+  const clockedCandidates: ClockedCandidate[] = [];
+  const dateOfClosedEntry = new Map<Uuid, IsoDate>();
   for (const entry of facts.timeEntries ?? []) {
     if (!entry || entry.deleted_at !== null) continue;
     const entryId = idOf(entry.id);
@@ -373,24 +400,46 @@ function collect(
     if (entryId === null || taskId === null) continue;
     const startMs = epochOf(entry.started_at);
     if (startMs === null) continue;
-    const date = bucketOf(startMs);
-    if (onlyDate !== null && date !== onlyDate) continue;
     const node = liveNodes.get(taskId);
     if (node === undefined) continue;
     const endMs = entry.ended_at === null ? null : epochOf(entry.ended_at);
-    const minutes = endMs !== null && endMs > startMs ? Math.round((endMs - startMs) / 60_000) : null;
-    draftFor(date).clocked.push({
-      ms: startMs,
-      entry: {
-        entry_id: entryId,
-        task_id: taskId,
-        title: textOf(node.title),
-        ...refsOf(taskId),
-        started_at: entry.started_at,
-        ended_at: minutes === null ? null : entry.ended_at,
-        minutes,
-      },
+    const closed = endMs !== null && endMs > startMs;
+    if (closed) {
+      closedSpans.push({ id: entryId, task_id: taskId, startMs, endMs });
+    }
+    const date = bucketOf(startMs);
+    if (onlyDate !== null && date !== onlyDate) continue;
+    if (closed) dateOfClosedEntry.set(entryId, date);
+    clockedCandidates.push({
+      date,
+      entryId,
+      taskId,
+      node,
+      startedAt: entry.started_at,
+      endedAt: closed ? entry.ended_at : null,
+      startMs,
+      closed,
     });
+  }
+  const split = summarizeSplitSpans(closedSpans);
+  for (const frag of split.fragments) {
+    const date = dateOfClosedEntry.get(frag.id);
+    if (date !== undefined) draftFor(date).clockedFragments.push(frag);
+  }
+  for (const c of clockedCandidates) {
+    const stat = c.closed ? split.byEntry.get(c.entryId) : undefined;
+    const minutes = c.closed ? Math.round(stat?.minutes ?? 0) : null;
+    const clockedEntry: DayLogClockedEntry = {
+      entry_id: c.entryId,
+      task_id: c.taskId,
+      title: textOf(c.node.title),
+      ...refsOf(c.taskId),
+      started_at: c.startedAt,
+      ended_at: c.endedAt,
+      minutes,
+      ...(stat?.split ? { split: true } : {}),
+    };
+    draftFor(c.date).clocked.push({ ms: c.startMs, entry: clockedEntry });
   }
 
   // Pass 1c — breaks, bucketed to the day they STARTED on (like clocked time). A
@@ -457,35 +506,53 @@ function dispositionOf(value: unknown): CompletionDisposition {
 }
 
 /**
- * Minutes clocked in over the day: the UNION of the finished entries' intervals,
- * so time two timers share is counted once. Summing the lines would read 2h for
- * one hour with two timers running (split focus allows overlap); this is the
- * wall-clock time you were working, whatever it was split across. Running
- * entries (no end) add nothing. Rounded once, at the end.
+ * Total split-credited minutes across a set of fragments: each task's fragments
+ * are unioned (so offline double clock-ins on the same task count once), then
+ * summed across tasks and rounded once at the end.
  */
-function unionMinutes(list: readonly { started_at: string; ended_at: string | null }[]): number {
-  const spans: [number, number][] = [];
-  for (const e of list) {
-    if (e.ended_at === null) continue;
-    const s = epochOf(e.started_at);
-    const t = epochOf(e.ended_at);
-    if (s !== null && t !== null && t > s) spans.push([s, t]);
-  }
-  spans.sort((a, b) => a[0] - b[0]);
+function sumSplitFragmentsMinutes(fragments: readonly SplitSpanFragment[]): number {
   let total = 0;
-  let curS = Number.NaN;
-  let curT = Number.NaN;
-  for (const [s, t] of spans) {
-    if (Number.isNaN(curS) || s > curT) {
-      if (!Number.isNaN(curS)) total += curT - curS;
-      curS = s;
-      curT = t;
-    } else if (t > curT) {
-      curT = t;
+  for (const mins of splitMinutesByTask(fragments).values()) total += mins;
+  return Math.round(total);
+}
+
+/**
+ * Total split-credited minutes for a filtered subset of a day's clocked lines.
+ * Splits against ALL finished lines in the unfiltered day (so overlapping tasks
+ * outside the filter still take their share), and preserves any cross-day or
+ * post-cap split already reflected in an entry's `minutes`.
+ */
+function filteredClockedMinutes(
+  allClocked: readonly DayLogClockedEntry[],
+  matchingIds: ReadonlySet<Uuid>,
+): number {
+  const spans: SplitSpanInput[] = [];
+  const entryById = new Map<Uuid, DayLogClockedEntry>();
+  for (const e of allClocked) {
+    if (e.ended_at === null) continue;
+    const startMs = epochOf(e.started_at);
+    const endMs = epochOf(e.ended_at);
+    if (startMs !== null && endMs !== null && endMs > startMs) {
+      spans.push({ id: e.entry_id, task_id: e.task_id, startMs, endMs });
+      entryById.set(e.entry_id, e);
     }
   }
-  if (!Number.isNaN(curS)) total += curT - curS;
-  return Math.round(total / 60_000);
+  const { fragments, byEntry } = summarizeSplitSpans(spans);
+  const scaleByEntry = new Map<Uuid, number>();
+  for (const [id, e] of entryById) {
+    if (!e.split || e.minutes === null) continue;
+    const sameDay = byEntry.get(id)?.minutes ?? 0;
+    if (sameDay > 0 && sameDay - e.minutes > 0.5) {
+      scaleByEntry.set(id, e.minutes / sameDay);
+    }
+  }
+  const kept: SplitSpanFragment[] = [];
+  for (const f of fragments) {
+    if (!matchingIds.has(f.id)) continue;
+    const scale = scaleByEntry.get(f.id);
+    kept.push(scale === undefined ? f : { ...f, share: f.share * scale });
+  }
+  return sumSplitFragmentsMinutes(kept);
 }
 
 function compareIds(a: string, b: string): number {
@@ -516,8 +583,8 @@ function finalize(source: Draft): DayLogEntries | null {
     v: DAY_LOG_VERSION,
     scheduled: scheduled.slice(0, DAY_LOG_MAX_ENTRIES),
     clocked: clocked.slice(0, DAY_LOG_MAX_ENTRIES),
-    // the TOTAL over every entry, so the cap never understates the hours worked
-    clocked_minutes: unionMinutes(clocked),
+    // the TOTAL over every entry (pre-cap), split-credited so overlapping time is never double-counted
+    clocked_minutes: sumSplitFragmentsMinutes(source.clockedFragments),
     completed: completed.slice(0, DAY_LOG_MAX_ENTRIES),
   };
   if (source.breaks.length > 0) {
@@ -617,11 +684,12 @@ export function filterDayLog(
   if (!entries) return null;
   if (!isDayLogFilterActive(filter)) return entries;
   const clocked = entries.clocked.filter((e) => matchesFilter(e, filter));
+  const matchingIds = new Set(clocked.map((e) => e.entry_id));
   const out: DayLogEntries = {
     v: DAY_LOG_VERSION,
     scheduled: entries.scheduled.filter((e) => matchesFilter(e, filter)),
     clocked,
-    clocked_minutes: unionMinutes(clocked),
+    clocked_minutes: filteredClockedMinutes(entries.clocked, matchingIds),
     completed: entries.completed.filter((e) => matchesFilter(e, filter)),
   };
   return isDayLogEmpty(out) ? null : out;
@@ -717,7 +785,7 @@ export function renderDayLogMarkdown(
       const span =
         k.ended_at === null
           ? `${from}– (running)`
-          : `${from}–${formatDayLogTime(k.ended_at, tz)} (${formatDayLogDuration(k.minutes ?? 0)})`;
+          : `${from}–${formatDayLogTime(k.ended_at, tz)} (${formatDayLogDuration(k.minutes ?? 0)}${k.split ? ', split' : ''})`;
       lines.push(`- ${span} ${inlineTitle(k.title)}`);
     }
     if (dropped && dropped.clocked > 0) lines.push(`- +${dropped.clocked} more`);

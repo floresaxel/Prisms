@@ -78,7 +78,12 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
         </div>
         <div className="px-t-meta">
           <span>{sessionStamp(s.entry.started_at, timezone)}</span>
-          <span>{formatMinutes(s.minutes)} logged</span>
+          <span
+            data-testid={`sr-logged-${s.entry.id}`}
+            title={s.split ? 'Overlapped with another task — shared time was split' : undefined}
+          >
+            {formatMinutes(s.minutes)} logged{s.split ? ' (split)' : ''}
+          </span>
         </div>
         {error && <div className="px-error" role="alert" data-testid={`sr-error-${s.entry.id}`}>{error}</div>}
       </div>

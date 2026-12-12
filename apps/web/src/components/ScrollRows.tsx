@@ -84,9 +84,23 @@ function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
 /** How long the card takes to grow or shrink to a swapped-in list. */
 export const SWAP_GROW_MS = 280;
 
+let reducedMotionQuery: MediaQueryList | null | undefined;
+let reducedMotionCached = false;
+function initReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (reducedMotionQuery === undefined) {
+    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionCached = reducedMotionQuery.matches;
+    reducedMotionQuery.addEventListener?.('change', (e) => {
+      reducedMotionCached = e.matches;
+    });
+  }
+  return reducedMotionCached;
+}
+
 function canAnimate(el: HTMLElement): boolean {
   if (typeof el.animate !== 'function') return false;
-  return !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return !initReducedMotion();
 }
 
 export function ScrollRows({
@@ -120,16 +134,26 @@ export function ScrollRows({
   const lastH = useRef<number | null>(null);
   const lastKey = useRef(swapKey);
   const grow = useRef<Animation | null>(null);
+  const lastMeasureSig = useRef<string>('');
+  const lastFirstRow = useRef<HTMLElement | undefined>(undefined);
 
-  const measure = () => {
+  const measure = (force = false) => {
     const ul = ref.current;
     if (!ul) return;
     const kids = Array.from(ul.children);
     const first = kids.find(isSettledRow) as HTMLElement | undefined;
     // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
     if (!first && kids.some(isRow)) return;
+    const sig = `${maxRows}|${ul.clientWidth}|${first ? 1 : 0}`;
+    if (!force && sig === lastMeasureSig.current && first === lastFirstRow.current) return;
     // room for maxRows two-line rows, whatever the rows there now happen to be
     const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
+    // only cache the signature when we got a valid measurement (or there are no rows);
+    // folded lists (`px-hide`) yield NaN and must be re-measured once visible
+    if (!first || h > 0) {
+      lastMeasureSig.current = sig;
+      lastFirstRow.current = first;
+    }
     // no rows, or nothing to measure them by (jsdom): no limit
     const want = h > 0 ? `${h}px` : '';
     if (ul.style.maxHeight !== want) ul.style.maxHeight = want;
@@ -171,18 +195,18 @@ export function ScrollRows({
     const ro = new ResizeObserver(() => {
       if (ul.clientWidth !== width) {
         width = ul.clientWidth;
-        latest.current();
+        latest.current(true);
         if (card.current && !growing()) lastH.current = card.current.offsetHeight;
       }
     });
     ro.observe(ul);
     // a row that opened into the list now has its real height
-    const opened = () => latest.current();
+    const opened = () => latest.current(true);
     ul.addEventListener(ROW_ENTER_END, opened);
     // a web font arriving changes what a line is
     let live = true;
     void document.fonts?.ready.then(() => {
-      if (live) latest.current();
+      if (live) latest.current(true);
     });
     return () => {
       live = false;

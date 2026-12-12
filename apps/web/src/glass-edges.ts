@@ -44,6 +44,50 @@ const REACH = 10;
 const SLOP = 6;
 
 export const GLASS_CLASS = 'px-rows--glass';
+export const LITE_CLASS = 'px-rows--lite';
+
+// ─── adaptive low-resource detection ─────────────────────────────────────────
+
+let reducedMotionQuery: MediaQueryList | null | undefined;
+let reducedMotionCached = false;
+function reducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (reducedMotionQuery === undefined) {
+    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionCached = reducedMotionQuery.matches;
+    reducedMotionQuery.addEventListener?.('change', (e) => {
+      reducedMotionCached = e.matches;
+    });
+  }
+  return reducedMotionCached;
+}
+
+export function isConstrainedHardware(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (reducedMotion()) return true;
+  if (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) return true;
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 2) return true;
+  if (nav.connection?.saveData === true) return true;
+  return false;
+}
+
+let lowResourceMode = false;
+const lowResourceListeners = new Set<() => void>();
+
+export function isLowResourceMode(): boolean {
+  return lowResourceMode || isConstrainedHardware();
+}
+
+function triggerLowResourceMode(): void {
+  if (lowResourceMode) return;
+  lowResourceMode = true;
+  for (const fn of lowResourceListeners) fn();
+}
+
+export function resetLowResourceMode(): void {
+  lowResourceMode = false;
+}
 
 // ─── the scrolling ───────────────────────────────────────────────────────────
 
@@ -111,12 +155,12 @@ const FS = `
   vec3 frost(vec2 q, float r){
     if (r < 0.05) return tex(q);
     vec3 s = vec3(0.0);
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 8; i++) {
       float fi = float(i) + 0.5;
       float a = fi * 2.39996;
-      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 12.0));
+      s += tex(q + vec2(cos(a), sin(a)) * r * sqrt(fi / 8.0));
     }
-    return s / 12.0;
+    return s / 8.0;
   }
   void main(){
     vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;   // css px from the top-left
@@ -226,23 +270,73 @@ function makeGl(): Gl | null {
 }
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
-const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const editable = (el: Element | null) => !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable);
+
+interface CachedRow {
+  cv: HTMLCanvasElement;
+  w: number;
+  h: number;
+  dpr: number;
+  bg: string;
+  dirty: boolean;
+}
+
+const rowTop = (list: HTMLElement, el: HTMLElement): number =>
+  el.offsetTop - (el.offsetParent === list ? 0 : list.offsetTop);
+
+const rowLeft = (list: HTMLElement, el: HTMLElement): number =>
+  el.offsetLeft - (el.offsetParent === list ? 0 : list.offsetLeft);
+
+/** Binary search for the first child row whose bottom edge reaches `bandTop` (in list offset coordinates). */
+function firstOverlappingChild(list: HTMLElement, children: HTMLCollection, bandTop: number): number {
+  let lo = 0;
+  let hi = children.length - 1;
+  let ans = children.length;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const el = children[mid] as HTMLElement;
+    if (rowTop(list, el) + el.offsetHeight >= bandTop) {
+      ans = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return ans;
+}
+
+function directChild(list: HTMLElement, node: Node | null): HTMLElement | null {
+  for (let cur: Node | null = node; cur && cur !== list; cur = cur.parentNode) {
+    if (cur.parentNode === list && cur instanceof HTMLElement) return cur;
+  }
+  return null;
+}
 
 /**
  * Give `list` (the scroller inside `card`) glass ends. Does nothing without
- * WebGL; sets nothing up until the list first has something to scroll. Returns
- * what takes it all down again.
+ * WebGL; sets nothing up until the list first has something to scroll.
+ * Automatically falls back to lightweight CSS fade + native compositor scrolling
+ * (`LITE_CLASS`) on constrained hardware or sustained frame drops.
  */
 export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => void {
+  if (isLowResourceMode()) {
+    card.classList.add(LITE_CLASS);
+    return () => {
+      card.classList.remove(LITE_CLASS);
+    };
+  }
   if (!webglAvailable()) return () => {};
 
   const icons = new Icons();
   let g: Gl | null = null;
   let failed = false;
   let on = false; // glass mode: the list scrolls itself and the glass is drawn
+  let inView = typeof IntersectionObserver === 'undefined';
   let pic: HTMLCanvasElement | null = null;
   let pc: CanvasRenderingContext2D | null = null;
+  let texAllocated = false;
+  let texW = 0;
+  let texH = 0;
   let W = 0;
   let H = 0;
   let dpr = 1;
@@ -256,9 +350,20 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   let drawn = false; // something is on the canvas
   let raf = 0;
   let last = 0;
+  let animating = false;
+  let slowFrames = 0;
+  let cachedBg = '';
+  let cachedDark = false;
+  let cachedSurf: [number, number, number, number] = [255, 255, 255, 1];
+  const rowCache = new WeakMap<HTMLElement, CachedRow>();
 
   const maxPos = () => Math.max(0, list.scrollHeight - list.clientHeight);
   const scrollable = () => list.scrollHeight - list.clientHeight > 1;
+  const refreshSurface = () => {
+    cachedBg = backdrop(list);
+    cachedDark = isDark(cachedBg);
+    cachedSurf = parseColor(cachedBg) ?? [255, 255, 255, 1];
+  };
 
   // ── sizes (only when they change: the card growing around the list is no reason to repaint) ──
   let sized = '';
@@ -295,6 +400,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     gl.uniform2f(u.uSize, W, H);
     gl.uniform1f(u.uDpr, cw / W);
     gl.uniform1f(u.uLen, len);
+    refreshSurface();
+    texAllocated = false;
     stale.top = stale.bot = true;
   };
 
@@ -303,6 +410,62 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     const o = list.getBoundingClientRect();
     return { x: o.left + list.clientLeft, y: o.top + list.clientTop };
   };
+
+  /** Paint a single cached row (rendering it on demand if missing/dirty) onto `c`. */
+  const drawCachedRow = (c: CanvasRenderingContext2D, row: HTMLElement, at: number, scrollOriginY: number, bg: string): boolean => {
+    const rw = row.offsetWidth;
+    const rh = row.offsetHeight;
+    if (rw <= 0 || rh <= 0) return true;
+    let entry = rowCache.get(row);
+    const cw = Math.ceil(rw * dpr);
+    const ch = Math.ceil(rh * dpr);
+    if (!entry || entry.dirty || entry.w !== rw || entry.h !== rh || entry.dpr !== dpr || entry.bg !== bg) {
+      const cv = entry?.cv ?? document.createElement('canvas');
+      if (cv.width !== cw || cv.height !== ch) {
+        cv.width = cw;
+        cv.height = ch;
+      }
+      const rc = cv.getContext('2d');
+      if (!rc) return false;
+      rc.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rc.fillStyle = bg;
+      rc.fillRect(0, 0, rw, rh);
+      const rb = row.getBoundingClientRect();
+      // Paint row's own background/border + children using paintTree rooted at row's parent?
+      // paintTree skips root's own box, so paint row box + children by offsetting from list origin for that row only,
+      // or paint row's box via a direct call: simplest & exact is paintTree(rc, row, { ... }) after filling row's own border/bg,
+      // wait: paintTree skips root's own box! Passing `list` with a single-row band is fast ONLY for that 1 row, or even better:
+      // paint `row` into `cv` by setting `ox: rb.left, oy: rb.top` and drawing row's own box + children.
+      // Let's draw `paintTree` with `list` only when needed? No — `paintTree(rc, list, { ox: rb.left, oy: rb.top, bands: [{ top: rb.top, bottom: rb.bottom }], ... })`
+      // still iterates siblings to check `b && !inBands(b)`! To avoid that, pass `row`? Wait: `row` has border-bottom and background.
+      // Let's check: if `row.parentElement === list`, we can draw row's box & children if we paint `row` with rootOpacity: true?
+      // No, `paintTree` skips `b` when `el === root`. That's why we can check if `paintRow` is easy — or we can simply pass `row` AND draw row's own border/bg first:
+      const rcs = getComputedStyle(row);
+      const rowOp = parseFloat(rcs.opacity);
+      const rad = Math.min(parseFloat(rcs.borderTopLeftRadius) || 0, rw / 2, rh / 2);
+      rc.globalAlpha = Number.isNaN(rowOp) ? 1 : rowOp;
+      if (rcs.backgroundColor && rcs.backgroundColor !== 'rgba(0, 0, 0, 0)' && rcs.backgroundColor !== 'transparent') {
+        rc.fillStyle = rcs.backgroundColor;
+        rc.beginPath();
+        rc.roundRect(0, 0, rw, rh, rad);
+        rc.fill();
+      }
+      const bw = rcs.borderBottomStyle === 'none' ? 0 : parseFloat(rcs.borderBottomWidth) || 0;
+      if (bw > 0 && rcs.borderBottomColor) {
+        rc.fillStyle = rcs.borderBottomColor;
+        rc.fillRect(0, rh - bw, rw, bw);
+      }
+      rc.globalAlpha = 1;
+      paintTree(rc, row, { ox: rb.left, oy: rb.top, icons, rootOpacity: true });
+      entry = { cv, w: rw, h: rh, dpr, bg, dirty: false };
+      rowCache.set(row, entry);
+    }
+    const dx = rowLeft(list, row) - list.clientLeft;
+    const dy = at + (rowTop(list, row) - scrollOriginY);
+    c.drawImage(entry.cv, dx, dy, rw, rh);
+    return true;
+  };
+
   /**
    * The picture: only what the glass shows, the rows at each end as they sit right
    * now. Two parts, one above the other: the top end (from PAD above the list to
@@ -324,29 +487,66 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (pic.width !== pw || pic.height !== ph) {
       pic.width = pw;
       pic.height = ph;
+      texAllocated = false;
       top = bot = true;
     }
-    const bg = backdrop(list);
-    const o = origin();
+    if (!cachedBg) refreshSurface();
+    const bg = cachedBg;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // the part at `at` in the picture, from client y `from` down
-    const paintPart = (at: number, from: number) => {
+
+    const children = list.children;
+    const scrollY = list.scrollTop;
+    let fallbackOrigin: { x: number; y: number } | null = null;
+    const paintPart = (at: number, contentFrom: number) => {
       c.save();
       c.beginPath();
       c.rect(0, at, W, part);
       c.clip();
       c.fillStyle = bg;
       c.fillRect(0, at, W, part);
-      paintTree(c, list, { ox: o.x, oy: from - at, icons, rootOpacity: false, bands: [{ top: from, bottom: from + part }] });
+      const contentTo = contentFrom + part;
+      // Fast per-row blit when children are standard block rows without CSS animations running on them
+      if (!animating && children.length > 0) {
+        let idx = firstOverlappingChild(list, children, contentFrom);
+        let ok = true;
+        for (; idx < children.length; idx++) {
+          const child = children[idx] as HTMLElement;
+          if (rowTop(list, child) > contentTo) break;
+          if (!drawCachedRow(c, child, at, contentFrom, bg)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          c.restore();
+          return;
+        }
+      }
+      if (!fallbackOrigin) fallbackOrigin = origin();
+      const clientFrom = fallbackOrigin.y + (contentFrom - scrollY);
+      paintTree(c, list, {
+        ox: fallbackOrigin.x,
+        oy: clientFrom - at,
+        icons,
+        rootOpacity: false,
+        bands: [{ top: clientFrom, bottom: clientFrom + part }],
+      });
       c.restore();
     };
-    if (top) paintPart(0, o.y - PAD);
-    if (bot) paintPart(part, o.y + H - len - REACH);
+    if (top) paintPart(0, scrollY - PAD);
+    if (bot) paintPart(part, scrollY + H - len - REACH);
     const { gl, u } = g;
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
-    const sc = parseColor(bg) ?? [255, 255, 255, 1];
+    if (!texAllocated || texW !== pw || texH !== ph) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+      texAllocated = true;
+      texW = pw;
+      texH = ph;
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+    }
+    const sc = cachedSurf;
     gl.uniform3f(u.uSurf, sc[0] / 255, sc[1] / 255, sc[2] / 255);
-    gl.uniform1f(u.uDark, isDark(bg) ? 1 : 0);
+    gl.uniform1f(u.uDark, cachedDark ? 1 : 0);
     if (top) stale.top = false;
     if (bot) stale.bot = false;
   };
@@ -374,7 +574,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (pt || pb) paint(pt, pb);
     gl.uniform1f(u.uTop, top);
     gl.uniform1f(u.uBot, bot);
-    const op = parseFloat(getComputedStyle(list).opacity);
+    const op = animating ? parseFloat(getComputedStyle(list).opacity) : 1;
     gl.uniform1f(u.uOp, Number.isNaN(op) ? 1 : op);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -404,7 +604,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   const frame = (now: number) => {
     raf = 0;
     if (!on) return;
-    const dt = last ? Math.min(now - last, 64) : 16;
+    const rawDt = last ? now - last : 16;
+    const dt = Math.min(rawDt, 64);
     last = now;
     let moving = false;
     const max = maxPos();
@@ -413,7 +614,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (press?.live) moving = true;
     else moving = stepScroll(s, dt, max) || moving;
     const y = Math.round(s.pos * dpr) / dpr; // on whole device pixels: no shimmer in the text
-    if (Math.abs(list.scrollTop - y) > 0.01) {
+    const scrolledThisFrame = Math.abs(list.scrollTop - y) > 0.01;
+    if (scrolledThisFrame) {
       list.scrollTop = y;
       mine = list.scrollTop;
       stale.top = stale.bot = true;
@@ -438,21 +640,45 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
 
     // rows animating (opening, closing, sliding up, a hover easing in) are painted as they go —
     // repainting only the end they are in
-    if (amt.top > 0 || amt.bot > 0) {
+    if (animating && (amt.top > 0 || amt.bot > 0)) {
       const o = origin();
+      let anyRunning = false;
       for (const a of list.getAnimations?.({ subtree: true }) ?? []) {
         if (a.playState !== 'running') continue;
+        anyRunning = true;
         moving = true;
         const el = (a.effect as KeyframeEffect | null)?.target;
         if (el === list) continue; // the list fading as a whole: the shader fades the picture with it (uOp)
+        if (el instanceof Element) {
+          const row = directChild(list, el);
+          if (row) {
+            const cached = rowCache.get(row);
+            if (cached) cached.dirty = true;
+          }
+        }
         const b = el?.getBoundingClientRect();
         if (!b || (b.bottom >= o.y - PAD && b.top <= o.y + len + REACH)) stale.top = true;
         if (!b || (b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD)) stale.bot = true;
       }
+      if (!anyRunning) animating = false;
     }
 
     // 3. the glass, from the rows exactly where they are now
+    const t0 = performance.now();
     draw();
+    const paintMs = performance.now() - t0;
+
+    // Watchdog: if actively scrolling drops frames repeatedly, switch to native compositor scrolling.
+    if (scrolledThisFrame && (paintMs > 12 || rawDt > 34)) {
+      slowFrames += 1;
+      if (slowFrames >= 6) {
+        triggerLowResourceMode();
+        return;
+      }
+    } else {
+      slowFrames = 0;
+    }
+
     if (moving) kick();
     else last = 0;
   };
@@ -463,8 +689,30 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     stale.top = stale.bot = true;
     kick();
   };
+  const touchedRow = (e: Event) => {
+    const row = directChild(list, e.target as Node | null);
+    if (!row) return;
+    const cached = rowCache.get(row);
+    if (cached) cached.dirty = true;
+    const topPos = rowTop(list, row) - list.scrollTop;
+    const botPos = topPos + row.offsetHeight;
+    let hit = false;
+    if (botPos >= -PAD && topPos <= len + REACH) {
+      stale.top = true;
+      hit = true;
+    }
+    if (botPos >= H - len - REACH && topPos <= H + PAD) {
+      stale.bot = true;
+      hit = true;
+    }
+    if (hit) kick();
+  };
   // something in the list starts moving: followed frame by frame (the list itself fading needs no repaint)
-  const started = (e: Event) => (e.target === list ? kick() : touched());
+  const started = (e: Event) => {
+    animating = true;
+    if (e.target === list) kick();
+    else touched();
+  };
 
   // ── modes ──
   const setMode = (glass: boolean) => {
@@ -502,11 +750,12 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     g.gl.getExtension('WEBGL_lose_context')?.loseContext();
     g.cv.remove();
     g = null;
+    texAllocated = false;
     sized = '';
   };
-  /** The first time there's something to scroll: the glass, if WebGL will have it. */
+  /** The first time there's something to scroll (and the card is near the viewport): the glass, if WebGL will have it. */
   const ensure = () => {
-    if (g || failed || !scrollable()) return;
+    if (g || failed || !inView || isLowResourceMode() || !scrollable()) return;
     g = makeGl();
     if (!g) {
       failed = true;
@@ -518,6 +767,12 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     if (!editable(document.activeElement) || !list.contains(document.activeElement)) setMode(true);
   };
   icons.onReady = touched;
+
+  const onLowResource = () => {
+    teardownGl();
+    card.classList.add(LITE_CLASS);
+  };
+  lowResourceListeners.add(onLowResource);
 
   // ── input ──
   const onWheel = (e: WheelEvent) => {
@@ -614,6 +869,20 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
   ro?.observe(list);
   ro?.observe(card);
+  const io =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(
+          (entries) => {
+            const visible = entries[entries.length - 1]?.isIntersecting ?? true;
+            if (visible === inView) return;
+            inView = visible;
+            if (visible) ensure();
+            else teardownGl();
+          },
+          { rootMargin: '120px 0px' },
+        );
+  io?.observe(card);
   const mo =
     typeof MutationObserver === 'undefined'
       ? null
@@ -625,8 +894,17 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
             amt.bot = 0;
             draw();
           }
-          // the list's own class or style (a fade over it, its height limit): the rows are as they were
-          if (records.some((r) => r.target !== list || r.type !== 'attributes')) touched();
+          let anyRowTouched = false;
+          for (const r of records) {
+            if (r.target === list && r.type === 'attributes') continue;
+            const owner = directChild(list, r.target);
+            if (owner) {
+              const c = rowCache.get(owner);
+              if (c) c.dirty = true;
+            }
+            anyRowTouched = true;
+          }
+          if (anyRowTouched) touched();
           else kick();
         });
   mo?.observe(list, { childList: true, subtree: true, attributes: true, characterData: true });
@@ -639,11 +917,11 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
   list.addEventListener('scroll', onScroll, { passive: true });
   list.addEventListener('focusin', onFocus);
   list.addEventListener('focusout', onFocusOut);
-  list.addEventListener('pointerover', touched);
-  list.addEventListener('pointerout', touched);
+  list.addEventListener('pointerover', touchedRow);
+  list.addEventListener('pointerout', touchedRow);
   list.addEventListener('transitionrun', started);
   list.addEventListener('animationstart', started);
-  window.addEventListener('resize', onResize);
+  window.addEventListener('resize', onResize, { passive: true });
   let live = true;
   void document.fonts?.ready.then(() => {
     if (live) touched();
@@ -653,7 +931,10 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
 
   return () => {
     live = false;
+    lowResourceListeners.delete(onLowResource);
+    card.classList.remove(LITE_CLASS);
     ro?.disconnect();
+    io?.disconnect();
     mo?.disconnect();
     list.removeEventListener('wheel', onWheel);
     list.removeEventListener('pointerdown', onPointerDown);
@@ -663,8 +944,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement): () => vo
     list.removeEventListener('scroll', onScroll);
     list.removeEventListener('focusin', onFocus);
     list.removeEventListener('focusout', onFocusOut);
-    list.removeEventListener('pointerover', touched);
-    list.removeEventListener('pointerout', touched);
+    list.removeEventListener('pointerover', touchedRow);
+    list.removeEventListener('pointerout', touchedRow);
     list.removeEventListener('transitionrun', started);
     list.removeEventListener('animationstart', started);
     window.removeEventListener('resize', onResize);

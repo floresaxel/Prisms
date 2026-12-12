@@ -204,6 +204,7 @@ export function RoadmapFlow({
   const boardRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
+  const dragRafRef = useRef<number>(0);
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -223,6 +224,7 @@ export function RoadmapFlow({
   }, [layouts, pending]);
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
+    if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
   }, []);
 
   const saved = useMemo(() => {
@@ -654,10 +656,23 @@ export function RoadmapFlow({
       d.x1 = p.x;
       d.y1 = p.y;
     }
-    setDrag({ ...d } as Drag);
+    if (!dragRafRef.current) {
+      if (typeof requestAnimationFrame === 'function') {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = 0;
+          if (dragRef.current) setDrag({ ...dragRef.current } as Drag);
+        });
+      } else {
+        setDrag({ ...d } as Drag);
+      }
+    }
   };
 
   const onUp = (e: ReactPointerEvent) => {
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = 0;
+    }
     const d = dragRef.current;
     dragRef.current = null;
     setDrag(null);

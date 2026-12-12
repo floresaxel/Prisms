@@ -74,6 +74,13 @@ const sameSlots = (a: ReadonlyMap<string, SunburstSlot>, b: ReadonlyMap<string, 
   return true;
 };
 
+interface CachedNodeDom {
+  id: string;
+  g: SVGGElement;
+  seg: SVGPathElement | null;
+  bar: SVGPathElement | null;
+}
+
 interface Motion {
   root: string | null;
   /** What is painted now. */
@@ -87,6 +94,8 @@ interface Motion {
   tween: { from: Map<string, SunburstSlot>; rings: number; core: number; start: number } | null;
   enterStart: number | null;
   raf: number;
+  domNodes: CachedNodeDom[];
+  coreDone: SVGPathElement | null;
 }
 
 /**
@@ -115,6 +124,8 @@ export function useSunburstMotion(
     tween: null,
     enterStart: null,
     raf: 0,
+    domNodes: [],
+    coreDone: null,
   });
 
   // Runs after EVERY render: React may have added nodes (a synced task) that
@@ -125,6 +136,14 @@ export function useSunburstMotion(
     const m = ref.current;
     const now = performance.now();
     const animate = canAnimate();
+
+    m.domNodes = [...svg.querySelectorAll<SVGGElement>('g[data-node]')].map((g) => ({
+      id: g.getAttribute('data-node')!,
+      g,
+      seg: g.querySelector<SVGPathElement>('.px-sun-seg'),
+      bar: g.querySelector<SVGPathElement>('.px-sun-edge'),
+    }));
+    m.coreDone = svg.querySelector<SVGPathElement>('.px-sun-core-done');
 
     if (m.root !== rootId) {
       m.root = rootId;
@@ -147,7 +166,7 @@ export function useSunburstMotion(
 
     const frame = (t: number) => {
       const moving = advance(m, t);
-      paint(svg, m, geo, done, t);
+      paint(m, geo, done, t);
       if (moving) m.raf = requestAnimationFrame(frame);
       else {
         m.raf = 0;
@@ -158,7 +177,7 @@ export function useSunburstMotion(
       svg.setAttribute('data-moving', '');
       frame(now);
     } else {
-      paint(svg, m, geo, done, now);
+      paint(m, geo, done, now);
     }
     return () => {
       if (m.raf) cancelAnimationFrame(m.raf);
@@ -196,7 +215,7 @@ function hide(g: SVGGElement) {
   if (g.style.display !== 'none') g.style.display = 'none';
 }
 
-function paint(svg: SVGSVGElement, m: Motion, geo: SunburstGeometry, done: ReadonlyMap<string, number>, now: number) {
+function paint(m: Motion, geo: SunburstGeometry, done: ReadonlyMap<string, number>, now: number) {
   const { cx, cy, inner, outer, gap, maxBand, edge } = geo;
   const rings = Math.max(1, m.rings);
   const band = Math.min(maxBand, (outer - inner - gap * (rings - 1)) / rings);
@@ -204,11 +223,8 @@ function paint(svg: SVGSVGElement, m: Motion, geo: SunburstGeometry, done: Reado
   const enter = m.enterStart === null ? 1 : clamp01((now - m.enterStart) / ENTER_MS);
   const T = enter * (SWEEP + FILL_LAG + STAGGER * (Math.ceil(rings) - 1));
 
-  for (const g of svg.querySelectorAll<SVGGElement>('g[data-node]')) {
-    const id = g.getAttribute('data-node')!;
+  for (const { id, g, seg, bar } of m.domNodes) {
     const slot = m.drawn.get(id);
-    const seg = g.querySelector<SVGPathElement>('.px-sun-seg');
-    const bar = g.querySelector<SVGPathElement>('.px-sun-edge');
     if (!slot || !seg || slot.ring <= 0.001) {
       hide(g);
       continue;
@@ -239,7 +255,7 @@ function paint(svg: SVGSVGElement, m: Motion, geo: SunburstGeometry, done: Reado
     g.style.setProperty('--px-sun-ly', `${((uy / len) * LIFT).toFixed(2)}px`);
   }
 
-  const coreDone = svg.querySelector<SVGPathElement>('.px-sun-core-done');
+  const coreDone = m.coreDone;
   if (coreDone) {
     const c = easeOut(clamp01(T / (SWEEP + FILL_LAG)));
     coreDone.setAttribute('d', pentagonBandPath(cx, cy, 0, m.core * c, geo.coreR - geo.coreEdge, geo.coreR));

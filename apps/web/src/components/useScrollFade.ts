@@ -33,38 +33,71 @@ export function useScrollFade<T extends HTMLElement>(fadePx = 72, host?: RefObje
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
+    let lastLen = '';
+    let lastTop = '';
+    let lastBot = '';
+    let lastOff: boolean | null = null;
+    let raf = 0;
+
     const update = () => {
+      raf = 0;
       const target = host?.current ?? el;
-      const top = el.scrollTop > 1;
-      const bot = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-      target.style.setProperty('--px-edge-len', `${Math.min(fadePx, Math.round(el.clientHeight * MAX_SHARE))}px`);
-      target.style.setProperty('--px-edge-top', top ? '1' : '0');
-      target.style.setProperty('--px-edge-bot', bot ? '1' : '0');
+      const top = el.scrollTop > 1 ? '1' : '0';
+      const bot = el.scrollTop + el.clientHeight < el.scrollHeight - 1 ? '1' : '0';
+      const len = `${Math.min(fadePx, Math.round(el.clientHeight * MAX_SHARE))}px`;
+      const off = !(el.scrollHeight - el.clientHeight > 1);
+      if (len !== lastLen) {
+        lastLen = len;
+        target.style.setProperty('--px-edge-len', len);
+      }
+      if (top !== lastTop) {
+        lastTop = top;
+        target.style.setProperty('--px-edge-top', top);
+      }
+      if (bot !== lastBot) {
+        lastBot = bot;
+        target.style.setProperty('--px-edge-bot', bot);
+      }
       // Nothing to scroll: no fade and no blur AT ALL, and gone at once. (The two
       // amounts above are 0 here too, but they ease out over 240ms — which would
       // leave the old list's fade lying on a short list that has just replaced it.)
-      if (el.scrollHeight - el.clientHeight > 1) target.removeAttribute('data-fade');
-      else target.setAttribute('data-fade', 'off');
+      if (off !== lastOff) {
+        lastOff = off;
+        if (off) target.setAttribute('data-fade', 'off');
+        else target.removeAttribute('data-fade');
+      }
     };
-    update();
-    el.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
 
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    const watchRows = () => {
-      if (!ro) return;
-      ro.disconnect();
-      ro.observe(el);
-      for (const child of Array.from(el.children)) ro.observe(child);
+    const schedule = () => {
+      if (typeof requestAnimationFrame === 'function') {
+        if (!raf) raf = requestAnimationFrame(update);
+      } else {
+        update();
+      }
     };
-    watchRows();
-    // rows come and go: re-watch them, and re-answer — the scroll height changed
-    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => { watchRows(); update(); });
+
+    const runNow = () => {
+      if (raf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      update();
+    };
+
+    update();
+    el.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(runNow);
+    ro?.observe(el);
+    // rows come and go: re-answer — the scroll height changed
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(runNow);
     mo?.observe(el, { childList: true });
 
     return () => {
-      el.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      el.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
       ro?.disconnect();
       mo?.disconnect();
     };

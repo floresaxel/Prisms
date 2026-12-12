@@ -41,8 +41,18 @@ const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}`
 const LIST_SELECTOR = 'ul, ol, [data-card-list]';
 const GHOST_CLASS = 'px-row-ghost';
 
+let reducedMotionQuery: MediaQueryList | null | undefined;
+let reducedMotionCached = false;
 function reducedMotion(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (reducedMotionQuery === undefined) {
+    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionCached = reducedMotionQuery.matches;
+    reducedMotionQuery.addEventListener?.('change', (e) => {
+      reducedMotionCached = e.matches;
+    });
+  }
+  return reducedMotionCached;
 }
 
 /** A copy of `row` that looks like it and does nothing. */
@@ -266,10 +276,10 @@ function arrive(card: HTMLElement): void {
 function depart(ghost: HTMLElement): void {
   const h = ghost.getBoundingClientRect().height;
   const cs = getComputedStyle(ghost);
-  const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)', filter: 'blur(3px)' };
+  const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)' };
   const anim = ghost.animate(
     [
-      { ...boxOf(cs, h), opacity: 1, transform: 'none', filter: 'blur(0px)' },
+      { ...boxOf(cs, h), opacity: 1, transform: 'none' },
       { ...boxOf(cs, h), ...gone, offset: CARD_FADE_AT },
       { ...NO_BOX, ...gone },
     ],

@@ -35,6 +35,33 @@ function withDerived(consumedMinutes: number, estimateMinutes: number | null): P
 }
 
 /**
+ * Precompute consumed minutes per task in a single `splitConcurrent` pass, so
+ * worklist/completed selectors can look up each task in O(1) instead of
+ * re-splitting the entire time-entry list once per task.
+ */
+export function consumedMinutesByTask(entries: readonly TimeEntry[]): Map<Uuid, number> {
+  const byTask = new Map<Uuid, ReturnType<typeof splitConcurrent>>();
+  for (const frag of splitConcurrent(entries)) {
+    const list = byTask.get(frag.task_id);
+    if (list) list.push(frag);
+    else byTask.set(frag.task_id, [frag]);
+  }
+  const totals = new Map<Uuid, number>();
+  for (const [taskId, own] of byTask) {
+    totals.set(taskId, mergeTimeEntries(own).rawMinutes);
+  }
+  return totals;
+}
+
+/** Build a `ProgressValue` from precomputed consumed minutes and an estimate. */
+export function progressFromConsumed(
+  consumedMinutes: number,
+  estimateMinutes: number | null,
+): ProgressValue {
+  return withDerived(consumedMinutes, estimateMinutes);
+}
+
+/**
  * `entries` must be the user's FULL list, not just this task's: while timers on
  * several tasks overlap each is credited only its split-focus share
  * (`splitConcurrent`), which depends on what else was running.
@@ -56,17 +83,9 @@ export function canonicalProgress(task: Node, entries: readonly TimeEntry[]): Pr
  * across the tasks of a project; `entries` must be the user's FULL list.
  */
 export function loggedMinutesByProject(tree: TreeIndex, entries: readonly TimeEntry[]): Map<Uuid, number> {
-  const byTask = new Map<Uuid, ReturnType<typeof splitConcurrent>>();
-  for (const frag of splitConcurrent(entries)) {
-    const list = byTask.get(frag.task_id);
-    if (list) list.push(frag);
-    else byTask.set(frag.task_id, [frag]);
-  }
   const totals = new Map<Uuid, number>();
-  for (const [taskId, own] of byTask) {
-    if (!tree.byId.has(taskId)) continue;
-    const minutes = mergeTimeEntries(own).rawMinutes;
-    if (minutes <= 0) continue;
+  for (const [taskId, minutes] of consumedMinutesByTask(entries)) {
+    if (!tree.byId.has(taskId) || minutes <= 0) continue;
     for (const above of ancestorsOf(tree, taskId)) {
       if (above.node_type === 'project') totals.set(above.id, (totals.get(above.id) ?? 0) + minutes);
     }

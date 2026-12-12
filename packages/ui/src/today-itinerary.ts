@@ -7,7 +7,14 @@
  * `buildDayMap` renders the same day at a different scale and reuses
  * `loggedMinutesByTask` so the bar and the list can never disagree.
  */
-import { bucketDate, type Instant, type IsoDate } from '@prisms/core';
+import {
+  bucketDate,
+  splitMinutesByTask,
+  splitSpans,
+  type Instant,
+  type IsoDate,
+  type SplitSpanInput,
+} from '@prisms/core';
 
 import { projectTone, type DotTone } from './format';
 import type { AgendaBlock, AgendaEntry } from './hooks';
@@ -83,17 +90,27 @@ export function blocksForDay(blocks: readonly AgendaBlock[], opts: DayBucketOpti
 }
 
 /**
- * Minutes logged per task within today's bucket. Entries are clipped to the
- * bucket, so a session that runs across the day-reset counts only the part that
- * belongs to the day being shown.
+ * Minutes logged per task within today's bucket. Overlapping sessions across
+ * different tasks split their shared time equally (`splitSpans`), overlapping
+ * entries on the same task count once (`splitMinutesByTask`), and each entry
+ * belongs to the day it started on.
  */
 export function loggedMinutesByTask(entries: readonly AgendaEntry[], opts: DayBucketOptions): Map<string, number> {
-  const out = new Map<string, number>();
+  const spans: SplitSpanInput[] = [];
+  const todayIds = new Set<string>();
   for (const e of entries) {
-    if (bucketDate(e.startsAt, opts.dayResetHour, opts.timezone) !== opts.today) continue;
-    const minutes = Math.max(0, Math.round((e.endsAt - e.startsAt) / 60_000));
-    if (minutes === 0) continue;
-    out.set(e.taskId, (out.get(e.taskId) ?? 0) + minutes);
+    if (e.endsAt <= e.startsAt) continue;
+    spans.push({ id: e.id, task_id: e.taskId, startMs: e.startsAt, endMs: e.endsAt });
+    if (bucketDate(e.startsAt, opts.dayResetHour, opts.timezone) === opts.today) {
+      todayIds.add(e.id);
+    }
+  }
+  if (todayIds.size === 0) return new Map();
+  const todayFragments = splitSpans(spans).filter((f) => todayIds.has(f.id));
+  const out = new Map<string, number>();
+  for (const [taskId, mins] of splitMinutesByTask(todayFragments)) {
+    const rounded = Math.round(mins);
+    if (rounded > 0) out.set(taskId, rounded);
   }
   return out;
 }
