@@ -109,7 +109,7 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/habits': { section: 'Track & automate', page: 'Habits & Skills' },
   '/journal': { section: 'My work', page: 'Journal' },
   '/vision': { section: 'Plan', page: 'Vision' },
-  '/roadmap': { section: 'Plan', page: 'Roadmap' },
+  '/roadmap': { section: 'Plan', page: 'Roadmaps' },
   '/projects': { section: 'Plan', page: 'Projects' },
   '/analytics': { section: 'Track & automate', page: 'Analytics' },
   '/automations': { section: 'Track & automate', page: 'Automations' },
@@ -275,7 +275,7 @@ function Shell({
       // projects. Each level is managed on its own screen (I1).
       items: [
         { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-        { key: 'roadmap', label: 'Roadmap', href: '/roadmap', icon: 'route' },
+        { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
         { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
       ],
     },
