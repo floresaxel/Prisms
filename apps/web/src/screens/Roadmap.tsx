@@ -199,7 +199,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     return (
       <section>
         <PageHead>
-          <h1>Roadmap</h1>
+          <h1>Roadmaps</h1>
         </PageHead>
         <div className="px-rm-empty" data-testid="roadmap-empty">
           <p>
@@ -252,7 +252,6 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   // default roadmap exists, so roadmaps stay optional without extra chrome.
   const picker = implicitOnly ? (
     <>
-      <h1 className="px-sr-only">Roadmap</h1>
       <nav className="px-rm-strip px-rm-strip--quiet" data-testid="rm-list" aria-label="Roadmaps">
         {visions[0] && (
           <button
@@ -272,7 +271,6 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     </>
   ) : (
     <>
-      <h1 className="px-sr-only">Roadmap</h1>
       <nav className="px-rm-strip" data-testid="rm-list" aria-label="Roadmaps">
         {groups.map((g) => {
           const color = visionColorOf(g.vision);
@@ -329,6 +327,10 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
 
   return (
     <section className="px-rm-screen">
+      {/* the screen's name goes in the top bar, as on every other tab */}
+      <PageHead>
+        <h1>Roadmaps</h1>
+      </PageHead>
       {/* keyed by id: the draft fields re-arm from the node whenever the
           selection changes, instead of carrying the last roadmap's text over. */}
       {active ? (
