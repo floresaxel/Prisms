@@ -294,6 +294,8 @@ export interface FlowModel {
   /** Dashed lane-to-outcome lines and outcome → vision arrows. */
   readonly decor: readonly { key: string; d: string; head?: string; dashed: boolean; capId?: string }[];
   readonly maxStep: number;
+  /** Distance between step columns: S.PITCH, or wider so the roadmap fills the canvas. */
+  readonly pitch: number;
   readonly capX: number;
   readonly thX: number;
   readonly thTop: number;
@@ -346,6 +348,9 @@ export function buildFlow(
   outcomes: readonly FlowOutcome[],
   open: OpenModel = buildOpen(model, CLOSED, CLOSED, CLOSED),
   t?: ReadonlyMap<string, number>,
+  /** The canvas's width at 100%. On a wider canvas the steps spread out (up to twice as far
+   *  apart) and the outcomes and the vision move right, so the vision stands at its right edge. */
+  minW = 0,
 ): FlowModel {
   const known = new Set(outcomes.map((o) => o.id));
   const projects = model.projects;
@@ -366,6 +371,10 @@ export function buildFlow(
 
   const maxStep = projects.reduce((m, p) => (p.step === null ? m : Math.max(m, p.step + 1)), 0);
   const nCols = Math.max(3, maxStep);
+  const natural = S.X0 + (nCols - 1) * S.PITCH + S.W + 28 + S.CAPW + 18 + S.THW + 14;
+  const slack = Math.max(0, minW - natural);
+  const pitch = S.PITCH + Math.min(S.PITCH, slack / (nCols - 1));
+  const capGap = 28 + slack - (pitch - S.PITCH) * (nCols - 1);
 
   // Lanes: one per outcome, then the projects that deliver none.
   type Draft = { -readonly [K in keyof FlowCard]: FlowCard[K] };
@@ -415,7 +424,7 @@ export function buildFlow(
       return at;
     });
     for (const c of members) {
-      c.x = S.X0 + c.col * S.PITCH;
+      c.x = S.X0 + c.col * pitch;
       c.y = bandTop[c.row]!;
       c.cy = c.y + S.H / 2;
       bandFloor.set(c.id, c.y + band[c.row]!);
@@ -427,7 +436,7 @@ export function buildFlow(
   const cards: FlowCard[] = drafts;
   const byId = new Map(cards.map((c) => [c.id, c]));
   const boardH = Math.max(y + 12, 320);
-  const capX = S.X0 + (nCols - 1) * S.PITCH + S.W + 28;
+  const capX = S.X0 + (nCols - 1) * pitch + S.W + capGap;
   const thX = capX + S.CAPW + 18;
   const boardW = thX + S.THW + 14;
 
@@ -462,7 +471,7 @@ export function buildFlow(
     for (let c = c0; c <= c1; c++) if (occ.has(`${lane}:${row}:${c}`)) return false;
     return true;
   };
-  const gapX = (c: number) => S.X0 + c * S.PITCH + S.W + 14;
+  const gapX = (c: number) => S.X0 + c * pitch + S.W + 14;
   /** Where a link meets a card: its header, or the row (or "+N more") of the thing it is about. */
   const anchorY = (c: FlowCard, anchor: string) => {
     const row = anchor === c.id ? undefined : c.rows.find((r) => r.id === anchor);
@@ -573,6 +582,7 @@ export function buildFlow(
     routed,
     decor,
     maxStep,
+    pitch,
     capX,
     thX,
     thTop,

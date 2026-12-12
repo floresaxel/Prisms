@@ -3772,6 +3772,12 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-threshold--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); }
 .px-rf-threshold-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 13px var(--px-font-display, var(--px-font)); letter-spacing: .14em; text-transform: uppercase; }
 .px-rf-threshold-floor { width: 14px; height: 1.5px; background: var(--px-rf-ink); }
+/* The vision glows: a blue outline with a soft halo that breathes (opacity only, on its own layer). */
+.px-rf-threshold { border-color: var(--px-door); }
+.px-rf-threshold::after { content: ''; position: absolute; inset: -1.5px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px rgba(47,107,255,.28), 0 0 10px 1px rgba(47,107,255,.5), 0 0 26px 6px rgba(47,107,255,.2); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
+.px-rf-threshold--sel { border-color: var(--px-rf-sel); }
+@keyframes px-vision-glow { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .px-rf-threshold::after { animation: none; opacity: .85; } }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
 
@@ -3790,6 +3796,8 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }
 .px-rf-vdoor-frame, .px-rf-vdoor-fill { clip-path: polygon(50% 0, 100% 7%, 100% 100%, 0 100%, 0 7%); }
 .px-rf-vdoor-frame { position: absolute; inset: 0; background: var(--px-rf-ink); }
+.px-rf-vdoor { filter: drop-shadow(0 0 5px rgba(47,107,255,.5)) drop-shadow(0 0 16px rgba(47,107,255,.22)); }
+.px-rf-vdoor .px-rf-vdoor-frame { background: var(--px-door); }
 .px-rf-vdoor-fill { position: absolute; inset: 1.5px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 12px 16px; background: var(--px-surface); text-align: center; }
 .px-rf-vdoor--sel .px-rf-vdoor-fill { background: var(--px-rf-sel-bg); }
 .px-rf-vdoor-text { font: 600 14px/19px var(--px-font-display, var(--px-font)); color: var(--px-rf-ink); overflow-wrap: anywhere; }
@@ -5003,6 +5011,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv .px-rf-scroll::-webkit-scrollbar, .px-cv-other::-webkit-scrollbar { display: none; }
 .px-cv--sheet .px-rf-scroll, .px-cv--sheet .px-cv-other { padding-right: 400px; }
 .px-cv .px-rf-wrap { margin: 0; }
+/* lanes run through the canvas padding to the window edges (vars set on the board, in board units) */
+.px-cv .px-rf-lane { left: var(--px-cv-bl, 0px); right: var(--px-cv-br, 0px); }
+.px-cv .px-rf-lane-label { left: calc(14px - var(--px-cv-bl, 0px)); }
 .px-cv .px-rf-board--picking, .px-cv .px-rf-board--picking .px-rf-body { cursor: crosshair; }
 .px-cv-other.px-rb-other { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; max-height: none; padding: 64px 24px 80px; scrollbar-width: none; scrollbar-gutter: auto; }
 
@@ -5058,6 +5069,29 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv-pents > span { display: inline-flex; }
 .px-cv-stats { display: flex; gap: 14px; padding: 0 8px; font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; }
 .px-cv-stats b { margin-right: 3px; font: 600 14px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+/* the stats are a button: they open the island in place onto the progress row under them */
+button.px-cv-stats { align-items: center; height: 36px; padding: 0 8px 0 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 12.5px; cursor: pointer; }
+button.px-cv-stats:hover, .px-cv-stats--open { background: var(--px-surface-2); color: var(--px-ink); }
+button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color: var(--px-faint); transition: transform .32s var(--px-cv-ease); }
+.px-cv-stats--open .px-ic { transform: rotate(180deg); }
+.px-cv-status { height: auto; min-height: 46px; padding: 2px 6px; flex-wrap: wrap; }
+.px-cv-prog { flex: 1 0 100%; width: 0; display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s var(--px-cv-ease), opacity .2s; }
+.px-cv-status:has(.px-cv-stats--open) .px-cv-prog { grid-template-rows: 1fr; opacity: 1; }
+.px-cv-prog-in { min-height: 0; overflow: hidden; }
+.px-cv-prog-top { display: flex; align-items: baseline; gap: 8px; margin: 6px 10px 0; padding-top: 12px; border-top: 1px solid var(--px-border); font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; }
+.px-cv-prog-top > b { font: 600 22px var(--px-font-display, var(--px-font)); color: var(--px-ink); letter-spacing: -.01em; }
+.px-cv-prog-top > span { margin-left: auto; }
+.px-cv-prog-top > span b { margin-right: 2px; font: 600 15px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+.px-cv-prog-bar { display: flex; gap: 2px; height: 8px; margin: 9px 10px 0; }
+.px-cv-prog-bar i { height: 100%; flex-basis: 0; border-radius: 3px; transition: flex-grow .4s var(--px-cv-ease); }
+.px-cv-prog-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 9px 10px 10px; font-size: 12px; color: var(--px-text-dim); }
+.px-cv-prog-leg span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.px-cv-prog-leg i { width: 8px; height: 8px; border-radius: 2px; }
+.px-cv-s-done { background: var(--px-ok); }
+.px-cv-s-now { background: var(--px-door); }
+.px-cv-s-ready { background: #8f9bb0; }
+.px-cv-s-wait { background: #d9dee6; }
+@media (prefers-reduced-motion: reduce) { .px-cv-prog, .px-cv-prog-bar i, button.px-cv-stats .px-ic { transition: none; } }
 .px-cv-warn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--px-rf-amber-brd); border-radius: 9px; background: var(--px-rf-amber-bg); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-cv-warn:hover, .px-cv-warn[aria-expanded='true'] { border-color: var(--px-rf-amber-line); }
 @media (max-width: 1240px) { .px-cv-stats > span:nth-child(n+3) { display: none; } }

@@ -197,7 +197,11 @@ export function useZoomPan({
       const vr = vp.getBoundingClientRect();
       const z = fitZoom(
         { w: vp.clientWidth - padX - 4, h: Math.min(vp.clientHeight, window.innerHeight - Math.max(0, vr.top)) - padY - 4 },
-        { w: Math.max(b.offsetWidth, b.scrollWidth), h: Math.max(b.offsetHeight, b.scrollHeight) },
+        // a board that stretches to fill the canvas says how big its content is (data-fit-w/h)
+        {
+          w: Number(b.dataset.fitW) || Math.max(b.offsetWidth, b.scrollWidth),
+          h: Number(b.dataset.fitH) || Math.max(b.offsetHeight, b.scrollHeight),
+        },
       );
       // the board's top-left corner to the viewport's top-left corner
       pending.current = { bx: 0, by: 0, cx: vr.left, cy: vr.top };
