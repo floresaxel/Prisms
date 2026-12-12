@@ -5237,10 +5237,45 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 .px-rf-gate-flag--sel { border-color: var(--px-accent); color: var(--px-accent); box-shadow: 0 0 0 1px var(--px-accent); }
 /* the link tool: the project picked first */
 .px-rf-card--from .px-rf-body, .px-rf-fcard.px-rf-card--from .px-rf-body { border-color: var(--px-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--px-accent) 28%, transparent), var(--px-shadow-pop); }
+/* a milestone picking (its details' Add / Block): every project that can be picked glows,
+   blue to go in, amber to wait on it, breathing like the vision; one on the list glows
+   steadily and carries a tick. (The glow is a layer under the card, opacity only.) */
+.px-rf-card--ms { --px-ms-glow: 47, 107, 255; }
+.px-rf-card--ms-after { --px-ms-glow: 217, 119, 6; }
+.px-rf-card--ms::before { content: ''; position: absolute; inset: -1.5px; border-radius: 11.5px; pointer-events: none; box-shadow: 0 0 0 1px rgba(var(--px-ms-glow), .3), 0 0 10px 1px rgba(var(--px-ms-glow), .45), 0 0 22px 5px rgba(var(--px-ms-glow), .16); animation: px-vision-glow 2.4s ease-in-out infinite alternate; will-change: opacity; }
+.px-rf-card--ms .px-rf-body, .px-rf-fcard.px-rf-card--ms .px-rf-body { border-color: rgba(var(--px-ms-glow), .7); opacity: 1; cursor: pointer; }
+.px-rf-card--ms-on::before { animation: none; opacity: 1; }
+.px-rf-card--ms-on .px-rf-body, .px-rf-fcard.px-rf-card--ms-on .px-rf-body { border-color: rgb(var(--px-ms-glow)); background: color-mix(in srgb, rgb(var(--px-ms-glow)) 7%, var(--px-surface)); box-shadow: 0 0 0 1.5px rgb(var(--px-ms-glow)), var(--px-shadow-pop); }
+.px-rf-mstick { position: absolute; z-index: 3; top: -7px; right: -7px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(var(--px-ms-glow)); color: #fff; box-shadow: 0 0 0 2px var(--px-surface); pointer-events: none; animation: px-pill-pop .18s var(--px-cv-ease); }
+.px-rf-mstick .px-ic { width: 11px; height: 11px; }
+/* the milestone details' pick buttons: pressed, a click on a project adds it to that section */
+.px-rf-mspick { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px 0 8px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); font: inherit; font-size: 11.5px; font-weight: 600; color: var(--px-text-dim); cursor: pointer; transition: background .14s, border-color .14s, color .14s, box-shadow .14s; }
+.px-rf-mspick .px-ic { width: 12px; height: 12px; }
+.px-rf-mspick:hover { border-color: var(--px-border-2); color: var(--px-ink); }
+.px-rf-mspick--in[aria-pressed='true'] { border-color: var(--px-door); background: var(--px-door); color: #fff; box-shadow: 0 0 0 3px rgba(47, 107, 255, .18); }
+.px-rf-mspick--after[aria-pressed='true'] { border-color: #b45309; background: #b45309; color: #fff; box-shadow: 0 0 0 3px rgba(217, 119, 6, .2); }
+.px-cv-pick--ms-after .px-ic { color: #f5b35c; }
+.px-cv-pick--ms-in .px-ic { color: #8fb0ff; }
+/* "+ Add …" that searches (components/SearchPick): the list opens under the field and takes its room */
+.px-spick { display: flex; flex-direction: column; gap: 4px; }
+.px-spick-field { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; box-sizing: border-box; border: 1px dashed var(--px-border-2); border-radius: 8px; background: var(--px-surface); color: var(--px-accent); cursor: text; }
+.px-spick-field:hover { border-color: var(--px-accent); }
+.px-spick-field .px-ic { flex: none; width: 13px; height: 13px; }
+.px-spick-field input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--px-text); }
+.px-spick-field input::placeholder { color: var(--px-accent); opacity: 1; }
+.px-spick--open .px-spick-field { border-style: solid; border-color: var(--px-focus); color: var(--px-text-dim); }
+.px-spick--open .px-spick-field input::placeholder { color: var(--px-text-dim); font-weight: 500; }
+.px-spick-pop { max-height: 216px; border: 1px solid var(--px-border); border-radius: 8px; background: var(--px-surface); box-shadow: var(--px-shadow); animation: px-lpick-in .14s ease-out; }
+.px-spick-pop > .px-td-fade-in { padding: 4px; }
+.px-spick-opt { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--px-text); cursor: pointer; }
+.px-spick-opt > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-spick-opt--lit { background: var(--px-surface-2); color: var(--px-ink); }
+.px-spick-none { margin: 0; padding: 7px 8px; font-size: 12.5px; color: var(--px-text-dim); }
 
 @media (prefers-reduced-motion: reduce) {
-  .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after { transition: none; }
-  .px-cv-pop, .px-cv-pick, .px-cv-mmisl { animation: none; }
+  .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
+  .px-cv-pop, .px-cv-pick, .px-cv-mmisl, .px-rf-mstick, .px-spick-pop { animation: none; }
+  .px-rf-card--ms::before { animation: none; opacity: .85; }
 }
 
 /* --- Plan › Projects › Outline and List (components/ProjectOutlineList) -------------------

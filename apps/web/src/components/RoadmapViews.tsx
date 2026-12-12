@@ -4,7 +4,7 @@
  *   Flow      (default, when the screen passes `flow`) the builder: outcomes,
  *             projects and the order between them, edited in place — see
  *             components/RoadmapFlow.
- *   Order     what has to happen before what: projects in steps, by the
+ *   Order     what has to happen before what: projects in levels, by the
  *             dependencies between them; unlinked ones can happen any time.
  *   Mind map  the roadmap in the middle, projects balanced on both sides, each
  *             with its milestones and tasks as twigs. Folding is the only moving.
@@ -409,7 +409,7 @@ function OrderView({
           {model.steps.map((ps, i) => (
             <div key={i} className="px-rm-step" data-testid={`rm-step-${i + 1}`}>
               <h4>
-                <b>Step {i + 1}</b> {stepName(i, model.steps.length)}
+                <b>Level {i + 1}</b> {stepName(i, model.steps.length)}
               </h4>
               <div className="px-rm-stack">{ps.map(card)}</div>
             </div>

@@ -9,7 +9,7 @@
  */
 import { createElement } from 'react';
 
-import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
+import { buildTreeIndex, readRoadmapMilestones, type Edge, type Node } from '@prisms/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -97,7 +97,7 @@ describe('the screen layout', () => {
     expect(screen.getByTestId('rf-outcomes').textContent).toBe('0 of 2 outcomes true');
     expect(screen.getByTestId('rf-ochip-o-draft').getAttribute('title')).toBe('A full draft exists');
     expect(screen.getByTestId('rf-ochip-o-cover').querySelector('.px-cv-oring--warn')).toBeTruthy(); // nothing delivers it
-    expect(screen.getByTestId('rm-stats').textContent).toBe('4steps7projects1done2in progress');
+    expect(screen.getByTestId('rm-stats').textContent).toBe('4levels7projects1done2in progress');
   });
 
   it('switches roadmaps from the top-left island, and shuts the switcher on Escape', () => {
@@ -886,16 +886,39 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     };
     const rendered = render(renderCurrent());
 
-    // Create a new milestone from the toolbar
+    // Create a new milestone from the toolbar: its details open with "Add" pressed, every
+    // project glows, and nothing is saved (nor can be deleted) until it holds a project
     fireEvent.click(screen.getByTestId('rf-add-milestone'));
     await flush();
     expect(panel().dataset.kind).toBe('milestone');
+    expect(screen.getByTestId('rf-m-pick-in').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('rf-m-pick-after').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId(`rf-card-${ids.p2.id}`).dataset.ms).toBe('can');
+    expect(screen.getByTestId(`rf-card-${ids.p2.id}`).className).toContain('px-rf-card--ms');
+    expect(screen.queryByTestId('rf-m-delete')).toBeNull();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
 
-    // Add p2 (incomplete) as member and p6 (previously unblocked) as downstream
-    fireEvent.change(screen.getByTestId('rf-m-add-project'), { target: { value: ids.p2.id } });
+    // Clicking p2 (incomplete) on the board adds it: the milestone is saved, and can be deleted
+    fireEvent.click(body(ids.p2.id));
     await flush();
-    fireEvent.change(screen.getByTestId('rf-m-add-after'), { target: { value: ids.p6.id } });
+    expect(panel().dataset.kind).toBe('milestone');
+    expect(screen.getByTestId(`rf-card-${ids.p2.id}`).dataset.ms).toBe('on');
+    expect(actions.setAttributes).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('rf-m-delete')).toBeTruthy();
+
+    // "Block" picks what waits on it instead: p6 (previously unblocked), found by typing in the list
+    fireEvent.click(screen.getByTestId('rf-m-pick-after'));
+    expect(screen.getByTestId('rf-m-pick-in').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId(`rf-card-${ids.p2.id}`).dataset.ms).toBe('held');
+    const p6Title = rows.find((r) => r.id === ids.p6.id)!.title;
+    const after = screen.getByTestId('rf-m-add-after');
+    fireEvent.focus(after);
+    fireEvent.change(after, { target: { value: p6Title.slice(0, 5) } });
+    const opts = screen.getByTestId('rf-m-add-after-list').querySelectorAll('[role="option"]');
+    expect(opts[0]!.textContent).toContain(p6Title);
+    fireEvent.keyDown(after, { key: 'Enter' });
     await flush();
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).dataset.ms).toBe('on');
 
     // on the board it is a gate with its flag; the flag opens it
     expect(screen.getByTestId('rf-gate-ms-1').textContent).toContain('New milestone');
@@ -919,6 +942,61 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     await flush();
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Waits on 1');
+  });
+
+  it('keeps a new milestone unsaved until it holds a project, and drops it if closed empty', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-add-milestone'));
+    await flush();
+    expect(screen.getByTestId('rf-ms-banner').textContent).toContain('New milestone');
+    expect(screen.getByTestId('rf-m-empty').textContent).toContain('saved once it holds one');
+
+    // in, then out again: back to unsaved, nothing left behind
+    fireEvent.click(body(ids.p2.id));
+    await flush();
+    expect(screen.getByTestId('rf-m-delete')).toBeTruthy();
+    fireEvent.click(body(ids.p2.id));
+    await flush();
+    expect(screen.queryByTestId('rf-m-delete')).toBeNull();
+    const last = vi.mocked(actions.setAttributes).mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(readRoadmapMilestones(last)).toEqual([]);
+
+    // Escape ends picking first: a click on a project then opens it, and the empty milestone is gone
+    const calls = vi.mocked(actions.setAttributes).mock.calls.length;
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByTestId('rf-m-pick-in').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByTestId('rf-ms-banner')).toBeNull();
+    fireEvent.click(body(ids.p2.id));
+    expect(panel().dataset.kind).toBe('project');
+    expect(vi.mocked(actions.setAttributes).mock.calls.length).toBe(calls);
+  });
+
+  it('searches the projects as you type in a milestone’s add list', async () => {
+    const { ids, fx } = setup();
+    fireEvent.click(screen.getByTestId('rf-add-milestone'));
+    await flush();
+    const add = screen.getByTestId('rf-m-add-project');
+    fireEvent.focus(add);
+    const all = screen.getByTestId('rf-m-add-project-list').querySelectorAll('[role="option"]').length;
+    expect(all).toBeGreaterThan(3);
+    const title = fx.rows.find((r) => r.id === ids.p6.id)!.title;
+    fireEvent.change(add, { target: { value: title.toUpperCase() } });
+    const hits = screen.getByTestId('rf-m-add-project-list').querySelectorAll('[role="option"]');
+    expect(hits).toHaveLength(1);
+    fireEvent.click(hits[0]!);
+    await flush();
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).dataset.ms).toBe('on');
+    // the list stays open, emptied, without the one just added
+    expect((add as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('rf-m-add-project-list').querySelectorAll('[role="option"]')).toHaveLength(all - 1);
+    fireEvent.change(add, { target: { value: 'zzzz' } });
+    expect(screen.getByTestId('rf-m-add-project-list').textContent).toContain('Nothing called “zzzz”');
+  });
+
+  it('calls the board’s columns levels', () => {
+    setup();
+    expect(screen.getAllByText(/^Level 1/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Step \d/)).toBeNull();
   });
 
   it('calls project-level sub-groups "Task groups" rather than "Milestones" in the project panel', () => {
