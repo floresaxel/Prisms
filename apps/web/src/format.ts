@@ -50,6 +50,14 @@ export function loggedText(loggedMinutes: number, budgetMinutes: number | null):
   return budgetMinutes !== null && budgetMinutes > 0 ? `${base} · ${Math.round((logged / budgetMinutes) * 100)}% of duration` : base;
 }
 
+/**
+ * How much time is logged, for "… logged" labels: `formatMinutes`, except that a
+ * session under a minute old reads `<1m` (not `0m`) — it has started.
+ */
+export function loggedAmount(min: number): string {
+  return min > 0 && min < 0.5 ? '<1m' : formatMinutes(min);
+}
+
 /** A signed minute count → human duration, e.g. `1h 30m`, `45m`, `−20m` (over). */
 export function formatMinutes(min: number): string {
   const sign = min < 0 ? '−' : '';

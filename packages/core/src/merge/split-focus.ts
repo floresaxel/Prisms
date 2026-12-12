@@ -65,6 +65,8 @@ export interface SplitEntrySummary {
 }
 
 const cache = new WeakMap<readonly TimeEntry[], SplitEntry[]>();
+/** The live (`nowMs`) sweep, kept for the last instant asked about per input array. */
+const liveCache = new WeakMap<readonly TimeEntry[], { nowMs: number; out: SplitEntry[] }>();
 const summaryCache = new WeakMap<readonly TimeEntry[], Map<Uuid, SplitEntrySummary>>();
 
 /**
@@ -251,13 +253,17 @@ export function summarizeSplitSpans(spans: readonly SplitSpanInput[]): {
  * Closed, live entries cut into constant-share fragments. With `nowMs`, running
  * entries count as if they stopped now (for live displays); without it they are
  * left out, as every aggregate does with open entries (they are not facts yet).
- * The no-`nowMs` result is memoised per input array, so per-task callers in a
- * loop over the same list pay for the sweep once.
+ * The result is memoised per input array (with `nowMs`, for the last instant
+ * asked about), so per-task callers in a loop over the same list pay for the
+ * sweep once.
  */
 export function splitConcurrent(entries: readonly TimeEntry[], nowMs?: number): SplitEntry[] {
   if (nowMs === undefined) {
     const hit = cache.get(entries);
     if (hit) return hit;
+  } else {
+    const hit = liveCache.get(entries);
+    if (hit && hit.nowMs === nowMs) return hit.out;
   }
 
   interface Iv { e: TimeEntry; s: number; t: number }
@@ -317,6 +323,7 @@ export function splitConcurrent(entries: readonly TimeEntry[], nowMs?: number): 
   for (const [iv, frag] of current) flush(iv, frag);
 
   if (nowMs === undefined) cache.set(entries, out);
+  else liveCache.set(entries, { nowMs, out });
   return out;
 }
 

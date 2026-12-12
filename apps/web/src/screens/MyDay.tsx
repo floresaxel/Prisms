@@ -47,6 +47,7 @@ import {
   useMyDayAvailable,
   usePromoteTargets,
   useRunningTimers,
+  useTaskProgress,
   useTaskStepsByTask,
   useTimeBlocksForDay,
   Ic,
@@ -83,7 +84,7 @@ import { UnfocusedTag } from '../components/UnfocusedTag';
 import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { AutomatedMark } from '../components/Why';
 import { usePersistedText } from '../drafts';
-import { formatElapsed, formatMinutes } from '../format';
+import { formatElapsed, formatMinutes, loggedAmount } from '../format';
 import { listLayout, listLayoutClass } from '../list-layout';
 import {
   fitMyDayLists,
@@ -156,16 +157,16 @@ function ProgressCell({ id, progress, finished = false }: { id: string; progress
   if (progress.estimateMinutes === null) {
     // No estimate means no bar to fill — but the time already spent is still
     // worth seeing, so the cell reports it on its own.
-    const spent = Math.round(progress.consumedMinutes);
+    const spent = progress.consumedMinutes;
     return (
       <div className="px-pbar-sm px-muted" style={{ fontSize: 11 }} data-testid={`logged-${id}`} title="No estimate set">
-        {spent > 0 ? `${formatMinutes(spent)} logged` : finished ? 'no time logged' : '0h 00m'}
+        {spent > 0 ? `${loggedAmount(spent)} logged` : finished ? 'no time logged' : '0h 00m'}
       </div>
     );
   }
   const over = progress.ratio !== null && progress.ratio > 1;
   const pct = Math.round((progress.ratio ?? 0) * 100);
-  const label = progress.consumedMinutes <= 0 ? (finished ? 'no time logged' : 'not started') : `${formatMinutes(progress.consumedMinutes)} logged`;
+  const label = progress.consumedMinutes <= 0 ? (finished ? 'no time logged' : 'not started') : `${loggedAmount(progress.consumedMinutes)} logged`;
   return (
     <div className="px-pbar-sm">
       <div className="px-pbar-lbl">
@@ -177,6 +178,16 @@ function ProgressCell({ id, progress, finished = false }: { id: string; progress
       </div>
     </div>
   );
+}
+
+/**
+ * A run card's progress: the session running now counts as logged, up to the
+ * second clock (the list's own progress moves once a minute, and reads nothing
+ * of a session started since its last tick).
+ */
+function RunProgressCell({ id, now, fallback }: { id: string; now: Instant; fallback: ProgressValue }) {
+  const live = useTaskProgress(id, now);
+  return <ProgressCell id={id} progress={live ?? fallback} />;
 }
 
 /**
@@ -724,7 +735,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                         </div>
                       </div>
                       {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
-                      {item && <ProgressCell id={item.task.id} progress={item.progress} />}
+                      {item && <RunProgressCell id={item.task.id} now={now} fallback={item.progress} />}
                       <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
                       <button
                         className="px-btn px-btn--sm px-run-stop"

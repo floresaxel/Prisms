@@ -38,9 +38,13 @@ function withDerived(consumedMinutes: number, estimateMinutes: number | null): P
  * `entries` must be the user's FULL list, not just this task's: while timers on
  * several tasks overlap each is credited only its split-focus share
  * (`splitConcurrent`), which depends on what else was running.
+ *
+ * With `nowMs`, running timers count as if they stopped now — a task you are
+ * clocked into shows the session so far as logged (live displays); without it
+ * open entries are omitted.
  */
-export function canonicalProgress(task: Node, entries: readonly TimeEntry[]): ProgressValue {
-  const own = splitConcurrent(entries).filter((e) => e.task_id === task.id);
+export function canonicalProgress(task: Node, entries: readonly TimeEntry[], nowMs?: number): ProgressValue {
+  const own = splitConcurrent(entries, nowMs).filter((e) => e.task_id === task.id);
   return withDerived(mergeTimeEntries(own).effectiveMinutes, task.estimate_minutes);
 }
 
