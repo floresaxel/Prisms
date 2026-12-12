@@ -143,6 +143,22 @@ describe('where the control lives', () => {
   });
 });
 
+describe('a counted item, once the count has folded away', () => {
+  const withBadge = (badge: number) => [{ items: [{ key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list' as const, badge }] }];
+  const dot = () => screen.getByTestId('nav-tasks').querySelector('.px-nav-dot');
+
+  // neutral-toned on purpose: the dot is not reserved for alerts
+  it('keeps a dot while something is pending', () => {
+    mount({ groups: withBadge(3) });
+    expect(dot()).not.toBeNull();
+  });
+
+  it('has none when nothing is', () => {
+    mount({ groups: withBadge(0) });
+    expect(dot()).toBeNull();
+  });
+});
+
 describe('resting the pointer on the rail', () => {
   const collapse = () => fireEvent.click(pin()!);
 

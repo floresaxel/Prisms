@@ -117,8 +117,8 @@ function NavLink({ item, active, onNavigate, rail }: { item: NavItemSpec; active
       {item.badge != null && item.badge > 0 && (
         <span className={`px-nav-badge${item.badgeTone === 'alert' ? ' px-nav-badge--alert' : ''}`}>{item.badge}</span>
       )}
-      {/* on the rail the count folds away with the label; an alert keeps a dot */}
-      {item.badge != null && item.badge > 0 && item.badgeTone === 'alert' && <i className="px-nav-dot" aria-hidden="true" />}
+      {/* on the rail the count folds away with the label; a dot stands in for it */}
+      {item.badge != null && item.badge > 0 && <i className="px-nav-dot" aria-hidden="true" />}
     </a>
   );
 }
