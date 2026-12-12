@@ -2355,7 +2355,11 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
    × multiple | N counted
    clocked out time | Clear
    a label column (× / clocked out), right-aligned, so both fields start at the same x */
-.px-sr-adjust { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 5px 14px; }
+/* the right column has a fixed width, so the fields and arrows sit at the same x on every row
+   ("1m counted" and "1h 5m counted" no longer push the block by different amounts) */
+.px-sr-adjust { flex: none; display: grid; grid-template-columns: auto 100px; align-items: center; gap: 5px 14px; }
+/* both fields end at the same x, so their ▲/▼ stack in one column (the clock-out field is wider in 12-hour) */
+.px-sr-adjust > .px-cl-focus, .px-sr-adjust > .px-sr-out { justify-self: end; }
 .px-sr-adjust .px-cl-x, .px-sr-out-lbl { width: 64px; text-align: right; white-space: nowrap; }
 .px-sr-adjust .px-cl-in { font-size: 12px; padding: 3px 8px; width: 52px; }
 .px-sr-adjust .px-td-spin button { height: 11px; }
