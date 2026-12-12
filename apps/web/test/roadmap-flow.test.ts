@@ -7,7 +7,10 @@ import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BAND_DROP,
+  boxOf,
   buildFlow,
+  emptyBox,
   F,
   freeLayout,
   NONE_LANE,
@@ -329,15 +332,40 @@ describe('a card opened in place', () => {
 });
 
 describe('free flow', () => {
-  it('tidies like Structured: a band per outcome, an empty group where nothing delivers', () => {
+  it('tidies onto Structured’s own spots: a band per outcome, an empty group where nothing delivers', () => {
     const { flow, ids } = setup();
     const t = tidyPositions(flow);
-    expect(t.proj.get(ids.p1.id)).toEqual({ x: F.X0, y: F.VY + 34 });
-    expect(t.proj.get(ids.p2.id)).toEqual({ x: F.X0 + F.COLP, y: F.VY + 34 });
+    const pitch = Math.max(flow.pitch, F.W + 36);
+    for (const c of flow.cards) {
+      const band = flow.lanes.findIndex((l) => l.id === c.lane);
+      expect(t.proj.get(c.id)).toEqual({ x: S.X0 + 10 + c.col * pitch, y: c.y + band * BAND_DROP });
+    }
+    expect(t.proj.get(ids.p1.id)!.y).toBe(t.proj.get(ids.p2.id)!.y); // one band, one row
     const beta = t.proj.get(ids.p4.id)!;
     expect(beta.y).toBeGreaterThan(t.proj.get(ids.p1.id)!.y);
     expect(t.empty.get('o-cover')!.y).toBeGreaterThan(beta.y);
     expect(t.proj.get(ids.p6.id)!.y).toBeGreaterThan(t.empty.get('o-cover')!.y); // the loose band comes last
+  });
+
+  it('sets every card nobody has moved down near its Structured spot, the groups clear of each other', () => {
+    const { flow } = setup();
+    const t = tidyPositions(flow);
+    const free = freeLayout(flow, new Map());
+    for (const c of flow.cards) {
+      const p = free.proj.get(c.id)!, q = t.proj.get(c.id)!;
+      expect(Math.abs(p.x - q.x)).toBeLessThanOrEqual(16);
+      expect(Math.abs(p.y - q.y)).toBeLessThanOrEqual(16);
+    }
+    const boxes = flow.outcomes.map((o) => {
+      const spots = flow.cards.filter((c) => c.outcomeId === o.id).map((c) => free.proj.get(c.id)!);
+      return spots.length ? boxOf(spots)! : emptyBox(free.empty.get(o.id)!);
+    });
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!, b = boxes[j]!;
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+        expect(apart).toBe(true);
+      }
   });
 
   it('uses saved spots, and fits unplaced cards round them', () => {
@@ -350,8 +378,9 @@ describe('free flow', () => {
     expect(free.pristine).toBe(false);
     expect(free.proj.get(ids.p1.id)).toEqual(tidy.proj.get(ids.p2.id));
     const draft = free.proj.get(ids.p2.id)!;
-    expect(draft.x).toBe(tidy.proj.get(ids.p2.id)!.x);
-    expect(draft.y).toBeGreaterThan(tidy.proj.get(ids.p2.id)!.y); // nudged down, clear of Research
+    const parked = tidy.proj.get(ids.p2.id)!;
+    expect(Math.abs(draft.x - parked.x)).toBeLessThanOrEqual(16);
+    expect(draft.y).toBeGreaterThanOrEqual(parked.y + F.H); // nudged down, clear of Research
   });
 
   it('finds a spot under a group’s cards for a card joining it', () => {

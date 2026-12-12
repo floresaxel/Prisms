@@ -433,7 +433,10 @@ export function RoadmapFlow({
     for (const [id, p] of pending) if (flow.byId.has(id)) m.set(id, p);
     return m;
   }, [layouts, pending, flow]);
-  const free = useMemo(() => freeLayout(flow, saved), [flow, saved]);
+  // Free flow's untouched cards sit near where Structured shows them, so its columns spread
+  // with the canvas the same way; every card closed, as free flow draws them.
+  const wideFlow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, fullW), [model, outcomes, fullW]);
+  const free = useMemo(() => freeLayout(wideFlow, saved), [wideFlow, saved]);
 
   /**
    * `node.set_attributes` replaces the whole bag, so two quick edits (a name, then
@@ -1161,14 +1164,20 @@ export function RoadmapFlow({
     capture(e);
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
-  const fGroupDown = (e: ReactPointerEvent, oid: string) => {
-    if (e.button !== 0) return;
+  /**
+   * A press anywhere on a group takes hold of it, header or body: dragging moves the group
+   * with its cards. A double press on the header renames it; on the body it adds a project
+   * there, as a double press on open canvas does.
+   */
+  const fGroupDown = (e: ReactPointerEvent, oid: string, body = false) => {
+    if (e.button !== 0 || (body && msMode)) return;
     e.stopPropagation();
     commitEdit();
     const p = pt(e);
-    if (isDouble(`g${oid}`, p)) {
+    if (isDouble(`g${oid}${body ? 'b' : ''}`, p)) {
       dragRef.current = null;
-      startEdit({ id: oid, kind: 'outcome', draft: outcomeById(oid)?.name ?? '' });
+      if (body) void addProject({ outcomeId: oid, at: { x: p.x - F.W / 2, y: p.y - F.H / 2 }, inline: true });
+      else startEdit({ id: oid, kind: 'outcome', draft: outcomeById(oid)?.name ?? '' });
       return;
     }
     setSel({ kind: 'outcome', id: oid });
@@ -1922,6 +1931,7 @@ export function RoadmapFlow({
                     className={['px-rf-group', g.empty && 'px-rf-group--empty', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
                     data-testid={`rf-group-${g.o.id}`}
                     style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
+                    onPointerDown={(e) => fGroupDown(e, g.o.id, true)}
                   >
                     {editing?.kind === 'outcome' && editing.id === g.o.id ? (
                       editInput(g.o.id, 'outcome', 'px-rf-group-input', 'Outcome name', 'Name this outcome')
