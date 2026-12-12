@@ -331,12 +331,23 @@ function CalScroll({ height, sync, spanChange, testId, children }: { height: num
 const OPEN_AT_HOUR = 6;
 /** A grid's day header plus its borders, and the gap between two grids (theme.css). */
 const COL_CHROME_PX = 30;
-/** One all-day item's row in the header lane, the lane's padding, and how many rows it shows before scrolling. */
-const ALL_DAY_ROW_PX = 22;
-const ALL_DAY_PAD_PX = 5;
+/**
+ * The all-day lane under each day's name (theme.css): a thin item and the gap
+ * under it, the lane's bottom padding and border, the "n+" line, how many
+ * items a day shows before it, and how many the opened lane shows before it scrolls.
+ */
+const ALL_DAY_ROW_PX = 16;
+const ALL_DAY_PAD_PX = 1;
+const ALL_DAY_MORE_PX = 14;
 const ALL_DAY_MAX_ROWS = 3;
-/** The all-day lane's height (its bottom border included) for a day holding `n` items: one empty row is the drop target. */
-const allDayLanePx = (n: number): number => ALL_DAY_PAD_PX + Math.min(ALL_DAY_MAX_ROWS, Math.max(1, n)) * ALL_DAY_ROW_PX;
+const ALL_DAY_OPEN_ROWS = 8;
+/**
+ * The all-day lane's height (its bottom border included) when the fullest shown
+ * day holds `n` items: nothing but the border with none, room for up to three
+ * thin items, and a line for the "n+" (or "less") when a day holds more.
+ */
+const allDayLanePx = (n: number, open: boolean): number =>
+  n === 0 ? 1 : ALL_DAY_PAD_PX + Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
 const ROW_GAP_PX = 12;
 /** What the note under the list keeps at the least (week views), with the gap above it. */
 const SIDE_NOTE_MIN_PX = 230 + 18;
@@ -708,8 +719,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, [agenda.blocks, tz]);
   /** The timed blocks: everything the hour grid draws, clashes and lanes. */
   const timedBlocks = useMemo(() => agenda.blocks.filter((b) => !b.allDay), [agenda.blocks]);
-  /** The all-day lane's height: as many rows as the fullest shown day needs (one at least, a few at most). */
-  const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)));
+  /** Every day's all-day items shown, not just the first three: opened by a day's "n+". */
+  const [allDayOpen, setAllDayOpen] = useState(false);
+  /** The all-day lane's height: as many thin rows as the fullest shown day needs (none at all, three at most until opened). */
+  const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)), allDayOpen);
   /** How tall each row's scrolling window onto the day is: what fits the screen. */
   const viewportPx = useFitViewport(calRef, rowCount, width, bodyHeight, allDayPx);
   /** The whole calendar's height: what the panels beside it are held to. */
@@ -1498,13 +1511,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         return (
         <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
           {/* the day headers stay put; only the hours under them scroll */}
-          <div className="px-cal-corner px-cal-corner--head">
-            <span className="px-cal-allday-label" style={{ height: allDayPx }}>All day</span>
-          </div>
+          <div className="px-cal-corner px-cal-corner--head" />
           <div className={`${stripClass} px-cal-days--head${drag ? ' px-cal-days--dropping' : ''}`} data-row={r} style={stripStyle}>
           {rowDays.map((date) => {
             const col = days.indexOf(date);
             const tid = (id: string) => (col >= 0 ? id : undefined);
+            const allDay = allDayByDate.get(date) ?? [];
+            // three thin items at most, then how many more there are; opened, all of them
+            const allDayShown = allDayOpen ? allDay : allDay.slice(0, ALL_DAY_MAX_ROWS);
+            const allDayHidden = allDay.length - allDayShown.length;
             return (
             <div
               key={date}
@@ -1540,7 +1555,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
               <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
-                {(allDayByDate.get(date) ?? []).map((b) => (
+                {allDayShown.map((b) => (
                   <div
                     key={b.id}
                     className={[
@@ -1579,6 +1594,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     {b.title}
                   </div>
                 ))}
+                {allDay.length > ALL_DAY_MAX_ROWS && (
+                  <button
+                    type="button"
+                    className="px-cal-allday-more"
+                    data-testid={tid(`allday-more-${col}`)}
+                    aria-expanded={allDayOpen}
+                    title={allDayOpen ? 'Show three all-day items a day' : `Show this day's other ${allDayHidden} all-day item${allDayHidden === 1 ? '' : 's'}`}
+                    onClick={() => setAllDayOpen((o) => !o)}
+                  >
+                    {allDayOpen ? 'less' : `${allDayHidden}+`}
+                  </button>
+                )}
               </div>
             </div>
             );
