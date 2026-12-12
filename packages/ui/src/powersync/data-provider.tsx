@@ -366,8 +366,22 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   // §7.14 isHydrated: a base result has been produced AND (first sync done OR a
   // row already exists locally). The `hasSynced` conjunct avoids the empty-before-
   // first-sync flash; the row-exists disjunct avoids a stuck skeleton on an
-  // offline populated reload.
-  const firstResult = !nodesQ.isLoading;
+  // offline populated reload. "A base result" means EVERY base read has answered
+  // (settings included): the reads resolve one at a time, and a screen that
+  // shows figures derived from settings (My Day's time left, computed from the
+  // day-reset hour and timezone) or from time entries would otherwise show the
+  // defaults' numbers for a moment, then change.
+  const firstResult =
+    !overlayQ.isLoading &&
+    !nodesQ.isLoading &&
+    !edgesQ.isLoading &&
+    !entriesQ.isLoading &&
+    !blocksQ.isLoading &&
+    !sprintsQ.isLoading &&
+    !membershipsQ.isLoading &&
+    !blockersQ.isLoading &&
+    !factsQ.isLoading &&
+    !settingsQ.isLoading;
   const anyRow =
     rows.nodes.length > 0 ||
     rows.edges.length > 0 ||

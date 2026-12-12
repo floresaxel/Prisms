@@ -36,6 +36,8 @@ const state = {
    * unnoticed. Every contract below runs against both shapes.
    */
   placeholder: undefined as Row[] | undefined,
+  /** user_settings' own loading flag; null follows `baseLoading`. */
+  settingsLoading: null as boolean | null,
 };
 /** One identity for the whole run, as the real hook's placeholder has. */
 const EMPTY_PLACEHOLDER: Row[] = [];
@@ -56,6 +58,10 @@ vi.mock('@powersync/react', () => ({
       return { data: state.reviewLoading ? state.placeholder : state.reviewData, isLoading: state.reviewLoading, isFetching: false };
     if (/from\s+nodes\b/i.test(sql))
       return { data: state.baseLoading ? state.placeholder : state.nodes, isLoading: state.baseLoading, isFetching: false };
+    if (/from\s+user_settings\b/i.test(sql)) {
+      const loading = state.settingsLoading ?? state.baseLoading;
+      return { data: loading ? state.placeholder : [], isLoading: loading, isFetching: false };
+    }
     return { data: state.baseLoading ? state.placeholder : [], isLoading: state.baseLoading, isFetching: false };
   },
   useStatus: () => ({ hasSynced: state.hasSynced }),
@@ -63,7 +69,7 @@ vi.mock('@powersync/react', () => ({
 }));
 
 // Imported AFTER the mock (vitest hoists vi.mock).
-import { PrismsDataProvider, useReviewInbox, useReviewInboxHydrated, __resetReadCacheForTests } from '@prisms/ui';
+import { PrismsDataProvider, useIsHydrated, useReviewInbox, useReviewInboxHydrated, __resetReadCacheForTests } from '@prisms/ui';
 
 function Probe() {
   const items = useReviewInbox();
@@ -92,6 +98,7 @@ beforeEach(() => {
   state.reviewLoading = true;
   state.reviewData = undefined;
   state.placeholder = undefined;
+  state.settingsLoading = null;
 });
 
 afterEach(() => cleanup());
@@ -129,6 +136,19 @@ describe.each([
     render(createElement(Root, { show: true }));
     // hasSynced grounds hydration even though nothing exists → empty branch, no skeleton
     expect(readProbe()).toEqual({ hydrated: 'true', count: '0' });
+  });
+
+  it('nodes in but settings still loading → NOT hydrated (My Day would show time left from the default day reset)', () => {
+    state.hasSynced = true;
+    state.baseLoading = false;
+    state.nodes = [NODE];
+    state.settingsLoading = true;
+    const SessionProbe = () => createElement('div', { 'data-testid': 'session', 'data-hydrated': String(useIsHydrated()) });
+    const { rerender } = render(createElement(PrismsDataProvider, null, createElement(SessionProbe)));
+    expect(screen.getByTestId('session').getAttribute('data-hydrated')).toBe('false');
+    state.settingsLoading = false;
+    rerender(createElement(PrismsDataProvider, null, createElement(SessionProbe)));
+    expect(screen.getByTestId('session').getAttribute('data-hydrated')).toBe('true');
   });
 
   it('offline populated reload (rows local, first sync NOT complete) → hydrated with rows, not a stuck skeleton', () => {

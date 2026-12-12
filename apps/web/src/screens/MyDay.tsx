@@ -201,6 +201,11 @@ function ClockInButton({ testId, disabled, title, danger, label = 'Clock in', on
 
 const LIMIT_TITLE = `${MAX_OPEN_TIMERS} timers are already running — clock out of one first`;
 
+/** A heading figure still loading: a shimmer the width of a value, so nothing shifts when it lands. */
+function StatWait() {
+  return <span className="px-skeleton px-head-wait" aria-hidden="true" />;
+}
+
 /**
  * The break, in place of the run cards: what it will take you back to, when it
  * ends, and the time left (negative and red once it has run over). Clock back in
@@ -669,11 +674,14 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       <PageHead className="px-page-head--stats">
         <h1>My Day</h1>
         <span className="px-page-sub">{dateLabel}</span>
-        <span className="px-head-stats">
-          <span className="px-head-stat"><Ic name="clock" /> Time left today <b className="px-num" data-testid="day-left">{formatMinutes(dayLeft)}</b></span>
-          <span className="px-head-stat"><Ic name="cal" /> Planned <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b></span>
-          <span className="px-head-stat"><Ic name="check" /> Done <b data-testid="chip-done">{done.length}</b></span>
-          {blocked.length > 0 && (
+        {/* The figures wait for the data like the rest of the page: before it is in,
+            time left is reckoned from default settings and Done counts nothing, so
+            showing them early meant numbers that changed a moment later. */}
+        <span className="px-head-stats" aria-busy={!hydrated}>
+          <span className="px-head-stat"><Ic name="clock" /> Time left today {hydrated ? <b className="px-num" data-testid="day-left">{formatMinutes(dayLeft)}</b> : <StatWait />}</span>
+          <span className="px-head-stat"><Ic name="cal" /> Planned {hydrated ? <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b> : <StatWait />}</span>
+          <span className="px-head-stat"><Ic name="check" /> Done {hydrated ? <b data-testid="chip-done">{done.length}</b> : <StatWait />}</span>
+          {hydrated && blocked.length > 0 && (
             <button type="button" className="px-head-stat px-head-stat--warn" title="Show the blocked tasks" onClick={() => chooseList('blocked')}>
               <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
             </button>
