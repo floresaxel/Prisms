@@ -196,6 +196,8 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
 
     let rows: Row[] = [];
     let height = 0;
+    /** the card's rows overflow it on their own (not just the lens hanging past the last one) */
+    let scrolls = false;
     let bounds: Span = { top: 0, bottom: 0 };
     let lensH = 60;
     /** where the lens's middle is going, and where it is (with its speed) */
@@ -213,7 +215,17 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     let aim: string | null = null;
 
     const measureRows = () => {
-      height = navEl.scrollHeight;
+      // the content's own height, from layout: scrollHeight would count the glass and its
+      // rims hanging past the last row, and make a short list look scrollable
+      let contentBottom = 0;
+      for (const c of Array.from(navEl.children) as HTMLElement[]) {
+        if (c !== layer) contentBottom = Math.max(contentBottom, c.offsetTop + c.offsetHeight);
+      }
+      height = contentBottom + (parseFloat(getComputedStyle(navEl).paddingBottom) || 0);
+      scrolls = height - navEl.clientHeight > 1;
+      // a list that fits never scrolls, by hand or by the lens
+      navEl.style.overflowY = scrolls ? '' : 'hidden';
+      if (!scrolls) navEl.scrollTop = 0;
       rows = Array.from(navEl.querySelectorAll<HTMLElement>('[data-lens-row], .px-proj-legend-v')).map((el) => ({
         el,
         top: el.offsetTop,
@@ -297,9 +309,9 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
     };
 
     const keepInView = (dt: number) => {
-      if (!follow) return;
+      if (!follow || !scrolls) return;
       const view = navEl.clientHeight;
-      const max = navEl.scrollHeight - view;
+      const max = height - view;
       if (max <= 0) return;
       const lens = lensAt(pos, lensH, bounds);
       let want = navEl.scrollTop;
@@ -417,6 +429,7 @@ export function useLegendLens(main: RefObject<HTMLElement | null>, nav: RefObjec
       window.removeEventListener('resize', remeasure);
       ro?.disconnect();
       mo?.disconnect();
+      navEl.style.overflowY = '';
       glass.remove();
       filterHost?.remove();
       for (const r of rows) {
