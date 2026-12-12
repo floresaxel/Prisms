@@ -660,23 +660,22 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
           )}
         </div>
         <nav className="px-nav" ref={navRef}>
-          {groups.map((group, gi) => (
-            <div key={group.label ?? `g${gi}`}>
-              {group.label && <div className="px-nav-group">{group.label}</div>}
-              {group.items.map((item) => (
-                <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />
-              ))}
-            </div>
-          ))}
+          {/* Scrolls sideways, as the canvas mockup's nav does: on the rail the links' hidden
+              words and counts still take their width, so the browser draws its own sideways
+              scroll bar along the bottom, just over the divider (◂ ● ▸). As the column opens
+              its thumb grows, and the bar is gone once everything fits. The outer nav keeps
+              the up-and-down scroll, which draws no bar. */}
+          <div className="px-nav-in" data-testid="nav-in">
+            {groups.map((group, gi) => (
+              <div key={group.label ?? `g${gi}`}>
+                {group.label && <div className="px-nav-group">{group.label}</div>}
+                {group.items.map((item) => (
+                  <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />
+                ))}
+              </div>
+            ))}
+          </div>
         </nav>
-        {/* The canvas mockup's rail wears a slim sideways bar over its foot, ◂ ● ▸: the
-            dot stretches as the rail opens until it fills the bar, which is then gone, and
-            folding brings it straight back. Decoration, not a control. */}
-        <div className="px-sidebar-bar" aria-hidden="true" data-testid="sidebar-bar">
-          <svg className="px-sidebar-bar-arrow" width="6" height="8" viewBox="0 0 6 8"><path d="M5 0.5v7L0.5 4z" /></svg>
-          <span className="px-sidebar-bar-track"><span className="px-sidebar-bar-thumb" /></span>
-          <svg className="px-sidebar-bar-arrow" width="6" height="8" viewBox="0 0 6 8"><path d="M1 0.5v7L5.5 4z" /></svg>
-        </div>
         <div className="px-sidebar-foot">
           {foot?.map((item) => (
             <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />

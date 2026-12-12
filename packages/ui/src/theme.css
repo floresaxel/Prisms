@@ -165,7 +165,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
 @media (prefers-reduced-motion: reduce) {
   .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
-  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions, .px-sidebar-bar { transition: none; }
+  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
    tile around them would put a second shape in the corner. Still a 22px box, so
@@ -197,7 +197,11 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 @media (prefers-reduced-motion: reduce) { .px-brand-logo--act { transition: none; } }
 /* min-height:0 — a flex item defaults to min-height:auto, which refuses to
    shrink below its content and would push the foot out of the column again. */
-.px-nav { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; scrollbar-width: none; -ms-overflow-style: none; }
+.px-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -4px; scrollbar-width: none; -ms-overflow-style: none; }
+/* The canvas mockup's `.sb-nav`, sideways: as tall as the nav, scrolling sideways with the
+   browser's own bar, which therefore runs along the nav's foot. Only the rail overflows
+   (its hidden words and counts keep their width), so only the rail draws it: ◂ ● ▸. */
+.px-nav-in { box-sizing: border-box; min-height: 100%; padding: 0 4px; overflow-x: auto; overflow-y: hidden; }
 /* In a very short window the nav still scrolls (wheel, touch, keyboard) — it just never draws a bar. */
 .px-nav::-webkit-scrollbar { display: none; }
 /* Scroll cue: with the bar gone, the edge that has more behind it fades into the
@@ -231,21 +235,6 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar--rail .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; }
 .px-sidebar--rail .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
-/* The rail's ◂ ● ▸ over the foot (the canvas mockup's rail shows one). Folded it is a
-   dot between two arrows; as the column opens the dot stretches with it — its width
-   follows the column's live width (`cqw`) through the 160ms widening — until it fills
-   the bar, and the bar is gone the moment the column has opened. Folding, it is back
-   at once and shrinks to its dot. */
-.px-sidebar { container-type: inline-size; }
-.px-sidebar-bar {
-  flex: none; display: flex; align-items: center; gap: 2px; height: 12px; margin-top: 6px;
-  color: var(--px-faint); opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 0s var(--px-rail-ms), visibility 0s var(--px-rail-ms);
-}
-.px-sidebar--rail .px-sidebar-bar { opacity: 1; visibility: visible; transition: none; }
-.px-sidebar-bar-arrow { flex: none; fill: currentColor; }
-.px-sidebar-bar-track { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
-.px-sidebar-bar-thumb { width: clamp(8px, calc(100cqw - 28px), 100%); height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--px-faint) 70%, transparent); }
 .px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners
    rounded (4px tangent arcs). `polygon()` cannot round a corner, so this is a

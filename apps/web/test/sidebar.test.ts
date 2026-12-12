@@ -144,21 +144,15 @@ describe('where the control lives', () => {
 });
 
 describe('the rail’s ◂ ● ▸ over the foot', () => {
-  const bar = () => screen.getByTestId('sidebar-bar');
-
-  it('sits just above the divider, as decoration with nothing to press', () => {
+  // The browser's own sideways scroll bar, as in the canvas mockup: the links sit in a box
+  // that scrolls sideways, as tall as the nav, so its bar runs just over the divider. The
+  // bar itself is drawn (or not) by the browser; the e2e scroll-bar spec measures it.
+  it('keeps the links in the sideways-scrolling box, right above the foot', () => {
     mount();
-    expect(bar().nextElementSibling?.classList.contains('px-sidebar-foot')).toBe(true);
-    expect(bar().getAttribute('aria-hidden')).toBe('true');
-    expect(bar().querySelectorAll('button, a, [tabindex]')).toHaveLength(0);
-    expect(bar().querySelector('.px-sidebar-bar-thumb')).not.toBeNull();
-  });
-
-  it('is shown by the rail, which is what the stylesheet keys it on', () => {
-    mount();
-    fireEvent.click(pin()!);
-    expect(aside().className).toContain('px-sidebar--rail');
-    expect(aside().contains(bar())).toBe(true);
+    const inner = screen.getByTestId('nav-in');
+    expect(inner.parentElement?.classList.contains('px-nav')).toBe(true);
+    expect(inner.parentElement?.nextElementSibling?.classList.contains('px-sidebar-foot')).toBe(true);
+    expect(inner.contains(screen.getByTestId('nav-tasks'))).toBe(true);
   });
 });
 describe('a counted item, once the count has folded away', () => {
