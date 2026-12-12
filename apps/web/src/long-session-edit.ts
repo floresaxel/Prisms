@@ -55,10 +55,41 @@ export function endFromClockTime(startMs: number, hhmm: string, tz: string): num
   return localInstant(toLocalInput(startMs + 86_400_000, tz).slice(0, 10), h, tz, min);
 }
 
+export const END_BEFORE_START = "The session can't end before it started.";
+
 /** Why an end can't be saved, or null when it can (mirrors core checkAdjustEntry). */
 export function endError(endMs: number | null, startMs: number, nowMs: number): string | null {
   if (endMs === null) return 'Enter a valid time.';
-  if (endMs <= startMs) return 'The session has to end after it started.';
+  if (endMs <= startMs) return END_BEFORE_START;
   if (endMs > nowMs + 60_000) return "A session can't end in the future.";
   return null;
+}
+
+/**
+ * `endError` for a clock-out typed as a wall time (`endFromClockTime`): a time at or
+ * before the clock-in rolls over to the next day, and when that next-day instant
+ * hasn't happened yet the time was meant as an end before the start — say so,
+ * rather than "in the future".
+ */
+export function clockEndError(endMs: number | null, startMs: number, nowMs: number, tz: string): string | null {
+  if (endMs !== null && endMs > nowMs + 60_000 && toLocalInput(endMs, tz).slice(0, 10) !== toLocalInput(startMs, tz).slice(0, 10)) {
+    return END_BEFORE_START;
+  }
+  return endError(endMs, startMs, nowMs);
+}
+
+/** The step the clock-out arrows move by: 5% of the session, in whole minutes (at least one). */
+export function endStepMinutes(sessionMs: number): number {
+  return Math.max(1, Math.round((sessionMs * 0.05) / 60_000));
+}
+
+/**
+ * The clock-out moved one step (`endStepMinutes`) from `endMs`, kept between a
+ * minute after the start and now. null when it can't move that way.
+ */
+export function stepEnd(endMs: number, startMs: number, nowMs: number, stepMin: number, dir: 1 | -1): number | null {
+  const min = startMs + 60_000;
+  const max = Math.floor(nowMs / 60_000) * 60_000;
+  const next = Math.min(max, Math.max(min, endMs + dir * stepMin * 60_000));
+  return (dir < 0 ? next < endMs : next > endMs) ? next : null;
 }

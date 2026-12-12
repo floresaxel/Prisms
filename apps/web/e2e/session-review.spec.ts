@@ -236,6 +236,20 @@ test('the clock-out time of a session under review can be changed; Clear saves i
   await endField.press('Escape');
   await expect(endField).toHaveValue(nyClock(end));
   await expect(page.getByTestId(`sr-error-${entry}`)).toHaveCount(0);
+  // a time before the clock-in reads as an end before the start (not the next day, still to come)
+  await endField.fill(nyClock(start - 10 * 60_000));
+  await expect(page.getByTestId(`sr-error-${entry}`)).toHaveText("The session can't end before it started.");
+  await expect(endField).toHaveClass(/px-sr-end--error/);
+  await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
+  await endField.press('Escape');
+  // ▼ moves the clock-out back by 5% of the session (3 of 60 minutes); ▲ can't pass now
+  await page.getByTestId(`sr-end-down-${entry}`).click();
+  await page.getByTestId(`sr-end-down-${entry}`).click();
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('54m logged');
+  await page.getByTestId(`sr-end-up-${entry}`).click();
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('57m logged');
+  await endField.press('Escape');
+  await expect(endField).toHaveValue(nyClock(end));
 
   await endField.fill(nyClock(end - 20 * 60_000));
   await page.waitForTimeout(500);

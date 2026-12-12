@@ -117,6 +117,6 @@ describe('long-session review card', () => {
     expect((screen.getByTestId('ls-save-c') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByTestId('ls-hours-c'), { target: { value: '0' } });
     fireEvent.change(screen.getByTestId('ls-minutes-c'), { target: { value: '0' } });
-    expect(screen.getByTestId('ls-error-c').textContent).toMatch(/after it started/);
+    expect(screen.getByTestId('ls-error-c').textContent).toMatch(/before it started/);
   });
 });

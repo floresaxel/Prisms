@@ -11,10 +11,14 @@
  * The clock-out is edited as a wall time in the user's timezone, written the
  * way the Settings › Clock choice says (9:10 PM or 21:10) — a text field rather
  * than `<input type="time">`, which only ever follows the browser's language. It
- * reads either style back; ↑/↓ move it a minute. A time at or before the
- * clock-in means the next day (the session ran past midnight).
+ * reads either style back; ↑/↓ move it a minute, and the ▲/▼ beside it by 5% of
+ * the session. A time at or before the clock-in means the next day (the session
+ * ran past midnight) — unless that is still to come, when it reads as an end
+ * before the start. A problem with it shows right under the field, which goes
+ * light yellow.
  *
- * Testids: session-review-<entryId>, sr-end-<entryId>, sr-logged-<entryId>,
+ * Testids: session-review-<entryId>, sr-end-<entryId>, sr-end-up-<entryId>,
+ * sr-end-down-<entryId>, sr-logged-<entryId>,
  * sr-focus-<entryId>, sr-up-<entryId>, sr-down-<entryId>, sr-counted-<entryId>,
  * sr-clear-<entryId>, sr-error-<entryId>, sr-open-<entryId> (the task's name:
  * opens its details card), sr-when-<entryId> (when it started).
@@ -27,7 +31,7 @@ import { Ic, useCommands, type CommandContext, type LoggedSession } from '@prism
 import { formatClock, hourOptions, parseClockText, shiftClock, useClockFormatPref, type ClockFormat } from '../clock-format';
 import { focusText, parseFocus, stepFocus } from '../focus-factor';
 import { formatMinutes } from '../format';
-import { endError, endFromClockTime, toLocalInput } from '../long-session-edit';
+import { clockEndError, endFromClockTime, endStepMinutes, stepEnd, toLocalInput } from '../long-session-edit';
 import { FocusStepper } from './FocusStepper';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { TaskOpenLink } from './TaskDetail';
@@ -65,7 +69,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
       ? `“${endText.trim()}” isn’t a time — type it like ${formatClock('21:10', clock)}.`
       : endDraft === storedEnd
         ? null
-        : endError(endMs, startMs, Date.now());
+        : clockEndError(endMs, startMs, Date.now(), timezone);
   const endChanged = endDraft !== storedEnd && endProblem === null && endMs !== null;
   // what the row counts with: the edited end once it is a valid one (re-splitting against concurrent tasks)
   const edited = endChanged
@@ -74,6 +78,18 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
   const minutes = edited.minutes;
   const isSplit = edited.split;
   const nextDay = endChanged && toLocalInput(endMs!, timezone).slice(0, 10) !== toLocalInput(startMs, timezone).slice(0, 10);
+
+  // the ▲/▼ beside the clock-out move it by 5% of the session as recorded (a fixed step);
+  // from the edited end while it is a valid one, else from the recorded end
+  const stepMin = endStepMinutes(storedEndMs - startMs);
+  const stepFrom = endChanged ? endMs! : storedEndMs;
+  const nowMs = Date.now();
+  const canEndLater = stepEnd(stepFrom, startMs, nowMs, stepMin, 1) !== null;
+  const canEndEarlier = stepEnd(stepFrom, startMs, nowMs, stepMin, -1) !== null;
+  function stepClockOut(dir: 1 | -1) {
+    const next = stepEnd(stepFrom, startMs, Date.now(), stepMin, dir);
+    if (next !== null) setEndText(formatClock(clockTime(next, timezone), clock));
+  }
 
   // the Clock setting changed: rewrite the field in the new style (what it says stays the same time)
   useEffect(() => {
@@ -154,7 +170,6 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
             )}
           </span>
         </div>
-        {shownError && <div className="px-error" role="alert" data-testid={`sr-error-${s.entry.id}`}>{shownError}</div>}
       </div>
       {/* what to set, in a tight 2×2: the multiple and what it counts, the clock-out time and Clear */}
       <div className="px-sr-adjust">
@@ -179,9 +194,10 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
             inputMode="numeric"
             autoComplete="off"
             spellCheck={false}
-            className={`px-sr-end px-sr-end--${clock}${endDraft !== storedEnd || parsedEnd === null ? ' px-sr-end--changed' : ''}${parsedEnd === null ? ' px-sr-end--bad' : ''}`}
+            className={`px-sr-end px-sr-end--${clock}${endDraft !== storedEnd || parsedEnd === null ? ' px-sr-end--changed' : ''}${endProblem !== null ? ' px-sr-end--error' : ''}`}
             aria-label={`Clock-out time for ${s.taskTitle}`}
-            aria-invalid={parsedEnd === null}
+            aria-invalid={endProblem !== null}
+            aria-describedby={shownError ? `sr-error-${s.entry.id}` : undefined}
             title="When you clocked out — change it if you stopped earlier or later (↑/↓ move it a minute)"
             data-testid={`sr-end-${s.entry.id}`}
             value={endText}
@@ -202,11 +218,24 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
               }
             }}
           />
+          <span className="px-td-spin">
+            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min later (5% of the session)`} title={`${stepMin} min later`} data-testid={`sr-end-up-${s.entry.id}`} disabled={!canEndLater} onClick={() => stepClockOut(1)}>
+              <Ic name="chevd" />
+            </button>
+            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min earlier (5% of the session)`} title={`${stepMin} min earlier`} data-testid={`sr-end-down-${s.entry.id}`} disabled={!canEndEarlier} onClick={() => stepClockOut(-1)}>
+              <Ic name="chevd" />
+            </button>
+          </span>
           {nextDay && <span className="px-sr-nextday" title="The session ran past midnight">+1 day</span>}
         </span>
         <button className="px-btn px-btn--sm px-btn--primary px-sr-clear" data-testid={`sr-clear-${s.entry.id}`} disabled={busy || endProblem !== null} onClick={() => void clear()}>
           Clear
         </button>
+        {shownError && (
+          <div className="px-sr-error" role="alert" id={`sr-error-${s.entry.id}`} data-testid={`sr-error-${s.entry.id}`}>
+            {shownError}
+          </div>
+        )}
       </div>
       <RestoreLogModal target={restoreTarget} onClose={() => setRestoreTarget(null)} />
     </li>
