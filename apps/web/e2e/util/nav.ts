@@ -61,9 +61,9 @@ async function openScreen(page: Page, key: NavKey): Promise<void> {
   await page.getByTestId(`nav-${key}`).click();
   const route = ROUTE[key];
   if (route) await page.locator(`#px-page[data-route="${route}"]`).waitFor();
-  // The roadmap canvas folds the sidebar, but arriving with the pointer still on
-  // its nav item leaves it open as a peek over the board's top-left island until
-  // the pointer moves on. A person's does at once; Playwright's never would.
+  // On an unpinned rail, a pointer left on its nav item keeps it open as a peek over
+  // the board's top-left island until it moves on. A person's does at once;
+  // Playwright's never would.
   if (key === 'roadmap') await page.mouse.move(900, 400);
 }
 

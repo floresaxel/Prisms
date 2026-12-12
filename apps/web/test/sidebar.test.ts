@@ -284,51 +284,59 @@ describe('resting the pointer on the rail', () => {
   });
 });
 
-describe('on a screen that folds it (the roadmap canvas)', () => {
-  const props = {
-    groups: GROUPS,
-    active: '/agenda',
-    breadcrumb: { section: 'My work', page: 'Agenda' },
-    children: null,
-  };
+describe('the pin holds on every screen', () => {
+  it('keeps a pinned sidebar open on the canvas too, where the page runs edge to edge', () => {
+    mount({ bleed: true });
+    expect(state()).toBe('open');
+    expect(pin()!.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('.px-sidebar-slot--rail')).toBeNull();
+  });
 
-  it('folds a pinned sidebar to its rail, without touching the pin', () => {
-    mount({ fold: true });
-    expect(state()).toBe('rail');
-    expect(document.querySelector('.px-app--fold')).not.toBeNull();
-    expect(storage.getItem(PIN_KEY)).toBeNull();
-    cleanup();
+  it('takes no screen-level fold any more: Layout has no such prop', () => {
+    mount({ bleed: true, ...({ fold: true } as object) });
+    expect(state()).toBe('open');
+    expect(document.querySelector('.px-app--fold')).toBeNull();
+  });
+});
+
+describe('opening on the pointer, in CSS, as the canvas mockup does', () => {
+  const collapse = () => fireEvent.click(pin()!);
+
+  it('marks a shut rail as one the pointer may open, so `:hover` opens its look at once', () => {
     mount();
-    expect(state()).toBe('open'); // the next screen gets the sidebar back
+    expect(aside().className).not.toContain('px-sidebar--hover'); // pinned open: nothing to open
+    collapse();
+    fireEvent.mouseLeave(aside()); // the unpinning click counted as leaving; this re-arms it
+    expect(aside().className).toContain('px-sidebar--rail');
+    expect(aside().className).toContain('px-sidebar--hover');
   });
 
-  it('opens over the page when rested on, keeping the rail’s room', () => {
-    mount({ fold: true });
+  it('does not spring open under the pointer that just unpinned it, until it leaves', () => {
+    mount();
+    collapse();
+    expect(aside().className).not.toContain('px-sidebar--hover');
+    fireEvent.mouseLeave(aside());
+    expect(aside().className).toContain('px-sidebar--hover');
+  });
+
+  it('marks a pointer peek, so it looks shut the moment the pointer is off it', () => {
+    mount();
+    collapse();
+    fireEvent.mouseLeave(aside());
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
-    // the slot stays rail-wide: the open sidebar floats over the board, nothing moves
-    expect(document.querySelector('.px-sidebar-slot--rail')).not.toBeNull();
-    fireEvent.mouseLeave(aside());
+    expect(aside().className).toContain('px-sidebar--ptr');
+  });
+
+  it('never offers the window-forced rail to the pointer', () => {
+    window.innerWidth = 600; // the setup puts it back before every case
+    mount();
     expect(state()).toBe('rail');
+    expect(aside().className).not.toContain('px-sidebar--hover');
   });
+});
 
-  it('offers no pin while folded, even when peeking', () => {
-    mount({ fold: true });
-    hoverFor(PEEK_DELAY_MS);
-    expect(pin()).toBeNull();
-  });
-
-  it('peeks rather than snapping shut when it folds under the pointer', () => {
-    // picking Roadmaps in the sidebar: the pointer is still on it as the screen folds it
-    const { rerender } = mount();
-    fireEvent.mouseEnter(aside());
-    rerender(createElement(Layout, { ...props, fold: true }));
-    expect(state()).toBe('peek');
-    fireEvent.mouseLeave(aside());
-    expect(state()).toBe('rail');
-  });
-
-  it('lets the page run edge to edge when asked', () => {
+describe('the page beside it', () => {  it('lets the page run edge to edge when asked', () => {
     mount({ bleed: true });
     expect(document.querySelector('.px-content--bleed')).not.toBeNull();
     cleanup();

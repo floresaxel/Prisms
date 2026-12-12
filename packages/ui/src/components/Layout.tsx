@@ -5,7 +5,7 @@
  * count and status node is passed in from App — it only lays them out. The icon
  * sprite (W0) is mounted here once so `<Ic/>` works anywhere below.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { Ic, IconSprite, type IconName } from './icons';
 import { ThresholdMark } from './Mark';
@@ -60,12 +60,7 @@ export interface LayoutProps {
   user?: { name?: string; email: string };
   /** Extra sidebar-foot controls (sign-out, desktop-notify). */
   footer?: ReactNode;
-  /**
-   * The screen wants the whole window (the roadmap canvas): the sidebar folds to
-   * its rail whatever the pin says, and resting on the rail opens it OVER the
-   * page rather than pushing the page aside.
-   */
-  fold?: boolean;
+
   /** The page runs edge to edge under the top bar: no padding, no page scroll. */
   bleed?: boolean;
   children: ReactNode;
@@ -132,8 +127,8 @@ const PIN_KEY = 'prisms.sidebar.pinned';
 const RAIL_FORCE_W = 900;
 /**
  * How long the pointer must rest on the rail before it opens itself: not at all.
- * The rail opens as you arrive on it, exactly as the canvas mockup's hover does;
- * the timer stays so the pointer's real position is checked as it fires.
+ * The rail opens in the frame the pointer arrives, exactly as the canvas mockup's
+ * `:hover` does (its real position is still checked first).
  */
 export const PEEK_DELAY_MS = 0;
 
@@ -180,6 +175,10 @@ interface SidebarState {
   pinned: boolean;
   /** Open only because the pointer (or the keyboard) is on the rail. */
   peeking: boolean;
+  /** Open only because the POINTER is on it: shuts (in CSS) the moment it leaves. */
+  pointerPeek: boolean;
+  /** A shut rail the pointer may open: CSS `:hover` opens its look at once. */
+  hoverable: boolean;
   togglePin: () => void;
   setHovering: (on: boolean) => void;
   setFocused: (on: boolean) => void;
@@ -195,6 +194,8 @@ interface SidebarState {
  *    pin IS the collapse, so the two can never contradict each other.
  *  - `forced` — the window is too narrow, which overrules the pin.
  *
+ * The pin holds on every screen, the roadmap canvas included.
+ *
  * On top of those sits the PEEK, which is the ONLY way back from a rail: it
  * carries no expand button, so the pointer arriving there is what opens it,
  * and leaving closes it again. One derived condition driving
@@ -204,12 +205,11 @@ interface SidebarState {
  * anything, and with no button to tab to, a delayed focus-peek would leave the
  * rail permanently shut for anyone not using a mouse.
  */
-function useSidebar(fold = false): SidebarState {
+function useSidebar(): SidebarState {
   const [pinned, setPinned] = useState(readPinned);
   const [forced, setForced] = useState(() => window.innerWidth < RAIL_FORCE_W);
   const [hovering, setHovering] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [peeking, setPeeking] = useState(false);
 
   useEffect(() => {
     const onResize = () => setForced(window.innerWidth < RAIL_FORCE_W);
@@ -239,18 +239,18 @@ function useSidebar(fold = false): SidebarState {
     };
   }, []);
 
-  // Only a sidebar that is actually shut has anything to open. A screen that
-  // folds it shuts it whatever the pin says (the pin itself is left alone).
-  const shut = !pinned || fold;
+  // Only a sidebar that is actually shut has anything to open.
+  const shut = !pinned;
   const openable = shut && !forced;
   const waiting = hovering && openable;
-  // Arriving on a screen that folds the sidebar with the pointer still on it
-  // (you just clicked its nav item): it stays open as a peek rather than
-  // shrinking under the cursor and springing back a beat later.
-  useLayoutEffect(() => {
-    if (fold && hovering && !forced) setPeeking(true);
-    // only the moment the screen asks for the fold, not every hover after it
-  }, [fold]);
+  /**
+   * May the pointer open it (in CSS, at once)? Not straight after unpinning: the
+   * pointer is still on the sidebar then, and `:hover` would hold it open under the
+   * cursor. Leaving re-arms it, as the next entry is a real one.
+   */
+  const [armed, setArmed] = useState(true);
+  const armedRef = useRef(armed);
+  armedRef.current = armed;
   /**
    * Where the pointer last really was. `mouseenter` is not proof of arrival:
    * when something under a still pointer unmounts (the pin, as it unpins), the
@@ -272,29 +272,22 @@ function useSidebar(fold = false): SidebarState {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       lastPointer.current = { x: e.clientX, y: e.clientY };
-      if (hoveringRef.current && pointerOff()) setHovering(false);
+      if (hoveringRef.current && pointerOff()) startTransition(() => setHovering(false));
+      if (!armedRef.current && pointerOff()) setArmed(true);
     };
     window.addEventListener('mousemove', onMove, { capture: true, passive: true });
     return () => window.removeEventListener('mousemove', onMove, true);
     // reads only refs, so one listener for the sidebar's life
   }, []);
-  useEffect(() => {
-    if (!waiting) {
-      setPeeking(false);
-      return;
-    }
-    const t = setTimeout(() => {
-      if (pointerOff()) {
-        setHovering(false); // it was never really here
-        return;
-      }
-      setPeeking(true);
-    }, PEEK_DELAY_MS);
-    return () => clearTimeout(t);
-  }, [waiting]);
+  // The pointer peek is simply "the pointer is on a shut rail" (an entry from nowhere is
+  // turned away as it arrives, below). Its LOOK is CSS `:hover`, so it opens and shuts in
+  // the pointer's own frame as the canvas mockup's does; this state, rendered in the
+  // background (a transition, never holding up a frame), brings the pin and the rest.
+  const peeking = waiting;
 
   // the pointer waits its turn; the keyboard does not
-  const peek = peeking || (focused && keyNav && openable);
+  const keyPeek = focused && keyNav && openable;
+  const peek = peeking || keyPeek;
 
   return {
     rail: forced || (shut && !peek),
@@ -302,6 +295,8 @@ function useSidebar(fold = false): SidebarState {
     forced,
     pinned,
     peeking: peek,
+    pointerPeek: peeking && !keyPeek,
+    hoverable: openable && armed,
     togglePin: () => {
       setPinned(!pinned);
       writeFlag(PIN_KEY, !pinned);
@@ -313,9 +308,14 @@ function useSidebar(fold = false): SidebarState {
       if (pinned) {
         setHovering(false);
         setFocused(false);
+        setArmed(false);
       }
     },
-    setHovering,
+    setHovering: (on: boolean) => {
+      if (on && pointerOff()) return; // an entry from nowhere: it was never really here
+      startTransition(() => setHovering(on));
+      if (!on) setArmed(true); // a real leave: the next entry may open it
+    },
     setFocused,
     asideRef,
   };
@@ -540,9 +540,9 @@ function useTabPlacement(
   }, [barRef, midRef, rightRef, headSlot]);
 }
 
-export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, fold = false, bleed = false, children }: LayoutProps) {
+export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, bleed = false, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
-  const { rail, railSlot, forced, pinned, peeking, togglePin, setHovering, setFocused, asideRef } = useSidebar(fold);
+  const { rail, railSlot, forced, pinned, peeking, pointerPeek, hoverable, togglePin, setHovering, setFocused, asideRef } = useSidebar();
   // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
@@ -557,15 +557,14 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
    * which at least works. A peek counts as open: it looks open, so the mark does
    * what an open sidebar's mark does.
    */
-  // …nor can a rail the SCREEN folded: pinning would change nothing you could see.
-  const marksExpands = rail && !forced && !fold;
+  const marksExpands = rail && !forced;
   const navRef = useScrollFade([groups, rail]);
   /** The nav item the brand points at, for the mark's accessible name. */
   const home = brandHref === undefined
     ? undefined
     : [...groups.flatMap((g) => g.items), ...(foot ?? [])].find((i) => i.href === brandHref);
   return (
-    <div className={`px-app${rail ? ' px-app--rail' : ''}${fold ? ' px-app--fold' : ''}`}>
+    <div className={`px-app${rail ? ' px-app--rail' : ''}`}>
       <IconSprite />
       {/* The slot is what the page sees: a rail's width whenever the sidebar is
           shut, so opening it from there (a peek) floats it over the page instead
@@ -573,7 +572,9 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
       <div className={`px-sidebar-slot${railSlot ? ' px-sidebar-slot--rail' : ''}`}>
       <aside
         ref={asideRef}
-        className={`px-sidebar${rail ? ' px-sidebar--rail' : ''}${peeking ? ' px-sidebar--peek' : ''}`}
+        // `--hover` and `--ptr` let CSS open and shut the rail's LOOK on `:hover`, in the
+        // pointer's own frame as the canvas mockup does; the state below catches up after.
+        className={`px-sidebar${rail ? ' px-sidebar--rail' : ''}${peeking ? ' px-sidebar--peek' : ''}${hoverable ? ' px-sidebar--hover' : ''}${pointerPeek ? ' px-sidebar--ptr' : ''}`}
         data-state={rail ? 'rail' : peeking ? 'peek' : 'open'}
         data-pinned={pinned ? 'true' : 'false'}
         // the peek's whole input: resting here opens it, leaving closes it again
@@ -643,8 +644,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
               that is SHOWING: pressed, it holds it expanded; released, it lets
               it fold to the rail. A rail carries none — it is opened by resting
               on it or by pressing the mark. */}
-          {/* …and none on a screen that folds it: the screen, not the pin, decides there */}
-          {!rail && !fold && (
+          {!rail && (
             <div className="px-sidebar-ctl">
               <button
                 className={`px-btn px-btn--icon px-pin-toggle${pinned ? ' px-pin-toggle--on' : ''}`}

@@ -319,9 +319,8 @@ function Shell({
       foot={foot}
       // the brand mark opens a collapsed sidebar; once open it goes to My Day
       brandHref="/"
-      // the roadmap is a canvas: the sidebar folds to its rail over it, and the
-      // board runs edge to edge under the top bar
-      fold={route === '/roadmap'}
+      // the roadmap is a canvas: the board runs edge to edge under the top bar (the
+      // sidebar is wherever the pin keeps it, as on every screen)
       bleed={route === '/roadmap'}
       active={navRoute}
       onNavigate={navigate}
