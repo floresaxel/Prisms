@@ -223,6 +223,7 @@ export function RoadmapFlow({
   visionColor,
   renderView,
   logged,
+  notice,
 }: {
   model: RoadmapModel;
   roadmap: Node;
@@ -248,6 +249,8 @@ export function RoadmapFlow({
   renderView?: (view: OtherView, ctx: { selectedId: string | null; onPick: (id: string) => void }) => ReactNode;
   /** Minutes logged inside each project (project id → minutes), for the details column. */
   logged?: ReadonlyMap<string, number>;
+  /** An island under the top-left one: where this roadmap stands (an alternate, archived), with what to do about it. */
+  notice?: ReactNode;
 }) {
   const outcomes = useMemo(() => readOutcomes(roadmap.attributes), [roadmap.attributes]);
   const flow = useMemo(() => buildFlow(model, outcomes), [model, outcomes]);
@@ -1897,7 +1900,7 @@ export function RoadmapFlow({
 
   return (
     <div
-      className={`px-rb px-cv${visionColor ? ' px-rb--vc' : ''}${sheetOpen ? ' px-cv--sheet' : ''}`}
+      className={`px-rb px-cv${visionColor ? ' px-rb--vc' : ''}${sheetOpen ? ' px-cv--sheet' : ''}${notice ? ' px-cv--note' : ''}`}
       data-testid="rf"
       data-layout={layout}
       style={visionColor ? ({ '--px-rf-vc': visionColor.hex } as CSSProperties) : undefined}
@@ -1988,6 +1991,12 @@ export function RoadmapFlow({
             </div>,
           )}
       </div>
+
+      {notice && (
+        <div className="px-cv-isl px-cv-note" data-testid="rm-standing-note">
+          {notice}
+        </div>
+      )}
 
       {/* top right: whether it reaches its vision */}
       <div className="px-cv-isl px-cv-status">

@@ -22,6 +22,8 @@ import {
   asEpochMillis,
   childrenOf,
   initialSortOrder,
+  isArchivedRoadmap,
+  roadmapArchivedAt,
   sortOrderBetween,
   type Instant,
 } from '@prisms/core';
@@ -31,7 +33,9 @@ import {
   useCommands,
   useDecisionBoards,
   useDependencyEdges,
+  useArchivedNodeIds,
   useFactContext,
+  useFullNodeTree,
   useIsHydrated,
   useNodeTree,
   useProjectLoggedMinutes,
@@ -64,7 +68,10 @@ const TABS: readonly TabSpec[] = [
   { key: 'decisions', label: 'Decisions', icon: 'scale' },
 ];
 
-const STANDING_FILTERS: readonly { value: 'all' | 'open' | ProjectStanding; label: string }[] = [
+/** What the standing filter can show: the live projects by standing, or the archive. */
+type StandingFilter = 'all' | 'open' | ProjectStanding | 'archived';
+
+const STANDING_FILTERS: readonly { value: StandingFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'open', label: 'Open' },
   { value: 'active', label: 'In progress' },
@@ -127,7 +134,37 @@ export function Projects({
 
   // Filters & view state
   const [visionFilter, setVisionFilter] = useState<string>('');
-  const [standingFilter, setStandingFilter] = useState<'all' | 'open' | ProjectStanding>('all');
+  const [standingFilter, setStandingFilter] = useState<StandingFilter>('all');
+
+  // The archive: projects of archived roadmaps (graph/archive.ts). They are not in
+  // `tree` — nor in any list or picker — so they are read back from the full tree.
+  const fullTree = useFullNodeTree();
+  const archivedIds = useArchivedNodeIds();
+  const archivePortfolio = useMemo(
+    () =>
+      archivedIds.size === 0
+        ? null
+        : buildProjectsPortfolio({ tree: fullTree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate }),
+    [archivedIds, fullTree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate],
+  );
+  const archivedProjects = useMemo(
+    () => archivePortfolio?.projects.filter((p) => archivedIds.has(p.id)) ?? [],
+    [archivePortfolio, archivedIds],
+  );
+  const archivedRoadmaps = useMemo(
+    () =>
+      [...fullTree.byId.values()]
+        .filter((n) => isArchivedRoadmap(n))
+        .sort((a, b) => (roadmapArchivedAt(b)! < roadmapArchivedAt(a)! ? -1 : 1)),
+    [fullTree],
+  );
+  const inArchive = standingFilter === 'archived' && archivePortfolio !== null;
+  // the archive goes away when its last roadmap is restored: back to every project
+  useEffect(() => {
+    if (standingFilter === 'archived' && archivedIds.size === 0) setStandingFilter('all');
+  }, [standingFilter, archivedIds]);
+  /** What the views show: the live portfolio, or the archive's. */
+  const shown = inArchive ? archivePortfolio : portfolio;
   const [tagFilter, setTagFilter] = useState<string>('');
   const [query, setQuery] = useState<string>('');
   const [groupBy, setGroupBy] = useState<GalleryGroupMode>('vision');
@@ -140,7 +177,7 @@ export function Projects({
       return null;
     }
   });
-  const selected = selectedId ? (portfolio.byId.get(selectedId) ?? null) : null;
+  const selected = selectedId ? (shown.byId.get(selectedId) ?? null) : null;
 
   // Create-project dialog state
   const [creating, setCreating] = useState(false);
@@ -177,13 +214,13 @@ export function Projects({
 
   const filtered = useMemo(
     () =>
-      filterProjects(portfolio.projects, {
+      filterProjects(inArchive ? archivedProjects : portfolio.projects, {
         visionId: visionFilter || null,
-        standing: standingFilter,
+        standing: inArchive || standingFilter === 'archived' ? 'all' : standingFilter,
         tag: tagFilter || null,
         query,
       }),
-    [portfolio.projects, visionFilter, standingFilter, tagFilter, query],
+    [inArchive, archivedProjects, portfolio.projects, visionFilter, standingFilter, tagFilter, query],
   );
 
   const hasFilters = Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
@@ -224,10 +261,10 @@ export function Projects({
       </div>
 
       <div ref={panelRef} role="tabpanel" className="px-pj-stage">
-        {tab !== 'decisions' && portfolio.totals.total > 0 && (
+        {tab !== 'decisions' && (portfolio.totals.total > 0 || archivedProjects.length > 0) && (
           <div className="px-pj-filters" data-testid="pj-filters">
             <div className="px-vd-units" role="radiogroup" aria-label="Show projects">
-              {STANDING_FILTERS.map((s) => (
+              {[...STANDING_FILTERS, ...(archivedIds.size > 0 ? [{ value: 'archived' as const, label: 'Archived' }] : [])].map((s) => (
                 <button
                   key={s.value}
                   type="button"
@@ -336,9 +373,35 @@ export function Projects({
           </div>
         )}
 
+        {tab !== 'decisions' && inArchive && (
+          <div className="px-pj-archive" data-testid="pj-archive">
+            <p>
+              <Ic name="archive" />
+              Projects of archived roadmaps. They and their tasks stay out of your lists and the projects you can assign to,
+              until their roadmap is restored or switched back to.
+            </p>
+            {archivedRoadmaps.map((r) => (
+              <div key={r.id} className="px-pj-archive-row" data-testid={`pj-archive-${r.id}`}>
+                <b>{r.title}</b>
+                <span>
+                  archived {new Date(roadmapArchivedAt(r)!).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ·{' '}
+                  {((n) => `${n} ${n === 1 ? 'project' : 'projects'}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
+                </span>
+                {onNavigate && (
+                  <button type="button" className="px-btn px-btn--sm px-btn--ghost" data-testid={`pj-archive-open-${r.id}`} onClick={() => onNavigate(`/roadmap#${r.id}`)}>
+                    <Ic name="route" /> Open roadmap
+                  </button>
+                )}
+                <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-restore-${r.id}`} onClick={() => void commands.restoreRoadmap(r.id)}>
+                  Restore
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {tab === 'decisions' ? (
           <DecisionBoard ctx={ctx} onSelectProject={open} />
-        ) : portfolio.totals.total === 0 ? (
+        ) : portfolio.totals.total === 0 && !inArchive ? (
           <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
             <p>
               No projects yet. A project sits under a roadmap, has a clear finish line and a window, and gathers the
@@ -372,8 +435,8 @@ export function Projects({
             {tab === 'gallery' && (
               <ProjectGallery
                 projects={filtered}
-                visions={portfolio.visions}
-                roadmaps={portfolio.roadmaps}
+                visions={shown.visions}
+                roadmaps={shown.roadmaps}
                 groupBy={groupBy}
                 selectedId={selected?.id ?? null}
                 todayDate={todayDate}
@@ -382,7 +445,7 @@ export function Projects({
               />
             )}
             {tab === 'landscape' && (
-              <ProjectLandscape projects={filtered} links={portfolio.links} selectedId={selected?.id ?? null} onSelect={open} />
+              <ProjectLandscape projects={filtered} links={shown.links} selectedId={selected?.id ?? null} onSelect={open} />
             )}
             {tab === 'timeline' && (
               <ProjectTimeline projects={filtered} todayDate={todayDate} selectedId={selected?.id ?? null} onSelect={open} />
@@ -390,15 +453,15 @@ export function Projects({
             {tab === 'outline' && (
               <ProjectOutline
                 projects={filtered}
-                all={portfolio.projects}
-                visions={portfolio.visions}
-                roadmaps={portfolio.roadmaps}
+                all={shown.projects}
+                visions={shown.visions}
+                roadmaps={shown.roadmaps}
                 selectedId={selected?.id ?? null}
                 onSelect={open}
                 onOpenRoadmap={onNavigate ? (id) => onNavigate(`/roadmap#${id}`) : undefined}
               />
             )}
-            {tab === 'list' && <ProjectList projects={filtered} byId={portfolio.byId} selectedId={selected?.id ?? null} onSelect={open} />}
+            {tab === 'list' && <ProjectList projects={filtered} byId={shown.byId} selectedId={selected?.id ?? null} onSelect={open} />}
           </>
         )}
       </div>
@@ -406,8 +469,8 @@ export function Projects({
       {/* The project's details card: opens over the page from anywhere on the tab */}
       <ProjectDetailPanel
         project={selected}
-        portfolio={portfolio}
-        tree={tree}
+        portfolio={shown}
+        tree={inArchive ? fullTree : tree}
         todayDate={todayDate}
         commands={commands}
         onSelectProject={open}

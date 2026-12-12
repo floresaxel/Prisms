@@ -26,7 +26,7 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 
 import { useQuery, useStatus } from '@powersync/react';
-import { asEpochMillis, mergeTable, StatusIndex, type FactContext, type FactRows, type OverlayEffect, type StatusEffect, type TreeIndex } from '@prisms/core';
+import { archivedSubtreeIds, asEpochMillis, isArchivedRoadmap, mergeTable, ROADMAP_ARCHIVED_KEY, StatusIndex, type FactContext, type FactRows, type OverlayEffect, type StatusEffect, type TreeIndex } from '@prisms/core';
 
 import {
   toBlockerRule,
@@ -108,6 +108,7 @@ function diffTable(
   table: string,
   rows: readonly Row[],
   map: (r: Row) => Mapped,
+  hidden: ReadonlySet<string> = NONE_HIDDEN,
 ): { effects: StatusEffect[]; next: Map<string, { raw: Row; mapped: Mapped }> } {
   const effects: StatusEffect[] = [];
   const next = new Map<string, { raw: Row; mapped: Mapped }>();
@@ -115,6 +116,7 @@ function diffTable(
   for (const raw of rows) {
     if (raw['deleted_at'] != null) continue; // tombstone: excluded (like buildFactContext)
     const id = String(raw['id']);
+    if (hidden.has(id)) continue; // archived: excluded the same way (graph/archive.ts)
     seen.add(id);
     const p = prev.get(id);
     if (p && p.raw === raw) {
@@ -130,7 +132,7 @@ function diffTable(
 }
 
 /** Full (re)seed of the index + per-table state from the current merged rows. */
-function seed(engine: Engine, rows: SharedRows): void {
+function seed(engine: Engine, rows: SharedRows, hidden: ReadonlySet<string>): void {
   const factRows: Record<string, unknown> = {};
   engine.tables = new Map();
   for (const { key, table, map } of SHARED_TABLES) {
@@ -138,6 +140,7 @@ function seed(engine: Engine, rows: SharedRows): void {
     const mapped: Mapped[] = [];
     for (const raw of rows[key]) {
       if (raw['deleted_at'] != null) continue;
+      if (key === 'nodes' && hidden.has(String(raw['id']))) continue;
       const m = map(raw);
       byId.set(String(raw['id']), { raw, mapped: m });
       mapped.push(m);
@@ -151,17 +154,40 @@ function seed(engine: Engine, rows: SharedRows): void {
   engine.settingsRaw = settingsRow;
 }
 
+const NONE_HIDDEN: ReadonlySet<string> = new Set();
+
+/**
+ * Every archived roadmap and every node under it (graph/archive.ts). The read layer leaves
+ * them out exactly as it leaves out tombstones, so no working list, worklist or
+ * picker sees them; the archive views read them back through `archived`.
+ * Free (no allocation) while no roadmap is archived.
+ */
+function archivedNodeIds(rows: readonly Row[]): ReadonlySet<string> {
+  const marked = rows.some(
+    (r) => r['node_type'] === 'roadmap' && r['deleted_at'] == null && JSON.stringify(r['attributes'] ?? '').includes(ROADMAP_ARCHIVED_KEY),
+  );
+  if (!marked) return NONE_HIDDEN;
+  const nodes = rows.map((r) => {
+    const n = toNode(r);
+    return { id: n.id, parent_id: n.parent_id, node_type: n.node_type, attributes: n.node_type === 'roadmap' ? n.attributes : {}, deleted_at: n.deleted_at };
+  });
+  const out = archivedSubtreeIds(nodes);
+  // the archived roadmaps themselves too: no picker offers a roadmap to add work to that nobody would see
+  for (const n of nodes) if (n.deleted_at === null && isArchivedRoadmap(n)) out.add(n.id);
+  return out;
+}
+
 /** Maintain the index for the current merged rows and return a fresh FactContext. */
-function maintain(engine: Engine, rows: SharedRows): FactContext {
+function maintain(engine: Engine, rows: SharedRows, hidden: ReadonlySet<string>): FactContext {
   if (engine.index === null) {
-    seed(engine, rows);
+    seed(engine, rows, hidden);
     return engine.index!.freshView();
   }
   const effects: StatusEffect[] = [];
   const nextTables = new Map<string, Map<string, { raw: Row; mapped: Mapped }>>();
   for (const { key, table, map } of SHARED_TABLES) {
     const prev = engine.tables.get(table) ?? new Map();
-    const { effects: e, next } = diffTable(prev, table, rows[key], map);
+    const { effects: e, next } = diffTable(prev, table, rows[key], map, key === 'nodes' ? hidden : NONE_HIDDEN);
     for (const ef of e) effects.push(ef);
     nextTables.set(table, next);
   }
@@ -170,7 +196,7 @@ function maintain(engine: Engine, rows: SharedRows): FactContext {
     effects.push({ table: 'user_settings', op: 'update', row_id: 'settings', fields: asFields(toUserSettings(settingsRow)) });
   }
   if (effects.length > REBUILD_THRESHOLD) {
-    seed(engine, rows); // a big change (e.g. first sync-down) → cheaper to rebuild
+    seed(engine, rows, hidden); // a big change (e.g. first sync-down) → cheaper to rebuild
   } else {
     if (effects.length) engine.index.apply(effects);
     engine.tables = nextTables;
@@ -227,6 +253,11 @@ export interface PrismsData {
   factContext: FactContext;
   /** The session-scoped tree index (= `factContext.tree`). */
   tree: TreeIndex;
+  /**
+   * Ids of every archived roadmap and every node under it. They are NOT in `tree` or `factContext`:
+   * only the archive views (useFullNodeTree) read them.
+   */
+  archived: ReadonlySet<string>;
   /** The merged shared row sets. */
   rows: SharedRows;
   /** The shared overlay read, for the screen-local merges in `hooks.ts`. */
@@ -349,7 +380,8 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   // only when the merged `rows` change (not on the screen-local `now` tick), and
   // returns a fresh FactContext identity over the live, incrementally-patched maps.
   const engineRef = useRef<Engine>({ index: null, tables: new Map(), settingsRaw: undefined });
-  const factContext = useMemo(() => maintain(engineRef.current, rows), [rows]);
+  const archived = useMemo(() => archivedNodeIds(rows.nodes), [rows.nodes]);
+  const factContext = useMemo(() => maintain(engineRef.current, rows, archived), [rows, archived]);
 
   const isFetching =
     overlayQ.isFetching ||
@@ -410,8 +442,8 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PrismsData>(
-    () => ({ factContext, tree: factContext.tree, rows, overlay, journal, isFetching, isHydrated, isReady }),
-    [factContext, rows, overlay, journal, isFetching, isHydrated, isReady],
+    () => ({ factContext, tree: factContext.tree, archived, rows, overlay, journal, isFetching, isHydrated, isReady }),
+    [factContext, archived, rows, overlay, journal, isFetching, isHydrated, isReady],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;
