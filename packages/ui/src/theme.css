@@ -108,7 +108,9 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   width: 211px; height: 100%; display: flex; flex-direction: column; overflow: hidden;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
-  transition: width var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease), box-shadow var(--px-rail-ms) var(--px-rail-ease);
+  /* The motion is the canvas mockup's: the column's width and gutter ease (160ms, in-out),
+     the words and headings fade with it, and everything else simply changes. */
+  transition: width var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease);
 }
 /* the rail: a 16px glyph centred in a 32px row, inside 8px of gutter */
 .px-sidebar--rail { width: 52px; padding-left: 8px; padding-right: 8px; }
@@ -117,24 +119,27 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 
 /* `min-height` holds the row open across the pin coming and going (the rail and a
    folded screen render none). */
-.px-brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; min-height: 38px; white-space: nowrap; transition: padding var(--px-rail-ms) var(--px-rail-ease); }
+.px-brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; min-height: 38px; white-space: nowrap; }
 /* 8px of rail gutter + 7 = the 22px mark centred in the 52px rail */
 .px-sidebar--rail .px-brand { padding: 2px 7px 12px; }
 
-/* Words fade as the column folds, and keep their place while they do, so nothing
-   jumps sideways on the first frame. Gone (and out of the tab order and the a11y
-   tree) only once the fade is done; the rail's links carry the label as their
-   accessible name and tooltip. */
+/* The links' words fade as the column folds (160ms, a plain ease, as the mockup has
+   it) and keep their place while they do, so nothing jumps sideways on the first
+   frame. Gone (and out of the tab order and the a11y tree) only once the fade is
+   done; the rail's links carry the label as their accessible name and tooltip. The
+   rest — the wordmark, counts, the account — come and go at once, as there. */
+.px-navlink-lbl {
+  transition: opacity var(--px-rail-ms) ease, visibility 0s;
+}
 .px-brand-lbl,
-.px-navlink-lbl,
 .px-nav-badge,
 .px-sidebar-user .px-avatar,
 .px-sidebar-email,
 .px-sidebar-actions {
-  transition: opacity var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
+  transition: none;
 }
 /* The rail's foot is its divider and Settings alone, as the canvas mockup draws it:
-   the account fades out with the words, avatar and all, and back in as it opens. */
+   the account goes with the words, avatar and all, and comes back as it opens. */
 .px-sidebar--rail .px-brand-lbl,
 .px-sidebar--rail .px-navlink-lbl,
 .px-sidebar--rail .px-nav-badge,
@@ -206,11 +211,10 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
 }
 /* Section headings: quiet sentence-case labels. On the rail each one closes to a
-   10px gap between its groups and fades; opening, it grows back on the same beat,
-   so the icons glide down rather than jump. */
-.px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) var(--px-rail-ease), height var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
+   10px gap between its groups at once and fades (160ms), as the canvas mockup's do. */
+.px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) ease; }
 .px-sidebar--rail .px-nav-group { opacity: 0; height: 10px; padding: 0 8px; }
-.px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: padding var(--px-rail-ms) var(--px-rail-ease), background-color 120ms ease-out, color 120ms ease-out; }
+.px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
 .px-navlink-lbl { flex: 1 1 auto; }
 .px-navlink:hover { background: var(--px-surface-2); color: var(--px-text); }
@@ -223,9 +227,9 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
 /* a counted item keeps a dot on the rail, where its count has folded away */
-.px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; transition: opacity var(--px-rail-ms) var(--px-rail-ease); }
+.px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; }
 .px-sidebar--rail .px-nav-dot { opacity: 1; }
-.px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; transition: margin var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
+.px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; }
 .px-sidebar--rail .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
 .px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners

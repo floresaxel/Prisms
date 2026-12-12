@@ -16,14 +16,13 @@ import { expect, test } from '@playwright/test';
 /** Comfortably inside the page, far from the sidebar. */
 const AWAY = { x: 900, y: 400 };
 /**
- * `PEEK_DELAY_MS` in `Layout.tsx`, copied by hand: importing it would drag the
- * browser bundle into a Node-side spec. The peek is checked against it from
- * inside the page — when the pointer arrived and when the rail opened — rather
- * than by waiting some fraction of it out here, which raced CI's latency once
- * the delay came down to 120ms (and asserted the opposite of what it meant
- * twice before, at 1500ms and 400ms). Change the delay, change this.
+ * The rail opens as the pointer arrives (`PEEK_DELAY_MS` is 0 in `Layout.tsx`, as
+ * the canvas mockup's hover). Timed from inside the page — when the pointer
+ * arrived and when the rail opened — never by waiting a fraction of it out here,
+ * which raced CI's latency and twice asserted the opposite of what it meant.
+ * Opening takes a render, so it gets this long before it counts as late.
  */
-const PEEK_DELAY_MS = 120;
+const OPENS_WITHIN_MS = 250;
 
 test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open', async ({ page }) => {
   const email = `e2e-sidebar-${Date.now()}@prisms.test`;
@@ -52,8 +51,8 @@ test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open
   await expect(pin).toHaveCount(0); // the mark takes over
   await expect(page.getByTestId('brand-expand')).toBeVisible();
 
-  // --- a pointer passing through must not open it, but resting does once the
-  //     delay is up: the page notes when the pointer arrived and when it opened
+  // --- the pointer arriving opens it straight away: the page notes when the
+  //     pointer arrived and when it opened
   await sidebar.evaluate((el) => {
     const marks: { enter?: number; open?: number } = {};
     (window as unknown as { __peek: typeof marks }).__peek = marks;
@@ -67,7 +66,8 @@ test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open
   await expect(pin).toBeVisible();
   const { enter, open } = await page.evaluate(() => (window as unknown as { __peek: { enter?: number; open?: number } }).__peek);
   expect(enter).toBeDefined();
-  expect(open! - enter!).toBeGreaterThanOrEqual(PEEK_DELAY_MS - 5); // a timer may fire a hair early
+  expect(open! - enter!).toBeGreaterThanOrEqual(0);
+  expect(open! - enter!).toBeLessThan(OPENS_WITHIN_MS);
 
   // --- and it takes itself back when the pointer leaves ------------------
   await page.mouse.move(AWAY.x, AWAY.y);

@@ -4,8 +4,8 @@
  * whether it is open — the pin (pinned = expanded, unpinned = the rail; there
  * is no separate collapse button) and the window width that overrules it.
  *
- * The load-bearing property is the PEEK: resting the pointer on the rail opens
- * it after a delay and leaving shuts it again, WITHOUT that ever being mistaken
+ * The load-bearing property is the PEEK: the pointer arriving on the rail opens
+ * it and leaving shuts it again, WITHOUT that ever being mistaken
  * for the user's preference. Unpin it, peek at it, walk away, and it is still
  * a rail.
  *
@@ -162,17 +162,15 @@ describe('a counted item, once the count has folded away', () => {
 describe('resting the pointer on the rail', () => {
   const collapse = () => fireEvent.click(pin()!);
 
-  it('opens it, but only after the full delay', () => {
+  it('opens it as the pointer arrives', () => {
     mount();
     collapse();
-    hoverFor(PEEK_DELAY_MS - 1);
-    expect(state()).toBe('rail'); // a passing cursor must not open it
-    act(() => void vi.advanceTimersByTime(1));
+    hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
   });
 
-  it('waits an eighth of a second, as the canvas mockup does', () => {
-    expect(PEEK_DELAY_MS).toBe(120);
+  it('waits for nothing, as the canvas mockup’s hover does', () => {
+    expect(PEEK_DELAY_MS).toBe(0);
   });
 
   it('opens a rail that has no chevron of its own', () => {
@@ -193,12 +191,12 @@ describe('resting the pointer on the rail', () => {
     expect(state()).toBe('rail');
   });
 
-  it('forgets the wait if the pointer leaves early', () => {
+  it('never opens for a pointer gone before it could', () => {
     mount();
     collapse();
-    hoverFor(PEEK_DELAY_MS - 100);
+    fireEvent.mouseEnter(aside());
     fireEvent.mouseLeave(aside());
-    act(() => void vi.advanceTimersByTime(PEEK_DELAY_MS)); // the old timer must not fire
+    act(() => void vi.advanceTimersByTime(50)); // the old timer must not fire
     expect(state()).toBe('rail');
   });
 
