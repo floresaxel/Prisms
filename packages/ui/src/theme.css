@@ -4144,7 +4144,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-clk-task:focus-visible, .px-clk-log:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
 .px-clk-task[aria-pressed='true'], .px-clk-log[aria-pressed='true'] { background: var(--px-surface-2); border-color: var(--px-border-2); }
 .px-clk-task[data-state='dim'], .px-clk-log[data-state='dim'] { opacity: 0.38; filter: grayscale(1); }
-.px-clk-sw { width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--ct); }
+/* a task's marker beside its title: a regular pentagon, point up — the same shape as a
+   project's `.px-pdot` — in the task's vision colour (set as --ct), else its own tone */
+.px-clk-sw { width: 10.5px; height: 10px; flex: none; background: var(--ct); clip-path: polygon(50% 0, 100% 38.2%, 80.9% 100%, 19.1% 100%, 0 38.2%); }
 .px-clk-main { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
 .px-clk-main .px-daylog-ctx { margin-left: 0; padding-left: 0; max-width: 100%; }
 .px-clk-meta { display: flex; align-items: center; gap: 6px; flex: none; }
