@@ -16,7 +16,7 @@ export type IconName =
   | 'pentagon' | 'pinned'
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
-  | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold';
+  | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -132,6 +132,8 @@ export function IconSprite() {
       <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /></symbol>
       <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2" /><circle cx="12" cy="9" r="2" /><circle cx="19" cy="15" r="2" /><path d="M6.4 15.5 10.6 10.5M13.6 10.3l4 3.3" /></symbol>
       <symbol id="i-unfold" viewBox="0 0 24 24"><path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16" /></symbol>
+      <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" /><path d="M10 12h4" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></symbol>
     </svg>
   );
 }

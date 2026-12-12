@@ -194,6 +194,13 @@ vi.mock('@prisms/ui', async (importOriginal) => {
       syncCache();
       return store.cachedTree;
     },
+    // nothing archived: the full tree is the live one
+    useFullNodeTree: () => {
+      useStoreVersion();
+      syncCache();
+      return store.cachedTree;
+    },
+    useArchivedNodeIds: () => new Set<string>(),
     useDependencyEdges: () => {
       useStoreVersion();
       return store.edges;

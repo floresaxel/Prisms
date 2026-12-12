@@ -32,10 +32,12 @@ import {
   Ic,
   RECENTLY_DELETED_DAYS,
   useActivityInbox,
+  useArchivedNodeIds,
   useBlockedTasks,
   useCommands,
   useCompletedTasks,
   useDoneToday,
+  useFullNodeTree,
   useIsHydrated,
   useMyDayAvailable,
   useNodeTree,
@@ -52,6 +54,7 @@ import {
 import { PageHead } from '../components/PageHead';
 
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
+import { archivedTaskGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { CheckFace } from '../components/CheckFace';
@@ -127,7 +130,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
-  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'deleted'>('byproject');
+  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'archived' | 'deleted'>('byproject');
+  // Archived shows only while something is (graph/archive.ts)
+  const anyArchived = useArchivedNodeIds().size > 0;
   // By project portals its List | Columns toggle into the tab row's end, so that
   // slot blurs out and in with the panel rather than popping as tabs change.
   const tabsEndRef = useRef<HTMLDivElement | null>(null);
@@ -269,6 +274,11 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'completed'} data-testid="tasks-tab-completed" className={`px-tab${tab === 'completed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('completed')}>
           <Ic name="check" /> Completed
         </button>
+        {(anyArchived || tab === 'archived') && (
+          <button role="tab" aria-selected={tab === 'archived'} data-testid="tasks-tab-archived" className={`px-tab${tab === 'archived' ? ' px-tab--on' : ''}`} onClick={() => pickTab('archived')}>
+            <Ic name="archive" /> Archived
+          </button>
+        )}
         <button role="tab" aria-selected={tab === 'deleted'} data-testid="tasks-tab-deleted" className={`px-tab${tab === 'deleted' ? ' px-tab--on' : ''}`} onClick={() => pickTab('deleted')}>
           <Ic name="trash" /> Recently deleted
         </button>
@@ -285,6 +295,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
           <ByDatePanel commands={commands} detail={detail} running={running} blockedIds={blockedIds} onCompleteCapture={setCompleting} />
         ) : tab === 'deleted' ? (
           <DeletedPanel commands={commands} now={now} />
+        ) : tab === 'archived' ? (
+          <ArchivedPanel commands={commands} />
         ) : tab === 'byproject' ? (
           <TasksByProjectView
             tree={tree}
@@ -711,6 +723,63 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
                   <button className="px-btn px-btn--sm" data-testid={`restore-${d.task.id}`} onClick={() => void restore(d.task.id)}>
                     Restore
                   </button>
+                </li>
+              ))}
+            </ScrollRows>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/**
+ * Tasks › Archived: the tasks of archived roadmaps (archive-lists.ts), a section per
+ * roadmap with Restore. They are out of every other list and picker until then, so
+ * the rows here only say what they were — nothing to check off or clock into.
+ */
+function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
+  const full = useFullNodeTree();
+  const groups = useMemo(() => archivedTaskGroups(full), [full]);
+  const rows = useVisibleRows();
+  return (
+    <div data-testid="archived-list">
+      <p className="px-deleted-note">
+        Tasks of archived roadmaps. They stay out of your lists, and their projects out of the ones you can assign tasks to, until
+        their roadmap is restored or switched back to in Roadmaps.
+      </p>
+      {groups.length === 0 ? (
+        <ul className="px-rows">
+          <li className="px-trow px-muted">Nothing archived.</li>
+        </ul>
+      ) : (
+        groups.map((g) => (
+          <div key={g.roadmap.id} data-testid={`archived-roadmap-${g.roadmap.id}`}>
+            <div className="px-sec px-sec--archived">
+              {g.roadmap.title}
+              <span className="px-sec-cnt">
+                · {g.vision ? `${g.vision.title} · ` : ''}archived {new Date(g.archivedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {g.projects}{' '}
+                {g.projects === 1 ? 'project' : 'projects'}, {g.tasks.length} {g.tasks.length === 1 ? 'task' : 'tasks'}
+              </span>
+              <span className="px-sec-ln" />
+              <button className="px-btn px-btn--sm" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>
+                Restore roadmap
+              </button>
+            </div>
+            <ScrollRows className="px-rows--muted" testId={`archived-tasks-${g.roadmap.id}`} maxRows={rows}>
+              {g.tasks.length === 0 && <li className="px-trow px-muted">No tasks.</li>}
+              {g.tasks.map(({ task, project }) => (
+                <li className={`px-trow px-trow--archived${task.completed_at !== null ? ' px-trow--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
+                  <span className="px-deleted-ic">
+                    <Ic name={task.completed_at !== null ? 'check' : 'archive'} />
+                  </span>
+                  <div className="px-t-main">
+                    <div className="px-t-title">{task.title}</div>
+                    <div className="px-t-meta">
+                      {project && <span className="px-proj">{project.title}</span>}
+                      {task.completed_at !== null && <span>done</span>}
+                    </div>
+                  </div>
                 </li>
               ))}
             </ScrollRows>

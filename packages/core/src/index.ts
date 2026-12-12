@@ -40,6 +40,7 @@ export * from './time/bucket';
 export * from './graph/tree';
 export * from './graph/order';
 export * from './graph/hierarchy';
+export * from './graph/archive';
 export * from './graph/justify';
 export * from './graph/cascade';
 export * from './graph/dag';

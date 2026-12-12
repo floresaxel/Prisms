@@ -1717,6 +1717,15 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-sec { margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 640; color: var(--px-text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
 .px-sec-cnt { font-weight: 520; color: var(--px-faint); text-transform: none; letter-spacing: 0; }
 .px-sec-ln { flex: 1; height: 1px; background: var(--px-border); }
+/* Tasks › Archived: a roadmap's header carries its Restore */
+.px-sec--archived .px-btn { text-transform: none; letter-spacing: 0; font-weight: 500; }
+/* Projects › Archived: what the archive is, and each archived roadmap with Open / Restore */
+.px-pj-archive { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); }
+.px-pj-archive p { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 13px; color: var(--px-text-dim); }
+.px-pj-archive p .px-ic { flex: none; width: 15px; height: 15px; }
+.px-pj-archive-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 0; border-top: 1px solid var(--px-border); font-size: 13px; }
+.px-pj-archive-row b { font-weight: 600; color: var(--px-ink); }
+.px-pj-archive-row span { flex: 1 1 auto; color: var(--px-text-dim); }
 /* A collapsible header is a <button>: take the family from the page but keep .px-sec's
    size and weight (`font: inherit` reset those, so it rendered bigger than the rest),
    and span the row so the rule runs across like the plain headers. */
@@ -5122,6 +5131,26 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv-rs-row:hover, .px-cv-rs-row--on { background: var(--px-surface-2); }
 .px-cv-rs-row b { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-cv-rs-row--implicit b { font-style: italic; color: var(--px-text-dim); }
+/* a vision's current roadmap, and its archived ones (graph/archive.ts) */
+.px-cv-rs-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 16px; }
+.px-cv-rs-tag--current { background: color-mix(in srgb, var(--px-door) 12%, transparent); color: var(--px-accent); }
+.px-cv-rs-tag--archived { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-cv-rs-row--archived b { color: var(--px-text-dim); }
+.px-cv-rs-row--archived .px-cv-rs-meter i { background: #c3cad6; }
+/* where the roadmap on screen stands, when it is not the vision's current one */
+.px-cv-note { left: 14px; top: 66px; z-index: 13; gap: 10px; height: 40px; padding: 0 6px 0 8px; font-size: 12.5px; color: var(--px-text-dim); }
+.px-cv-note-tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.px-cv-note-tag .px-ic { width: 13px; height: 13px; }
+.px-cv-note-tag--alternate { background: color-mix(in srgb, var(--px-door) 12%, transparent); color: var(--px-accent); }
+.px-cv-note-tag--archived { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-note-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+.px-cv--note .px-rf-scroll, .px-cv--note .px-cv-other { padding-top: 112px; }
+/* the "switch, or just view?" dialog */
+.px-rm-switch { display: flex; flex-direction: column; gap: 10px; }
+.px-rm-switch-row { display: flex; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface-2); font-size: 13px; line-height: 1.5; color: var(--px-text); }
+.px-rm-switch-row > .px-ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--px-text-dim); }
+.px-rm-switch-row b { font-weight: 600; color: var(--px-ink); }
+.px-rm-switch-note { margin: 0; font-size: 12.5px; color: var(--px-text-dim); }
 .px-cv-rs-row small { font: 500 11.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
 .px-cv-rs-meter { flex: none; width: 46px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--px-surface-2); }
 .px-cv-rs-row:hover .px-cv-rs-meter, .px-cv-rs-row--on .px-cv-rs-meter { background: #e3e7ed; }

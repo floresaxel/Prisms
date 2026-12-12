@@ -12,7 +12,18 @@
  * are untouched — only the storage path moved from replica `db.execute` to the
  * overlay.
  */
-import { initialSortOrder, normalizeJournalTags, resolveAdjustFields, sortOrderBetween, type Node } from '@prisms/core';
+import {
+  archivedSubtreeIds,
+  buildTreeIndex,
+  currentRoadmapOf,
+  initialSortOrder,
+  normalizeJournalTags,
+  resolveAdjustFields,
+  sortOrderBetween,
+  withCurrentRoadmap,
+  withRoadmapArchived,
+  type Node,
+} from '@prisms/core';
 
 import type { VisionColor, VisionHorizon } from '../format';
 import { applyTaskDefaults, EMPTY_TASK_DEFAULTS, readTaskDefaults, type TaskDefaults } from '../project-defaults';
@@ -67,6 +78,20 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     await run('timer.clock_out', { entry_id: entryId, ended_at: end });
   };
 
+  /** archiveRoadmap, below: kept here so switchRoadmap can call it too. */
+  const archiveRoadmap = async (roadmapId: string): Promise<void> => {
+    const at = iso(ctx);
+    const nodes = (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+    const roadmap = nodes.find((n) => n.id === roadmapId && n.deleted_at === null);
+    if (!roadmap || roadmap.node_type !== 'roadmap') return;
+    // what goes into the archive with it: everything under it, as it will be
+    const under = archivedSubtreeIds(nodes.map((n) => (n.id === roadmapId ? { ...n, attributes: withRoadmapArchived(n.attributes, at) } : n)));
+    await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapArchived(roadmap.attributes, at) });
+    const running = (await readMergedRows(store, 'time_entries')).filter(
+      (r) => under.has(String(r['task_id'])) && r['ended_at'] == null && r['deleted_at'] == null,
+    );
+    for (const r of running) await clockOut(String(r['id']), at);
+  };
   /**
    * The task defaults of the project a node sits in (the node itself, or the
    * nearest project above it — a task under a milestone gets its project's).
@@ -115,7 +140,37 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       );
       for (const r of running) await clockOut(String(r['id']), at);
     },
-    async uncheck(taskId: string): Promise<void> {
+    /**
+     * Archive a roadmap (graph/archive.ts): one attribute on the roadmap, and
+     * everything under it leaves every working list. A task that is archived can't
+     * be clocked into, so a timer still running under it stops now.
+     */
+    archiveRoadmap,
+
+    /** Bring an archived roadmap back, with everything under it, as one of its vision's roadmaps. */
+    async restoreRoadmap(roadmapId: string): Promise<void> {
+      const roadmap = (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>)).find((n) => n.id === roadmapId);
+      if (!roadmap || roadmap.node_type !== 'roadmap') return;
+      await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapArchived(roadmap.attributes, null) });
+    },
+    /**
+     * Make `roadmapId` its vision's current roadmap: it is brought back if it was
+     * archived, and the roadmap that was current is archived (archiveRoadmap).
+     */
+    async switchRoadmap(roadmapId: string): Promise<void> {
+      const nodes = (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+      const tree = buildTreeIndex(nodes);
+      const target = tree.byId.get(roadmapId);
+      if (!target || target.node_type !== 'roadmap' || !target.parent_id) return;
+      const vision = tree.byId.get(target.parent_id);
+      if (!vision || vision.node_type !== 'vision') return;
+      const previous = currentRoadmapOf(tree, vision.id);
+      await run('node.set_attributes', { id: vision.id, attributes: withCurrentRoadmap(vision.attributes, target.id) });
+      if (target.attributes['archived_at'] !== undefined) {
+        await run('node.set_attributes', { id: target.id, attributes: withRoadmapArchived(target.attributes, null) });
+      }
+      if (previous && previous.id !== target.id) await archiveRoadmap(previous.id);
+    },    async uncheck(taskId: string): Promise<void> {
       await run('node.uncheck', { id: taskId });
     },
     async rename(taskId: string, title: string): Promise<void> {
