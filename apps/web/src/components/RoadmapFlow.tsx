@@ -266,7 +266,12 @@ export function RoadmapFlow({
   const displayed = useMemo(() => new Set(displayKey === '' ? [] : displayKey.split(' ')), [displayKey]);
   const openModel = useMemo(() => buildOpen(model, openSet.ids, displayed, showAll), [model, openSet.ids, displayed, showAll]);
   /** The board Structured draws. Free flow, the gaps and the panels read `flow`, where every card is closed. */
-  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness), [model, outcomes, openModel, openness]);
+  // The canvas's room (its content box) and padding, measured below, so the board can fill it.
+  const [room, setRoom] = useState({ w: 0, h: 0, pl: 0, pr: 0, pb: 0 });
+  // Its width at 100% without the details sheet: Structured spreads to it, so the vision stands at
+  // the right edge on a regular view and nothing re-lays out when the sheet opens or you zoom.
+  const fullW = room.w + room.pr - Math.min(room.pr, 24);
+  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness, fullW), [model, outcomes, openModel, openness, fullW]);
 
   const [storedView, setViewState] = useState<RoadmapView>(() => readRoadmapView(true));
   const view: RoadmapView = renderView ? storedView : 'flow';
@@ -313,7 +318,6 @@ export function RoadmapFlow({
   const sBoardH = Math.max(sflow.boardH, heldH.current);
 
   // The canvas's room (its content box) and padding, so the board can fill it whatever the zoom.
-  const [room, setRoom] = useState({ w: 0, h: 0, pl: 0, pr: 0, pb: 0 });
   useEffect(() => {
     const vp = scrollRef.current;
     if (!vp || view !== 'flow') return;
@@ -778,7 +782,7 @@ export function RoadmapFlow({
       const steps = m.projectIds.map((id) => sflow.byId.get(id)?.step).filter((s): s is number => typeof s === 'number');
       if (steps.length === 0) continue;
       const after = Math.max(...steps);
-      const x = after >= sflow.maxStep ? sflow.capX - 14 : S.X0 + after * S.PITCH - (S.PITCH - S.W) / 2;
+      const x = after >= sflow.maxStep ? sflow.capX - 14 : S.X0 + after * sflow.pitch - (sflow.pitch - S.W) / 2;
       const stack = seen.get(x) ?? 0;
       seen.set(x, stack + 1);
       out.push({ m, x, stack });
@@ -1299,7 +1303,7 @@ export function RoadmapFlow({
               {Array.from({ length: sflow.maxStep }, (_, i) => {
                 const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
                 return (
-                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * S.PITCH }}>
+                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
                     Step {i + 1}
                     <span>{plural(n, 'project')}</span>
                   </div>
@@ -1387,7 +1391,7 @@ export function RoadmapFlow({
                     type="button"
                     className="px-rf-ghost"
                     data-testid={`rf-ghost-${c.outcome.id}`}
-                    style={{ left: S.X0, top: c.y, width: S.PITCH + S.W }}
+                    style={{ left: S.X0, top: c.y, width: sflow.pitch + S.W }}
                     onClick={() => void addProject({ outcomeId: c.outcome.id })}
                   >
                     <Ic name="plus" /> Add the first project for this outcome
