@@ -73,20 +73,21 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
   await expect(page.getByTestId(`title-input-${ids.task}`)).toHaveCount(0);
 
-  // ── a text cursor (a click renames), but the title is only selectable while
-  //    it is being edited: a drag within it selects nothing and opens nothing ──
+  // ── a text cursor (a click renames), and the title is selectable even when
+  //    not being edited: a drag within it highlights text and opens nothing ──
   const title = page.getByTestId(`title-${ids.task}`);
   expect(await title.evaluate((el) => getComputedStyle(el).cursor)).toBe('text');
-  expect(await title.evaluate((el) => getComputedStyle(el).userSelect)).toBe('none');
+  expect(await title.evaluate((el) => getComputedStyle(el).userSelect)).toBe('text');
   const tb = (await title.boundingBox())!;
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
   await title.hover({ position: { x: 5, y: tb.height / 2 } });
   await page.mouse.down();
   await title.hover({ position: { x: tb.width / 2, y: tb.height / 2 } });
   await page.mouse.up();
-  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('');
   await expect(page.getByTestId(`title-input-${ids.task}`)).toHaveCount(0);
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
   // ── a long press on the row (to start selecting) opens nothing either ──
   await row.locator('.px-t-meta').hover();
