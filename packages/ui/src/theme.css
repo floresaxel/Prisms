@@ -165,7 +165,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
 @media (prefers-reduced-motion: reduce) {
   .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
-  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions { transition: none; }
+  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-user .px-avatar, .px-sidebar-email, .px-sidebar-actions, .px-sidebar-bar { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
    tile around them would put a second shape in the corner. Still a 22px box, so
@@ -231,6 +231,21 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-sidebar--rail .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; }
 .px-sidebar--rail .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
+/* The rail's ◂ ● ▸ over the foot (the canvas mockup's rail shows one). Folded it is a
+   dot between two arrows; as the column opens the dot stretches with it — its width
+   follows the column's live width (`cqw`) through the 160ms widening — until it fills
+   the bar, and the bar is gone the moment the column has opened. Folding, it is back
+   at once and shrinks to its dot. */
+.px-sidebar { container-type: inline-size; }
+.px-sidebar-bar {
+  flex: none; display: flex; align-items: center; gap: 2px; height: 12px; margin-top: 6px;
+  color: var(--px-faint); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0s var(--px-rail-ms), visibility 0s var(--px-rail-ms);
+}
+.px-sidebar--rail .px-sidebar-bar { opacity: 1; visibility: visible; transition: none; }
+.px-sidebar-bar-arrow { flex: none; fill: currentColor; }
+.px-sidebar-bar-track { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
+.px-sidebar-bar-thumb { width: clamp(8px, calc(100cqw - 28px), 100%); height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--px-faint) 70%, transparent); }
 .px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners
    rounded (4px tangent arcs). `polygon()` cannot round a corner, so this is a
@@ -3791,7 +3806,9 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
 
-.px-rf-group { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 14px; background: color-mix(in srgb, var(--px-surface-2) 70%, transparent); transition: background 120ms, border-color 120ms; }
+.px-rf-group { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 14px; background: color-mix(in srgb, var(--px-surface-2) 70%, transparent); transition: background 120ms, border-color 120ms; cursor: grab; }
+/* held anywhere, the whole group is being carried */
+.px-rf-board--drag .px-rf-group, .px-rf-board--drag .px-rf-group-head { cursor: grabbing; }
 .px-rf-group--empty { border: 1.5px dashed var(--px-rf-amber-line); background: color-mix(in srgb, var(--px-rf-amber-bg) 90%, transparent); }
 .px-rf-group--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 1px var(--px-rf-sel); }
 .px-rf-group--drop { border: 1.5px dashed var(--px-rf-sel); background: var(--px-rf-sel-bg); }

@@ -534,39 +534,37 @@ export function buildFlow(
 
 // --- free flow ------------------------------------------------------------------------------
 
-/** Free flow lined up exactly like Structured: a band per outcome, a column per step. */
+/** How far each outcome's band sits lower than Structured's, per band above it: room for its group's header. */
+export const BAND_DROP = 34;
+
+/**
+ * Free flow lined up on Structured's own spots: each card where Structured puts it (its
+ * columns a little further apart when Structured's are too close for a free card), and each
+ * outcome's band BAND_DROP lower than the one above, so its group's header has room. Switching
+ * layouts then moves a card only a little.
+ */
 export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; empty: Map<string, Point> } {
   const proj = new Map<string, Point>();
   const empty = new Map<string, Point>();
-  let y: number = F.VY;
-  const band = (members: readonly FlowCard[], top: number) => {
-    const cols = new Map<number, FlowCard[]>();
-    for (const c of members) (cols.get(c.col) ?? cols.set(c.col, []).get(c.col)!).push(c);
-    let rows = 1;
-    for (const [col, list] of cols) {
-      list.forEach((c, r) => proj.set(c.id, { x: F.X0 + col * F.COLP, y: top + r * F.ROW }));
-      rows = Math.max(rows, list.length);
-    }
-    return rows;
-  };
-  for (const o of flow.outcomes) {
-    const members = flow.cards.filter((c) => c.outcomeId === o.id);
-    const t = y + 34;
-    if (members.length === 0) {
-      empty.set(o.id, { x: F.X0, y: t });
-      y = t + F.H + 14 + 18;
-      continue;
-    }
-    const rows = band(members, t);
-    y = t + rows * F.ROW - 16 + 14 + 18;
-  }
-  const loose = flow.cards.filter((c) => c.outcomeId === null);
-  if (loose.length) band(loose, y + 10);
+  const pitch = Math.max(flow.pitch, F.W + 36);
+  flow.lanes.forEach((l, li) => {
+    for (const c of l.members) proj.set(c.id, { x: S.X0 + 10 + c.col * pitch, y: c.y + li * BAND_DROP });
+    if (l.outcome && l.members.length === 0) empty.set(l.id, { x: S.X0 + 10, y: l.top + 24 + li * BAND_DROP });
+  });
   return { proj, empty };
 }
 
+/** A small, steady offset for each card (-2…2 steps): set down by hand rather than on a grid, as the mockup has it. */
+function jit(id: string, n: number): number {
+  let x = 0;
+  for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) % 997;
+  return (x % n) - (n - 1) / 2;
+}
+/** Where a card nobody has moved sits in free flow: its tidy spot, nudged by its own small offset. */
+const loosely = (id: string, p: Point): Point => ({ x: Math.round(p.x + jit(id, 5) * 8), y: Math.round(p.y - 6 + jit(`${id}y`, 5) * 5) });
+
 export interface FreeLayout {
-  /** Every card's spot: saved, else the tidy spot nudged clear of saved ones. */
+  /** Every card's spot: where it was dropped, else near its Structured spot (clear of dropped ones). */
   readonly proj: ReadonlyMap<string, Point>;
   /** Spots of outcomes nothing delivers yet. */
   readonly empty: ReadonlyMap<string, Point>;
@@ -580,7 +578,7 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
   const tidy = tidyPositions(flow);
   const pristine = !flow.cards.some((c) => saved.has(c.id));
   const proj = new Map<string, Point>();
-  if (pristine) for (const [k, v] of tidy.proj) proj.set(k, v);
+  if (pristine) for (const [k, v] of tidy.proj) proj.set(k, loosely(k, v));
   else {
     const placed: Point[] = [];
     for (const c of flow.cards) {
@@ -591,7 +589,7 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
     }
     for (const c of flow.cards) {
       if (proj.has(c.id)) continue;
-      const t = tidy.proj.get(c.id) ?? { x: F.X0, y: F.VY + 34 };
+      const t = loosely(c.id, tidy.proj.get(c.id) ?? { x: F.X0, y: F.VY + 34 });
       let yy = t.y;
       for (let i = 0; i < 14 && placed.some((q) => Math.abs(q.x - t.x) < F.W + 8 && Math.abs(q.y - yy) < F.H + 8); i++) yy += F.ROW;
       const spot = { x: t.x, y: yy };

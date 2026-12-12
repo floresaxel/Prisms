@@ -143,6 +143,24 @@ describe('where the control lives', () => {
   });
 });
 
+describe('the rail’s ◂ ● ▸ over the foot', () => {
+  const bar = () => screen.getByTestId('sidebar-bar');
+
+  it('sits just above the divider, as decoration with nothing to press', () => {
+    mount();
+    expect(bar().nextElementSibling?.classList.contains('px-sidebar-foot')).toBe(true);
+    expect(bar().getAttribute('aria-hidden')).toBe('true');
+    expect(bar().querySelectorAll('button, a, [tabindex]')).toHaveLength(0);
+    expect(bar().querySelector('.px-sidebar-bar-thumb')).not.toBeNull();
+  });
+
+  it('is shown by the rail, which is what the stylesheet keys it on', () => {
+    mount();
+    fireEvent.click(pin()!);
+    expect(aside().className).toContain('px-sidebar--rail');
+    expect(aside().contains(bar())).toBe(true);
+  });
+});
 describe('a counted item, once the count has folded away', () => {
   const withBadge = (badge: number) => [{ items: [{ key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list' as const, badge }] }];
   const dot = () => screen.getByTestId('nav-tasks').querySelector('.px-nav-dot');

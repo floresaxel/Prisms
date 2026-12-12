@@ -669,6 +669,14 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
             </div>
           ))}
         </nav>
+        {/* The canvas mockup's rail wears a slim sideways bar over its foot, ◂ ● ▸: the
+            dot stretches as the rail opens until it fills the bar, which is then gone, and
+            folding brings it straight back. Decoration, not a control. */}
+        <div className="px-sidebar-bar" aria-hidden="true" data-testid="sidebar-bar">
+          <svg className="px-sidebar-bar-arrow" width="6" height="8" viewBox="0 0 6 8"><path d="M5 0.5v7L0.5 4z" /></svg>
+          <span className="px-sidebar-bar-track"><span className="px-sidebar-bar-thumb" /></span>
+          <svg className="px-sidebar-bar-arrow" width="6" height="8" viewBox="0 0 6 8"><path d="M1 0.5v7L5.5 4z" /></svg>
+        </div>
         <div className="px-sidebar-foot">
           {foot?.map((item) => (
             <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />
