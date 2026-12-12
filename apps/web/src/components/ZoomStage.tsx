@@ -1,5 +1,5 @@
 /**
- * The zoomable box the read-only Roadmap views (Order, Mind map, Outline, List) draw in.
+ * The zoomable box the read-only Roadmap views (Order, Mind map) draw in.
  *
  * The view is laid out once at the box's own width — exactly as it reads at 100% —
  * and then scaled as a whole, so zooming never re-flows it (the Mind map keeps its
@@ -21,6 +21,7 @@ export function ZoomStage({
   boardRef,
   className,
   testId,
+  fill = false,
   children,
 }: {
   zoom: number;
@@ -28,6 +29,8 @@ export function ZoomStage({
   boardRef: RefObject<HTMLDivElement | null>;
   className?: string;
   testId?: string;
+  /** The box fills its container (the roadmap canvas) instead of sizing itself to the view. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   /** The box's inner width: the width the view is laid out at. */
@@ -79,7 +82,7 @@ export function ZoomStage({
       // The box keeps the height the view has at 100% (up to 78% of the window),
       // whatever the zoom: zooming in then scrolls instead of stretching the box, so
       // the point under the pointer can stay put.
-      style={staged && h > 0 ? { height: `min(78vh, ${Math.ceil(h) + PAD_Y}px)` } : undefined}
+      style={!fill && staged && h > 0 ? { height: `min(78vh, ${Math.ceil(h) + PAD_Y}px)` } : undefined}
     >
       <div className="px-zp-wrap" style={staged ? { width: w * zoom, height: h * zoom } : undefined}>
         <div

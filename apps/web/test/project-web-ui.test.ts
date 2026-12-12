@@ -279,7 +279,7 @@ afterEach(() => {
 });
 
 describe('Projects hub — project-first studio tabs & inline details editor', () => {
-  it('opens Gallery by default, opens project details on click, and switches across Landscape / Timeline / Decisions', () => {
+  it('opens Gallery by default, opens project details on click, and switches across Landscape / Timeline / Outline / List / Decisions', () => {
     const { alpha, beta } = seedFixture();
     render(createElement(Projects, { ctx: CTX }));
 
@@ -288,6 +288,8 @@ describe('Projects hub — project-first studio tabs & inline details editor', (
       'Gallery',
       'Landscape',
       'Timeline',
+      'Outline',
+      'List',
       'Decisions',
     ]);
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
@@ -305,6 +307,16 @@ describe('Projects hub — project-first studio tabs & inline details editor', (
 
     fireEvent.click(screen.getByTestId('tab-timeline'));
     expect(screen.getByTestId('pj-timeline')).toBeTruthy();
+
+    // Outline and List (moved here from Plan › Roadmap) show every project and open its details
+    fireEvent.click(screen.getByTestId('tab-outline'));
+    expect(screen.getByTestId('pj-outline')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`pj-outline-${alpha.id}`));
+    expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(alpha.id);
+    fireEvent.click(screen.getByTestId('tab-list'));
+    expect(screen.getByTestId('pj-list')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`pj-row-${beta.id}`));
+    expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(beta.id);
 
     fireEvent.click(screen.getByTestId('tab-decisions'));
     expect(screen.getByTestId('mock-decisions')).toBeTruthy();

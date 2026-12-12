@@ -191,7 +191,8 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
 
   const detail = page.getByTestId('rm-detail');
   await expect(detail).toBeVisible();
-  await expect(page.getByTestId('rm-title')).toHaveValue('Ship v1');
+  // the canvas: the top-left island names the roadmap and its vision
+  await expect(page.getByTestId('rm-name')).toHaveText('Ship v1');
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Work');
   await expect(page.getByTestId('rm-no-projects')).toBeVisible();
 
@@ -204,11 +205,15 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await expect(page.getByTestId('rm-project-count')).toHaveText('1');
   await expect(page.getByTestId('rm-views').getByText('Landing page')).toBeVisible();
 
-  // --- rename in place ---
+  // --- rename in place, in the roadmap's details sheet; the switcher follows ---
+  await page.getByTestId('rf-details').click();
   await page.getByTestId('rm-title').click();
   await page.getByTestId('rm-title').fill('Ship v1.0');
   await page.getByTestId('rm-title').press('Enter');
+  await expect(page.getByTestId('rm-name')).toHaveText('Ship v1.0');
+  await page.getByTestId('rm-switch').click();
   await expect(page.getByTestId(`rm-item-${await page.getByTestId('rm-detail').getAttribute('data-roadmap')}`)).toContainText('Ship v1.0');
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
 
   // --- describe + re-home through the ⋯ menu: I1 keeps the parent a vision, and
@@ -220,23 +225,26 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await page.getByTestId('rm-dialog-vision').selectOption(ids.side);
   await page.getByTestId('rm-dialog-save').click();
   await expect(page.getByTestId('rm-vision-swatch')).toHaveAttribute('data-color', 'amber');
-  await expect(page.getByTestId('rm-description')).toHaveText('Everything the first release needs.');
+  await expect(page.getByTestId('rm-description')).toHaveValue('Everything the first release needs.');
   await expectNoRejection(page);
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
 
   await page.reload();
-  await expect(page.getByTestId('rm-title')).toHaveValue('Ship v1.0', { timeout: 30_000 });
-  await expect(page.getByTestId('rm-description')).toHaveText('Everything the first release needs.');
+  await expect(page.getByTestId('rm-name')).toHaveText('Ship v1.0', { timeout: 30_000 });
+  await page.getByTestId('rf-details').click();
+  await expect(page.getByTestId('rm-title')).toHaveValue('Ship v1.0');
+  await expect(page.getByTestId('rm-description')).toHaveValue('Everything the first release needs.');
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Side');
   await expect(page.getByTestId('rm-project-count')).toHaveText('1');
 
-  // --- the "+" at the end of a vision's run starts a roadmap under THAT vision ---
+  // --- the switcher's "+" beside a vision starts a roadmap under THAT vision ---
+  await page.getByTestId('rm-switch').click();
   await page.getByTestId(`rm-add-${ids.work}`).click();
-  await expect(page.getByTestId('rm-roadmap-vision')).toHaveValue(ids.work);
   await page.getByTestId('rm-new-roadmap-title').fill('Hire a designer');
   await page.getByTestId('rm-create-roadmap').click();
-  await expect(page.getByTestId('rm-title')).toHaveValue('Hire a designer');
+  await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Work');
+  await page.getByTestId('rm-switch').click();
   await expect(page.getByTestId('rm-count')).toHaveText('2 roadmaps across 2 visions');
   await page.getByTestId('rm-list').getByText('Ship v1.0').click();
 
@@ -254,15 +262,17 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
 
   // --- delete takes the subtree with it, and says so first ---
   await goto(page, 'roadmap');
+  await page.getByTestId('rm-switch').click();
   await page.getByTestId('rm-list').getByText('Ship v1.0').click();
-  await expect(page.getByTestId('rm-title')).toHaveValue('Ship v1.0');
+  await expect(page.getByTestId('rm-name')).toHaveText('Ship v1.0');
   page.once('dialog', (d) => {
     expect(d.message()).toContain('1 project');
     void d.accept();
   });
   await page.getByTestId('rm-menu').click();
   await page.getByTestId('rm-delete').click();
+  await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
+  await page.getByTestId('rm-switch').click();
   await expect(page.getByTestId('rm-count')).toHaveText('1 roadmap across 2 visions');
-  await expect(page.getByTestId('rm-title')).toHaveValue('Hire a designer');
   await expectNoRejection(page);
 });

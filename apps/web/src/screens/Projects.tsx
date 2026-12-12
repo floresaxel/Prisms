@@ -1,11 +1,14 @@
 /**
  * Projects screen (Plan › Projects) — the projects themselves (never their task
- * checklists), through four tabs:
+ * checklists), through six tabs:
  *
  *   • Gallery    a card per project, grouped by vision or state.
  *   • Landscape  every project plotted by completion against effort left, time
  *                invested or leverage, with the links between projects.
  *   • Timeline   project windows on a calendar, with milestones and the now line.
+ *   • Outline    vision → roadmap → outcome → the projects delivering it.
+ *   • List       a row per project: what it delivers, state, progress, what it
+ *                waits on, size, time logged, due date.
  *   • Decisions  the weighted priority matrix.
  *
  * The page works like the rest of Prisms: the tabs sit in the tab row and blur
@@ -43,6 +46,7 @@ import { PageActions, PageHead } from '../components/PageHead';
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
 import { ProjectLandscape } from '../components/ProjectLandscape';
+import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
 import { ProjectTimeline } from '../components/ProjectTimeline';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { VisionMark } from '../components/VisionMark';
@@ -55,6 +59,8 @@ const TABS: readonly TabSpec[] = [
   { key: 'gallery', label: 'Gallery', icon: 'grid' },
   { key: 'landscape', label: 'Landscape', icon: 'scatter' },
   { key: 'timeline', label: 'Timeline', icon: 'gantt' },
+  { key: 'outline', label: 'Outline', icon: 'outline' },
+  { key: 'list', label: 'List', icon: 'list' },
   { key: 'decisions', label: 'Decisions', icon: 'scale' },
 ];
 
@@ -381,6 +387,18 @@ export function Projects({
             {tab === 'timeline' && (
               <ProjectTimeline projects={filtered} todayDate={todayDate} selectedId={selected?.id ?? null} onSelect={open} />
             )}
+            {tab === 'outline' && (
+              <ProjectOutline
+                projects={filtered}
+                all={portfolio.projects}
+                visions={portfolio.visions}
+                roadmaps={portfolio.roadmaps}
+                selectedId={selected?.id ?? null}
+                onSelect={open}
+                onOpenRoadmap={onNavigate ? (id) => onNavigate(`/roadmap#${id}`) : undefined}
+              />
+            )}
+            {tab === 'list' && <ProjectList projects={filtered} byId={portfolio.byId} selectedId={selected?.id ?? null} onSelect={open} />}
           </>
         )}
       </div>

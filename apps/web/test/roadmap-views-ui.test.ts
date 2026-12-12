@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Plan › Roadmap's views card as a user meets it: it opens on Order, shows what
- * blocks what, partitions the List, opens the Outline, folds the Mind map, and
- * remembers the chosen view. It takes the model as a prop, so it renders here
+ * blocks what, folds the Mind map, and remembers the chosen view. (Outline and List
+ * moved to Plan › Projects: test/projects-outline-list.test.ts.) It takes the model as a prop, so it renders here
  * without a PowerSync runtime. jsdom has no layout: arrows are measured at 0,
  * and the mind map lays out at its pre-measure width (balanced).
  */
@@ -37,7 +37,7 @@ describe('Order (the default)', () => {
     mount();
     expect(view()).toBe('order');
     const toggles = within(screen.getByRole('radiogroup', { name: 'Roadmap view' })).getAllByRole('radio');
-    expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Order', 'Mind map', 'Outline', 'List']);
+    expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Order', 'Mind map']);
     expect(toggles[0]!.getAttribute('aria-checked')).toBe('true');
   });
 
@@ -91,70 +91,6 @@ describe('Order (the default)', () => {
   });
 });
 
-describe('List', () => {
-  it('partitions projects into can move now, blocked and finished', () => {
-    mount();
-    fireEvent.click(screen.getByTestId('rm-view-list'));
-    const names = (key: string) =>
-      within(screen.getByTestId(`rm-list-${key}`)).queryAllByRole('button').map((b) => b.querySelector('b')!.textContent);
-    expect(names('open')).toEqual(['Draft act two', 'Revise act one', 'Writing habit', 'Cover ideas']);
-    expect(names('blocked')).toEqual(['Beta readers', 'Final draft']);
-    expect(names('done')).toEqual(['Research']);
-    expect(screen.getByTestId(`rm-row-${ids.p2.id}`).textContent).toContain('unblocks Beta readers');
-    expect(screen.getByTestId(`rm-row-${ids.p5.id}`).textContent).toContain('blocked by Beta readers');
-    expect(screen.getByTestId(`rm-row-${ids.p1.id}`).textContent).toContain('all tasks done');
-  });
-});
-
-describe('Outline', () => {
-  it('opens a project into its milestones and tasks', () => {
-    mount();
-    fireEvent.click(screen.getByTestId('rm-view-outline'));
-    expect(screen.queryByTestId(`rm-outline-${ids.m1.id}`)).toBeNull();
-    fireEvent.click(screen.getByTestId(`rm-outline-toggle-${ids.p3.id}`));
-    expect(screen.getByTestId(`rm-outline-${ids.m1.id}`).textContent).toContain('Opening');
-    expect(screen.getByTestId(`rm-outline-${ids.m1.id}`).textContent).toContain('1/2');
-    expect(screen.getByTestId(`rm-outline-${ids.t6.id}`)).toBeTruthy(); // the milestone's own task, a level down
-    expect(screen.getByTestId(`rm-outline-${ids.t5.id}`).className).toContain('--done');
-    // a project with nothing in it has nothing to open
-    expect((screen.getByTestId(`rm-outline-toggle-${ids.p7.id}`) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId(`rm-outline-${ids.p4.id}`).textContent).toContain('Draft act two, Revise act one');
-  });
-});
-
-describe('past due dates', () => {
-  const dated = () => {
-    const f = roadmapFixture();
-    f.ids.p1.due_date = '2026-11-01'; // finished
-    f.ids.t5.due_date = '2026-11-02'; // done
-    f.ids.t6.due_date = '2026-11-03'; // open
-    return { f, m: buildRoadmapModel(f.tree, f.edges, f.ids.r.id)! };
-  };
-  const red = (testId: string, text: string) => within(screen.getByTestId(testId)).getByText(text).className === 'px-due--past';
-  const show = (m: typeof model, v: 'outline' | 'list', todayDate?: string) =>
-    render(createElement(RoadmapViews, { model: m, color: '#2563eb', todayDate, onNavigate: vi.fn(), embedded: { view: v, selectedId: null, onPick: vi.fn() } }));
-
-  it('marks an open project past due in the List, but not a finished or a future one', () => {
-    const { f, m } = dated();
-    show(m, 'list', '2026-12-21');
-    expect(red(`rm-row-${f.ids.p2.id}`, '20 Dec')).toBe(true);
-    expect(red(`rm-row-${f.ids.p1.id}`, '1 Nov')).toBe(false);
-    cleanup();
-    show(m, 'list', '2026-12-20'); // due today is not past
-    expect(red(`rm-row-${f.ids.p2.id}`, '20 Dec')).toBe(false);
-  });
-
-  it('marks open work past due in the Outline, but not what is done', () => {
-    const { f, m } = dated();
-    show(m, 'outline', '2026-12-01');
-    fireEvent.click(screen.getByTestId(`rm-outline-toggle-${f.ids.p3.id}`));
-    expect(red(`rm-outline-${f.ids.t6.id}`, '3 Nov')).toBe(true);
-    expect(red(`rm-outline-${f.ids.t5.id}`, '2 Nov')).toBe(false);
-    expect(red(`rm-outline-${f.ids.p1.id}`, '1 Nov')).toBe(false);
-    expect(red(`rm-outline-${f.ids.p2.id}`, '20 Dec')).toBe(false);
-  });
-});
-
 describe('Mind map', () => {
   it('puts the roadmap in the middle and every project round it, with its twigs', () => {
     mount();
@@ -185,17 +121,25 @@ describe('Mind map', () => {
 describe('the card', () => {
   it('remembers the chosen view on this device', () => {
     mount();
-    fireEvent.click(screen.getByTestId('rm-view-list'));
+    fireEvent.click(screen.getByTestId('rm-view-map'));
     cleanup();
     mount();
-    expect(view()).toBe('list');
+    expect(view()).toBe('map');
+  });
+
+  it('opens on Order for a device that remembered Outline or List, which moved to Projects', () => {
+    localStorage.setItem('prisms.roadmap.view', 'outline');
+    mount();
+    expect(view()).toBe('order');
+    expect(screen.queryByTestId('rm-view-outline')).toBeNull();
+    expect(screen.queryByTestId('rm-view-list')).toBeNull();
   });
 
   it('puts Flow first, and opens on it, when the screen offers it', () => {
     render(createElement(RoadmapViews, { model, color: '#2563eb', onNavigate: vi.fn(), flow: createElement('div', { 'data-testid': 'the-flow' }) }));
     expect(view()).toBe('flow');
     const toggles = within(screen.getByRole('radiogroup', { name: 'Roadmap view' })).getAllByRole('radio');
-    expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Flow', 'Order', 'Mind map', 'Outline', 'List']);
+    expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Flow', 'Order', 'Mind map']);
     expect(screen.getByTestId('the-flow')).toBeTruthy();
     expect(screen.queryByTestId('rm-strip')).toBeNull(); // Flow has its own details panel
     fireEvent.click(screen.getByTestId('rm-view-order'));
@@ -205,12 +149,12 @@ describe('the card', () => {
 
   it('embedded in the builder, renders one view’s body and picks through the builder', () => {
     const onPick = vi.fn();
-    render(createElement(RoadmapViews, { model, color: '#2563eb', onNavigate: vi.fn(), embedded: { view: 'list', selectedId: ids.p4.id, onPick } }));
-    expect(screen.getByTestId('rm-embedded').dataset.view).toBe('list');
+    render(createElement(RoadmapViews, { model, color: '#2563eb', onNavigate: vi.fn(), embedded: { view: 'order', selectedId: ids.p4.id, onPick } }));
+    expect(screen.getByTestId('rm-embedded').dataset.view).toBe('order');
     expect(screen.queryByRole('radiogroup', { name: 'Roadmap view' })).toBeNull(); // the builder owns the switch…
     expect(screen.queryByTestId('rm-strip')).toBeNull(); // …and the details
-    expect(screen.getByTestId(`rm-row-${ids.p4.id}`).className).toContain('--sel');
-    fireEvent.click(screen.getByTestId(`rm-row-${ids.p2.id}`));
+    expect(screen.getByTestId(`rm-order-${ids.p4.id}`).className).toContain('--sel');
+    fireEvent.click(screen.getByTestId(`rm-order-${ids.p2.id}`));
     expect(onPick).toHaveBeenCalledWith(ids.p2.id);
   });
 

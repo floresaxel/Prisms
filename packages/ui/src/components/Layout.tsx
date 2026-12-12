@@ -60,6 +60,14 @@ export interface LayoutProps {
   user?: { name?: string; email: string };
   /** Extra sidebar-foot controls (sign-out, desktop-notify). */
   footer?: ReactNode;
+  /**
+   * The screen wants the whole window (the roadmap canvas): the sidebar folds to
+   * its rail whatever the pin says, and resting on the rail opens it OVER the
+   * page rather than pushing the page aside.
+   */
+  fold?: boolean;
+  /** The page runs edge to edge under the top bar: no padding, no page scroll. */
+  bleed?: boolean;
   children: ReactNode;
 }
 
@@ -109,6 +117,8 @@ function NavLink({ item, active, onNavigate, rail }: { item: NavItemSpec; active
       {item.badge != null && item.badge > 0 && (
         <span className={`px-nav-badge${item.badgeTone === 'alert' ? ' px-nav-badge--alert' : ''}`}>{item.badge}</span>
       )}
+      {/* on the rail the count folds away with the label; an alert keeps a dot */}
+      {item.badge != null && item.badge > 0 && item.badgeTone === 'alert' && <i className="px-nav-dot" aria-hidden="true" />}
     </a>
   );
 }
@@ -120,8 +130,12 @@ const PIN_KEY = 'prisms.sidebar.pinned';
 /** Below this the sidebar is a rail regardless of preference — a 211px nav on a
  *  narrow window costs more than it gives. */
 const RAIL_FORCE_W = 900;
-/** How long the pointer must rest on the rail before it opens itself. */
-export const PEEK_DELAY_MS = 400;
+/**
+ * How long the pointer must rest on the rail before it opens itself. Short: the
+ * rail opens as you arrive on it (the canvas design), the beat only keeps a
+ * pointer passing through on its way to the window's edge from flashing it open.
+ */
+export const PEEK_DELAY_MS = 120;
 
 const readFlag = (key: string): boolean => {
   try {
@@ -155,6 +169,11 @@ const writeFlag = (key: string, on: boolean): void => {
 interface SidebarState {
   /** Rendered as the icons-only rail right now. */
   rail: boolean;
+  /**
+   * Holding only a rail's width in the layout — unpinned, forced, or folded by
+   * the screen. Opened from here (a peek), the sidebar floats over the page.
+   */
+  railSlot: boolean;
   /** The window is too narrow for the full nav — no preference can win. */
   forced: boolean;
   /** Held open. Unpinned, the sidebar is a rail that peeks. */
@@ -164,6 +183,8 @@ interface SidebarState {
   togglePin: () => void;
   setHovering: (on: boolean) => void;
   setFocused: (on: boolean) => void;
+  /** The sidebar itself, so the peek can check the pointer is really on it. */
+  asideRef: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -183,7 +204,7 @@ interface SidebarState {
  * anything, and with no button to tab to, a delayed focus-peek would leave the
  * rail permanently shut for anyone not using a mouse.
  */
-function useSidebar(): SidebarState {
+function useSidebar(fold = false): SidebarState {
   const [pinned, setPinned] = useState(readPinned);
   const [forced, setForced] = useState(() => window.innerWidth < RAIL_FORCE_W);
   const [hovering, setHovering] = useState(false);
@@ -218,15 +239,57 @@ function useSidebar(): SidebarState {
     };
   }, []);
 
-  // Only a sidebar that is actually shut has anything to open.
-  const openable = !pinned && !forced;
+  // Only a sidebar that is actually shut has anything to open. A screen that
+  // folds it shuts it whatever the pin says (the pin itself is left alone).
+  const shut = !pinned || fold;
+  const openable = shut && !forced;
   const waiting = hovering && openable;
+  // Arriving on a screen that folds the sidebar with the pointer still on it
+  // (you just clicked its nav item): it stays open as a peek rather than
+  // shrinking under the cursor and springing back a beat later.
+  useLayoutEffect(() => {
+    if (fold && hovering && !forced) setPeeking(true);
+    // only the moment the screen asks for the fold, not every hover after it
+  }, [fold]);
+  /**
+   * Where the pointer last really was. `mouseenter` is not proof of arrival:
+   * when something under a still pointer unmounts (the pin, as it unpins), the
+   * browser reports a fresh entry from nowhere, and once the sidebar has shrunk
+   * out from under the pointer no leave ever follows. So the pointer's real
+   * position has the last word: the peek asks where it is before it opens, and
+   * a real move anywhere off the sidebar counts as leaving, leave event or not.
+   */
+  const asideRef = useRef<HTMLElement>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const hoveringRef = useRef(hovering);
+  hoveringRef.current = hovering;
+  /** Is the pointer (where it last really was) off the sidebar? Unknown counts as on. */
+  const pointerOff = (): boolean => {
+    const at = lastPointer.current;
+    const box = asideRef.current?.getBoundingClientRect();
+    return !!at && !!box && box.width > 0 && (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom);
+  };
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      lastPointer.current = { x: e.clientX, y: e.clientY };
+      if (hoveringRef.current && pointerOff()) setHovering(false);
+    };
+    window.addEventListener('mousemove', onMove, { capture: true, passive: true });
+    return () => window.removeEventListener('mousemove', onMove, true);
+    // reads only refs, so one listener for the sidebar's life
+  }, []);
   useEffect(() => {
     if (!waiting) {
       setPeeking(false);
       return;
     }
-    const t = setTimeout(() => setPeeking(true), PEEK_DELAY_MS);
+    const t = setTimeout(() => {
+      if (pointerOff()) {
+        setHovering(false); // it was never really here
+        return;
+      }
+      setPeeking(true);
+    }, PEEK_DELAY_MS);
     return () => clearTimeout(t);
   }, [waiting]);
 
@@ -234,7 +297,8 @@ function useSidebar(): SidebarState {
   const peek = peeking || (focused && keyNav && openable);
 
   return {
-    rail: forced || (!pinned && !peek),
+    rail: forced || (shut && !peek),
+    railSlot: forced || shut,
     forced,
     pinned,
     peeking: peek,
@@ -253,6 +317,7 @@ function useSidebar(): SidebarState {
     },
     setHovering,
     setFocused,
+    asideRef,
   };
 }
 
@@ -475,9 +540,9 @@ function useTabPlacement(
   }, [barRef, midRef, rightRef, headSlot]);
 }
 
-export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, children }: LayoutProps) {
+export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, fold = false, bleed = false, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
-  const { rail, forced, pinned, peeking, togglePin, setHovering, setFocused } = useSidebar();
+  const { rail, railSlot, forced, pinned, peeking, togglePin, setHovering, setFocused, asideRef } = useSidebar(fold);
   // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
@@ -492,16 +557,22 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
    * which at least works. A peek counts as open: it looks open, so the mark does
    * what an open sidebar's mark does.
    */
-  const marksExpands = rail && !forced;
+  // …nor can a rail the SCREEN folded: pinning would change nothing you could see.
+  const marksExpands = rail && !forced && !fold;
   const navRef = useScrollFade([groups, rail]);
   /** The nav item the brand points at, for the mark's accessible name. */
   const home = brandHref === undefined
     ? undefined
     : [...groups.flatMap((g) => g.items), ...(foot ?? [])].find((i) => i.href === brandHref);
   return (
-    <div className={`px-app${rail ? ' px-app--rail' : ''}`}>
+    <div className={`px-app${rail ? ' px-app--rail' : ''}${fold ? ' px-app--fold' : ''}`}>
       <IconSprite />
+      {/* The slot is what the page sees: a rail's width whenever the sidebar is
+          shut, so opening it from there (a peek) floats it over the page instead
+          of shoving the page aside. Pinned, the slot is the whole sidebar. */}
+      <div className={`px-sidebar-slot${railSlot ? ' px-sidebar-slot--rail' : ''}`}>
       <aside
+        ref={asideRef}
         className={`px-sidebar${rail ? ' px-sidebar--rail' : ''}${peeking ? ' px-sidebar--peek' : ''}`}
         data-state={rail ? 'rail' : peeking ? 'peek' : 'open'}
         data-pinned={pinned ? 'true' : 'false'}
@@ -544,7 +615,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
               // expanding by hand is pinning: the rail only ever shows unpinned
               onClick={togglePin}
             >
-              <ThresholdMark size={22} />
+              <ThresholdMark size={22} variant="single" />
             </button>
           ) : home !== undefined ? (
             <a
@@ -562,17 +633,18 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
                 }
               }}
             >
-              <ThresholdMark size={22} />
+              <ThresholdMark size={22} variant="single" />
             </a>
           ) : (
-            <span className="px-brand-logo"><ThresholdMark size={22} /></span>
+            <span className="px-brand-logo"><ThresholdMark size={22} variant="single" /></span>
           )}
           <span className="px-brand-lbl">{brand}</span>
           {/* The pin is the sidebar's only control, and it belongs to a sidebar
               that is SHOWING: pressed, it holds it expanded; released, it lets
               it fold to the rail. A rail carries none — it is opened by resting
               on it or by pressing the mark. */}
-          {!rail && (
+          {/* …and none on a screen that folds it: the screen, not the pin, decides there */}
+          {!rail && !fold && (
             <div className="px-sidebar-ctl">
               <button
                 className={`px-btn px-btn--icon px-pin-toggle${pinned ? ' px-pin-toggle--on' : ''}`}
@@ -610,6 +682,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
           <div className="px-sidebar-actions">{footer}</div>
         </div>
       </aside>
+      </div>
       <div className="px-shell">
         <header className="px-topbar" ref={barRef}>
           {/* the collapse control used to live here; it belongs to the thing it
@@ -634,7 +707,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
             {/* no avatar here: the account lives in the sidebar's foot, once */}
           </div>
         </header>
-        <main className="px-content">
+        <main className={`px-content${bleed ? ' px-content--bleed' : ''}`}>
           <PageHeadSlot.Provider value={headSlot}>
             <PageActionsSlot.Provider value={actionsSlot}>{children}</PageActionsSlot.Provider>
           </PageHeadSlot.Provider>

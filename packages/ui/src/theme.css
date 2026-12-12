@@ -91,171 +91,59 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
    sign-out) rode down out of sight on any tall screen. `dvh` after `vh` so a
    mobile browser's collapsing chrome does not clip it. */
 .px-app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
-/* `--px-rail-ms` is the beat the whole collapse moves on — width, labels, the
-   spacing of every row — and `--px-rail-ease` is its curve. Declared here so a
-   change reaches all of them at once; a rail that moved on two different curves
-   would stop reading as one object.
-   The curve is the house standard (same as the journal's lock fold): off the
-   mark quickly, then a long settle. `ease` spends its first frames almost
-   stationary, which at 140ms is most of the movement — the sidebar appeared to
-   hesitate and then arrive all at once. Same duration, the weight just moved to
-   the front. */
+/* ── the sidebar: the canvas redesign (mockup A) ──
+   One column that folds to a 52px rail of icons and opens again when you rest on
+   it. It moves as one object: width, padding, labels and headings all on the same
+   beat (`--px-rail-ms`) and the same curve (`--px-rail-ease`), declared on the
+   app so the slot below moves with it.
+   Shut, the sidebar sits in a rail-wide SLOT (Layout.tsx), so opening it from
+   there floats it over the page with a shadow instead of shoving the page aside;
+   pinned, the slot is the whole sidebar and the page sits beside it. Its active
+   row keeps the house blue. */
+.px-app { --px-rail-ms: 160ms; --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1); }
+.px-sidebar-slot { position: relative; z-index: 30; flex: none; width: 211px; transition: width var(--px-rail-ms) var(--px-rail-ease); }
+.px-sidebar-slot--rail { width: 52px; }
+.px-sidebar-slot--rail > .px-sidebar { position: absolute; inset: 0 auto 0 0; }
 .px-sidebar {
-  --px-rail-ms: 140ms;
-  --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  width: 211px; flex: none; display: flex; flex-direction: column;
+  width: 211px; height: 100%; display: flex; flex-direction: column; overflow: hidden;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
-  transition: width var(--px-rail-ms) var(--px-rail-ease);
+  transition: width var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease), box-shadow var(--px-rail-ms) var(--px-rail-ease);
 }
-/* `min-height` holds the row open across the one change here that is structural
-   rather than styled: the rail renders no pin and no chevron at all, and those
-   buttons (16px glyph + 5px padding = 26px) are what the open row is as tall as.
-   Without it the brand shrinks by 4px the moment it collapses and takes every
-   icon under it along. 26 + the row's own 2/10 padding. */
-.px-brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 10px; min-height: 38px; font-weight: 650; font-size: 14px; letter-spacing: 0.1px; }
+/* the rail: a 16px glyph centred in a 32px row, inside 8px of gutter */
+.px-sidebar--rail { width: 52px; padding-left: 8px; padding-right: 8px; }
+/* opened from the rail it is floating over the page for a moment, and says so */
+.px-sidebar--peek { box-shadow: 12px 0 30px -18px rgba(16,24,40,.3); }
 
-/* Collapsed rail: icons + badges only, labels become tooltips. The width is
-   DERIVED from the icon rather than a round number — a 16px glyph inside a
-   square hit target (kept at/above the 24px WCAG 2.2 minimum) plus a hair of
-   sidebar padding. Nothing in here is wider than that, so the rail is exactly
-   as wide as the icons need. */
-.px-sidebar--rail {
-  --px-rail-ic: 16px;   /* the glyph */
-  --px-rail-ring: 9px;  /* hit area around it → 34px square */
-  --px-rail-pad: 3px;   /* sidebar gutter */
-  width: calc(var(--px-rail-ic) + 2 * var(--px-rail-ring) + 2 * var(--px-rail-pad));
-  padding-left: var(--px-rail-pad);
-  padding-right: var(--px-rail-pad);
-}
-/* Rail: just the mark. Its controls are not rendered at all — resting the
-   pointer here is what opens it. */
-/* ── collapsing and expanding, as one movement ──
-   Everything below runs on the SAME duration as the sidebar's own width, so the
-   thing reads as one object changing shape rather than a column that resizes
-   while its contents blink out of it.
-   `display: none` is what made that impossible — it cannot be transitioned, so
-   every label vanished on frame one and left the icons sliding through empty
-   space. Nothing here uses it. Labels beside an icon give up their WIDTH,
-   stacked blocks give up their HEIGHT, and both fade while they do.
-   Centring in the rail is done with PADDING rather than `justify-content`:
-   alignment keywords are discrete, so centring would snap on the first frame
-   and throw every icon ~32px sideways before the width had moved at all. The
-   rail's own ring is exactly the padding that centres a 16px glyph in it. */
-/* The gap goes too. A collapsed label still has the gap that separated it from
-   its icon, and the foot CENTRES its rows — so the user row stayed 8px wider
-   than the rail and hung out of the left edge. */
-.px-sidebar--rail .px-brand { padding: 2px 6px 10px; gap: 0; }
+/* `min-height` holds the row open across the pin coming and going (the rail and a
+   folded screen render none). */
+.px-brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; min-height: 38px; white-space: nowrap; transition: padding var(--px-rail-ms) var(--px-rail-ease); }
+/* 8px of rail gutter + 7 = the 22px mark centred in the 52px rail */
+.px-sidebar--rail .px-brand { padding: 2px 7px 12px; }
 
-/* Labels that sit BESIDE something in a row give up their width — collapsing
-   their height instead would leave them still taking the space they need to be
-   read, which is how the user row ended up 17px wider than the rail it lives in. */
+/* Words fade as the column folds, and keep their place while they do, so nothing
+   jumps sideways on the first frame. Gone (and out of the tab order and the a11y
+   tree) only once the fade is done; the rail's links carry the label as their
+   accessible name and tooltip. */
 .px-brand-lbl,
 .px-navlink-lbl,
-.px-sidebar-email {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis; /* the 211px sidebar cuts a long email short */
-  max-width: 200px;
-  transition: opacity var(--px-rail-ms) var(--px-rail-ease), max-width var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
+.px-nav-badge,
+.px-sidebar-email,
+.px-sidebar-actions {
+  transition: opacity var(--px-rail-ms) var(--px-rail-ease), visibility 0s;
 }
 .px-sidebar--rail .px-brand-lbl,
 .px-sidebar--rail .px-navlink-lbl,
-.px-sidebar--rail .px-sidebar-email {
-  opacity: 0;
-  max-width: 0;
-  /* hidden only once it has finished going, so it leaves the a11y tree and the
-     tab order without the fade having nothing to act on */
-  visibility: hidden;
-  transition-delay: 0s, 0s, var(--px-rail-ms);
-}
-
-/* Blocks that occupy a ROW OF THEIR OWN keep that row. They used to collapse
-   downwards (max-height → 0), which is why every icon beneath them slid as the
-   sidebar moved: a group heading taking 32px open and 0px shut drags the whole
-   column up past it, and the foot's actions doing the same pushes the foot down
-   to fill what the nav then grows into. Measured before this rule, the icons
-   moved between -13.8px and +39.2px between the two states.
-   So they fade and go inert, and keep their box. `nowrap` is what makes that
-   box width-INDEPENDENT: left to wrap, a two-word heading becomes two lines at
-   rail width and the shift comes back wearing a different hat. */
-.px-nav-group,
-.px-sidebar-actions {
-  overflow: hidden;
-  white-space: nowrap;
-}
-.px-sidebar--rail .px-nav-group,
+.px-sidebar--rail .px-nav-badge,
+.px-sidebar--rail .px-sidebar-email,
 .px-sidebar--rail .px-sidebar-actions {
-  visibility: hidden;
-}
-/* The actions fade as a block — nothing is drawn in their place. */
-.px-sidebar-actions { transition: opacity var(--px-rail-ms) var(--px-rail-ease), visibility 0s; }
-.px-sidebar--rail .px-sidebar-actions { opacity: 0; transition-delay: 0s, var(--px-rail-ms); }
-/* The heading fades by COLOUR, not opacity, because a rule is drawn in its
-   place and `opacity` would take that with it: opacity establishes a group, and
-   nothing inside one — pseudo-element included — can be more opaque than the
-   group is. `visibility` has no such rule, which is why the mark below can
-   simply assert itself back. Costs nothing: the heading is bare text. */
-.px-nav-group { transition: color var(--px-rail-ms) var(--px-rail-ease), visibility 0s; }
-.px-sidebar--rail .px-nav-group { color: transparent; transition-delay: 0s, var(--px-rail-ms); }
-
-/* …and in the space the heading leaves behind, a rule takes its place. The gap
-   has to stay (it is what holds the icons still), so this is what stops it
-   reading as a dead band: the groups are still separated, just by a mark
-   instead of a word. Drawn as the heading's own pseudo-element so it inherits
-   the heading's box — no extra node, and nothing new in the DOM for the rail to
-   keep aligned.
-   It fades in as the word fades out, on the same beat and the same curve, and
-   it is short on purpose: inset by the heading's 8px margins it comes to ~18px
-   in a 40px rail, which reads as a segment between groups rather than a line
-   ruled across the whole thing. `visibility` has to be re-asserted because the
-   parent turns itself inert once the fade is done, and that inherits. */
-.px-nav-group { position: relative; }
-.px-nav-group::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  /* Centred in the GAP, which is not the same as centred in the heading: the
-     heading wears 14px of margin above and 4px below, so its own middle sits
-     5px — half that difference — below the middle of the space between the two
-     icons either side. Measured at +5 before this correction. */
-  top: calc(50% - 5px);
-  height: 1px;
-  background: var(--px-border-2);
   opacity: 0;
-  transition: opacity var(--px-rail-ms) var(--px-rail-ease);
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, var(--px-rail-ms);
 }
-.px-sidebar--rail .px-nav-group::after { opacity: 1; visibility: visible; }
-@media (prefers-reduced-motion: reduce) { .px-nav-group::after { transition: none; } }
-
-/* A note on the last half pixel: the rail's width formula counts the ring and the
-   gutter but not the 1px border, so the content box is 33 where the ring assumes
-   34, and a symmetrically padded glyph sits 0.5px right of true centre.
-   `justify-content` did not have that error — but it is a discrete keyword, so it
-   applied on the FIRST frame, while the label was still full width, throwing
-   every icon ~70px sideways before the sidebar had begun to move. Half a pixel
-   is the better trade, and it is invisible. */
-
-/* The rows the labels sat in re-space themselves over the same beat — but only
-   SIDEWAYS. Every vertical value here is the same in both states, so a row is
-   exactly as tall collapsed as it is open and nothing below it moves. The rail
-   override therefore changes the gap and nothing else: the base row's 9px of
-   horizontal padding is already the ring that centres a 16px glyph in the rail
-   (40px wide − 6px gutter − 18px padding = the glyph exactly), so there was
-   never anything to re-pad. It used to set `padding: 9px` and `margin: 2px 0`
-   against the base's `6px 9px` / `1px 0`, which made every rail row 8px taller
-   than its open self and walked the icons down the column. */
-.px-brand,
-.px-navlink,
-.px-sidebar-user { transition: gap var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease), margin var(--px-rail-ms) var(--px-rail-ease); }
-.px-sidebar--rail .px-navlink { gap: 0; position: relative; }
-/* the count rides the icon's top-right corner; it is the one thing that would
-   otherwise dictate a wider rail. */
-.px-sidebar--rail .px-nav-badge { position: absolute; top: 0; right: 0; margin: 0; font-size: 9px; font-weight: 640; padding: 0 3px; min-width: 13px; text-align: center; line-height: 13px; border-radius: 7px; }
-.px-sidebar--rail .px-sidebar-user { padding: 7px 4px 3px; gap: 0; }
-.px-sidebar--rail .px-sidebar-foot { align-items: center; }
-.px-sidebar-actions { display: flex; flex-direction: column; gap: 4px; }
+.px-brand-lbl, .px-navlink-lbl, .px-sidebar-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-sidebar-actions { display: flex; flex-direction: column; gap: 4px; overflow: hidden; white-space: nowrap; }
 /* The sidebar's own controls, at the trailing edge of the brand row. These are
    chrome rather than content, so they shed the button chassis and only take a
    background on hover. Compound selectors throughout: the generic `.px-btn` is
@@ -266,13 +154,9 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 /* pinned reads as a held-down button, not merely a tinted glyph */
 .px-sidebar-ctl .px-pin-toggle--on,
 .px-sidebar-ctl .px-pin-toggle--on:hover { color: var(--px-blue); background: var(--px-blue-bg); }
-/* A peeked-open sidebar is floating over the page for a moment, so it says so
-   with a shadow — otherwise it looks identical to the pinned one it is not. */
-.px-sidebar--peek { box-shadow: var(--px-shadow-pop); }
 @media (prefers-reduced-motion: reduce) {
-  .px-sidebar, .px-brand, .px-navlink, .px-sidebar-user,
-  .px-brand-lbl, .px-navlink-lbl,
-  .px-nav-group, .px-sidebar-email, .px-sidebar-actions { transition: none; }
+  .px-sidebar-slot, .px-sidebar, .px-brand, .px-navlink, .px-nav-group, .px-sidebar-foot, .px-sidebar-user,
+  .px-brand-lbl, .px-navlink-lbl, .px-nav-badge, .px-nav-dot, .px-sidebar-email, .px-sidebar-actions { transition: none; }
 }
 /* The Threshold mark itself, no badge behind it: the doors are the logo, and a
    tile around them would put a second shape in the corner. Still a 22px box, so
@@ -317,17 +201,29 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
 }
-.px-nav-group { margin: 14px 8px 4px; font-size: 10.5px; font-weight: 640; letter-spacing: 0.7px; color: var(--px-faint); text-transform: uppercase; }
-.px-navlink { display: flex; align-items: center; gap: 9px; padding: 6px 9px; margin: 1px 0; border-radius: 7px; color: var(--px-text-dim); text-decoration: none; font-size: 13px; font-weight: 480; cursor: pointer; }
-.px-navlink .px-ic { width: 16px; height: 16px; color: var(--px-faint); }
+/* Section headings: quiet sentence-case labels. On the rail each one closes to a
+   10px gap between its groups and fades; opening, it grows back on the same beat,
+   so the icons glide down rather than jump. */
+.px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) var(--px-rail-ease), height var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
+.px-sidebar--rail .px-nav-group { opacity: 0; height: 10px; padding: 0 8px; }
+.px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: padding var(--px-rail-ms) var(--px-rail-ease), background-color 120ms ease-out, color 120ms ease-out; }
+.px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
+.px-navlink-lbl { flex: 1 1 auto; }
 .px-navlink:hover { background: var(--px-surface-2); color: var(--px-text); }
-.px-navlink--active { background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 560; }
+/* the page you are on: the house blue, as before */
+.px-navlink--active, .px-navlink--active:hover { background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 560; }
 .px-navlink--active .px-ic { color: var(--px-blue); }
-.px-nav-badge { margin-left: auto; font-size: 11px; font-weight: 580; color: var(--px-text-dim); background: var(--px-surface-2); border-radius: 9px; padding: 1px 7px; }
+/* rail: 10px either side of the glyph fills the 36px row exactly */
+.px-sidebar--rail .px-navlink { padding: 0 10px; }
+.px-nav-badge { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; }
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
-.px-sidebar-foot { border-top: 1px solid var(--px-border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
-.px-sidebar-user { display: flex; align-items: center; gap: 8px; padding: 7px 9px 3px; font-size: 12px; color: var(--px-text-dim); }
+/* an alert keeps a dot on the rail, where its count has folded away */
+.px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; transition: opacity var(--px-rail-ms) var(--px-rail-ease); }
+.px-sidebar--rail .px-nav-dot { opacity: 1; }
+.px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; transition: margin var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
+.px-sidebar--rail .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
+.px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners
    rounded (4px tangent arcs). `polygon()` cannot round a corner, so this is a
    path in px for the 24px box — change the size and the path must be
@@ -435,6 +331,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-sync-chip--syncing .px-dot { background: var(--px-amber); animation: px-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .px-sync-chip--syncing .px-dot { animation: none; } }
 .px-content { flex: 1; overflow: auto; overscroll-behavior: none; padding: 20px 26px 40px; }
+/* A screen that runs edge to edge under the top bar (the roadmap canvas): the
+   page area becomes a frame for it, with no padding and nothing of its own to
+   scroll — the screen pans inside itself. */
+.px-content--bleed { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.px-content--bleed > #px-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 
 /* global running-timer pill in the topbar (D7). Brand: the running timer IS
    "now", so the pill is solid blue with the filled-door glyph — the one place
@@ -5068,3 +4969,286 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
   .px-pj-chip, .px-pj-card, .px-pj-land-arc, .px-pj-land-node, .px-pj-tl-span, .px-pjd-track > span, .px-pjd-tag-in { transition: none; }
   .px-pj-tl-now-mark { animation: none; }
 }
+
+/* --- Plan › Roadmap, the canvas (components/RoadmapFlow, screens/Roadmap) ----------------
+   The roadmap IS the page. The sidebar folds to its rail on this screen (resting on it
+   opens it over the board), the top bar stays, and below it the board runs edge to edge.
+   Everything else floats over the board on small islands: which roadmap and how far
+   along (top left), whether it is reaching its vision (top right), how you look at it and
+   what you add (the dock), and where you are (zoom + minimap). Details slide in as a sheet
+   over the right edge, and the board pans so the picked card stays in view. */
+.px-content--bleed .px-rm-screen { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.px-rm-screen--empty { padding: 20px 26px 40px; overflow: auto; }
+.px-content--bleed .px-rm-detail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.px-rb.px-cv {
+  --px-cv-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --px-cv-float: 0 1px 2px rgba(16,24,40,.06), 0 10px 30px -12px rgba(16,24,40,.22);
+  display: block; flex: 1 1 auto; margin: 0; min-height: 0; overflow: hidden; background: var(--px-surface);
+}
+.px-cv-stage { position: absolute; inset: 0; display: flex; flex-direction: column; }
+/* the board: no frame of its own, scrollbars hidden (drag, the wheel or the minimap move it) */
+.px-cv .px-rf-scroll { position: absolute; inset: 0; box-sizing: border-box; max-height: none; padding: 64px 24px 80px 20px; scrollbar-width: none; scrollbar-gutter: auto; cursor: grab; }
+.px-cv .px-rf-scroll::-webkit-scrollbar, .px-cv-other::-webkit-scrollbar { display: none; }
+.px-cv--sheet .px-rf-scroll, .px-cv--sheet .px-cv-other { padding-right: 400px; }
+.px-cv .px-rf-wrap { margin: 0; }
+.px-cv .px-rf-board--picking, .px-cv .px-rf-board--picking .px-rf-body { cursor: crosshair; }
+.px-cv-other.px-rb-other { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; max-height: none; padding: 64px 24px 80px; scrollbar-width: none; scrollbar-gutter: auto; }
+
+/* an island */
+.px-cv-isl {
+  position: absolute; z-index: 10; box-sizing: border-box; display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 6px;
+  background: rgba(255,255,255,.9); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
+  border: 1px solid rgba(14,23,38,.08); border-radius: 14px; box-shadow: var(--px-cv-float);
+  transition: left .32s var(--px-cv-ease), right .32s var(--px-cv-ease), transform .32s var(--px-cv-ease), opacity .2s;
+}
+.px-cv-div { flex: none; width: 1px; height: 22px; margin: 0 4px; background: var(--px-border); }
+.px-cv-ib { flex: none; width: 30px; height: 30px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--px-text-dim); cursor: pointer; transition: background .12s, color .12s; }
+.px-cv-ib:hover:not(:disabled) { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-ib:disabled { opacity: .35; cursor: default; }
+.px-cv-ib[aria-pressed='true'], .px-cv-ib[aria-expanded='true'] { background: var(--px-ink); color: #fff; }
+.px-cv-ib[aria-expanded='true']:hover { background: var(--px-ink); color: #fff; }
+.px-cv-ib .px-ic { width: 16px; height: 16px; }
+.px-cv-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 13px; border: 1px solid var(--px-border-2); border-radius: 9px; background: var(--px-surface); font: inherit; font-size: 13.5px; font-weight: 500; color: var(--px-ink); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+.px-cv-btn:hover:not(:disabled) { border-color: var(--px-faint); }
+.px-cv-btn:disabled { opacity: .45; cursor: default; }
+.px-cv-btn .px-ic { width: 15px; height: 15px; }
+.px-cv-btn--ink { border-color: var(--px-ink); background: var(--px-ink); color: #fff; }
+.px-cv-btn--ink:hover:not(:disabled) { border-color: #1d2840; background: #1d2840; }
+.px-cv-btn--quiet { border-color: transparent; background: transparent; color: var(--px-text-dim); }
+.px-cv-btn--quiet:hover:not(:disabled) { border-color: transparent; background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-btn--sm { height: 28px; padding: 0 10px; gap: 5px; border-radius: 8px; font-size: 12.5px; }
+.px-cv-btn--sm .px-ic { width: 13px; height: 13px; }
+.px-cv-seg { flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--px-surface-2); }
+.px-cv-seg button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--px-text-dim); white-space: nowrap; cursor: pointer; }
+.px-cv-seg button:hover { color: var(--px-ink); }
+.px-cv-seg button[aria-checked='true'] { background: var(--px-surface); color: var(--px-ink); box-shadow: 0 1px 2px rgba(16,24,40,.1), 0 0 0 1px rgba(16,24,40,.03); }
+.px-cv-seg .px-ic { width: 14px; height: 14px; }
+.px-cv-seg--ic button { width: 30px; padding: 0; justify-content: center; }
+
+/* top left: which roadmap, and how far along */
+/* the top islands sit above the details sheet, so what drops from them is never under it */
+.px-cv-id { left: 14px; top: 12px; z-index: 14; padding-left: 4px; }
+.px-cv-rm { display: flex; align-items: center; gap: 10px; height: 38px; max-width: 380px; padding: 0 10px 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: var(--px-ink); cursor: pointer; }
+.px-cv-rm:hover:not(:disabled), .px-cv-rm[aria-expanded='true'] { background: var(--px-surface-2); }
+.px-cv-rm:disabled { cursor: default; }
+.px-cv-rm-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.px-cv-rm-t small { font-size: 11px; color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-cv-rm-t b { font: 600 15px var(--px-font-display, var(--px-font)); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-cv-rm > .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-faint); }
+.px-cv-pct { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font: 600 13px var(--px-font-mono, ui-monospace, monospace); color: var(--px-ink); }
+
+/* top right: whether it reaches its vision */
+.px-cv-status { right: 14px; top: 12px; z-index: 14; }
+.px-cv-truth { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; cursor: pointer; }
+.px-cv-truth:hover { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-truth b { font-weight: 600; color: var(--px-ink); }
+.px-cv-pents { display: inline-flex; gap: 3px; }
+.px-cv-pents > span { display: inline-flex; }
+.px-cv-stats { display: flex; gap: 14px; padding: 0 8px; font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; }
+.px-cv-stats b { margin-right: 3px; font: 600 14px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+.px-cv-warn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--px-rf-amber-brd); border-radius: 9px; background: var(--px-rf-amber-bg); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-rf-amber-ink); cursor: pointer; }
+.px-cv-warn:hover, .px-cv-warn[aria-expanded='true'] { border-color: var(--px-rf-amber-line); }
+@media (max-width: 1240px) { .px-cv-stats > span:nth-child(n+3) { display: none; } }
+@media (max-width: 1080px) { .px-cv-stats, .px-cv-stats + .px-cv-div { display: none; } }
+
+/* an outcome's ring: an outline pentagon that fills as its projects finish */
+.px-cv-oring { flex: none; overflow: visible; }
+.px-cv-oring-o { fill: none; stroke: var(--px-ink); stroke-width: .17; stroke-linejoin: round; }
+.px-cv-oring-in { fill: var(--px-ink); }
+.px-cv-oring--done .px-cv-oring-o { fill: var(--px-ok); stroke: var(--px-ok); }
+.px-cv-oring--warn .px-cv-oring-o { stroke: var(--px-rf-amber-line, #d9a24a); stroke-dasharray: .32 .22; }
+
+/* the dock: how you look at it, and what you add */
+.px-cv-dock { left: 50%; bottom: 14px; transform: translateX(-50%); }
+.px-cv--sheet .px-cv-dock { left: calc((214px + 100% - 386px) / 2); }
+.px-cv-views button { width: 34px; padding: 0; justify-content: center; }
+.px-cv-views button[aria-checked='true'] { width: auto; padding: 0 11px 0 9px; }
+.px-cv-views button span { display: none; }
+.px-cv-views button[aria-checked='true'] span { display: inline; }
+.px-cv-dock .px-cv-btn { height: 34px; }
+.px-cv--sheet .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) { width: 34px; padding: 0; }
+.px-cv--sheet .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) span { display: none; }
+@media (max-width: 1180px) {
+  .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) { width: 34px; padding: 0; }
+  .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) span { display: none; }
+}
+
+/* bottom left: where you are */
+.px-cv-zoom { left: 14px; bottom: 14px; gap: 2px; }
+.px-cv-z { min-width: 46px; height: 30px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; font: 500 12px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); text-align: center; cursor: pointer; }
+.px-cv-z:hover { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-mmisl { left: 14px; bottom: 70px; height: auto; padding: 6px; animation: px-cv-rise .22s var(--px-cv-ease); }
+.px-cv-mm { position: relative; overflow: hidden; border-radius: 9px; background: #f7f8fa; cursor: pointer; }
+.px-cv-mm svg { display: block; }
+.px-cv-mm-vp { position: absolute; box-sizing: border-box; border: 1.5px solid var(--px-accent); border-radius: 3px; background: rgba(36,89,230,.06); pointer-events: none; }
+@keyframes px-cv-rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* popovers hang from their island */
+.px-cv-popwrap { position: relative; display: flex; align-items: center; }
+.px-cv-pop {
+  position: absolute; top: calc(100% + 10px); left: -4px; z-index: 30; box-sizing: border-box; max-height: calc(100vh - 150px); overflow: auto;
+  border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface);
+  box-shadow: 0 16px 40px -12px rgba(14,23,38,.28), 0 1px 2px rgba(14,23,38,.05);
+  animation: px-cv-pop-in .16s var(--px-cv-ease);
+}
+.px-cv-pop--end { left: auto; right: -6px; }
+@keyframes px-cv-pop-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+.px-cv-menu { min-width: 220px; padding: 5px; }
+.px-cv-mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13.5px; color: var(--px-text); text-align: left; white-space: nowrap; cursor: pointer; }
+.px-cv-mi:hover { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-mi .px-ic { flex: none; width: 15px; height: 15px; color: var(--px-text-dim); }
+.px-cv-mi--danger, .px-cv-mi--danger .px-ic { color: var(--px-red); }
+.px-cv-mi--danger:hover { background: var(--px-red-bg); color: var(--px-red); }
+.px-cv-mi[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
+.px-cv-mi-note { margin-top: -4px; padding: 2px 10px 6px 35px; font-size: 11.5px; color: var(--px-faint); white-space: normal; }
+.px-cv-msep { height: 1px; margin: 5px 4px; background: var(--px-border); }
+.px-cv-sw { position: relative; flex: none; width: 26px; height: 15px; margin-left: auto; border-radius: 8px; background: var(--px-border-2); transition: background .14s; }
+.px-cv-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: left .14s var(--px-cv-ease); }
+[aria-pressed='true'] > .px-cv-sw { background: var(--px-ink); }
+[aria-pressed='true'] > .px-cv-sw::after { left: 13px; }
+
+/* the switcher: every roadmap, grouped by vision */
+.px-cv-rs { width: 360px; box-sizing: border-box; padding: 6px; }
+.px-cv-rs-grp + .px-cv-rs-grp { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--px-border); }
+.px-cv-rs-gh { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--px-text-dim); }
+.px-cv-rs-gh > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-cv-rs-gh small { font-weight: 500; color: var(--px-faint); white-space: nowrap; }
+.px-cv-rs-gh .px-cv-ib { width: 26px; height: 26px; margin-left: auto; }
+.px-cv-rs-gh .px-cv-ib .px-ic { width: 14px; height: 14px; }
+.px-cv-rs-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; font: inherit; color: var(--px-ink); text-align: left; cursor: pointer; }
+.px-cv-rs-row:hover, .px-cv-rs-row--on { background: var(--px-surface-2); }
+.px-cv-rs-row b { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-cv-rs-row--implicit b { font-style: italic; color: var(--px-text-dim); }
+.px-cv-rs-row small { font: 500 11.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-cv-rs-meter { flex: none; width: 46px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--px-surface-2); }
+.px-cv-rs-row:hover .px-cv-rs-meter, .px-cv-rs-row--on .px-cv-rs-meter { background: #e3e7ed; }
+.px-cv-rs-meter i { display: block; height: 100%; border-radius: 2px; background: var(--px-rm-pc, var(--px-accent)); }
+.px-cv-rs-ck { flex: none; width: 16px; display: inline-flex; color: var(--px-accent); }
+.px-cv-rs-ck .px-ic { width: 16px; height: 16px; }
+.px-cv-rs-none { padding: 6px 8px 8px; font-size: 12.5px; color: var(--px-faint); }
+.px-cv-rs-new { display: flex; gap: 6px; padding: 4px 8px 8px; }
+.px-cv-rs-new .px-input { flex: 1 1 auto; min-width: 0; height: 32px; }
+.px-cv-rs-new .px-cv-btn { height: 32px; }
+.px-cv-rs-foot { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 4px 2px; border-top: 1px solid var(--px-border); }
+.px-cv-rs-count { flex: 1 1 auto; padding-left: 4px; font-size: 11.5px; color: var(--px-faint); }
+
+/* the warnings */
+.px-cv-warnpop { width: 380px; box-sizing: border-box; padding: 6px; }
+.px-cv-warnpop-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px; font-size: 13px; color: #7a3e00; }
+.px-cv-warnrow { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; color: var(--px-text); text-align: left; cursor: pointer; }
+.px-cv-warnrow:hover { background: var(--px-rf-amber-bg); }
+.px-cv-warnrow > span:nth-of-type(1) { flex: 1 1 auto; min-width: 0; }
+.px-cv-warnact { flex: none; font-size: 12.5px; font-weight: 600; color: var(--px-accent); white-space: nowrap; }
+
+/* the link tool's banner, the chain under the pointer, an empty board */
+.px-cv-pick { position: absolute; z-index: 9; left: 50%; top: 70px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 14px; border-radius: 18px; background: var(--px-ink); color: #fff; font-size: 13px; white-space: nowrap; box-shadow: var(--px-cv-float); animation: px-cv-pop-in .16s var(--px-cv-ease); }
+.px-cv-pick .px-ic { width: 14px; height: 14px; }
+.px-cv-pick button { height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: rgba(255,255,255,.16); font: inherit; font-size: 12.5px; color: #fff; cursor: pointer; }
+.px-cv-pick button:hover { background: rgba(255,255,255,.26); }
+.px-cv-trace { position: absolute; z-index: 9; left: 50%; bottom: 72px; max-width: min(640px, calc(100% - 480px)); margin: 0; padding: 6px 12px; transform: translate(-50%, 6px); border-radius: 10px; background: rgba(255,255,255,.94); box-shadow: var(--px-cv-float); font-size: 12px; line-height: 1.4; color: var(--px-text-dim); text-align: center; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s var(--px-cv-ease); }
+.px-cv-trace--on { opacity: 1; transform: translate(-50%, 0); }
+.px-cv-trace:empty { padding: 0; }
+.px-cv-empty { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 40px; pointer-events: none; }
+.px-cv-empty > div { max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; pointer-events: auto; }
+.px-cv-empty h3 { margin: 6px 0 0; font: 600 20px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+.px-cv-empty p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--px-text-dim); }
+.px-cv-empty-row { display: flex; gap: 8px; margin-top: 6px; }
+.px-cv .px-rf-toast { position: absolute; bottom: 84px; }
+
+/* the details sheet */
+.px-cv-sheet {
+  position: absolute; z-index: 12; top: 70px; right: 14px; bottom: 14px; width: 372px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid rgba(14,23,38,.08); border-radius: 16px; background: var(--px-surface);
+  box-shadow: 0 1px 2px rgba(14,23,38,.06), 0 30px 70px -24px rgba(14,23,38,.35);
+  transform: translateX(calc(100% + 28px)); opacity: 0; visibility: hidden;
+  transition: transform .34s var(--px-cv-ease), opacity .22s, visibility 0s linear .34s;
+}
+.px-cv--sheet .px-cv-sheet { transform: none; opacity: 1; visibility: visible; transition: transform .34s var(--px-cv-ease), opacity .22s, visibility 0s; }
+.px-cv-sheet-in { flex: 1 1 auto; min-height: 0; overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; padding: 16px 20px 26px; }
+.px-cv-sheet .px-rf-sec { padding-top: 14px; }
+.px-cv-sheet .px-rf-sec-head { font-size: 12.5px; color: var(--px-ink); }
+.px-cv-vis .px-rf-vision-title { display: flex; align-items: center; gap: 9px; font-size: 18px; }
+.px-cv-link { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--px-accent); cursor: pointer; }
+.px-cv-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.px-cv-rmtitle { display: block; width: 100%; box-sizing: border-box; margin: 0 0 0 -8px; padding: 2px 7px; border: 1px solid transparent; border-radius: 8px; background: none; font: 600 18px/1.25 var(--px-font-display, var(--px-font)); letter-spacing: -.01em; color: var(--px-ink); }
+input.px-cv-rmtitle:hover { border-color: var(--px-border); }
+input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
+.px-cv-sheet .px-rf-textarea { margin-top: 6px; }
+.px-cv-ocards { display: flex; flex-direction: column; gap: 6px; }
+.px-cv-ocard { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 11px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); font: inherit; font-size: 13px; color: var(--px-ink); text-align: left; cursor: pointer; }
+.px-cv-ocard:hover { border-color: var(--px-border-2); box-shadow: var(--px-shadow); }
+.px-cv-ocard b { flex: 1 1 auto; min-width: 0; font-weight: 500; }
+.px-cv-ocard small { font: 500 11px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-cv-ocard--gap { border-style: dashed; border-color: var(--px-rf-amber-line); background: var(--px-rf-amber-bg); }
+.px-cv-ocard--gap small { color: var(--px-rf-amber-ink); }
+.px-cv-msrow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 13px; color: var(--px-text); text-align: left; cursor: pointer; }
+.px-cv-msrow:hover { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-msrow .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-text-dim); }
+.px-cv-msrow > span:first-of-type { flex: 1 1 auto; min-width: 0; }
+.px-cv-lay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.px-cv-lay button { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); font: inherit; font-size: 12px; line-height: 1.4; color: var(--px-text-dim); text-align: left; cursor: pointer; }
+.px-cv-lay button b { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--px-ink); }
+.px-cv-lay button b .px-ic { width: 14px; height: 14px; }
+.px-cv-lay button:hover { border-color: var(--px-border-2); }
+.px-cv-lay button[aria-pressed='true'] { border-color: var(--px-ink); box-shadow: inset 0 0 0 1px var(--px-ink); }
+
+/* milestones on the board: a dashed gate after the step its projects end on, with its flag */
+.px-rf-layer { position: absolute; left: 0; }
+.px-rf-gate { position: absolute; z-index: 1; width: 0; border-left: 1.5px dashed rgba(14,23,38,.22); pointer-events: none; }
+.px-rf-gate-flag { position: absolute; z-index: 4; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border: 1px solid var(--px-border-2); border-radius: 11px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; font-size: 11.5px; font-weight: 600; color: var(--px-ink); white-space: nowrap; cursor: pointer; }
+.px-rf-gate-flag .px-ic { width: 12px; height: 12px; }
+.px-rf-gate-flag:hover { border-color: var(--px-faint); }
+.px-rf-gate-flag--block { border-color: var(--px-rf-amber-brd); background: var(--px-rf-amber-bg); color: var(--px-rf-amber-ink); }
+.px-rf-gate-flag--done { color: var(--px-ok); }
+.px-rf-gate-flag--sel { border-color: var(--px-accent); color: var(--px-accent); box-shadow: 0 0 0 1px var(--px-accent); }
+/* the link tool: the project picked first */
+.px-rf-card--from .px-rf-body, .px-rf-fcard.px-rf-card--from .px-rf-body { border-color: var(--px-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--px-accent) 28%, transparent), var(--px-shadow-pop); }
+
+@media (prefers-reduced-motion: reduce) {
+  .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after { transition: none; }
+  .px-cv-pop, .px-cv-pick, .px-cv-mmisl { animation: none; }
+}
+
+/* --- Plan › Projects › Outline and List (components/ProjectOutlineList) -------------------
+   Every project after the filters: the tree (vision → roadmap → outcome → project) and a
+   table, as the roadmap mockups drew them for one roadmap. */
+.px-pj-ov { min-width: 0; margin-top: 12px; padding: 14px 16px 16px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: var(--px-shadow); }
+.px-pj-ov-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 14px; }
+.px-pj-ov-h h3 { margin: 0; font: 600 16px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+.px-pj-ov-h span { font-size: 12.5px; color: var(--px-text-dim); }
+.px-pj-ov-empty { margin: 14px 0 0; font-size: 13px; color: var(--px-faint); }
+.px-pj-ol, .px-pj-ol ul { list-style: none; margin: 0; padding: 0; }
+.px-pj-ol ul { margin-left: 9px; padding-left: 22px; border-left: 1px solid var(--px-border); }
+.px-pj-ol > li + li { margin-top: 10px; }
+.px-pj-ol-r { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; box-sizing: border-box; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13.5px; color: var(--px-text); text-align: left; }
+button.px-pj-ol-r { cursor: pointer; }
+button.px-pj-ol-r:hover { background: var(--px-surface-2); }
+.px-pj-ol-r--sel, button.px-pj-ol-r--sel:hover { background: var(--px-blue-bg); color: var(--px-blue-deep); }
+.px-pj-ol-r b { font-weight: 600; color: var(--px-ink); }
+.px-pj-ol-r .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-text-dim); }
+.px-pj-ol-r small { flex: none; margin-left: auto; font: 500 11px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); white-space: nowrap; }
+.px-pj-ol-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-pj-ol-r--v b { font: 600 14.5px var(--px-font-display, var(--px-font)); }
+.px-pj-ol-r--o b { font: 600 10.5px var(--px-font-mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; }
+.px-pj-ol-r--gap b, .px-pj-ol-r--gap small { color: var(--px-rf-amber-ink, #8a4b00); }
+.px-pj-tbl-wrap { margin: 0 -16px -16px; overflow-x: auto; border-top: 1px solid var(--px-border); }
+.px-pj-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.px-pj-tbl th { position: sticky; top: 0; z-index: 1; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--px-border); background: var(--px-surface); font: 600 10.5px var(--px-font-mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; color: var(--px-text-dim); text-align: left; white-space: nowrap; }
+.px-pj-tbl td { height: 46px; padding: 0 12px; border-bottom: 1px solid #eef0f3; color: var(--px-text); white-space: nowrap; }
+.px-pj-tbl tr:last-child td { border-bottom: 0; }
+.px-pj-tr { cursor: pointer; }
+.px-pj-tr:hover td { background: #f8f9fb; }
+.px-pj-tr:focus-visible { outline: 2px solid var(--px-accent); outline-offset: -2px; }
+.px-pj-tr--sel td, .px-pj-tr--sel:hover td { background: var(--px-blue-bg); }
+.px-pj-td-t span { display: inline-flex; align-items: center; gap: 9px; max-width: 320px; font-weight: 600; color: var(--px-ink); overflow: hidden; text-overflow: ellipsis; }
+.px-pj-td-rm { display: inline-flex; align-items: center; gap: 7px; }
+.px-pj-td-wait { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.px-pj-faint { color: var(--px-faint); }
+.px-pj-num { font: 500 12px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-pj-pbar { display: inline-block; width: 70px; height: 4px; margin-right: 8px; overflow: hidden; border-radius: 2px; background: var(--px-surface-2); vertical-align: middle; }
+.px-pj-pbar i { display: block; height: 100%; background: var(--px-door); }
+.px-pj-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--px-surface-2); font-size: 12px; font-weight: 500; color: var(--px-text-dim); }
+.px-pj-pill--now { background: var(--px-blue-bg); color: var(--px-blue-deep); }
+.px-pj-pill--done { background: #e7f6ec; color: #11823a; }
+.px-pj-pill--wait { background: #f2f3f6; color: var(--px-text-dim); }
+.px-pj-pill--warn { background: #fdf1dd; color: #8a4b00; }

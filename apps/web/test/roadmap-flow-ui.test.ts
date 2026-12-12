@@ -80,21 +80,64 @@ beforeEach(() => installMemoryStorage());
 afterEach(cleanup);
 
 describe('the screen layout', () => {
-  it('heads the roadmap with its vision, what it is realized by, and where it stands', () => {
-    setup({ visionColor: { name: 'blue', hex: '#2563eb' }, top: createElement('nav', { 'data-testid': 'the-picker' }) });
+  it('runs the board edge to edge, with the roadmap’s islands floating over it', () => {
+    setup({ visionColor: { name: 'blue', hex: '#2563eb' }, name: 'Finish the novel', horizon: '12 months' });
     const root = screen.getByTestId('rf');
-    // picker, header card and builder card share the main column; details sit beside them
-    expect(root.querySelector('.px-rb-main [data-testid="the-picker"]')).toBeTruthy();
-    expect(root.querySelector('.px-rb-main .px-rb-hdr')).toBeTruthy();
-    expect(root.querySelector('.px-rb-main [data-testid="rm-views"]')).toBeTruthy();
-    expect(root.querySelector('.px-rb-main [data-testid="rf-inspector"]')).toBeNull();
+    expect(root.className).toContain('px-cv');
+    // the board fills the stage; the islands and the details sheet are beside it, over it
+    expect(root.querySelector('.px-cv-stage [data-testid="rf-board"]')).toBeTruthy();
+    expect(root.querySelector('.px-cv-stage [data-testid="rf-inspector"]')).toBeNull();
+    // top left: which roadmap, under which vision, and how far along
     expect(screen.getByTestId('rm-vision-name').textContent).toBe('Write a novel');
+    expect(screen.getByTestId('rm-switch').textContent).toContain('Write a novel · 12 months');
+    expect(screen.getByTestId('rm-name').textContent).toBe('Finish the novel');
     expect(screen.getByTestId('rm-vision-swatch').dataset.color).toBe('blue');
-    const chips = screen.getByTestId('rf-outcomes');
-    expect(chips.textContent).toContain('Realized when');
-    expect(chips.textContent).toContain('A full draft exists1/2'); // Research is done, Draft act two is not
-    expect(chips.textContent).toContain('A cover people pick upgap');
-    expect(screen.getByTestId('rm-stats').textContent).toBe('Steps to the vision4Projects7Done1In progress2');
+    expect(screen.getByTestId('rm-pct').textContent).toMatch(/^\d+%$/);
+    // top right: whether it reaches its vision, and where it stands
+    expect(screen.getByTestId('rf-outcomes').textContent).toBe('0 of 2 outcomes true');
+    expect(screen.getByTestId('rf-ochip-o-draft').getAttribute('title')).toBe('A full draft exists');
+    expect(screen.getByTestId('rf-ochip-o-cover').querySelector('.px-cv-oring--warn')).toBeTruthy(); // nothing delivers it
+    expect(screen.getByTestId('rm-stats').textContent).toBe('4steps7projects1done2in progress');
+  });
+
+  it('switches roadmaps from the top-left island, and shuts the switcher on Escape', () => {
+    const switcher = vi.fn((close: () => void) => createElement('button', { 'data-testid': 'the-switcher', onClick: close }, 'Other roadmap'));
+    setup({ switcher });
+    const trigger = screen.getByTestId('rm-switch');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByTestId('the-switcher')); // picking one closes it
+    expect(screen.queryByTestId('the-switcher')).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('the-switcher')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('keeps the roadmap’s commands in its ⋯ menu, which can open its details', () => {
+    const menu = vi.fn(({ close, details }: { close: () => void; details: () => void }) =>
+      createElement('button', { 'data-testid': 'menu-details', onClick: () => { close(); details(); } }, 'Roadmap details'),
+    );
+    setup({ menu });
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.click(screen.getByTestId('rm-menu'));
+    fireEvent.click(screen.getByTestId('menu-details'));
+    expect(screen.queryByTestId('menu-details')).toBeNull();
+    expect(panel().dataset.kind).toBe('roadmap');
+  });
+
+  it('keeps the display switches in one menu that stays open while they are flipped', () => {
+    setup();
+    expect(screen.queryByTestId('rf-chain')).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-display'));
+    fireEvent.click(screen.getByTestId('rf-chain'));
+    expect(screen.getByTestId('rf-chain').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('rf-mm')).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-minimap'));
+    expect(screen.getByTestId('rf-minimap').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('rf-mm')).toBeTruthy(); // the minimap, above the zoom island
+    expect(screen.queryByTestId('rf-tidy')).toBeNull(); // Free flow's alone
   });
 
   it('adds a project from the toolbar and hands its name to the details column', async () => {
@@ -110,17 +153,18 @@ describe('the screen layout', () => {
     );
     const { ids } = setup({ renderView });
     const tabs = within(screen.getByRole('radiogroup', { name: 'Roadmap view' })).getAllByRole('radio');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Flow', 'Outline', 'List', 'Order', 'Mind map']);
+    // Outline and List moved to Plan › Projects
+    expect(tabs.map((t) => t.textContent)).toEqual(['Flow', 'Order', 'Mind map']);
     expect(screen.getByTestId('rm-views').dataset.view).toBe('flow');
-    fireEvent.click(screen.getByTestId('rm-view-list'));
-    expect(screen.getByTestId('rm-views').dataset.view).toBe('list');
+    fireEvent.click(screen.getByTestId('rm-view-order'));
+    expect(screen.getByTestId('rm-views').dataset.view).toBe('order');
     expect(screen.queryByTestId('rf-board')).toBeNull();
     expect(screen.queryByTestId('rf-layout-free')).toBeNull(); // the layout bar belongs to Flow
     fireEvent.click(screen.getByTestId('other-view'));
     expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Beta readers');
     expect(screen.getByTestId('other-view').dataset.selected).toBe(ids.p4.id);
     // the choice is remembered, and Flow comes back with the selection intact
-    expect(localStorage.getItem('prisms.roadmap.view')).toBe('list');
+    expect(localStorage.getItem('prisms.roadmap.view')).toBe('order');
     fireEvent.click(screen.getByTestId('rm-view-flow'));
     expect(screen.getByTestId(`rf-card-${ids.p4.id}`).className).toContain('px-rf-card--sel');
   });
@@ -196,11 +240,80 @@ describe('Structured (the default)', () => {
     expect(screen.queryByTestId('rf-gaps')).toBeNull();
   });
 
-  it('opens on the vision, with the roadmap’s outcomes', () => {
-    setup();
+  it('opens with the sheet shut, and opens the roadmap’s details on asking', () => {
+    setup({ horizon: '12 months' });
+    expect(panel().dataset.kind).toBe('none');
+    expect(panel().getAttribute('aria-hidden')).toBe('true');
+    fireEvent.click(screen.getByTestId('rf-details'));
     expect(panel().dataset.kind).toBe('roadmap');
+    expect(panel().getAttribute('aria-hidden')).toBeNull();
+    expect(screen.getByTestId('rf-details').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('rf-vision-title').textContent).toBe('Write a novel');
-    expect(panel().textContent).toContain('A full draft exists');
+    expect(panel().textContent).toContain('Done when every outcome is true0/2');
+    expect(screen.getByTestId('rf-panel-outcome-o-draft').textContent).toContain('1/2'); // Research is done, Draft act two is not
+    expect(screen.getByTestId('rf-panel-outcome-o-cover').textContent).toContain('gap');
+    // the truth button toggles the same sheet
+    fireEvent.click(screen.getByTestId('rf-outcomes'));
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.click(screen.getByTestId('rf-outcomes'));
+    expect(panel().dataset.kind).toBe('roadmap');
+    // and the layout choice in it switches the board
+    fireEvent.click(within(panel()).getByRole('button', { name: /Free flow/ }));
+    expect(screen.getByTestId('rf').dataset.layout).toBe('free');
+  });
+
+  it('slides the sheet in for a pick, and away again on Escape or empty board', () => {
+    const { ids } = setup();
+    fireEvent.click(body(ids.p4.id));
+    expect(panel().dataset.kind).toBe('project');
+    expect(screen.getByTestId('rf').className).toContain('px-cv--sheet');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(panel().dataset.kind).toBe('none');
+    expect(screen.getByTestId('rf').className).not.toContain('px-cv--sheet');
+    // …while shutting it keeps showing what it showed, rather than going blank first
+    expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Beta readers');
+    fireEvent.click(body(ids.p4.id));
+    const scroll = document.querySelector('.px-rf-scroll')!;
+    fireEvent.pointerDown(scroll, { clientX: 10, clientY: 10 });
+    fireEvent.click(scroll, { clientX: 10, clientY: 10 });
+    expect(panel().dataset.kind).toBe('none');
+  });
+
+  it('links two projects with the link tool: the first picked comes first', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-link-tool'));
+    expect(screen.getByTestId('rf-link-tool').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('rf-link-banner').textContent).toContain('Pick the project that has to happen first');
+    fireEvent.click(body(ids.p6.id));
+    expect(screen.getByTestId(`rf-card-${ids.p6.id}`).className).toContain('px-rf-card--from');
+    expect(screen.getByTestId('rf-link-banner').textContent).toContain('Now pick what comes after “Writing habit”');
+    expect(panel().dataset.kind).toBe('none'); // picking for a link is not selecting
+    fireEvent.click(body(ids.p7.id));
+    await flush();
+    expect(actions.createLink).toHaveBeenCalledWith(ids.p6.id, ids.p7.id, 'FS');
+    // Escape puts the tool down
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('rf-link-banner')).toBeNull();
+  });
+
+  it('answers the canvas’s keys', async () => {
+    const { actions } = setup();
+    fireEvent.keyDown(document.body, { key: 'l' });
+    expect(screen.getByTestId('rf-link-banner')).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: 'l' });
+    expect(screen.queryByTestId('rf-link-banner')).toBeNull();
+    fireEvent.keyDown(document.body, { key: '=' });
+    expect(screen.getByTestId('rm-zoom-level').textContent).not.toBe('100%');
+    fireEvent.keyDown(document.body, { key: '0' });
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe('100%');
+    fireEvent.keyDown(document.body, { key: 'p' });
+    await flush();
+    expect(actions.createProject).toHaveBeenCalled();
+    // not while typing, and not with a modifier
+    vi.mocked(actions.createProject).mockClear();
+    fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true });
+    await flush();
+    expect(actions.createProject).not.toHaveBeenCalled();
   });
 });
 
@@ -225,7 +338,7 @@ describe('opening a card in place', () => {
     expect(card.style.getPropertyValue('--px-rf-rows-h')).toBe('34px');
     expect(parseFloat(below.style.top)).toBe(was.top + 34);
     expect(below.style.left).toBe(was.left);
-    expect(panel().dataset.kind).toBe('roadmap'); // opening is not selecting
+    expect(panel().dataset.kind).toBe('none'); // opening is not selecting
     fireEvent.click(chevron(ids.p6.id));
     expect(row(ids.t10.id)).toBeNull();
     expect(parseFloat(below.style.top)).toBe(was.top);
@@ -330,6 +443,7 @@ describe('opening a card in place', () => {
 
   it('opens everything at once, and shuts it again', () => {
     const { ids } = setup();
+    fireEvent.click(screen.getByTestId('rf-display'));
     const all = screen.getByTestId('rf-open-all');
     expect(all.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(all);
@@ -344,7 +458,7 @@ describe('opening a card in place', () => {
     expect(document.querySelector('.px-rf-rows')).toBeNull();
     expect(localStorage.getItem(KEY(ids.r.id))).toBeNull();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
-    expect(screen.queryByTestId('rf-open-all')).toBeNull(); // Structured's alone
+    expect(screen.getByTestId('rf-open-all').getAttribute('aria-disabled')).toBe('true'); // Structured's alone
   });
 
   it('opening everything keeps long lists short', () => {
@@ -352,6 +466,7 @@ describe('opening a card in place', () => {
       for (let i = 0; i < 6; i++) fx.node('task', `Extra ${i}`, fx.ids.p6);
       return [];
     });
+    fireEvent.click(screen.getByTestId('rf-display'));
     fireEvent.click(screen.getByTestId('rf-open-all'));
     expect(screen.getByTestId(`rf-more-${ids.p6.id}`)).toBeTruthy();
   });
@@ -501,8 +616,9 @@ describe('pointing at something', () => {
     point(body(ids.p2.id));
     expect(readout()).toBe('');
     expect(dim(ids.p2.id)).toBe(true); // selection's own dimming
-    fireEvent.click(screen.getByTestId('rf-vision')); // nothing selected
+    fireEvent.click(screen.getByTestId('rf-vision')); // the roadmap's own details: nothing on the board selected
     expect(readout()).not.toBe('');
+    fireEvent.click(screen.getByTestId('rf-display'));
     fireEvent.click(screen.getByTestId('rf-chain'));
     expect(readout()).toBe('');
   });
@@ -781,13 +897,18 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     fireEvent.change(screen.getByTestId('rf-m-add-after'), { target: { value: ids.p6.id } });
     await flush();
 
+    // on the board it is a gate with its flag; the flag opens it
+    expect(screen.getByTestId('rf-gate-ms-1').textContent).toContain('New milestone');
+    fireEvent.click(screen.getByTestId('rf-details'));
+    fireEvent.click(screen.getByTestId('rf-gate-ms-1'));
+    expect(panel().dataset.kind).toBe('milestone');
+
     // Blocking ON by default -> p6 is now waiting/blocked by the milestone
-    const msBar = screen.getByTestId('rf-milestones');
-    const toggle = within(msBar).getByTestId('rf-ms-toggle-ms-1');
+    const toggle = screen.getByTestId('rf-m-blocking');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Waits on 1');
 
-    // Toggle blocking OFF directly on the roadmap -> p6 becomes unblocked immediately
+    // Toggle blocking OFF in its details -> p6 becomes unblocked immediately
     fireEvent.click(toggle);
     await flush();
     expect(toggle.getAttribute('aria-checked')).toBe('false');

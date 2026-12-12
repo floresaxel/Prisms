@@ -1,8 +1,9 @@
 /**
  * Plan › Roadmap's views against the live stack: a seeded roadmap whose projects
  * depend on each other through TASK-level edges (the way Projects › Graph links
- * them) is read from the SYNCED rows as steps of work, a partitioned list, an
- * outline and a mind map — and the chosen view survives a reload.
+ * them) is read from the SYNCED rows as steps of work and a mind map — and the
+ * chosen view survives a reload. Outline and List moved to Plan › Projects, where
+ * they read every project: the same rows show there too.
  *
  * The rules themselves (roll-up, steps, layout) are unit tested in
  * test/roadmap-*.test.ts; this proves they hold on real replicated data.
@@ -34,7 +35,7 @@ async function register(page: Page): Promise<void> {
   await expect(page.getByTestId('sync-state')).toBeVisible();
 }
 
-test('Plan › Roadmap reads one roadmap four ways, by what blocks what', async ({ page }) => {
+test('Plan › Roadmap reads one roadmap by what blocks what, and Projects outlines and lists it', async ({ page }) => {
   await register(page);
 
   //   Finish the novel
@@ -83,7 +84,8 @@ test('Plan › Roadmap reads one roadmap four ways, by what blocks what', async 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'roadmap');
-  await page.getByTestId(`rm-item-${id.r}`).click({ timeout: 30_000 });
+  await page.getByTestId('rm-switch').click({ timeout: 30_000 });
+  await page.getByTestId(`rm-item-${id.r}`).click();
   await expect(page.getByTestId('rm-detail')).toHaveAttribute('data-roadmap', id.r);
   const views = page.getByTestId('rm-views');
   const order = (pid: string) => views.getByTestId(`rm-order-${pid}`);
@@ -91,7 +93,7 @@ test('Plan › Roadmap reads one roadmap four ways, by what blocks what', async 
   // --- Flow (the builder) is the default; Order is one click away: steps from
   //     the synced edges, the rest any time (Flow has its own spec) ---
   await expect(views).toHaveAttribute('data-view', 'flow');
-  await views.getByTestId('rm-view-order').click();
+  await page.getByTestId('rm-view-order').click(); // the dock floats over the board, outside the stage
   await expect(views).toHaveAttribute('data-view', 'order');
   await expect(order(id.p4)).toHaveAttribute('data-step', '2', { timeout: 30_000 });
   await expect(order(id.p1)).toHaveAttribute('data-step', '0');
@@ -107,21 +109,12 @@ test('Plan › Roadmap reads one roadmap four ways, by what blocks what', async 
   await expect(page.getByTestId('rf-p-title')).toHaveValue('Beta readers');
   await expect(page.getByTestId('rf-p-state')).toContainText('Waiting on Draft act two and Revise act one');
 
-  // --- List: can move now · blocked · finished ---
-  await views.getByTestId('rm-view-list').click();
-  await expect(views.getByTestId('rm-list-blocked')).toContainText('Beta readers');
-  await expect(views.getByTestId('rm-list-done')).toContainText('Research');
-  await expect(views.getByTestId('rm-list-open')).toContainText('Draft act two');
-  await expect(views.getByTestId('rm-list-open')).toContainText('Writing habit');
-  await expect(views.getByTestId(`rm-row-${id.p2}`)).toContainText('unblocks Beta readers');
-
-  // --- Outline: a project opens into its tasks ---
-  await views.getByTestId('rm-view-outline').click();
-  await views.getByTestId(`rm-outline-toggle-${id.p2}`).click();
-  await expect(views.getByTestId(`rm-outline-${id.t3}`)).toContainText('Write ch. 11');
+  // --- Outline and List are not on the roadmap any more ---
+  await expect(page.getByTestId('rm-view-outline')).toHaveCount(0);
+  await expect(page.getByTestId('rm-view-list')).toHaveCount(0);
 
   // --- Mind map: the roadmap in the middle, projects on both sides, foldable ---
-  await views.getByTestId('rm-view-map').click();
+  await page.getByTestId('rm-view-map').click();
   await expect(views.getByTestId('rm-map-root')).toContainText('Finish the novel');
   await expect(views.getByTestId(`rm-twig-${id.t3}`)).toBeVisible();
   await views.getByTestId(`rm-fold-${id.p2}`).click();
@@ -130,4 +123,20 @@ test('Plan › Roadmap reads one roadmap four ways, by what blocks what', async 
   // --- the chosen view is remembered across a reload ---
   await page.reload();
   await expect(page.getByTestId('rm-views')).toHaveAttribute('data-view', 'map', { timeout: 30_000 });
+
+  // --- Plan › Projects › List: a row per project, with what it waits on ---
+  await goto(page, 'projects');
+  await page.getByTestId('tab-list').click();
+  const list = page.getByTestId('pj-list');
+  await expect(list.getByTestId(`pj-row-${id.p4}`)).toContainText('Draft act two', { timeout: 30_000 });
+  await expect(list.getByTestId(`pj-row-${id.p4}`)).toContainText('Revise act one');
+  await expect(list.getByTestId(`pj-row-${id.p1}`)).toContainText('Finished');
+
+  // --- …and Outline: vision → roadmap → its projects; the roadmap opens on Plan › Roadmaps ---
+  await page.getByTestId('tab-outline').click();
+  const outline = page.getByTestId('pj-outline');
+  await expect(outline.getByTestId(`pj-outline-vision-${id.v}`)).toContainText('Write a novel');
+  await expect(outline.getByTestId(`pj-outline-${id.p2}`)).toContainText('Draft act two');
+  await outline.getByTestId(`pj-outline-roadmap-${id.r}`).click();
+  await expect(page.getByTestId('rm-detail')).toHaveAttribute('data-roadmap', id.r, { timeout: 30_000 });
 });

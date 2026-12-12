@@ -16,17 +16,14 @@ import { expect, test } from '@playwright/test';
 /** Comfortably inside the page, far from the sidebar. */
 const AWAY = { x: 900, y: 400 };
 /**
- * A stay too short to count as resting — long enough to be a real pause, short
- * enough that the rail must still be shut when it ends.
- *
- * It has to stay well under `PEEK_DELAY_MS` (400ms, `Layout.tsx`), and the two
- * are not linked in code: importing the constant here would drag the browser
- * bundle into a Node-side spec, so this is kept a fraction of it by hand.
- * **Shorten the peek delay again and this has to come down with it** — it was
- * 700ms against a 1500ms delay, which would have silently started asserting the
- * opposite of what it means.
+ * `PEEK_DELAY_MS` in `Layout.tsx`, copied by hand: importing it would drag the
+ * browser bundle into a Node-side spec. The peek is checked against it from
+ * inside the page — when the pointer arrived and when the rail opened — rather
+ * than by waiting some fraction of it out here, which raced CI's latency once
+ * the delay came down to 120ms (and asserted the opposite of what it meant
+ * twice before, at 1500ms and 400ms). Change the delay, change this.
  */
-const PASSING_THROUGH_MS = 200;
+const PEEK_DELAY_MS = 120;
 
 test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open', async ({ page }) => {
   const email = `e2e-sidebar-${Date.now()}@prisms.test`;
@@ -55,14 +52,22 @@ test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open
   await expect(pin).toHaveCount(0); // the mark takes over
   await expect(page.getByTestId('brand-expand')).toBeVisible();
 
-  // --- a pointer passing through must not open it ------------------------
+  // --- a pointer passing through must not open it, but resting does once the
+  //     delay is up: the page notes when the pointer arrived and when it opened
+  await sidebar.evaluate((el) => {
+    const marks: { enter?: number; open?: number } = {};
+    (window as unknown as { __peek: typeof marks }).__peek = marks;
+    el.addEventListener('mouseenter', () => void (marks.enter ??= performance.now()), { once: true });
+    new MutationObserver(() => {
+      if ((el as HTMLElement).dataset.state === 'peek') marks.open ??= performance.now();
+    }).observe(el, { attributes: true, attributeFilter: ['data-state'] });
+  });
   await sidebar.hover();
-  await page.waitForTimeout(PASSING_THROUGH_MS);
-  await expect(sidebar).toHaveAttribute('data-state', 'rail');
-
-  // --- …but resting there does, once the delay is up ---------------------
   await expect(sidebar).toHaveAttribute('data-state', 'peek', { timeout: 5000 });
   await expect(pin).toBeVisible();
+  const { enter, open } = await page.evaluate(() => (window as unknown as { __peek: { enter?: number; open?: number } }).__peek);
+  expect(enter).toBeDefined();
+  expect(open! - enter!).toBeGreaterThanOrEqual(PEEK_DELAY_MS - 5); // a timer may fire a hair early
 
   // --- and it takes itself back when the pointer leaves ------------------
   await page.mouse.move(AWAY.x, AWAY.y);
