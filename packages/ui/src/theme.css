@@ -223,10 +223,10 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--px-fade-top), #000 calc(100% - var(--px-fade-bot)), transparent 100%);
 }
-/* Section headings: quiet sentence-case labels. On the rail each one closes to a
-   10px gap between its groups at once and fades (160ms), as the canvas mockup's do. */
+/* Section headings: quiet sentence-case labels. On the rail they keep their height and only
+   fade (160ms), so every icon sits exactly where its row is once the column opens. */
 .px-nav-group { height: 32px; padding: 14px 8px 5px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--px-faint); transition: opacity var(--px-rail-ms) ease; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { opacity: 0; height: 10px; padding: 0 8px; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { opacity: 0; }
 .px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 .px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
 .px-navlink-lbl { flex: 1 1 auto; }
