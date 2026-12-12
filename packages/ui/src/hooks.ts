@@ -399,6 +399,9 @@ export function useWorklist(now: Instant): WorklistItem[] {
   const blockRows = useMemo(() => rows.schedule_blocks.filter((r) => r['status'] === 'committed'), [rows.schedule_blocks]);
   return useMemo(() => {
     const entries = entryRows.map(toTimeEntry);
+    // while a timer runs, its session so far counts as logged (and every task's
+    // split shares see it), so a task you are clocked into reads as started
+    const liveNow = entries.some((e) => e.ended_at === null && e.deleted_at === null) ? now : undefined;
     const blocksByTask = new Map<string, ScheduleBlock[]>();
     for (const b of blockRows.map(toScheduleBlock)) {
       if (b.task_id === null) continue;
@@ -420,7 +423,7 @@ export function useWorklist(now: Instant): WorklistItem[] {
         task: node,
         status,
         openEntryId: open?.id,
-        progress: canonicalProgress(node, entries),
+        progress: canonicalProgress(node, entries, liveNow),
         minutesLeftInTask: minutesLeftInTask(node, entries),
         scheduled: taskBlocks.length > 0,
         committedBlockId: pickCommittedBlock(taskBlocks, now),
@@ -517,15 +520,22 @@ export function useTaskSteps(taskId: string): TaskStep[] {
  * worklist's per-item progress leaves out. Reads the user's FULL entry list, as
  * `canonicalProgress` requires (split-focus shares depend on what else ran).
  * Null while the task is not in the local tree.
+ *
+ * With `now`, a session running on the task counts up to `now` (a ticking
+ * clock keeps it live); otherwise only closed sessions count.
  */
-export function useTaskProgress(taskId: string | null): ProgressValue | null {
+export function useTaskProgress(taskId: string | null, now?: Instant): ProgressValue | null {
   const { factContext: ctx, rows } = usePrismsData();
   const entryRows = rows.time_entries;
+  // the clock matters only while this task has a session running: a stopped
+  // task's value stays put instead of recomputing every tick
+  const running = taskId !== null && entryRows.some((r) => r['task_id'] === taskId && r['ended_at'] == null && r['deleted_at'] == null);
+  const liveNow = running ? now : undefined;
   return useMemo(() => {
     const task = taskId === null ? undefined : ctx.tree.byId.get(taskId);
     if (!task) return null;
-    return canonicalProgress(task, entryRows.map(toTimeEntry));
-  }, [ctx, entryRows, taskId]);
+    return canonicalProgress(task, entryRows.map(toTimeEntry), liveNow);
+  }, [ctx, entryRows, taskId, liveNow]);
 }
 
 /** One session of a task (task details › time log), with its split-focus & edit summary. */

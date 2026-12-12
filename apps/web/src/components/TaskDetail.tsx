@@ -97,7 +97,7 @@ import {
 
 import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
-import { formatElapsed, formatMinutes, rejectionMessage } from '../format';
+import { formatElapsed, loggedAmount, rejectionMessage } from '../format';
 import { isUniversallyPinned, withUniversalPin } from '../myday-lists';
 import { markCompleted, markReopened } from '../row-exit';
 import { fitHeight, usePinnedTop } from './detailCard';
@@ -674,7 +674,8 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
     start: node.start_date !== null,
     due: node.due_date !== null,
     // the budget row also reports time logged, so it shows once any is
-    hours: node.estimate_minutes !== null || (progress?.consumedMinutes ?? 0) >= 1,
+    // (a session running on it counts: the time is being logged as it goes)
+    hours: node.estimate_minutes !== null || (progress?.consumedMinutes ?? 0) >= 1 || facts.openEntryFor(node.id) !== undefined,
     // a field with half-typed text kept from an earlier visit shows, so the text is not hidden
     location: locationOf(node) !== '' || peekDraft(`task.${node.id}.location`) !== undefined,
     steps: isTask && (steps.length > 0 || peekDraft(`step-draft.${node.id}`) !== undefined),
@@ -1243,7 +1244,6 @@ function DateTokens({ node, start, due, commands, run, onRemove }: FieldProps & 
  */
 function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps & { logOpen: boolean; onToggleLog: () => void }) {
   const d = useDraft(hoursText(node.estimate_minutes), `task.${node.id}.hours`);
-  const progress = useTaskProgress(node.id);
   function save() {
     const minutes = parseHours(d.release());
     if (minutes === undefined || minutes === node.estimate_minutes) {
@@ -1262,8 +1262,6 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
     // against what is SHOWN, not what is stored: a quick second press lands before the store catches up
     if (next !== shown) void run(() => commands.setEstimate(node.id, next));
   }
-  const logged = progress ? Math.round(progress.consumedMinutes) : 0;
-  const over = progress?.ratio != null && progress.ratio > 1;
   return (
     <Token icon="clock" name="Duration" variant="hours" htmlFor="td-hours">
       <input
@@ -1295,25 +1293,37 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
         </button>
       </span>
       <span className="px-td-unit">hours</span>
-      {logged > 0 ? (
-        // opens the task's time log below, where each session can be edited
-        <button
-          type="button"
-          className={`px-td-note px-td-logged${logOpen ? ' px-td-logged--open' : ''}${over ? ' px-td-note--over' : ''}`}
-          data-testid="td-logged"
-          aria-expanded={logOpen}
-          aria-controls="td-timelog"
-          title={logOpen ? 'Collapse time log' : 'Show and edit the time log'}
-          onClick={onToggleLog}
-        >
-          {formatMinutes(logged)} logged
-          {progress?.ratio != null && <span className="px-td-pct"> ({Math.round(progress.ratio * 100)}% of duration)</span>}
-          <Ic name="chevd" className={logOpen ? 'px-ic px-td-logged-chev px-td-logged-chev--open' : 'px-ic px-td-logged-chev'} />
-        </button>
-      ) : (
-        <span className="px-td-note" data-testid="td-logged">nothing logged yet</span>
-      )}
+      <LoggedNote taskId={node.id} logOpen={logOpen} onToggleLog={onToggleLog} />
     </Token>
+  );
+}
+
+/**
+ * The time logged on the task, beside its duration. A session running on the
+ * task counts as logged as it goes (ticking, so only this note re-renders each
+ * second), so a task you are clocked into never reads "nothing logged yet".
+ */
+function LoggedNote({ taskId, logOpen, onToggleLog }: { taskId: string; logOpen: boolean; onToggleLog: () => void }) {
+  const progress = useTaskProgress(taskId, useSecondClock());
+  const consumed = progress?.consumedMinutes ?? 0;
+  const over = progress?.ratio != null && progress.ratio > 1;
+  return consumed > 0 ? (
+    // opens the task's time log below, where each session can be edited
+    <button
+      type="button"
+      className={`px-td-note px-td-logged${logOpen ? ' px-td-logged--open' : ''}${over ? ' px-td-note--over' : ''}`}
+      data-testid="td-logged"
+      aria-expanded={logOpen}
+      aria-controls="td-timelog"
+      title={logOpen ? 'Collapse time log' : 'Show and edit the time log'}
+      onClick={onToggleLog}
+    >
+      {loggedAmount(consumed)} logged
+      {progress?.ratio != null && <span className="px-td-pct"> ({Math.round(progress.ratio * 100)}% of duration)</span>}
+      <Ic name="chevd" className={logOpen ? 'px-ic px-td-logged-chev px-td-logged-chev--open' : 'px-ic px-td-logged-chev'} />
+    </button>
+  ) : (
+    <span className="px-td-note" data-testid="td-logged">nothing logged yet</span>
   );
 }
 
