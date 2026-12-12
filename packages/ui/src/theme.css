@@ -3760,6 +3760,12 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-threshold--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); }
 .px-rf-threshold-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 13px var(--px-font-display, var(--px-font)); letter-spacing: .14em; text-transform: uppercase; }
 .px-rf-threshold-floor { width: 14px; height: 1.5px; background: var(--px-rf-ink); }
+/* The vision glows: a blue outline with a soft halo that breathes (opacity only, on its own layer). */
+.px-rf-threshold { border-color: var(--px-door); }
+.px-rf-threshold::after { content: ''; position: absolute; inset: -1.5px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px rgba(47,107,255,.28), 0 0 10px 1px rgba(47,107,255,.5), 0 0 26px 6px rgba(47,107,255,.2); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
+.px-rf-threshold--sel { border-color: var(--px-rf-sel); }
+@keyframes px-vision-glow { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .px-rf-threshold::after { animation: none; opacity: .85; } }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
 
@@ -3778,6 +3784,8 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }
 .px-rf-vdoor-frame, .px-rf-vdoor-fill { clip-path: polygon(50% 0, 100% 7%, 100% 100%, 0 100%, 0 7%); }
 .px-rf-vdoor-frame { position: absolute; inset: 0; background: var(--px-rf-ink); }
+.px-rf-vdoor { filter: drop-shadow(0 0 5px rgba(47,107,255,.5)) drop-shadow(0 0 16px rgba(47,107,255,.22)); }
+.px-rf-vdoor .px-rf-vdoor-frame { background: var(--px-door); }
 .px-rf-vdoor-fill { position: absolute; inset: 1.5px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 12px 16px; background: var(--px-surface); text-align: center; }
 .px-rf-vdoor--sel .px-rf-vdoor-fill { background: var(--px-rf-sel-bg); }
 .px-rf-vdoor-text { font: 600 14px/19px var(--px-font-display, var(--px-font)); color: var(--px-rf-ink); overflow-wrap: anywhere; }
@@ -4991,6 +4999,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv .px-rf-scroll::-webkit-scrollbar, .px-cv-other::-webkit-scrollbar { display: none; }
 .px-cv--sheet .px-rf-scroll, .px-cv--sheet .px-cv-other { padding-right: 400px; }
 .px-cv .px-rf-wrap { margin: 0; }
+/* lanes run through the canvas padding to the window edges (vars set on the board, in board units) */
+.px-cv .px-rf-lane { left: var(--px-cv-bl, 0px); right: var(--px-cv-br, 0px); }
+.px-cv .px-rf-lane-label { left: calc(14px - var(--px-cv-bl, 0px)); }
 .px-cv .px-rf-board--picking, .px-cv .px-rf-board--picking .px-rf-body { cursor: crosshair; }
 .px-cv-other.px-rb-other { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; max-height: none; padding: 64px 24px 80px; scrollbar-width: none; scrollbar-gutter: auto; }
 

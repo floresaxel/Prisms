@@ -312,6 +312,27 @@ export function RoadmapFlow({
   else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sflow.boardH);
   const sBoardH = Math.max(sflow.boardH, heldH.current);
 
+  // The canvas's room (its content box) and padding, so the board can fill it whatever the zoom.
+  const [room, setRoom] = useState({ w: 0, h: 0, pl: 0, pr: 0, pb: 0 });
+  useEffect(() => {
+    const vp = scrollRef.current;
+    if (!vp || view !== 'flow') return;
+    const read = () => {
+      const cs = getComputedStyle(vp);
+      const pl = parseFloat(cs.paddingLeft) || 0;
+      const pr = parseFloat(cs.paddingRight) || 0;
+      const pt = parseFloat(cs.paddingTop) || 0;
+      const pb = parseFloat(cs.paddingBottom) || 0;
+      const next = { w: Math.max(0, vp.clientWidth - pl - pr), h: Math.max(0, vp.clientHeight - pt - pb), pl, pr, pb };
+      setRoom((p) => (p.w === next.w && p.h === next.h && p.pl === next.pl && p.pr === next.pr && p.pb === next.pb ? p : next));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [view, layout]);
+
   // Zoom and pan (zoomPan.ts) on whichever board is showing. A plain drag pans only
   // where the board gives it no other job: Structured's empty lanes, never Free flow's
   // canvas (that drag selects); the read-only views pan from anywhere.
@@ -767,7 +788,17 @@ export function RoadmapFlow({
   const offY = layout === 'structured' && gates.length > 0 ? GATE_BAND + GATE_STACK * (Math.max(...gates.map((g) => g.stack)) || 0) : 0;
 
   // --- pointer plumbing -------------------------------------------------------------------
-  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /** What the roadmap itself takes (Fit and the minimap go by this)… */
+  const contentSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /** …and the board, which never ends short of the canvas at any zoom: its lanes (or its dots)
+   *  run to the window's edges and the vision runs down to its foot. */
+  const boardSize = (() => {
+    const w = Math.max(contentSize.w, room.w / zoom);
+    const h = Math.max(contentSize.h, room.h / zoom);
+    return { w, h, vx: contentSize.vx, vh: layout === 'free' ? h - 48 : 0 };
+  })();
+  /** The canvas's padding, in board units: lanes bleed through it so no strip of page shows. */
+  const bleed = { l: room.pl / zoom, r: room.pr / zoom, b: room.pb / zoom };
   /** The pointer in board units — Structured's below the gate band, where its rows are laid out. */
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
@@ -1246,15 +1277,19 @@ export function RoadmapFlow({
       })
       .sort((a, b) => a.z - b.z);
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
+    // The vision stands from its first outcome down to the board's foot, however short the roadmap.
+    const thH = Math.max(sflow.thH, boardSize.h - offY - sflow.thTop - 18);
     return (
       <>
         <div className="px-rf-scroll" ref={scrollRef} onPointerDownCapture={onBoardDown} onClick={onBoardClick}>
-          <div className="px-rf-wrap" style={{ width: sflow.boardW * zoom, height: (sBoardH + offY) * zoom }}>
+          <div className="px-rf-wrap" style={{ width: boardSize.w * zoom, height: boardSize.h * zoom }}>
             <div
               ref={boardRef}
               className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
               data-testid="rf-board"
-              style={{ width: sflow.boardW, height: sBoardH + offY, transform: `scale(${zoom})` }}
+              data-fit-w={contentSize.w}
+              data-fit-h={contentSize.h}
+              style={{ width: boardSize.w, height: boardSize.h, transform: `scale(${zoom})`, ['--px-cv-bl' as string]: `-${bleed.l}px`, ['--px-cv-br' as string]: `-${bleed.r}px` }}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
@@ -1279,9 +1314,9 @@ export function RoadmapFlow({
                 </div>
               )}
               {/* everything laid out in rows, below the band the milestone flags stand in */}
-              <div className="px-rf-layer" style={{ top: offY, width: sflow.boardW, height: sBoardH }}>
+              <div className="px-rf-layer" style={{ top: offY, width: boardSize.w, height: boardSize.h - offY }}>
               {gates.map((g) => (
-                <div key={`gate-${g.m.id}`} className="px-rf-gate" style={{ left: g.x, top: 28 - offY, height: sBoardH - 28 + offY }} />
+                <div key={`gate-${g.m.id}`} className="px-rf-gate" style={{ left: g.x, top: 28 - offY, height: boardSize.h - 28 }} />
               ))}
               {gates.map((g) => (
                 <button
@@ -1306,7 +1341,7 @@ export function RoadmapFlow({
                   key={`lane-${l.id}`}
                   className={`px-rf-lane${l.index % 2 ? ' px-rf-lane--alt' : ''}${lifted?.lane === l.id ? ' px-rf-lane--drop' : ''}`}
                   data-testid={`rf-lane-${l.id}`}
-                  style={{ top: l.top, height: l.h }}
+                  style={{ top: l.top, height: l.index === sflow.lanes.length - 1 ? boardSize.h - offY - l.top + bleed.b : l.h }}
                 >
                   <span className={`px-rf-lane-label${!l.outcome && hasOutcomes ? ' px-rf-lane-label--warn' : ''}`}>
                     {l.outcome ? (
@@ -1320,7 +1355,7 @@ export function RoadmapFlow({
                   </span>
                 </div>
               ))}
-              <svg className="px-rf-edges" width={sflow.boardW} height={sBoardH} aria-hidden="true">
+              <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
                 {sflow.decor.map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
                   const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
@@ -1447,7 +1482,7 @@ export function RoadmapFlow({
                 type="button"
                 className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
                 data-testid="rf-vision"
-                style={{ left: sflow.thX, top: sflow.thTop, height: sflow.thH }}
+                style={{ left: sflow.thX, top: sflow.thTop, height: thH }}
                 aria-label={`The vision: ${vision?.title ?? ''}`}
                 onClick={openRoadmap}
               >
@@ -1549,6 +1584,8 @@ export function RoadmapFlow({
               ref={boardRef}
               className={`px-rf-board px-rf-board--free${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'flink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
               data-testid="rf-board"
+              data-fit-w={contentSize.w}
+              data-fit-h={contentSize.h}
               style={{ width: size.w, height: size.h, transform: `scale(${zoom})` }}
               onPointerDown={fBoardDown}
               onPointerMove={onMove}
@@ -1809,8 +1846,8 @@ export function RoadmapFlow({
   }, [mmOn, view, layout, zoom, sheetOpen]);
 
   const minimap = () => {
-    const W = boardSize.w;
-    const H = boardSize.h;
+    const W = contentSize.w;
+    const H = contentSize.h;
     if (W <= 0 || H <= 0) return null;
     const sc = Math.min(196 / W, 140 / H);
     const fill = (s: DoorState) => (s === 'now' ? 'var(--px-door)' : s === 'done' ? 'var(--px-ok)' : '#c3cad6');
