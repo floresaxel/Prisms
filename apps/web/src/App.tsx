@@ -218,6 +218,12 @@ function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivEleme
   return holdRef;
 }
 
+/** Isolated null-rendering runner so 30s/300s habit checks never re-render Shell or Layout. */
+function HabitAutoCompleter({ ctx }: { ctx: CommandContext }) {
+  useHabitAutoComplete(ctx);
+  return null;
+}
+
 /** Shell composition — mounted inside PrismsDataProvider so it can read the
  *  inbox/review counts for the nav badges. Layout itself stays presentational. */
 function Shell({
@@ -251,46 +257,47 @@ function Shell({
   const pageRef = useBootReveal(route, pageGate);
   // the account's timezone follows the device's ("Use this device's timezone", logged in the day log)
   useFollowDeviceTimezone(ctx);
-  // a habit whose time goal the clock meets checks itself off, on any screen
-  useHabitAutoComplete(ctx);
   // a row taken out of any list on the page collapses away instead of vanishing
   useEffect(() => watchRowExits(document.getElementById(PAGE_SWAP_ID)), []);
 
-  const groups: NavGroupSpec[] = [
-    {
-      items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
-    },
-    {
-      label: 'My work',
-      items: [
-        { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
-        { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
-        { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
-        { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
-      ],
-    },
-    {
-      label: 'Plan',
-      // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
-      // projects. Each level is managed on its own screen (I1).
-      items: [
-        { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-        { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
-        { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
-      ],
-    },
-    {
-      // what runs on its own and what it adds up to: habits that repeat,
-      // the hours they log, and the rules that act for you
-      label: 'Track & automate',
-      items: [
-        { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
-        { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
-        { key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' },
-      ],
-    },
-  ];
-  const foot: NavItemSpec[] = [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }];
+  const groups: NavGroupSpec[] = useMemo(
+    () => [
+      {
+        items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
+      },
+      {
+        label: 'My work',
+        items: [
+          { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
+          { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
+          { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
+          { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
+        ],
+      },
+      {
+        label: 'Plan',
+        // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
+        // projects. Each level is managed on its own screen (I1).
+        items: [
+          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
+          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
+          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
+        ],
+      },
+      {
+        // what runs on its own and what it adds up to: habits that repeat,
+        // the hours they log, and the rules that act for you
+        label: 'Track & automate',
+        items: [
+          { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
+          { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
+          { key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' },
+        ],
+      },
+    ],
+    [inboxCount, reviewCount],
+  );
+  const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
 
   const screen: ReactNode =
     (
@@ -481,6 +488,7 @@ function AuthedApp({
           9 base subscriptions + FactContext/TreeIndex are created once per session
           and survive navigation (navigate() only swaps the screen below). */}
       <PrismsDataProvider>
+        <HabitAutoCompleter ctx={ctx} />
         <Shell
           user={user}
           route={route}

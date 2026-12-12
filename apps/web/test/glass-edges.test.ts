@@ -8,7 +8,17 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { attachGlassEdges, EDGE_EASE_MS, easeAmount, GLASS_CLASS, stepScroll, type ScrollState } from '../src/glass-edges';
+import {
+  attachGlassEdges,
+  EDGE_EASE_MS,
+  easeAmount,
+  GLASS_CLASS,
+  isLowResourceMode,
+  LITE_CLASS,
+  resetLowResourceMode,
+  stepScroll,
+  type ScrollState,
+} from '../src/glass-edges';
 
 const run = (s: ScrollState, max: number, ms = 3000) => {
   const seen: number[] = [];
@@ -75,6 +85,7 @@ describe('easeAmount', () => {
 
 describe('without WebGL', () => {
   it('leaves the list to the CSS fade and scrolling', () => {
+    resetLowResourceMode();
     const card = document.createElement('div');
     const list = document.createElement('ul');
     card.appendChild(list);
@@ -83,5 +94,26 @@ describe('without WebGL', () => {
     expect(card.classList.contains(GLASS_CLASS)).toBe(false);
     expect(card.querySelector('canvas')).toBeNull();
     expect(() => off()).not.toThrow();
+  });
+
+  it('adds px-rows--lite on constrained hardware (low core count)', () => {
+    resetLowResourceMode();
+    const orig = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency');
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2, configurable: true });
+    try {
+      expect(isLowResourceMode()).toBe(true);
+      const card = document.createElement('div');
+      const list = document.createElement('ul');
+      card.appendChild(list);
+      const off = attachGlassEdges(card, list);
+      expect(card.classList.contains(LITE_CLASS)).toBe(true);
+      expect(card.classList.contains(GLASS_CLASS)).toBe(false);
+      off();
+      expect(card.classList.contains(LITE_CLASS)).toBe(false);
+    } finally {
+      if (orig) Object.defineProperty(navigator, 'hardwareConcurrency', orig);
+      else delete (navigator as { hardwareConcurrency?: number }).hardwareConcurrency;
+      resetLowResourceMode();
+    }
   });
 });

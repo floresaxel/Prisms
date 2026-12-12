@@ -109,9 +109,23 @@ export type ScrollResizeAnim =
   | { kind: 'timer-enter'; duration?: number; easing?: string }
   | { kind: 'timer-exit'; duration?: number; easing?: string };
 
+let reducedMotionQuery: MediaQueryList | null | undefined;
+let reducedMotionCached = false;
+function initReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (reducedMotionQuery === undefined) {
+    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionCached = reducedMotionQuery.matches;
+    reducedMotionQuery.addEventListener?.('change', (e) => {
+      reducedMotionCached = e.matches;
+    });
+  }
+  return reducedMotionCached;
+}
+
 function canAnimate(el: HTMLElement): boolean {
   if (typeof el.animate !== 'function') return false;
-  return !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return !initReducedMotion();
 }
 
 export function ScrollRows({
@@ -163,22 +177,40 @@ export function ScrollRows({
   const lastMaxH = useRef<string | null>(null);
   const targetWant = useRef('');
   const grow = useRef<Animation | null>(null);
+  const lastMeasureSig = useRef<string>('');
+  const lastFirstRow = useRef<HTMLElement | undefined>(undefined);
 
   const growing = () => {
     const a = grow.current;
     return a !== null && a.playState !== 'finished' && a.playState !== 'idle';
   };
 
-  const computeWant = (): string | null => {
+  /**
+   * The list's height limit, or null to keep the one it has. Unless `force`d, the
+   * rows aren't measured again while nothing that sizes them changed (same row
+   * budget, width and first row): measuring forces a layout on every render.
+   */
+  const computeWant = (force = false): string | null => {
     const ul = ref.current;
     if (!ul) return null;
-    if (maxHeightPx != null && maxHeightPx > 0) return `${Math.round(maxHeightPx)}px`;
+    if (maxHeightPx != null && maxHeightPx > 0) {
+      lastMeasureSig.current = ''; // measure again once the explicit cap goes
+      return `${Math.round(maxHeightPx)}px`;
+    }
     const kids = Array.from(ul.children);
     const first = kids.find(isSettledRow) as HTMLElement | undefined;
     // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
     if (!first && kids.some(isRow)) return null;
+    const sig = `${maxRows}|${ul.clientWidth}|${first ? 1 : 0}`;
+    if (!force && sig === lastMeasureSig.current && first === lastFirstRow.current) return null;
     // room for maxRows two-line rows, whatever the rows there now happen to be
     const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
+    // only cache the signature when we got a valid measurement (or there are no rows);
+    // folded lists (`px-hide`) yield NaN and must be re-measured once visible
+    if (!first || h > 0) {
+      lastMeasureSig.current = sig;
+      lastFirstRow.current = first;
+    }
     // no rows, or nothing to measure them by (jsdom): no limit
     return h > 0 ? `${h}px` : '';
   };
@@ -217,11 +249,11 @@ export function ScrollRows({
     anim.oncancel = finish;
   };
 
-  const applySettled = () => {
+  const applySettled = (force = false) => {
     const ul = ref.current;
     const c = card.current;
     if (!ul || !c) return;
-    const want = computeWant();
+    const want = computeWant(force);
     if (growing()) {
       if (want !== null) targetWant.current = want;
       return;
@@ -292,17 +324,17 @@ export function ScrollRows({
     const ro = new ResizeObserver(() => {
       if (ul.clientWidth !== width) {
         width = ul.clientWidth;
-        latest.current();
+        latest.current(true);
       }
     });
     ro.observe(ul);
     // a row that opened into the list now has its real height
-    const opened = () => latest.current();
+    const opened = () => latest.current(true);
     ul.addEventListener(ROW_ENTER_END, opened);
     // a web font arriving changes what a line is
     let live = true;
     void document.fonts?.ready.then(() => {
-      if (live) latest.current();
+      if (live) latest.current(true);
     });
     return () => {
       live = false;

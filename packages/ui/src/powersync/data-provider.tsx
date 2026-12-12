@@ -26,7 +26,19 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 
 import { useQuery, useStatus } from '@powersync/react';
-import { asEpochMillis, mergeTable, StatusIndex, type FactContext, type FactRows, type OverlayEffect, type StatusEffect, type TreeIndex } from '@prisms/core';
+import {
+  asEpochMillis,
+  consumedMinutesByTask,
+  mergeTable,
+  StatusIndex,
+  type FactContext,
+  type FactRows,
+  type OverlayEffect,
+  type ScheduleBlock,
+  type StatusEffect,
+  type TimeEntry,
+  type TreeIndex,
+} from '@prisms/core';
 
 import {
   toBlockerRule,
@@ -229,6 +241,12 @@ export interface PrismsData {
   tree: TreeIndex;
   /** The merged shared row sets. */
   rows: SharedRows;
+  /** Pre-mapped time entries (memoized once per rows.time_entries change). */
+  mappedTimeEntries: readonly TimeEntry[];
+  /** Pre-mapped schedule blocks (memoized once per rows.schedule_blocks change). */
+  mappedScheduleBlocks: readonly ScheduleBlock[];
+  /** Pre-split consumed minutes per task (memoized once per time_entries change). */
+  consumedByTask: ReadonlyMap<string, number>;
   /** The shared overlay read, for the screen-local merges in `hooks.ts`. */
   overlay: OverlayRead;
   /** The journal notes, read at boot (see `journalQ`). */
@@ -351,6 +369,10 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<Engine>({ index: null, tables: new Map(), settingsRaw: undefined });
   const factContext = useMemo(() => maintain(engineRef.current, rows), [rows]);
 
+  const mappedTimeEntries = useMemo(() => rows.time_entries.map(toTimeEntry), [rows.time_entries]);
+  const mappedScheduleBlocks = useMemo(() => rows.schedule_blocks.map(toScheduleBlock), [rows.schedule_blocks]);
+  const consumedByTask = useMemo(() => consumedMinutesByTask(mappedTimeEntries), [mappedTimeEntries]);
+
   const isFetching =
     overlayQ.isFetching ||
     nodesQ.isFetching ||
@@ -410,8 +432,20 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<PrismsData>(
-    () => ({ factContext, tree: factContext.tree, rows, overlay, journal, isFetching, isHydrated, isReady }),
-    [factContext, rows, overlay, journal, isFetching, isHydrated, isReady],
+    () => ({
+      factContext,
+      tree: factContext.tree,
+      rows,
+      mappedTimeEntries,
+      mappedScheduleBlocks,
+      consumedByTask,
+      overlay,
+      journal,
+      isFetching,
+      isHydrated,
+      isReady,
+    }),
+    [factContext, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask, overlay, journal, isFetching, isHydrated, isReady],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;

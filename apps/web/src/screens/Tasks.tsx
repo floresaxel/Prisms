@@ -23,7 +23,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -116,6 +116,95 @@ function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
   return ref;
 }
 
+const TasksCaptureForm = memo(function TasksCaptureForm({
+  targets,
+  captureTargets,
+  newProject,
+  tree,
+  activities,
+  commands,
+  onExpandProject,
+  timersApi,
+}: {
+  targets: ReturnType<typeof usePromoteTargets>;
+  captureTargets: ReturnType<typeof useCaptureTargets>;
+  newProject: NewProjectApi | undefined;
+  tree: ReturnType<typeof useNodeTree>;
+  activities: Node[];
+  commands: PrismsCommands;
+  onExpandProject: (projectId: string) => void;
+  timersApi: ReturnType<typeof useTimers>;
+}) {
+  // kept when you leave Tasks mid-sentence (see drafts.ts)
+  const [title, setTitle] = usePersistedText('tasks.capture');
+  // The project captures go into. '' = the Inbox (no project yet). Lives in this
+  // screen's state, so it holds across the By project / By status tabs and resets
+  // when you leave Tasks. A project that has since gone away falls back to Inbox.
+  const [captureTo, setCaptureTo] = useState('');
+  const captureTarget = targets.find((t) => t.id === captureTo) ?? null;
+  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
+  // title is typed, else back to the title field to type one first.
+  const captureInput = useRef<HTMLInputElement>(null);
+  const captureButton = useRef<HTMLButtonElement>(null);
+  // typing anywhere on Tasks goes into the capture bar, unless another field has focus
+  useTypeToCapture(captureInput);
+  const focusAfter = useFocusAfterRender();
+  const pickCaptureTo = (id: string) => {
+    setCaptureTo(id);
+    focusAfter(title.trim() === '' ? captureInput : captureButton);
+  };
+  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
+  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
+  const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : NO_PROJECT_TITLE;
+
+  async function capture(e: FormEvent) {
+    e.preventDefault();
+    const t = title.trim();
+    if (t === '') return;
+    if (captureTarget) {
+      // straight into the chosen project, at the end of its list
+      const last = tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder });
+      onExpandProject(captureTarget.id); // a task added to a folded project must not vanish
+      if (captureClockIn && clockInBlocked === null) timersApi.requestClockIn(id);
+    } else {
+      const last = activities.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      await commands.createActivity({ title: t, sortOrder });
+    }
+    setTitle('');
+  }
+
+  return (
+    <form className="px-capture" onSubmit={capture}>
+      <input
+        ref={captureInput}
+        data-testid="activity-title"
+        placeholder="Capture task"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <span className="px-capture-to">
+        <ProjectPicker
+          variant="field"
+          targets={captureTargets}
+          value={captureTarget?.id ?? ''}
+          onChange={pickCaptureTo}
+          testId="capture-project"
+          ariaLabel="Capture into"
+          title="Where new captures go — stays selected until you leave Tasks"
+          placeholder="Unassigned — assign later"
+          noneLabel="Unassigned — assign later"
+          newProject={newProject}
+        />
+      </span>
+      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add">Capture</button>
+      <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
+    </form>
+  );
+});
+
 export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [viewRef, viewWidth] = useMeasuredWidth();
   const topRef = useFrozenTopHeight();
@@ -138,8 +227,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   }, []);
   const [panelRef, swap] = useTabSwap(tabsEndRef);
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
-  // kept when you leave Tasks mid-sentence (see drafts.ts)
-  const [title, setTitle] = usePersistedText('tasks.capture');
 
   const activities = useActivityInbox();
   // Shown newest-first. The hook's sort_order stays oldest-first because capture()
@@ -176,50 +263,12 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   // window, proportionally fewer as it shrinks, never under 3.
   const inboxRows = useVisibleRows();
 
-  // The project captures go into. '' = the Inbox (no project yet). Lives in this
-  // screen's state, so it holds across the By project / By status tabs and resets
-  // when you leave Tasks. A project that has since gone away falls back to Inbox.
-  const [captureTo, setCaptureTo] = useState('');
-  const captureTarget = targets.find((t) => t.id === captureTo) ?? null;
-  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
-  // title is typed, else back to the title field to type one first.
-  const captureInput = useRef<HTMLInputElement>(null);
-  const captureButton = useRef<HTMLButtonElement>(null);
-  // typing anywhere on Tasks goes into the capture bar, unless another field has focus
-  useTypeToCapture(captureInput);
-  const focusAfter = useFocusAfterRender();
-  const pickCaptureTo = (id: string) => {
-    setCaptureTo(id);
-    focusAfter(title.trim() === '' ? captureInput : captureButton);
-  };
   // Which project groups are folded on By project — remembered on this device.
   const projectFolds = useCollapsedSet('prisms.tasks.collapsed-projects');
   // tasks with a live timer wear the pulsing dot in front of their title
   const running = useRunningTaskIds();
 
-  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
   const timersApi = useTimers();
-  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
-  const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : NO_PROJECT_TITLE;
-
-  async function capture(e: FormEvent) {
-    e.preventDefault();
-    const t = title.trim();
-    if (t === '') return;
-    if (captureTarget) {
-      // straight into the chosen project, at the end of its list
-      const last = tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder });
-      projectFolds.expand(captureTarget.id); // a task added to a folded project must not vanish
-      if (captureClockIn && clockInBlocked === null) timersApi.requestClockIn(id);
-    } else {
-      const last = activities.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      await commands.createActivity({ title: t, sortOrder });
-    }
-    setTitle('');
-  }
 
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
@@ -229,31 +278,16 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
 
       {/* capture bar + tab row stay frozen at the top while the tasks scroll under them */}
       <div ref={topRef} className="px-tasks-top" data-testid="tasks-top">
-      <form className="px-capture" onSubmit={capture}>
-        <input
-          ref={captureInput}
-          data-testid="activity-title"
-          placeholder="Capture task"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <span className="px-capture-to">
-          <ProjectPicker
-            variant="field"
-            targets={captureTargets}
-            value={captureTarget?.id ?? ''}
-            onChange={pickCaptureTo}
-            testId="capture-project"
-            ariaLabel="Capture into"
-            title="Where new captures go — stays selected until you leave Tasks"
-            placeholder="Unassigned — assign later"
-            noneLabel="Unassigned — assign later"
-            newProject={newProject}
-          />
-        </span>
-        <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add">Capture</button>
-        <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
-      </form>
+      <TasksCaptureForm
+        targets={targets}
+        captureTargets={captureTargets}
+        newProject={newProject}
+        tree={tree}
+        activities={activities}
+        commands={commands}
+        onExpandProject={projectFolds.expand}
+        timersApi={timersApi}
+      />
 
       <div className="px-tabs-row">
       <div className="px-tabs" role="tablist">

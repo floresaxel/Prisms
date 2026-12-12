@@ -76,8 +76,16 @@ export interface LayoutProps {
 function NowClock() {
   const [label, setLabel] = useState(() => hhmm());
   useEffect(() => {
-    const t = setInterval(() => setLabel(hhmm()), 1000);
-    return () => clearInterval(t);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setLabel(hhmm());
+    const first = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000) + 50);
+    return () => {
+      clearTimeout(first);
+      if (interval !== undefined) clearInterval(interval);
+    };
   }, []);
   return (
     <div className="px-now-clock" title="Current time">
@@ -228,9 +236,9 @@ function useSidebar(fold = false): SidebarState {
   const [keyNav, setKeyNav] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') setKeyNav(true);
+      if (e.key === 'Tab') setKeyNav((v) => (v ? v : true));
     };
-    const onPress = () => setKeyNav(false);
+    const onPress = () => setKeyNav((v) => (v ? false : v));
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('mousedown', onPress, true);
     return () => {
@@ -332,15 +340,23 @@ function useScrollFade(deps: readonly unknown[]) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
+    let lastTop: boolean | null = null;
+    let lastBot: boolean | null = null;
     const update = () => {
       const top = el.scrollTop > 1;
       const bot = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-      el.style.setProperty('--px-fade-top', top ? '44px' : '0px');
-      el.style.setProperty('--px-fade-bot', bot ? '44px' : '0px');
+      if (top !== lastTop) {
+        lastTop = top;
+        el.style.setProperty('--px-fade-top', top ? '44px' : '0px');
+      }
+      if (bot !== lastBot) {
+        lastBot = bot;
+        el.style.setProperty('--px-fade-bot', bot ? '44px' : '0px');
+      }
     };
     update();
     el.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', update, { passive: true });
     // content height changes (groups, labels wrapping) and the sidebar's own
     // box (window resized, rail ↔ open) both move the answer
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);

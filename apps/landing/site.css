@@ -151,6 +151,7 @@ code { font-family: Consolas, 'SF Mono', Menlo, monospace; font-size: .92em; bac
   position: relative; overflow: hidden;
   background: var(--px-surface); border: 1px solid var(--px-border);
   border-radius: 14px; box-shadow: var(--lp-shadow-card); padding: 22px;
+  contain: layout style;
 }
 .cue { display: none; }
 
@@ -217,12 +218,14 @@ code { font-family: Consolas, 'SF Mono', Menlo, monospace; font-size: .92em; bac
 .m-timer.on { opacity: 1; transform: none; }
 .m-timer b { font-weight: 600; }
 .m-timer-t { font-weight: 650; font-variant-numeric: tabular-nums; }
-.m-timer .dot, .m-tag .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-amber); animation: lp-pulse 1.6s ease-in-out infinite; }
+.m-timer .dot, .m-tag .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-amber); }
+.lp-playing .m-timer .dot, .lp-playing .m-tag .dot { animation: lp-pulse 1.6s ease-in-out infinite; }
 @keyframes lp-pulse { 50% { opacity: .3; } }
 .m-sync { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--px-text-dim); border: 1px solid var(--px-border); border-radius: 8px; padding: 4px 9px; background: var(--px-surface); }
 .m-timer:not(.on) + .m-sync { margin-left: auto; }
 .m-sync .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-green); transition: background .3s; }
-.m-sync.busy .dot { background: var(--px-amber); animation: lp-pulse 1s ease-in-out infinite; }
+.m-sync.busy .dot { background: var(--px-amber); }
+.lp-playing .m-sync.busy .dot { animation: lp-pulse 1s ease-in-out infinite; }
 .m-sync.busy .st { display: none; }
 .m-sync.busy::after { content: 'Syncing…'; }
 
@@ -426,7 +429,7 @@ code { font-family: Consolas, 'SF Mono', Menlo, monospace; font-size: .92em; bac
 
 /* ── features grid ───────────────────────────────────────────────────── */
 .lp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
-.lp-feat { background: var(--px-bg); border: 1px solid var(--px-border); border-radius: 13px; padding: 20px; transition: transform .2s var(--lp-ease), box-shadow .2s; }
+.lp-feat { background: var(--px-bg); border: 1px solid var(--px-border); border-radius: 13px; padding: 20px; transition: transform .2s var(--lp-ease), box-shadow .2s; contain: layout style; }
 .lp-feat:hover { transform: translateY(-3px); box-shadow: var(--lp-shadow-card); }
 .lp-feat-ic { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
 .lp-feat-ic.blue { background: var(--px-blue-bg); color: var(--px-blue); }
@@ -539,7 +542,8 @@ code { font-family: Consolas, 'SF Mono', Menlo, monospace; font-size: .92em; bac
 .sy-head .lp-ic { width: 13px; height: 13px; color: var(--px-faint); }
 .sy-chip { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 500; color: var(--px-text-dim); border: 1px solid var(--px-border); border-radius: 7px; padding: 2px 7px; background: var(--px-surface); white-space: nowrap; }
 .sy-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-green); transition: background .3s; }
-.sy-chip.busy .dot { background: var(--px-amber); animation: lp-pulse 1s ease-in-out infinite; }
+.sy-chip.busy .dot { background: var(--px-amber); }
+.lp-playing .sy-chip.busy .dot { animation: lp-pulse 1s ease-in-out infinite; }
 .sy-chip.busy .st { display: none; }
 .sy-chip.busy::after { content: 'Syncing…'; }
 .sy-chip.off .dot { background: var(--px-faint); }
