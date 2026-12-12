@@ -218,7 +218,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-nav-badge { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; }
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
-/* an alert keeps a dot on the rail, where its count has folded away */
+/* a counted item keeps a dot on the rail, where its count has folded away */
 .px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; transition: opacity var(--px-rail-ms) var(--px-rail-ease); }
 .px-sidebar--rail .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; transition: margin var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
