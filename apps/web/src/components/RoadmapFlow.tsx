@@ -4,7 +4,7 @@
  *
  * Two layouts over the same roadmap (see roadmap-flow.ts), switched in place:
  *
- *   Structured  one row per outcome, one column per step. Drag a card up or
+ *   Structured  one row per outcome, one column per level. Drag a card up or
  *               down to change its outcome; drag a card's dot onto another card
  *               to say which comes first. Columns follow from the links. A card
  *               opens in place into its task groups and tasks (roadmap-open.ts),
@@ -12,7 +12,7 @@
  *               row they belong to. Pointing at anything lights its whole chain.
  *   Free flow   move anything. A group IS an outcome: drop a card into one to
  *               deliver it. Double-click to add, click a dot to add the next
- *               step, drag a dot to link (or onto empty space for a new step),
+ *               project, drag a dot to link (or onto empty space for a new one),
  *               drag a box to select several. "Tidy up" lines it all up again.
  *
  * It lays out the whole roadmap screen as a canvas (mockup A): the board runs
@@ -21,7 +21,7 @@
  * vision (outcome rings, counts, warnings, the display menu, top right), how you
  * look at it and what you add (the dock: views, layout, + Project / Outcome /
  * Milestone, the link tool), and where you are (zoom and the minimap, bottom
- * left). Milestones stand on the board as gates after the step their projects
+ * left). Milestones stand on the board as gates after the level their projects
  * end on. Keys: P, O, M add; L links; F fits; 0, + and − zoom.
  *
  * The details sheet slides in over the right edge for whatever is selected: a
@@ -75,6 +75,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { pentagonPath } from './ProjectDot';
+import { SearchPick, type SearchPickOption } from './SearchPick';
 import { useTabSwap } from './tabSwap';
 import { useOpenness } from './useOpenness';
 import { useOpenSet } from './useOpenSet';
@@ -92,7 +93,7 @@ const VIEW_TABS: readonly { value: RoadmapView; label: string; icon: 'flow' | 'o
 ];
 /** The canvas's insets: what the islands cover along the top and the bottom, and the details sheet's width. */
 const INSET = { T: 64, B: 76, SHEET: 400 } as const;
-/** The band between the step headers and the first row that milestone flags stand in; one more per stacked flag. */
+/** The band between the level headers and the first row that milestone flags stand in; one more per stacked flag. */
 const GATE_BAND = 34;
 const GATE_STACK = 24;
 type Pop = 'switch' | 'menu' | 'gaps' | 'display';
@@ -287,6 +288,17 @@ export function RoadmapFlow({
   /** The link tool (L): pick the project that comes first, then the one that waits on it. */
   const [linkMode, setLinkModeState] = useState(false);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  /**
+   * A milestone being made, while its details are open (they show it from here). It is in the
+   * roadmap exactly while it holds a project (`saved`): closed before it has one, it is gone.
+   */
+  const [msDraft, setMsDraft] = useState<{ m: RoadmapMilestone; saved: boolean } | null>(null);
+  /**
+   * While milestone `id`'s details are open: what a click on a project does. `in` puts it in
+   * the milestone (or takes it out), `after` makes it wait on the milestone (or not). Every
+   * project that can be picked glows.
+   */
+  const [msPick, setMsPick] = useState<{ id: string; mode: 'in' | 'after' } | null>(null);
   const [mmOn, setMmOn] = useState(false);
   /** The top-right island opened onto the roadmap's progress. */
   const [progOpen, setProgOpen] = useState(false);
@@ -458,7 +470,36 @@ export function RoadmapFlow({
   const outcomeById = (id: string | null) => (id ? outcomes.find((o) => o.id === id) : undefined);
   const selP = sel.kind === 'project' ? card(sel.id) : undefined;
   const selO = sel.kind === 'outcome' ? outcomeById(sel.id) : undefined;
-  const selM = sel.kind === 'milestone' ? model.milestoneById.get(sel.id) : undefined;
+  /** A milestone as the details show it: the one being made as it stands here (see `msDraft`), else the synced one. */
+  const milestoneOf = (id: string): RoadmapMilestoneModel | undefined => {
+    if (msDraft?.m.id !== id) return model.milestoneById.get(id);
+    const m = msDraft.m;
+    const members = m.projectIds.filter((pid) => flow.byId.has(pid));
+    const done = members.filter((pid) => flow.byId.get(pid)!.state === 'done').length;
+    return {
+      id: m.id,
+      name: m.name,
+      blocking: m.blocking,
+      projectIds: members,
+      afterIds: m.afterIds,
+      completedCount: done,
+      totalCount: members.length,
+      satisfied: members.length > 0 && done === members.length,
+      currentlyBlocking: false,
+      downstreamProjectIds: [],
+      milestone: m,
+    };
+  };
+  const selM = sel.kind === 'milestone' ? milestoneOf(sel.id) : undefined;
+  /** What a click on a project does right now, if a milestone's details are picking (see `msPick`). */
+  const msMode = selM && msPick?.id === selM.id ? msPick.mode : null;
+  // Making a milestone, and picking for one, end with its details: opened again later, it is an
+  // ordinary milestone and "Add" is not pressed.
+  const selMsId = sel.kind === 'milestone' ? sel.id : null;
+  useEffect(() => {
+    setMsPick((p) => (p && p.id !== selMsId ? null : p));
+    setMsDraft((d) => (d && d.m.id !== selMsId ? null : d));
+  }, [selMsId]);
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
   const multiOn = multi.length > 1;
 
@@ -543,6 +584,13 @@ export function RoadmapFlow({
     safe('save the outcomes', () => writeAttrs(roadmap.id, withOutcomes(attrsOf(roadmap.id, roadmap.attributes), next)));
   const saveMilestones = (next: readonly RoadmapMilestone[]) =>
     safe('save the milestones', () => writeAttrs(roadmap.id, withRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes), next)));
+  /** A milestone as it stands: the one being made, or as last written. */
+  const msNow = (id: string) => (msDraft?.m.id === id ? msDraft.m : milestonesNow().find((m) => m.id === id));
+  /**
+   * A new milestone opens its details with "Add" pressed, so a click on a project puts it in.
+   * It is written to the roadmap only once it holds a project: grouping projects writes it at
+   * once, an empty one waits (and is dropped if its details close first).
+   */
   const addMilestone = async (members: readonly string[] = []) => {
     const m: RoadmapMilestone = {
       id: actions.newId(),
@@ -551,15 +599,53 @@ export function RoadmapFlow({
       projectIds: [...members],
       afterIds: [],
     };
-    await saveMilestones([...milestonesNow(), m]);
+    const saved = m.projectIds.length > 0;
+    setMsDraft({ m, saved });
     setMulti([]);
     setSel({ kind: 'milestone', id: m.id });
+    setMsPick({ id: m.id, mode: 'in' });
     setFocusReq({ id: m.id, el: 'rf-m-name' });
+    if (saved) await saveMilestones([...milestonesNow(), m]);
   };
-  const patchMilestone = (id: string, patch: Partial<RoadmapMilestone>) =>
-    saveMilestones(milestonesNow().map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  /** Milestone `id` out of the roadmap, and out of every other milestone's "comes after". */
+  const withoutMilestone = (id: string) =>
+    milestonesNow()
+      .filter((m) => m.id !== id)
+      .map((m) => (m.afterIds.includes(id) ? { ...m, afterIds: m.afterIds.filter((a) => a !== id) } : m));
+  const patchMilestone = async (id: string, patch: Partial<RoadmapMilestone>) => {
+    const written = milestonesNow().find((m) => m.id === id);
+    if (msDraft?.m.id === id) {
+      // The one being made is in the roadmap exactly while it holds a project.
+      const next = { ...(written ?? msDraft.m), ...patch };
+      const keep = next.projectIds.length > 0;
+      setMsDraft({ m: next, saved: keep });
+      if (keep) return saveMilestones(written ? milestonesNow().map((m) => (m.id === id ? next : m)) : [...milestonesNow(), next]);
+      return written ? saveMilestones(withoutMilestone(id)) : undefined;
+    }
+    return saveMilestones(milestonesNow().map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  };
+  /** A click on project `pid` while milestone `id` is picking: in (or out of) it, or after (or not after) it. */
+  const msPickProject = (id: string, mode: 'in' | 'after', pid: string) => {
+    const cur = msNow(id);
+    if (!cur) return;
+    const name = `“${cur.name || 'this milestone'}”`;
+    if (mode === 'in') {
+      if (cur.afterIds.includes(pid)) return say(`“${title(pid)}” comes after ${name}, so it can’t be in it too.`);
+      const has = cur.projectIds.includes(pid);
+      void patchMilestone(id, { projectIds: has ? cur.projectIds.filter((x) => x !== pid) : [...cur.projectIds, pid] });
+    } else {
+      if (cur.projectIds.includes(pid)) return say(`“${title(pid)}” is in ${name}, so it can’t wait on it too.`);
+      const has = cur.afterIds.includes(pid);
+      void patchMilestone(id, { afterIds: has ? cur.afterIds.filter((x) => x !== pid) : [...cur.afterIds, pid] });
+    }
+  };
+  /** A click on a project on the board (or in a view): picks it — or, while a milestone is picking, adds it there. */
+  const boardPick = (id: string) => {
+    if (selM && msMode) msPickProject(selM.id, msMode, id);
+    else pick(id);
+  };
   const toggleMilestoneBlocking = async (id: string) => {
-    const cur = milestonesNow().find((m) => m.id === id);
+    const cur = msNow(id);
     if (!cur) return;
     const nextBlocking = !cur.blocking;
     await patchMilestone(id, { blocking: nextBlocking });
@@ -573,11 +659,7 @@ export function RoadmapFlow({
     const cur = milestonesNow().find((m) => m.id === id);
     if (!cur) return;
     if (!actions.confirm(`Delete milestone “${cur.name || 'Untitled milestone'}”? Its projects stay untouched.`)) return;
-    await saveMilestones(
-      milestonesNow()
-        .filter((m) => m.id !== id)
-        .map((m) => (m.afterIds.includes(id) ? { ...m, afterIds: m.afterIds.filter((a) => a !== id) } : m)),
-    );
+    await saveMilestones(withoutMilestone(id));
     if (sel.kind === 'milestone' && sel.id === id) clearSel();
   };
   const setExtras = (id: string, patch: Parameters<typeof withExtras>[1]) => {
@@ -656,7 +738,7 @@ export function RoadmapFlow({
     if (opts.inline && layout === 'free' && view === 'flow') startEdit({ id, kind: 'project', draft: '' });
     else setFocusReq({ id, el: 'rf-p-title' });
   };
-  /** The dock's + Project (P): into what is selected, else the first outcome; in Free flow, the step after the selected card. */
+  /** The dock's + Project (P): into what is selected, else the first outcome; in Free flow, the next one after the selected card. */
   const addProjectFromDock = () =>
     void addProject({
       outcomeId: selP ? selP.outcomeId : selO ? selO.id : (outcomes[0]?.id ?? null),
@@ -733,7 +815,7 @@ export function RoadmapFlow({
       ),
     );
     await Promise.all(writes);
-    say('Lined up like Structured: one row per outcome, one column per step.');
+    say('Lined up like Structured: one row per outcome, one column per level.');
   };
 
   // --- inline rename (free flow) ----------------------------------------------------------
@@ -773,12 +855,12 @@ export function RoadmapFlow({
     });
     writeFlowLayout(l);
     dragRef.current = null;
-    say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per step. Your free-flow spots are kept.');
+    say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per level. Your free-flow spots are kept.');
   };
 
   // --- milestones as gates (Structured) ------------------------------------------------------
-  // A milestone stands between steps: after the last step any of its projects is in. Its
-  // flag waits in a band between the step headers and the first row; the rows move down
+  // A milestone stands between levels: after the last level any of its projects is in. Its
+  // flag waits in a band between the level headers and the first row; the rows move down
   // to make room (`offY`), and flags at the same gate stack.
   const gates = useMemo(() => {
     const out: { m: RoadmapMilestoneModel; x: number; stack: number }[] = [];
@@ -829,7 +911,8 @@ export function RoadmapFlow({
   const onBoardClick = (e: { clientX: number; clientY: number }) => {
     const d = emptyDown.current;
     emptyDown.current = null;
-    if (linkMode || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    // (picking for the link tool or a milestone, a click that misses a card changes nothing)
+    if (linkMode || msMode || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     if (sel.kind !== 'none' || multi.length > 0) clearSel();
   };
   /** The link tool: the first card picked comes first, the second waits on it. */
@@ -896,13 +979,13 @@ export function RoadmapFlow({
     commitEdit();
     capture(e);
     const p = pt(e);
-    pick(id);
+    if (!msMode) pick(id);
     begin({ kind, id, side, start: p, moved: false, x: p.x, y: p.y, over: null });
   };
 
   // free flow
   const fBoardDown = (e: ReactPointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || msMode) return; // a milestone picking: a press that misses a card changes nothing
     commitEdit();
     const p = pt(e);
     if (isDouble('bg', p)) {
@@ -919,20 +1002,21 @@ export function RoadmapFlow({
     commitEdit();
     if (linkMode) return linkPick(id);
     const p = pt(e);
-    if (isDouble(id, p)) {
+    // A milestone picking: the card is added on release (a drag still moves it).
+    if (!msMode && isDouble(id, p)) {
       dragRef.current = null;
       startEdit({ id, kind: 'project', draft: title(id) });
       return;
     }
-    if (e.shiftKey) {
+    if (!msMode && e.shiftKey) {
       const ids = multi.includes(id) ? multi.filter((x) => x !== id) : [...multi, id];
       setMulti(ids);
       if (ids.length === 1) setSel({ kind: 'project', id: ids[0]! });
       else if (ids.length === 0) setSel({ kind: 'none' });
       return;
     }
-    const ids = multiOn && multi.includes(id) ? multi : [id];
-    if (ids.length === 1) pick(id);
+    const ids = !msMode && multiOn && multi.includes(id) ? multi : [id];
+    if (ids.length === 1 && !msMode) pick(id);
     capture(e);
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
@@ -999,6 +1083,7 @@ export function RoadmapFlow({
     if (d.kind === 'scard') {
       if (!d.moved) {
         if (linkMode) return linkPick(d.id);
+        if (msMode) return boardPick(d.id);
         if (d.shift) {
           const ids = multi.includes(d.id) ? multi.filter((x) => x !== d.id) : [...multi, d.id];
           setMulti(ids);
@@ -1012,10 +1097,10 @@ export function RoadmapFlow({
       if (!lane) return;
       const target = lane.id === NONE_LANE ? null : lane.id;
       if ((card(d.id)?.outcomeId ?? null) === target) {
-        say('Columns come from the links. Drag a card’s blue dot onto another card to change the order.');
+        say('Levels come from the links. Drag a card’s blue dot onto another card to change the order.');
         return;
       }
-      pick(d.id);
+      if (!msMode) pick(d.id);
       void setOutcome(d.id, target).then(() =>
         say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || 'that outcome'}”.` : `“${title(d.id)}” no longer delivers an outcome.`),
       );
@@ -1038,7 +1123,7 @@ export function RoadmapFlow({
       return;
     }
     if (d.kind === 'fcards') {
-      if (!d.moved) return pick(d.clickId);
+      if (!d.moved) return boardPick(d.clickId);
       void dropCards(d);
       return;
     }
@@ -1135,6 +1220,7 @@ export function RoadmapFlow({
       if (e.key === 'Escape') {
         onCancel();
         if (linkMode) setLinkMode(false);
+        else if (msMode) setMsPick(null);
         else clearSel();
         return;
       }
@@ -1261,6 +1347,26 @@ export function RoadmapFlow({
   };
   const hasOutcomes = outcomes.length > 0;
   const cardWarn = (c: FlowCard) => hasOutcomes && c.outcomeId === null;
+  /** While a milestone is picking, project `id` is on its list, can go on it, or is held by its other list. */
+  const msState = (id: string): 'on' | 'can' | 'held' | null => {
+    if (!msMode || !selM) return null;
+    if ((msMode === 'in' ? selM.projectIds : selM.afterIds).includes(id)) return 'on';
+    return (msMode === 'in' ? selM.afterIds : selM.projectIds).includes(id) ? 'held' : 'can';
+  };
+  /** Its classes: whatever can be picked glows (blue to go in, amber to wait), what is held dims. */
+  const msLook = (id: string) => {
+    const s = msState(id);
+    if (!s) return false;
+    if (s === 'held') return 'px-rf-card--dim';
+    return `px-rf-card--ms px-rf-card--ms-${msMode}${s === 'on' ? ' px-rf-card--ms-on' : ''}`;
+  };
+  /** The tick on a card that is on the list being picked. */
+  const msTick = (id: string) =>
+    msState(id) === 'on' ? (
+      <span className="px-rf-mstick" aria-hidden="true">
+        <Ic name={msMode === 'after' ? 'lock' : 'check'} />
+      </span>
+    ) : null;
 
   // --- render: structured ---------------------------------------------------------------------
   const structured = () => {
@@ -1309,7 +1415,7 @@ export function RoadmapFlow({
                 const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
                 return (
                   <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
-                    Step {i + 1}
+                    Level {i + 1}
                     <span>{plural(n, 'project')}</span>
                   </div>
                 );
@@ -1415,6 +1521,7 @@ export function RoadmapFlow({
                     d && d.kind === 'slink' && d.over === c.id && 'px-rf-card--target',
                     lifted?.id === c.id && 'px-rf-card--lifted',
                     linkFrom === c.id && 'px-rf-card--from',
+                    msLook(c.id),
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -1423,16 +1530,18 @@ export function RoadmapFlow({
                   data-state={c.state}
                   data-step={c.step ?? 'any'}
                   data-lane={c.lane}
+                  data-ms={msState(c.id) ?? undefined}
                   style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
                 >
+                  {msTick(c.id)}
                   <button
                     type="button"
                     className="px-rf-body"
-                    aria-pressed={selP?.id === c.id}
-                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `step ${c.step}`}, ${c.meta}`}
+                    aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
+                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `level ${c.step}`}, ${c.meta}`}
                     onPointerDown={(e) => sCardDown(e, c.id)}
                     onClick={(e) => {
-                      if (e.detail === 0) (linkMode ? linkPick : pick)(c.id); // keyboard; pointer picks on release
+                      if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id); // keyboard; pointer picks on release
                     }}
                     onKeyDown={(e) => {
                       if (opens(c)) arrowKey(e, c.id);
@@ -1667,7 +1776,7 @@ export function RoadmapFlow({
                   <VisionDoor size={22} />
                   <span className="px-rf-eyebrow">Vision</span>
                   <span className="px-rf-vdoor-text">{vision?.title ?? 'No vision'}</span>
-                  <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'step')}` : 'Nothing leads here yet'}</span>
+                  <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'level')}` : 'Nothing leads here yet'}</span>
                   <span style={{ flex: '1 1 auto' }} />
                   <span className="px-rf-vdoor-meta">Every outcome group feeds the vision</span>
                 </div>
@@ -1690,28 +1799,31 @@ export function RoadmapFlow({
                       c.state === 'done' && 'px-rf-card--done',
                       d && d.kind === 'flink' && d.over === c.id && 'px-rf-card--target',
                       linkFrom === c.id && 'px-rf-card--from',
+                      msLook(c.id),
                     ]
                       .filter(Boolean)
                       .join(' ')}
                     data-testid={`rf-fcard-${c.id}`}
                     data-outcome={c.outcomeId ?? ''}
+                    data-ms={msState(c.id) ?? undefined}
                     style={{ left: q.x, top: q.y }}
                   >
+                    {msTick(c.id)}
                     {editing?.kind === 'project' && editing.id === c.id ? (
                       editInput(c.id, 'project', 'px-rf-finput', 'Project name', 'Name this project')
                     ) : (
                       <button
                         type="button"
                         className="px-rf-body"
-                        aria-pressed={selP?.id === c.id}
-                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `step ${c.step}`}, ${c.meta}`}
+                        aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
+                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `level ${c.step}`}, ${c.meta}`}
                         onPointerDown={(e) => fCardDown(e, c.id)}
                         onClick={(e) => {
-                          if (e.detail === 0) (linkMode ? linkPick : pick)(c.id);
+                          if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id);
                         }}
                       >
                         <span className="px-rf-ftop">
-                          <span className="px-rf-fstep" title="Step in the order of work">{c.step ?? '·'}</span>
+                          <span className="px-rf-fstep" title="Level in the order of work">{c.step ?? '·'}</span>
                           <span className="px-rf-ftitle">{c.title}</span>
                         </span>
                         <span className="px-rf-meta">
@@ -1725,10 +1837,10 @@ export function RoadmapFlow({
                         </span>
                       </button>
                     )}
-                    <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`Add a step before ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'l', 'flink')}>
+                    <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`Add a project before ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'l', 'flink')}>
                       <Ic name="plus" />
                     </button>
-                    <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`Add a next step after ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'r', 'flink')}>
+                    <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`Add a project after ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'r', 'flink')}>
                       <Ic name="plus" />
                     </button>
                   </div>
@@ -1780,7 +1892,12 @@ export function RoadmapFlow({
   const pMulti = shown.multi.length > 1;
   const pP = shownSel.kind === 'project' ? card(shownSel.id) : undefined;
   const pO = shownSel.kind === 'outcome' ? outcomeById(shownSel.id) : undefined;
-  const pM = shownSel.kind === 'milestone' ? model.milestoneById.get(shownSel.id) : undefined;
+  // (a milestone dropped unsaved as its sheet shuts still shows while the sheet slides away)
+  const lastPM = useRef<RoadmapMilestoneModel | undefined>(undefined);
+  const pM = shownSel.kind === 'milestone' ? (milestoneOf(shownSel.id) ?? (lastPM.current?.id === shownSel.id ? lastPM.current : undefined)) : undefined;
+  if (pM) lastPM.current = pM;
+  /** Whether the milestone in the sheet is in the roadmap yet (a new one is once it holds a project). */
+  const pMSaved = !!pM && (msDraft?.m.id === pM.id ? msDraft.saved : model.milestoneById.has(pM.id));
   const pL = shownSel.kind === 'link' ? flow.links.find((l) => linkKey(l) === shownSel.key) : undefined;
   const pickMilestone = (id: string) => {
     setSel({ kind: 'milestone', id });
@@ -1971,7 +2088,7 @@ export function RoadmapFlow({
           )
         ) : (
           <ZoomStage fill zoom={zoom} viewportRef={otherVpRef} boardRef={otherBoardRef} className="px-rb-other px-cv-other" testId="rm-zoom-stage">
-            {renderView?.(view, { selectedId: selP?.id ?? null, onPick: pick })}
+            {renderView?.(view, { selectedId: selP?.id ?? null, onPick: boardPick })}
           </ZoomStage>
         )}
       </section>
@@ -2080,7 +2197,7 @@ export function RoadmapFlow({
           onClick={() => setProgOpen(!progOpen)}
         >
           <span>
-            <b data-testid="rm-step-count">{flow.maxStep}</b>steps
+            <b data-testid="rm-step-count">{flow.maxStep}</b>{flow.maxStep === 1 ? 'level' : 'levels'}
           </span>
           <span>
             <b data-testid="rm-project-count">{flow.cards.length}</b>projects
@@ -2153,7 +2270,7 @@ export function RoadmapFlow({
               onClick: () => (allOpen ? openSet.clear() : openSet.setAll(openable)),
               note: layout === 'structured' ? 'Show every project’s task groups and tasks in place.' : 'Only in Structured.',
             })}
-            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: 'Line it all up like Structured: a row per outcome, a column per step.' })}
+            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: 'Line it all up like Structured: a row per outcome, a column per level.' })}
             <div className="px-cv-msep" />
             {menuItem({ id: 'rf-minimap', icon: 'minimap', label: 'Minimap', pressed: mmOn, disabled: view !== 'flow', onClick: () => setMmOn(!mmOn) })}
           </div>,
@@ -2168,7 +2285,7 @@ export function RoadmapFlow({
             <div className="px-cv-prog-top">
               <b data-testid="rm-progress-pct">{model.pct}%</b> of tasks done
               <span>
-                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'step' : 'steps'} to the vision
+                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'level' : 'levels'} to the vision
               </span>
             </div>
             <div className="px-cv-prog-bar">
@@ -2208,7 +2325,7 @@ export function RoadmapFlow({
             <div className="px-cv-seg px-cv-seg--ic" role="radiogroup" aria-label="Flow layout">
               {(
                 [
-                  ['structured', 'Structured: rows are outcomes, the steps come from the links', 'flow'],
+                  ['structured', 'Structured: rows are outcomes, the levels come from the links', 'flow'],
                   ['free', 'Free flow: move, group and relink by hand', 'freeflow'],
                 ] as const
               ).map(([value, label, icon]) => (
@@ -2267,6 +2384,18 @@ export function RoadmapFlow({
           <span>{linkFrom ? `Now pick what comes after “${title(linkFrom)}”` : 'Pick the project that has to happen first'}</span>
           <button type="button" onClick={() => setLinkMode(false)}>
             {linkFrom ? 'Cancel' : 'Done'}
+          </button>
+        </div>
+      )}
+      {/* a milestone picking says what a click on a project does */}
+      {selM && msMode && !linkMode && (
+        <div className={`px-cv-pick px-cv-pick--ms-${msMode}`} role="status" data-testid="rf-ms-banner">
+          <Ic name={msMode === 'in' ? 'flag' : 'lock'} />
+          <span>
+            {msMode === 'in' ? `Click projects to add them to “${selM.name || 'the milestone'}”` : `Click the projects “${selM.name || 'the milestone'}” blocks`}
+          </span>
+          <button type="button" onClick={() => setMsPick(null)}>
+            Done
           </button>
         </div>
       )}
@@ -2355,11 +2484,14 @@ export function RoadmapFlow({
           <MilestonePanel
             key={pM.id}
             m={pM}
+            saved={pMSaved}
+            mode={msPick?.id === pM.id ? msPick.mode : null}
             flow={flow}
             milestones={model.milestones}
             onPick={pick}
             onPickMilestone={pickMilestone}
             onClose={clearSel}
+            onMode={(mode) => setMsPick(mode ? { id: pM.id, mode } : null)}
             onPatch={(patch) => void patchMilestone(pM.id, patch)}
             onToggleBlocking={() => void toggleMilestoneBlocking(pM.id)}
             onDelete={() => void deleteMilestone(pM.id)}
@@ -2621,7 +2753,7 @@ function ProjectPanel({
   const hasOutcomes = outcomes.length > 0;
   return (
     <>
-      <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Step ${c.step} of ${maxStep}`} onClose={onClose} />
+      <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Level ${c.step} of ${maxStep}`} onClose={onClose} />
       <div className="px-rf-stack">
         <CommitText id="rf-p-title" className="px-rf-title-input" value={c.title} label="Project name" onCommit={(t) => t.trim() && onRename(t.trim())} />
         <div className="px-rf-state" data-testid="rf-p-state">
@@ -2822,7 +2954,7 @@ function OutcomePanel({
               <Door state={c.state} pct={c.pct} />
               <span>{c.title}</span>
             </button>
-            <span className="px-rf-dep-kind px-rf-dep-kind--static">{c.step === null ? 'any time' : `step ${c.step}`}</span>
+            <span className="px-rf-dep-kind px-rf-dep-kind--static">{c.step === null ? 'any time' : `level ${c.step}`}</span>
           </div>
         ))}
         <button type="button" className="px-rf-addbtn" data-testid="rf-o-add-project" onClick={onAddProject}>
@@ -2923,7 +3055,7 @@ function LinkPanel({
               </button>
             </div>
             <p className="px-rf-hint">
-              {l.kind === 'SS' ? `${b.title} can start once ${a.title} has started. They share a step.` : `${b.title} starts after ${a.title} is finished.`}
+              {l.kind === 'SS' ? `${b.title} can start once ${a.title} has started. They share a level.` : `${b.title} starts after ${a.title} is finished.`}
               {l.inner && ' Tasks inside the two projects link them too.'}
             </p>
           </div>
@@ -3029,25 +3161,52 @@ function MilestonePanel({
   onPick,
   onPickMilestone,
   onClose,
+  onMode,
   onPatch,
   onToggleBlocking,
   onDelete,
+  saved,
+  mode,
 }: {
   m: RoadmapMilestoneModel;
+  /** In the roadmap yet: a new milestone is once it holds a project. Till then there is nothing to delete. */
+  saved: boolean;
+  /** What a click on a project on the board does: put it in this milestone, or after it. */
+  mode: 'in' | 'after' | null;
   flow: FlowModel;
   milestones: readonly RoadmapMilestoneModel[];
   onPick: (id: string) => void;
   onPickMilestone: (id: string) => void;
   onClose: () => void;
+  onMode: (mode: 'in' | 'after' | null) => void;
   onPatch: (patch: Partial<RoadmapMilestone>) => void;
   onToggleBlocking: () => void;
   onDelete: () => void;
 }) {
   const memberSet = new Set(m.projectIds);
   const afterSet = new Set(m.afterIds);
-  const addableMembers = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id));
-  const addableAfterProjects = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id));
-  const addableAfterMilestones = milestones.filter((o) => o.id !== m.id && !afterSet.has(o.id));
+  const projectOption = (c: FlowCard): SearchPickOption => ({ id: c.id, label: c.title, lead: <Door state={c.state} pct={c.pct} /> });
+  const addableMembers = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id)).map(projectOption);
+  const addableAfter = [
+    ...flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id)).map(projectOption),
+    ...milestones
+      .filter((o) => o.id !== m.id && !afterSet.has(o.id))
+      .map((o) => ({ id: o.id, label: o.name || 'Untitled milestone', lead: <span className="px-rf-ms-diamond" aria-hidden="true">◆</span> })),
+  ];
+  /** A section's own pick button: pressed, a click on a project on the board adds it there. */
+  const pickButton = (which: 'in' | 'after') => (
+    <button
+      type="button"
+      className={`px-rf-mspick px-rf-mspick--${which}`}
+      data-testid={which === 'in' ? 'rf-m-pick-in' : 'rf-m-pick-after'}
+      aria-pressed={mode === which}
+      title={which === 'in' ? 'Click projects on the board to add them to this milestone' : 'Click the projects on the board that this milestone blocks'}
+      onClick={() => onMode(mode === which ? null : which)}
+    >
+      <Ic name={which === 'in' ? 'plus' : 'lock'} />
+      {which === 'in' ? 'Add' : 'Block'}
+    </button>
+  );
 
   return (
     <>
@@ -3084,6 +3243,7 @@ function MilestonePanel({
         <div className="px-rf-sec-head">
           <span>Projects in this milestone</span>
           <span className="px-rf-n">{m.totalCount ? `${m.completedCount} of ${m.totalCount}` : '0'}</span>
+          {pickButton('in')}
         </div>
         {m.projectIds.map((pid) => {
           const c = flow.byId.get(pid);
@@ -3105,29 +3265,29 @@ function MilestonePanel({
             </div>
           );
         })}
-        {m.projectIds.length === 0 && <p className="px-rf-empty">Add the projects that must finish for this milestone to be complete.</p>}
-        <select
-          className="px-rf-add"
-          data-testid="rf-m-add-project"
-          aria-label="Add project to milestone"
-          value=""
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v) onPatch({ projectIds: [...m.projectIds, v] });
-          }}
-        >
-          <option value="">+ Add project to milestone…</option>
-          {addableMembers.map((q) => (
-            <option key={q.id} value={q.id}>
-              {q.title}
-            </option>
-          ))}
-        </select>
+        {m.projectIds.length === 0 && (
+          <p className="px-rf-empty" data-testid="rf-m-empty">
+            {saved
+              ? 'Add the projects that must finish for this milestone to be complete.'
+              : mode === 'in'
+                ? 'Click the projects on the board that must finish for this milestone, or search for them below. It’s saved once it holds one.'
+                : 'Add the projects that must finish for this milestone. It’s saved once it holds one.'}
+          </p>
+        )}
+        <SearchPick
+          testId="rf-m-add-project"
+          label="Add project to milestone"
+          placeholder="Add project to milestone…"
+          nothing="Every project is already placed"
+          options={addableMembers}
+          onPick={(id) => onPatch({ projectIds: [...m.projectIds, id] })}
+        />
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
           <span>Comes after this milestone</span>
           <span className="px-rf-n">{m.afterIds.length}</span>
+          {pickButton('after')}
         </div>
         {m.afterIds.map((aid) => {
           const c = flow.byId.get(aid);
@@ -3154,36 +3314,26 @@ function MilestonePanel({
             </div>
           );
         })}
-        {m.afterIds.length === 0 && <p className="px-rf-empty">Nothing placed after this milestone yet.</p>}
-        <select
-          className="px-rf-add"
-          data-testid="rf-m-add-after"
-          aria-label="Add item after this milestone"
-          value=""
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v) onPatch({ afterIds: [...m.afterIds, v] });
-          }}
-        >
-          <option value="">+ Add project or milestone after…</option>
-          {addableAfterProjects.map((q) => (
-            <option key={q.id} value={q.id}>
-              {q.title}
-            </option>
-          ))}
-          {addableAfterMilestones.map((o) => (
-            <option key={o.id} value={o.id}>
-              ◆ {o.name || 'Untitled milestone'}
-            </option>
-          ))}
-        </select>
+        {m.afterIds.length === 0 && (
+          <p className="px-rf-empty">{mode === 'after' ? 'Click the projects on the board that wait on this milestone.' : 'Nothing placed after this milestone yet.'}</p>
+        )}
+        <SearchPick
+          testId="rf-m-add-after"
+          label="Add item after this milestone"
+          placeholder="Add project or milestone after…"
+          nothing="Everything is already placed"
+          options={addableAfter}
+          onPick={(id) => onPatch({ afterIds: [...m.afterIds, id] })}
+        />
       </div>
-      <div className="px-rf-foot">
-        <span style={{ flex: '1 1 auto' }} />
-        <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-m-delete" onClick={onDelete}>
-          <Ic name="trash" /> Delete
-        </button>
-      </div>
+      {saved && (
+        <div className="px-rf-foot">
+          <span style={{ flex: '1 1 auto' }} />
+          <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-m-delete" onClick={onDelete}>
+            <Ic name="trash" /> Delete
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -3284,7 +3434,7 @@ function RoadmapPanel({
           <button key={m.id} type="button" className="px-cv-msrow" data-testid={`rf-panel-ms-${m.id}`} onClick={() => onMilestone(m.id)}>
             <Ic name="flag" />
             <span>{m.name || 'Untitled milestone'}</span>
-            <span className="px-rf-n">after step {msStep(m) || '–'}</span>
+            <span className="px-rf-n">after level {msStep(m) || '–'}</span>
           </button>
         ))}
         {milestones.length === 0 && <p className="px-rf-empty">No milestones yet. Group projects into one to gate what comes after.</p>}
@@ -3301,7 +3451,7 @@ function RoadmapPanel({
             <b>
               <Ic name="flow" /> Structured
             </b>
-            Rows are outcomes; steps come from the links.
+            Rows are outcomes; levels come from the links.
           </button>
           <button type="button" aria-pressed={layout === 'free'} onClick={() => onLayout('free')}>
             <b>
