@@ -23,7 +23,8 @@ const nyClock12 = (ms: number): string => {
   const [h, m] = nyClock(ms).split(':').map(Number) as [number, number];
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
-
+/** The New York calendar day of an instant. */
+const nyDay = (ms: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(ms);
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
   id: randomUUID(),
@@ -177,12 +178,17 @@ test('a session closed with "Review later" shows up as a review item, and cleari
 });
 
 test('the clock-out time of a session under review can be changed; Clear saves it', async ({ page }) => {
-  await register(page);
-  const world = await seedWorld(page, ['Writing']);
-  const entry = randomUUID();
   // a whole-minute session of 60 minutes that ended 5 minutes ago
   const end = Math.floor((Date.now() - 5 * 60_000) / 60_000) * 60_000;
   const start = end - 60 * 60_000;
+  // A clock time is typed on the session's own day, so every time this test
+  // types — from 10 minutes before the start to 30 minutes from now — has to
+  // fall on one New York day. Near midnight there it cannot: "half an hour
+  // from now" would wrap to the small hours and read as before the start.
+  test.skip(nyDay(start - 10 * 60_000) !== nyDay(Date.now() + 31 * 60_000), 'its typed times would cross midnight in New York');
+  await register(page);
+  const world = await seedWorld(page, ['Writing']);
+  const entry = randomUUID();
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
