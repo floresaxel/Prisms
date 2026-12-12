@@ -3238,7 +3238,8 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
    field's own rule may add more), never the accent ring. Checkboxes and radios keep it. */
 input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='button']):not([type='submit']):focus-visible,
 textarea:focus-visible, select:focus-visible, [contenteditable]:not([contenteditable='false']):focus-visible { outline: none; border-color: var(--px-focus); }
-.px-navlink:focus-visible,
+/* inside the link: it spans the whole .px-nav scroll box, which would clip a ring drawn outside it */
+.px-navlink:focus-visible { outline-offset: -2px; }
 .px-tab:focus-visible,
 .px-fchip:focus-visible,
 .px-rv-f:focus-visible,
