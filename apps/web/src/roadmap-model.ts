@@ -421,9 +421,9 @@ export function layoutMindMap(
 export const ROADMAP_VIEWS = [
   { value: 'order', label: 'Order', icon: 'order' },
   { value: 'map', label: 'Mind map', icon: 'mindmap' },
-  { value: 'outline', label: 'Outline', icon: 'outline' },
-  { value: 'list', label: 'List', icon: 'list' },
 ] as const;
+// Outline and List moved to Plan › Projects (they show every project there); a device that
+// remembered either falls back to the default.
 /** The builder (components/RoadmapFlow): first, and the default, wherever the screen offers it. */
 export const FLOW_VIEW = { value: 'flow', label: 'Flow', icon: 'flow' } as const;
 export type RoadmapView = (typeof ROADMAP_VIEWS)[number]['value'] | typeof FLOW_VIEW.value;

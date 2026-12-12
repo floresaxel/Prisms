@@ -15,7 +15,8 @@ export type IconName =
   | 'dots' | 'route' | 'note' | 'tasklist' | 'eye' | 'lockbody' | 'lockshackle' | 'pin'
   | 'pentagon' | 'pinned'
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
-  | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag';
+  | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
+  | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -121,6 +122,16 @@ export function IconSprite() {
       <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
       <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 3v18" /><path d="M5 4h11l-2.5 4.5L16 13H5" /></symbol>
       <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.6 2.6H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l7.8 7.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8L12.6 2.6Z" /><circle cx="7.5" cy="7.5" r="1.2" /></symbol>
+      {/* Plan › Roadmap's canvas islands: zoom, fit, the minimap, the details sheet,
+          an outcome, the longest chain, and opening every card. */}
+      <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3M11 8v6M8 11h6" /></symbol>
+      <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3M8 11h6" /></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M20 9V5.5A1.5 1.5 0 0 0 18.5 4H15M4 15v3.5A1.5 1.5 0 0 0 5.5 20H9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15" /></symbol>
+      <symbol id="i-minimap" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><rect x="11" y="10" width="7" height="6" rx="1" /></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M15 4v16" /></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /></symbol>
+      <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2" /><circle cx="12" cy="9" r="2" /><circle cx="19" cy="15" r="2" /><path d="M6.4 15.5 10.6 10.5M13.6 10.3l4 3.3" /></symbol>
+      <symbol id="i-unfold" viewBox="0 0 24 24"><path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16" /></symbol>
     </svg>
   );
 }

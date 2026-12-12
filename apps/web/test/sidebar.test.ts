@@ -155,8 +155,8 @@ describe('resting the pointer on the rail', () => {
     expect(state()).toBe('peek');
   });
 
-  it('waits four tenths of a second', () => {
-    expect(PEEK_DELAY_MS).toBe(400);
+  it('waits an eighth of a second, as the canvas mockup does', () => {
+    expect(PEEK_DELAY_MS).toBe(120);
   });
 
   it('opens a rail that has no chevron of its own', () => {
@@ -221,6 +221,59 @@ describe('resting the pointer on the rail', () => {
     fireEvent.mouseLeave(aside());
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
+  });
+});
+
+describe('on a screen that folds it (the roadmap canvas)', () => {
+  const props = {
+    groups: GROUPS,
+    active: '/agenda',
+    breadcrumb: { section: 'My work', page: 'Agenda' },
+    children: null,
+  };
+
+  it('folds a pinned sidebar to its rail, without touching the pin', () => {
+    mount({ fold: true });
+    expect(state()).toBe('rail');
+    expect(document.querySelector('.px-app--fold')).not.toBeNull();
+    expect(storage.getItem(PIN_KEY)).toBeNull();
+    cleanup();
+    mount();
+    expect(state()).toBe('open'); // the next screen gets the sidebar back
+  });
+
+  it('opens over the page when rested on, keeping the rail’s room', () => {
+    mount({ fold: true });
+    hoverFor(PEEK_DELAY_MS);
+    expect(state()).toBe('peek');
+    // the slot stays rail-wide: the open sidebar floats over the board, nothing moves
+    expect(document.querySelector('.px-sidebar-slot--rail')).not.toBeNull();
+    fireEvent.mouseLeave(aside());
+    expect(state()).toBe('rail');
+  });
+
+  it('offers no pin while folded, even when peeking', () => {
+    mount({ fold: true });
+    hoverFor(PEEK_DELAY_MS);
+    expect(pin()).toBeNull();
+  });
+
+  it('peeks rather than snapping shut when it folds under the pointer', () => {
+    // picking Roadmaps in the sidebar: the pointer is still on it as the screen folds it
+    const { rerender } = mount();
+    fireEvent.mouseEnter(aside());
+    rerender(createElement(Layout, { ...props, fold: true }));
+    expect(state()).toBe('peek');
+    fireEvent.mouseLeave(aside());
+    expect(state()).toBe('rail');
+  });
+
+  it('lets the page run edge to edge when asked', () => {
+    mount({ bleed: true });
+    expect(document.querySelector('.px-content--bleed')).not.toBeNull();
+    cleanup();
+    mount();
+    expect(document.querySelector('.px-content--bleed')).toBeNull();
   });
 });
 

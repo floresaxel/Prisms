@@ -42,7 +42,12 @@ function doorAt(s: number, drop = 0): string {
   return corners.map(([x, y]) => `${f(x)},${f(y + drop)}`).join(' ');
 }
 
-export type MarkVariant = 'simple' | 'full';
+/**
+ * `single` is the sidebar's mark (the canvas redesign, mockup A): one frame and
+ * a large filled door, both on the same heavy line — it reads at 22 px where the
+ * three-door form's inner frame closes up.
+ */
+export type MarkVariant = 'simple' | 'full' | 'single';
 
 interface MarkForm {
   /** Outline doors, outer → inner, as scales of the outermost. */
@@ -57,6 +62,8 @@ interface MarkForm {
 const FORMS: Record<MarkVariant | 'compact', MarkForm> = {
   full: { frames: [1, 0.74, 0.48], door: 0.22, weight: 1, doorWeight: 1 },
   simple: { frames: [1, 0.6], door: 0.3, weight: 1.1, doorWeight: 1.1 },
+  // 16 units of line at 22 px (markStroke(22) ≈ 12.7), the door at 0.48 of the frame
+  single: { frames: [1], door: 0.48, weight: 1.26, doorWeight: 1.26 },
   compact: { frames: [1], door: 0.5, weight: 1.6, doorWeight: 0.8 },
 };
 
@@ -121,7 +128,8 @@ export function ThresholdMark({
   style,
 }: ThresholdMarkProps) {
   const { line, door } = TONES[tone];
-  const form = FORMS[(compact ?? size < 20) ? 'compact' : variant];
+  // `single` is already the reduced form: it never drops to compact
+  const form = FORMS[variant === 'single' ? 'single' : (compact ?? size < 20) ? 'compact' : variant];
   const w = markStroke(size) * form.weight;
   const wDoor = markStroke(size) * form.doorWeight;
   const a11y = title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': true as const };

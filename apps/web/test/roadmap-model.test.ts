@@ -219,10 +219,10 @@ describe('the remembered view', () => {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
   };
 
-  it('opens on Order, in the order Order · Mind map · Outline · List', () => {
+  it('opens on Order, in the order Order · Mind map (Outline and List live in Projects now)', () => {
     vi.stubGlobal('localStorage', store());
     expect(DEFAULT_ROADMAP_VIEW).toBe('order');
-    expect(ROADMAP_VIEWS.map((v) => v.label)).toEqual(['Order', 'Mind map', 'Outline', 'List']);
+    expect(ROADMAP_VIEWS.map((v) => v.label)).toEqual(['Order', 'Mind map']);
     expect(readRoadmapView()).toBe('order');
   });
 
@@ -234,6 +234,10 @@ describe('the remembered view', () => {
     expect(readRoadmapView()).toBe('map');
     s.m.set(ROADMAP_VIEW_KEY, 'board');
     expect(readRoadmapView()).toBe('order');
+    // a device that remembered a view that moved to Projects falls back too
+    s.m.set(ROADMAP_VIEW_KEY, 'list');
+    expect(readRoadmapView()).toBe('order');
+    expect(readRoadmapView(true)).toBe('flow');
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('denied');
@@ -243,6 +247,6 @@ describe('the remembered view', () => {
       },
     });
     expect(readRoadmapView()).toBe('order');
-    expect(() => writeRoadmapView('list')).not.toThrow();
+    expect(() => writeRoadmapView('map')).not.toThrow();
   });
 });

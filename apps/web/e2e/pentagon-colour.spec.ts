@@ -62,12 +62,13 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   // ── the roadmap: a project that can start has an outlined pentagon, in the vision's colour ──
   // (a thin band at 0 %, so its colour is `fill`)
   await goto(page, 'roadmap');
-  await page.getByTestId('rm-list').getByText('Launch plan').click({ timeout: 30_000 });
+  await page.getByTestId('rm-switch').click({ timeout: 30_000 });
+  await page.getByTestId('rm-list').getByText('Launch plan').click();
   const board = page.getByTestId('rf');
   await expect(board).toHaveClass(/px-rb--vc/);
   const ready = board.locator('.px-rf-door--ready .px-rf-band');
   await expect(ready.first()).toBeVisible();
-  expect(await style(ready.first(), 'fill')).toBe(RED); // the card's, and the legend's, share it
+  expect(await style(ready.first(), 'fill')).toBe(RED);
   expect(await style(board.locator('.px-rf-door--ready .px-rf-band').last(), 'fill')).toBe(RED);
 
   // ── the vision's mark is a double pentagon (solid + offset outline), in the vision's colour ──

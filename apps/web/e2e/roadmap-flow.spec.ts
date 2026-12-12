@@ -81,10 +81,11 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'roadmap');
-  await page.getByTestId(`rm-item-${id.r}`).click({ timeout: 30_000 });
+  await page.getByTestId('rm-switch').click({ timeout: 30_000 });
+  await page.getByTestId(`rm-item-${id.r}`).click();
   const views = page.getByTestId('rm-views');
   await expect(views).toHaveAttribute('data-view', 'flow');
-  // the builder is the whole screen: header card, builder card (rm-views) and the details column
+  // the builder is the whole screen: the board edge to edge, islands over it, details in a sheet
   const flow = page.getByTestId('rf');
   const card =(pid: string) => flow.getByTestId(`rf-card-${pid}`);
   const pick = (pid: string) => card(pid).locator('.px-rf-body').click();
@@ -103,13 +104,14 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await nameField.press('Enter');
   await flow.getByTestId('rf-o-statement').fill('Studio open, safe and equipped');
   await flow.getByTestId('rf-o-statement').blur();
-  // the header's "Realized when" chips show what has to be true
-  await expect(flow.getByTestId('rf-outcomes')).toContainText('Studio open, safe and equipped');
-  await flow.getByTestId('rf-add-outcome-chip').click();
+  // the top-right island counts what has to be true, a ring per outcome
+  await expect(flow.getByTestId('rf-outcomes')).toContainText('0 of 1 outcome true');
+  await expect(flow.locator('[data-testid^="rf-ochip-"]').first()).toHaveAttribute('title', 'Studio open, safe and equipped');
+  await flow.getByTestId('rf-add-outcome').click();
   await expect(nameField).toHaveValue('New outcome');
   await nameField.fill('Craft');
   await nameField.press('Enter');
-  await expect(flow.getByTestId('rf-outcomes')).toContainText('Craft');
+  await expect(flow.getByTestId('rf-outcomes')).toContainText('0 of 2 outcomes true');
   await expect(flow.getByTestId('rf-gaps')).toHaveAttribute('aria-expanded', 'false');
   await flow.getByTestId('rf-gaps').click();
   await expect(flow.getByTestId('rf-gaps-menu')).toContainText('doesn’t deliver an outcome');
@@ -148,6 +150,7 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await expect(flow).toHaveAttribute('data-layout', 'free');
   await expect(flow.getByTestId(`rf-group-${space}`)).toBeVisible();
   await expect(flow.getByTestId(`rf-fcard-${id.p4}`)).toHaveAttribute('data-outcome', craft);
+  await flow.getByTestId('rf-display').click();
   await flow.getByTestId('rf-tidy').click();
   await expect(page.getByTestId('rf-toast')).toContainText('Lined up');
 
@@ -176,7 +179,7 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await flow2.getByTestId('rf-layout-structured').click();
   await expect(flow2.getByTestId(`rf-card-${id.p3}`)).toHaveAttribute('data-step', '2');
   await expect(flow2.getByTestId(`rf-card-${id.p3}`)).toHaveAttribute('data-lane', space);
-  await expect(flow2.getByTestId('rf-outcomes')).toContainText('Studio open, safe and equipped');
+  await expect(flow2.locator('[data-testid^="rf-ochip-"]').first()).toHaveAttribute('title', 'Studio open, safe and equipped');
   await expect(flow2.getByTestId('rf-lane-' + space)).toContainText('Space');
   await expect(flow2.getByTestId(`rf-cap-${space}`)).toContainText('Studio open, safe and equipped');
   await flow2.getByTestId(`rf-card-${id.p3}`).locator('.px-rf-body').click();
@@ -234,7 +237,8 @@ test('Plan › Roadmap › Flow opens its cards in place', async ({ page }) => {
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'roadmap');
-  await page.getByTestId(`rm-item-${id.r}`).click({ timeout: 30_000 });
+  await page.getByTestId('rm-switch').click({ timeout: 30_000 });
+  await page.getByTestId(`rm-item-${id.r}`).click();
   const flow = page.getByTestId('rf');
   await expect(flow).toHaveAttribute('data-layout', 'structured');
   const card = (pid: string) => flow.getByTestId(`rf-card-${pid}`);
@@ -297,7 +301,8 @@ test('Plan › Roadmap › Flow opens its cards in place', async ({ page }) => {
   await expect(row(id.s1)).toBeVisible({ timeout: 30_000 });
   await expect(link(id.s1, id.draft)).toHaveCount(1);
 
-  // --- open all, then shut all: one bundle again ---
+  // --- open all, then shut all: one bundle again (the switch lives in the display menu) ---
+  await flow.getByTestId('rf-display').click();
   const all = flow.getByTestId('rf-open-all');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await all.click();

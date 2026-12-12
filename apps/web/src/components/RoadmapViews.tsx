@@ -1,5 +1,5 @@
 /**
- * The views card on Plan › Roadmap: one roadmap's projects five ways.
+ * The views card on Plan › Roadmap: one roadmap's projects three ways.
  *
  *   Flow      (default, when the screen passes `flow`) the builder: outcomes,
  *             projects and the order between them, edited in place — see
@@ -8,11 +8,9 @@
  *             dependencies between them; unlinked ones can happen any time.
  *   Mind map  the roadmap in the middle, projects balanced on both sides, each
  *             with its milestones and tasks as twigs. Folding is the only moving.
- *   Outline   the same tree as an indented table.
- *   List      projects partitioned into: can move now, blocked, finished.
  *
- * Order, Mind map, Outline and List are read-only, laid out for you inside the
- * card: the numbers and links come from roadmap-model, and the detail strip
+ * Order and Mind map are read-only (Outline and List moved to Plan › Projects),
+ * laid out for you inside the card: the numbers and links come from roadmap-model, and the detail strip
  * links to Projects. The chosen view is remembered per device. The card runs to
  * the bottom of the window.
  */
@@ -37,18 +35,11 @@ import {
 } from '../roadmap-model';
 import { shortMinutes, type ShapeNode } from '../vision-shape';
 
-import { isPastDue } from './DueDate';
 import { useTabSwap } from './tabSwap';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const fmtDue = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
-
-/** A due date in the Outline or List: a soft red once past, unless the work is finished. */
-function Due({ date, done, todayDate }: { date: string | null; done: boolean; todayDate: string | undefined }) {
-  if (date === null) return null;
-  return <span className={!done && isPastDue(date, todayDate) ? 'px-due--past' : undefined}>{fmtDue(date)}</span>;
-}
 
 /** Track an element's width, from a callback ref (it may mount late). */
 function useWidth(): [(el: HTMLElement | null) => (() => void) | undefined, number] {
@@ -85,7 +76,6 @@ export function RoadmapViews({
   toolbar,
   flow,
   embedded,
-  todayDate,
   onNavigate,
 }: {
   model: RoadmapModel;
@@ -100,8 +90,6 @@ export function RoadmapViews({
    * which owns the view switch, the selection and the details panel.
    */
   embedded?: { view: Exclude<RoadmapView, 'flow'>; selectedId: string | null; onPick: (id: string) => void };
-  /** The app's today: due dates before it are marked past in the Outline and List. */
-  todayDate?: string;
   onNavigate: (href: string) => void;
 }) {
   const views = flow ? [FLOW_VIEW, ...ROADMAP_VIEWS] : ROADMAP_VIEWS;
@@ -180,7 +168,7 @@ export function RoadmapViews({
       </p>
     ) : view === 'order' ? (
       <OrderView model={model} selectedId={selectedId} onPick={pick} minHeight={embedded ? 320 : bodyFill} />
-    ) : view === 'map' ? (
+    ) : (
       <MindMap
         model={model}
         selectedId={selectedId}
@@ -191,10 +179,6 @@ export function RoadmapViews({
         onFold={(id) => setFolded((s) => toggle(s, id))}
         onShowAll={(id) => setShowAll((s) => toggle(s, id))}
       />
-    ) : view === 'outline' ? (
-      <OutlineView model={model} selectedId={selectedId} onPick={pick} todayDate={todayDate} />
-    ) : (
-      <ListView model={model} selectedId={selectedId} onPick={pick} todayDate={todayDate} />
     );
 
   if (embedded) {
@@ -629,178 +613,5 @@ function Twig({ item, style, dim }: { item: ShapeNode; style: CSSProperties; dim
         </em>
       )}
     </span>
-  );
-}
-
-// --- Outline ------------------------------------------------------------------
-
-function OutlineView({ model, selectedId, onPick, todayDate }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void; todayDate: string | undefined }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const flip = (id: string) =>
-    setOpen((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  const rows: ReactNode[] = [];
-  const itemRow = (item: ShapeNode, depth: number) => {
-    const n = item.node;
-    const ms = n.node_type === 'milestone';
-    const done = itemDone(item);
-    rows.push(
-      <tr key={n.id} className={`px-rm-ol-item${done ? ' px-rm-ol-item--done' : ''}`} data-testid={`rm-outline-${n.id}`}>
-        <td style={{ paddingLeft: 12 + depth * 18 }}>
-          <span className="px-rm-ol-name">
-            {ms ? '◆ ' : ''}
-            <span style={ms ? { fontWeight: 560 } : undefined}>{n.title}</span>
-          </span>
-        </td>
-        <td>{ms && <Bar pct={item.tasks ? ((item.tasks - item.openTasks) / item.tasks) * 100 : 0} label={`${item.tasks - item.openTasks}/${item.tasks}`} />}</td>
-        <td className="px-rm-num">{item.openTasks || '–'}</td>
-        <td className="px-rm-num">{item.openMinutes ? shortMinutes(item.openMinutes) : '–'}</td>
-        <td><Due date={n.due_date} done={done} todayDate={todayDate} /></td>
-        <td />
-      </tr>,
-    );
-    for (const c of item.children) itemRow(c, depth + 1);
-  };
-  for (const p of model.projects) {
-    const isOpen = open.has(p.node.id);
-    rows.push(
-      <tr
-        key={p.node.id}
-        className={`px-rm-ol-project${selectedId === p.node.id ? ' px-rm-ol--sel' : ''}`}
-        data-testid={`rm-outline-${p.node.id}`}
-        onClick={() => onPick(p.node.id)}
-      >
-        <td>
-          <span className="px-rm-ol-name">
-            <button
-              type="button"
-              className={`px-rm-tw${isOpen ? ' px-rm-tw--open' : ''}`}
-              data-testid={`rm-outline-toggle-${p.node.id}`}
-              aria-expanded={isOpen}
-              aria-label={`${isOpen ? 'Hide' : 'Show'} what is in ${p.node.title}`}
-              disabled={p.shape.children.length === 0}
-              onClick={(e) => {
-                e.stopPropagation();
-                flip(p.node.id);
-              }}
-            >
-              <Ic name="chevr" />
-            </button>
-            <Ring pct={p.pct} size={22} />
-            <b>{p.node.title}</b>
-          </span>
-        </td>
-        <td>
-          <Bar pct={p.pct} label={`${p.pct}%`} />
-        </td>
-        <td className="px-rm-num">{p.shape.openTasks}</td>
-        <td className="px-rm-num">{shortMinutes(p.shape.openMinutes)}</td>
-        <td><Due date={p.node.due_date} done={p.state === 'done'} todayDate={todayDate} /></td>
-        <td>{(p.blockedBy.length > 0 || p.blockedByMilestones.length > 0) && <span className="px-rm-tag px-rm-tag--b">⏳ {blockerNames(model, p)}</span>}</td>
-      </tr>,
-    );
-    if (isOpen) for (const c of p.shape.children) itemRow(c, 1);
-  }
-  return (
-    <div className="px-rm-ol-wrap">
-      <table className="px-rm-ol" data-testid="rm-outline">
-        <thead>
-          <tr>
-            <th>Project</th>
-            <th>Progress</th>
-            <th className="px-rm-num">Open</th>
-            <th className="px-rm-num">Left</th>
-            <th>Due</th>
-            <th>Blocked by</th>
-          </tr>
-        </thead>
-        <tbody>{rows}</tbody>
-      </table>
-    </div>
-  );
-}
-
-function Bar({ pct, label }: { pct: number; label: string }) {
-  return (
-    <span className="px-rm-bar">
-      <span className="px-rm-bar-track">
-        <i style={{ width: `${pct}%` }} />
-      </span>
-      <em>{label}</em>
-    </span>
-  );
-}
-
-// --- List ---------------------------------------------------------------------
-
-function ListView({ model, selectedId, onPick, todayDate }: { model: RoadmapModel; selectedId: string | null; onPick: (id: string) => void; todayDate: string | undefined }) {
-  const groups = [
-    {
-      key: 'open',
-      label: 'Can move now',
-      note: 'Not waiting on any other project',
-      items: model.projects.filter((p) => p.state === 'progress' || p.state === 'todo'),
-    },
-    { key: 'blocked', label: 'Blocked', note: 'Waiting for another project to finish', items: model.projects.filter((p) => p.state === 'blocked') },
-    { key: 'done', label: 'Finished', note: '', items: model.projects.filter((p) => p.state === 'done') },
-  ];
-  return (
-    <div className="px-rm-list">
-      <div className="px-rm-list-head" aria-hidden="true">
-        <span />
-        <span>Project</span>
-        <span>Progress</span>
-        <span className="px-rm-num">Tasks</span>
-        <span className="px-rm-num">Left</span>
-        <span className="px-rm-num">Due</span>
-        <span>Why it is here</span>
-      </div>
-      {groups.map((g) => (
-        <section key={g.key} className={`px-rm-sec px-rm-sec--${g.key}`} data-testid={`rm-list-${g.key}`}>
-          <h4>
-            <i />
-            {g.label} <em>{g.items.length}</em>
-            {g.note && <small>{g.note}</small>}
-          </h4>
-          {g.items.length === 0 ? (
-            <div className="px-rm-list-empty">Nothing here.</div>
-          ) : (
-            g.items.map((p) => {
-              let why: ReactNode = null;
-              if (p.state === 'blocked') why = <span className="px-rm-tag px-rm-tag--b">⏳ blocked by {blockerNames(model, p)}</span>;
-              else if (p.state === 'done') why = <span className="px-rm-tag">✓ all tasks done</span>;
-              else if (p.unblocks.length > 0) why = <span className="px-rm-tag">unblocks {titles(model, p.unblocks)}</span>;
-              return (
-                <button
-                  key={p.node.id}
-                  type="button"
-                  className={`px-rm-row${selectedId === p.node.id ? ' px-rm-row--sel' : ''}`}
-                  data-testid={`rm-row-${p.node.id}`}
-                  onClick={() => onPick(p.node.id)}
-                >
-                  <Ring pct={p.pct} size={24} />
-                  <b>{p.node.title}</b>
-                  <span className="px-rm-bar-track">
-                    <i style={{ width: `${p.pct}%` }} />
-                  </span>
-                  <span className="px-rm-num">
-                    {p.shape.tasks - p.shape.openTasks}/{p.shape.tasks}
-                  </span>
-                  <span className="px-rm-num">{p.state === 'done' ? '–' : shortMinutes(p.shape.openMinutes)}</span>
-                  <span className="px-rm-num">
-                    <Due date={p.node.due_date} done={p.state === 'done'} todayDate={todayDate} />
-                  </span>
-                  <span className="px-rm-why">{why}</span>
-                </button>
-              );
-            })
-          )}
-        </section>
-      ))}
-    </div>
   );
 }
