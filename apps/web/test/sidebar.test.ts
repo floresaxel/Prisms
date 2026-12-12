@@ -222,6 +222,24 @@ describe('resting the pointer on the rail', () => {
     hoverFor(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
   });
+
+  it('ignores an entry the pointer never made', () => {
+    // the pin unmounting under a still pointer reports a fresh entry, and once
+    // the rail has shrunk out from under it no leave follows: where the pointer
+    // really is decides
+    mount();
+    fireEvent.click(pin()!);
+    const box = { left: 0, top: 0, right: 52, bottom: 800, width: 52, height: 800, x: 0, y: 0 };
+    aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 400 });
+    hoverFor(PEEK_DELAY_MS * 3);
+    expect(state()).toBe('rail');
+    // …while one it did make still opens it
+    fireEvent.mouseMove(window, { clientX: 20, clientY: 300 });
+    fireEvent.mouseLeave(aside());
+    hoverFor(PEEK_DELAY_MS);
+    expect(state()).toBe('peek');
+  });
 });
 
 describe('on a screen that folds it (the roadmap canvas)', () => {
