@@ -1,0 +1,110 @@
+/**
+ * Current and archived roadmaps.
+ *
+ * A vision has one CURRENT roadmap: the plan being worked. Its other roadmaps are
+ * alternates, kept to compare and switch to. Switching archives the roadmap that
+ * was current, and an alternate can be archived on its own.
+ *
+ * An archived roadmap stays in the tree (it can be viewed, switched back to or
+ * restored), but everything under it — its projects and their milestones, tasks
+ * and captures — is ARCHIVED: it leaves every working list and picker, and shows
+ * only where the archive is shown. Nothing under it is written: archiving is one
+ * attribute on the roadmap, so restoring brings the whole subtree back unchanged.
+ *
+ *   roadmap attributes.archived_at       ISO instant it was archived (absent = live)
+ *   vision  attributes.current_roadmap_id the roadmap chosen as current
+ *
+ * A vision with no (or a stale) choice falls back to its first roadmap that is not
+ * archived, in sibling order — so existing data reads as before.
+ */
+import type { Node } from '../domain/entities';
+import type { JsonObject, Uuid } from '../domain/primitives';
+import { childrenOf, type TreeIndex } from './tree';
+
+/** Roadmap attribute: when it was archived (an ISO instant). Absent = not archived. */
+export const ROADMAP_ARCHIVED_KEY = 'archived_at' as const;
+
+/** Vision attribute: the id of its current roadmap. */
+export const VISION_CURRENT_ROADMAP_KEY = 'current_roadmap_id' as const;
+
+type ArchiveFields = Pick<Node, 'node_type' | 'attributes'>;
+
+/** When `node` (a roadmap) was archived, or null when it is live. */
+export function roadmapArchivedAt(node: ArchiveFields | undefined | null): string | null {
+  if (!node || node.node_type !== 'roadmap') return null;
+  const at = node.attributes[ROADMAP_ARCHIVED_KEY];
+  return typeof at === 'string' && at !== '' ? at : null;
+}
+
+/** Whether `node` is an archived roadmap. */
+export function isArchivedRoadmap(node: ArchiveFields | undefined | null): boolean {
+  return roadmapArchivedAt(node) !== null;
+}
+
+/** A copy of a roadmap's attributes archived at `at`, or brought back (`at` null). */
+export function withRoadmapArchived(attributes: Readonly<Record<string, unknown>>, at: string | null): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  if (at === null) delete next[ROADMAP_ARCHIVED_KEY];
+  else next[ROADMAP_ARCHIVED_KEY] = at;
+  return next as JsonObject;
+}
+
+/** A copy of a vision's attributes with `roadmapId` as its current roadmap. */
+export function withCurrentRoadmap(attributes: Readonly<Record<string, unknown>>, roadmapId: Uuid): JsonObject {
+  return { ...attributes, [VISION_CURRENT_ROADMAP_KEY]: roadmapId } as JsonObject;
+}
+
+/**
+ * The current roadmap of `visionId`: the one it names, while that is still one of
+ * its live, unarchived roadmaps; otherwise its first unarchived roadmap. Null when
+ * every roadmap it has is archived (or it has none).
+ */
+export function currentRoadmapOf(index: TreeIndex, visionId: Uuid): Node | null {
+  const vision = index.byId.get(visionId);
+  if (!vision || vision.node_type !== 'vision') return null;
+  const live = childrenOf(index, visionId).filter((c) => c.node_type === 'roadmap' && !isArchivedRoadmap(c));
+  const named = vision.attributes[VISION_CURRENT_ROADMAP_KEY];
+  return live.find((r) => r.id === named) ?? live[0] ?? null;
+}
+
+/** Where a roadmap stands within its vision. */
+export type RoadmapStanding = 'current' | 'alternate' | 'archived';
+
+export function roadmapStanding(index: TreeIndex, roadmap: Node): RoadmapStanding {
+  if (isArchivedRoadmap(roadmap)) return 'archived';
+  if (!roadmap.parent_id) return 'current'; // an orphan has no vision to pick among
+  return currentRoadmapOf(index, roadmap.parent_id)?.id === roadmap.id ? 'current' : 'alternate';
+}
+
+type ArchiveRow = Pick<Node, 'id' | 'parent_id' | 'node_type' | 'attributes' | 'deleted_at'>;
+
+/**
+ * Every live node under an archived roadmap (the roadmaps themselves excluded).
+ * Walks raw rows rather than a TreeIndex, so the read layer can leave these out
+ * BEFORE it builds its index. Cycle-safe; O(rows) and free when nothing is archived.
+ */
+export function archivedSubtreeIds(rows: Iterable<ArchiveRow>): Set<Uuid> {
+  const out = new Set<Uuid>();
+  const all = [...rows];
+  const roots = all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id);
+  if (roots.length === 0) return out;
+  const kids = new Map<Uuid, Uuid[]>();
+  for (const r of all) {
+    if (r.deleted_at !== null || r.parent_id === null) continue;
+    const list = kids.get(r.parent_id);
+    if (list) list.push(r.id);
+    else kids.set(r.parent_id, [r.id]);
+  }
+  const stack = [...roots];
+  const seen = new Set<Uuid>(roots);
+  while (stack.length) {
+    const id = stack.pop()!;
+    for (const k of kids.get(id) ?? []) {
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.add(k);
+      stack.push(k);
+    }
+  }
+  return out;
+}

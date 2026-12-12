@@ -146,6 +146,8 @@ export { explainProvenance, type ProvenanceFields, type ProvenanceExplanation } 
 // hooks
 export {
   useNodeTree,
+  useFullNodeTree,
+  useArchivedNodeIds,
   useDependencyEdges,
   useFactContext,
   useWorklist,

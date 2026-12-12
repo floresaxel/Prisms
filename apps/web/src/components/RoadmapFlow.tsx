@@ -223,6 +223,7 @@ export function RoadmapFlow({
   visionColor,
   renderView,
   logged,
+  notice,
 }: {
   model: RoadmapModel;
   roadmap: Node;
@@ -248,6 +249,8 @@ export function RoadmapFlow({
   renderView?: (view: OtherView, ctx: { selectedId: string | null; onPick: (id: string) => void }) => ReactNode;
   /** Minutes logged inside each project (project id → minutes), for the details column. */
   logged?: ReadonlyMap<string, number>;
+  /** An island under the top-left one: where this roadmap stands (an alternate, archived), with what to do about it. */
+  notice?: ReactNode;
 }) {
   const outcomes = useMemo(() => readOutcomes(roadmap.attributes), [roadmap.attributes]);
   const flow = useMemo(() => buildFlow(model, outcomes), [model, outcomes]);
@@ -266,7 +269,12 @@ export function RoadmapFlow({
   const displayed = useMemo(() => new Set(displayKey === '' ? [] : displayKey.split(' ')), [displayKey]);
   const openModel = useMemo(() => buildOpen(model, openSet.ids, displayed, showAll), [model, openSet.ids, displayed, showAll]);
   /** The board Structured draws. Free flow, the gaps and the panels read `flow`, where every card is closed. */
-  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness), [model, outcomes, openModel, openness]);
+  // The canvas's room (its content box) and padding, measured below, so the board can fill it.
+  const [room, setRoom] = useState({ w: 0, h: 0, pl: 0, pr: 0, pb: 0 });
+  // Its width at 100% without the details sheet: Structured spreads to it, so the vision stands at
+  // the right edge on a regular view and nothing re-lays out when the sheet opens or you zoom.
+  const fullW = room.w + room.pr - Math.min(room.pr, 24);
+  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness, fullW), [model, outcomes, openModel, openness, fullW]);
 
   const [storedView, setViewState] = useState<RoadmapView>(() => readRoadmapView(true));
   const view: RoadmapView = renderView ? storedView : 'flow';
@@ -280,6 +288,8 @@ export function RoadmapFlow({
   const [linkMode, setLinkModeState] = useState(false);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [mmOn, setMmOn] = useState(false);
+  /** The top-right island opened onto the roadmap's progress. */
+  const [progOpen, setProgOpen] = useState(false);
   /** Which island's popover is open (only ever one). */
   const [pop, setPop] = useState<Pop | null>(null);
   /** Each view keeps its own zoom (Flow's two layouts too); 100% until changed. */
@@ -312,6 +322,26 @@ export function RoadmapFlow({
   if (settled) heldH.current = 0;
   else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sflow.boardH);
   const sBoardH = Math.max(sflow.boardH, heldH.current);
+
+  // The canvas's room (its content box) and padding, so the board can fill it whatever the zoom.
+  useEffect(() => {
+    const vp = scrollRef.current;
+    if (!vp || view !== 'flow') return;
+    const read = () => {
+      const cs = getComputedStyle(vp);
+      const pl = parseFloat(cs.paddingLeft) || 0;
+      const pr = parseFloat(cs.paddingRight) || 0;
+      const pt = parseFloat(cs.paddingTop) || 0;
+      const pb = parseFloat(cs.paddingBottom) || 0;
+      const next = { w: Math.max(0, vp.clientWidth - pl - pr), h: Math.max(0, vp.clientHeight - pt - pb), pl, pr, pb };
+      setRoom((p) => (p.w === next.w && p.h === next.h && p.pl === next.pl && p.pr === next.pr && p.pb === next.pb ? p : next));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [view, layout]);
 
   // Zoom and pan (zoomPan.ts) on whichever board is showing. A plain drag pans only
   // where the board gives it no other job: Structured's empty lanes, never Free flow's
@@ -759,7 +789,7 @@ export function RoadmapFlow({
       const steps = m.projectIds.map((id) => sflow.byId.get(id)?.step).filter((s): s is number => typeof s === 'number');
       if (steps.length === 0) continue;
       const after = Math.max(...steps);
-      const x = after >= sflow.maxStep ? sflow.capX - 14 : S.X0 + after * S.PITCH - (S.PITCH - S.W) / 2;
+      const x = after >= sflow.maxStep ? sflow.capX - 14 : S.X0 + after * sflow.pitch - (sflow.pitch - S.W) / 2;
       const stack = seen.get(x) ?? 0;
       seen.set(x, stack + 1);
       out.push({ m, x, stack });
@@ -769,7 +799,17 @@ export function RoadmapFlow({
   const offY = layout === 'structured' && gates.length > 0 ? GATE_BAND + GATE_STACK * (Math.max(...gates.map((g) => g.stack)) || 0) : 0;
 
   // --- pointer plumbing -------------------------------------------------------------------
-  const boardSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /** What the roadmap itself takes (Fit and the minimap go by this)… */
+  const contentSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /** …and the board, which never ends short of the canvas at any zoom: its lanes (or its dots)
+   *  run to the window's edges and the vision runs down to its foot. */
+  const boardSize = (() => {
+    const w = Math.max(contentSize.w, room.w / zoom);
+    const h = Math.max(contentSize.h, room.h / zoom);
+    return { w, h, vx: contentSize.vx, vh: layout === 'free' ? h - 48 : 0 };
+  })();
+  /** The canvas's padding, in board units: lanes bleed through it so no strip of page shows. */
+  const bleed = { l: room.pl / zoom, r: room.pr / zoom, b: room.pb / zoom };
   /** The pointer in board units — Structured's below the gate band, where its rows are laid out. */
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
@@ -1265,15 +1305,19 @@ export function RoadmapFlow({
       })
       .sort((a, b) => a.z - b.z);
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
+    // The vision stands from its first outcome down to the board's foot, however short the roadmap.
+    const thH = Math.max(sflow.thH, boardSize.h - offY - sflow.thTop - 18);
     return (
       <>
         <div className="px-rf-scroll" ref={scrollRef} onPointerDownCapture={onBoardDown} onClick={onBoardClick}>
-          <div className="px-rf-wrap" style={{ width: sflow.boardW * zoom, height: (sBoardH + offY) * zoom }}>
+          <div className="px-rf-wrap" style={{ width: boardSize.w * zoom, height: boardSize.h * zoom }}>
             <div
               ref={boardRef}
               className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
               data-testid="rf-board"
-              style={{ width: sflow.boardW, height: sBoardH + offY, transform: `scale(${zoom})` }}
+              data-fit-w={contentSize.w}
+              data-fit-h={contentSize.h}
+              style={{ width: boardSize.w, height: boardSize.h, transform: `scale(${zoom})`, ['--px-cv-bl' as string]: `-${bleed.l}px`, ['--px-cv-br' as string]: `-${bleed.r}px` }}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
@@ -1283,7 +1327,7 @@ export function RoadmapFlow({
               {Array.from({ length: sflow.maxStep }, (_, i) => {
                 const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
                 return (
-                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * S.PITCH }}>
+                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
                     Step {i + 1}
                     <span>{plural(n, 'project')}</span>
                   </div>
@@ -1298,9 +1342,9 @@ export function RoadmapFlow({
                 </div>
               )}
               {/* everything laid out in rows, below the band the milestone flags stand in */}
-              <div className="px-rf-layer" style={{ top: offY, width: sflow.boardW, height: sBoardH }}>
+              <div className="px-rf-layer" style={{ top: offY, width: boardSize.w, height: boardSize.h - offY }}>
               {gates.map((g) => (
-                <div key={`gate-${g.m.id}`} className="px-rf-gate" style={{ left: g.x, top: 28 - offY, height: sBoardH - 28 + offY }} />
+                <div key={`gate-${g.m.id}`} className="px-rf-gate" style={{ left: g.x, top: 28 - offY, height: boardSize.h - 28 }} />
               ))}
               {gates.map((g) => (
                 <button
@@ -1325,7 +1369,7 @@ export function RoadmapFlow({
                   key={`lane-${l.id}`}
                   className={`px-rf-lane${l.index % 2 ? ' px-rf-lane--alt' : ''}${lifted?.lane === l.id ? ' px-rf-lane--drop' : ''}`}
                   data-testid={`rf-lane-${l.id}`}
-                  style={{ top: l.top, height: l.h }}
+                  style={{ top: l.top, height: l.index === sflow.lanes.length - 1 ? boardSize.h - offY - l.top + bleed.b : l.h }}
                 >
                   <span className={`px-rf-lane-label${!l.outcome && hasOutcomes ? ' px-rf-lane-label--warn' : ''}`}>
                     {l.outcome ? (
@@ -1339,7 +1383,7 @@ export function RoadmapFlow({
                   </span>
                 </div>
               ))}
-              <svg className="px-rf-edges" width={sflow.boardW} height={sBoardH} aria-hidden="true">
+              <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
                 {sflow.decor.map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
                   const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
@@ -1371,7 +1415,7 @@ export function RoadmapFlow({
                     type="button"
                     className="px-rf-ghost"
                     data-testid={`rf-ghost-${c.outcome.id}`}
-                    style={{ left: S.X0, top: c.y, width: S.PITCH + S.W }}
+                    style={{ left: S.X0, top: c.y, width: sflow.pitch + S.W }}
                     onClick={() => void addProject({ outcomeId: c.outcome.id })}
                   >
                     <Ic name="plus" /> Add the first project for this outcome
@@ -1466,7 +1510,7 @@ export function RoadmapFlow({
                 type="button"
                 className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
                 data-testid="rf-vision"
-                style={{ left: sflow.thX, top: sflow.thTop, height: sflow.thH }}
+                style={{ left: sflow.thX, top: sflow.thTop, height: thH }}
                 aria-label={`The vision: ${vision?.title ?? ''}`}
                 onClick={openRoadmap}
               >
@@ -1568,6 +1612,8 @@ export function RoadmapFlow({
               ref={boardRef}
               className={`px-rf-board px-rf-board--free${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'flink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
               data-testid="rf-board"
+              data-fit-w={contentSize.w}
+              data-fit-h={contentSize.h}
               style={{ width: size.w, height: size.h, transform: `scale(${zoom})` }}
               onPointerDown={fBoardDown}
               onPointerMove={onMove}
@@ -1737,6 +1783,12 @@ export function RoadmapFlow({
   // sheet over the right edge, and the board pans so the picked card stays in view.
   const doneCount = flow.cards.filter((c) => c.state === 'done').length;
   const nowCount = flow.cards.filter((c) => c.state === 'now').length;
+  const progress: { s: DoorState; n: number; label: string }[] = [
+    { s: 'done', n: doneCount, label: 'done' },
+    { s: 'now', n: nowCount, label: 'in progress' },
+    { s: 'ready', n: flow.cards.filter((c) => c.state === 'ready').length, label: 'ready' },
+    { s: 'wait', n: flow.cards.filter((c) => c.state === 'wait').length, label: 'waiting' },
+  ];
   const truth = flow.caps.filter((c) => c.count > 0 && c.done === c.count).length;
   const sheetOpen = multiOn || sel.kind !== 'none';
   // While the sheet slides shut it keeps showing what it showed, rather than going blank first.
@@ -1828,8 +1880,8 @@ export function RoadmapFlow({
   }, [mmOn, view, layout, zoom, sheetOpen]);
 
   const minimap = () => {
-    const W = boardSize.w;
-    const H = boardSize.h;
+    const W = contentSize.w;
+    const H = contentSize.h;
     if (W <= 0 || H <= 0) return null;
     const sc = Math.min(196 / W, 140 / H);
     const fill = (s: DoorState) => (s === 'now' ? 'var(--px-door)' : s === 'done' ? 'var(--px-ok)' : '#c3cad6');
@@ -1916,7 +1968,7 @@ export function RoadmapFlow({
 
   return (
     <div
-      className={`px-rb px-cv${visionColor ? ' px-rb--vc' : ''}${sheetOpen ? ' px-cv--sheet' : ''}`}
+      className={`px-rb px-cv${visionColor ? ' px-rb--vc' : ''}${sheetOpen ? ' px-cv--sheet' : ''}${notice ? ' px-cv--note' : ''}`}
       data-testid="rf"
       data-layout={layout}
       style={visionColor ? ({ '--px-rf-vc': visionColor.hex } as CSSProperties) : undefined}
@@ -2008,6 +2060,12 @@ export function RoadmapFlow({
           )}
       </div>
 
+      {notice && (
+        <div className="px-cv-isl px-cv-note" data-testid="rm-standing-note">
+          {notice}
+        </div>
+      )}
+
       {/* top right: whether it reaches its vision */}
       <div className="px-cv-isl px-cv-status">
         <button type="button" className="px-cv-truth" data-testid="rf-outcomes" title="This roadmap is done when every outcome is true" onClick={toggleRoadmap}>
@@ -2031,7 +2089,15 @@ export function RoadmapFlow({
           </span>
         </button>
         <span className="px-cv-div" />
-        <span className="px-cv-stats" data-testid="rm-stats">
+        <button
+          type="button"
+          className={`px-cv-stats${progOpen ? ' px-cv-stats--open' : ''}`}
+          data-testid="rm-stats"
+          aria-expanded={progOpen}
+          aria-controls="rm-progress"
+          title={progOpen ? 'Hide progress' : 'Show progress'}
+          onClick={() => setProgOpen(!progOpen)}
+        >
           <span>
             <b data-testid="rm-step-count">{flow.maxStep}</b>steps
           </span>
@@ -2044,7 +2110,8 @@ export function RoadmapFlow({
           <span>
             <b>{nowCount}</b>in progress
           </span>
-        </span>
+          <Ic name="chevd" />
+        </button>
         <span className="px-cv-div" />
         {flow.gaps.length > 0 &&
           popWrap(
@@ -2114,6 +2181,32 @@ export function RoadmapFlow({
         <button type="button" className="px-cv-ib" data-testid="rf-details" aria-pressed={sel.kind === 'roadmap'} aria-label="Roadmap details" title="Roadmap details" onClick={toggleRoadmap}>
           <Ic name="panel" />
         </button>
+        {/* the stats open the island in place onto the roadmap's progress (mockup B's bar) */}
+        <div id="rm-progress" className="px-cv-prog" data-testid="rm-progress" aria-hidden={!progOpen} inert={!progOpen}>
+          <div className="px-cv-prog-in">
+            <div className="px-cv-prog-top">
+              <b data-testid="rm-progress-pct">{model.pct}%</b> of tasks done
+              <span>
+                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'step' : 'steps'} to the vision
+              </span>
+            </div>
+            <div className="px-cv-prog-bar">
+              {progress.some((p) => p.n > 0) ? (
+                progress.filter((p) => p.n > 0).map((p) => <i key={p.s} className={`px-cv-s-${p.s}`} style={{ flexGrow: p.n }} />)
+              ) : (
+                <i className="px-cv-s-wait" style={{ flexGrow: 1 }} />
+              )}
+            </div>
+            <div className="px-cv-prog-leg">
+              {progress.map((p) => (
+                <span key={p.s} data-testid={`rm-progress-${p.s}`}>
+                  <i className={`px-cv-s-${p.s}`} />
+                  {p.n} {p.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* the dock: how you look at it, and what you add */}

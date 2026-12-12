@@ -9,6 +9,7 @@ import {
   addDays,
   ancestorsOf,
   asEpochMillis,
+  buildTreeIndex,
   blockingMilestonesForTask,
   bucketDate,
   buildEdgeIndex,
@@ -333,6 +334,23 @@ export const useReviewInboxHydrated = (): boolean => useScreenLocalHydrated(Q_RE
 /** Live tree of non-deleted nodes — served warm from the session read layer (§7.14). */
 export function useNodeTree(): TreeIndex {
   return usePrismsData().tree;
+}
+/**
+ * Ids of every archived roadmap and every node under it (graph/archive.ts). They are left out
+ * of `useNodeTree` and every list built on it; the archive views read them here.
+ */
+export function useArchivedNodeIds(): ReadonlySet<string> {
+  return usePrismsData().archived;
+}
+
+/**
+ * Every live node, the archived ones included — for the few views that show the
+ * archive (Plan › Roadmap, Projects › Archived, Tasks › Archived). Everything else
+ * reads `useNodeTree`. The same object as it while nothing is archived.
+ */
+export function useFullNodeTree(): TreeIndex {
+  const { tree, archived, rows } = usePrismsData();
+  return useMemo(() => (archived.size === 0 ? tree : buildTreeIndex(rows.nodes.map(toNode))), [tree, archived, rows.nodes]);
 }
 
 /**

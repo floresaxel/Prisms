@@ -218,7 +218,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-nav-badge { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; }
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
-/* an alert keeps a dot on the rail, where its count has folded away */
+/* a counted item keeps a dot on the rail, where its count has folded away */
 .px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; transition: opacity var(--px-rail-ms) var(--px-rail-ease); }
 .px-sidebar--rail .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; transition: margin var(--px-rail-ms) var(--px-rail-ease), padding var(--px-rail-ms) var(--px-rail-ease); }
@@ -1718,6 +1718,15 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-sec { margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 640; color: var(--px-text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
 .px-sec-cnt { font-weight: 520; color: var(--px-faint); text-transform: none; letter-spacing: 0; }
 .px-sec-ln { flex: 1; height: 1px; background: var(--px-border); }
+/* Tasks › Archived: a roadmap's header carries its Restore */
+.px-sec--archived .px-btn { text-transform: none; letter-spacing: 0; font-weight: 500; }
+/* Projects › Archived: what the archive is, and each archived roadmap with Open / Restore */
+.px-pj-archive { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); }
+.px-pj-archive p { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 13px; color: var(--px-text-dim); }
+.px-pj-archive p .px-ic { flex: none; width: 15px; height: 15px; }
+.px-pj-archive-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 0; border-top: 1px solid var(--px-border); font-size: 13px; }
+.px-pj-archive-row b { font-weight: 600; color: var(--px-ink); }
+.px-pj-archive-row span { flex: 1 1 auto; color: var(--px-text-dim); }
 /* A collapsible header is a <button>: take the family from the page but keep .px-sec's
    size and weight (`font: inherit` reset those, so it rendered bigger than the rest),
    and span the row so the rule runs across like the plain headers. */
@@ -3768,6 +3777,12 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-threshold--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); }
 .px-rf-threshold-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 13px var(--px-font-display, var(--px-font)); letter-spacing: .14em; text-transform: uppercase; }
 .px-rf-threshold-floor { width: 14px; height: 1.5px; background: var(--px-rf-ink); }
+/* The vision glows: a blue outline with a soft halo that breathes (opacity only, on its own layer). */
+.px-rf-threshold { border-color: var(--px-door); }
+.px-rf-threshold::after { content: ''; position: absolute; inset: -1.5px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px rgba(47,107,255,.28), 0 0 10px 1px rgba(47,107,255,.5), 0 0 26px 6px rgba(47,107,255,.2); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
+.px-rf-threshold--sel { border-color: var(--px-rf-sel); }
+@keyframes px-vision-glow { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .px-rf-threshold::after { animation: none; opacity: .85; } }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
 
@@ -3786,6 +3801,8 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }
 .px-rf-vdoor-frame, .px-rf-vdoor-fill { clip-path: polygon(50% 0, 100% 7%, 100% 100%, 0 100%, 0 7%); }
 .px-rf-vdoor-frame { position: absolute; inset: 0; background: var(--px-rf-ink); }
+.px-rf-vdoor { filter: drop-shadow(0 0 5px rgba(47,107,255,.5)) drop-shadow(0 0 16px rgba(47,107,255,.22)); }
+.px-rf-vdoor .px-rf-vdoor-frame { background: var(--px-door); }
 .px-rf-vdoor-fill { position: absolute; inset: 1.5px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 12px 16px; background: var(--px-surface); text-align: center; }
 .px-rf-vdoor--sel .px-rf-vdoor-fill { background: var(--px-rf-sel-bg); }
 .px-rf-vdoor-text { font: 600 14px/19px var(--px-font-display, var(--px-font)); color: var(--px-rf-ink); overflow-wrap: anywhere; }
@@ -4999,6 +5016,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv .px-rf-scroll::-webkit-scrollbar, .px-cv-other::-webkit-scrollbar { display: none; }
 .px-cv--sheet .px-rf-scroll, .px-cv--sheet .px-cv-other { padding-right: 400px; }
 .px-cv .px-rf-wrap { margin: 0; }
+/* lanes run through the canvas padding to the window edges (vars set on the board, in board units) */
+.px-cv .px-rf-lane { left: var(--px-cv-bl, 0px); right: var(--px-cv-br, 0px); }
+.px-cv .px-rf-lane-label { left: calc(14px - var(--px-cv-bl, 0px)); }
 .px-cv .px-rf-board--picking, .px-cv .px-rf-board--picking .px-rf-body { cursor: crosshair; }
 .px-cv-other.px-rb-other { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; max-height: none; padding: 64px 24px 80px; scrollbar-width: none; scrollbar-gutter: auto; }
 
@@ -5054,6 +5074,29 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv-pents > span { display: inline-flex; }
 .px-cv-stats { display: flex; gap: 14px; padding: 0 8px; font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; }
 .px-cv-stats b { margin-right: 3px; font: 600 14px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+/* the stats are a button: they open the island in place onto the progress row under them */
+button.px-cv-stats { align-items: center; height: 36px; padding: 0 8px 0 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 12.5px; cursor: pointer; }
+button.px-cv-stats:hover, .px-cv-stats--open { background: var(--px-surface-2); color: var(--px-ink); }
+button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color: var(--px-faint); transition: transform .32s var(--px-cv-ease); }
+.px-cv-stats--open .px-ic { transform: rotate(180deg); }
+.px-cv-status { height: auto; min-height: 46px; padding: 2px 6px; flex-wrap: wrap; }
+.px-cv-prog { flex: 1 0 100%; width: 0; display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s var(--px-cv-ease), opacity .2s; }
+.px-cv-status:has(.px-cv-stats--open) .px-cv-prog { grid-template-rows: 1fr; opacity: 1; }
+.px-cv-prog-in { min-height: 0; overflow: hidden; }
+.px-cv-prog-top { display: flex; align-items: baseline; gap: 8px; margin: 6px 10px 0; padding-top: 12px; border-top: 1px solid var(--px-border); font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; }
+.px-cv-prog-top > b { font: 600 22px var(--px-font-display, var(--px-font)); color: var(--px-ink); letter-spacing: -.01em; }
+.px-cv-prog-top > span { margin-left: auto; }
+.px-cv-prog-top > span b { margin-right: 2px; font: 600 15px var(--px-font-display, var(--px-font)); color: var(--px-ink); }
+.px-cv-prog-bar { display: flex; gap: 2px; height: 8px; margin: 9px 10px 0; }
+.px-cv-prog-bar i { height: 100%; flex-basis: 0; border-radius: 3px; transition: flex-grow .4s var(--px-cv-ease); }
+.px-cv-prog-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 9px 10px 10px; font-size: 12px; color: var(--px-text-dim); }
+.px-cv-prog-leg span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.px-cv-prog-leg i { width: 8px; height: 8px; border-radius: 2px; }
+.px-cv-s-done { background: var(--px-ok); }
+.px-cv-s-now { background: var(--px-door); }
+.px-cv-s-ready { background: #8f9bb0; }
+.px-cv-s-wait { background: #d9dee6; }
+@media (prefers-reduced-motion: reduce) { .px-cv-prog, .px-cv-prog-bar i, button.px-cv-stats .px-ic { transition: none; } }
 .px-cv-warn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--px-rf-amber-brd); border-radius: 9px; background: var(--px-rf-amber-bg); font: inherit; font-size: 13px; font-weight: 600; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-cv-warn:hover, .px-cv-warn[aria-expanded='true'] { border-color: var(--px-rf-amber-line); }
 @media (max-width: 1240px) { .px-cv-stats > span:nth-child(n+3) { display: none; } }
@@ -5127,6 +5170,26 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-cv-rs-row:hover, .px-cv-rs-row--on { background: var(--px-surface-2); }
 .px-cv-rs-row b { flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-cv-rs-row--implicit b { font-style: italic; color: var(--px-text-dim); }
+/* a vision's current roadmap, and its archived ones (graph/archive.ts) */
+.px-cv-rs-tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 16px; }
+.px-cv-rs-tag--current { background: color-mix(in srgb, var(--px-door) 12%, transparent); color: var(--px-accent); }
+.px-cv-rs-tag--archived { background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-cv-rs-row--archived b { color: var(--px-text-dim); }
+.px-cv-rs-row--archived .px-cv-rs-meter i { background: #c3cad6; }
+/* where the roadmap on screen stands, when it is not the vision's current one */
+.px-cv-note { left: 14px; top: 66px; z-index: 13; gap: 10px; height: 40px; padding: 0 6px 0 8px; font-size: 12.5px; color: var(--px-text-dim); }
+.px-cv-note-tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.px-cv-note-tag .px-ic { width: 13px; height: 13px; }
+.px-cv-note-tag--alternate { background: color-mix(in srgb, var(--px-door) 12%, transparent); color: var(--px-accent); }
+.px-cv-note-tag--archived { background: var(--px-surface-2); color: var(--px-ink); }
+.px-cv-note-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+.px-cv--note .px-rf-scroll, .px-cv--note .px-cv-other { padding-top: 112px; }
+/* the "switch, or just view?" dialog */
+.px-rm-switch { display: flex; flex-direction: column; gap: 10px; }
+.px-rm-switch-row { display: flex; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface-2); font-size: 13px; line-height: 1.5; color: var(--px-text); }
+.px-rm-switch-row > .px-ic { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--px-text-dim); }
+.px-rm-switch-row b { font-weight: 600; color: var(--px-ink); }
+.px-rm-switch-note { margin: 0; font-size: 12.5px; color: var(--px-text-dim); }
 .px-cv-rs-row small { font: 500 11.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
 .px-cv-rs-meter { flex: none; width: 46px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--px-surface-2); }
 .px-cv-rs-row:hover .px-cv-rs-meter, .px-cv-rs-row--on .px-cv-rs-meter { background: #e3e7ed; }

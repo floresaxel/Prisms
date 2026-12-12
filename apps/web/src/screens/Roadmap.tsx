@@ -23,10 +23,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   childrenOf,
+  currentRoadmapOf,
   descendantsOf,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
   initialSortOrder,
+  isArchivedRoadmap,
   isImplicitDefaultRoadmap,
+  roadmapArchivedAt,
+  roadmapStanding,
   sortOrderBetween,
   withoutImplicitDefault,
   type Node,
@@ -42,8 +46,8 @@ import {
   useCommands,
   useDependencyEdges,
   useFlowchart,
+  useFullNodeTree,
   useIsHydrated,
-  useNodeTree,
   useProjectLoggedMinutes,
   visionColorOf,
   visionHex,
@@ -54,6 +58,7 @@ import { PageHead } from '../components/PageHead';
 
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
+import { useRunningTaskIds } from '../components/RunningDot';
 import { ensureDirectRoadmap } from '../components/useNewProject';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
@@ -72,8 +77,22 @@ function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
   return last === null ? initialSortOrder() : sortOrderBetween(last, null);
 }
 
+/** What sits under a roadmap: its projects and tasks, for what switching or archiving takes with it. */
+function contentsOf(tree: TreeIndex, roadmapId: string) {
+  const below = descendantsOf(tree, roadmapId);
+  return {
+    ids: new Set(below.map((n) => n.id)),
+    projects: below.filter((n) => n.node_type === 'project').length,
+    tasks: below.filter((n) => n.node_type === 'task').length,
+  };
+}
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
 export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (href: string) => void }) {
-  const tree = useNodeTree();
+  // The whole tree, archived roadmaps' projects included: an archived roadmap can
+  // still be looked at here (everywhere else, useNodeTree leaves them out).
+  const tree = useFullNodeTree();
   const edges = useDependencyEdges();
   const steps = useStepsByTask();
   const commands = useCommands(ctx);
@@ -121,6 +140,25 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   }
 
   const [busy, setBusy] = useState(false);
+  /** The roadmap whose "switch to it, or just view?" question is open (null = none). */
+  const [asking, setAsking] = useState<{ id: string; viewing: boolean } | null>(null);
+
+  /** A roadmap picked in the switcher: its vision's current one opens; any other asks first. */
+  function pickRoadmap(r: Node) {
+    if (r.id === activeId || roadmapStanding(tree, r) === 'current') select(r.id);
+    else setAsking({ id: r.id, viewing: false });
+  }
+  async function switchTo(id: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await commands.switchRoadmap(id);
+      select(id);
+      setAsking(null);
+    } finally {
+      setBusy(false);
+    }
+  }
   /** The vision a new roadmap is being made under; null = the form is closed. */
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [rmTitle, setRmTitle] = usePersistedText('roadmap.new-title');
@@ -225,11 +263,14 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   const groups = [
     ...visions.map((v) => ({
       vision: v as Node | undefined,
-      items: roadmaps.filter(
-        (r) =>
-          r.parent_id === v.id &&
-          (!isImplicitDefaultRoadmap(r) || r.id === activeId || (totals.get(r.id)?.projects ?? 0) > 0),
-      ),
+      // archived ones last: what the vision is working from comes first
+      items: roadmaps
+        .filter(
+          (r) =>
+            r.parent_id === v.id &&
+            (!isImplicitDefaultRoadmap(r) || r.id === activeId || (totals.get(r.id)?.projects ?? 0) > 0),
+        )
+        .sort((a, b) => Number(isArchivedRoadmap(a)) - Number(isArchivedRoadmap(b))),
     })),
     { vision: undefined, items: roadmaps.filter((r) => !r.parent_id || !tree.byId.get(r.parent_id)) },
   ].filter((g) => g.vision || g.items.length > 0);
@@ -268,21 +309,30 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
             {g.items.map((r) => {
               const { projects, pct } = totals.get(r.id) ?? { projects: 0, pct: 0 };
               const on = r.id === activeId;
+              const standing = roadmapStanding(tree, r);
+              // "Current" only means something beside another roadmap of the same vision
+              const tag = standing === 'archived' ? 'Archived' : standing === 'current' && g.items.length > 1 ? 'Current' : null;
               return (
                 <button
                   key={r.id}
                   type="button"
-                  className={`px-cv-rs-row${on ? ' px-cv-rs-row--on' : ''}${isImplicitDefaultRoadmap(r) ? ' px-cv-rs-row--implicit' : ''}`}
+                  className={`px-cv-rs-row${on ? ' px-cv-rs-row--on' : ''}${isImplicitDefaultRoadmap(r) ? ' px-cv-rs-row--implicit' : ''}${standing === 'archived' ? ' px-cv-rs-row--archived' : ''}`}
                   data-testid={`rm-item-${r.id}`}
                   data-color={color}
+                  data-standing={standing}
                   aria-current={on}
-                  title={`${plural(projects, 'project')} · ${pct}% done`}
+                  title={`${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? ' · an alternate roadmap' : standing === 'archived' ? ' · archived' : ''}`}
                   onClick={() => {
-                    select(r.id);
                     close();
+                    pickRoadmap(r);
                   }}
                 >
                   <b>{nameOf(r)}</b>
+                  {tag && (
+                    <span className={`px-cv-rs-tag px-cv-rs-tag--${standing}`} data-testid={`rm-standing-${r.id}`}>
+                      {tag}
+                    </span>
+                  )}
                   <span className="px-cv-rs-meter">
                     <i style={{ width: `${pct}%` }} />
                   </span>
@@ -351,7 +401,30 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
       </PageHead>
       {/* keyed by id: the draft fields re-arm from the node whenever the
           selection changes, instead of carrying the last roadmap's text over. */}
-      {active && <RoadmapDetail key={active.id} roadmap={active} tree={tree} visions={visions} commands={commands} onNavigate={onNavigate} switcher={switcher} />}
+      {active && (
+        <RoadmapDetail
+          key={active.id}
+          roadmap={active}
+          tree={tree}
+          visions={visions}
+          commands={commands}
+          onNavigate={onNavigate}
+          switcher={switcher}
+          onAskSwitch={() => setAsking({ id: active.id, viewing: true })}
+        />
+      )}
+      <SwitchDialog
+        target={asking ? (tree.byId.get(asking.id) ?? null) : null}
+        viewing={asking?.viewing ?? false}
+        tree={tree}
+        busy={busy}
+        onClose={() => setAsking(null)}
+        onView={(id) => {
+          select(id);
+          setAsking(null);
+        }}
+        onSwitch={(id) => void switchTo(id)}
+      />
     </section>
   );
 }
@@ -368,6 +441,7 @@ function RoadmapDetail({
   commands,
   onNavigate,
   switcher,
+  onAskSwitch,
 }: {
   roadmap: Node;
   tree: TreeIndex;
@@ -375,6 +449,8 @@ function RoadmapDetail({
   commands: ReturnType<typeof useCommands>;
   onNavigate: (href: string) => void;
   switcher: (close: () => void) => ReactNode;
+  /** Ask to make this roadmap its vision's current one. */
+  onAskSwitch: () => void;
 }) {
   const edges = useDependencyEdges();
   const vision = roadmap.parent_id ? tree.byId.get(roadmap.parent_id) : undefined;
@@ -450,6 +526,44 @@ function RoadmapDetail({
 
   const implicit = isImplicitDefaultRoadmap(roadmap);
 
+  // Where it stands within its vision: the current roadmap, an alternate, or archived.
+  const standing = roadmapStanding(tree, roadmap);
+  const current = vision ? currentRoadmapOf(tree, vision.id) : null;
+  function archive() {
+    const { projects, tasks } = contentsOf(tree, roadmap.id);
+    const next = standing === 'current' && vision ? childrenOf(tree, vision.id).find((r) => r.node_type === 'roadmap' && r.id !== roadmap.id && !isArchivedRoadmap(r)) : undefined;
+    const msg =
+      `Archive "${nameOf(roadmap)}"? Its ${plural(projects, 'project')} and ${plural(tasks, 'task')} move to Archived in Projects and Tasks, ` +
+      `and leave your lists and the projects you can assign tasks to. Restore it any time.` +
+      (next ? ` "${nameOf(next)}" becomes the current roadmap.` : '');
+    if (window.confirm(msg)) void commands.archiveRoadmap(roadmap.id);
+  }
+  const archivedAt = roadmapArchivedAt(roadmap);
+  const notice =
+    standing === 'current' ? undefined : (
+      <>
+        <span className={`px-cv-note-tag px-cv-note-tag--${standing}`}>
+          <Ic name={standing === 'archived' ? 'archive' : 'swap'} />
+          {standing === 'archived' ? 'Archived' : 'Alternate'}
+        </span>
+        <span className="px-cv-note-t" data-testid="rm-standing-text">
+          {standing === 'archived'
+            ? `Since ${shortDate(archivedAt!)} · its projects and tasks are in the archive`
+            : current
+              ? `Just viewing · ${vision?.title ?? 'The vision'} works from “${nameOf(current)}”`
+              : 'Just viewing'}
+        </span>
+        <button type="button" className="px-cv-btn px-cv-btn--sm px-cv-btn--ink" data-testid="rm-note-switch" onClick={onAskSwitch}>
+          <Ic name="swap" /> Switch to this roadmap
+        </button>
+        {standing === 'archived' && (
+          <button type="button" className="px-cv-btn px-cv-btn--sm" data-testid="rm-note-restore" title="Bring it back as an alternate roadmap" onClick={() => void commands.restoreRoadmap(roadmap.id)}>
+            Restore
+          </button>
+        )}
+      </>
+    );
+
   /** Write only what the Edit dialog changed, one command per field. */
   function save(values: { title: string; description: string; visionId: string }) {
     if (values.title !== roadmap.title) void commands.rename(roadmap.id, values.title);
@@ -464,7 +578,7 @@ function RoadmapDetail({
 
   if (!model) return null;
 
-  const menuItem = (o: { id: string; icon: 'pen' | 'panel' | 'eye' | 'trash'; label: string; danger?: boolean; onClick: () => void }, close: () => void) => (
+  const menuItem = (o: { id: string; icon: 'pen' | 'panel' | 'eye' | 'trash' | 'archive' | 'swap'; label: string; danger?: boolean; onClick: () => void }, close: () => void) => (
     <button
       type="button"
       className={`px-cv-mi${o.danger ? ' px-cv-mi--danger' : ''}`}
@@ -498,11 +612,16 @@ function RoadmapDetail({
             {menuItem({ id: 'rm-menu-details', icon: 'panel', label: 'Roadmap details', onClick: details }, close)}
             {menuItem({ id: 'rm-manage-vision', icon: 'eye', label: 'Manage visions', onClick: () => onNavigate('/vision') }, close)}
             <div className="px-cv-msep" />
+            {standing !== 'current' && menuItem({ id: 'rm-menu-switch', icon: 'swap', label: 'Switch to this roadmap…', onClick: onAskSwitch }, close)}
+            {standing === 'archived'
+              ? menuItem({ id: 'rm-menu-restore', icon: 'archive', label: 'Restore roadmap', onClick: () => void commands.restoreRoadmap(roadmap.id) }, close)
+              : menuItem({ id: 'rm-menu-archive', icon: 'archive', label: 'Archive roadmap…', onClick: archive }, close)}
             {menuItem({ id: 'rm-delete', icon: 'trash', label: 'Delete roadmap', danger: true, onClick: remove }, close)}
           </>
         )}
         visionColor={{ name: color, hex: solid(color) }}
         logged={logged}
+        notice={notice}
         titleSlot={
           implicit ? (
             <div className="px-rb-title-direct" data-testid="rm-direct-title">
@@ -680,6 +799,91 @@ function RoadmapDialog({
             ))}
           </select>
         </label>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Picking a vision's alternate (or archived) roadmap asks first: switch the vision
+ * over to it, or just look at it. Switching archives the roadmap that was current
+ * — its projects and tasks leave every working list for the archive — and brings
+ * the new one back if it was archived. `viewing`: asked from the roadmap itself,
+ * already on screen, so there is nothing to "just view".
+ */
+function SwitchDialog({
+  target,
+  viewing,
+  tree,
+  busy,
+  onClose,
+  onView,
+  onSwitch,
+}: {
+  target: Node | null;
+  viewing: boolean;
+  tree: TreeIndex;
+  busy: boolean;
+  onClose: () => void;
+  onView: (id: string) => void;
+  onSwitch: (id: string) => void;
+}) {
+  const running = useRunningTaskIds();
+  const vision = target?.parent_id ? tree.byId.get(target.parent_id) : undefined;
+  const current = vision ? currentRoadmapOf(tree, vision.id) : null;
+  const leaving = current && target && current.id !== target.id ? current : null;
+  const gone = leaving ? contentsOf(tree, leaving.id) : null;
+  const back = target && isArchivedRoadmap(target) ? contentsOf(tree, target.id) : null;
+  const stopping = gone ? [...running].filter((id) => gone.ids.has(id)).length : 0;
+  const name = target ? nameOf(target) : '';
+  const visionName = vision?.title ?? 'its vision';
+  return (
+    <Modal
+      open={target !== null}
+      size="card"
+      title={`Switch to “${name}”?`}
+      subtitle={
+        back
+          ? `“${name}” is archived. Make it ${visionName}’s current roadmap again${viewing ? '' : ', or just look at it'}.`
+          : `“${name}” is an alternate roadmap for ${visionName}. Make it the current one${viewing ? '' : ', or just look at it'}.`
+      }
+      onClose={onClose}
+      actions={
+        <>
+          <button className="px-btn" data-testid="rm-switch-cancel" onClick={onClose}>
+            Cancel
+          </button>
+          {!viewing && target && (
+            <button className="px-btn" data-testid="rm-switch-view" onClick={() => onView(target.id)}>
+              <Ic name="eye" /> Just view
+            </button>
+          )}
+          <button className="px-btn px-btn--primary" data-testid="rm-switch-confirm" disabled={busy || !target} onClick={() => target && onSwitch(target.id)}>
+            <Ic name="swap" /> Switch roadmaps
+          </button>
+        </>
+      }
+    >
+      <div className="px-rm-switch" data-testid="rm-switch-dialog">
+        {leaving && gone && (
+          <p className="px-rm-switch-row" data-testid="rm-switch-archives">
+            <Ic name="archive" />
+            <span>
+              <b>“{nameOf(leaving)}” is archived.</b> Its {plural(gone.projects, 'project')} and {plural(gone.tasks, 'task')} move to Archived in
+              Projects and Tasks. They leave your lists and the projects you can assign tasks to.
+              {stopping > 0 && ` ${stopping === 1 ? 'The timer running on one of its tasks stops' : `The ${stopping} timers running on its tasks stop`}.`}
+            </span>
+          </p>
+        )}
+        {back && (
+          <p className="px-rm-switch-row" data-testid="rm-switch-restores">
+            <Ic name="swap" />
+            <span>
+              <b>Its {plural(back.projects, 'project')} and {plural(back.tasks, 'task')} come back</b> from the archive, where you left them.
+            </span>
+          </p>
+        )}
+        <p className="px-rm-switch-note">Switch back any time: nothing is deleted.</p>
       </div>
     </Modal>
   );
