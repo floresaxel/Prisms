@@ -20,6 +20,10 @@
  * Dragging a dot never opens the details sheet; dragging anything near the canvas's
  * edge pans the board that way.
  *
+ * Every link in both is one smooth S-curve, edge to edge, and switching between them
+ * glides: each card eases from where it was to where the other layout puts it (340ms,
+ * ease-out cubic), its links redrawn from it every frame, as the canvas mockup does.
+ *
  * It lays out the whole roadmap screen as a canvas (mockup A): the board runs
  * edge to edge, and small islands float over it — which roadmap and how far
  * along (the `switcher` and the ⋯ `menu`, top left), whether it reaches its
@@ -81,6 +85,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 import { ORing } from './OutcomeRing';
 import { pentagonPath } from './ProjectDot';
 import { SearchPick, type SearchPickOption } from './SearchPick';
+import { skipMotion } from './pageSwap';
 import { useTabSwap } from './tabSwap';
 import { useOpenness } from './useOpenness';
 import { useOpenSet } from './useOpenSet';
@@ -101,6 +106,8 @@ const INSET = { T: 64, B: 76, SHEET: 400 } as const;
 /** The band between the level headers and the first row that milestone flags stand in; one more per stacked flag. */
 const GATE_BAND = 34;
 const GATE_STACK = 24;
+/** Structured <-> Free flow: how long the cards glide, as the canvas mockup has it. */
+const GLIDE_MS = 340;
 type Pop = 'switch' | 'menu' | 'gaps' | 'display';
 
 export interface SavedSpot {
@@ -864,10 +871,17 @@ export function RoadmapFlow({
   const setLayout = (l: FlowLayout) => {
     if (l === layout) return;
     commitEdit();
-    swapStage(() => {
+    endGlide();
+    if (view === 'flow' && !skipMotion()) {
+      glideFrom.current = { rects: snapshot(), hy: layout === 'structured' ? S.H / 2 : F.H / 2 };
+      setGliding(true);
       setLayoutState(l);
       setDrag(null);
-    });
+    } else
+      swapStage(() => {
+        setLayoutState(l);
+        setDrag(null);
+      });
     writeFlowLayout(l);
     dragRef.current = null;
     say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per level. Your free-flow spots are kept.');
@@ -892,6 +906,105 @@ export function RoadmapFlow({
     return out;
   }, [model.milestones, sflow]);
   const offY = layout === 'structured' && gates.length > 0 ? GATE_BAND + GATE_STACK * (Math.max(...gates.map((g) => g.stack)) || 0) : 0;
+
+  // --- the glide between layouts (the canvas mockup's) --------------------------------------
+  // Switching Structured <-> Free flow moves every card from where it was to where the other
+  // layout puts it, easing its size too (340ms, ease-out cubic), and redraws each link from the
+  // moving cards every frame; the vision glides with them. What only one layout has (lanes and
+  // outcome cards, or groups) is simply there. Both ends are measured on screen, so each layout
+  // keeping its own zoom and scroll never shows as a jump.
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const glideSvg = useRef<SVGSVGElement | null>(null);
+  const glideFrom = useRef<{ rects: Map<string, DOMRect>; hy: number } | null>(null);
+  const glideEnd = useRef<(() => void) | null>(null);
+  const [gliding, setGliding] = useState(false);
+  /** Finish a glide now: everything to where it is going (a press on the board, another switch). */
+  const endGlide = () => glideEnd.current?.();
+  const snapshot = () => {
+    const rects = new Map<string, DOMRect>();
+    boardRef.current?.querySelectorAll<HTMLElement>('[data-glide]').forEach((el) => rects.set(el.dataset['glide']!, el.getBoundingClientRect()));
+    return rects;
+  };
+  /** One frame's links, drawn from where the cards are right now (board units). */
+  const glideLinks = (at: ReadonlyMap<string, Box>, hy: number): string => {
+    let out = '';
+    for (const l of flow.links) {
+      const a = at.get(l.from);
+      const b = at.get(l.to);
+      if (!a || !b) continue;
+      const c = curve(a.x + a.w, a.y + hy, b.x, b.y + hy);
+      out += `<path d="${c.d}" fill="none" stroke="var(--px-rf-link)" stroke-width="1.5" stroke-linecap="round"${l.kind === 'SS' ? ' stroke-dasharray="5 4"' : ''}/><path d="${c.head}" fill="var(--px-rf-link)"/>`;
+    }
+    if (layout === 'structured')
+      for (const r of sflow.decor) {
+        const a = r.from ? at.get(r.from) : undefined;
+        const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
+        if (!a || !cap) continue;
+        out += `<path d="${curve(a.x + a.w, a.y + hy, sflow.capX + 8, cap.cy + offY).d}" fill="none" stroke="var(--px-rf-lane-link)" stroke-width="1.5" stroke-dasharray="4 5" stroke-linecap="round"/>`;
+      }
+    return out;
+  };
+  useLayoutEffect(() => {
+    const from = glideFrom.current;
+    glideFrom.current = null;
+    const board = boardRef.current;
+    if (!from) return;
+    if (!board) {
+      setGliding(false);
+      return;
+    }
+    const k0 = zoomRef.current;
+    const b0 = board.getBoundingClientRect();
+    const hyTo = layout === 'structured' ? S.H / 2 : F.H / 2;
+    const items: { el: HTMLElement; id: string; from: DOMRect; to: Box; style: [string, string, string] }[] = [];
+    board.querySelectorAll<HTMLElement>('[data-glide]').forEach((el) => {
+      const id = el.dataset['glide']!;
+      const f = from.rects.get(id);
+      if (!f) return;
+      const r = el.getBoundingClientRect();
+      items.push({ el, id, from: f, to: { x: (r.left - b0.left) / k0, y: (r.top - b0.top) / k0, w: r.width / k0, h: r.height / k0 }, style: [el.style.transform, el.style.width, el.style.height] });
+    });
+    const t0 = performance.now();
+    let raf = 0;
+    const done = () => {
+      cancelAnimationFrame(raf);
+      for (const it of items) [it.el.style.transform, it.el.style.width, it.el.style.height] = it.style;
+      glideEnd.current = null;
+      setGliding(false);
+    };
+    // the clock is read here, not taken from the frame: a frame's timestamp can come from another origin
+    const frame = () => {
+      const p = Math.min(1, Math.max(0, (performance.now() - t0) / GLIDE_MS));
+      const e = 1 - Math.pow(1 - p, 3);
+      const k = zoomRef.current;
+      const b = board.getBoundingClientRect();
+      const at = new Map<string, Box>();
+      for (const it of items) {
+        const fx = (it.from.left - b.left) / k;
+        const fy = (it.from.top - b.top) / k;
+        const fw = it.from.width / k;
+        const fh = it.from.height / k;
+        const box = { x: fx + (it.to.x - fx) * e, y: fy + (it.to.y - fy) * e, w: fw + (it.to.w - fw) * e, h: fh + (it.to.h - fh) * e };
+        it.el.style.transform = `translate(${box.x - it.to.x}px, ${box.y - it.to.y}px)`;
+        it.el.style.width = `${box.w}px`;
+        it.el.style.height = `${box.h}px`;
+        at.set(it.id, box);
+      }
+      if (glideSvg.current) glideSvg.current.innerHTML = glideLinks(at, from.hy + (hyTo - from.hy) * e);
+      if (p < 1) raf = requestAnimationFrame(frame);
+      else done();
+    };
+    glideEnd.current = done;
+    frame(); // the first frame before the browser paints: nothing flashes at its new spot
+    // runs for the commit that switched layouts; the refs carry the rest
+  }, [layout]);
+  useEffect(() => () => glideEnd.current?.(), []);
+  /** The glide's own layer of links, where the layout's own links lie (over the rows and groups,
+   *  under the cards) while those wait. `top` lifts it to the board's origin from inside
+   *  Structured's layer, so it draws in the board's own units. */
+  const glideLayer = (w: number, h: number, top = 0) =>
+    gliding ? <svg ref={glideSvg} className="px-rf-edges px-rf-glide" style={{ top }} width={w} height={h} aria-hidden="true" /> : null;
 
   // --- pointer plumbing -------------------------------------------------------------------
   /** What the roadmap itself takes (Fit and the minimap go by this)… */
@@ -920,6 +1033,7 @@ export function RoadmapFlow({
    */
   const emptyDown = useRef<{ x: number; y: number } | null>(null);
   const onBoardDown = (e: ReactPointerEvent) => {
+    endGlide();
     const t = e.target as Element;
     emptyDown.current = t.closest?.('button, a, input, textarea, select, .px-rf-card, .px-rf-fcard, .px-rf-chip, .px-rf-group') ? null : { x: e.clientX, y: e.clientY };
   };
@@ -1549,8 +1663,9 @@ export function RoadmapFlow({
                   </span>
                 </div>
               ))}
+              {glideLayer(boardSize.w, boardSize.h, -offY)}
               <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
-                {sflow.decor.map((r) => {
+                {sflow.decor.filter((r) => !(gliding && r.from)).map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
                   const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
                   return (
@@ -1560,7 +1675,7 @@ export function RoadmapFlow({
                     </g>
                   );
                 })}
-                {routed.map((r) => (
+                {!gliding && routed.map((r) => (
                   <Route key={r.key} id={r.key} kind={r.item.kind}>
                     <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
@@ -1605,6 +1720,7 @@ export function RoadmapFlow({
                     .filter(Boolean)
                     .join(' ')}
                   data-testid={`rf-card-${c.id}`}
+                  data-glide={c.id}
                   data-trace={c.id}
                   data-state={c.state}
                   data-step={c.step ?? 'any'}
@@ -1680,6 +1796,7 @@ export function RoadmapFlow({
                 type="button"
                 className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
                 data-testid="rf-vision"
+                data-glide="vision"
                 style={{ left: sflow.thX, top: sflow.thTop, height: thH }}
                 aria-label={`The vision: ${vision?.title ?? ''}`}
                 onClick={openRoadmap}
@@ -1835,6 +1952,7 @@ export function RoadmapFlow({
                   </div>
                 );
               })}
+              {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
                 {toVision.map((v) => (
                   <g key={v.key}>
@@ -1842,7 +1960,7 @@ export function RoadmapFlow({
                     <path d={v.head} fill={v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-lane-link)'} />
                   </g>
                 ))}
-                {links.map((v) => (
+                {!gliding && links.map((v) => (
                   <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind}>
                     <path d={v.d} fill="none" stroke={v.stroke} strokeWidth={v.w} strokeDasharray={v.l.kind === 'SS' ? '6 5' : undefined} strokeLinecap="round" />
                     <path d={v.head} fill={v.stroke} />
@@ -1856,7 +1974,7 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
-              <div className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}`} style={{ left: size.vx, top: F.VY, width: F.VW, height: size.vh }}>
+              <div className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}`} data-glide="vision" style={{ left: size.vx, top: F.VY, width: F.VW, height: size.vh }}>
                 <div className="px-rf-vdoor-frame" />
                 <div className="px-rf-vdoor-fill">
                   <VisionDoor size={22} />
@@ -1890,6 +2008,7 @@ export function RoadmapFlow({
                       .filter(Boolean)
                       .join(' ')}
                     data-testid={`rf-fcard-${c.id}`}
+                    data-glide={c.id}
                     data-outcome={c.outcomeId ?? ''}
                     data-ms={msState(c.id) ?? undefined}
                     style={{ left: q.x, top: q.y }}

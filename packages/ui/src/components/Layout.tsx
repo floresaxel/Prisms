@@ -131,11 +131,11 @@ const PIN_KEY = 'prisms.sidebar.pinned';
  *  narrow window costs more than it gives. */
 const RAIL_FORCE_W = 900;
 /**
- * How long the pointer must rest on the rail before it opens itself. Short: the
- * rail opens as you arrive on it (the canvas design), the beat only keeps a
- * pointer passing through on its way to the window's edge from flashing it open.
+ * How long the pointer must rest on the rail before it opens itself: not at all.
+ * The rail opens as you arrive on it, exactly as the canvas mockup's hover does;
+ * the timer stays so the pointer's real position is checked as it fires.
  */
-export const PEEK_DELAY_MS = 120;
+export const PEEK_DELAY_MS = 0;
 
 const readFlag = (key: string): boolean => {
   try {
@@ -196,8 +196,8 @@ interface SidebarState {
  *  - `forced` — the window is too narrow, which overrules the pin.
  *
  * On top of those sits the PEEK, which is the ONLY way back from a rail: it
- * carries no expand button, so resting the pointer there for `PEEK_DELAY_MS`
- * is what opens it, and leaving closes it again. One derived condition driving
+ * carries no expand button, so the pointer arriving there is what opens it,
+ * and leaving closes it again. One derived condition driving
  * one timer.
  *
  * Focus peeks too, and WITHOUT the delay: a keyboard has no way to rest on
