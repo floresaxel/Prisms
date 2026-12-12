@@ -1795,6 +1795,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-head-stat { display: inline; white-space: nowrap; }
 .px-head-stat .px-ic { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
 .px-head-stat b { color: var(--px-text); font-weight: 600; }
+/* My Day: a figure waits as a shimmer, then fades in once the data is in */
+.px-head-stat .px-head-wait { display: inline-block; width: 3.4em; height: 0.95em; vertical-align: -1px; border-radius: 4px; }
+.px-head-stats .px-head-stat b { animation: px-tab-in 0.18s ease; }
+@media (prefers-reduced-motion: reduce) { .px-head-stats .px-head-stat b { animation: none; } }
 button.px-head-stat { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .px-head-stat--warn, .px-head-stat--warn b { color: var(--px-red); }
 button.px-head-stat--warn:hover b { text-decoration: underline; }
