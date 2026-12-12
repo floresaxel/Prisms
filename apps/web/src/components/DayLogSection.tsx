@@ -17,6 +17,7 @@ import { useMemo } from 'react';
 import { dayLogRefs, filterDayLog, isDayLogEmpty, type DayLogEntries, type DayLogRef } from '@prisms/core';
 
 import { toDayLogFilter, useJournalFilter } from '../journal-filter';
+import { useVisionHex } from '../vision-colour';
 import { DayLogFooter } from './DayLogFooter';
 
 function withCurrent(options: DayLogRef[], current: DayLogRef | null): DayLogRef[] {
@@ -36,6 +37,7 @@ export function DayLogSection({
   dayResetHour?: number;
 }) {
   const { filter, patch } = useJournalFilter();
+  const visionHex = useVisionHex(); // the clocked list's pentagons wear their vision's colour
   const { project_id, vision_id } = toDayLogFilter(filter);
   const active = project_id !== null || vision_id !== null;
 
@@ -94,7 +96,7 @@ export function DayLogSection({
         </div>
       )}
       {narrowed ? (
-        <DayLogFooter entries={narrowed} timezone={timezone} date={date} dayResetHour={dayResetHour} />
+        <DayLogFooter entries={narrowed} timezone={timezone} date={date} dayResetHour={dayResetHour} visionHex={visionHex} />
       ) : (
         // Filtered down to nothing (or the day holds nothing for this choice).
         active && (

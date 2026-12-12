@@ -18,7 +18,7 @@
  *
  * Nothing here edits anything. The controls only change what is in view.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 
 import { formatDayLogDuration, formatDayLogTime, type DayLogClockedEntry, type DayLogTimezoneChangeEntry } from '@prisms/core';
@@ -39,6 +39,14 @@ import { describeTimezone } from '../timezones';
 import { DayLogContext } from './DayLogContext';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { useOptionalTaskDetail } from './TaskDetail';
+
+/**
+ * The colour of a task's vision, when known: it overrides the task's own tone
+ * (`--ct`), so a task's pentagon in the list and its sessions on the day bar —
+ * which share that variable — wear the same colour, the vision's, like every
+ * other project pentagon. Without one the tone stays.
+ */
+const ctStyle = (hex: string | null | undefined): CSSProperties | undefined => (hex ? ({ '--ct': hex } as CSSProperties) : undefined);
 
 const sameFocus = (a: ClockFocus, b: ClockFocus) =>
   a === b ||
@@ -87,6 +95,7 @@ function DayBar({
   testId,
   segTestId,
   describe,
+  hexOfTask,
   onHover,
   onPick,
 }: {
@@ -98,6 +107,7 @@ function DayBar({
   testId: string;
   segTestId: (entryId: string) => string;
   describe: (entryId: string) => string;
+  hexOfTask: ReadonlyMap<string, string>;
   onHover: (f: ClockFocus) => void;
   onPick: (f: ClockFocus) => void;
 }) {
@@ -126,6 +136,7 @@ function DayBar({
               height: `${s.height * 100}%`,
               left: `${(s.lane / s.lanes) * 100}%`,
               width: `${100 / s.lanes}%`,
+              ...ctStyle(hexOfTask.get(s.taskId)),
             }}
             onMouseEnter={() => onHover({ kind: 'task', taskId: s.taskId })}
             onMouseLeave={() => onHover(null)}
@@ -184,6 +195,7 @@ export function ClockedSection({
   timezone,
   timezoneChanges = [],
   onRestoreEntry,
+  visionHex,
 }: {
   entries: DayLogClockedEntry[];
   totalMinutes: number;
@@ -196,6 +208,8 @@ export function ClockedSection({
   timezoneChanges?: DayLogTimezoneChangeEntry[];
   /** Optional override for restoring an edited entry (defaults to TaskDetailProvider's restoreEntry). */
   onRestoreEntry?: (entryId: string) => Promise<void>;
+  /** A vision's colour by id (see `useVisionHex`); without it tasks keep their own tones. */
+  visionHex?: (visionId: string | null | undefined) => string | null;
 }) {
   const nowMs = useNow();
   const zone = useMemo(() => usableZone(timezone), [timezone]);
@@ -221,6 +235,16 @@ export function ClockedSection({
     return `${rangeOf(e)} · ${dur} · ${e.title || '(untitled)'}`;
   };
   const toneOf = new Map(day.tasks.map((t) => [t.taskId, t.tone]));
+  // each task's vision colour, where its vision is known (a task's sessions share it)
+  const hexOfTask = useMemo(() => {
+    const m = new Map<string, string>();
+    if (!visionHex) return m;
+    for (const e of entries) {
+      const hex = visionHex(e.vision?.id);
+      if (hex) m.set(e.task_id, hex);
+    }
+    return m;
+  }, [entries, visionHex]);
   const logs = [...entries].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   // `All logs`: every session and every timezone change, in the order they happened
   const timeline: ({ kind: 'log'; ms: number; e: DayLogClockedEntry } | { kind: 'tz'; ms: number; c: DayLogTimezoneChangeEntry })[] = [
@@ -257,6 +281,7 @@ export function ClockedSection({
           testId="daylog-clock-bar"
           segTestId={(id) => `daylog-seg-${id}`}
           describe={describe}
+          hexOfTask={hexOfTask}
           onHover={card.hover}
           onPick={card.toggle}
         />
@@ -279,7 +304,7 @@ export function ClockedSection({
                   onBlur={() => card.hover(null)}
                   onClick={() => (detail ? detail.open(t.taskId) : card.toggle(f))}
                 >
-                  <span className={`px-clk-sw px-ctone-${t.tone}`} aria-hidden="true" />
+                  <span className={`px-clk-sw px-ctone-${t.tone}`} style={ctStyle(hexOfTask.get(t.taskId))} aria-hidden="true" />
                   <span className="px-clk-main">
                     <span className="px-daylog-title">{t.title || '(untitled)'}</span>
                     <DayLogContext project={t.project} vision={t.vision} />
@@ -342,6 +367,7 @@ export function ClockedSection({
                   testId="daylog-clock-popup-bar"
                   segTestId={(id) => `daylog-popup-seg-${id}`}
                   describe={describe}
+                  hexOfTask={hexOfTask}
                   onHover={pop.hover}
                   onPick={pop.toggle}
                 />
@@ -367,7 +393,7 @@ export function ClockedSection({
                             pop.toggle(f);
                           }}
                         >
-                          <span className={`px-clk-sw px-ctone-${toneOf.get(e.task_id) ?? 'slate'}`} aria-hidden="true" />
+                          <span className={`px-clk-sw px-ctone-${toneOf.get(e.task_id) ?? 'slate'}`} style={ctStyle(hexOfTask.get(e.task_id))} aria-hidden="true" />
                           <span className="px-daylog-time px-num">{rangeOf(e)}</span>
                           <span className="px-clk-main">
                             <span className="px-daylog-title">{e.title || '(untitled)'}</span>
