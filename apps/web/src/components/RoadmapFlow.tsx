@@ -285,6 +285,8 @@ export function RoadmapFlow({
   const [linkMode, setLinkModeState] = useState(false);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [mmOn, setMmOn] = useState(false);
+  /** The top-right island opened onto the roadmap's progress. */
+  const [progOpen, setProgOpen] = useState(false);
   /** Which island's popover is open (only ever one). */
   const [pop, setPop] = useState<Pop | null>(null);
   /** Each view keeps its own zoom (Flow's two layouts too); 100% until changed. */
@@ -1759,6 +1761,12 @@ export function RoadmapFlow({
   // sheet over the right edge, and the board pans so the picked card stays in view.
   const doneCount = flow.cards.filter((c) => c.state === 'done').length;
   const nowCount = flow.cards.filter((c) => c.state === 'now').length;
+  const progress: { s: DoorState; n: number; label: string }[] = [
+    { s: 'done', n: doneCount, label: 'done' },
+    { s: 'now', n: nowCount, label: 'in progress' },
+    { s: 'ready', n: flow.cards.filter((c) => c.state === 'ready').length, label: 'ready' },
+    { s: 'wait', n: flow.cards.filter((c) => c.state === 'wait').length, label: 'waiting' },
+  ];
   const truth = flow.caps.filter((c) => c.count > 0 && c.done === c.count).length;
   const sheetOpen = multiOn || sel.kind !== 'none';
   // While the sheet slides shut it keeps showing what it showed, rather than going blank first.
@@ -2053,7 +2061,15 @@ export function RoadmapFlow({
           </span>
         </button>
         <span className="px-cv-div" />
-        <span className="px-cv-stats" data-testid="rm-stats">
+        <button
+          type="button"
+          className={`px-cv-stats${progOpen ? ' px-cv-stats--open' : ''}`}
+          data-testid="rm-stats"
+          aria-expanded={progOpen}
+          aria-controls="rm-progress"
+          title={progOpen ? 'Hide progress' : 'Show progress'}
+          onClick={() => setProgOpen(!progOpen)}
+        >
           <span>
             <b data-testid="rm-step-count">{flow.maxStep}</b>steps
           </span>
@@ -2066,7 +2082,8 @@ export function RoadmapFlow({
           <span>
             <b>{nowCount}</b>in progress
           </span>
-        </span>
+          <Ic name="chevd" />
+        </button>
         <span className="px-cv-div" />
         {flow.gaps.length > 0 &&
           popWrap(
@@ -2136,6 +2153,32 @@ export function RoadmapFlow({
         <button type="button" className="px-cv-ib" data-testid="rf-details" aria-pressed={sel.kind === 'roadmap'} aria-label="Roadmap details" title="Roadmap details" onClick={toggleRoadmap}>
           <Ic name="panel" />
         </button>
+        {/* the stats open the island in place onto the roadmap's progress (mockup B's bar) */}
+        <div id="rm-progress" className="px-cv-prog" data-testid="rm-progress" aria-hidden={!progOpen} inert={!progOpen}>
+          <div className="px-cv-prog-in">
+            <div className="px-cv-prog-top">
+              <b data-testid="rm-progress-pct">{model.pct}%</b> of tasks done
+              <span>
+                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'step' : 'steps'} to the vision
+              </span>
+            </div>
+            <div className="px-cv-prog-bar">
+              {progress.some((p) => p.n > 0) ? (
+                progress.filter((p) => p.n > 0).map((p) => <i key={p.s} className={`px-cv-s-${p.s}`} style={{ flexGrow: p.n }} />)
+              ) : (
+                <i className="px-cv-s-wait" style={{ flexGrow: 1 }} />
+              )}
+            </div>
+            <div className="px-cv-prog-leg">
+              {progress.map((p) => (
+                <span key={p.s} data-testid={`rm-progress-${p.s}`}>
+                  <i className={`px-cv-s-${p.s}`} />
+                  {p.n} {p.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* the dock: how you look at it, and what you add */}
