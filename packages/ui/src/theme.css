@@ -3767,6 +3767,8 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-cap-title { display: block; height: 30px; overflow: hidden; font-size: 12px; line-height: 15px; font-weight: 600; }
 .px-rf-cap-meta { display: flex; align-items: center; gap: 5px; margin-top: auto; font-size: 11px; color: var(--px-text-dim); }
 .px-rf-cap--warn .px-rf-cap-meta { color: var(--px-rf-amber-ink); }
+/* a project's dot dragged onto it: let go and the project delivers this outcome */
+.px-rf-cap--target { border: 1.5px dashed var(--px-rf-sel); background: var(--px-rf-sel-bg); opacity: 1; }
 .px-rf-threshold { position: absolute; width: 28px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 10px 0 12px; border: 1.5px solid var(--px-rf-ink); border-radius: 14px 14px 4px 4px; background: var(--px-surface); color: var(--px-rf-ink); cursor: pointer; }
 .px-rf-threshold:hover { background: var(--px-surface-2); }
 .px-rf-threshold--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); }

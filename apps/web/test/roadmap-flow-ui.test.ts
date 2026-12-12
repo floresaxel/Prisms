@@ -1006,3 +1006,65 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     expect(panel().textContent).not.toMatch(/\bMilestones\b/);
   });
 });
+
+describe('dragging a project’s dot', () => {
+  /** The middle of an absolutely placed element, in board units (jsdom has no layout, so board units are client px). */
+  const mid = (el: HTMLElement, w: number, h: number) => ({ clientX: parseFloat(el.style.left) + w / 2, clientY: parseFloat(el.style.top) + h / 2 });
+
+  it('onto an outcome makes the project deliver it, without opening its details on the way', async () => {
+    const { ids, actions } = setup();
+    const port = screen.getByTestId(`rf-port-r-${ids.p3.id}`);
+    const cap = screen.getByTestId('rf-cap-o-cover');
+    fireEvent.pointerDown(port, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), mid(cap, 128, 76));
+    expect(panel().dataset.kind).toBe('none');
+    expect(cap.className).toContain('px-rf-cap--target');
+    expect(screen.getByTestId(`rf-card-${ids.p3.id}`).className).toContain('px-rf-card--from');
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), mid(cap, 128, 76));
+    await flush();
+    expect(actions.setAttributes).toHaveBeenCalledWith(ids.p3.id, expect.objectContaining({ outcome_id: 'o-cover' }));
+    expect(actions.createLink).not.toHaveBeenCalled();
+    expect(panel().dataset.kind).toBe('none');
+  });
+
+  it('from either dot, and says so when it already delivers that outcome', async () => {
+    const { ids, actions } = setup();
+    const cap = screen.getByTestId('rf-cap-o-draft');
+    fireEvent.pointerDown(screen.getByTestId(`rf-port-l-${ids.p1.id}`), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), mid(cap, 128, 76));
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), mid(cap, 128, 76));
+    await flush();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toContain('already delivers “Draft”');
+  });
+
+  it('onto another project still links them, and a press that never moves picks the card', async () => {
+    const { ids, actions } = setup();
+    const target = screen.getByTestId(`rf-card-${ids.p4.id}`);
+    fireEvent.pointerDown(screen.getByTestId(`rf-port-r-${ids.p1.id}`), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), mid(target, 136, 76));
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), mid(target, 136, 76));
+    await flush();
+    expect(actions.createLink).toHaveBeenCalledWith(ids.p1.id, ids.p4.id, 'FS');
+
+    fireEvent.pointerDown(screen.getByTestId(`rf-port-r-${ids.p2.id}`), { button: 0, clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: 5, clientY: 5 });
+    expect(panel().dataset.kind).toBe('project');
+  });
+
+  it('in free flow, onto an outcome group’s name moves the project into it', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const group = screen.getByTestId('rf-group-o-draft');
+    const head = { clientX: parseFloat(group.style.left) + 30, clientY: parseFloat(group.style.top) + 12 };
+    fireEvent.pointerDown(screen.getByTestId(`rf-handle-r-${ids.p3.id}`), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), head);
+    expect(group.className).toContain('px-rf-group--drop');
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), head);
+    await flush();
+    expect(actions.setAttributes).toHaveBeenCalledWith(ids.p3.id, expect.objectContaining({ outcome_id: 'o-draft' }));
+    expect(actions.createProject).not.toHaveBeenCalled();
+  });
+});

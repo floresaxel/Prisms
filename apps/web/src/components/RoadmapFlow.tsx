@@ -5,15 +5,20 @@
  * Two layouts over the same roadmap (see roadmap-flow.ts), switched in place:
  *
  *   Structured  one row per outcome, one column per level. Drag a card up or
- *               down to change its outcome; drag a card's dot onto another card
- *               to say which comes first. Columns follow from the links. A card
+ *               down to change its outcome, or drag its dot onto an outcome; drag
+ *               a card's dot onto another card to say which comes first.
+ *               Columns follow from the links. A card
  *               opens in place into its task groups and tasks (roadmap-open.ts),
  *               pushing what is under it down; its links then leave from the
  *               row they belong to. Pointing at anything lights its whole chain.
  *   Free flow   move anything. A group IS an outcome: drop a card into one to
  *               deliver it. Double-click to add, click a dot to add the next
- *               project, drag a dot to link (or onto empty space for a new one),
- *               drag a box to select several. "Tidy up" lines it all up again.
+ *               project, drag a dot to link (onto a group's name to deliver that
+ *               outcome, or onto empty space for a new project), drag a box to
+ *               select several. "Tidy up" lines it all up again.
+ *
+ * Dragging a dot never opens the details sheet; dragging anything near the canvas's
+ * edge pans the board that way.
  *
  * It lays out the whole roadmap screen as a canvas (mockup A): the board runs
  * edge to edge, and small islands float over it — which roadmap and how far
@@ -80,7 +85,7 @@ import { useTabSwap } from './tabSwap';
 import { useOpenness } from './useOpenness';
 import { useOpenSet } from './useOpenSet';
 import { VisionMark } from './VisionMark';
-import { useZoomPan } from './zoomPan';
+import { edgePan, useZoomPan } from './zoomPan';
 import { ZoomStage } from './ZoomStage';
 
 export type OtherView = Exclude<RoadmapView, 'flow'>;
@@ -128,7 +133,8 @@ type Sel =
 type Editing = { id: string; kind: 'project' | 'outcome'; draft: string };
 type Drag =
   | { kind: 'scard'; id: string; start: Point; off: Point; moved: boolean; shift: boolean; x?: number; y?: number; lane?: string | null }
-  | { kind: 'slink' | 'flink'; id: string; side: 'l' | 'r'; start: Point; moved: boolean; x: number; y: number; over: string | null }
+  /** A dot being dragged out of card `id`: `over` the card it would link to, or `outcome` the outcome it would deliver. */
+  | { kind: 'slink' | 'flink'; id: string; side: 'l' | 'r'; start: Point; moved: boolean; x: number; y: number; over: string | null; outcome: string | null }
   | { kind: 'fcards'; ids: string[]; start: Point; dx: number; dy: number; moved: boolean; clickId: string; over: string | null }
   | { kind: 'fgroup'; oid: string; ids: string[]; empty: boolean; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
@@ -322,6 +328,8 @@ export function RoadmapFlow({
   /** The open popover's island wrapper (its trigger and its body): a press outside it shuts it. */
   const popRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<Drag | null>(null);
+  /** Where the pointer last was during a drag (client px), for panning at the edges. */
+  const lastPtr = useRef<{ x: number; y: number } | null>(null);
   const editRef = useRef<Editing | null>(null);
   const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -690,6 +698,13 @@ export function RoadmapFlow({
       await place(id, spotIn(flow, free, outcomeId, id));
     }
   };
+  /** A project's dot dropped on an outcome: the project now delivers it. */
+  const deliverByLink = async (id: string, outcomeId: string) => {
+    const name = `“${outcomeById(outcomeId)?.name || 'that outcome'}”`;
+    if ((card(id)?.outcomeId ?? null) === outcomeId) return say(`“${title(id)}” already delivers ${name}.`);
+    await setOutcome(id, outcomeId);
+    say(`“${title(id)}” now delivers ${name}.`);
+  };
   const addLink = async (from: string, to: string, kind: LinkKind = 'FS') => {
     if (from === to) return false;
     if (flow.links.some((l) => l.from === from && l.to === to)) return (say('Those two are already linked.'), false);
@@ -957,6 +972,17 @@ export function RoadmapFlow({
       const box = still.length ? boxOf(still) : members.length === 0 && free.empty.has(o.id) ? emptyBox(free.empty.get(o.id)!) : null;
       return { id: o.id, box, whole: members.length > 0 && still.length === 0 };
     });
+  /** Structured: the outcome whose cap (right of the rows) is under `p`. */
+  const sCapAt = (p: Point) => sflow.caps.find((c) => p.x >= c.x && p.x <= c.x + S.CAPW && p.y >= c.y && p.y <= c.y + S.H)?.outcome.id ?? null;
+  /** Free flow: the outcome group whose name strip is under `p` — or, for an empty group, anywhere in it. */
+  const fGroupHeadAt = (p: Point) => {
+    for (const f of frozenBoxes([])) {
+      if (!f.box || !inBox(f.box, p)) continue;
+      const empty = !flow.cards.some((c) => c.outcomeId === f.id);
+      if (empty || p.y <= f.box.y + 34) return f.id;
+    }
+    return null;
+  };
   const groupAt = (p: Point, dragIds: readonly string[], margin = 0) => {
     let best: { id: string; box: Box } | null = null;
     for (const f of frozenBoxes(dragIds)) if (f.box && inBox(f.box, p, margin) && (!best || f.box.w * f.box.h < best.box.w * best.box.h)) best = { id: f.id, box: f.box };
@@ -979,8 +1005,9 @@ export function RoadmapFlow({
     commitEdit();
     capture(e);
     const p = pt(e);
-    if (!msMode) pick(id);
-    begin({ kind, id, side, start: p, moved: false, x: p.x, y: p.y, over: null });
+    // Nothing is picked yet: a drag must not slide the details sheet in (and pan the board
+    // away from where the link is going). A press that never moves picks it on release.
+    begin({ kind, id, side, start: p, moved: false, x: p.x, y: p.y, over: null, outcome: null });
   };
 
   // free flow
@@ -1045,9 +1072,15 @@ export function RoadmapFlow({
   };
 
   const onMove = (e: ReactPointerEvent) => {
+    if (!dragRef.current) return;
+    lastPtr.current = { x: e.clientX, y: e.clientY };
+    moveTo(e);
+  };
+  /** Moves the drag to the pointer at client point `c` (also after the board has auto-panned under a still pointer). */
+  const moveTo = (c: { clientX: number; clientY: number }) => {
     const d = dragRef.current;
     if (!d) return;
-    const p = pt(e);
+    const p = pt(c);
     if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) < 5) return;
     d.moved = true;
     if (d.kind === 'scard') {
@@ -1060,6 +1093,7 @@ export function RoadmapFlow({
       d.y = p.y;
       d.over = (d.kind === 'slink' ? sCardAt(p)?.id : fCardAt(p, d.id)) ?? null;
       if (d.over === d.id) d.over = null;
+      d.outcome = d.over ? null : d.kind === 'slink' ? sCapAt(p) : fGroupHeadAt(p);
     } else if (d.kind === 'fcards') {
       d.dx = p.x - d.start.x;
       d.dy = p.y - d.start.y;
@@ -1106,10 +1140,17 @@ export function RoadmapFlow({
       );
       return;
     }
+    if ((d.kind === 'slink' || d.kind === 'flink') && d.moved && d.outcome) {
+      void deliverByLink(d.id, d.outcome);
+      return;
+    }
     if (d.kind === 'slink') {
-      if (!d.moved) return;
+      if (!d.moved) {
+        if (linkMode) return linkPick(d.id);
+        return boardPick(d.id);
+      }
       const over = sCardAt(p);
-      if (!over || over.id === d.id) return say('Drop the dot on another project to link them.');
+      if (!over || over.id === d.id) return say('Drop the dot on another project to link them, or on an outcome for it to deliver.');
       void (d.side === 'r' ? addLink(d.id, over.id) : addLink(over.id, d.id));
       return;
     }
@@ -1168,6 +1209,42 @@ export function RoadmapFlow({
     dragRef.current = null;
     setDrag(null);
   };
+
+  // Dragging toward a border of the canvas (a dot, a card, a group, a selection box) pans the
+  // board that way: slowly as the pointer nears the edge, faster the closer it gets, full speed
+  // past it. The edges are where the board is visible: under the top and bottom islands, and
+  // left of the details sheet while it is open.
+  const moveRef = useRef(moveTo);
+  moveRef.current = moveTo;
+  const panEdges = useRef({ sheet: false });
+  panEdges.current = { sheet: multi.length > 1 || sel.kind !== 'none' };
+  const dragging = !!drag?.moved && view === 'flow';
+  useEffect(() => {
+    if (!dragging) return;
+    let raf = 0;
+    const step = () => {
+      raf = requestAnimationFrame(step);
+      const vp = scrollRef.current;
+      const at = lastPtr.current;
+      if (!vp || !at || !dragRef.current) return;
+      const r = vp.getBoundingClientRect();
+      const v = edgePan(at, {
+        left: r.left,
+        right: r.right - (panEdges.current.sheet ? INSET.SHEET : 0),
+        top: r.top + INSET.T,
+        bottom: Math.min(r.bottom, window.innerHeight) - INSET.B,
+      });
+      if (v.x === 0 && v.y === 0) return;
+      const l0 = vp.scrollLeft;
+      const t0 = vp.scrollTop;
+      vp.scrollLeft = l0 + v.x;
+      vp.scrollTop = t0 + v.y;
+      // the board slid under a still pointer: what it is over has changed
+      if (vp.scrollLeft !== l0 || vp.scrollTop !== t0) moveRef.current({ clientX: at.x, clientY: at.y });
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [dragging]);
 
   const dropCards = async (d: Extract<Drag, { kind: 'fcards' }>) => {
     const boxes = frozenBoxes(d.ids);
@@ -1372,13 +1449,15 @@ export function RoadmapFlow({
   const structured = () => {
     const d = drag;
     let preview: { d: string; head: string } | null = null;
+    const toCap = d && d.kind === 'slink' && d.moved && d.outcome ? sflow.caps.find((c) => c.outcome.id === d.outcome) : undefined;
     if (d && d.kind === 'slink' && d.moved) {
       const a = sflow.byId.get(d.id)!;
       const b = d.over ? sflow.byId.get(d.over) : undefined;
       const ax = d.side === 'r' ? a.x + S.W : a.x;
       const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
       const by = b ? b.cy : d.y;
-      preview = d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
+      // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
+      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
@@ -1520,7 +1599,7 @@ export function RoadmapFlow({
                     opens(c) && 'px-rf-card--opens',
                     d && d.kind === 'slink' && d.over === c.id && 'px-rf-card--target',
                     lifted?.id === c.id && 'px-rf-card--lifted',
-                    linkFrom === c.id && 'px-rf-card--from',
+                    (linkFrom === c.id || (d && d.kind === 'slink' && d.moved && d.id === c.id)) && 'px-rf-card--from',
                     msLook(c.id),
                   ]
                     .filter(Boolean)
@@ -1578,6 +1657,7 @@ export function RoadmapFlow({
                     'px-rf-cap',
                     sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
                     c.count === 0 && 'px-rf-cap--warn',
+                    toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
                     ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id)) && 'px-rf-cap--dim',
                   ]
                     .filter(Boolean)
@@ -1662,6 +1742,7 @@ export function RoadmapFlow({
       return { key: `v-${g.o.id}`, d: `M ${sx} ${g.box.y + 17} C ${sx + 40} ${g.box.y + 17}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty };
     });
     let preview: { d: string; head: string } | null = null;
+    const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
     if (d && d.kind === 'flink' && d.moved) {
       const a = live.get(d.id)!;
       let tx = d.x, ty = d.y;
@@ -1670,7 +1751,12 @@ export function RoadmapFlow({
         tx = d.side === 'r' ? b.x : b.x + F.W;
         ty = b.y + F.H / 2;
       }
-      preview = d.side === 'r' ? curve(a.x + F.W, a.y + F.H / 2, tx, ty) : curve(tx, ty, a.x, a.y + F.H / 2);
+      // into an outcome group: from the card's right edge to the group's name
+      preview = toGroup
+        ? curve(a.x + F.W, a.y + F.H / 2, toGroup.box.x + 8, toGroup.box.y + 18)
+        : d.side === 'r'
+          ? curve(a.x + F.W, a.y + F.H / 2, tx, ty)
+          : curve(tx, ty, a.x, a.y + F.H / 2);
     }
     const marquee = d && d.kind === 'marquee' && d.moved ? { left: Math.min(d.x0, d.x1), top: Math.min(d.y0, d.y1), width: Math.abs(d.x1 - d.x0), height: Math.abs(d.y1 - d.y0) } : null;
     const editInput = (id: string, kind: Editing['kind'], cls: string, label: string, placeholder: string) => (
@@ -1716,7 +1802,7 @@ export function RoadmapFlow({
                 return (
                   <div
                     key={g.o.id}
-                    className={['px-rf-group', g.empty && 'px-rf-group--empty', isSel && 'px-rf-group--sel', frozen?.over === g.o.id && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
+                    className={['px-rf-group', g.empty && 'px-rf-group--empty', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
                     data-testid={`rf-group-${g.o.id}`}
                     style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
                   >
@@ -1798,7 +1884,7 @@ export function RoadmapFlow({
                       chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
                       c.state === 'done' && 'px-rf-card--done',
                       d && d.kind === 'flink' && d.over === c.id && 'px-rf-card--target',
-                      linkFrom === c.id && 'px-rf-card--from',
+                      (linkFrom === c.id || (d && d.kind === 'flink' && d.moved && d.id === c.id)) && 'px-rf-card--from',
                       msLook(c.id),
                     ]
                       .filter(Boolean)
