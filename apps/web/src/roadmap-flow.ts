@@ -145,38 +145,21 @@ export interface Box extends Point {
 
 export const snap = (v: number): number => Math.round(v / 8) * 8;
 
-/** Orthogonal path through `pts` with rounded corners. */
-export function roundPath(pts: readonly (readonly [number, number])[], r: number): string {
-  const p: [number, number][] = [];
-  for (const q of pts) {
-    const l = p[p.length - 1];
-    if (!l || l[0] !== q[0] || l[1] !== q[1]) p.push([q[0], q[1]]);
-  }
-  for (let i = p.length - 2; i > 0; i--) {
-    const a = p[i - 1]!, b = p[i]!, c = p[i + 1]!;
-    if ((a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1])) p.splice(i, 1);
-  }
-  let d = `M ${p[0]![0]} ${p[0]![1]}`;
-  for (let i = 1; i < p.length - 1; i++) {
-    const a = p[i - 1]!, b = p[i]!, c = p[i + 1]!;
-    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
-    const rr = Math.min(r, l1 / 2, l2 / 2);
-    const ax = b[0] + ((a[0] - b[0]) / l1) * rr, ay = b[1] + ((a[1] - b[1]) / l1) * rr;
-    const cx = b[0] + ((c[0] - b[0]) / l2) * rr, cy = b[1] + ((c[1] - b[1]) / l2) * rr;
-    d += ` L ${ax} ${ay} Q ${b[0]} ${b[1]} ${cx} ${cy}`;
-  }
-  const z = p[p.length - 1]!;
-  return `${d} L ${z[0]} ${z[1]}`;
-}
-
 /** A right-pointing arrowhead whose tip sits 1px short of (x, y). */
 export const headAt = (x: number, y: number): string => `M ${x - 1} ${y} L ${x - 8} ${y - 4.5} L ${x - 8} ${y + 4.5} Z`;
 
-/** A smooth link from a card's right edge to another's left edge, with its midpoint. */
+const r1 = (v: number): number => Math.round(v * 10) / 10;
+
+/**
+ * A smooth link from a card's right edge to another's left edge, with its midpoint:
+ * one S-curve, its handles half the distance across (the canvas mockup's), or a
+ * wide loop when the target is not to the right. Both layouts draw every link with
+ * it, so a card gliding from one to the other keeps the same kind of line.
+ */
 export function curve(sx: number, sy: number, tx: number, ty: number): { d: string; head: string; mx: number; my: number } {
+  [sx, sy, tx, ty] = [r1(sx), r1(sy), r1(tx), r1(ty)];
   const back = tx < sx + 24;
-  const dx = back ? 90 : Math.max(36, (tx - sx) * 0.5);
+  const dx = back ? 70 : r1(Math.max(26, (tx - sx) * 0.5));
   const ex = tx - 8;
   return {
     d: `M ${sx} ${sy} C ${sx + dx} ${sy}, ${ex - dx} ${ty}, ${ex} ${ty}`,
@@ -292,7 +275,7 @@ export interface FlowModel {
   readonly caps: readonly FlowCap[];
   readonly routed: readonly RoutedLink[];
   /** Dashed lane-to-outcome lines and outcome → vision arrows. */
-  readonly decor: readonly { key: string; d: string; head?: string; dashed: boolean; capId?: string }[];
+  readonly decor: readonly { key: string; d: string; head?: string; dashed: boolean; capId?: string; from?: string }[];
   readonly maxStep: number;
   /** Distance between step columns: S.PITCH, or wider so the roadmap fills the canvas. */
   readonly pitch: number;
@@ -401,8 +384,6 @@ export function buildFlow(
   const laneDefs: { id: string; outcome: FlowOutcome | null }[] = outcomes.map((o) => ({ id: o.id, outcome: o }));
   if (outcomes.length === 0 || drafts.some((c) => c.outcomeId === null)) laneDefs.push({ id: NONE_LANE, outcome: null });
   let y: number = S.TOP;
-  /** Where the band each card is in ends: the gap under it is clear of every card. */
-  const bandFloor = new Map<string, number>();
   const lanes: FlowLane[] = laneDefs.map((l, index) => {
     const members = drafts.filter((c) => c.lane === l.id);
     const cols = new Map<number, Draft[]>();
@@ -427,7 +408,6 @@ export function buildFlow(
       c.x = S.X0 + c.col * pitch;
       c.y = bandTop[c.row]!;
       c.cy = c.y + S.H / 2;
-      bandFloor.set(c.id, c.y + band[c.row]!);
     }
     const h = below - top;
     y += h;
@@ -463,69 +443,28 @@ export function buildFlow(
     }
   }
 
-  // Orthogonal routing: straight when the row is clear, else one bend in a column
-  // gap, else a channel run under the source row. Distinct bundles in one gap get
-  // their own lane; an SS link to the same column brackets round the left side.
-  const occ = new Set(cards.map((c) => `${c.lane}:${c.row}:${c.col}`));
-  const clear = (lane: string, row: number, c0: number, c1: number) => {
-    for (let c = c0; c <= c1; c++) if (occ.has(`${lane}:${row}:${c}`)) return false;
-    return true;
-  };
-  const gapX = (c: number) => S.X0 + c * pitch + S.W + 14;
+  // Smooth routing, as the canvas draws it: every link is one S-curve from the
+  // source's right edge to the target's left edge (`curve`), passing behind any card
+  // between. A "start together" link within one column brackets round the left side
+  // instead, so it never loops back across the card it leaves.
   /** Where a link meets a card: its header, or the row (or "+N more") of the thing it is about. */
   const anchorY = (c: FlowCard, anchor: string) => {
     const row = anchor === c.id ? undefined : c.rows.find((r) => r.id === anchor);
     return row ? c.y + row.y + (OPEN.ROW_H * row.vis) / 2 : c.cy;
   };
-  type Vert = { gap: number; key: string };
-  const plans = open.itemLinks.flatMap((l) => {
+  const routed: RoutedLink[] = open.itemLinks.flatMap((l) => {
     const s = byId.get(l.fromProject);
     const to = byId.get(l.toProject);
     if (!l.project || !s || !to) return [];
     const sy = anchorY(s, l.from);
     const ty = anchorY(to, l.to);
-    const fromSource: Vert = { gap: s.col, key: `s:${l.from}` };
-    const intoTarget: Vert = { gap: to.col - 1, key: `t:${l.to}` };
-    let kind: 'bracket' | 'straight' | 'elbow' | 'channel';
-    let verts: Vert[] = [];
-    if (to.col <= s.col) kind = 'bracket';
-    else if (sy === ty && clear(s.lane, s.row, s.col + 1, to.col - 1)) kind = 'straight';
-    else if (to.col === s.col + 1) [kind, verts] = ['elbow', [fromSource]];
-    else if (clear(s.lane, s.row, s.col + 1, to.col - 1)) [kind, verts] = ['elbow', [intoTarget]];
-    else if (clear(to.lane, to.row, s.col + 1, to.col - 1)) [kind, verts] = ['elbow', [fromSource]];
-    else [kind, verts] = ['channel', [fromSource, intoTarget]];
-    return [{ l, link: l.project, s, to, sy, ty, kind, verts }];
-  });
-  const slots = new Map<number, string[]>();
-  for (const pl of plans)
-    for (const v of pl.verts) {
-      const a = slots.get(v.gap) ?? slots.set(v.gap, []).get(v.gap)!;
-      if (!a.includes(v.key)) a.push(v.key);
-    }
-  // Rows give a gap many more verticals than cards do: past five, they close up to stay in it.
-  const spread = open.rows.size > 0 ? 24 : Infinity;
-  const off = (v: Vert) => {
-    const a = slots.get(v.gap)!;
-    const step = Math.min(6, spread / Math.max(1, a.length - 1));
-    return Math.round((a.indexOf(v.key) - (a.length - 1) / 2) * step);
-  };
-  const routed: RoutedLink[] = plans.map(({ l, link, s, to, sy, ty, kind, verts }) => {
-    const sx = s.x + S.W, tx = to.x;
-    let pts: [number, number][];
-    if (kind === 'bracket') {
-      const bx = Math.min(s.x, to.x) - 13;
-      pts = [[s.x, sy], [bx, sy], [bx, ty], [tx - 7, ty]];
-    } else if (kind === 'straight') pts = [[sx, sy], [tx - 7, ty]];
-    else if (kind === 'elbow') {
-      const gx = gapX(verts[0]!.gap) + off(verts[0]!);
-      pts = [[sx, sy], [gx, sy], [gx, ty], [tx - 7, ty]];
-    } else {
-      const g1 = gapX(verts[0]!.gap) + off(verts[0]!);
-      const g2 = gapX(verts[1]!.gap) + off(verts[1]!);
-      const cy = bandFloor.get(s.id)! + 6;
-      pts = [[sx, sy], [g1, sy], [g1, cy], [g2, cy], [g2, ty], [tx - 7, ty]];
-    }
-    return { key: l.key, link, item: l, n: l.edges.length, d: roundPath(pts, 7), head: headAt(tx, ty) };
+    const tx = to.x;
+    let d: string;
+    if (to.col <= s.col) {
+      const bx = Math.min(s.x, tx) - 34;
+      d = `M ${s.x} ${sy} C ${bx} ${sy}, ${bx} ${ty}, ${tx - 8} ${ty}`;
+    } else d = curve(s.x + S.W, sy, tx, ty).d;
+    return [{ key: l.key, link: l.project, item: l, n: l.edges.length, d, head: headAt(tx, ty) }];
   });
 
   const caps: FlowCap[] = lanes
@@ -538,16 +477,14 @@ export function buildFlow(
       count: l.members.length,
       done: l.members.filter((c) => c.state === 'done').length,
     }));
-  const decor: { key: string; d: string; head?: string; dashed: boolean; capId?: string }[] = [];
+  const decor: { key: string; d: string; head?: string; dashed: boolean; capId?: string; from?: string }[] = [];
   for (const cap of caps) {
     const lane = lanes.find((l) => l.id === cap.outcome.id)!;
-    if (lane.members.length) {
-      const last = lane.members.reduce((m, c) => (c.col > m.col || (c.col === m.col && c.row < m.row) ? c : m), lane.members[0]!);
-      const pts: [number, number][] =
-        last.cy === cap.cy
-          ? [[last.x + S.W, last.cy], [capX, cap.cy]]
-          : [[last.x + S.W, last.cy], [capX - 14, last.cy], [capX - 14, cap.cy], [capX, cap.cy]];
-      decor.push({ key: `lane-${cap.outcome.id}`, d: roundPath(pts, 7), dashed: true });
+    // every project the row ends on (nothing in the row comes after it) runs into
+    // its outcome, a light dashed curve each
+    for (const c of lane.members) {
+      if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
+      decor.push({ key: `lane-${cap.outcome.id}-${c.id}`, d: curve(c.x + S.W, c.cy, capX + 8, cap.cy).d, dashed: true, capId: cap.outcome.id, from: c.id });
     }
     decor.push({
       key: `cap-${cap.outcome.id}`,
@@ -597,39 +534,37 @@ export function buildFlow(
 
 // --- free flow ------------------------------------------------------------------------------
 
-/** Free flow lined up exactly like Structured: a band per outcome, a column per step. */
+/** How far each outcome's band sits lower than Structured's, per band above it: room for its group's header. */
+export const BAND_DROP = 34;
+
+/**
+ * Free flow lined up on Structured's own spots: each card where Structured puts it (its
+ * columns a little further apart when Structured's are too close for a free card), and each
+ * outcome's band BAND_DROP lower than the one above, so its group's header has room. Switching
+ * layouts then moves a card only a little.
+ */
 export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; empty: Map<string, Point> } {
   const proj = new Map<string, Point>();
   const empty = new Map<string, Point>();
-  let y: number = F.VY;
-  const band = (members: readonly FlowCard[], top: number) => {
-    const cols = new Map<number, FlowCard[]>();
-    for (const c of members) (cols.get(c.col) ?? cols.set(c.col, []).get(c.col)!).push(c);
-    let rows = 1;
-    for (const [col, list] of cols) {
-      list.forEach((c, r) => proj.set(c.id, { x: F.X0 + col * F.COLP, y: top + r * F.ROW }));
-      rows = Math.max(rows, list.length);
-    }
-    return rows;
-  };
-  for (const o of flow.outcomes) {
-    const members = flow.cards.filter((c) => c.outcomeId === o.id);
-    const t = y + 34;
-    if (members.length === 0) {
-      empty.set(o.id, { x: F.X0, y: t });
-      y = t + F.H + 14 + 18;
-      continue;
-    }
-    const rows = band(members, t);
-    y = t + rows * F.ROW - 16 + 14 + 18;
-  }
-  const loose = flow.cards.filter((c) => c.outcomeId === null);
-  if (loose.length) band(loose, y + 10);
+  const pitch = Math.max(flow.pitch, F.W + 36);
+  flow.lanes.forEach((l, li) => {
+    for (const c of l.members) proj.set(c.id, { x: S.X0 + 10 + c.col * pitch, y: c.y + li * BAND_DROP });
+    if (l.outcome && l.members.length === 0) empty.set(l.id, { x: S.X0 + 10, y: l.top + 24 + li * BAND_DROP });
+  });
   return { proj, empty };
 }
 
+/** A small, steady offset for each card (-2…2 steps): set down by hand rather than on a grid, as the mockup has it. */
+function jit(id: string, n: number): number {
+  let x = 0;
+  for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) % 997;
+  return (x % n) - (n - 1) / 2;
+}
+/** Where a card nobody has moved sits in free flow: its tidy spot, nudged by its own small offset. */
+const loosely = (id: string, p: Point): Point => ({ x: Math.round(p.x + jit(id, 5) * 8), y: Math.round(p.y - 6 + jit(`${id}y`, 5) * 5) });
+
 export interface FreeLayout {
-  /** Every card's spot: saved, else the tidy spot nudged clear of saved ones. */
+  /** Every card's spot: where it was dropped, else near its Structured spot (clear of dropped ones). */
   readonly proj: ReadonlyMap<string, Point>;
   /** Spots of outcomes nothing delivers yet. */
   readonly empty: ReadonlyMap<string, Point>;
@@ -643,7 +578,7 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
   const tidy = tidyPositions(flow);
   const pristine = !flow.cards.some((c) => saved.has(c.id));
   const proj = new Map<string, Point>();
-  if (pristine) for (const [k, v] of tidy.proj) proj.set(k, v);
+  if (pristine) for (const [k, v] of tidy.proj) proj.set(k, loosely(k, v));
   else {
     const placed: Point[] = [];
     for (const c of flow.cards) {
@@ -654,7 +589,7 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
     }
     for (const c of flow.cards) {
       if (proj.has(c.id)) continue;
-      const t = tidy.proj.get(c.id) ?? { x: F.X0, y: F.VY + 34 };
+      const t = loosely(c.id, tidy.proj.get(c.id) ?? { x: F.X0, y: F.VY + 34 });
       let yy = t.y;
       for (let i = 0; i < 14 && placed.some((q) => Math.abs(q.x - t.x) < F.W + 8 && Math.abs(q.y - yy) < F.H + 8); i++) yy += F.ROW;
       const spot = { x: t.x, y: yy };

@@ -7,7 +7,10 @@ import { buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BAND_DROP,
+  boxOf,
   buildFlow,
+  emptyBox,
   F,
   freeLayout,
   NONE_LANE,
@@ -248,19 +251,29 @@ describe('a card opened in place', () => {
     expect(flow.boardH).toBe(shut.boardH);
   });
 
-  it('keeps a link between two headers in one row straight', () => {
+  /** Every y a path passes through or pulls towards: its start, its handles and its end. */
+  const ysOf = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
+
+  it('keeps a link between two headers in one row level: one smooth curve, edge to edge', () => {
     const { ids, route, at } = board((x) => [x.p1, x.p3], { lanes: (x) => [[x.p1, x.p3]] });
     const a = at(ids.p1);
-    expect(route(ids.p1, ids.p3).d).toBe(`M ${a.x + S.W} ${a.cy} L ${at(ids.p3).x - 7} ${a.cy}`);
+    const d = route(ids.p1, ids.p3).d;
+    expect(d.startsWith(`M ${a.x + S.W} ${a.cy} C `)).toBe(true);
+    expect(d.endsWith(` ${at(ids.p3).x - 8} ${a.cy}`)).toBe(true);
+    expect(new Set(ysOf(d))).toEqual(new Set([a.cy]));
   });
 
-  it('sends a link from the row it belongs to, each row up its own line in the gap', () => {
+  it('sends a link from the row it belongs to, each row its own curve into the one card', () => {
     const { ids, route, at } = board((x) => [x.p3], { grow: (fx) => [fx.edge(fx.ids.t7, fx.ids.t8)] });
     const c = at(ids.p3);
+    const to = at(ids.p4);
     const row = (n: Node) => c.rows.find((r) => r.id === n.id)!;
-    const gapX = (n: Node) => Number(/Q (\S+) /.exec(route(n, ids.p4).d)![1]);
-    for (const n of [ids.m1, ids.t7]) expect(route(n, ids.p4).d.startsWith(`M ${c.x + S.W} ${c.y + row(n).y + OPEN.ROW_H / 2} `)).toBe(true);
-    expect(gapX(ids.m1)).not.toBe(gapX(ids.t7));
+    for (const n of [ids.m1, ids.t7]) {
+      const d = route(n, ids.p4).d;
+      expect(d.startsWith(`M ${c.x + S.W} ${c.y + row(n).y + OPEN.ROW_H / 2} C `)).toBe(true);
+      expect(d.endsWith(` ${to.x - 8} ${to.cy}`)).toBe(true);
+    }
+    expect(route(ids.m1, ids.p4).d).not.toBe(route(ids.t7, ids.p4).d);
     expect(route(ids.m1, ids.p4).link).toBe(route(ids.t7, ids.p4).link); // still the one project link
   });
 
@@ -290,7 +303,7 @@ describe('a card opened in place', () => {
     expect(both.at(both.ids.p3).rows.map((r) => r.vis)).toEqual([0.5, 0.25, 0.25, 0.5]);
   });
 
-  it('keeps every line of a busy gap inside it', () => {
+  it('leaves a busy card from each of its rows, every link a single curve', () => {
     const { ids, flow, at } = board((x) => [x.p3, x.m1], {
       grow: (fx) => {
         const tasks = Array.from({ length: 5 }, (_, i) => fx.node('task', `Extra ${i}`, fx.ids.m1));
@@ -298,33 +311,61 @@ describe('a card opened in place', () => {
       },
     });
     const c = at(ids.p3);
-    const xs = flow.routed.filter((r) => r.item.fromProject === ids.p3.id).map((r) => Number(/Q (\S+) /.exec(r.d)![1]));
-    expect(xs.length).toBeGreaterThan(5);
-    expect(new Set(xs).size).toBe(xs.length);
-    for (const x of xs) expect(x > c.x + S.W && x < c.x + S.PITCH).toBe(true);
+    const ds = flow.routed.filter((r) => r.item.fromProject === ids.p3.id).map((r) => r.d);
+    expect(ds.length).toBeGreaterThan(5);
+    for (const d of ds) expect(d).toMatch(/^M \S+ \S+ C [^LQC]+$/); // no corners, no second bend
+    const starts = ds.map((d) => ysOf(d)[0]!);
+    expect(new Set(starts).size).toBe(starts.length);
+    for (const y of starts) expect(y > c.y && y < c.y + c.h).toBe(true);
   });
 
-  it('runs a link that skips a column under the whole row, clear of an open neighbour', () => {
+  it('runs a link that skips a column straight across, behind the card between', () => {
     const { ids, route, at } = board((x) => [x.p2], {
       lanes: (x) => [[x.p1, x.p2, x.p4]],
       grow: (fx) => [fx.edge(fx.ids.p1, fx.ids.p4)],
     });
-    const under = at(ids.p2).y + at(ids.p2).h + 6;
-    const ys = [...route(ids.p1, ids.p4).d.matchAll(/[ML] \S+ (\S+)/g)].map((m) => Number(m[1]));
-    expect(Math.max(...ys)).toBe(under);
+    const a = at(ids.p1);
+    const d = route(ids.p1, ids.p4).d;
+    expect(d.startsWith(`M ${a.x + S.W} ${a.cy} C `)).toBe(true);
+    expect(d.endsWith(` ${at(ids.p4).x - 8} ${at(ids.p4).cy}`)).toBe(true);
   });
 });
 
 describe('free flow', () => {
-  it('tidies like Structured: a band per outcome, an empty group where nothing delivers', () => {
+  it('tidies onto Structured’s own spots: a band per outcome, an empty group where nothing delivers', () => {
     const { flow, ids } = setup();
     const t = tidyPositions(flow);
-    expect(t.proj.get(ids.p1.id)).toEqual({ x: F.X0, y: F.VY + 34 });
-    expect(t.proj.get(ids.p2.id)).toEqual({ x: F.X0 + F.COLP, y: F.VY + 34 });
+    const pitch = Math.max(flow.pitch, F.W + 36);
+    for (const c of flow.cards) {
+      const band = flow.lanes.findIndex((l) => l.id === c.lane);
+      expect(t.proj.get(c.id)).toEqual({ x: S.X0 + 10 + c.col * pitch, y: c.y + band * BAND_DROP });
+    }
+    expect(t.proj.get(ids.p1.id)!.y).toBe(t.proj.get(ids.p2.id)!.y); // one band, one row
     const beta = t.proj.get(ids.p4.id)!;
     expect(beta.y).toBeGreaterThan(t.proj.get(ids.p1.id)!.y);
     expect(t.empty.get('o-cover')!.y).toBeGreaterThan(beta.y);
     expect(t.proj.get(ids.p6.id)!.y).toBeGreaterThan(t.empty.get('o-cover')!.y); // the loose band comes last
+  });
+
+  it('sets every card nobody has moved down near its Structured spot, the groups clear of each other', () => {
+    const { flow } = setup();
+    const t = tidyPositions(flow);
+    const free = freeLayout(flow, new Map());
+    for (const c of flow.cards) {
+      const p = free.proj.get(c.id)!, q = t.proj.get(c.id)!;
+      expect(Math.abs(p.x - q.x)).toBeLessThanOrEqual(16);
+      expect(Math.abs(p.y - q.y)).toBeLessThanOrEqual(16);
+    }
+    const boxes = flow.outcomes.map((o) => {
+      const spots = flow.cards.filter((c) => c.outcomeId === o.id).map((c) => free.proj.get(c.id)!);
+      return spots.length ? boxOf(spots)! : emptyBox(free.empty.get(o.id)!);
+    });
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!, b = boxes[j]!;
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+        expect(apart).toBe(true);
+      }
   });
 
   it('uses saved spots, and fits unplaced cards round them', () => {
@@ -337,8 +378,9 @@ describe('free flow', () => {
     expect(free.pristine).toBe(false);
     expect(free.proj.get(ids.p1.id)).toEqual(tidy.proj.get(ids.p2.id));
     const draft = free.proj.get(ids.p2.id)!;
-    expect(draft.x).toBe(tidy.proj.get(ids.p2.id)!.x);
-    expect(draft.y).toBeGreaterThan(tidy.proj.get(ids.p2.id)!.y); // nudged down, clear of Research
+    const parked = tidy.proj.get(ids.p2.id)!;
+    expect(Math.abs(draft.x - parked.x)).toBeLessThanOrEqual(16);
+    expect(draft.y).toBeGreaterThanOrEqual(parked.y + F.H); // nudged down, clear of Research
   });
 
   it('finds a spot under a group’s cards for a card joining it', () => {

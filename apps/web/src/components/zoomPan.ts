@@ -59,7 +59,27 @@ export function anchorScroll(
   };
 }
 
-const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** How close to an edge (px) a drag starts panning, and the most it pans per frame. */
+export const EDGE_PAN = { ZONE: 56, MAX: 18 } as const;
+
+/**
+ * How far to pan this frame while dragging with the pointer at `p` (client px) inside the
+ * visible box `edges`: nothing in the middle, easing in across the last `ZONE` px before an
+ * edge, full speed on it or past it. Negative is left / up.
+ */
+export function edgePan(p: { x: number; y: number }, edges: { left: number; right: number; top: number; bottom: number }): { x: number; y: number } {
+  const axis = (v: number, lo: number, hi: number) => {
+    const zone = Math.min(EDGE_PAN.ZONE, Math.max(0, (hi - lo) / 3));
+    if (zone <= 0) return 0;
+    const speed = (d: number) => Math.round(EDGE_PAN.MAX * Math.min(1, (zone - d) / zone) ** 2);
+    if (v < lo + zone) return -speed(Math.max(0, v - lo));
+    if (v > hi - zone) return speed(Math.max(0, hi - v));
+    return 0;
+  };
+  return { x: axis(p.x, edges.left, edges.right), y: axis(p.y, edges.top, edges.bottom) };
+}
+
+const EDITABLE ='input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const isEditable = (t: EventTarget | null) => t instanceof Element && !!t.closest(EDITABLE);
 
 interface Anchor {

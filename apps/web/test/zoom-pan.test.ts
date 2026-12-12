@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { anchorScroll, clampZoom, fitZoom, stepZoom, wheelZoom, ZOOM_MAX, ZOOM_MIN } from '../src/components/zoomPan';
+import { anchorScroll, clampZoom, EDGE_PAN, edgePan, fitZoom, stepZoom, wheelZoom, ZOOM_MAX, ZOOM_MIN } from '../src/components/zoomPan';
 
 describe('roadmap zoom math', () => {
   it('clamps to the range, and a broken number to 100%', () => {
@@ -48,5 +48,25 @@ describe('roadmap zoom math', () => {
     // after that scroll the board's corner is at (-100, -150): the point is back under the pointer
     expect(-100 + a.bx * 2).toBe(a.cx);
     expect(-150 + a.by * 2).toBe(a.cy);
+  });
+});
+
+describe('panning at the edges while dragging', () => {
+  const box = { left: 0, right: 1000, top: 64, bottom: 700 };
+  it('stays still in the middle', () => {
+    expect(edgePan({ x: 500, y: 400 }, box)).toEqual({ x: 0, y: 0 });
+  });
+  it('pans toward the edge the pointer is near, faster the closer it gets', () => {
+    const near = edgePan({ x: 1000 - 40, y: 400 }, box);
+    const nearer = edgePan({ x: 1000 - 8, y: 400 }, box);
+    expect(near.x).toBeGreaterThan(0);
+    expect(nearer.x).toBeGreaterThan(near.x);
+    expect(edgePan({ x: 8, y: 400 }, box).x).toBeLessThan(0);
+    expect(edgePan({ x: 500, y: 70 }, box).y).toBeLessThan(0); // under the top islands
+    expect(edgePan({ x: 500, y: 690 }, box).y).toBeGreaterThan(0);
+  });
+  it('goes full speed on or past an edge, both ways at a corner', () => {
+    expect(edgePan({ x: 1300, y: 900 }, box)).toEqual({ x: EDGE_PAN.MAX, y: EDGE_PAN.MAX });
+    expect(edgePan({ x: -50, y: 0 }, box)).toEqual({ x: -EDGE_PAN.MAX, y: -EDGE_PAN.MAX });
   });
 });

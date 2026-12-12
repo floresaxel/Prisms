@@ -48,8 +48,8 @@ describe('Order (the default)', () => {
     expect(step(2)).toEqual([expect.stringContaining('Draft act two'), expect.stringContaining('Revise act one')]);
     expect(step(3)).toEqual([expect.stringContaining('Beta readers')]);
     expect(step(4)).toEqual([expect.stringContaining('Final draft')]);
-    expect(screen.getByTestId('rm-step-1').textContent).toContain('Step 1 First');
-    expect(screen.getByTestId('rm-step-4').textContent).toContain('Step 4 Last');
+    expect(screen.getByTestId('rm-step-1').textContent).toContain('Level 1 First');
+    expect(screen.getByTestId('rm-step-4').textContent).toContain('Level 4 Last');
     const free = screen.getByTestId('rm-order-free');
     expect(free.textContent).toContain('Any time');
     expect(free.textContent).toContain('Writing habit');
