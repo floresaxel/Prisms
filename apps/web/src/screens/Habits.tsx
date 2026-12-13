@@ -1,163 +1,44 @@
 /**
- * Habits & skills (§1.2, §7.2): create/edit/delete recurring practices tied to
- * a vision, check them off, and track streaks, the daily-target ring, and (for
- * skills) practice hours + levels + mastery progress. Every value is computed
- * live in core from local facts — the ring fills while a skill task's timer
- * runs — with the server aggregate's `computed_at` shown as a freshness label
- * over the live value (§7.2: live incremental, canonical overwrite). Below the
- * cards, the tracking review (calendar heatmap, range stats, per-habit table).
+ * Habits & Skills, as a scoreboard (§1.2, §7.2): the numbers first — today, the
+ * completion rate over the picked range with its trend, streaks, and the time
+ * put in — then the consistency map with the few habits most worth a look (each
+ * with a fix you can press), then every habit and time goal as a card, and the
+ * skills with their level ladders. A card opens its habit in a sheet that takes
+ * its room from the page; New opens the composer. Every value is computed live
+ * in core from local facts, so a running timer fills its card as it goes.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ancestorsOf, asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
-import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, usePrismsData, type CommandContext, type HabitView } from '@prisms/ui';
-import { HabitReviewCard } from '../components/HabitReviewCard';
-import { PageHead } from '../components/PageHead';
+import { asEpochMillis, type Instant, type IsoDate } from '@prisms/core';
+import { Ic, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
 
-import { usePersistedText } from '../drafts';
-import { formatMinutes } from '../format';
+import { HabitCard, useHabitClock, type CardActions } from '../components/HabitCard';
+import { HabitComposer, KIND_ICON, TEMPLATES, type ComposerOpen, type CreateHabitInput } from '../components/HabitComposer';
+import { HabitMap } from '../components/HabitMap';
+import { Delta, Flame, HabitPent, KIND_LABEL, Sparkline } from '../components/HabitMarks';
+import { HabitSheet } from '../components/HabitSheet';
+import { PageActions, PageHead } from '../components/PageHead';
+import { mapWeeksFor, useHabitBoard, type BoardEntry } from '../components/useHabitBoard';
+import { VisionMark } from '../components/VisionMark';
+import { attention, BOARD_RANGES, hm, PERIOD_NOUN, rruleFor, type Attention, type BoardRange } from '../habit-board';
 
-type StreakMode = 'perfect_planned' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
-const STREAK_MODES: StreakMode[] = ['daily', 'perfect_planned', 'weekly', 'monthly', 'quarterly', 'yearly'];
+type Filter = 'all' | 'todo' | 'done';
+const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
+const PER: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
 
-/** Occurrence pattern aligned with the chosen streak period. */
-function rruleFor(mode: StreakMode): string {
-  switch (mode) {
-    case 'weekly': return 'FREQ=WEEKLY';
-    case 'monthly': return 'FREQ=MONTHLY';
-    case 'quarterly': return 'FREQ=MONTHLY;INTERVAL=3';
-    case 'yearly': return 'FREQ=YEARLY';
-    default: return 'FREQ=DAILY';
-  }
-}
-
-/** "1, 10, 100" → [1, 10, 100] (positive, ascending-as-typed). */
-function parseLevels(text: string): number[] {
-  return text.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0);
-}
-
-/** What a habit is measured by: check-offs, or clocked time under a vision / project. */
-type HabitKind = 'check' | 'quota';
-/** A quota needs a whole period, so `perfect_planned` (a check-off rule) is not offered. */
-const QUOTA_MODES: StreakMode[] = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'];
-
-/** The noun of a streak period: "2h / week". */
-function periodNoun(mode: string): string {
-  switch (mode) {
-    case 'weekly': return 'week';
-    case 'monthly': return 'month';
-    case 'quarterly': return 'quarter';
-    case 'yearly': return 'year';
-    default: return 'day';
-  }
-}
-
-/** "1.5" (hours) → 90 minutes; null when empty or not positive. */
-function hoursToMinutes(text: string): number | null {
-  const h = Number(text.replace(',', '.'));
-  if (text.trim() === '' || !Number.isFinite(h) || h <= 0) return null;
-  return Math.max(1, Math.round(h * 60));
-}
-
-/** 1h rather than 1h 0m for a round quota. */
-function formatQuota(min: number): string {
-  return formatMinutes(min).replace(/ 0m$/, '');
-}
-
-function minutesToHoursText(min: number): string {
-  return String(Math.round((min / 60) * 100) / 100);
-}
-
-/** The vision itself, then every project inside it (indented under the vision). */
-function useQuotaTargets(tree: TreeIndex, visionId: string): { id: string; label: string }[] {
-  return useMemo(() => {
-    const vision = tree.byId.get(visionId);
-    if (!vision) return [];
-    const projects = [...tree.byId.values()]
-      .filter((n) => n.node_type === 'project' && ancestorsOf(tree, n.id).some((a) => a.id === visionId))
-      .sort((a, b) => a.title.localeCompare(b.title));
-    return [
-      { id: vision.id, label: `${vision.title} (whole vision)` },
-      ...projects.map((p) => ({ id: p.id, label: `— ${p.title}` })),
-    ];
-  }, [tree, visionId]);
-}
-
-function QuotaLine({ view }: { view: HabitView }) {
-  const q = view.quota;
-  if (!q) return null;
-  const left = Math.max(0, q.quotaMinutes - q.minutes);
-  return (
-    <span data-testid={`quota-${view.habit.id}`}>
-      {formatMinutes(q.minutes)} / {formatQuota(q.quotaMinutes)} this {periodNoun(view.habit.streak_mode)} on <b>{q.nodeTitle}</b>
-      {q.met ? ' · met' : ` · ${formatMinutes(left)} to go`}
-    </span>
-  );
-}
-
-function Ring({ view }: { view: HabitView }) {
-  const r = 26;
-  const c = 2 * Math.PI * r;
-  const fill = view.ringFill ?? 0;
-  return (
-    <div
-      className="px-ring"
-      data-testid={`ring-${view.habit.id}`}
-      data-fill={fill.toFixed(3)}
-      title={view.quota ? `${formatMinutes(view.quota.minutes)} this ${periodNoun(view.habit.streak_mode)}` : `${view.todayMinutes.toFixed(0)}m today`}
-    >
-      <svg width="64" height="64" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r={r} className="px-ring-track" />
-        <circle cx="32" cy="32" r={r} className="px-ring-fill" strokeDasharray={c} strokeDashoffset={c * (1 - fill)} transform="rotate(-90 32 32)" />
-      </svg>
-      <span className="px-ring-label">{view.dailyTargetMinutes || view.quota ? `${Math.round(fill * 100)}%` : '—'}</span>
-    </div>
-  );
-}
-
-function PracticeLine({ view }: { view: HabitView }) {
-  const { practice, habit } = view;
-  const hasLevels = habit.level_thresholds_hours.length > 0;
-  const mastery = habit.mastery_target_hours;
-  // A "skill" is a habit that accrues practice: it has a mastery target,
-  // levels, or simply logged time. Plain check-off habits show no hours.
-  if (!hasLevels && mastery == null && practice.minutes <= 0) return null;
-  return (
-    <span data-testid={`practice-${habit.id}`}>
-      {' · '}{practice.hours.toFixed(1)}h
-      {hasLevels && ` · L${practice.level}${practice.nextThresholdHours != null ? ` (next ${practice.nextThresholdHours}h)` : ' (max)'}`}
-      {mastery != null && ` · ${Math.min(100, Math.round((practice.hours / mastery) * 100))}% to ${mastery}h`}
-    </span>
-  );
-}
-
-interface EditState {
-  id: string;
-  visionId: string;
-  title: string;
-  dailyTarget: string;
-  mastery: string;
-  levels: string;
-  kind: HabitKind;
-  mode: StreakMode;
-  quotaNode: string;
-  quotaHours: string;
-}
-
-export function Habits({ ctx }: { ctx: CommandContext }) {
+/** Ticks every minute, every 15 s while a timer runs (a card fills as it goes). */
+function useNow(): Instant {
   const { mappedTimeEntries } = usePrismsData();
-  const hasRunningTimer = useMemo(
-    () => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null),
-    [mappedTimeEntries],
-  );
+  const running = useMemo(() => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null), [mappedTimeEntries]);
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
-    if (hasRunningTimer) {
-      const t = setInterval(() => setNow(asEpochMillis(Date.now())), 15_000);
+    const tick = () => setNow(asEpochMillis(Date.now()));
+    if (running) {
+      tick();
+      const t = setInterval(tick, 15_000);
       return () => clearInterval(t);
     }
     let interval: ReturnType<typeof setInterval> | undefined;
-    const tick = () => setNow(asEpochMillis(Date.now()));
     const first = setTimeout(() => {
       tick();
       interval = setInterval(tick, 60_000);
@@ -166,306 +47,384 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
       clearTimeout(first);
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [hasRunningTimer]);
+  }, [running]);
+  return now;
+}
 
-  const fact = useFactContext();
-  const tree = useNodeTree();
-  const habits = useHabits(now);
-  const habitTasks = useHabitTasks(now);
+export function Habits({ ctx }: { ctx: CommandContext }) {
+  const now = useNow();
+  const [range, setRange] = useState<BoardRange>('4w');
+  const { today, entries, summary, totalMinutesByDay } = useHabitBoard(now, range);
+  const hydrated = useHabitsHydrated();
   const commands = useCommands(ctx);
-  // §7.15: gate the empty branch + the vision `<select>` placeholder on hydration
-  // (the habits list on its own read, the vision picker on the shared base tables).
-  const habitsHydrated = useHabitsHydrated();
-  const hydrated = useIsHydrated();
+  const clock = useHabitClock(now, ctx);
 
-  const visions = useMemo(
-    () => [...tree.byId.values()].filter((n) => n.node_type === 'vision').sort((a, b) => (a.sort_order < b.sort_order ? -1 : 1)),
-    [tree],
+  const [filter, setFilter] = useState<Filter>('all');
+  const [pickId, setPickId] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(null);
+  const [planFocus, setPlanFocus] = useState(0);
+  const [composer, setComposer] = useState<ComposerOpen | null>(null);
+  const [newMenu, setNewMenu] = useState(false);
+  const newRef = useRef<HTMLSpanElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+
+  const pick = entries.find((e) => e.id === pickId) ?? null;
+  const sel = entries.find((e) => e.id === selId) ?? null;
+  // the sheet keeps showing its habit while it closes
+  const shown = useRef<BoardEntry | null>(null);
+  if (sel) shown.current = sel;
+  // a habit that was on the board and is gone (deleted elsewhere) closes its sheet;
+  // one just created is not on it yet, and opens as soon as it is
+  useEffect(() => {
+    if (selId && !sel && shown.current?.id === selId) setSelId(null);
+  }, [selId, sel]);
+
+  const open = useCallback((id: string) => setSelId((cur) => (cur === id ? null : id)), []);
+  const close = useCallback(() => setSelId(null), []);
+  // Escape closes the sheet, unless a dialog is open over the page
+  useEffect(() => {
+    if (!selId) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || document.querySelector('.px-scrim')) return;
+      const t = ev.target as HTMLElement | null;
+      if (t?.closest('input, textarea, select')) return;
+      setSelId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selId]);
+  // the opened card stays in view once the sheet has taken its room
+  useEffect(() => {
+    if (!selId) return;
+    const t = window.setTimeout(() => mainRef.current?.querySelector(`[data-testid="habit-card-${selId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
+    return () => window.clearTimeout(t);
+  }, [selId]);
+  useEffect(() => {
+    if (!newMenu) return;
+    const away = (ev: PointerEvent) => {
+      if (!newRef.current?.contains(ev.target as Node)) setNewMenu(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [newMenu]);
+
+  /** Check off `day`; or, when the period is met, take back every check-off that met it (not what the clock met). */
+  const togglePeriod = useCallback<CardActions['togglePeriod']>(
+    (e, mark, day, met) => {
+      if (!met) {
+        void commands.checkOffHabit({ habitId: e.id, occurrenceDate: day });
+        return;
+      }
+      const days: IsoDate[] = [];
+      const inMark = (d: IsoDate) => (mark ? d >= mark.start && d <= mark.end : d === day);
+      for (const d of e.history.days) if (d.done && inMark(d.date)) days.push(d.date);
+      for (const d of days.length ? days : [day]) void commands.uncheckHabit({ habitId: e.id, occurrenceDate: d });
+    },
+    [commands],
   );
+  const actions = useMemo<CardActions>(() => ({ open, togglePeriod }), [open, togglePeriod]);
 
-  const [title, setTitle] = usePersistedText('habits.new-title');
-  const [visionId, setVisionId] = useState('');
-  const [mode, setMode] = useState<StreakMode>('daily');
-  const [dailyTarget, setDailyTarget] = useState('');
-  const [mastery, setMastery] = useState('');
-  const [levels, setLevels] = useState('');
-  const [kind, setKind] = useState<HabitKind>('check');
-  const [quotaNode, setQuotaNode] = useState('');
-  const [quotaHours, setQuotaHours] = useState('');
-  const [edit, setEdit] = useState<EditState | null>(null);
+  async function create(input: CreateHabitInput) {
+    const id = await commands.createHabit({ ...input, rrule: rruleFor(input.streakMode) });
+    setComposer(null);
+    setSelId(id);
+  }
 
-  const selectedVision = visionId || visions[0]?.id || '';
-  const quotaTargets = useQuotaTargets(tree, selectedVision);
-  // the picked target must belong to the picked vision; default = the vision itself
-  const selectedQuotaNode = quotaTargets.some((t) => t.id === quotaNode) ? quotaNode : selectedVision;
-  const editTargets = useQuotaTargets(tree, edit?.visionId ?? '');
-  const quotaMinutes = hoursToMinutes(quotaHours);
-  const formModes = kind === 'quota' ? QUOTA_MODES : STREAK_MODES;
-  const formMode: StreakMode = formModes.includes(mode) ? mode : 'daily';
-
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    if (title.trim() === '' || selectedVision === '') return;
-    if (kind === 'quota') {
-      if (quotaMinutes === null) return;
-      await commands.createHabit({
-        visionId: selectedVision,
-        title: title.trim(),
-        rrule: rruleFor(formMode),
-        streakMode: formMode,
-        quota: { nodeId: selectedQuotaNode, minutes: quotaMinutes },
-      });
-      setQuotaHours('');
-    } else {
-      await commands.createHabit({
-        visionId: selectedVision,
-        title: title.trim(),
-        rrule: rruleFor(formMode),
-        streakMode: formMode,
-        dailyTargetMinutes: dailyTarget === '' ? null : Number(dailyTarget),
-        masteryTargetHours: mastery === '' ? null : Number(mastery),
-        levelThresholdsHours: parseLevels(levels),
-      });
-      setDailyTarget('');
-      setMastery('');
-      setLevels('');
+  const worth = useMemo(
+    () => attention(entries.map((e) => ({ habitId: e.id, mode: e.mode, marks: e.marks, history: e.history, target: e.target, quota: e.quota })), today),
+    [entries, today],
+  );
+  function fix(a: Attention) {
+    const e = entries.find((x) => x.id === a.habitId);
+    if (!e) return;
+    const h = e.view.habit;
+    if (a.fix.kind === 'quota' && h.quota_node_id) void commands.updateHabit(e.id, { quota: { nodeId: h.quota_node_id, minutes: a.fix.minutes } });
+    else if (a.fix.kind === 'target') void commands.updateHabit(e.id, { dailyTargetMinutes: a.fix.minutes });
+    else {
+      setSelId(e.id);
+      setPlanFocus((n) => n + 1);
     }
-    setTitle('');
   }
+  const fixLabel = (a: Attention, e: BoardEntry) =>
+    a.fix.kind === 'quota' ? `Set the goal to ${hm(a.fix.minutes)} ${PER[PERIOD_NOUN[e.mode]]}` : a.fix.kind === 'target' ? `Lower it to ${a.fix.minutes} min a day` : e.kind === 'time' ? 'Open it' : 'Plan a session';
 
-  function openEdit(view: HabitView) {
-    const h = view.habit;
-    setEdit({
-      id: h.id,
-      visionId: h.vision_id,
-      title: h.title,
-      dailyTarget: h.daily_target_minutes?.toString() ?? '',
-      mastery: h.mastery_target_hours?.toString() ?? '',
-      levels: h.level_thresholds_hours.join(', '),
-      kind: h.quota_node_id ? 'quota' : 'check',
-      mode: h.streak_mode,
-      quotaNode: h.quota_node_id ?? h.vision_id,
-      quotaHours: h.quota_minutes ? minutesToHoursText(h.quota_minutes) : '',
-    });
-  }
+  const rangeLabel = BOARD_RANGES.find((r) => r.key === range)!.label.toLowerCase();
+  const isOk = (e: BoardEntry) => e.met;
+  const listed = entries.filter((e) => (filter === 'todo' ? !isOk(e) : filter === 'done' ? isOk(e) : true));
+  const habits = listed.filter((e) => e.kind !== 'skill');
+  const skills = listed.filter((e) => e.kind === 'skill');
+  const sheetEntry = sel ?? shown.current;
 
-  const editQuotaMinutes = edit ? hoursToMinutes(edit.quotaHours) : null;
-  const editInvalid = !edit || edit.title.trim() === '' || (edit.kind === 'quota' && editQuotaMinutes === null);
-
-  async function saveEdit() {
-    if (!edit || editInvalid) return;
-    const original = habits.find((v) => v.habit.id === edit.id)?.habit;
-    const quotaMode = edit.kind === 'quota' && !QUOTA_MODES.includes(edit.mode) ? 'daily' : edit.mode;
-    const nodeOk = editTargets.some((t) => t.id === edit.quotaNode) ? edit.quotaNode : edit.visionId;
-    await commands.updateHabit(edit.id, {
-      title: edit.title.trim(),
-      dailyTargetMinutes: edit.kind === 'quota' ? null : edit.dailyTarget === '' ? null : Number(edit.dailyTarget),
-      masteryTargetHours: edit.kind === 'quota' ? null : edit.mastery === '' ? null : Number(edit.mastery),
-      levelThresholdsHours: edit.kind === 'quota' ? [] : parseLevels(edit.levels),
-      ...(original && original.streak_mode !== quotaMode ? { streakMode: quotaMode, rrule: rruleFor(quotaMode) } : {}),
-      quota: edit.kind === 'quota' ? { nodeId: nodeOk, minutes: editQuotaMinutes! } : null,
-    });
-    setEdit(null);
-  }
+  const dateLine = new Date(`${today}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const timeTotal = summary.byHabit.reduce((s, x) => s + x.minutes, 0) || 1;
 
   return (
-    <section>
+    <section className={`px-hb${sel ? ' px-hb--sheet' : ''}`}>
       <PageHead>
-        <h1>Habits &amp; skills</h1>
+        <h1>Habits &amp; Skills</h1>
+        <span className="px-page-sub" data-testid="habit-summary">
+          {entries.length === 0 ? (hydrated ? 'Nothing tracked yet' : '') : <>{dateLine} · <b>{summary.todo ? `${summary.todo} still to do` : 'everything done'}</b></>}
+        </span>
+        <PageActions>
+          {entries.length > 0 && (
+            <div className="px-seg" role="radiogroup" aria-label="Range">
+              {BOARD_RANGES.map((r) => (
+                <button key={r.key} type="button" role="radio" aria-checked={r.key === range} className={`px-seg-btn${r.key === range ? ' px-seg-btn--on' : ''}`} data-testid={`habit-range-${r.key}`} onClick={() => setRange(r.key)}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="px-menu px-hb-split" ref={newRef}>
+            <button type="button" className="px-btn px-btn--primary" data-testid="habit-new" onClick={() => setComposer({ kind: 'habit' })}>
+              <Ic name="plus" />
+              New
+            </button>
+            <button type="button" className="px-btn px-btn--primary" aria-label="New…" aria-haspopup="menu" aria-expanded={newMenu} data-testid="habit-new-menu" onClick={() => setNewMenu((o) => !o)}>
+              <Ic name="chevd" />
+            </button>
+            {newMenu && (
+              <div className="px-menu-pop" role="menu">
+                {(['habit', 'time', 'skill'] as const).map((k) => (
+                  <button key={k} type="button" role="menuitem" className="px-menu-item" data-testid={`habit-new-${k}`} onClick={() => { setNewMenu(false); setComposer({ kind: k }); }}>
+                    <Ic name={KIND_ICON[k]} />
+                    New {KIND_LABEL[k].toLowerCase()}
+                  </button>
+                ))}
+                <div className="px-menu-sep" />
+                {TEMPLATES.slice(0, 4).map((t, i) => (
+                  <button key={t.label} type="button" role="menuitem" className="px-menu-item" onClick={() => { setNewMenu(false); setComposer({ kind: t.draft.kind, template: i }); }}>
+                    <Ic name="wand" />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+        </PageActions>
       </PageHead>
 
-      <form onSubmit={create} className="px-habit-form" data-testid="habit-form">
-        <input className="px-input" placeholder="New habit…" value={title} data-testid="habit-title" onChange={(e) => setTitle(e.target.value)} />
-        <select className="px-select" value={selectedVision} data-testid="habit-vision" onChange={(e) => setVisionId(e.target.value)} disabled={visions.length === 0}>
-          {visions.length === 0 && <option value="">{hydrated ? 'Create a vision first' : 'Loading…'}</option>}
-          {visions.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
-        </select>
-        <select className="px-select" value={kind} data-testid="habit-kind" aria-label="Measured by" onChange={(e) => setKind(e.target.value as HabitKind)}>
-          <option value="check">Check-off</option>
-          <option value="quota">Clocked time</option>
-        </select>
-        <select className="px-select" value={formMode} data-testid="habit-mode" aria-label={kind === 'quota' ? 'Every' : 'Streak'} onChange={(e) => setMode(e.target.value as StreakMode)}>
-          {formModes.map((m) => <option key={m} value={m}>{kind === 'quota' ? `per ${periodNoun(m)}` : m}</option>)}
-        </select>
-        {kind === 'quota' ? (
-          <>
-            <input
-              className="px-input"
-              placeholder={`hours / ${periodNoun(formMode)}`}
-              inputMode="decimal"
-              value={quotaHours}
-              data-testid="habit-quota-hours"
-              aria-label="Hours per period"
-              onChange={(e) => setQuotaHours(e.target.value.replace(/[^0-9.,]/g, ''))}
-              style={{ width: 120 }}
-            />
-            <span className="px-muted" style={{ fontSize: 12 }}>clocked on</span>
-            <select className="px-select" value={selectedQuotaNode} data-testid="habit-quota-node" aria-label="Clocked on" onChange={(e) => setQuotaNode(e.target.value)} disabled={quotaTargets.length === 0}>
-              {quotaTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-          </>
-        ) : (
-          <>
-            <input className="px-input" placeholder="daily target (min)" value={dailyTarget} data-testid="habit-target" onChange={(e) => setDailyTarget(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 130 }} />
-            <input className="px-input" placeholder="mastery (h)" value={mastery} data-testid="habit-mastery" onChange={(e) => setMastery(e.target.value.replace(/[^0-9]/g, ''))} style={{ width: 110 }} />
-            <input className="px-input" placeholder="levels e.g. 1,10,100" value={levels} data-testid="habit-levels" onChange={(e) => setLevels(e.target.value)} style={{ width: 150 }} />
-          </>
-        )}
-        <button className="px-btn px-btn--primary" type="submit" data-testid="habit-add" disabled={selectedVision === '' || (kind === 'quota' && quotaMinutes === null)}>Add</button>
-      </form>
-
-      <ul className="px-hb-grid" data-testid="habits">
-        {habits.length === 0 && <li className="px-card px-hb-card px-muted">{habitsHydrated ? 'No habits yet.' : 'Loading…'}</li>}
-        {habits.map((view) => {
-          const mastery = view.habit.mastery_target_hours;
-          const masteryPct = mastery ? Math.min(100, Math.round((view.practice.hours / mastery) * 100)) : 0;
-          const conf = view.tagConfirmation;
-          const confTotal = conf.yes + conf.no + conf.pending;
-          return (
-            <li className="px-card px-hb-card" key={view.habit.id}>
-              <div className="px-hb-top">
-                <Ring view={view} />
-                <b>{view.habit.title}</b>
-                <span className="px-streak" data-testid={`streak-${view.habit.id}`}><Ic name="flame" />{view.streak.current}</span>
-              </div>
-              <div className="px-hb-info" data-testid={`habit-stats-${view.habit.id}`}>
-                <span>{view.quota ? `per ${periodNoun(view.habit.streak_mode)}` : view.habit.streak_mode} · best {view.streak.longest}</span>
-                {view.quota ? (
-                  <>
-                    <br />
-                    <QuotaLine view={view} />
-                  </>
-                ) : (
-                  view.dailyTargetMinutes != null && <span> · {formatMinutes(view.todayMinutes)}/{view.dailyTargetMinutes}m today</span>
-                )}
-                <PracticeLine view={view} />
-                {confTotal > 0 && (
-                  <span data-testid={`tagconf-${view.habit.id}`}>
-                    {' · '}✓ {conf.yes}/{confTotal}{conf.pending > 0 ? ` (${conf.pending} pending)` : ''}
-                  </span>
-                )}
-                <span> · {view.serverComputedAt ? `synced ${new Date(view.serverComputedAt).toLocaleDateString()}` : 'live'}</span>
-              </div>
-              {mastery != null && (
-                <div className="px-mastery">
-                  <div className="px-cbar-lbl" style={{ fontSize: 11 }}><span>{view.practice.hours.toFixed(1)}h / {mastery}h mastery</span><span>{masteryPct}%</span></div>
-                  <div className="px-mastery-trk"><div className="px-mastery-fil" style={{ width: `${masteryPct}%` }} /></div>
+      <div className="px-hb-body">
+        <div className="px-hb-main" ref={mainRef}>
+          {entries.length === 0 ? (
+            hydrated ? (
+              <div className="px-hb-empty" data-testid="habits-empty">
+                <HabitPent state={0} size={40} />
+                <h3>Start a habit, a time goal or a skill</h3>
+                <p>Habits are things you do. Time goals count the hours you clock. Skills climb through levels as you practice. Pick one to start from, or start blank.</p>
+                <div className="px-hb-empty-tpls">
+                  {TEMPLATES.slice(0, 4).map((t, i) => (
+                    <button key={t.label} type="button" className="px-hb-empty-tpl" data-testid={`habit-empty-tpl-${i}`} onClick={() => setComposer({ kind: t.draft.kind, template: i })}>
+                      <Ic name={KIND_ICON[t.draft.kind]} />
+                      <span><b>{t.label}</b><span>{KIND_LABEL[t.draft.kind]}</span></span>
+                    </button>
+                  ))}
                 </div>
-              )}
-              <div className="px-hb-foot">
-                {view.quota ? (
-                  // a quota is met by the clock, never by a check-off
-                  <span className={`px-badge${view.quota.met ? ' px-badge--done' : ''}`} data-testid={`habit-quota-state-${view.habit.id}`}>
-                    {view.quota.met ? 'Met ✓' : `${Math.round(view.quota.fill * 100)}% this ${periodNoun(view.habit.streak_mode)}`}
-                  </span>
-                ) : (
-                  <button
-                    className="px-btn px-btn--sm px-btn--primary"
-                    data-testid={`habit-check-${view.habit.id}`}
-                    disabled={view.doneToday}
-                    onClick={() => void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: fact.today(now) })}
-                  >
-                    {view.doneToday ? 'Done ✓' : 'Check off'}
-                  </button>
-                )}
-                <button className="px-btn px-btn--sm" data-testid={`habit-edit-${view.habit.id}`} onClick={() => openEdit(view)}>Edit</button>
-                <button className="px-btn px-btn--sm px-btn--danger" aria-label="delete" data-testid={`habit-delete-${view.habit.id}`} onClick={() => void commands.deleteHabit(view.habit.id)}>×</button>
+                <button type="button" className="px-btn px-btn--primary" data-testid="habit-empty-blank" onClick={() => setComposer({ kind: 'habit' })}>
+                  <Ic name="plus" />
+                  Start blank
+                </button>
               </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      {habits.length > 0 && (
-        <div className="px-an-sec px-hb-review" aria-labelledby="hb-sec-tracking">
-          <div className="px-an-sechead">
-            <h2 id="hb-sec-tracking" className="px-an-sectitle">Tracking</h2>
-            <span className="px-an-secsub">Calendar heatmap, completion rates, and streaks</span>
-          </div>
-          <HabitReviewCard now={now} habitsHydrated={habitsHydrated} />
-        </div>
-      )}
-
-      {habitTasks.length > 0 && (
-        <div data-testid="habit-tasks" style={{ marginTop: 24 }}>
-          <h2>Recurring tasks</h2>
-          {habitTasks.map(({ habit, tasks }) => (
-            <div key={habit.id} data-testid={`habit-tasks-${habit.id}`} style={{ marginBottom: 12 }}>
-              <h3 style={{ marginBottom: 4 }}>{habit.title}</h3>
-              <List>
-                {tasks.map((item) => (
-                  <ListItem
-                    key={item.task.id}
-                    leading={<span className={`px-badge px-badge--${item.status}`}>{item.status}</span>}
-                    trailing={
-                      <button
-                        className="px-btn px-btn--primary"
-                        data-testid={`habit-task-check-${item.task.id}`}
-                        onClick={() => void commands.checkOff(item.task.id)}
-                      >
-                        Done
-                      </button>
-                    }
-                  >
-                    {item.task.title}
-                  </ListItem>
-                ))}
-              </List>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <Modal
-        open={edit !== null}
-        title="Edit habit"
-        onClose={() => setEdit(null)}
-        actions={
-          <>
-            <button className="px-btn" onClick={() => setEdit(null)}>Cancel</button>
-            <button className="px-btn px-btn--primary" data-testid="edit-save" disabled={editInvalid} onClick={() => void saveEdit()}>Save</button>
-          </>
-        }
-      >
-        {edit && (
-          <>
-            <label className="px-field">Title<input className="px-input" value={edit.title} data-testid="edit-title" onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
-            <label className="px-field">
-              Measured by
-              <select className="px-select" value={edit.kind} data-testid="edit-kind" onChange={(e) => setEdit({ ...edit, kind: e.target.value as HabitKind })}>
-                <option value="check">Check-off</option>
-                <option value="quota">Clocked time</option>
-              </select>
-            </label>
-            {edit.kind === 'quota' ? (
-              <>
-                <label className="px-field">
-                  Every
-                  <select className="px-select" value={QUOTA_MODES.includes(edit.mode) ? edit.mode : 'daily'} data-testid="edit-mode" onChange={(e) => setEdit({ ...edit, mode: e.target.value as StreakMode })}>
-                    {QUOTA_MODES.map((m) => <option key={m} value={m}>{periodNoun(m)}</option>)}
-                  </select>
-                </label>
-                <label className="px-field">
-                  Hours
-                  <input className="px-input" inputMode="decimal" value={edit.quotaHours} data-testid="edit-quota-hours" onChange={(e) => setEdit({ ...edit, quotaHours: e.target.value.replace(/[^0-9.,]/g, '') })} />
-                </label>
-                <label className="px-field">
-                  Clocked on
-                  <select className="px-select" value={editTargets.some((t) => t.id === edit.quotaNode) ? edit.quotaNode : edit.visionId} data-testid="edit-quota-node" onChange={(e) => setEdit({ ...edit, quotaNode: e.target.value })}>
-                    {editTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                  </select>
-                </label>
-              </>
             ) : (
-              <>
-                <label className="px-field">Daily target (min)<input className="px-input" value={edit.dailyTarget} data-testid="edit-target" onChange={(e) => setEdit({ ...edit, dailyTarget: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-                <label className="px-field">Mastery (h)<input className="px-input" value={edit.mastery} data-testid="edit-mastery" onChange={(e) => setEdit({ ...edit, mastery: e.target.value.replace(/[^0-9]/g, '') })} /></label>
-                <label className="px-field">Levels (h)<input className="px-input" value={edit.levels} data-testid="edit-levels" onChange={(e) => setEdit({ ...edit, levels: e.target.value })} /></label>
-              </>
+              <div className="px-muted" data-testid="habits">Loading…</div>
+            )
+          ) : (
+            <>
+              <div className="px-hb-kpis" aria-label="How it is going">
+                <div className="px-card px-hb-tile" data-testid="habit-kpi-today">
+                  <span className="px-hb-tile-k"><Ic name="sun" />Today</span>
+                  <div className="px-hb-today">
+                    <HabitPent state={summary.daily.n ? summary.daily.done / summary.daily.n : 0} size={34} />
+                    <div>
+                      <div className="px-hb-tile-v">
+                        {summary.daily.n ? summary.daily.done : entries.length - summary.todo}
+                        <small>of {summary.daily.n || entries.length} {summary.daily.n ? 'daily done' : 'done'}</small>
+                      </div>
+                      <div className="px-hb-tile-sub">
+                        {summary.open.length ? (
+                          <>{summary.open.length} longer goal{summary.open.length === 1 ? '' : 's'} still open: <b>{summary.open.map((e) => e.view.habit.title).join(', ')}</b></>
+                        ) : entries.length > summary.daily.n ? (
+                          'Every weekly and monthly goal is in'
+                        ) : summary.daily.n > summary.daily.done ? (
+                          `${summary.daily.n - summary.daily.done} to go before the day is out`
+                        ) : (
+                          'Everything is done today'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="px-card px-hb-tile" data-testid="habit-kpi-rate">
+                  <span className="px-hb-tile-k"><Ic name="trend" />Completion · {rangeLabel}</span>
+                  <div className="px-hb-tile-v" data-testid="habit-review-rate">
+                    {pct(summary.rate)} <Delta now={summary.rate} prev={summary.prevRate} />
+                  </div>
+                  <div className="px-hb-tile-sub">{summary.met} of {summary.due} goals met</div>
+                  <div className="px-hb-tile-spark" title={range === 'week' ? 'Each day this week' : 'Each week'}>
+                    <Sparkline values={summary.series} />
+                  </div>
+                </div>
+                <div className="px-card px-hb-tile" data-testid="habit-kpi-streak">
+                  <span className="px-hb-tile-k"><Ic name="flame" />Streaks</span>
+                  <div className="px-hb-tile-v" data-testid="habit-review-streak">
+                    <Flame n={summary.top?.view.streak.current ?? 0} big />
+                    {summary.top && summary.top.view.streak.current > 0 && <small>{summary.top.view.habit.title}</small>}
+                  </div>
+                  <div className="px-hb-tile-sub">
+                    {summary.onStreak} on a streak of 3+ · best ever <b>{summary.bestEver}</b>
+                  </div>
+                </div>
+                <div className="px-card px-hb-tile" data-testid="habit-kpi-time">
+                  <span className="px-hb-tile-k"><Ic name="clock" />Time put in · {rangeLabel}</span>
+                  <div className="px-hb-tile-v" data-testid="habit-review-time">
+                    {hm(summary.minutes)} <Delta now={summary.minutes} prev={summary.prevMinutes} unit="%" />
+                  </div>
+                  <div className="px-hb-stack" title={summary.byHabit.map((x) => `${x.entry.view.habit.title} ${hm(x.minutes)}`).join(' · ')}>
+                    {summary.byHabit.map((x) => <i key={x.entry.id} style={{ width: `${(x.minutes / timeTotal) * 100}%`, background: x.entry.hex }} />)}
+                  </div>
+                  <div className="px-hb-tile-sub">
+                    {summary.byHabit.length === 0
+                      ? 'Nothing clocked in this range'
+                      : summary.byHabit.slice(0, 3).map((x, i) => (
+                          <span key={x.entry.id}>{i > 0 && ' · '}{x.entry.view.habit.title} <b>{hm(x.minutes)}</b></span>
+                        ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-card px-hb-cons" data-testid="habit-review">
+                <div className="px-hb-cons-main">
+                  <div className="px-hb-cons-h">
+                    <h2>Consistency</h2>
+                    <small>
+                      {pick
+                        ? `${pick.view.habit.title} · ${pick.kind === 'time' ? 'darker = closer to the goal' : 'click a day to fix it'}`
+                        : 'Daily habits, each day · darker = more done'}
+                    </small>
+                  </div>
+                  <div className="px-hb-picks" role="group" aria-label="Habit">
+                    <button type="button" className="px-hb-chip" aria-pressed={!pick} data-testid="habit-pick-all" onClick={() => setPickId(null)}>All daily habits</button>
+                    {entries.map((e) => (
+                      <button key={e.id} type="button" className="px-hb-chip" aria-pressed={pick?.id === e.id} data-testid={`habit-pick-${e.id}`} onClick={() => setPickId(e.id)}>
+                        <VisionMark hex={e.hex} />
+                        {e.view.habit.title}
+                      </button>
+                    ))}
+                  </div>
+                  <HabitMap
+                    entries={entries}
+                    pick={pick}
+                    weeks={mapWeeksFor(range)}
+                    today={today}
+                    totalMinutesByDay={totalMinutesByDay}
+                    onToggle={pick && pick.kind !== 'time' ? (date, done) => togglePeriod(pick, null, date, done) : undefined}
+                  />
+                </div>
+                <div className="px-hb-att" data-testid="habit-attention">
+                  <h3><Ic name="target" />Worth a look</h3>
+                  {worth.length === 0 ? (
+                    <div className="px-hb-att-ok"><HabitPent state={1} size={16} hex="var(--px-green)" />Everything is on track this month.</div>
+                  ) : (
+                    worth.map((a) => {
+                      const e = entries.find((x) => x.id === a.habitId)!;
+                      return (
+                        <div key={a.habitId} className="px-hb-att-row" data-testid={`habit-att-${a.habitId}`}>
+                          <div className="px-hb-att-t">
+                            <VisionMark hex={e.hex} />
+                            <button type="button" onClick={() => open(e.id)}>{e.view.habit.title}</button>
+                            <span className="px-hb-att-pct">{pct(a.rate)}</span>
+                          </div>
+                          <p>{a.why}</p>
+                          <button type="button" className="px-btn px-btn--sm" data-testid={`habit-fix-${a.habitId}`} onClick={() => fix(a)}>
+                            <Ic name="wand" />
+                            {fixLabel(a, e)}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="px-hb-sec">
+                <h2>Habits &amp; time goals</h2>
+                <small>{habits.length}</small>
+                <span className="px-hb-grow" />
+                <div className="px-seg px-seg--sm" role="radiogroup" aria-label="Show">
+                  {(
+                    [
+                      ['all', `All ${entries.length}`],
+                      ['todo', `To do ${summary.todo}`],
+                      ['done', `Done ${entries.length - summary.todo}`],
+                    ] as const
+                  ).map(([k, l]) => (
+                    <button key={k} type="button" role="radio" aria-checked={filter === k} className={`px-seg-btn${filter === k ? ' px-seg-btn--on' : ''}`} data-testid={`habit-filter-${k}`} onClick={() => setFilter(k)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <ul className="px-hb-grid" data-testid="habits">
+                {habits.map((e) => (
+                  <HabitCard key={e.id} entry={e} today={today} clock={clock} selected={selId === e.id} actions={actions} />
+                ))}
+                {filter !== 'done' && (
+                  <li className="px-hb-newcard">
+                    <button type="button" data-testid="habit-new-card" onClick={() => setComposer({ kind: 'habit' })}>
+                      <Ic name="plus" />
+                      <b>New habit or time goal</b>
+                      <span>Pick from a template or start blank</span>
+                    </button>
+                  </li>
+                )}
+              </ul>
+
+              {(skills.length > 0 || filter === 'all') && (
+                <>
+                  <div className="px-hb-sec">
+                    <h2>Skills</h2>
+                    <small>{skills.length}</small>
+                  </div>
+                  <ul className="px-hb-grid" data-testid="skills">
+                    {skills.map((e) => (
+                      <HabitCard key={e.id} entry={e} today={today} clock={clock} selected={selId === e.id} actions={actions} />
+                    ))}
+                    {filter !== 'done' && (
+                      <li className="px-hb-newcard">
+                        <button type="button" data-testid="habit-new-skill" onClick={() => setComposer({ kind: 'skill' })}>
+                          <Ic name="ladder" />
+                          <b>New skill</b>
+                          <span>Practice hours toward levels and mastery</span>
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        <aside className="px-hb-sheet" aria-label="Habit" aria-hidden={!sel} inert={!sel}>
+          <div className="px-card px-hb-sheet-in">
+            {sheetEntry && (
+              <HabitSheet
+                entry={sheetEntry}
+                entries={entries}
+                today={today}
+                totalMinutesByDay={totalMinutesByDay}
+                clock={clock}
+                ctx={ctx}
+                planFocus={planFocus}
+                onClose={close}
+                togglePeriod={togglePeriod}
+              />
             )}
-          </>
-        )}
-      </Modal>
+          </div>
+        </aside>
+      </div>
+
+      <HabitComposer open={composer} onClose={() => setComposer(null)} onCreate={create} />
     </section>
   );
 }

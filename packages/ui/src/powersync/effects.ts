@@ -304,6 +304,8 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       return [del('habits', id)];
     case 'habit.check_off':
       return [ins('habit_completions', p['id'], { habit_id: p['habit_id'], occurrence_date: p['occurrence_date'], completed_at: p['completed_at'] })];
+    case 'habit.uncheck':
+      return [del('habit_completions', id)];
 
     // --- sprints ------------------------------------------------------------
     case 'sprint.create':

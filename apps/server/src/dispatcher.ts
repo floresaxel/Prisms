@@ -1244,6 +1244,13 @@ export function createDispatcher(
           .onConflictDoNothing({ target: [habit_completions.habit_id, habit_completions.occurrence_date], where: isNull(habit_completions.deleted_at) });
         return applied();
       }
+      case 'habit.uncheck': {
+        const p = payload as Payload<'habit.uncheck'>;
+        const own = ownershipReject('habit completion', p.id, await one(tx.select().from(habit_completions).where(eq(habit_completions.id, p.id)).limit(1)), userId);
+        if (own) return own;
+        await tx.update(habit_completions).set({ deleted_at: now, ...sys }).where(eq(habit_completions.id, p.id));
+        return applied();
+      }
 
       // --- sprints ----------------------------------------------------------
       case 'sprint.create': {

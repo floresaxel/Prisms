@@ -682,6 +682,35 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('habit.check_off', { id, habit_id: input.habitId, occurrence_date: input.occurrenceDate, completed_at: iso(ctx) });
       return id;
     },
+    /**
+     * Take back a day's check-off (`habit.uncheck`, one per live completion row
+     * that day — the merged rows, so a check-off still in the queue goes too).
+     * Time the clock logged stays: a daily target or quota the clock met still
+     * shows the day as done.
+     */
+    async uncheckHabit(input: { habitId: string; occurrenceDate: string }): Promise<void> {
+      const rows = await readMergedRows(store, 'habit_completions');
+      for (const r of rows) {
+        if (r['deleted_at'] != null || r['habit_id'] !== input.habitId || r['occurrence_date'] !== input.occurrenceDate) continue;
+        await run('habit.uncheck', { id: r['id'] });
+      }
+    },
+    /**
+     * A session for a habit or skill: a task justified by the habit (`habit_id`,
+     * no parent — I3), whose clocked time is the habit's practice.
+     */
+    async createHabitTask(input: { habitId: string; title: string; dueDate?: string | null; sortOrder?: string }): Promise<string> {
+      const id = newId();
+      await run('node.create', {
+        id,
+        node_type: 'task',
+        title: input.title,
+        sort_order: input.sortOrder ?? initialSortOrder(),
+        habit_id: input.habitId,
+        ...(input.dueDate ? { due_date: input.dueDate } : {}),
+      });
+      return id;
+    },
 
     // --- decision board (§6.0) ----------------------------------------------
     async createBoard(title: string): Promise<string> {

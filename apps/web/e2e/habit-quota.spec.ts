@@ -1,8 +1,8 @@
 /**
- * Time-quota habits: "clock N hours on a vision / a project inside it every
- * period". Created and edited through the Habits form; the ring, the quota
- * line and the met badge follow the time clocked under the chosen node, and
- * the quota survives a reload (server accepted + synced back down).
+ * Time goals (quota habits): "clock N hours on a vision / a project inside it
+ * every period". Created in the composer and edited in the habit's sheet; the
+ * card's progress bar and "now" line follow the time clocked under the chosen
+ * node, and the goal survives a reload (server accepted + synced back down).
  * Requires the live stack (see playwright.config.ts).
  */
 import { randomUUID } from 'node:crypto';
@@ -57,40 +57,43 @@ test('a clocked-time quota on a project, then on the whole vision', async ({ pag
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'habits');
-  await expect(page.getByTestId('habit-vision')).toHaveValue(ids.v, { timeout: 30_000 });
+  await page.getByTestId('habit-new').click();
+  await expect(page.getByTestId(`habit-vision-${ids.v}`)).toBeVisible({ timeout: 30_000 });
 
-  // ── create: 1 h per week clocked on Alpha ──
+  // ── create a time goal: 1 h a week clocked on Alpha ──
+  await page.getByTestId('habit-kind-time').click();
   await page.getByTestId('habit-title').fill('Alpha hours');
-  await page.getByTestId('habit-kind').selectOption('quota');
-  await page.getByTestId('habit-mode').selectOption('weekly');
+  await page.getByTestId('habit-quota-cad-week').click();
   await page.getByTestId('habit-quota-hours').fill('1');
   // the vision itself plus every project inside it
-  await expect(page.getByTestId('habit-quota-node').locator('option')).toHaveText(['Craft (whole vision)', '— Alpha', '— Beta']);
-  await page.getByTestId('habit-quota-node').selectOption(ids.alpha);
+  await expect(page.getByTestId(`habit-quota-node-${ids.v}`)).toContainText('Craft');
+  await expect(page.getByTestId(`habit-quota-node-${ids.v}`)).toContainText('whole vision');
+  await expect(page.getByTestId(`habit-quota-node-${ids.beta}`)).toBeVisible();
+  await page.getByTestId(`habit-quota-node-${ids.alpha}`).click();
+  await expect(page.getByTestId('habit-sentence')).toHaveText('Alpha hours is met when 1h a week is clocked on Alpha.');
   await page.getByTestId('habit-add').click();
 
-  const card = page.locator('.px-hb-card', { hasText: 'Alpha hours' });
+  const card = page.locator('[data-testid^="habit-card-"]', { hasText: 'Alpha hours' });
   const quota = card.locator('[data-testid^="quota-"]');
-  await expect(quota).toContainText('45m / 1h this week on Alpha', { timeout: 30_000 });
+  await expect(quota).toHaveText('45m of 1h this week', { timeout: 30_000 });
+  await expect(card.locator('[data-testid^="habit-stats-"]')).toHaveText('1h a week on Alpha');
   await expect(card.locator('[data-testid^="ring-"]')).toHaveAttribute('data-fill', '0.750');
-  await expect(card.locator('[data-testid^="habit-quota-state-"]')).toHaveText('75% this week');
-  // a quota is met by the clock: no check-off button
+  // a quota is met by the clock: no check-off, a Start instead
   await expect(card.locator('[data-testid^="habit-check-"]')).toHaveCount(0);
+  await expect(card.locator('[data-testid^="habit-start-"]')).toBeVisible();
 
-  // ── edit: count the whole vision → 75 min ≥ 1 h → met, streak 1 ──
-  await card.locator('[data-testid^="habit-edit-"]').click();
-  await expect(page.getByTestId('edit-kind')).toHaveValue('quota');
+  // ── edit in the sheet (open since it was created): count the whole vision → 75 min ≥ 1 h → met, streak 1 ──
+  await expect(page.getByTestId('edit-title')).toHaveValue('Alpha hours');
   await expect(page.getByTestId('edit-quota-hours')).toHaveValue('1');
-  await page.getByTestId('edit-quota-node').selectOption(ids.v);
-  await page.getByTestId('edit-save').click();
-  await expect(quota).toContainText('1h 15m / 1h this week on Craft · met');
-  await expect(card.locator('[data-testid^="habit-quota-state-"]')).toHaveText('Met ✓');
+  await page.getByTestId(`edit-quota-node-${ids.v}`).click();
+  await expect(quota).toHaveText('1h 15m · met this week');
+  await expect(card.locator('[data-testid^="habit-stats-"]')).toHaveText('1h a week on Craft');
   await expect(card.locator('[data-testid^="streak-"]')).toHaveText('1');
 
   // ── the server kept it: wait for the upload, reload, still there ──
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
   await page.reload();
   await goto(page, 'habits');
-  await expect(page.locator('.px-hb-card', { hasText: 'Alpha hours' }).locator('[data-testid^="quota-"]')).toContainText('on Craft · met', { timeout: 30_000 });
+  await expect(page.locator('[data-testid^="habit-card-"]', { hasText: 'Alpha hours' }).locator('[data-testid^="quota-"]')).toHaveText('1h 15m · met this week', { timeout: 30_000 });
   if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/habit-quota.png`, fullPage: true });
 });

@@ -87,25 +87,29 @@ test('habit CRUD: create, edit (daily target), delete through the UI', async ({ 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'habits');
-  // wait for the vision to sync so the create form can attach to it
-  await expect(page.getByTestId('habit-vision')).toContainText('Wellness', { timeout: 30_000 });
+  // wait for the vision to sync so the composer can attach to it
+  await page.getByTestId('habit-new').click();
+  await expect(page.getByTestId(`habit-vision-${vision}`)).toContainText('Wellness', { timeout: 30_000 });
 
-  // create
+  // create: done after 30 min of practice a day
   await page.getByTestId('habit-title').fill('Read');
+  await page.getByTestId('habit-done-target').click();
   await page.getByTestId('habit-target').fill('30');
   await page.getByTestId('habit-add').click();
   const row = page.getByTestId('habits').locator('li', { hasText: 'Read' });
-  await expect(row).toContainText('30m today');
+  await expect(row).toContainText('of 30 min today');
 
-  // update — change the daily target via the edit modal
-  await row.getByRole('button', { name: 'Edit' }).click();
+  // update — change the daily target in the habit's sheet (it opens on a new habit)
   await page.getByTestId('edit-target').fill('45');
-  await page.getByTestId('edit-save').click();
-  await expect(page.getByTestId('habits').locator('li', { hasText: 'Read' })).toContainText('45m today');
+  await page.getByTestId('edit-target').press('Enter');
+  await expect(page.getByTestId('habits').locator('li', { hasText: 'Read' })).toContainText('of 45 min today');
 
-  // delete
-  await page.getByTestId('habits').locator('li', { hasText: 'Read' }).getByRole('button', { name: 'delete' }).click();
-  await expect(page.getByTestId('habits')).not.toContainText('Read');
+  // delete, after a confirm
+  await page.getByTestId('habit-sheet').locator('[data-testid^="habit-delete-"]').click();
+  await page.getByTestId('habit-delete-confirm').click();
+  await expect(page.locator('[data-testid^="habit-card-"]', { hasText: 'Read' })).toHaveCount(0);
+  // it was the only one: the board gives way to the templates
+  await expect(page.getByTestId('habits-empty')).toBeVisible();
 });
 
 test('projects: editing project dates in the details panel moves it onto Timeline and persists', async ({ page }) => {

@@ -68,13 +68,12 @@ test('warm revisit: Decisions / Habits / Flowchart return prior rows with no emp
 
   // ── Habits (habits screen-local) ───────────────────────────────────────────
   await goto(page, 'habits');
-  // the list, not the tracking review (which names each habit too)
   await expect(page.getByTestId('habits').getByText('Morning Run')).toBeVisible({ timeout: 30_000 });
   await goto(page, 'myday');
   await goto(page, 'habits');
   await expect(page.getByTestId('habits').getByText('Morning Run')).toBeVisible();
   await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
-  await expect(page.getByText('No habits yet')).toHaveCount(0);
+  await expect(page.getByTestId('habits-empty')).toHaveCount(0);
 
   // ── Projects Gallery (provider tree + decision scores) ─────────────────────
   await goto(page, 'gallery');

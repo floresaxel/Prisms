@@ -16,7 +16,8 @@ export type IconName =
   | 'pentagon' | 'pinned'
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
-  | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap';
+  | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap'
+  | 'ladder' | 'wand' | 'trend';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -134,6 +135,9 @@ export function IconSprite() {
       <symbol id="i-unfold" viewBox="0 0 24 24"><path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16" /></symbol>
       <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" /><path d="M10 12h4" /></symbol>
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></symbol>
+      <symbol id="i-ladder" viewBox="0 0 24 24"><path d="M7 2v20M17 2v20M7 6h10M7 11h10M7 16h10" /></symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 11-11" /><path d="m13 7 2-2 2 2-2 2" /><path d="M19 3v2M18 4h2M20 11v2M19 12h2M9 3v2M8 4h2" /></symbol>
+      <symbol id="i-trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8" /><path d="M15 7h6v6" /></symbol>
     </svg>
   );
 }
