@@ -246,12 +246,16 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).rows, { timeout: 30_000 }).toBe(15);
 
   // ── maximised: room for 10 two-line rows, no bar, a fade and blur below only ──
-  // ScrollRows fits in passes (a first limit, then one from the measured rows), so
-  // wait for the limit the list actually sits at rather than the first one seen.
+  // ScrollRows fits in passes (a first limit, then one from the measured rows), and
+  // My Day refits once the web fonts are in (they reflow the headers): take the
+  // baseline only from the limit the list actually sits at, unchanged a beat later.
+  await page.evaluate(() => document.fonts.ready);
   await expect
     .poll(async () => {
       const st = await listState(page, 'worklist');
-      return st.maxH > 0 && st.client === st.maxH && st.whole >= 10;
+      if (!(st.maxH > 0 && st.client === st.maxH && st.whole >= 10)) return false;
+      await page.waitForTimeout(250);
+      return (await listState(page, 'worklist')).maxH === st.maxH;
     })
     .toBe(true);
   let s = await listState(page, 'worklist');
@@ -271,12 +275,12 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   // ── an open steps panel scrolls with the rows: the card keeps its size ──
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
-  s = await listState(page, 'worklist');
-  expect(s.maxH).toBe(maxH);
-  expect(s.client).toBe(maxH);
+  // poll: a single read can land mid-resize; what matters is where it settles
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
+  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toHaveCount(0);
-  expect((await listState(page, 'worklist')).client).toBe(maxH);
+  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
 
   // ── maximised: fits inside the viewport with no outer page scroll ──
   const pageOverflow = () =>

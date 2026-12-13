@@ -737,8 +737,16 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
     const content = colsRef.current?.closest<HTMLElement>('.px-content') ?? null;
     const ro = content && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
     if (ro && content) ro.observe(content);
+    // and once the web fonts are in: swapping them in after the first fit changes the
+    // headers' height with nothing above noticing, which left the lists' fit a pixel
+    // stale until the next unrelated refit (opening a steps panel, say). Not a
+    // ResizeObserver on the column: that refits mid-animation and cuts it short.
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    fonts?.addEventListener?.('loadingdone', onResize);
+    void fonts?.ready?.then(onResize);
     return () => {
       window.removeEventListener('resize', onResize);
+      fonts?.removeEventListener?.('loadingdone', onResize);
       ro?.disconnect();
     };
   }, [stacked]);
