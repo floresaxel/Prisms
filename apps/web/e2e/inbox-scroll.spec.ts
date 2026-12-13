@@ -244,7 +244,14 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).rows, { timeout: 30_000 }).toBe(15);
 
   // ── maximised: room for 10 two-line rows, no bar, a fade and blur below only ──
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeGreaterThan(0);
+  // ScrollRows fits in passes (a first limit, then one from the measured rows), so
+  // wait for the limit the list actually sits at rather than the first one seen.
+  await expect
+    .poll(async () => {
+      const st = await listState(page, 'worklist');
+      return st.maxH > 0 && st.client === st.maxH && st.whole >= 10;
+    })
+    .toBe(true);
   let s = await listState(page, 'worklist');
   const maxH = s.maxH;
   expect(s.client).toBe(maxH);
