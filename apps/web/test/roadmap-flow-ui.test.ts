@@ -777,6 +777,65 @@ describe('the details panel', () => {
     expect(actions.setAttributes).toHaveBeenLastCalledWith(ids.p1.id, { outcome_id: 'o-draft', note: 'x', done_when: 'Notes filed', size: 'L' });
   });
 
+  it('flags a project or an outcome as critical, keeping every other attribute', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(body(ids.p2.id));
+    const sw = screen.getByTestId('rf-p-critical');
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(sw);
+    await flush();
+    expect(actions.setAttributes).toHaveBeenLastCalledWith(ids.p2.id, { outcome_id: 'o-draft', note: 'x', critical: true });
+    fireEvent.click(screen.getByTestId('rf-cap-o-cover'));
+    fireEvent.click(screen.getByTestId('rf-o-critical'));
+    await flush();
+    expect(actions.setAttributes).toHaveBeenLastCalledWith(ids.r.id, {
+      keep: 'me',
+      outcomes: [OUTCOMES[0], { ...OUTCOMES[1], critical: true }],
+    });
+  });
+
+  for (const layout of ['structured', 'free'] as const)
+    it(`lights what a flag reaches, to the left and into the vision (${layout})`, () => {
+      if (layout === 'free') localStorage.setItem(FLOW_LAYOUT_KEY, 'free');
+      const fx = roadmapFixture();
+      const { ids } = fx;
+      // Beta readers flagged; the Draft outcome (Research + Draft act two) flagged
+      const rows: Node[] = fx.rows.map((r) => {
+        if (r.id === ids.r.id) return { ...r, attributes: { outcomes: [{ ...OUTCOMES[0], critical: true }, OUTCOMES[1]] } };
+        if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft' } };
+        if (r.id === ids.p4.id) return { ...r, attributes: { critical: true } };
+        return r;
+      });
+      const tree = buildTreeIndex(rows);
+      const model = buildRoadmapModel(tree, fx.edges, ids.r.id)!;
+      render(createElement(RoadmapFlow, { model, roadmap: tree.byId.get(ids.r.id)!, vision: tree.byId.get(ids.v.id)!, layouts: new Map(), actions: {} as FlowActions, onNavigate: vi.fn() }));
+      const cardOf = (id: string) => screen.getByTestId(layout === 'free' ? `rf-fcard-${id}` : `rf-card-${id}`);
+      expect(cardOf(ids.p4.id).dataset['crit']).toBe('flag');
+      expect(cardOf(ids.p4.id).classList.contains('px-rf-card--crit-flag')).toBe(true);
+      // everything Beta readers waits on glows; Final draft, after it, does not
+      for (const p of [ids.p1, ids.p2, ids.p3]) expect(cardOf(p.id).dataset['crit']).toBe('path');
+      expect(cardOf(ids.p5.id).dataset['crit']).toBeUndefined();
+      expect(cardOf(ids.p6.id).dataset['crit']).toBeUndefined();
+      const lit = (from: { id: string }, to: { id: string }) =>
+        document.querySelector(`[data-testid^="rf-link-"][data-crit][data-testid*="${from.id}"][data-testid*="${to.id}"]`) !== null;
+      expect(lit(ids.p2, ids.p4)).toBe(true);
+      expect(lit(ids.p1, ids.p3)).toBe(true);
+      expect(lit(ids.p4, ids.p5)).toBe(false);
+      if (layout === 'free') {
+        expect(screen.getByTestId('rf-group-o-draft').dataset['crit']).toBe('true');
+        expect(screen.getByTestId('rf-tovision-o-draft').dataset['crit']).toBe('true');
+        expect(screen.getByTestId('rf-tovision-o-cover').dataset['crit']).toBeUndefined();
+      } else {
+        expect(screen.getByTestId('rf-cap-o-draft').classList.contains('px-rf-cap--crit')).toBe(true);
+        expect(screen.getByTestId('rf-cap-o-cover').classList.contains('px-rf-cap--crit')).toBe(false);
+        // its arrow into the vision, and the arrows into it, glow
+        expect(document.querySelectorAll('.px-rf-edges g[data-crit] .px-rf-crit-glow').length).toBeGreaterThanOrEqual(2 + 4);
+      }
+      // the flagged project explains itself; one before it says what it leads to
+      fireEvent.click(within(cardOf(ids.p3.id)).getAllByRole('button')[0]!);
+      expect(screen.getByTestId('rf-p-critical').textContent).toContain('it comes before “Beta readers”');
+    });
+
   it('totals the time logged inside a project, against its duration when it has one', () => {
     // the fixture's ids are the same on every build, so the project is known before setup
     const { ids } = setup({ logged: new Map([[roadmapFixture().ids.p1.id, 95]]) });

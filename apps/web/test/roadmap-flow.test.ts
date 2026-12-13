@@ -10,16 +10,22 @@ import {
   BAND_DROP,
   boxOf,
   buildFlow,
+  CHEVRON,
+  chevronsAlong,
+  criticalPath,
+  curve,
   emptyBox,
   F,
   freeLayout,
   NONE_LANE,
   reaches,
+  readCritical,
   readExtras,
   readOutcomes,
   S,
   spotIn,
   tidyPositions,
+  withCritical,
   withExtras,
   withOutcomes,
   type FlowOutcome,
@@ -89,6 +95,120 @@ describe('what lives in attributes', () => {
     const a = withExtras({ keep: 1 }, { outcomeId: 'o1', size: 'S' });
     expect(a).toEqual({ keep: 1, outcome_id: 'o1', size: 'S' });
     expect(withExtras(a, { outcomeId: null, doneWhen: '' })).toEqual({ keep: 1, size: 'S' });
+  });
+});
+
+describe('a project into its outcome', () => {
+  it('runs one continuous line with chevrons riding it, pointing the way it goes, and an arrowhead', () => {
+    const { flow } = setup();
+    const lines = flow.decor.filter((d) => d.from);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) {
+      expect(l.head).toBeTruthy();
+      expect(l.chev).toBeTruthy();
+    }
+    // the outcome → vision arrows have none
+    expect(flow.decor.filter((d) => !d.from).every((d) => d.chev === undefined)).toBe(true);
+  });
+
+  it('spaces the chevrons evenly along a straight run, clear of both ends, tips forward', () => {
+    const k = curve(0, 0, 208, 0); // a level line: the curve ends at 200, the head at 208
+    const marks = chevronsAlong(k.pts).match(/M [^M]+/g)!.map((m) => m.trim().split(/[ML ]+/).filter(Boolean).map(Number));
+    expect(marks.length).toBe(Math.floor((200 - 20) / CHEVRON.GAP) + 1);
+    const tips = marks.map((m) => m[2]!);
+    for (let i = 1; i < tips.length; i++) expect(tips[i]! - tips[i - 1]!).toBeCloseTo(CHEVRON.GAP, 0);
+    expect(tips[0]).toBeGreaterThan(10);
+    expect(tips[tips.length - 1]).toBeLessThan(200 - 5);
+    // each is a `>`: its tip ahead of its two arms, the arms either side of the line
+    for (const [ax, ay, tx, ty, bx, by] of marks) {
+      expect(tx).toBeGreaterThan(ax!);
+      expect(tx).toBeGreaterThan(bx!);
+      expect(ty).toBeCloseTo(0, 5);
+      expect(Math.sign(ay!)).toBe(-Math.sign(by!));
+    }
+    expect(chevronsAlong([0, 0, 6, 0, 12, 0, 18, 0])).toBe(''); // an 18px run: too short for any
+  });
+});
+
+describe('the critical path', () => {
+  /** The novel roadmap with `flag` projects flagged critical (outcomes as `setup` assigns them). */
+  function flagged(flag: readonly ('p1' | 'p2' | 'p3' | 'p4' | 'p5')[], outcomes: readonly FlowOutcome[] = OUTCOMES) {
+    const fx = roadmapFixture();
+    const { ids } = fx;
+    const assign = new Map<string, string>([
+      [ids.p1.id, 'o-draft'],
+      [ids.p2.id, 'o-draft'],
+      [ids.p4.id, 'o-feedback'],
+      [ids.p5.id, 'o-feedback'],
+    ]);
+    const crit = new Set(flag.map((k) => ids[k].id));
+    const rows: Node[] = fx.rows.map((r) => {
+      let attributes = r.attributes as Record<string, unknown>;
+      if (assign.has(r.id)) attributes = { ...attributes, outcome_id: assign.get(r.id)! };
+      if (crit.has(r.id)) attributes = withCritical(attributes, true);
+      return attributes === r.attributes ? r : { ...r, attributes };
+    });
+    const model = buildRoadmapModel(buildTreeIndex(rows), fx.edges, ids.r.id)!;
+    return { ids, flow: buildFlow(model, outcomes) };
+  }
+  const key = (a: { id: string }, b: { id: string }) => `${a.id}>${b.id}`;
+
+  it('reads and writes the flags beside every other key', () => {
+    expect(readCritical({ critical: true })).toBe(true);
+    expect(readCritical({ critical: 'yes' })).toBe(false);
+    expect(readCritical(null)).toBe(false);
+    const on = withCritical({ keep: 1 }, true);
+    expect(on).toEqual({ keep: 1, critical: true });
+    expect(withCritical(on, false)).toEqual({ keep: 1 });
+    const outs = readOutcomes({ outcomes: [{ id: 'a', name: 'A', critical: true }, { id: 'b', name: 'B', critical: 'no' }] });
+    expect(outs.map((o) => o.critical)).toEqual([true, undefined]);
+    expect(withOutcomes({}, [...outs, { ...outs[0]!, id: 'c', critical: false }])['outcomes']).toEqual([
+      { id: 'a', name: 'A', statement: '', measure: '', critical: true },
+      { id: 'b', name: 'B', statement: '', measure: '' },
+      { id: 'c', name: 'A', statement: '', measure: '' },
+    ]);
+  });
+
+  it('lights nothing until something is flagged', () => {
+    const { flow } = flagged([]);
+    expect(flow.crit.cards.size).toBe(0);
+    expect(flow.crit.links.size).toBe(0);
+    expect(flow.crit.outcomes.size).toBe(0);
+  });
+
+  it('lights a flagged project and everything before it, never what comes after', () => {
+    const { ids, flow } = flagged(['p4']);
+    expect(flow.byId.get(ids.p4.id)!.critical).toBe(true);
+    expect([...flow.crit.flagged]).toEqual([ids.p4.id]);
+    // Beta readers waits on Draft act two and Revise act one, which both wait on Research
+    expect(new Set(flow.crit.cards)).toEqual(new Set([ids.p4.id, ids.p2.id, ids.p3.id, ids.p1.id]));
+    expect(new Set(flow.crit.links)).toEqual(new Set([key(ids.p2, ids.p4), key(ids.p3, ids.p4), key(ids.p1, ids.p2), key(ids.p1, ids.p3)]));
+    expect(flow.crit.cards.has(ids.p5.id)).toBe(false); // Final draft comes after
+    expect(flow.crit.links.has(key(ids.p4, ids.p5))).toBe(false);
+  });
+
+  it('lights a flagged outcome, what delivers it and all they wait on', () => {
+    const { ids, flow } = flagged([], OUTCOMES.map((o) => (o.id === 'o-draft' ? { ...o, critical: true } : o)));
+    expect([...flow.crit.outcomes]).toEqual(['o-draft']);
+    expect(flow.crit.flagged.size).toBe(0);
+    expect(new Set(flow.crit.cards)).toEqual(new Set([ids.p1.id, ids.p2.id]));
+    expect([...flow.crit.links]).toEqual([key(ids.p1, ids.p2)]);
+    // the arrows into the flagged outcome, and its arrow into the vision, are the ones that glow
+    expect(flow.decor.filter((d) => d.capId === 'o-draft').length).toBeGreaterThan(1);
+  });
+
+  it('works out the same from a bare list of links', () => {
+    const p = (id: string, critical = false, outcomeId: string | null = null) => ({ id, critical, outcomeId });
+    const links = [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'x', to: 'c' },
+      { from: 'c', to: 'd' },
+      { from: 'b', to: 'a' }, // a loop does not run forever
+    ];
+    const crit = criticalPath(links, [p('a'), p('b'), p('c', true), p('d'), p('x')], []);
+    expect(new Set(crit.cards)).toEqual(new Set(['a', 'b', 'c', 'x']));
+    expect(new Set(crit.links)).toEqual(new Set(['a>b', 'b>c', 'x>c', 'b>a']));
   });
 });
 

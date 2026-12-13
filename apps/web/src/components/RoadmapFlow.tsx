@@ -52,6 +52,7 @@ import { loggedText } from '../format';
 import {
   boxOf,
   buildFlow,
+  chevronsAlong,
   curve,
   emptyBox,
   F,
@@ -66,6 +67,7 @@ import {
   S,
   snap,
   spotIn,
+  withCritical,
   withExtras,
   withOutcomes,
   writeFlowLayout,
@@ -195,14 +197,14 @@ function Chevron({ t }: { t: number }) {
  * has just split). Once, from here: a CSS animation would run again every time the
  * links are re-stacked to bring the lit ones to the front.
  */
-function Route({ id, kind, children }: { id: string; kind: LinkKind; children: ReactNode }) {
+function Route({ id, kind, crit, children }: { id: string; kind: LinkKind; crit?: boolean; children: ReactNode }) {
   const ref = useRef<SVGGElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && typeof el.animate === 'function' && !prefersReducedMotion()) el.animate({ opacity: [0, 1] }, OPEN.FADE_MS);
   }, []);
   return (
-    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind}>
+    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind} data-crit={crit || undefined}>
       {children}
     </g>
   );
@@ -688,6 +690,12 @@ export function RoadmapFlow({
     if (!c) return Promise.resolve(undefined);
     return safe('save the project', () => writeAttrs(id, withExtras(attrsOf(id, c.project.node.attributes), patch)));
   };
+  /** Flag a project as on the critical path (or not): it and all it waits on glow. */
+  const setCritical = (id: string, on: boolean) => {
+    const c = card(id);
+    if (!c) return Promise.resolve(undefined);
+    return safe('flag the project', () => writeAttrs(id, withCritical(attrsOf(id, c.project.node.attributes), on)));
+  };
   const place = (id: string, spot: Point) => {
     const p = { x: Math.max(8, snap(spot.x)), y: Math.max(8, snap(spot.y)) };
     setPending((m) => new Map(m).set(id, p));
@@ -940,14 +948,17 @@ export function RoadmapFlow({
       const b = at.get(l.to);
       if (!a || !b) continue;
       const c = curve(a.x + a.w, a.y + hy, b.x, b.y + hy);
-      out += `<path d="${c.d}" fill="none" stroke="var(--px-rf-link)" stroke-width="1.5" stroke-linecap="round"${l.kind === 'SS' ? ' stroke-dasharray="5 4"' : ''}/><path d="${c.head}" fill="var(--px-rf-link)"/>`;
+      const ink = flow.crit.links.has(linkKey(l)) ? 'var(--px-rf-crit)' : 'var(--px-rf-link)';
+      out += `<path d="${c.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"${l.kind === 'SS' ? ' stroke-dasharray="5 4"' : ''}/><path d="${c.head}" fill="${ink}"/>`;
     }
     if (layout === 'structured')
       for (const r of sflow.decor) {
         const a = r.from ? at.get(r.from) : undefined;
         const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
         if (!a || !cap) continue;
-        out += `<path d="${curve(a.x + a.w, a.y + hy, sflow.capX + 8, cap.cy + offY).d}" fill="none" stroke="var(--px-rf-lane-link)" stroke-width="1.5" stroke-dasharray="4 5" stroke-linecap="round"/>`;
+        const ink = flow.crit.outcomes.has(cap.outcome.id) ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)';
+        const k = curve(a.x + a.w, a.y + hy, sflow.capX, cap.cy + offY);
+        out += `<path d="${k.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path class="px-rf-chevrons" d="${chevronsAlong(k.pts)}" stroke="${ink}"/><path d="${k.head}" fill="${ink}"/>`;
       }
     return out;
   };
@@ -1563,6 +1574,7 @@ export function RoadmapFlow({
     if (sel.kind === 'link' && sel.key === key) return { stroke: 'var(--px-accent)', w: 2.5, z: 4 };
     if (chain) return flow.chainLinks.has(key) ? { stroke: 'var(--px-rf-ink)', w: 2.25, z: 3 } : { stroke: 'var(--px-border)', w: 1.5, z: 1 };
     if (selP && !multiOn) return l.from === selP.id || l.to === selP.id ? { stroke: 'var(--px-rf-ink)', w: 2, z: 3 } : { stroke: 'var(--px-border)', w: 1.5, z: 1 };
+    if (flow.crit.links.has(key)) return { stroke: 'var(--px-rf-crit)', w: 2, z: 2.5 };
     return { stroke: 'var(--px-rf-link)', w: 1.5, z: 2 };
   };
   const hasOutcomes = outcomes.length > 0;
@@ -1585,6 +1597,14 @@ export function RoadmapFlow({
     msState(id) === 'on' ? (
       <span className="px-rf-mstick" aria-hidden="true">
         <Ic name={msMode === 'after' ? 'lock' : 'check'} />
+      </span>
+    ) : null;
+
+  /** The bolt on a project flagged as critical (a milestone's tick takes its place while picking). */
+  const critMark = (c: FlowCard) =>
+    c.critical ? (
+      <span className="px-rf-critmark" title="Critical path" aria-hidden="true">
+        <Ic name="zap" />
       </span>
     ) : null;
 
@@ -1696,16 +1716,21 @@ export function RoadmapFlow({
               <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
                 {sflow.decor.filter((r) => !(gliding && r.from)).map((r) => {
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
-                  const stroke = r.dashed ? 'var(--px-rf-lane-link)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
+                  // a critical outcome: the arrows into it and its arrow into the vision glow
+                  const lit = r.capId !== undefined && sflow.crit.outcomes.has(r.capId);
+                  const stroke = lit ? 'var(--px-rf-crit)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
                   return (
-                    <g key={r.key}>
-                      <path d={r.d} fill="none" stroke={stroke} strokeWidth={1.5} strokeDasharray={r.dashed ? '4 5' : undefined} strokeLinecap="round" />
+                    <g key={r.key} data-testid={r.from ? `rf-deliver-${r.from}` : undefined} data-crit={lit || undefined}>
+                      {lit && <path className="px-rf-crit-glow" d={r.d} />}
+                      <path d={r.d} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinecap="round" />
+                      {r.chev && <path className="px-rf-chevrons" d={r.chev} stroke={stroke} />}
                       {r.head && <path d={r.head} fill={stroke} />}
                     </g>
                   );
                 })}
                 {!gliding && routed.map((r) => (
-                  <Route key={r.key} id={r.key} kind={r.item.kind}>
+                  <Route key={r.key} id={r.key} kind={r.item.kind} crit={sflow.crit.links.has(linkKey(r.link))}>
+                    {sflow.crit.links.has(linkKey(r.link)) && <path className="px-rf-crit-glow" d={r.d} />}
                     <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
                   </Route>
@@ -1739,6 +1764,8 @@ export function RoadmapFlow({
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                     (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
                     chain && sflow.onChain.has(c.id) && 'px-rf-card--chain',
+                    sflow.crit.cards.has(c.id) && 'px-rf-card--crit',
+                    c.critical && 'px-rf-card--crit-flag',
                     c.state === 'done' && 'px-rf-card--done',
                     opens(c) && 'px-rf-card--opens',
                     d && d.kind === 'slink' && d.over === c.id && 'px-rf-card--target',
@@ -1755,14 +1782,15 @@ export function RoadmapFlow({
                   data-step={c.step ?? 'any'}
                   data-lane={c.lane}
                   data-ms={msState(c.id) ?? undefined}
+                  data-crit={sflow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
                   style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
                 >
-                  {msTick(c.id)}
+                  {msTick(c.id) ?? critMark(c)}
                   <button
                     type="button"
                     className="px-rf-body"
                     aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
-                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}`}
+                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
                     onPointerDown={(e) => sCardDown(e, c.id)}
                     onClick={(e) => {
                       if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id); // keyboard; pointer picks on release
@@ -1802,12 +1830,14 @@ export function RoadmapFlow({
                     'px-rf-cap',
                     sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
                     c.count === 0 && 'px-rf-cap--warn',
+                    sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
                     toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
                     ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id)) && 'px-rf-cap--dim',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   data-testid={`rf-cap-${c.outcome.id}`}
+                  data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
                   style={{ left: c.x, top: c.y }}
                   onClick={() => {
                     setSel({ kind: 'outcome', id: c.outcome.id });
@@ -1885,7 +1915,7 @@ export function RoadmapFlow({
     const toVision = groups.map((g) => {
       const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, g.box.y + 17));
       const sx = g.box.x + g.box.w;
-      return { key: `v-${g.o.id}`, d: `M ${sx} ${g.box.y + 17} C ${sx + 40} ${g.box.y + 17}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty };
+      return { key: `v-${g.o.id}`, d: `M ${sx} ${g.box.y + 17} C ${sx + 40} ${g.box.y + 17}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) };
     });
     let preview: { d: string; head: string } | null = null;
     const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
@@ -1948,7 +1978,8 @@ export function RoadmapFlow({
                 return (
                   <div
                     key={g.o.id}
-                    className={['px-rf-group', g.empty && 'px-rf-group--empty', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
+                    data-crit={flow.crit.outcomes.has(g.o.id) || undefined}
+                    className={['px-rf-group', g.empty && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
                     data-testid={`rf-group-${g.o.id}`}
                     style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
                     onPointerDown={(e) => fGroupDown(e, g.o.id, true)}
@@ -1984,14 +2015,20 @@ export function RoadmapFlow({
               })}
               {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
-                {toVision.map((v) => (
-                  <g key={v.key}>
-                    <path d={v.d} fill="none" stroke={v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-lane-link)'} strokeWidth={1.5} strokeDasharray="4 5" strokeLinecap="round" />
-                    <path d={v.head} fill={v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-lane-link)'} />
-                  </g>
-                ))}
+                {toVision.map((v) => {
+                  // a critical outcome's line into the vision glows, solid
+                  const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-lane-link)';
+                  return (
+                    <g key={v.key} data-testid={`rf-tovision-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
+                      {v.crit && <path className="px-rf-crit-glow" d={v.d} />}
+                      <path d={v.d} fill="none" stroke={ink} strokeWidth={v.crit ? 2 : 1.5} strokeDasharray={v.crit ? undefined : '4 5'} strokeLinecap="round" />
+                      <path d={v.head} fill={ink} />
+                    </g>
+                  );
+                })}
                 {!gliding && links.map((v) => (
-                  <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind}>
+                  <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind} data-crit={flow.crit.links.has(v.key) || undefined}>
+                    {flow.crit.links.has(v.key) && <path className="px-rf-crit-glow" d={v.d} />}
                     <path d={v.d} fill="none" stroke={v.stroke} strokeWidth={v.w} strokeDasharray={v.l.kind === 'SS' ? '6 5' : undefined} strokeLinecap="round" />
                     <path d={v.head} fill={v.stroke} />
                     <path className="px-rf-hit" d={v.d} data-testid={`rf-hit-${v.key}`} onPointerDown={(e) => fEdgeDown(e, v.key)} />
@@ -2030,6 +2067,8 @@ export function RoadmapFlow({
                       dragging && 'px-rf-fcard--drag',
                       dimCard(c) && !dragging && 'px-rf-card--dim',
                       chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
+                      flow.crit.cards.has(c.id) && 'px-rf-card--crit',
+                      c.critical && 'px-rf-card--crit-flag',
                       c.state === 'done' && 'px-rf-card--done',
                       d && d.kind === 'flink' && d.over === c.id && 'px-rf-card--target',
                       (linkFrom === c.id || (d && d.kind === 'flink' && d.moved && d.id === c.id)) && 'px-rf-card--from',
@@ -2041,9 +2080,10 @@ export function RoadmapFlow({
                     data-glide={c.id}
                     data-outcome={c.outcomeId ?? ''}
                     data-ms={msState(c.id) ?? undefined}
+                    data-crit={flow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
                     style={{ left: q.x, top: q.y }}
                   >
-                    {msTick(c.id)}
+                    {msTick(c.id) ?? critMark(c)}
                     {editing?.kind === 'project' && editing.id === c.id ? (
                       editInput(c.id, 'project', 'px-rf-finput', 'Project name', 'Name this project')
                     ) : (
@@ -2051,7 +2091,7 @@ export function RoadmapFlow({
                         type="button"
                         className="px-rf-body"
                         aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
-                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}`}
+                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
                         onPointerDown={(e) => fCardDown(e, c.id)}
                         onClick={(e) => {
                           if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id);
@@ -2634,6 +2674,7 @@ export function RoadmapFlow({
             onOutcome={(oid) => void setOutcome(pP.id, oid)}
             onDoneWhen={(t) => void setExtras(pP.id, { doneWhen: t })}
             onSize={(s) => void setExtras(pP.id, { size: s })}
+            onCritical={(on) => void setCritical(pP.id, on)}
             onAddBefore={(id) => void addLink(id, pP.id)}
             onAddAfter={(id) => (id === '__new' ? void addProject({ outcomeId: pP.outcomeId, after: pP.id }) : void addLink(pP.id, id))}
             onKind={(l, k) => void setLinkKind(l, k)}
@@ -2834,6 +2875,20 @@ function CommitText({
   );
 }
 
+/** The details sheet's "Critical path" switch, for a project or an outcome. */
+function CritToggle({ on, testId, hint, onToggle }: { on: boolean; testId: string; hint: string; onToggle: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className={`px-rf-crit-toggle${on ? ' px-rf-crit-toggle--on' : ''}`} data-testid={testId} onClick={onToggle}>
+      <span className="px-rf-sw" aria-hidden="true" />
+      <span className="px-rf-crit-toggle-t">
+        <span>Critical path</span>
+        <span className="px-rf-crit-toggle-h">{hint}</span>
+      </span>
+      <Ic name="zap" />
+    </button>
+  );
+}
+
 function PanelHead({ eyebrow, chip, onClose }: { eyebrow: string; chip?: string; onClose: () => void }) {
   return (
     <div className="px-rf-insp-head">
@@ -2893,6 +2948,7 @@ function ProjectPanel({
   onOutcome,
   onDoneWhen,
   onSize,
+  onCritical,
   onAddBefore,
   onAddAfter,
   onKind,
@@ -2912,6 +2968,7 @@ function ProjectPanel({
   onOutcome: (id: string | null) => void;
   onDoneWhen: (t: string) => void;
   onSize: (s: ProjectSize | null) => void;
+  onCritical: (on: boolean) => void;
   onAddBefore: (id: string) => void;
   onAddAfter: (id: string) => void;
   onKind: (l: RoadmapLink, k: LinkKind) => void;
@@ -2940,6 +2997,15 @@ function ProjectPanel({
             : 'Ready to start — nothing has to come first.'
           : `Waiting on ${blockerParts.join(' and ')}`;
   const hasOutcomes = outcomes.length > 0;
+  /** What it glows for, when it isn't flagged itself: the flagged projects and outcomes it leads to. */
+  const critFor = c.critical || !flow.crit.cards.has(c.id)
+    ? []
+    : [
+        ...flow.cards.filter((q) => q.critical && q.id !== c.id && reaches(flow.links, c.id, q.id)).map((q) => `“${q.title}”`),
+        ...outcomes
+          .filter((o) => o.critical && flow.cards.some((q) => q.outcomeId === o.id && (q.id === c.id || reaches(flow.links, c.id, q.id))))
+          .map((o) => `the outcome “${o.name || 'Outcome'}”`),
+      ];
   return (
     <>
       <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Phase ${c.step} of ${maxStep}`} onClose={onClose} />
@@ -2964,6 +3030,12 @@ function ProjectPanel({
           </div>
         )}
       </div>
+      <CritToggle
+        on={c.critical}
+        testId="rf-p-critical"
+        hint={c.critical ? 'It glows, with every arrow and project before it.' : critFor.length > 0 ? `Glows: it comes before ${critFor.join(', ')}.` : 'Light it and everything before it.'}
+        onToggle={() => onCritical(!c.critical)}
+      />
       {flow.onChain.has(c.id) && c.state !== 'done' && <div className="px-rf-note">On the longest chain. A slip here pushes back the whole roadmap.</div>}
       {hasOutcomes && !c.outcomeId && (
         <div className="px-rf-warnnote">
@@ -3112,6 +3184,12 @@ function OutcomePanel({
         </label>
         <CommitText id="rf-o-name" className="px-rf-input" value={o.name} label="Short name" onCommit={(v) => onPatch({ name: v.trim() || 'Outcome' })} />
       </div>
+      <CritToggle
+        on={!!o.critical}
+        testId="rf-o-critical"
+        hint={o.critical ? 'It glows, with its arrow into the vision and everything that leads to it.' : 'Light it, its arrow into the vision, and everything that leads to it.'}
+        onToggle={() => onPatch({ critical: !o.critical })}
+      />
       <div className="px-rf-field">
         <label className="px-rf-label" htmlFor="rf-o-statement">
           What has to be true
