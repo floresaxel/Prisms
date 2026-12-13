@@ -114,7 +114,7 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/projects': { section: 'Plan', page: 'Projects' },
   '/analytics': { section: 'Track & automate', page: 'Analytics' },
   '/automations': { section: 'Track & automate', page: 'Automations' },
-  '/review': { section: 'My work', page: 'Review' },
+  '/review': { section: 'Track & automate', page: 'Review' },
   '/settings': { section: 'Workspace', page: 'Settings' },
 };
 
@@ -270,9 +270,6 @@ function Shell({
   const groups: NavGroupSpec[] = useMemo(
     () => [
       {
-        items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
-      },
-      {
         label: 'Plan',
         // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
         // projects. Each level is managed on its own screen (I1). It comes first:
@@ -299,6 +296,7 @@ function Shell({
         items: [
           { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
           { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
+          { key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' },
           { key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' },
         ],
       },
