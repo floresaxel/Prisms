@@ -37,6 +37,9 @@ async function register(page: Page): Promise<void> {
   await expect(page.getByTestId('sync-state')).toBeVisible();
 }
 
+/** Details long enough to fill the page: a short one keeps the page small, so there would be no room to give up. */
+const PAGE_OF_NOTES = Array.from({ length: 16 }, (_, i) => `Note ${i + 1}: who to quote, what to link, when it goes out.`).join('\n\n');
+
 test('the logged note opens the time log: move a start, refuse a bad one, delete a session', async ({ page }) => {
   await register(page);
   // yesterday (calendar day, New York): two sessions, 09:00–10:00 and 13:00–13:30
@@ -50,7 +53,7 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
-        cmd('node.create', { id: ids.task, node_type: 'task', title: 'Write the press release', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 180 }),
+        cmd('node.create', { id: ids.task, node_type: 'task', title: 'Write the press release', sort_order: 'a0', parent_id: ids.p, estimate_minutes: 180, description: PAGE_OF_NOTES }),
         cmd('timer.clock_in', { entry_id: ids.a, task_id: ids.task, started_at: atLocal(day, 9) }),
         cmd('timer.clock_out', { entry_id: ids.a, ended_at: atLocal(day, 10) }),
         cmd('timer.clock_in', { entry_id: ids.b, task_id: ids.task, started_at: atLocal(day, 13) }),
