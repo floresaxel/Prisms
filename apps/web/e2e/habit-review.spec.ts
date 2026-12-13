@@ -1,8 +1,8 @@
 /**
- * Habits that complete themselves, and the Dashboard's habit review.
+ * Habits that complete themselves, and the Habits tab's tracking review.
  *  - A daily target or a quota met by the clock writes today's check-off on
  *    its own (no click), and the row reaches the server.
- *  - Dashboard › Habits: the calendar heatmap shades each day by progress,
+ *  - Habits › Tracking: the calendar heatmap shades each day by progress,
  *    the stats and the per-habit table follow the picked range and habit.
  * History is back-dated with SQL on the throwaway e2e account (created_at is
  * server-set). Requires the live stack (see playwright.config.ts).
@@ -95,7 +95,7 @@ test('a met daily target or quota checks the habit off by itself', async ({ page
   }
 });
 
-test('Dashboard › Habits: heatmap, stats, ranges and picking one habit', async ({ page }) => {
+test('Habits › Tracking: heatmap, stats, ranges and picking one habit', async ({ page }) => {
   await register(page, 'dash');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: randomUUID(), read: randomUUID(), deep: randomUUID() };
   const readDays = [1, 2, 3, 5, 6, 8, 9, 10, 12, 13]; // checked off
@@ -128,7 +128,7 @@ test('Dashboard › Habits: heatmap, stats, ranges and picking one habit', async
     await sql.end();
   }
 
-  await goto(page, 'dashboard');
+  await goto(page, 'habits');
   const card = page.getByTestId('habit-review');
   await expect(card.getByTestId(`habit-review-row-${ids.deep}`)).toBeVisible({ timeout: 30_000 });
   const cell = (daysAgo: number) => card.getByTestId(`habit-cell-${localDate(noon(daysAgo))}`);
@@ -142,8 +142,8 @@ test('Dashboard › Habits: heatmap, stats, ranges and picking one habit', async
 
   // hover a day: the tooltip names it
   await cell(3).hover();
-  await expect(card.getByTestId('habit-tip')).toContainText('1 of 2 done');
-  await expect(card.getByTestId('habit-tip')).toContainText('30m clocked');
+  await expect(page.getByTestId('habit-tip')).toContainText('1 of 2 done');
+  await expect(page.getByTestId('habit-tip')).toContainText('30m clocked');
 
   // pick Deep work: its own shades, its own stats
   await card.getByTestId(`habit-pick-${ids.deep}`).click();

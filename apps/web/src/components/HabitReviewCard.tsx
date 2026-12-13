@@ -1,5 +1,5 @@
 /**
- * Dashboard › Habits: review habit completion over this week, the past few
+ * Habits › Tracking: review habit completion over this week, the past few
  * weeks or months, in a calendar heatmap (weeks as columns, Mon–Sun as rows).
  *
  * A cell's shade is the day's progress, one gold hue light → dark (the streak flame's amber): a habit
@@ -9,7 +9,8 @@
  * streaks, done / perfect days) follow the picked range and habit; the table
  * below lists every habit's numbers, so nothing is told by colour alone.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { addDays, weekStart, type HabitHistory, type Instant, type IsoDate } from '@prisms/core';
 import { Ic, useFactContext, useHabitHistory, type HabitView } from '@prisms/ui';
@@ -28,6 +29,9 @@ const ALL = 'all';
 /** Width of the Mon/Wed/Fri label column. */
 const DAY_LABEL_W = 28;
 const MAX_CELL = 24;
+const MIN_CELL = 5;
+/** Half the tip's widest text, kept off the viewport's edges. */
+const TIP_HALF = 80;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const PERIOD_NOUN: Record<HabitView['habit']['streak_mode'], string> = {
   daily: 'day', perfect_planned: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year',
@@ -63,7 +67,18 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
   const fact = useFactContext();
   const [rangeKey, setRangeKey] = useState<RangeKey>('4w');
   const [picked, setPicked] = useState<string>(ALL);
-  const [hover, setHover] = useState<{ cell: Cell; x: number; y: number } | null>(null);
+  // viewport coordinates: the tip is portalled to <body> so no card clips it
+  const [hover, setHover] = useState<{ cell: Cell; x: number; y: number; below: boolean } | null>(null);
+  useEffect(() => {
+    if (!hover) return;
+    const hide = () => setHover(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [hover]);
   const calRef = useRef<HTMLDivElement>(null);
   const [calWidth, setCalWidth] = useState(0);
   useLayoutEffect(() => {
@@ -131,10 +146,11 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
   }, [shown, cells]);
 
   const weeks = Array.from({ length: range.weeks }, (_, i) => addDays(from, i * 7));
-  // cells grow to fill the card's width (never below the range's own size, never huge)
-  const gap = range.weeks <= 4 ? 4 : 3;
-  const fit = calWidth > 0 ? Math.floor((calWidth - DAY_LABEL_W - 6 - gap * (range.weeks - 1)) / range.weeks) : 0;
-  const size = Math.max(range.cell, Math.min(MAX_CELL, fit));
+  // cells fill the card's width — never huge, and shrinking when the card is
+  // narrow so the map always fits (no scrollbar, nothing to pan)
+  const gap = range.weeks <= 4 ? 4 : range.weeks <= 26 ? 3 : 2;
+  const fit = calWidth > 0 ? Math.floor((calWidth - DAY_LABEL_W - 6 - gap * (range.weeks - 1)) / range.weeks) : range.cell;
+  const size = Math.max(MIN_CELL, Math.min(MAX_CELL, fit));
 
   return (
     <div className="px-card px-dash-wide" data-testid="habit-review">
@@ -238,8 +254,9 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
                             style={{ width: size, height: size }}
                             onMouseEnter={(e) => {
                               const box = e.currentTarget.getBoundingClientRect();
-                              const host = e.currentTarget.closest('.px-hr-cal')!.getBoundingClientRect();
-                              setHover({ cell, x: box.left - host.left + box.width / 2, y: box.top - host.top });
+                              const below = box.top < 72; // no room above: open under the cell
+                              const x = Math.min(window.innerWidth - TIP_HALF, Math.max(TIP_HALF, box.left + box.width / 2));
+                              setHover({ cell, x, y: below ? box.bottom : box.top, below });
                             }}
                           />
                         );
@@ -253,8 +270,8 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
                   <span>More</span>
                 </div>
               </div>
-              {hover && (
-                <div className="px-hr-tip" role="tooltip" style={{ left: hover.x, top: hover.y }} data-testid="habit-tip">
+              {hover && createPortal(
+                <div className={`px-hr-tip${hover.below ? ' px-hr-tip--below' : ''}`} role="tooltip" style={{ left: hover.x, top: hover.y }} data-testid="habit-tip">
                   <b>{dayLabel(hover.cell.date)}</b>
                   {hover.cell.active === 0 ? (
                     <span>No habits yet</span>
@@ -264,7 +281,8 @@ export function HabitReviewCard({ now, habitsHydrated }: { now: Instant; habitsH
                       <span>{formatMinutes(hover.cell.minutes)} clocked</span>
                     </>
                   )}
-                </div>
+                </div>,
+                document.body,
               )}
             </div>
 

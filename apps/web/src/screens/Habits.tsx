@@ -4,12 +4,14 @@
  * skills) practice hours + levels + mastery progress. Every value is computed
  * live in core from local facts — the ring fills while a skill task's timer
  * runs — with the server aggregate's `computed_at` shown as a freshness label
- * over the live value (§7.2: live incremental, canonical overwrite).
+ * over the live value (§7.2: live incremental, canonical overwrite). Below the
+ * cards, the tracking review (calendar heatmap, range stats, per-habit table).
  */
 import { useEffect, useMemo, useState } from 'react';
 
 import { ancestorsOf, asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
 import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, usePrismsData, type CommandContext, type HabitView } from '@prisms/ui';
+import { HabitReviewCard } from '../components/HabitReviewCard';
 import { PageHead } from '../components/PageHead';
 
 import { usePersistedText } from '../drafts';
@@ -373,6 +375,16 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
           );
         })}
       </ul>
+
+      {habits.length > 0 && (
+        <div className="px-an-sec px-hb-review" aria-labelledby="hb-sec-tracking">
+          <div className="px-an-sechead">
+            <h2 id="hb-sec-tracking" className="px-an-sectitle">Tracking</h2>
+            <span className="px-an-secsub">Calendar heatmap, completion rates, and streaks</span>
+          </div>
+          <HabitReviewCard now={now} habitsHydrated={habitsHydrated} />
+        </div>
+      )}
 
       {habitTasks.length > 0 && (
         <div data-testid="habit-tasks" style={{ marginTop: 24 }}>
