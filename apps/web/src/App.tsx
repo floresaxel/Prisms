@@ -273,22 +273,23 @@ function Shell({
         items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
       },
       {
+        label: 'Plan',
+        // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
+        // projects. Each level is managed on its own screen (I1). It comes first:
+        // the plan sets what the day's work is for.
+        items: [
+          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
+          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
+          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
+        ],
+      },
+      {
         label: 'My work',
         items: [
           { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
           { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
           { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
           { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
-        ],
-      },
-      {
-        label: 'Plan',
-        // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
-        // projects. Each level is managed on its own screen (I1).
-        items: [
-          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
-          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
         ],
       },
       {
