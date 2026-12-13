@@ -1,7 +1,7 @@
 /**
  * Review tab e2e (Playwright). A session closed with "Review later" is a regular
  * review item on the tab: set its focus multiple (it steps with arrows like the
- * task card's Duration, and is kept in the row), then Clear — which saves it
+ * task card's Duration, and is kept in the row), then Save — which saves it
  * through `timer.review` and takes the item away for good. The nav badge and the
  * tab's count include the pending sessions; a session that already has a multiple
  * is never an item.
@@ -58,7 +58,7 @@ async function seedWorld(page: Page, titles: string[]): Promise<{ tasks: string[
   return { tasks, commands };
 }
 
-test('a session put off with "Review later" is a review item; Clear takes it away', async ({ page }) => {
+test('a session put off with "Review later" is a review item; Save takes it away', async ({ page }) => {
   await register(page);
   const world = await seedWorld(page, ['Deep Work', 'Meetings']);
   const entries = { a: randomUUID(), b: randomUUID() };
@@ -141,7 +141,7 @@ test('a session put off with "Review later" is a review item; Clear takes it awa
   await page.waitForTimeout(500);
   await expect(item).toBeVisible(); // still an item, still in the list
 
-  // ── Clear: the item goes for good, and the multiple was saved ──
+  // ── Save: the item goes for good, and the multiple was saved ──
   await page.getByTestId(`sr-clear-${entries.a}`).click();
   await expect(item).toHaveCount(0);
   await expect(page.getByTestId('review-count')).toHaveText('(0)');
@@ -177,7 +177,7 @@ test('a session closed with "Review later" shows up as a review item, and cleari
   await expect(page.getByTestId('review-empty')).toBeVisible();
 });
 
-test('the clock-out time of a session under review can be changed; Clear saves it', async ({ page }) => {
+test('the clock-out time of a session under review can be changed; Save saves it', async ({ page }) => {
   // a whole-minute session of 60 minutes that ended 5 minutes ago
   const end = Math.floor((Date.now() - 5 * 60_000) / 60_000) * 60_000;
   const start = end - 60 * 60_000;
@@ -275,4 +275,48 @@ test('the clock-out time of a session under review can be changed; Clear saves i
   } finally {
     await sql.end();
   }
+});
+test('Clear all asks first, warning items are best reviewed one by one, then clears every item', async ({ page }) => {
+  await register(page);
+  const world = await seedWorld(page, ['First', 'Second']);
+  const entries = [randomUUID(), randomUUID()];
+  const end = Date.now() - 5 * 60_000;
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        ...world.commands,
+        ...entries.flatMap((id, i) => [
+          cmd('timer.clock_in', { entry_id: id, task_id: world.tasks[i], started_at: new Date(end - (i + 1) * 60 * 60_000).toISOString() }),
+          cmd('timer.clock_out', { entry_id: id, ended_at: new Date(end - i * 60 * 60_000).toISOString() }),
+        ]),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+
+  await goto(page, 'review');
+  await expect(page.locator('[data-testid^="session-review-"]')).toHaveCount(2, { timeout: 30_000 });
+  // the item's own button now says Save
+  await expect(page.getByTestId(`sr-clear-${entries[0]}`)).toHaveText('Save');
+
+  // Cancel leaves everything as it was
+  await page.getByTestId('review-clear-all').click();
+  const dialog = page.getByTestId('review-clear-all-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('best accuracy');
+  await expect(dialog).toContainText('Are you sure?');
+  await page.getByTestId('review-clear-all-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-testid^="session-review-"]')).toHaveCount(2);
+
+  // confirmed: every item goes, for good
+  await page.getByTestId('review-clear-all').click();
+  await expect(page.getByTestId('review-clear-all-confirm')).toHaveText('Clear 2');
+  await page.getByTestId('review-clear-all-confirm').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('review-empty')).toBeVisible();
+  await expect(page.getByTestId('review-clear-all')).toBeDisabled();
+  await page.reload();
+  await expect(page.getByTestId('review-empty')).toBeVisible({ timeout: 30_000 });
 });
