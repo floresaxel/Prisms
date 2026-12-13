@@ -23,7 +23,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -567,24 +567,25 @@ function ByDatePanel(props: ByDateProps) {
       /* private mode: the choice just isn't remembered */
     }
   };
+  // the picker rides at the right end of the list's own header, so the list starts where the other views' do
+  const picker = (
+    <div className="px-seg px-bydate-seg" role="radiogroup" aria-label="Show">
+      {BY_DATE_MODES.map((m) => (
+        <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`bydate-mode-${m}`} className={`px-seg-btn${mode === m ? ' px-seg-btn--on' : ''}`} onClick={() => pick(m)}>
+          {BY_DATE_MODE_LABEL[m]}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div data-testid="bydate" data-mode={mode}>
-      <div className="px-bydate-head">
-        <div className="px-seg" role="radiogroup" aria-label="Show">
-          {BY_DATE_MODES.map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} data-testid={`bydate-mode-${m}`} className={`px-seg-btn${mode === m ? ' px-seg-btn--on' : ''}`} onClick={() => pick(m)}>
-              {BY_DATE_MODE_LABEL[m]}
-            </button>
-          ))}
-        </div>
-      </div>
-      {mode === 'all' ? <ByDateAll {...props} /> : <ByDateList {...props} mode="open" deleted={[]} />}
+      {mode === 'all' ? <ByDateAll {...props} picker={picker} /> : <ByDateList {...props} picker={picker} mode="open" deleted={[]} />}
     </div>
   );
 }
 
 /** All mode holds the lazy `history` stream open, so deletions from other devices show too. */
-function ByDateAll(props: ByDateProps) {
+function ByDateAll(props: ByDateProps & { picker: ReactNode }) {
   const db = usePowerSync();
   useHistoryStream(db as unknown as StreamSubscriber);
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
@@ -592,7 +593,7 @@ function ByDateAll(props: ByDateProps) {
   return <ByDateList {...props} mode="all" deleted={deleted} />;
 }
 
-function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, mode, deleted }: ByDateProps & { mode: ByDateMode; deleted: readonly DeletedLike[] }) {
+function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, picker, mode, deleted }: ByDateProps & { picker: ReactNode; mode: ByDateMode; deleted: readonly DeletedLike[] }) {
   const tree = useNodeTree();
   const hydrated = useIsHydrated();
   const rows = useMemo(() => byDateRows(tree, deleted, mode), [tree, deleted, mode]);
@@ -658,6 +659,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
       {failed && <p className="px-error" role="alert">{failed}</p>}
       <div className="px-sec">
         {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
+        {picker}
       </div>
       <div ref={listAnchorRef} className="px-bydate-fit" data-testid="bydate-fit">
         <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} maxHeightPx={fittedHeight} fillHeight={fittedHeight !== undefined} swapKey={mode} flipOrder={rowIds}>
