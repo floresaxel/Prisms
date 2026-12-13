@@ -2533,7 +2533,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
    what is under it (`.px-td-lower`) each scroll when they run out of room — the
    page gives up its room first. */
 .px-modal--card.px-td--page { width: min(700px, 100%); padding: 0; overflow: hidden; border: 0; border-radius: 18px; box-shadow: 0 0 0 1px rgba(14,23,38,.06), 0 2px 4px rgba(14,23,38,.04), 0 30px 70px -24px rgba(14,23,38,.30); }
-.px-td--page { --px-td-page-h: 84px; --px-td-page-min: clamp(96px, 17vh, 136px); }
+.px-td--page { --px-td-page-h: 132px; --px-td-page-min: clamp(96px, 17vh, 136px); }
 .px-td--page .px-td-write { flex: 1 99999 auto; min-height: var(--px-td-page-min); }
 .px-td--page .px-td-lower { flex: 0 1 auto; min-height: 0; }
 /* A section slid open (SlideOpen.tsx): the card holds the height it had and the page
