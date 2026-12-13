@@ -97,7 +97,7 @@ describe('the screen layout', () => {
     expect(screen.getByTestId('rf-outcomes').textContent).toBe('0 of 2 outcomes true');
     expect(screen.getByTestId('rf-ochip-o-draft').getAttribute('title')).toBe('A full draft exists');
     expect(screen.getByTestId('rf-ochip-o-cover').querySelector('.px-cv-oring--warn')).toBeTruthy(); // nothing delivers it
-    expect(screen.getByTestId('rm-stats').textContent).toBe('4levels7projects1done2in progress');
+    expect(screen.getByTestId('rm-stats').textContent).toBe('4phases7projects1done2in progress');
   });
 
   it('switches roadmaps from the top-left island, and shuts the switcher on Escape', () => {
@@ -1083,7 +1083,7 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
 
   it('calls the board’s columns levels', () => {
     setup();
-    expect(screen.getAllByText(/^Level 1/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Phase 1/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/^Step \d/)).toBeNull();
   });
 
