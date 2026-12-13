@@ -2218,7 +2218,37 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-capture .px-capture-clk input { flex: none; width: 13px; height: 13px; margin: 0; padding: 0; border: 0; accent-color: var(--px-blue); cursor: inherit; }
 .px-capture-clk--off { cursor: not-allowed; opacity: 0.5; }
 .px-capture-clk--off:hover { color: var(--px-faint); }
-@media (max-width: 560px) { .px-capture { flex-wrap: wrap; } .px-capture input { flex-basis: 100%; } .px-capture-to { flex: 1 1 0; } }
+/* Title field + its limit ring (TitleLimitRing): the ring sits inside the field's
+   right edge, fills as the title nears the limit, yellow for the last 20, red past it. */
+.px-capture-title { flex: 1; min-width: 0; display: flex; position: relative; }
+.px-capture-title--ring input { padding-right: 40px; }
+.px-capture-title input[aria-invalid] { border-color: var(--px-red-brd); }
+.px-capture-title input[aria-invalid]:focus { border-color: var(--px-red); }
+.px-title-ring {
+  --ring-c: var(--px-blue);
+  position: absolute; right: 9px; top: 50%; width: 20px; height: 20px;
+  display: grid; place-items: center; pointer-events: none;
+  transform: translateY(-50%); transition: width 0.18s ease, height 0.18s ease;
+  animation: px-title-ring-in 0.18s ease-out;
+}
+.px-title-ring--warn { --ring-c: #eab308; width: 26px; height: 26px; }
+.px-title-ring--over { --ring-c: var(--px-red); width: 26px; height: 26px; }
+.px-title-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.px-title-ring-track { fill: none; stroke: var(--px-border); stroke-width: 2; stroke-linejoin: round; }
+.px-title-ring-fill { fill: none; stroke: var(--ring-c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke-dashoffset 0.15s ease, stroke 0.15s ease; }
+/* the number sits a hair low, at the pentagon's visual centre rather than its box's */
+.px-title-ring-num { position: relative; top: 1px; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--px-text-dim); line-height: 1; }
+.px-title-ring--over .px-title-ring-num { color: var(--px-red); }
+/* far past the limit the count no longer fits the ring: just the red number, as on Twitter */
+.px-title-ring--far { width: auto; height: auto; }
+.px-title-ring--far svg { display: none; }
+.px-title-ring--far .px-title-ring-num { font-size: 12px; }
+.px-capture-title:has(.px-title-ring--far) input { padding-right: 56px; }
+/* Capture greys right out while the title is too long, rather than a faded blue */
+.px-capture .px-btn--primary:disabled { background: var(--px-surface-2); border-color: var(--px-border); color: var(--px-faint); opacity: 1; }
+@keyframes px-title-ring-in { from { opacity: 0; transform: translateY(-50%) scale(0.6); } to { opacity: 1; transform: translateY(-50%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .px-title-ring, .px-title-ring-fill { animation: none; transition: none; } }
+@media (max-width: 560px) { .px-capture { flex-wrap: wrap; } .px-capture-title { flex-basis: 100%; } .px-capture-to { flex: 1 1 0; } }
 .px-promote { display: inline-flex; align-items: center; gap: 6px; }
 .px-promote select { border: 1px solid var(--px-border); border-radius: 7px; padding: 4px 8px; font-size: 12px; background: var(--px-surface); color: var(--px-text-dim); }
 .px-tag--grey { background: var(--px-surface-2); color: var(--px-text-dim); }

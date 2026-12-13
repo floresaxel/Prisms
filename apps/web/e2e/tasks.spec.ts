@@ -113,6 +113,33 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   await expect(page.getByTestId('status-inbox')).not.toContainText('Water the plants');
 });
 
+test('the capture bar counts down to the title limit and greys out Capture past it', async ({ page }) => {
+  await register(page, 'title-limit');
+  await goto(page, 'tasks');
+  const input = page.getByTestId('activity-title');
+  const ring = page.getByTestId('activity-title-limit');
+  const add = page.getByTestId('activity-add');
+
+  await input.fill('x'.repeat(300));
+  await expect(ring).toHaveCount(0); // quiet until 80% of the 500
+  await input.fill('x'.repeat(420));
+  await expect(ring).toHaveAttribute('data-state', 'ok');
+  await input.fill('x'.repeat(490));
+  await expect(ring).toHaveAttribute('data-state', 'warn');
+  await expect(ring).toContainText('10');
+  await expect(add).toBeEnabled();
+
+  await input.fill('x'.repeat(503));
+  await expect(ring).toHaveAttribute('data-state', 'over');
+  await expect(ring).toContainText('-3');
+  await expect(add).toBeDisabled();
+  await input.press('Enter'); // Enter is refused too: the title stays put
+  await expect(input).toHaveValue('x'.repeat(503));
+
+  await input.fill('x'.repeat(500));
+  await expect(add).toBeEnabled();
+});
+
 test('the capture bars list projects last clocked into first, on Tasks and My Day', async ({ page }) => {
   await register(page, 'recentprojects');
   const ids = { v: randomUUID(), r: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID(), tb: randomUUID(), tc: randomUUID() };

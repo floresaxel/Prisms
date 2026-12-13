@@ -78,6 +78,7 @@ import { StepsToggle, SubstepPanel } from '../components/Substeps';
 import { EditableTitle, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { useTimers } from '../components/Timers';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
+import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { breakEndsAt, breakRemainingMs, formatCountdown, ON_BREAK_TITLE } from '../break';
 import { hourOptions, useClockFormatPref, type ClockFormat } from '../clock-format';
 import { UnfocusedTag } from '../components/UnfocusedTag';
@@ -395,15 +396,17 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
   const focusAfter = useFocusAfterRender();
   const pickCaptureTo = (id: string) => {
     setCaptureTo(id);
-    focusAfter(captureTitle.trim() === '' ? captureInput : captureButton);
+    focusAfter(captureTitle.trim() === '' || titleOverLimit(captureTitle) ? captureInput : captureButton);
   };
   // "Clock in" beside Capture: clock into the new task at once (a project is needed)
   const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
   const clockInBlocked = clockInLock ?? (captureTarget ? null : NO_PROJECT_TITLE);
+  // past the title limit the ring turns red and Capture greys out (the core would refuse it)
+  const overLimit = titleOverLimit(captureTitle);
   async function capture(e: FormEvent) {
     e.preventDefault();
     const t = captureTitle.trim();
-    if (t === '') return;
+    if (t === '' || overLimit) return;
     // read "today" at the moment of capture, not the minute clock — right at the day reset they differ.
     const dueDate = ctxFacts.today(asEpochMillis(Date.now()));
     if (captureTarget) {
@@ -421,14 +424,18 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
   }
   return (
     <form className="px-capture px-capture--day" onSubmit={capture}>
-      <input
-        ref={captureInput}
-        data-testid="myday-capture-title"
-        aria-label="Capture a task for today"
-        placeholder="Capture task"
-        value={captureTitle}
-        onChange={(e) => setCaptureTitle(e.target.value)}
-      />
+      <span className={`px-capture-title${titleRingShown(captureTitle) ? ' px-capture-title--ring' : ''}`}>
+        <input
+          ref={captureInput}
+          data-testid="myday-capture-title"
+          aria-label="Capture a task for today"
+          placeholder="Capture task"
+          aria-invalid={overLimit || undefined}
+          value={captureTitle}
+          onChange={(e) => setCaptureTitle(e.target.value)}
+        />
+        <TitleLimitRing text={captureTitle} testId="myday-capture-title-limit" />
+      </span>
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"
@@ -443,7 +450,7 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
           newProject={newProject}
         />
       </span>
-      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
+      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add" disabled={overLimit}>Capture</button>
       <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
     </form>
   );
