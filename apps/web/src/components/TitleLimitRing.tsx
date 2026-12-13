@@ -8,6 +8,8 @@
  */
 import { MAX_TITLE_LENGTH } from '@prisms/core';
 
+import { PENTAGON_HEIGHT, roundedPentagonPath } from './pentagon';
+
 /** The ring appears once this share of the limit is used. */
 const SHOW_FROM = 0.8;
 /** With this many characters left it turns yellow and counts them down. */
@@ -15,8 +17,11 @@ const WARN_WITHIN = 20;
 /** Further over than this, the count outgrows the ring: the ring drops, the red number stays. */
 const FAR_OVER = 9;
 
-const R = 9;
-const CIRC = 2 * Math.PI * R;
+// A rounded, point-up pentagon (the app's mark shape) in a 24×24 box. The path
+// starts just past the top point and runs clockwise, so the fill grows from the top.
+// Its centre sits a little low so the shape's bounding box is centred in the box.
+const R = 10.5;
+const PENTAGON = roundedPentagonPath(R, 2.6, 12, 12 + R * (1 - PENTAGON_HEIGHT / 2));
 
 /** What the capture bars count: the title as it will be saved. */
 export function titleLength(text: string): number {
@@ -53,14 +58,13 @@ export function TitleLimitRing({ text, max = MAX_TITLE_LENGTH, testId }: { text:
       title={label}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle className="px-title-ring-track" cx="12" cy="12" r={R} />
-        <circle
+        <path className="px-title-ring-track" d={PENTAGON} />
+        <path
           className="px-title-ring-fill"
-          cx="12"
-          cy="12"
-          r={R}
-          strokeDasharray={CIRC}
-          strokeDashoffset={CIRC * (1 - filled)}
+          d={PENTAGON}
+          pathLength={100}
+          strokeDasharray={100}
+          strokeDashoffset={100 * (1 - filled)}
         />
       </svg>
       {state !== 'ok' && <span className="px-title-ring-num">{left}</span>}

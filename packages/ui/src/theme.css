@@ -2233,10 +2233,11 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 }
 .px-title-ring--warn { --ring-c: #eab308; width: 26px; height: 26px; }
 .px-title-ring--over { --ring-c: var(--px-red); width: 26px; height: 26px; }
-.px-title-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
-.px-title-ring-track { fill: none; stroke: var(--px-border); stroke-width: 2; }
-.px-title-ring-fill { fill: none; stroke: var(--ring-c); stroke-width: 2; stroke-linecap: round; transition: stroke-dashoffset 0.15s ease, stroke 0.15s ease; }
-.px-title-ring-num { position: relative; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--px-text-dim); line-height: 1; }
+.px-title-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.px-title-ring-track { fill: none; stroke: var(--px-border); stroke-width: 2; stroke-linejoin: round; }
+.px-title-ring-fill { fill: none; stroke: var(--ring-c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: stroke-dashoffset 0.15s ease, stroke 0.15s ease; }
+/* the number sits a hair low, at the pentagon's visual centre rather than its box's */
+.px-title-ring-num { position: relative; top: 1px; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--px-text-dim); line-height: 1; }
 .px-title-ring--over .px-title-ring-num { color: var(--px-red); }
 /* far past the limit the count no longer fits the ring: just the red number, as on Twitter */
 .px-title-ring--far { width: auto; height: auto; }
