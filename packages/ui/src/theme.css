@@ -5186,7 +5186,8 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
 
 /* the dock: how you look at it, and what you add */
 .px-cv-dock { left: 50%; bottom: 14px; transform: translateX(-50%); }
-.px-cv--sheet .px-cv-dock { left: calc((214px + 100% - 386px) / 2); }
+/* with the sheet open, centred between the left edge and the zoom island beside the sheet */
+.px-cv--sheet .px-cv-dock { left: calc((100% - 586px) / 2); }
 .px-cv-views button { width: 34px; padding: 0; justify-content: center; }
 .px-cv-views button[aria-checked='true'] { width: auto; padding: 0 11px 0 9px; }
 .px-cv-views button span { display: none; }
@@ -5199,15 +5200,25 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
   .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) span { display: none; }
 }
 
-/* bottom left: where you are */
-.px-cv-zoom { left: 14px; bottom: 14px; gap: 2px; }
+/* bottom right: where you are (beside the details sheet while it is open) */
+.px-cv-zoom { right: 14px; bottom: 14px; gap: 2px; }
 .px-cv-z { min-width: 46px; height: 30px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; font: 500 12px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); text-align: center; cursor: pointer; }
 .px-cv-z:hover { background: var(--px-surface-2); color: var(--px-ink); }
-.px-cv-mmisl { left: 14px; bottom: 70px; height: auto; padding: 6px; animation: px-cv-rise .22s var(--px-cv-ease); }
+/* the minimap fades in while you move around (or stays, with its switch) */
+.px-cv-mmisl {
+  right: 14px; bottom: 70px; height: auto; padding: 6px;
+  opacity: 0; transform: translateY(6px); visibility: hidden; pointer-events: none;
+  transition: right .32s var(--px-cv-ease), opacity .28s, transform .28s var(--px-cv-ease), visibility 0s .28s;
+}
+.px-cv-mmisl[data-shown='true'] {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: right .32s var(--px-cv-ease), opacity .16s, transform .22s var(--px-cv-ease), visibility 0s;
+}
+.px-cv--sheet .px-cv-zoom, .px-cv--sheet .px-cv-mmisl { right: 400px; }
+/* its radius is RoadmapMinimap's MM_R; the view rectangle sets its own corners to stay inside it */
 .px-cv-mm { position: relative; overflow: hidden; border-radius: 9px; background: #f7f8fa; cursor: pointer; }
 .px-cv-mm svg { display: block; }
 .px-cv-mm-vp { position: absolute; box-sizing: border-box; border: 1.5px solid var(--px-accent); border-radius: 3px; background: rgba(36,89,230,.06); pointer-events: none; }
-@keyframes px-cv-rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* popovers hang from their island */
 .px-cv-popwrap { position: relative; display: flex; align-items: center; }
@@ -5386,7 +5397,10 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 
 @media (prefers-reduced-motion: reduce) {
   .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
-  .px-cv-pop, .px-cv-pick, .px-cv-mmisl, .px-rf-mstick, .px-spick-pop { animation: none; }
+  .px-cv-pop, .px-cv-pick, .px-rf-mstick, .px-spick-pop { animation: none; }
+  .px-cv-mmisl, .px-cv-mmisl[data-shown='true'] { transform: none; }
+  .px-cv-mmisl { transition: opacity .16s, visibility 0s .16s; }
+  .px-cv-mmisl[data-shown='true'] { transition: opacity .16s, visibility 0s; }
   .px-rf-card--ms::before { animation: none; opacity: .85; }
 }
 
