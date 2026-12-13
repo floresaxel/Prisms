@@ -300,6 +300,12 @@ test('Clear all asks first, warning items are best reviewed one by one, then cle
   // the item's own button now says Save
   await expect(page.getByTestId(`sr-clear-${entries[0]}`)).toHaveText('Save');
 
+  // Clear all sits over the list's right edge (not in the top bar)
+  const btn = await page.getByTestId('review-clear-all').boundingBox();
+  const list = await page.locator('ul.px-rows').boundingBox();
+  expect(Math.abs(btn!.x + btn!.width - (list!.x + list!.width))).toBeLessThan(2);
+  expect(btn!.y).toBeLessThan(list!.y);
+
   // Cancel leaves everything as it was
   await page.getByTestId('review-clear-all').click();
   const dialog = page.getByTestId('review-clear-all-dialog');
@@ -316,7 +322,7 @@ test('Clear all asks first, warning items are best reviewed one by one, then cle
   await page.getByTestId('review-clear-all-confirm').click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('review-empty')).toBeVisible();
-  await expect(page.getByTestId('review-clear-all')).toBeDisabled();
+  await expect(page.getByTestId('review-clear-all')).toHaveCount(0); // no items: no button
   await page.reload();
   await expect(page.getByTestId('review-empty')).toBeVisible({ timeout: 30_000 });
 });
