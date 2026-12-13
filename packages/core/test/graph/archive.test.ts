@@ -4,13 +4,23 @@ import { describe, expect, it } from 'vitest';
 import {
   archivedSubtreeIds,
   currentRoadmapOf,
+  defaultRoadmapExpiry,
+  expiredRoadmapIds,
   isArchivedRoadmap,
+  isExpiredRoadmap,
+  isTemporaryRoadmap,
   roadmapArchivedAt,
+  roadmapDaysLeft,
+  roadmapExpiresOn,
   roadmapStanding,
   ROADMAP_ARCHIVED_KEY,
+  ROADMAP_EXPIRES_KEY,
+  TEMPORARY_ROADMAP_DAYS,
   VISION_CURRENT_ROADMAP_KEY,
   withCurrentRoadmap,
   withRoadmapArchived,
+  withRoadmapExpiry,
+  withRoadmapRestored,
 } from '../../src/graph/archive';
 import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeNode } from '../helpers/fixtures';
@@ -71,6 +81,66 @@ describe('currentRoadmapOf', () => {
   it('treats a roadmap with no vision as current', () => {
     const orphan = makeNode({ id: idOf(4), node_type: 'roadmap' });
     expect(roadmapStanding(buildTreeIndex([orphan]), orphan)).toBe('current');
+  });
+});
+
+describe('temporary roadmaps', () => {
+  const TODAY = '2026-12-13';
+
+  it('reads expires_on only off roadmaps, and only a civil date', () => {
+    expect(roadmapExpiresOn(roadmap(2, 'a0', { expires_on: '2026-12-20' }))).toBe('2026-12-20');
+    expect(isTemporaryRoadmap(roadmap(2, 'a0', { expires_on: '2026-12-20' }))).toBe(true);
+    expect(isTemporaryRoadmap(roadmap(2, 'a0'))).toBe(false);
+    expect(isTemporaryRoadmap(roadmap(2, 'a0', { expires_on: '' }))).toBe(false);
+    expect(isTemporaryRoadmap(roadmap(2, 'a0', { expires_on: '2026-12-20T00:00:00Z' }))).toBe(false);
+    expect(isTemporaryRoadmap(roadmap(2, 'a0', { expires_on: 7 }))).toBe(false);
+    expect(isTemporaryRoadmap(makeNode({ id: idOf(9), node_type: 'project', attributes: { expires_on: '2026-12-20' } as never }))).toBe(false);
+  });
+
+  it('lasts a week by default', () => {
+    expect(TEMPORARY_ROADMAP_DAYS).toBe(7);
+    expect(defaultRoadmapExpiry(TODAY)).toBe('2026-12-20');
+    expect(defaultRoadmapExpiry('2026-12-28')).toBe('2027-01-04');
+  });
+
+  it('is live through its last day, and expired the day after', () => {
+    const r = roadmap(2, 'a0', { expires_on: '2026-12-20' });
+    expect(roadmapDaysLeft(r, TODAY)).toBe(7);
+    expect(roadmapDaysLeft(r, '2026-12-20')).toBe(0);
+    expect(isExpiredRoadmap(r, '2026-12-20')).toBe(false);
+    expect(isExpiredRoadmap(r, '2026-12-21')).toBe(true);
+    expect(roadmapDaysLeft(r, '2026-12-22')).toBe(-2);
+    expect(roadmapDaysLeft(roadmap(3, 'a1'), TODAY)).toBeNull();
+    expect(isExpiredRoadmap(roadmap(3, 'a1'), '2099-01-01')).toBe(false);
+  });
+
+  it('sets and clears the date without touching the rest of the bag', () => {
+    const on = withRoadmapExpiry({ outcomes: [] }, '2026-12-20');
+    expect(on).toEqual({ outcomes: [], [ROADMAP_EXPIRES_KEY]: '2026-12-20' });
+    expect(withRoadmapExpiry(on, null)).toEqual({ outcomes: [] });
+  });
+
+  it('comes back from the archive for a fresh week once its time ran out, and keeps a date still ahead', () => {
+    const ranOut = { expires_on: '2026-12-10', archived_at: AT, color: 'x' };
+    expect(withRoadmapRestored(ranOut, TODAY)).toEqual({ expires_on: '2026-12-20', color: 'x' });
+    const archivedEarly = { expires_on: '2026-12-15', archived_at: AT };
+    expect(withRoadmapRestored(archivedEarly, TODAY)).toEqual({ expires_on: '2026-12-15' });
+    const lastDay = { expires_on: TODAY, archived_at: AT };
+    expect(withRoadmapRestored(lastDay, TODAY)).toEqual({ expires_on: TODAY });
+    expect(withRoadmapRestored({ archived_at: AT }, TODAY)).toEqual({});
+  });
+
+  it('sweeps only live, unarchived temporary roadmaps whose last day is over', () => {
+    const rows = [
+      vision(),
+      roadmap(2, 'a0', { expires_on: '2026-12-12' }), // ran out yesterday
+      roadmap(3, 'a1', { expires_on: TODAY }), // its last day
+      roadmap(4, 'a2', { expires_on: '2026-12-01', archived_at: AT }), // already archived
+      { ...roadmap(5, 'a3', { expires_on: '2026-12-01' }), deleted_at: AT }, // deleted
+      roadmap(6, 'a4'), // permanent
+    ];
+    expect(expiredRoadmapIds(rows, TODAY)).toEqual([idOf(2)]);
+    expect(expiredRoadmapIds(rows, '2026-12-14')).toEqual([idOf(2), idOf(3)]);
   });
 });
 

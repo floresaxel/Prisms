@@ -162,6 +162,7 @@ export {
   useAgenda,
   useHabits,
   useHabitAutoComplete,
+  useRoadmapExpiry,
   useHabitHistory,
   useKanban,
   useDecisionBoards,

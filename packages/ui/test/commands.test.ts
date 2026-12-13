@@ -465,3 +465,84 @@ describe('createCommands — special cases', () => {
     });
   });
 });
+
+describe('createCommands — temporary roadmaps (graph/archive.ts)', () => {
+  // ctx.now() is 2026-06-28T00:00Z: still June 27 in New York (the default zone, day resets at 4),
+  // already June 28 in UTC with a midnight reset.
+  const UTC = { id: 'u1', day_reset_hour: 0, timezone: 'UTC' };
+  const roadmapRow = (id: string, attributes: Record<string, unknown>) => ({
+    id,
+    user_id: 'u1',
+    parent_id: PARENT,
+    node_type: 'roadmap',
+    title: 'Trip',
+    sort_order: 'a0',
+    attributes: JSON.stringify(attributes),
+    deleted_at: null,
+  });
+  const visionRow = (attributes: Record<string, unknown> = {}) => ({
+    id: PARENT, user_id: 'u1', parent_id: null, node_type: 'vision', title: 'Life', sort_order: 'a0', attributes: JSON.stringify(attributes), deleted_at: null,
+  });
+  const attributesWritten = (commands: PendingCommand[], id: string) =>
+    commands.filter((c) => c.name === 'node.set_attributes' && (c.payload as { id: string }).id === id).map((c) => (c.payload as { attributes: unknown }).attributes);
+
+  it('restoring one whose time ran out brings it back for another week', async () => {
+    const { store, commands } = captureStore();
+    store.replicaRows = async (table) =>
+      table === 'nodes' ? [roadmapRow(NODE, { expires_on: '2026-06-20', archived_at: '2026-06-21T08:00:00.000Z' })] : table === 'user_settings' ? [UTC] : [];
+    await createCommands(store, ctx, deps()).restoreRoadmap(NODE);
+    expect(attributesWritten(commands, NODE)).toEqual([{ expires_on: '2026-07-05' }]);
+  });
+
+  it('restoring one archived before its date keeps the date', async () => {
+    const { store, commands } = captureStore();
+    store.replicaRows = async (table) =>
+      table === 'nodes' ? [roadmapRow(NODE, { expires_on: '2026-07-01', archived_at: '2026-06-21T08:00:00.000Z' })] : table === 'user_settings' ? [UTC] : [];
+    await createCommands(store, ctx, deps()).restoreRoadmap(NODE);
+    expect(attributesWritten(commands, NODE)).toEqual([{ expires_on: '2026-07-01' }]);
+  });
+
+  it('the sweep archives only the roadmaps whose last day is over, in the user’s own day, and stops their timers', async () => {
+    const { store, commands } = captureStore();
+    const nodes = [
+      roadmapRow(NODE, { expires_on: '2026-06-26' }), // over everywhere
+      roadmapRow(SIBLING, { expires_on: '2026-06-27' }), // over in UTC, its last day in New York
+      roadmapRow(REPLACED, {}), // permanent
+      { id: PROJECT, user_id: 'u1', parent_id: NODE, node_type: 'project', title: 'P', sort_order: 'a0', attributes: '{}', deleted_at: null },
+      { id: TASK, user_id: 'u1', parent_id: PROJECT, node_type: 'task', title: 'T', sort_order: 'a0', attributes: '{}', deleted_at: null },
+    ];
+    const entries = [{ id: ENTRY, task_id: TASK, started_at: '2026-06-27T23:00:00.000Z', ended_at: null, deleted_at: null }];
+    store.replicaRows = async (table) => (table === 'nodes' ? nodes : table === 'time_entries' ? entries : []);
+    expect(await createCommands(store, ctx, deps()).expireRoadmaps()).toEqual([NODE]);
+    expect(attributesWritten(commands, NODE)).toEqual([{ expires_on: '2026-06-26', archived_at: '2026-06-28T00:00:00.000Z' }]);
+    expect(commands.find((c) => c.name === 'timer.clock_out')).toMatchObject({ payload: { entry_id: ENTRY, ended_at: '2026-06-28T00:00:00.000Z' } });
+    expect(attributesWritten(commands, SIBLING)).toEqual([]);
+
+    const utc = captureStore();
+    utc.store.replicaRows = async (table) => (table === 'nodes' ? nodes : table === 'user_settings' ? [UTC] : []);
+    expect(await createCommands(utc.store, ctx, deps()).expireRoadmaps()).toEqual([NODE, SIBLING]);
+  });
+
+  it('switching to an expired one renews it as it brings it back', async () => {
+    const { store, commands } = captureStore();
+    store.replicaRows = async (table) =>
+      table === 'nodes'
+        ? [visionRow(), roadmapRow(NODE, { expires_on: '2026-06-20', archived_at: '2026-06-21T08:00:00.000Z' })]
+        : table === 'user_settings'
+          ? [UTC]
+          : [];
+    await createCommands(store, ctx, deps()).switchRoadmap(NODE);
+    expect(attributesWritten(commands, PARENT)).toEqual([{ current_roadmap_id: NODE }]);
+    expect(attributesWritten(commands, NODE)).toEqual([{ expires_on: '2026-07-05' }]);
+  });
+
+  it('setRoadmapExpiry makes a roadmap temporary, and permanent again, keeping the rest of its bag', async () => {
+    const { store, commands } = captureStore();
+    store.replicaRows = async (table) => (table === 'nodes' ? [roadmapRow(NODE, { outcomes: ['x'] })] : []);
+    const c = createCommands(store, ctx, deps());
+    await c.setRoadmapExpiry(NODE, '2026-07-04');
+    expect(attributesWritten(commands, NODE)).toEqual([{ outcomes: ['x'], expires_on: '2026-07-04' }]);
+    await c.setRoadmapExpiry(NODE, null);
+    expect(attributesWritten(commands, NODE).at(-1)).toEqual({ outcomes: ['x'] });
+  });
+});

@@ -4,12 +4,14 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { usePowerSync, useQuery } from '@powersync/react';
+import { usePowerSync, useQuery, useStatus } from '@powersync/react';
 import {
   addDays,
   ancestorsOf,
   isProjectComplete,
   asEpochMillis,
+  expiredRoadmapIds,
+  roadmapExpiresOn,
   buildTreeIndex,
   blockingMilestonesForTask,
   bucketDate,
@@ -1251,6 +1253,66 @@ export function useHabitAutoComplete(ctx: CommandContext): void {
       void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: today });
     }
   }, [habits, hydrated, factContext, now, commands]);
+}
+
+/** How often the day is read again: it can turn over while the app is open. */
+const DAY_TICK_MS = 60_000;
+
+/**
+ * The user's day (their timezone and day-reset hour), the one every list goes by.
+ * Re-reads it once a minute, so a screen moves on when the day turns over.
+ */
+function useToday(): IsoDate {
+  const { factContext } = usePrismsData();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), DAY_TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+  return factContext.today(asEpochMillis(now));
+}
+
+/** How long the expiry sweep waits on a device that cannot sync before it trusts what it has. */
+const EXPIRY_OFFLINE_GRACE_MS = 30_000;
+
+/**
+ * The expiry sweep (graph/archive.ts): a temporary roadmap whose last day is over
+ * is archived — when the app opens, and when the day turns over while it is open.
+ * Mounted once in the app shell, so it runs on every screen.
+ *
+ * It waits for this session's first sync (or, offline, a short grace): judged from
+ * what was on this device before, a roadmap extended on another device would be
+ * archived — and its new date written over — before the extension arrived. Each
+ * roadmap is swept once per expiry date: a rejected archive is not retried in a
+ * loop, while one extended and then run out again is swept again.
+ */
+export function useRoadmapExpiry(ctx: CommandContext): void {
+  const { factContext } = usePrismsData();
+  const hydrated = useIsHydrated();
+  const status = useStatus();
+  const commands = useCommands(ctx);
+  const today = useToday();
+  const [openedAt] = useState(() => Date.now());
+  const [graceOver, setGraceOver] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setGraceOver(true), EXPIRY_OFFLINE_GRACE_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const syncedSinceOpen = (status.lastSyncedAt?.getTime() ?? 0) >= openedAt;
+  const fresh = syncedSinceOpen || (graceOver && !status.connected);
+  const swept = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!hydrated || !fresh) return;
+    // the live tree: an archived roadmap is not in it, so only the unarchived are judged
+    const due = expiredRoadmapIds(factContext.tree.byId.values(), today).filter((id) => {
+      const key = `${id}|${roadmapExpiresOn(factContext.tree.byId.get(id))}`;
+      if (swept.current.has(key)) return false;
+      swept.current.add(key);
+      return true;
+    });
+    if (due.length > 0) void commands.expireRoadmaps();
+  }, [hydrated, fresh, factContext, today, commands]);
 }
 
 /**
