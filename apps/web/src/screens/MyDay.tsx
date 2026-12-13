@@ -14,7 +14,7 @@
  * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
  * completes it at once, as on Tasks — no confirmation.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 
 import {
   ancestorsOf,
@@ -248,6 +248,8 @@ function BreakCard({ now }: { now: number }) {
     </div>
   );
 }
+
+
 const NO_STEPS: readonly TaskStep[] = [];
 
 /**
@@ -264,7 +266,7 @@ function HoldsUpTag({ id, count }: { id: string; count: number }) {
   );
 }
 
-function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: () => void; onCheck: () => void; onClockIn: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
+const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: () => void; onCheck: () => void; onClockIn: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
   const id = item.task.id;
   const hasSteps = steps.length > 0;
   return (
@@ -298,13 +300,13 @@ function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, st
     )}
     </>
   );
-}
+});
 
 /**
  * A blocked task (muted): what blocks it, and Force clock in to override that.
  * Shown under Blocked, and under Bottlenecks / Overdue when it is blocked too.
  */
-function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
+const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
   const id = b.task.id;
   return (
     <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-flip-id={id} data-project={projectId ?? ''} {...detail.rowProps(id)}>
@@ -332,14 +334,14 @@ function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, 
       <PinButton id={id} pinned={pinned} onToggle={onPin} />
     </li>
   );
-}
+});
 
 /**
  * A task finished today, laid out like an All Available row (same card, same
  * project / estimate line, same logged-vs-estimate cell) so the two lists read
  * as one: the filled green tick and the struck-through title are what say "done".
  */
-function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: TreeIndex; commands: PrismsCommands; detail: TaskDetailApi }) {
+const DoneRow = memo(function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: TreeIndex; commands: PrismsCommands; detail: TaskDetailApi }) {
   const id = item.task.id;
   return (
     <li className="px-trow px-trow--done" data-testid={`myday-done-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
@@ -360,7 +362,92 @@ function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: 
       {item.unfocused && <UnfocusedTag />}
     </li>
   );
-}
+});
+
+const MyDayCaptureForm = memo(function MyDayCaptureForm({
+  captureTargets,
+  promoteTargets,
+  newProject,
+  clockInLock,
+  ctxFacts,
+  activities,
+  commands,
+  requestClockIn,
+}: {
+  captureTargets: ReturnType<typeof useCaptureTargets>;
+  promoteTargets: PromoteTarget[];
+  newProject: NewProjectApi | undefined;
+  clockInLock: string | null;
+  ctxFacts: ReturnType<typeof useFactContext>;
+  activities: Node[];
+  commands: PrismsCommands;
+  requestClockIn: (taskId: string) => void;
+}) {
+  const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
+  // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
+  // until assigned). Held while you stay on My Day; a project since gone counts as none.
+  const [captureTo, setCaptureTo] = useState('');
+  const captureTarget = promoteTargets.find((t) => t.id === captureTo) ?? null;
+  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
+  // title is typed, else back to the title field to type one first.
+  const captureInput = useRef<HTMLInputElement>(null);
+  const captureButton = useRef<HTMLButtonElement>(null);
+  const focusAfter = useFocusAfterRender();
+  const pickCaptureTo = (id: string) => {
+    setCaptureTo(id);
+    focusAfter(captureTitle.trim() === '' ? captureInput : captureButton);
+  };
+  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
+  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
+  const clockInBlocked = clockInLock ?? (captureTarget ? null : NO_PROJECT_TITLE);
+  async function capture(e: FormEvent) {
+    e.preventDefault();
+    const t = captureTitle.trim();
+    if (t === '') return;
+    // read "today" at the moment of capture, not the minute clock — right at the day reset they differ.
+    const dueDate = ctxFacts.today(asEpochMillis(Date.now()));
+    if (captureTarget) {
+      // straight into the chosen project, at the end of its list, due today — so it joins Available now
+      const last = ctxFacts.tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
+      if (captureClockIn && clockInBlocked === null) requestClockIn(id);
+    } else {
+      const last = activities.at(-1)?.sort_order ?? null;
+      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      await commands.createActivity({ title: t, sortOrder, dueDate });
+    }
+    setCaptureTitle('');
+  }
+  return (
+    <form className="px-capture px-capture--day" onSubmit={capture}>
+      <input
+        ref={captureInput}
+        data-testid="myday-capture-title"
+        aria-label="Capture a task for today"
+        placeholder="Capture task"
+        value={captureTitle}
+        onChange={(e) => setCaptureTitle(e.target.value)}
+      />
+      <span className="px-capture-to">
+        <ProjectPicker
+          variant="field"
+          targets={captureTargets}
+          value={captureTarget?.id ?? ''}
+          onChange={pickCaptureTo}
+          testId="myday-capture-project"
+          ariaLabel="Capture into"
+          title="Where new captures go — stays selected until you leave My Day"
+          placeholder="Unassigned — assign later"
+          noneLabel="Unassigned — assign later"
+          newProject={newProject}
+        />
+      </span>
+      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
+      <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
+    </form>
+  );
+});
 
 export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (href: string) => void }) {
   // The screen's own width (not the window's — the sidebar rail changes it too)
@@ -376,8 +463,16 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const clockFormat = useClockFormatPref();
   const [nowMin, setNowMin] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
-    const t = setInterval(() => setNowMin(asEpochMillis(Date.now())), 60_000);
-    return () => clearInterval(t);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNowMin(asEpochMillis(Date.now()));
+    const first = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000) + 50);
+    return () => {
+      clearTimeout(first);
+      if (interval !== undefined) clearInterval(interval);
+    };
   }, []);
 
   const ctxFacts = useFactContext();
@@ -406,45 +501,52 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const stepsByTask = useTaskStepsByTask();
   /** Tasks whose steps are expanded (a row and its run card share it). */
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleSteps = (taskId: string) =>
+  const toggleSteps = useCallback((taskId: string) =>
     setOpenSteps((s) => {
       const next = new Set(s);
       if (!next.delete(taskId)) next.add(taskId);
       return next;
-    });
+    }), []);
 
-  const runningTaskIds = new Set(runningTimers.map((t) => t.entry.task_id));
+  const runningTaskIds = useMemo(() => new Set(runningTimers.map((t) => t.entry.task_id)), [runningTimers]);
   const todayDate = ctxFacts.today(nowMin);
 
   // ── the main card's list: All Available, Blocked, Bottlenecks or Overdue ──
   const [listKey, setListKey] = useState<MyDayListKey>(readSavedList);
-  const chooseList = (key: MyDayListKey) => {
+  const chooseList = useCallback((key: MyDayListKey) => {
     setListKey(key);
     saveList(key);
-  };
+  }, []);
   // Started: tasks with time logged (last clock-in) or a step ticked off
   const lastClockIn = useLastClockInByTask();
   const stepsDone = useMemo(() => new Set([...stepsByTask].filter(([, steps]) => steps.some((s) => s.done)).map(([id]) => id)), [stepsByTask]);
-  const lists = buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate, lastClockIn, stepsDone });
+  const lists = useMemo(
+    () => buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate, lastClockIn, stepsDone }),
+    [allActionable, blocked, runningTaskIds, ctxFacts.tree, ctxFacts.edgeIndex, todayDate, lastClockIn, stepsDone],
+  );
   // pins live on the task (attributes.myday_pins), so they follow you to every device
   useMigrateLocalPins(hydrated, ctxFacts.tree, commands);
-  const listRows = pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey));
-  const togglePin = (task: Node) => {
+  const listRows = useMemo(() => pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey)), [lists, listKey]);
+  const togglePin = useCallback((task: Node) => {
     const latest = ctxFacts.tree.byId.get(task.id) ?? task;
     void commands.setNodeAttributes(task.id, withPin(latest, listKey, !isPinnedIn(latest, listKey)));
-  };
+  }, [ctxFacts.tree, commands, listKey]);
 
   const [projectFilter, setProjectFilter] = useState<string | null>(null); // null = All
   // chip set = the projects present in the list shown, in its order.
-  const projectChips = Array.from(
-    listRows.reduce((m, r) => {
-      if (r.projectId && r.projectTitle && !m.has(r.projectId)) m.set(r.projectId, r.projectTitle);
-      return m;
-    }, new Map<string, string>()),
+  const projectChips = useMemo(
+    () =>
+      Array.from(
+        listRows.reduce((m, r) => {
+          if (r.projectId && r.projectTitle && !m.has(r.projectId)) m.set(r.projectId, r.projectTitle);
+          return m;
+        }, new Map<string, string>()),
+      ),
+    [listRows],
   );
   // a project with nothing in the list now shown filters nothing
   const activeFilter = projectChips.some(([pid]) => pid === projectFilter) ? projectFilter : null;
-  const filtered = activeFilter ? listRows.filter((r) => r.projectId === activeFilter) : listRows;
+  const filtered = useMemo(() => (activeFilter ? listRows.filter((r) => r.projectId === activeFilter) : listRows), [activeFilter, listRows]);
 
   // ── capture (same Inbox as Tasks, but dated today: it was captured FOR today) ──
   // An Inbox item has no parent, so it is not in the worklist above; the ones due
@@ -455,45 +557,12 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // the capture bar lists projects last clocked into first (recent-projects.ts)
   const captureTargets = useCaptureTargets();
   const newProject = useNewProject(commands);
-  const capturedToday = pinnedNodesFirst(activities.filter((a) => a.due_date === todayDate), isUniversallyPinned);
-  const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
-  // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
-  // until assigned). Held while you stay on My Day; a project since gone counts as none.
-  const [captureTo, setCaptureTo] = useState('');
-  const captureTarget = promoteTargets.find((t) => t.id === captureTo) ?? null;
-  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
-  // title is typed, else back to the title field to type one first.
-  const captureInput = useRef<HTMLInputElement>(null);
-  const captureButton = useRef<HTMLButtonElement>(null);
-  const focusAfter = useFocusAfterRender();
-  const pickCaptureTo = (id: string) => {
-    setCaptureTo(id);
-    focusAfter(captureTitle.trim() === '' ? captureInput : captureButton);
-  };
+  const capturedToday = useMemo(
+    () => pinnedNodesFirst(activities.filter((a) => a.due_date === todayDate), isUniversallyPinned),
+    [activities, todayDate],
+  );
   // the capture whose "complete" dialog is open
   const [completing, setCompleting] = useState<Node | null>(null);
-  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
-  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
-  const clockInBlocked = clockInLock ?? (captureTarget ? null : NO_PROJECT_TITLE);
-  async function capture(e: FormEvent) {
-    e.preventDefault();
-    const t = captureTitle.trim();
-    if (t === '') return;
-    // read "today" at the moment of capture, not the minute clock — right at the day reset they differ.
-    const dueDate = ctxFacts.today(asEpochMillis(Date.now()));
-    if (captureTarget) {
-      // straight into the chosen project, at the end of its list, due today — so it joins Available now
-      const last = ctxFacts.tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
-      if (captureClockIn && clockInBlocked === null) timersApi.requestClockIn(id);
-    } else {
-      const last = activities.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      await commands.createActivity({ title: t, sortOrder, dueDate });
-    }
-    setCaptureTitle('');
-  }
 
   const [doneCollapsed, toggleDone] = useCollapsed('prisms.myday.done');
   const { stacked } = listLayout(viewWidth);
@@ -669,15 +738,15 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
   const doneReady = fit === null || fit.doneOpen === doneOpen;
 
-  const plannedMin = timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0);
-  const dateLabel = new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  const plannedMin = useMemo(() => timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0), [timeBlocks]);
+  const dateLabel = useMemo(() => new Date(nowMin).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), [nowMin]);
 
   // ── check-off: straight from the row, as on Tasks (the row leaves with the completion flourish) ──
-  function checkOff(item: MyDayItem) {
+  const checkOff = useCallback((item: MyDayItem) => {
     markCompleted(item.task.id);
     // a task scheduled on today's plan is still logged to its block, without asking
     void commands.checkOff(item.task.id, item.scheduled ? { completedInBlockId: item.committedBlockId } : undefined);
-  }
+  }, [commands]);
 
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
@@ -844,32 +913,16 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             })}
           </ScrollRows>
 
-          <form className="px-capture px-capture--day" onSubmit={capture}>
-            <input
-              ref={captureInput}
-              data-testid="myday-capture-title"
-              aria-label="Capture a task for today"
-              placeholder="Capture task"
-              value={captureTitle}
-              onChange={(e) => setCaptureTitle(e.target.value)}
-            />
-            <span className="px-capture-to">
-              <ProjectPicker
-                variant="field"
-                targets={captureTargets}
-                value={captureTarget?.id ?? ''}
-                onChange={pickCaptureTo}
-                testId="myday-capture-project"
-                ariaLabel="Capture into"
-                title="Where new captures go — stays selected until you leave My Day"
-                placeholder="Unassigned — assign later"
-                noneLabel="Unassigned — assign later"
-                newProject={newProject}
-              />
-            </span>
-            <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add">Capture</button>
-            <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
-          </form>
+          <MyDayCaptureForm
+            captureTargets={captureTargets}
+            promoteTargets={promoteTargets}
+            newProject={newProject}
+            clockInLock={clockInLock}
+            ctxFacts={ctxFacts}
+            activities={activities}
+            commands={commands}
+            requestClockIn={timersApi.requestClockIn}
+          />
           {capturedToday.length > 0 && (
             <>
               <div className="px-sec">
@@ -970,7 +1023,7 @@ function CapturedRow({ activity, targets, newProject, commands, detail, onComple
 }
 
 /** Right-rail "Today's plan": today's blocks with suggestion accept/reject (D5). */
-function TodayPlan({
+const TodayPlan = memo(function TodayPlan({
   agenda,
   now,
   ctxFacts,
@@ -1021,7 +1074,7 @@ function TodayPlan({
       <div className="px-rail-foot"><button className="px-linklike" onClick={() => onNavigate?.('/agenda')}>Open the week →</button></div>
     </div>
   );
-}
+});
 
 /** Prism depth per layer of the plan (one prism per layer, vision outermost). */
 const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5 };
@@ -1041,7 +1094,7 @@ const LAYER_LABEL: Record<NodeType, string> = {
  * A task with no parents (a habit occurrence, an inbox capture) shows nothing —
  * there is no chain to draw.
  */
-function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
+const WhyThisMatters = memo(function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
   const self = tree.byId.get(taskId);
   if (!self) return null;
   const chain = [...ancestorsOf(tree, taskId).reverse().filter((n) => !isImplicitDefaultRoadmap(n)), self];
@@ -1065,10 +1118,10 @@ function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
       </ol>
     </div>
   );
-}
+});
 
 /** Right-rail habit summary (read-only; toggle happens on the Habits screen). */
-function HabitsToday({ habits, onNavigate }: { habits: ReturnType<typeof useHabits>; onNavigate?: (href: string) => void }) {
+const HabitsToday = memo(function HabitsToday({ habits, onNavigate }: { habits: ReturnType<typeof useHabits>; onNavigate?: (href: string) => void }) {
   const doneCount = habits.filter((h) => h.doneToday).length;
   return (
     <div className="px-card">
@@ -1103,4 +1156,4 @@ function HabitsToday({ habits, onNavigate }: { habits: ReturnType<typeof useHabi
       <div className="px-rail-foot"><button className="px-linklike" onClick={() => onNavigate?.('/habits')}>All habits →</button></div>
     </div>
   );
-}
+});

@@ -124,6 +124,7 @@
 
   const init = () => {
     const scenes = [...document.querySelectorAll('.lp-scene')].map((root) => new Scene(root));
+    const byRoot = new WeakMap(scenes.map((s) => [s.root, s]));
 
     if (REDUCED) {
       scenes.forEach((s) => s.finish());
@@ -143,11 +144,11 @@
 
     const io = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        const scene = scenes.find((s) => s.root === entry.target);
+        const scene = byRoot.get(entry.target);
         if (!scene) continue;
         if (entry.isIntersecting && !scene.visible) {
           scene.visible = true;
-          scene.play();
+          if (!document.hidden) scene.play();
         } else if (!entry.isIntersecting && scene.visible) {
           scene.visible = false;
           scene.reset();
@@ -155,6 +156,14 @@
       }
     }, { threshold: 0.3 });
     scenes.forEach((s) => io.observe(s.root));
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        for (const s of scenes) if (s.visible) s.reset();
+      } else {
+        for (const s of scenes) if (s.visible) s.play();
+      }
+    });
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

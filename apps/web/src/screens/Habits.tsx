@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { ancestorsOf, asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
-import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, type CommandContext, type HabitView } from '@prisms/ui';
+import { Ic, List, ListItem, Modal, useCommands, useFactContext, useHabits, useHabitsHydrated, useHabitTasks, useIsHydrated, useNodeTree, usePrismsData, type CommandContext, type HabitView } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
 
 import { usePersistedText } from '../drafts';
@@ -143,11 +143,28 @@ interface EditState {
 }
 
 export function Habits({ ctx }: { ctx: CommandContext }) {
+  const { mappedTimeEntries } = usePrismsData();
+  const hasRunningTimer = useMemo(
+    () => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null),
+    [mappedTimeEntries],
+  );
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
-    const t = setInterval(() => setNow(asEpochMillis(Date.now())), 1000);
-    return () => clearInterval(t);
-  }, []);
+    if (hasRunningTimer) {
+      const t = setInterval(() => setNow(asEpochMillis(Date.now())), 15_000);
+      return () => clearInterval(t);
+    }
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(asEpochMillis(Date.now()));
+    const first = setTimeout(() => {
+      tick();
+      interval = setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000) + 50);
+    return () => {
+      clearTimeout(first);
+      if (interval !== undefined) clearInterval(interval);
+    };
+  }, [hasRunningTimer]);
 
   const fact = useFactContext();
   const tree = useNodeTree();

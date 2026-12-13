@@ -109,9 +109,14 @@ function usePresence(active: boolean, exitMs: number, leaveDelayMs: number): { m
 }
 
 export function GlobalTimer() {
-  const now = useSecondClock();
+  const [ticking, setTicking] = useState(false);
+  const now = useSecondClock(ticking);
   const { timers } = useRunningTimers(now);
   const { clockOut, activeBreak, resumeFromBreak } = useTimers();
+  const shouldTick = timers.length > 0 || activeBreak !== null;
+  useEffect(() => {
+    setTicking(shouldTick);
+  }, [shouldTick]);
   const detail = useTaskDetail();
   const [open, setOpen] = useState(false);
   /** Open a running task's details card (closing the menu if it was open). */

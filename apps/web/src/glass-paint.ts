@@ -86,6 +86,18 @@ export class Icons {
   /** Called when an icon that was asked for (and missing) is ready. */
   onReady: (() => void) | null = null;
 
+  private fastKey(svg: SVGSVGElement, w: number, h: number): string | null {
+    // Fast path for sprite icons (<svg><use href="#i-..." /></svg>): avoid cloning
+    // and XMLSerializer on every cache hit.
+    if (svg.childElementCount !== 1) return null;
+    const first = svg.firstElementChild;
+    if (!first || first.tagName.toLowerCase() !== 'use') return null;
+    const ref = first.getAttribute('href') ?? first.getAttribute('xlink:href') ?? '';
+    if (!ref) return null;
+    const cs = getComputedStyle(svg);
+    return `use:${ref}|${Math.round(w * 2)}x${Math.round(h * 2)}|${cs.color}|${cs.stroke}|${cs.fill}|${cs.strokeWidth}`;
+  }
+
   private key(svg: SVGSVGElement, w: number, h: number): { key: string; src: string } {
     const cs = getComputedStyle(svg);
     const copy = svg.cloneNode(true) as SVGSVGElement;
@@ -122,7 +134,11 @@ export class Icons {
 
   /** The icon's image if it's made; else starts making it and returns null. */
   get(svg: SVGSVGElement, w: number, h: number): HTMLImageElement | null {
-    const { key, src } = this.key(svg, w, h);
+    const fast = this.fastKey(svg, w, h);
+    if (fast !== null && this.made.has(fast)) return this.made.get(fast) ?? null;
+    if (fast !== null && this.making.has(fast)) return null;
+    const { key: markupKey, src } = this.key(svg, w, h);
+    const key = fast ?? markupKey;
     if (this.made.has(key)) return this.made.get(key) ?? null;
     if (!this.making.has(key)) {
       const img = new Image();
