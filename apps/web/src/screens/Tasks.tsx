@@ -86,6 +86,7 @@ import { useTypeToCapture } from '../type-to-capture';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { markCompleted, markReopened } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
+import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { useTodayDate } from '../use-today-date';
 import { useVisibleRows } from '../visible-rows';
 
@@ -784,6 +785,7 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
   const full = useFullNodeTree();
   const groups = useMemo(() => archivedTaskGroups(full), [full]);
   const rows = useVisibleRows();
+  const today = useTodayDate();
   return (
     <div data-testid="archived-list">
       <p className="px-deleted-note">
@@ -800,12 +802,12 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
             <div className="px-sec px-sec--archived">
               {g.roadmap.title}
               <span className="px-sec-cnt">
-                · {g.vision ? `${g.vision.title} · ` : ''}archived {new Date(g.archivedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {g.projects}{' '}
+                · {g.vision ? `${g.vision.title} · ` : ''}{archivedLabel(g.roadmap, today)} · {g.projects}{' '}
                 {g.projects === 1 ? 'project' : 'projects'}, {g.tasks.length} {g.tasks.length === 1 ? 'task' : 'tasks'}
               </span>
               <span className="px-sec-ln" />
               <button className="px-btn px-btn--sm" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>
-                Restore roadmap
+                {restoreLabel(g.roadmap, today, 'Restore roadmap')}
               </button>
             </div>
             <ScrollRows className="px-rows--muted" testId={`archived-tasks-${g.roadmap.id}`} maxRows={rows}>

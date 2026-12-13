@@ -55,6 +55,7 @@ import { ProjectTimeline } from '../components/ProjectTimeline';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { VisionMark } from '../components/VisionMark';
 import { buildProjectsPortfolio, filterProjects, type ProjectStanding } from '../projects-model';
+import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { useTodayDate } from '../use-today-date';
 import { shortMinutes } from '../vision-shape';
 import { DecisionBoard } from './DecisionBoard';
@@ -384,7 +385,7 @@ export function Projects({
               <div key={r.id} className="px-pj-archive-row" data-testid={`pj-archive-${r.id}`}>
                 <b>{r.title}</b>
                 <span>
-                  archived {new Date(roadmapArchivedAt(r)!).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ·{' '}
+                  {archivedLabel(r, todayDate)} ·{' '}
                   {((n) => `${n} ${n === 1 ? 'project' : 'projects'}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
                 </span>
                 {onNavigate && (
@@ -393,7 +394,7 @@ export function Projects({
                   </button>
                 )}
                 <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-restore-${r.id}`} onClick={() => void commands.restoreRoadmap(r.id)}>
-                  Restore
+                  {restoreLabel(r, todayDate)}
                 </button>
               </div>
             ))}

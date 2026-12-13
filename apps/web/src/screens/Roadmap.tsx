@@ -22,17 +22,25 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
+  addDays,
   childrenOf,
   currentRoadmapOf,
+  defaultRoadmapExpiry,
   descendantsOf,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
   initialSortOrder,
   isArchivedRoadmap,
+  isExpiredRoadmap,
   isImplicitDefaultRoadmap,
+  isTemporaryRoadmap,
   roadmapArchivedAt,
+  roadmapExpiresOn,
   roadmapStanding,
   sortOrderBetween,
+  TEMPORARY_ROADMAP_DAYS,
   withoutImplicitDefault,
+  withRoadmapExpiry,
+  type IsoDate,
   type Node,
   type TreeIndex,
 } from '@prisms/core';
@@ -63,6 +71,8 @@ import { ensureDirectRoadmap } from '../components/useNewProject';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
+import { restoreLabel, termLeft, weekdayLabel } from '../roadmap-term';
+import { useTodayDate } from '../use-today-date';
 import { useStepsByTask } from '../task-steps';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -89,6 +99,60 @@ function contentsOf(tree: TreeIndex, roadmapId: string) {
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
+/** A typed date never lands before today: a roadmap cannot be made already expired. */
+const notBefore = (date: IsoDate, today: IsoDate): IsoDate => (date < today ? today : date);
+
+/**
+ * "Temporary": a roadmap that files itself in the archive once its last day is
+ * over (graph/archive.ts) — for something personal or short-lived, planned and
+ * tracked like any other. On, it lasts TEMPORARY_ROADMAP_DAYS from today unless
+ * another day is picked. `until` null = off (a permanent roadmap).
+ */
+function TemporaryPick({
+  until,
+  today,
+  onChange,
+  testId,
+}: {
+  until: IsoDate | null;
+  today: IsoDate;
+  onChange: (until: IsoDate | null) => void;
+  testId: string;
+}) {
+  return (
+    <div className="px-rm-temp" data-testid={testId}>
+      <button
+        type="button"
+        className="px-rm-temp-tg"
+        aria-pressed={until !== null}
+        data-testid={`${testId}-toggle`}
+        title="A temporary roadmap is archived, with everything in it, once its last day is over"
+        onClick={() => onChange(until === null ? defaultRoadmapExpiry(today) : null)}
+      >
+        <Ic name="clock" />
+        <span>Temporary</span>
+        <span className="px-cv-sw" />
+      </button>
+      {until !== null && (
+        <label className="px-rm-temp-until">
+          <span>until</span>
+          <input
+            type="date"
+            className="px-input"
+            data-testid={`${testId}-date`}
+            aria-label="Last day of the temporary roadmap"
+            min={today}
+            value={until}
+            onChange={(e) => {
+              if (e.target.value) onChange(e.target.value);
+            }}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (href: string) => void }) {
   // The whole tree, archived roadmaps' projects included: an archived roadmap can
   // still be looked at here (everywhere else, useNodeTree leaves them out).
@@ -97,6 +161,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   const steps = useStepsByTask();
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
+  const today = useTodayDate();
 
   const visions = useMemo(
     () =>
@@ -143,9 +208,14 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   /** The roadmap whose "switch to it, or just view?" question is open (null = none). */
   const [asking, setAsking] = useState<{ id: string; viewing: boolean } | null>(null);
 
-  /** A roadmap picked in the switcher: its vision's current one opens; any other asks first. */
+  /**
+   * A roadmap picked in the switcher: its vision's current one opens; any other asks
+   * first. A live temporary one opens too: it is a side plan worked alongside the
+   * current one (its work is in the lists already), not one to switch the vision to.
+   */
   function pickRoadmap(r: Node) {
-    if (r.id === activeId || roadmapStanding(tree, r) === 'current') select(r.id);
+    const standing = roadmapStanding(tree, r);
+    if (r.id === activeId || standing === 'current' || (standing === 'alternate' && isTemporaryRoadmap(r))) select(r.id);
     else setAsking({ id: r.id, viewing: false });
   }
   async function switchTo(id: string) {
@@ -162,15 +232,23 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   /** The vision a new roadmap is being made under; null = the form is closed. */
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [rmTitle, setRmTitle] = usePersistedText('roadmap.new-title');
+  /** The new roadmap's last day when it is to be temporary; null = a permanent one. */
+  const [tempUntil, setTempUntil] = useState<IsoDate | null>(null);
 
   async function addRoadmap(visionId: string): Promise<boolean> {
     const t = rmTitle.trim();
     if (!t || !visionId || busy) return false;
     setBusy(true);
     try {
-      const id = await commands.createRoadmap({ visionId, title: t, sortOrder: nextSortOrder(tree, visionId) });
+      const id = await commands.createRoadmap({
+        visionId,
+        title: t,
+        sortOrder: nextSortOrder(tree, visionId),
+        ...(tempUntil !== null ? { attributes: withRoadmapExpiry({}, notBefore(tempUntil, today)) } : {}),
+      });
       select(id);
       setRmTitle('');
+      setTempUntil(null);
       setCreatingIn(null);
       return true;
     } finally {
@@ -241,6 +319,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   Create roadmap
                 </button>
               </div>
+              <TemporaryPick until={tempUntil} today={today} onChange={setTempUntil} testId="rm-new-temp" />
               <div className="px-rm-empty-alt">
                 <button
                   type="button"
@@ -299,6 +378,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   aria-expanded={creatingIn === vid}
                   onClick={() => {
                     setRmTitle('');
+                    setTempUntil(null);
                     setCreatingIn(creatingIn === vid ? null : vid!);
                   }}
                 >
@@ -310,8 +390,13 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
               const { projects, pct } = totals.get(r.id) ?? { projects: 0, pct: 0 };
               const on = r.id === activeId;
               const standing = roadmapStanding(tree, r);
+              const expiresOn = roadmapExpiresOn(r);
+              const expired = isExpiredRoadmap(r, today);
               // "Current" only means something beside another roadmap of the same vision
-              const tag = standing === 'archived' ? 'Archived' : standing === 'current' && g.items.length > 1 ? 'Current' : null;
+              const tag =
+                standing === 'archived' ? (expired ? 'Expired' : 'Archived') : standing === 'current' && g.items.length > 1 ? 'Current' : null;
+              // a live temporary roadmap shows the time it has left
+              const left = standing !== 'archived' && expiresOn ? termLeft(r, today) : null;
               return (
                 <button
                   key={r.id}
@@ -320,14 +405,24 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   data-testid={`rm-item-${r.id}`}
                   data-color={color}
                   data-standing={standing}
+                  data-temporary={expiresOn ? 'true' : undefined}
                   aria-current={on}
-                  title={`${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? ' · an alternate roadmap' : standing === 'archived' ? ' · archived' : ''}`}
+                  title={
+                    `${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? ' · an alternate roadmap' : standing === 'archived' ? ' · archived' : ''}` +
+                    (expiresOn ? ` · temporary, ${expired ? 'expired' : 'archived after'} ${weekdayLabel(expiresOn)}` : '')
+                  }
                   onClick={() => {
                     close();
                     pickRoadmap(r);
                   }}
                 >
                   <b>{nameOf(r)}</b>
+                  {left && (
+                    <span className="px-cv-rs-tag px-cv-rs-tag--temporary" data-testid={`rm-term-${r.id}`}>
+                      <Ic name="clock" />
+                      {left}
+                    </span>
+                  )}
                   {tag && (
                     <span className={`px-cv-rs-tag px-cv-rs-tag--${standing}`} data-testid={`rm-standing-${r.id}`}>
                       {tag}
@@ -343,32 +438,35 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
             })}
             {g.vision && g.items.length === 0 && <div className="px-cv-rs-none">No roadmaps yet</div>}
             {g.vision && creatingIn === vid && (
-              <div className="px-cv-rs-new" data-testid="rm-roadmap-form">
-                <input
-                  className="px-input"
-                  data-testid="rm-new-roadmap-title"
-                  placeholder="Roadmap name…"
-                  aria-label="New roadmap name"
-                  autoFocus
-                  value={rmTitle}
-                  onChange={(e) => setRmTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void addRoadmap(vid!).then((ok) => ok && close());
-                    if (e.key === 'Escape') {
-                      e.stopPropagation();
-                      setCreatingIn(null);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="px-cv-btn px-cv-btn--ink px-cv-btn--sm"
-                  data-testid="rm-create-roadmap"
-                  disabled={busy || rmTitle.trim() === ''}
-                  onClick={() => void addRoadmap(vid!).then((ok) => ok && close())}
-                >
-                  Create
-                </button>
+              <div className="px-cv-rs-newwrap">
+                <div className="px-cv-rs-new" data-testid="rm-roadmap-form">
+                  <input
+                    className="px-input"
+                    data-testid="rm-new-roadmap-title"
+                    placeholder="Roadmap name…"
+                    aria-label="New roadmap name"
+                    autoFocus
+                    value={rmTitle}
+                    onChange={(e) => setRmTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void addRoadmap(vid!).then((ok) => ok && close());
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setCreatingIn(null);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="px-cv-btn px-cv-btn--ink px-cv-btn--sm"
+                    data-testid="rm-create-roadmap"
+                    disabled={busy || rmTitle.trim() === ''}
+                    onClick={() => void addRoadmap(vid!).then((ok) => ok && close())}
+                  >
+                    Create
+                  </button>
+                </div>
+                <TemporaryPick until={tempUntil} today={today} onChange={setTempUntil} testId="rm-new-temp" />
               </div>
             )}
           </div>
@@ -525,6 +623,7 @@ function RoadmapDetail({
   }
 
   const implicit = isImplicitDefaultRoadmap(roadmap);
+  const today = useTodayDate();
 
   // Where it stands within its vision: the current roadmap, an alternate, or archived.
   const standing = roadmapStanding(tree, roadmap);
@@ -539,16 +638,52 @@ function RoadmapDetail({
     if (window.confirm(msg)) void commands.archiveRoadmap(roadmap.id);
   }
   const archivedAt = roadmapArchivedAt(roadmap);
+  // A temporary roadmap (graph/archive.ts): the last day it is live, and how long it has left.
+  const expiresOn = roadmapExpiresOn(roadmap);
+  const expired = isExpiredRoadmap(roadmap, today);
+  /** Another TEMPORARY_ROADMAP_DAYS on top of its date (or of today, if that has gone). */
+  function extend() {
+    if (!expiresOn) return;
+    void commands.setRoadmapExpiry(roadmap.id, addDays(notBefore(expiresOn, today), TEMPORARY_ROADMAP_DAYS));
+  }
+  const term =
+    expiresOn && standing !== 'archived' ? (
+      <span
+        className="px-cv-note-tag px-cv-note-tag--temporary"
+        data-testid="rm-term-tag"
+        title={`Temporary: it is archived, with everything in it, once ${weekdayLabel(expiresOn)} is over`}
+      >
+        <Ic name="clock" />
+        {termLeft(roadmap, today)}
+      </span>
+    ) : null;
+  // A live temporary roadmap says how long it has left, whether it is its vision's
+  // current roadmap or one worked alongside it (switching stays in the ⋯ menu).
   const notice =
-    standing === 'current' ? undefined : (
+    term ? (
+      <>
+        {term}
+        <span className="px-cv-note-t" data-testid="rm-standing-text">
+          Temporary · archived after {weekdayLabel(expiresOn!)}
+        </span>
+        <button type="button" className="px-cv-btn px-cv-btn--sm" data-testid="rm-note-extend" title={`Keep it ${TEMPORARY_ROADMAP_DAYS} days longer`} onClick={extend}>
+          <Ic name="plus" /> {TEMPORARY_ROADMAP_DAYS} days
+        </button>
+        <button type="button" className="px-cv-btn px-cv-btn--sm px-cv-btn--quiet" data-testid="rm-note-expiry" onClick={() => setEditing(true)}>
+          Change…
+        </button>
+      </>
+    ) : standing === 'current' ? undefined : (
       <>
         <span className={`px-cv-note-tag px-cv-note-tag--${standing}`}>
           <Ic name={standing === 'archived' ? 'archive' : 'swap'} />
-          {standing === 'archived' ? 'Archived' : 'Alternate'}
+          {standing === 'archived' ? (expired ? 'Expired' : 'Archived') : 'Alternate'}
         </span>
         <span className="px-cv-note-t" data-testid="rm-standing-text">
           {standing === 'archived'
-            ? `Since ${shortDate(archivedAt!)} · its projects and tasks are in the archive`
+            ? expired && expiresOn
+              ? `Ended ${weekdayLabel(expiresOn)} · its projects and tasks are in the archive`
+              : `Since ${shortDate(archivedAt!)} · its projects and tasks are in the archive`
             : current
               ? `Just viewing · ${vision?.title ?? 'The vision'} works from “${nameOf(current)}”`
               : 'Just viewing'}
@@ -557,17 +692,29 @@ function RoadmapDetail({
           <Ic name="swap" /> Switch to this roadmap
         </button>
         {standing === 'archived' && (
-          <button type="button" className="px-cv-btn px-cv-btn--sm" data-testid="rm-note-restore" title="Bring it back as an alternate roadmap" onClick={() => void commands.restoreRoadmap(roadmap.id)}>
-            Restore
+          <button
+            type="button"
+            className="px-cv-btn px-cv-btn--sm"
+            data-testid="rm-note-restore"
+            title={expired ? `Bring it back as an alternate roadmap, for another ${TEMPORARY_ROADMAP_DAYS} days` : 'Bring it back as an alternate roadmap'}
+            onClick={() => void commands.restoreRoadmap(roadmap.id)}
+          >
+            {restoreLabel(roadmap, today)}
           </button>
         )}
       </>
     );
 
   /** Write only what the Edit dialog changed, one command per field. */
-  function save(values: { title: string; description: string; visionId: string }) {
+  function save(values: { title: string; description: string; visionId: string; expiresOn: IsoDate | null }) {
     if (values.title !== roadmap.title) void commands.rename(roadmap.id, values.title);
-    if (implicit) void commands.setNodeAttributes(roadmap.id, withoutImplicitDefault(roadmap.attributes));
+    // the attribute bag is replaced whole, so its two possible changes go out as ONE write
+    // (a date only moves when it was changed: an expired one left as it is stays as it is)
+    const nextExpiry = values.expiresOn === expiresOn || values.expiresOn === null ? values.expiresOn : notBefore(values.expiresOn, today);
+    if (implicit || nextExpiry !== expiresOn) {
+      const base = implicit ? withoutImplicitDefault(roadmap.attributes) : roadmap.attributes;
+      void commands.setNodeAttributes(roadmap.id, nextExpiry !== expiresOn ? withRoadmapExpiry(base, nextExpiry) : base);
+    }
     if (values.description !== roadmap.description) void commands.setDescription(roadmap.id, values.description);
     // Re-parent onto another vision: the whole subtree re-tints with it.
     if (values.visionId && values.visionId !== roadmap.parent_id) {
@@ -614,7 +761,7 @@ function RoadmapDetail({
             <div className="px-cv-msep" />
             {standing !== 'current' && menuItem({ id: 'rm-menu-switch', icon: 'swap', label: 'Switch to this roadmap…', onClick: onAskSwitch }, close)}
             {standing === 'archived'
-              ? menuItem({ id: 'rm-menu-restore', icon: 'archive', label: 'Restore roadmap', onClick: () => void commands.restoreRoadmap(roadmap.id) }, close)
+              ? menuItem({ id: 'rm-menu-restore', icon: 'archive', label: restoreLabel(roadmap, today, 'Restore roadmap'), onClick: () => void commands.restoreRoadmap(roadmap.id) }, close)
               : menuItem({ id: 'rm-menu-archive', icon: 'archive', label: 'Archive roadmap…', onClick: archive }, close)}
             {menuItem({ id: 'rm-delete', icon: 'trash', label: 'Delete roadmap', danger: true, onClick: remove }, close)}
           </>
@@ -678,6 +825,7 @@ function RoadmapDetail({
         roadmap={roadmap}
         implicit={implicit}
         visions={visions}
+        today={today}
         onClose={() => setEditing(false)}
         onSave={save}
       />
@@ -685,12 +833,13 @@ function RoadmapDetail({
   );
 }
 
-/** Edit a roadmap: its name, what it is for, and which vision owns it. */
+/** Edit a roadmap: its name, what it is for, which vision owns it, and whether it is temporary. */
 function RoadmapDialog({
   open,
   roadmap,
   implicit,
   visions,
+  today,
   onClose,
   onSave,
 }: {
@@ -698,33 +847,39 @@ function RoadmapDialog({
   roadmap: Node;
   implicit: boolean;
   visions: readonly Node[];
+  today: IsoDate;
   onClose: () => void;
-  onSave: (values: { title: string; description: string; visionId: string }) => void;
+  onSave: (values: { title: string; description: string; visionId: string; expiresOn: IsoDate | null }) => void;
 }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [visionId, setVisionId] = useState('');
+  const [expiresOn, setExpiresOn] = useState<IsoDate | null>(null);
   // Re-arm on open only: the node takes a new identity on every sync tick.
   const ref = useRef(roadmap);
   ref.current = roadmap;
-  const edited = useRef(new Set<'title' | 'description' | 'vision'>());
+  const edited = useRef(new Set<'title' | 'description' | 'vision' | 'expiry'>());
   useEffect(() => {
     if (!open) return;
     setTitle(implicit ? '' : ref.current.title);
     setDescription(ref.current.description);
     setVisionId(ref.current.parent_id ?? '');
+    setExpiresOn(roadmapExpiresOn(ref.current));
     edited.current = new Set();
   }, [open, implicit]);
   // A field the user has not changed yet follows the stored roadmap while the
   // dialog is open: a just-written edit can read back stale for a moment as its
   // synced copy replaces the local one. A field the user has typed in is theirs.
+  const storedExpiry = roadmapExpiresOn(roadmap);
   useEffect(() => {
     if (!open) return;
     if (!edited.current.has('title')) setTitle(implicit ? '' : roadmap.title);
     if (!edited.current.has('description')) setDescription(roadmap.description);
     if (!edited.current.has('vision')) setVisionId(roadmap.parent_id ?? '');
-  }, [open, implicit, roadmap.title, roadmap.description, roadmap.parent_id]);
+    if (!edited.current.has('expiry')) setExpiresOn(storedExpiry);
+  }, [open, implicit, roadmap.title, roadmap.description, roadmap.parent_id, storedExpiry]);
   const ok = title.trim() !== '';
+  const archived = isArchivedRoadmap(roadmap);
   const color = visionColorOf(visions.find((v) => v.id === visionId));
   return (
     <Modal
@@ -734,7 +889,7 @@ function RoadmapDialog({
       subtitle={
         implicit
           ? 'Give these direct projects a named roadmap to organize them alongside other roadmaps.'
-          : 'Its name, what it is for, and the vision it belongs to. Moving it re-tints everything under it.'
+          : 'Its name, what it is for, the vision it belongs to, and how long it lasts. Moving it re-tints everything under it.'
       }
       onClose={onClose}
       actions={
@@ -746,7 +901,7 @@ function RoadmapDialog({
             className="px-btn px-btn--primary"
             data-testid="rm-dialog-save"
             disabled={!ok}
-            onClick={() => onSave({ title: title.trim(), description, visionId })}
+            onClick={() => onSave({ title: title.trim(), description, visionId, expiresOn })}
           >
             {implicit ? 'Create roadmap' : 'Save changes'}
           </button>
@@ -775,7 +930,7 @@ function RoadmapDialog({
           }}
         />
       </div>
-      <div className="px-vd-field" style={{ marginBottom: 0 }}>
+      <div className="px-vd-field">
         <label className="px-vd-lbl" htmlFor="rm-d-vision">
           Vision
         </label>
@@ -799,6 +954,25 @@ function RoadmapDialog({
             ))}
           </select>
         </label>
+      </div>
+      <div className="px-vd-field" style={{ marginBottom: 0 }}>
+        <span className="px-vd-lbl">Duration</span>
+        <TemporaryPick
+          until={expiresOn}
+          today={today}
+          testId="rm-dialog-temp"
+          onChange={(v) => {
+            edited.current.add('expiry');
+            setExpiresOn(v);
+          }}
+        />
+        <p className="px-rm-temp-note" data-testid="rm-dialog-temp-note">
+          {expiresOn === null
+            ? 'Permanent: it stays until you archive it.'
+            : archived
+              ? 'It is in the archive now: the new date applies once it is restored.'
+              : `Archived, with everything in it, once ${weekdayLabel(expiresOn)} is over. Restore it any time.`}
+        </p>
       </div>
     </Modal>
   );
@@ -834,6 +1008,9 @@ function SwitchDialog({
   const leaving = current && target && current.id !== target.id ? current : null;
   const gone = leaving ? contentsOf(tree, leaving.id) : null;
   const back = target && isArchivedRoadmap(target) ? contentsOf(tree, target.id) : null;
+  const today = useTodayDate();
+  // a temporary roadmap whose time ran out comes back for a fresh term (graph/archive.ts withRoadmapRestored)
+  const renewed = target && isExpiredRoadmap(target, today) ? defaultRoadmapExpiry(today) : null;
   const stopping = gone ? [...running].filter((id) => gone.ids.has(id)).length : 0;
   const name = target ? nameOf(target) : '';
   const visionName = vision?.title ?? 'its vision';
@@ -880,6 +1057,15 @@ function SwitchDialog({
             <Ic name="swap" />
             <span>
               <b>Its {plural(back.projects, 'project')} and {plural(back.tasks, 'task')} come back</b> from the archive, where you left them.
+            </span>
+          </p>
+        )}
+        {renewed && (
+          <p className="px-rm-switch-row" data-testid="rm-switch-renews">
+            <Ic name="clock" />
+            <span>
+              <b>Its time had run out,</b> so it stays temporary for another {TEMPORARY_ROADMAP_DAYS} days: it is archived again once{' '}
+              {weekdayLabel(renewed)} is over, unless you change the date.
             </span>
           </p>
         )}

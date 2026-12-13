@@ -16,9 +16,19 @@
  *
  * A vision with no (or a stale) choice falls back to its first roadmap that is not
  * archived, in sibling order — so existing data reads as before.
+ *
+ * A TEMPORARY roadmap is an ordinary roadmap with an expiry date: something
+ * personal or short-lived, planned with every tool and tracked like the rest, that
+ * files itself away when its time is up. It is live THROUGH its expiry day; once
+ * that day is over, the expiry sweep archives it (archiveRoadmap) — the same
+ * archive as any other, so its work leaves the lists and Restore brings it back,
+ * for a fresh term when the old one has run out.
+ *
+ *   roadmap attributes.expires_on         the last day it is live (an IsoDate; absent = permanent)
  */
 import type { Node } from '../domain/entities';
-import type { JsonObject, Uuid } from '../domain/primitives';
+import type { IsoDate, JsonObject, Uuid } from '../domain/primitives';
+import { addDays, daysBetween } from '../time/dates';
 import { childrenOf, type TreeIndex } from './tree';
 
 /** Roadmap attribute: when it was archived (an ISO instant). Absent = not archived. */
@@ -47,6 +57,79 @@ export function withRoadmapArchived(attributes: Readonly<Record<string, unknown>
   if (at === null) delete next[ROADMAP_ARCHIVED_KEY];
   else next[ROADMAP_ARCHIVED_KEY] = at;
   return next as JsonObject;
+}
+
+/** Roadmap attribute: the last day a temporary roadmap is live (an IsoDate). Absent = permanent. */
+export const ROADMAP_EXPIRES_KEY = 'expires_on' as const;
+
+/** How long a new temporary roadmap lasts, in days after today, unless given a date. */
+export const TEMPORARY_ROADMAP_DAYS = 7;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The last day `node` (a temporary roadmap) is live, or null for a permanent one. */
+export function roadmapExpiresOn(node: ArchiveFields | undefined | null): IsoDate | null {
+  if (!node || node.node_type !== 'roadmap') return null;
+  const on = node.attributes[ROADMAP_EXPIRES_KEY];
+  return typeof on === 'string' && ISO_DATE.test(on) ? on : null;
+}
+
+/** Whether `node` is a temporary roadmap (one with an expiry date). */
+export function isTemporaryRoadmap(node: ArchiveFields | undefined | null): boolean {
+  return roadmapExpiresOn(node) !== null;
+}
+
+/** The expiry a temporary roadmap gets by default when made on `today`. */
+export function defaultRoadmapExpiry(today: IsoDate): IsoDate {
+  return addDays(today, TEMPORARY_ROADMAP_DAYS);
+}
+
+/**
+ * Days a temporary roadmap has left on `today`: 0 on its last day, negative once
+ * it has expired. Null for a permanent roadmap.
+ */
+export function roadmapDaysLeft(node: ArchiveFields | undefined | null, today: IsoDate): number | null {
+  const on = roadmapExpiresOn(node);
+  return on === null ? null : daysBetween(today, on);
+}
+
+/** Whether a temporary roadmap's time is up on `today` (it is live through its expiry day). */
+export function isExpiredRoadmap(node: ArchiveFields | undefined | null, today: IsoDate): boolean {
+  const on = roadmapExpiresOn(node);
+  return on !== null && today > on;
+}
+
+/** A copy of a roadmap's attributes made temporary until `on`, or permanent (`on` null). */
+export function withRoadmapExpiry(attributes: Readonly<Record<string, unknown>>, on: IsoDate | null): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  if (on === null) delete next[ROADMAP_EXPIRES_KEY];
+  else next[ROADMAP_EXPIRES_KEY] = on;
+  return next as JsonObject;
+}
+
+/**
+ * A roadmap's attributes brought back from the archive on `today`. A temporary
+ * one whose time has run out gets a fresh default term — otherwise the expiry
+ * sweep would archive it again at once. One archived early keeps its date.
+ */
+export function withRoadmapRestored(attributes: Readonly<Record<string, unknown>>, today: IsoDate): JsonObject {
+  const back = withRoadmapArchived(attributes, null);
+  const on = back[ROADMAP_EXPIRES_KEY];
+  return typeof on === 'string' && ISO_DATE.test(on) && today > on ? withRoadmapExpiry(back, defaultRoadmapExpiry(today)) : back;
+}
+
+type ExpiryRow = Pick<Node, 'id' | 'node_type' | 'attributes' | 'deleted_at'>;
+
+/**
+ * The live, unarchived temporary roadmaps whose time is up on `today`: what the
+ * expiry sweep archives. Empty (and cheap) while none has run out.
+ */
+export function expiredRoadmapIds(rows: Iterable<ExpiryRow>, today: IsoDate): Uuid[] {
+  const out: Uuid[] = [];
+  for (const r of rows) {
+    if (r.deleted_at === null && !isArchivedRoadmap(r) && isExpiredRoadmap(r, today)) out.push(r.id);
+  }
+  return out;
 }
 
 /** A copy of a vision's attributes with `roadmapId` as its current roadmap. */
