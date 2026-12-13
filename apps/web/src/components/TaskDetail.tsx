@@ -571,7 +571,7 @@ export function locationOf(node: Node): string {
 
 function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node; facts: FactContext; ctx: CommandContext; onOpenTask: (id: string) => void; onClose: () => void }) {
   const commands = useCommands(ctx);
-  const targets = usePromoteTargets();
+  const targets = usePromoteTargets(node.parent_id);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** The time log, under the row of the Duration token whose "… logged" note opens it. */

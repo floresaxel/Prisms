@@ -72,11 +72,11 @@ describe('the overview', () => {
     expect(o.totals.label).toBeLessThan(100);
   });
 
-  it('counts a project marked complete as done, even with a task left open', () => {
+  it('never counts a project as done by hand: a task left open keeps it open', () => {
     const closed = withNodes({ id: uuid(6), node_type: 'project', title: 'Closed early', parent_id: ids.r1.id, completed_at: T0 }, { id: uuid(7), node_type: 'task', title: 'Left over', parent_id: uuid(6), estimate_minutes: 30 });
     const ov = completionOverview(closed);
-    expect(ov.done.map((p) => p.project.title)).toContain('Closed early');
-    expect(ov.totals.openMinutes).toBe(720 + 150 + 60);
+    expect(ov.done.map((p) => p.project.title)).not.toContain('Closed early');
+    expect(ov.totals.openMinutes).toBe(720 + 150 + 60 + 30);
   });
 
   it('is empty without projects', () => {

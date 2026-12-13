@@ -12,6 +12,7 @@
 import {
   ancestorsOf,
   childrenOf,
+  isProjectComplete,
   projectPhase,
   type Edge,
   type FactContext,
@@ -391,7 +392,8 @@ export function buildProjectsPortfolio(input: {
   for (const p of rawProjects) {
     const shape = buildShape(tree, p.id)!;
     shapeById.set(p.id, shape);
-    const isDone = p.completed_at !== null || (shape.tasks > 0 && shape.openTasks === 0);
+    // Never completed by hand: done once every task is, unless reopened since.
+    const isDone = isProjectComplete(tree, p.id);
     const logged = loggedMinutes?.get(p.id) ?? 0;
     const hasActivity = isDone || shape.tasks - shape.openTasks > 0 || logged > 0 || runningProjects.has(p.id);
     finished.set(p.id, isDone);
@@ -485,8 +487,8 @@ export function buildProjectsPortfolio(input: {
             ? 'ready'
             : 'empty';
 
-    const pct = node.completed_at !== null ? 100 : donePercentLabel(shape);
-    const exactPct = node.completed_at !== null ? 100 : donePercent(shape);
+    const pct = isDone ? 100 : donePercentLabel(shape);
+    const exactPct = isDone ? 100 : donePercent(shape);
     const durationEstimate = readDurationEstimate(node.attributes);
     const span = inferSpan(node, shape, durationEstimate);
     const scheduleHealth = computeScheduleHealth(isDone, span, pct, todayDate);
