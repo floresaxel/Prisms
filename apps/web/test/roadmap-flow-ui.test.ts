@@ -664,6 +664,34 @@ describe('pointing at something', () => {
     expect(cap('o-draft')).not.toContain('px-rf-cap--dim');
   });
 
+  it('lights an outcome the same way: what delivers it and all before, the lines in, and its arrow to the vision', () => {
+    const { ids } = setup();
+    const ink = (testId: string) => screen.getByTestId(testId).querySelector('path')!.getAttribute('stroke');
+    point(screen.getByTestId('rf-cap-o-draft').querySelector('.px-rf-cap-title')!); // Research + Draft act two deliver it
+    expect([ids.p1, ids.p2].map((p) => dim(p.id))).toEqual([false, false]);
+    // what comes after them is not on its way there
+    expect([ids.p3, ids.p4, ids.p5, ids.p6].map((p) => dim(p.id))).toEqual([true, true, true, true]);
+    expect(colour(ids.p1, ids.p2)).toBe(INK);
+    expect(colour(ids.p1, ids.p3)).toBe(FAINT);
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(INK);
+    expect(ink('rf-tovision-o-draft')).toBe(INK);
+    expect(screen.getByTestId('rf-cap-o-draft').className).toContain('px-rf-cap--trace');
+    expect(screen.getByTestId('rf-cap-o-cover').className).toContain('px-rf-cap--dim');
+    expect(readout()).toBe('Draft · delivered by 2 projects');
+    point(screen.getByTestId('rf-cap-o-cover'));
+    expect(readout()).toBe('Cover · nothing delivers it yet');
+    expect(ink('rf-tovision-o-cover')).toBe(INK);
+    fireEvent.pointerLeave(board());
+    expect(readout()).toBe('');
+  });
+
+  it('draws each outcome as a rounded pentagon', () => {
+    setup();
+    const edge = screen.getByTestId('rf-cap-o-draft').querySelector('.px-rf-cap-edge')!;
+    expect(edge.getAttribute('d')).toMatch(/^M .* Q .*Z$/);
+    expect(edge.getAttribute('d')!.match(/Q/g)).toHaveLength(5);
+  });
+
   it('traces the one row it is on, and steps the other rows back', () => {
     const { ids } = setup();
     fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));

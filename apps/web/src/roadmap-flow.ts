@@ -186,6 +186,42 @@ export function curve(sx: number, sy: number, tx: number, ty: number): { d: stri
   };
 }
 
+/**
+ * A polygon with its corners rounded: each corner cut `r` back along both sides (less on a
+ * short side) and joined by a curve through the corner.
+ */
+export function roundedPolygon(pts: readonly (readonly [number, number])[], r: number): string {
+  const n = pts.length;
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i]!;
+    const [px, py] = pts[(i + n - 1) % n]!;
+    const [nx, ny] = pts[(i + 1) % n]!;
+    const lp = Math.hypot(px - x, py - y) || 1;
+    const ln = Math.hypot(nx - x, ny - y) || 1;
+    const rr = Math.min(r, lp / 2, ln / 2);
+    d += `${i ? 'L' : 'M'} ${r1(x + ((px - x) * rr) / lp)} ${r1(y + ((py - y) * rr) / lp)} Q ${x} ${y} ${r1(x + ((nx - x) * rr) / ln)} ${r1(y + ((ny - y) * rr) / ln)} `;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * An outcome on the Structured board: a pentagon, point up, as the outcome marks are,
+ * filling the CAPW × H box (inset half a stroke), corners rounded.
+ */
+export const CAP_SHAPE = roundedPolygon(
+  [
+    [S.CAPW / 2, 1],
+    [S.CAPW - 1, 26],
+    [S.CAPW - 13, S.H - 1],
+    [13, S.H - 1],
+    [1, 26],
+  ],
+  9,
+);
+/** How far in from the box's sides the pentagon's slanted sides are at mid-height, where arrows meet it. */
+export const CAP_INSET = 3;
+
 /** A cubic Bézier's start, two handles and end: x0 y0 x1 y1 x2 y2 x3 y3. */
 export type Cubic = readonly [number, number, number, number, number, number, number, number];
 
@@ -229,6 +265,8 @@ export function chevronsAlong(c: Cubic, gap: number = CHEVRON.GAP): string {
     const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const ux = (b.x - a.x) / l;
     const uy = (b.y - a.y) / l;
+    // a short run's handles cross and the curve doubles back on itself: no chevron points back
+    if (ux * (x3 - x0) + uy * (y3 - y0) <= 0) continue;
     // tip ahead of the point, the two arms swept back either side of the line
     const tx = px + ux * CHEVRON.REACH;
     const ty = py + uy * CHEVRON.REACH;
@@ -611,12 +649,12 @@ export function buildFlow(
     // its outcome: one light continuous curve each, chevrons riding it, an arrowhead at the outcome
     for (const c of lane.members) {
       if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
-      const k = curve(c.x + S.W, c.cy, capX, cap.cy);
+      const k = curve(c.x + S.W, c.cy, capX + CAP_INSET, cap.cy);
       decor.push({ key: `lane-${cap.outcome.id}-${c.id}`, d: k.d, head: k.head, chev: chevronsAlong(k.pts), capId: cap.outcome.id, from: c.id });
     }
     decor.push({
       key: `cap-${cap.outcome.id}`,
-      d: `M ${capX + S.CAPW} ${cap.cy} L ${thX - 7} ${cap.cy}`,
+      d: `M ${capX + S.CAPW - CAP_INSET} ${cap.cy} L ${thX - 7} ${cap.cy}`,
       head: headAt(thX, cap.cy),
       capId: cap.outcome.id,
     });

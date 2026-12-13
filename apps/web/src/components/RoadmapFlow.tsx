@@ -52,6 +52,8 @@ import { loggedText } from '../format';
 import {
   boxOf,
   buildFlow,
+  CAP_INSET,
+  CAP_SHAPE,
   chevronsAlong,
   curve,
   emptyBox,
@@ -150,6 +152,8 @@ type Drag =
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
 
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
+/** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
+const OUTCOME_TRACE = 'outcome:';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
@@ -552,7 +556,41 @@ export function RoadmapFlow({
   const traceId = idle && !multiOn && !chain && !drag && !linkMode ? hover : null;
   const trace = useMemo(() => {
     if (traceId === null) return null;
-    const rest = [...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
+    if (traceId.startsWith(OUTCOME_TRACE)) {
+      // Pointing at an outcome: what delivers it and everything that leads there (never what
+      // comes after), the lines into it, and its arrow to the vision.
+      const oid = traceId.slice(OUTCOME_TRACE.length);
+      const o = outcomes.find((x) => x.id === oid);
+      if (!o) return null;
+      const delivers = flow.cards.filter((c) => c.outcomeId === oid).map((c) => c.id);
+      const before = new Set(delivers);
+      const queue = [...delivers];
+      while (queue.length) {
+        const id = queue.pop()!;
+        for (const l of model.links)
+          if (l.to === id && !before.has(l.from)) {
+            before.add(l.from);
+            queue.push(l.from);
+          }
+      }
+      const projectOf = projectFinder(model.tree, model.byId);
+      const keep = (id: string) => {
+        const p = projectOf(id);
+        return p === null || before.has(p);
+      };
+      const all = traceFrom(model, delivers);
+      const edges = new Set(model.edges.filter((e) => all.edges.has(e.id) && keep(e.predecessor_id) && keep(e.successor_id)).map((e) => e.id));
+      const lit = new Set([...litIds(model, all)].filter(keep));
+      const name = o.name || 'Outcome';
+      return {
+        edges,
+        lit,
+        ahead: new Set(delivers),
+        outcomes: new Set([oid]),
+        text: delivers.length ? `${name} · delivered by ${plural(delivers.length, 'project')}${before.size > delivers.length ? `, ${before.size - delivers.length} more before them` : ''}` : `${name} · nothing delivers it yet`,
+      };
+    }
+    const rest =[...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
     const ids = rest?.kind === 'more' ? rest.hidden : [traceId];
     const node = model.tree.byId.get(rest?.kind === 'more' ? rest.parentId : traceId);
     if (!node) return null;
@@ -571,15 +609,15 @@ export function RoadmapFlow({
           queue.push(l.to);
         }
     }
-    const outcomes = new Set(flow.cards.filter((c) => ahead.has(c.id) && c.outcomeId).map((c) => c.outcomeId!));
+    const reached = new Set(flow.cards.filter((c) => ahead.has(c.id) && c.outcomeId).map((c) => c.outcomeId!));
     return {
       edges,
       lit,
       ahead,
-      outcomes,
+      outcomes: reached,
       text: traceReadout(model, ids, rest ? `${ids.length} more in ${node.title}` : node.title),
     };
-  }, [traceId, model, openModel, flow.cards]);
+  }, [traceId, model, openModel, flow.cards, outcomes]);
   // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
   const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
@@ -974,7 +1012,7 @@ export function RoadmapFlow({
         const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
         if (!a || !cap) continue;
         const ink = flow.crit.outcomes.has(cap.outcome.id) ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)';
-        const k = curve(a.x + a.w, a.y + hy, sflow.capX, cap.cy + offY);
+        const k = curve(a.x + a.w, a.y + hy, sflow.capX + CAP_INSET, cap.cy + offY);
         out += `<path d="${k.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path class="px-rf-chevrons" d="${chevronsAlong(k.pts)}" stroke="${ink}"/><path d="${k.head}" fill="${ink}"/>`;
       }
     return out;
@@ -1637,7 +1675,7 @@ export function RoadmapFlow({
       const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
       const by = b ? b.cy : d.y;
       // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
-      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
+      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
@@ -1858,12 +1896,17 @@ export function RoadmapFlow({
                     .join(' ')}
                   data-testid={`rf-cap-${c.outcome.id}`}
                   data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
+                  data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
                   style={{ left: c.x, top: c.y }}
                   onClick={() => {
                     setSel({ kind: 'outcome', id: c.outcome.id });
                     setMulti([]);
                   }}
                 >
+                  <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
+                    <path className="px-rf-cap-halo" d={CAP_SHAPE} />
+                    <path className="px-rf-cap-edge" d={CAP_SHAPE} />
+                  </svg>
                   <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</span>
                   <span className="px-rf-cap-meta">
                     {c.count === 0 && <Warn size={11} />}

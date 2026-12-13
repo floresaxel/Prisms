@@ -3970,7 +3970,6 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-chevrons { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .px-rf-decor path { transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
 /* pointing at a project lights the outcomes on its path to the right */
-.px-rf-cap--trace { border-color: var(--px-rf-ink); box-shadow: 0 0 0 .5px var(--px-rf-ink); background: var(--px-surface); }
 .px-rf-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 
 .px-rf-card, .px-rf-fcard { position: absolute; }
@@ -4062,33 +4061,46 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-fcard:hover .px-rf-handle, .px-rf-fcard.px-rf-card--sel .px-rf-handle { transform: scale(1); }
 .px-rf-board--linking .px-rf-port, .px-rf-board--linking .px-rf-handle { opacity: 0; }
 
-.px-rf-cap { position: absolute; width: 128px; height: 76px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--px-border-2); border-radius: 10px; background: var(--px-surface-2); font: inherit; color: var(--px-text); text-align: left; cursor: pointer; }
-.px-rf-cap:hover { border-color: var(--px-faint); }
-.px-rf-cap--sel { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); background: var(--px-surface); }
+/* An outcome is a pentagon, point up, corners rounded (CAP_SHAPE in roadmap-flow.ts): the
+   button is only its box; the shape is an SVG under the text, styled through --cap-*. */
+.px-rf-cap { --cap-fill: var(--px-surface-2); --cap-stroke: var(--px-border-2); --cap-w: 1px; --cap-dash: none; position: absolute; width: 128px; height: 76px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 23px 14px 7px; border: 0; background: none; font: inherit; color: var(--px-text); text-align: center; cursor: pointer; transition: opacity 150ms; }
+.px-rf-cap:focus-visible { outline: none; --cap-stroke: var(--px-rf-sel); --cap-w: 2px; }
+.px-rf-cap-shape { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.px-rf-cap-edge { fill: var(--cap-fill); stroke: var(--cap-stroke); stroke-width: var(--cap-w); stroke-dasharray: var(--cap-dash); stroke-linejoin: round; transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
+.px-rf-cap-halo { fill: none; stroke: none; }
+.px-rf-cap > span { position: relative; }
+/* :where keeps hover as weak as a class, so every state below wins over it */
+.px-rf-cap:where(:hover) { --cap-stroke: var(--px-faint); }
+/* pointing at it, or at a project whose path reaches it */
+.px-rf-cap--trace { --cap-stroke: var(--px-rf-ink); --cap-w: 1.75px; --cap-fill: var(--px-surface); }
+.px-rf-cap--sel { --cap-stroke: var(--px-rf-sel); --cap-w: 2.5px; --cap-fill: var(--px-surface); }
 .px-rf-cap--dim { opacity: .42; }
-.px-rf-cap--warn { border-style: dashed; border-color: var(--px-rf-amber-line); background: var(--px-rf-amber-bg); }
-.px-rf-cap-title { display: block; height: 30px; overflow: hidden; font-size: 12px; line-height: 15px; font-weight: 600; }
-.px-rf-cap-meta { display: flex; align-items: center; gap: 5px; margin-top: auto; font-size: 11px; color: var(--px-text-dim); }
+.px-rf-cap--warn { --cap-stroke: var(--px-rf-amber-line); --cap-dash: 4 3; --cap-fill: var(--px-rf-amber-bg); }
+.px-rf-cap-title { display: block; max-width: 100%; height: 30px; overflow: hidden; font-size: 12px; line-height: 15px; font-weight: 600; }
+.px-rf-cap-meta { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: auto; font-size: 10.5px; color: var(--px-text-dim); white-space: nowrap; }
 .px-rf-cap--warn .px-rf-cap-meta { color: var(--px-rf-amber-ink); }
 /* a project's dot dragged onto it: let go and the project delivers this outcome */
-.px-rf-cap--target { border: 1.5px dashed var(--px-rf-sel); background: var(--px-rf-sel-bg); opacity: 1; }
+.px-rf-cap--target { --cap-stroke: var(--px-rf-sel); --cap-w: 1.5px; --cap-dash: 5 4; --cap-fill: var(--px-rf-sel-bg); opacity: 1; }
 
 /* The critical path. A flagged project glows (and wears a bolt); every project before it glows
    more softly, and the links between them glow along their length. A flagged outcome glows
    too, with the arrows into it and its arrow into the vision. Breathing like the vision's
    glow (opacity only, on its own layer). */
-.px-rf-card--crit::after, .px-rf-cap--crit::after, .px-rf-group--crit::after { content: ''; position: absolute; inset: -1.5px; border-radius: 11.5px; pointer-events: none; box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .22), 0 0 8px 0 rgba(var(--px-rf-crit-rgb), .32), 0 0 18px 3px rgba(var(--px-rf-crit-rgb), .1); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
-.px-rf-card--crit-flag::after, .px-rf-cap--crit::after, .px-rf-group--crit::after { box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .35), 0 0 10px 1px rgba(var(--px-rf-crit-rgb), .5), 0 0 26px 6px rgba(var(--px-rf-crit-rgb), .2); }
+.px-rf-card--crit::after, .px-rf-group--crit::after { content: ''; position: absolute; inset: -1.5px; border-radius: 11.5px; pointer-events: none; box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .22), 0 0 8px 0 rgba(var(--px-rf-crit-rgb), .32), 0 0 18px 3px rgba(var(--px-rf-crit-rgb), .1); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
+.px-rf-card--crit-flag::after, .px-rf-group--crit::after { box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .35), 0 0 10px 1px rgba(var(--px-rf-crit-rgb), .5), 0 0 26px 6px rgba(var(--px-rf-crit-rgb), .2); }
 .px-rf-group--crit::after { inset: -1px; border-radius: 15px; }
 /* stepping back with the rest while something else is traced or selected */
 .px-rf-card--dim.px-rf-card--crit::after { animation: none; opacity: .3; }
 .px-rf-card--crit .px-rf-body { border-color: rgba(var(--px-rf-crit-rgb), .55); }
 .px-rf-card--crit-flag .px-rf-body { border-color: var(--px-rf-crit); box-shadow: 0 0 0 .5px var(--px-rf-crit), var(--px-shadow); }
-.px-rf-cap--crit { border-color: var(--px-rf-crit); box-shadow: 0 0 0 .5px var(--px-rf-crit); }
+.px-rf-cap--crit { --cap-stroke: var(--px-rf-crit); --cap-w: 1.5px; }
+/* a critical outcome's pentagon glows: a blurred copy of its outline, breathing */
+.px-rf-cap--crit .px-rf-cap-halo { stroke: var(--px-rf-crit); stroke-width: 7px; stroke-linejoin: round; filter: blur(4px); animation: px-crit-cap 3.2s ease-in-out infinite alternate; will-change: opacity; }
+@keyframes px-crit-cap { from { opacity: .25; } to { opacity: .6; } }
 .px-rf-group--crit { border-color: var(--px-rf-crit); }
 /* selection keeps its own ring */
 .px-rf-card--sel.px-rf-card--crit .px-rf-body { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel), var(--px-shadow-pop); }
-.px-rf-cap--sel.px-rf-cap--crit { border-color: var(--px-rf-sel); box-shadow: 0 0 0 2px var(--px-rf-sel); }
+.px-rf-cap--sel.px-rf-cap--crit { --cap-stroke: var(--px-rf-sel); --cap-w: 2.5px; }
 .px-rf-group--sel.px-rf-group--crit { border-color: var(--px-rf-sel); }
 .px-rf-crit-glow { fill: none; stroke: var(--px-rf-crit); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: .22; filter: blur(2.5px); animation: px-crit-line 3.2s ease-in-out infinite alternate; will-change: opacity; }
 @keyframes px-crit-line { from { opacity: .12; } to { opacity: .3; } }
@@ -4106,7 +4118,9 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-crit-toggle[aria-checked='true'] .px-rf-sw { background: var(--px-rf-crit); }
 .px-rf-crit-toggle[aria-checked='true'] .px-rf-sw::after { left: 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .px-rf-card--crit::after, .px-rf-cap--crit::after, .px-rf-group--crit::after { animation: none; opacity: .85; }
+  .px-rf-card--crit::after, .px-rf-group--crit::after { animation: none; opacity: .85; }
+  .px-rf-cap--crit .px-rf-cap-halo { animation: none; opacity: .45; }
+  .px-rf-cap-edge { transition: none; }
   .px-rf-crit-glow { animation: none; opacity: .22; }
   .px-rf-critmark { animation: none; }
 }
