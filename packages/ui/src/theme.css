@@ -1777,6 +1777,8 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-row-pin:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
 .px-row-pin--on, .px-row-pin--on:hover { opacity: 1; color: var(--px-blue); background: var(--px-blue-bg); }
 .px-row-pin--on svg { fill: currentColor; }
+/* the universal pin keeps the Details card's pentagon: an outline round a solid core, not a filled blob */
+.px-row-pin--universal svg { fill: none; }
 .px-tag .px-ic { width: 12px; height: 12px; }
 
 /* a header chip that does something (My Day's "N blocked" opens the Blocked list) */
@@ -5187,7 +5189,8 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
 
 /* the dock: how you look at it, and what you add */
 .px-cv-dock { left: 50%; bottom: 14px; transform: translateX(-50%); }
-.px-cv--sheet .px-cv-dock { left: calc((214px + 100% - 386px) / 2); }
+/* with the sheet open, centred between the left edge and the zoom island beside the sheet */
+.px-cv--sheet .px-cv-dock { left: calc((100% - 586px) / 2); }
 .px-cv-views button { width: 34px; padding: 0; justify-content: center; }
 .px-cv-views button[aria-checked='true'] { width: auto; padding: 0 11px 0 9px; }
 .px-cv-views button span { display: none; }
@@ -5200,15 +5203,25 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
   .px-cv-dock .px-cv-btn:not(.px-cv-btn--ink) span { display: none; }
 }
 
-/* bottom left: where you are */
-.px-cv-zoom { left: 14px; bottom: 14px; gap: 2px; }
+/* bottom right: where you are (beside the details sheet while it is open) */
+.px-cv-zoom { right: 14px; bottom: 14px; gap: 2px; }
 .px-cv-z { min-width: 46px; height: 30px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; font: 500 12px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); text-align: center; cursor: pointer; }
 .px-cv-z:hover { background: var(--px-surface-2); color: var(--px-ink); }
-.px-cv-mmisl { left: 14px; bottom: 70px; height: auto; padding: 6px; animation: px-cv-rise .22s var(--px-cv-ease); }
+/* the minimap fades in while you move around (or stays, with its switch) */
+.px-cv-mmisl {
+  right: 14px; bottom: 70px; height: auto; padding: 6px;
+  opacity: 0; transform: translateY(6px); visibility: hidden; pointer-events: none;
+  transition: right .32s var(--px-cv-ease), opacity .28s, transform .28s var(--px-cv-ease), visibility 0s .28s;
+}
+.px-cv-mmisl[data-shown='true'] {
+  opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+  transition: right .32s var(--px-cv-ease), opacity .16s, transform .22s var(--px-cv-ease), visibility 0s;
+}
+.px-cv--sheet .px-cv-zoom, .px-cv--sheet .px-cv-mmisl { right: 400px; }
+/* its radius is RoadmapMinimap's MM_R; the view rectangle sets its own corners to stay inside it */
 .px-cv-mm { position: relative; overflow: hidden; border-radius: 9px; background: #f7f8fa; cursor: pointer; }
 .px-cv-mm svg { display: block; }
 .px-cv-mm-vp { position: absolute; box-sizing: border-box; border: 1.5px solid var(--px-accent); border-radius: 3px; background: rgba(36,89,230,.06); pointer-events: none; }
-@keyframes px-cv-rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* popovers hang from their island */
 .px-cv-popwrap { position: relative; display: flex; align-items: center; }
@@ -5259,6 +5272,10 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
 .px-cv-note-tag--alternate { background: color-mix(in srgb, var(--px-door) 12%, transparent); color: var(--px-accent); }
 .px-cv-note-tag--archived { background: var(--px-surface-2); color: var(--px-ink); }
 .px-cv-note-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+/* never wider than the canvas: the text gives way (ellipsis) before a button is cut off */
+.px-cv-note { max-width: calc(100% - 28px); }
+.px-cv-note > .px-cv-note-tag, .px-cv-note > .px-cv-btn { flex: none; }
+.px-cv-note > .px-cv-note-t { flex: 0 1 auto; min-width: 0; }
 .px-cv--note .px-rf-scroll, .px-cv--note .px-cv-other { padding-top: 112px; }
 /* the "switch, or just view?" dialog */
 .px-rm-switch { display: flex; flex-direction: column; gap: 10px; }
@@ -5276,6 +5293,23 @@ button.px-cv-stats .px-ic { width: 14px; height: 14px; margin-left: -6px; color:
 .px-cv-rs-new { display: flex; gap: 6px; padding: 4px 8px 8px; }
 .px-cv-rs-new .px-input { flex: 1 1 auto; min-width: 0; height: 32px; }
 .px-cv-rs-new .px-cv-btn { height: 32px; }
+.px-cv-rs-newwrap .px-rm-temp { padding: 0 8px 8px; }
+
+/* a temporary roadmap (graph/archive.ts): archived once its last day is over */
+.px-rm-temp { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; }
+.px-rm-temp-tg { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px 0 9px; border: 1px solid var(--px-border); border-radius: 999px; background: var(--px-surface); font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-text-dim); cursor: pointer; transition: background .14s, border-color .14s, color .14s; }
+.px-rm-temp-tg .px-ic { width: 14px; height: 14px; }
+.px-rm-temp-tg .px-cv-sw { margin-left: 2px; }
+.px-rm-temp-tg:hover { border-color: var(--px-border-2); color: var(--px-ink); }
+.px-rm-temp-tg[aria-pressed='true'] { border-color: var(--px-amber-brd); background: var(--px-amber-bg); color: #7a3e00; }
+.px-rm-temp-tg[aria-pressed='true'] > .px-cv-sw { background: var(--px-amber); }
+.px-rm-temp-until { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--px-text-dim); }
+.px-rm-temp-until .px-input { height: 28px; min-width: 0; width: auto; padding: 0 8px; font-size: 12.5px; }
+.px-rm-temp-note { margin: 7px 0 0; font-size: 12.5px; color: var(--px-text-dim); }
+.px-rm-empty .px-rm-temp { margin: -4px 0 0; }
+.px-cv-rs-tag--temporary { display: inline-flex; align-items: center; gap: 4px; background: var(--px-amber-bg); color: #7a3e00; }
+.px-cv-rs-tag--temporary .px-ic { width: 11px; height: 11px; }
+.px-cv-note-tag--temporary { background: var(--px-amber-bg); color: #7a3e00; }
 .px-cv-rs-foot { display: flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 4px 2px; border-top: 1px solid var(--px-border); }
 .px-cv-rs-count { flex: 1 1 auto; padding-left: 4px; font-size: 11.5px; color: var(--px-faint); }
 
@@ -5387,7 +5421,10 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 
 @media (prefers-reduced-motion: reduce) {
   .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
-  .px-cv-pop, .px-cv-pick, .px-cv-mmisl, .px-rf-mstick, .px-spick-pop { animation: none; }
+  .px-cv-pop, .px-cv-pick, .px-rf-mstick, .px-spick-pop { animation: none; }
+  .px-cv-mmisl, .px-cv-mmisl[data-shown='true'] { transform: none; }
+  .px-cv-mmisl { transition: opacity .16s, visibility 0s .16s; }
+  .px-cv-mmisl[data-shown='true'] { transition: opacity .16s, visibility 0s; }
   .px-rf-card--ms::before { animation: none; opacity: .85; }
 }
 

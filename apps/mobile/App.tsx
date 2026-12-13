@@ -13,7 +13,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { PowerSyncContext } from '@powersync/react';
 import type { PowerSyncDatabase } from '@powersync/react-native';
-import { clearReadCaches, PrismsDataProvider, useHabitAutoComplete, type CommandContext, type CommandRejection } from '@prisms/ui';
+import { clearReadCaches, PrismsDataProvider, useHabitAutoComplete, useRoadmapExpiry, type CommandContext, type CommandRejection } from '@prisms/ui';
 
 import { getSession, signOut, type SessionUser } from './src/auth';
 import { getDeviceId, loadDeviceId } from './src/device';
@@ -98,6 +98,7 @@ function AuthedApp({ user, onSignOut }: { user: SessionUser; onSignOut: () => vo
           </View>
         )}
         <HabitAutoComplete ctx={ctx} />
+        <RoadmapExpiry ctx={ctx} />
         <NavigationContainer theme={navTheme}>
           <Tab.Navigator
             screenOptions={{
@@ -139,6 +140,12 @@ function AuthedApp({ user, onSignOut }: { user: SessionUser; onSignOut: () => vo
 /** A habit whose time goal the clock meets checks itself off (inside the data provider). */
 function HabitAutoComplete({ ctx }: { ctx: CommandContext }) {
   useHabitAutoComplete(ctx);
+  return null;
+}
+
+/** A temporary roadmap whose last day is over files itself in the archive (graph/archive.ts). */
+function RoadmapExpiry({ ctx }: { ctx: CommandContext }) {
+  useRoadmapExpiry(ctx);
   return null;
 }
 

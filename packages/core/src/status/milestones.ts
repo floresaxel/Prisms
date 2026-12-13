@@ -122,17 +122,42 @@ export function withRoadmapMilestones(
 
 /**
  * A project is complete iff it has at least one live non-obsolete task
- * descendant and every such task has `completed_at !== null`.
+ * descendant and every such task has `completed_at !== null` — never by hand.
+ * Reopened by hand (`attributes.reopened_at`, see phase.ts), it stays open even
+ * at 100% until a task is completed after the reopen.
  */
 export function isProjectComplete(tree: TreeIndex, projectId: Uuid): boolean {
+  return projectTasksComplete(tree.byId.get(projectId), descendantsOf(tree, projectId));
+}
+
+/** `isProjectComplete` over the project's descendants (non-tasks and obsolete tasks are skipped). */
+export function projectTasksComplete(project: Node | undefined, descendants: readonly Node[]): boolean {
   let taskCount = 0;
-  for (const node of descendantsOf(tree, projectId)) {
+  let lastDone = -Infinity;
+  for (const node of descendants) {
     if (node.node_type !== 'task') continue;
     if (node.completion_disposition === 'obsolete') continue;
     taskCount += 1;
     if (node.completed_at === null) return false;
+    lastDone = Math.max(lastDone, Date.parse(node.completed_at));
   }
-  return taskCount > 0;
+  if (taskCount === 0) return false;
+  const reopened = project ? projectReopenedAt(project) : null;
+  return reopened === null || lastDone > reopened;
+}
+
+/**
+ * Reopening a complete project by hand stamps this attribute (an ISO instant);
+ * the project then stays open until a task is completed after that moment.
+ */
+export const PROJECT_REOPENED_AT = 'reopened_at';
+
+/** When the project was last reopened by hand (epoch ms), or null. */
+export function projectReopenedAt(project: Pick<Node, 'attributes'>): number | null {
+  const raw = (project.attributes as Record<string, unknown> | null | undefined)?.[PROJECT_REOPENED_AT];
+  if (typeof raw !== 'string') return null;
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? null : ms;
 }
 
 /** Evaluates all Roadmap Milestones for one roadmap against the live tree and dependency edges. */

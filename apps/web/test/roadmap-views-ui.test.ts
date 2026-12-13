@@ -48,8 +48,8 @@ describe('Order (the default)', () => {
     expect(step(2)).toEqual([expect.stringContaining('Draft act two'), expect.stringContaining('Revise act one')]);
     expect(step(3)).toEqual([expect.stringContaining('Beta readers')]);
     expect(step(4)).toEqual([expect.stringContaining('Final draft')]);
-    expect(screen.getByTestId('rm-step-1').textContent).toContain('Level 1 First');
-    expect(screen.getByTestId('rm-step-4').textContent).toContain('Level 4 Last');
+    expect(screen.getByTestId('rm-step-1').textContent).toContain('Phase 1 First');
+    expect(screen.getByTestId('rm-step-4').textContent).toContain('Phase 4 Last');
     const free = screen.getByTestId('rm-order-free');
     expect(free.textContent).toContain('Any time');
     expect(free.textContent).toContain('Writing habit');
@@ -92,6 +92,25 @@ describe('Order (the default)', () => {
 });
 
 describe('Mind map', () => {
+  it('lights a branch only while the pointer is on it', () => {
+    mount();
+    fireEvent.click(screen.getByTestId('rm-view-map'));
+    const focused = () => screen.getByTestId('rm-map').className.includes('px-rm-map--focus');
+    const card = screen.getByTestId(`rm-map-${ids.p2.id}`);
+    fireEvent.mouseEnter(card);
+    expect(focused()).toBe(true);
+    // off the card into the map's empty space: the branch goes dark again
+    fireEvent.mouseLeave(card);
+    expect(focused()).toBe(false);
+    // its twigs light the same branch, and let go of it too
+    const twig = screen.getByTestId(`rm-twig-${ids.t3.id}`);
+    fireEvent.mouseEnter(twig);
+    expect(focused()).toBe(true);
+    expect(screen.getByTestId(`rm-map-${ids.p3.id}`).className).toContain('px-rm-card--dim');
+    fireEvent.mouseLeave(twig);
+    expect(focused()).toBe(false);
+  });
+
   it('puts the roadmap in the middle and every project round it, with its twigs', () => {
     mount();
     fireEvent.click(screen.getByTestId('rm-view-map'));

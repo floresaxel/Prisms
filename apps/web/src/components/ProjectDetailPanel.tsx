@@ -24,6 +24,7 @@ import {
   childrenOf,
   initialSortOrder,
   sortOrderBetween,
+  PROJECT_REOPENED_AT,
   type Edge,
   type Node,
   type TreeIndex,
@@ -403,7 +404,14 @@ function ProjectDetailBody({
     });
   }
 
-  const done = project.node.completed_at !== null;
+  // Never completed by hand: done once every task is done (isProjectComplete).
+  const done = project.standing === 'done';
+  /** Reopen by hand: open again (and assignable) even at 100%, until a task is completed after this. */
+  const reopen = () => {
+    patchAttrs((base) => ({ ...base, [PROJECT_REOPENED_AT]: new Date().toISOString() }));
+    // a project checked off by hand before completion was automatic
+    if (project.node.completed_at !== null) run(() => commands.uncheck(project.id));
+  };
   const tag = STANDING_TAG[project.standing];
   const dueRel = relativeDueText(project.span.end, todayDate, project.standing === 'done');
   const overdue = dueRel !== null && dueRel.endsWith('overdue');
@@ -1115,18 +1123,17 @@ function ProjectDetailBody({
             Clocked in
           </span>
         )}
-        <button
-          type="button"
-          className="px-btn"
-          data-testid="pj-detail-complete"
-          onClick={() => run(() => (done ? commands.uncheck(project.id) : commands.checkOff(project.id)))}
-        >
-          {done ? 'Reopen' : (
-            <>
-              <Ic name="check" /> Complete
-            </>
-          )}
-        </button>
+        {done && (
+          <button
+            type="button"
+            className="px-btn"
+            data-testid="pj-detail-reopen"
+            title="Open it again so tasks can be assigned to it — it completes itself when its tasks are all done"
+            onClick={reopen}
+          >
+            Reopen
+          </button>
+        )}
         <button type="button" className="px-btn px-btn--primary" data-testid="pj-detail-done" onClick={onClose}>
           Ok
         </button>

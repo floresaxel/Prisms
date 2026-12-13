@@ -4,11 +4,14 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { usePowerSync, useQuery } from '@powersync/react';
+import { usePowerSync, useQuery, useStatus } from '@powersync/react';
 import {
   addDays,
   ancestorsOf,
+  isProjectComplete,
   asEpochMillis,
+  expiredRoadmapIds,
+  roadmapExpiresOn,
   buildTreeIndex,
   blockingMilestonesForTask,
   bucketDate,
@@ -781,16 +784,30 @@ export interface PromoteTarget {
   type: 'project' | 'milestone';
 }
 
-/** Valid parents for a promoted activity (I1: a task's parent is a project or milestone). */
-export function usePromoteTargets(): PromoteTarget[] {
+/**
+ * Valid parents for a promoted activity (I1: a task's parent is a project or milestone).
+ * A complete project (every task done, not reopened — isProjectComplete) is left
+ * out, with its milestones, so nothing new is assigned to it. `keepId` keeps one
+ * target in anyway: the parent a task already has, so its picker still names it.
+ */
+export function usePromoteTargets(keepId?: string | null): PromoteTarget[] {
   const tree = useNodeTree();
   return useMemo(() => {
+    const complete = new Map<string, boolean>();
+    const isComplete = (projectId: string) => {
+      let c = complete.get(projectId);
+      if (c === undefined) complete.set(projectId, (c = isProjectComplete(tree, projectId)));
+      return c;
+    };
     const out: PromoteTarget[] = [];
     for (const n of tree.byId.values()) {
-      if (n.node_type === 'project' || n.node_type === 'milestone') out.push({ id: n.id, title: n.title, type: n.node_type });
+      if (n.node_type !== 'project' && n.node_type !== 'milestone') continue;
+      const project = n.node_type === 'project' ? n : ancestorsOf(tree, n.id).find((a) => a.node_type === 'project');
+      if (n.id !== keepId && project && isComplete(project.id)) continue;
+      out.push({ id: n.id, title: n.title, type: n.node_type });
     }
     return out.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1));
-  }, [tree]);
+  }, [tree, keepId]);
 }
 
 /** Minutes left until the next day-reset (§7.2), using the user's settings. */
@@ -1236,6 +1253,66 @@ export function useHabitAutoComplete(ctx: CommandContext): void {
       void commands.checkOffHabit({ habitId: view.habit.id, occurrenceDate: today });
     }
   }, [habits, hydrated, factContext, now, commands]);
+}
+
+/** How often the day is read again: it can turn over while the app is open. */
+const DAY_TICK_MS = 60_000;
+
+/**
+ * The user's day (their timezone and day-reset hour), the one every list goes by.
+ * Re-reads it once a minute, so a screen moves on when the day turns over.
+ */
+function useToday(): IsoDate {
+  const { factContext } = usePrismsData();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), DAY_TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+  return factContext.today(asEpochMillis(now));
+}
+
+/** How long the expiry sweep waits on a device that cannot sync before it trusts what it has. */
+const EXPIRY_OFFLINE_GRACE_MS = 30_000;
+
+/**
+ * The expiry sweep (graph/archive.ts): a temporary roadmap whose last day is over
+ * is archived — when the app opens, and when the day turns over while it is open.
+ * Mounted once in the app shell, so it runs on every screen.
+ *
+ * It waits for this session's first sync (or, offline, a short grace): judged from
+ * what was on this device before, a roadmap extended on another device would be
+ * archived — and its new date written over — before the extension arrived. Each
+ * roadmap is swept once per expiry date: a rejected archive is not retried in a
+ * loop, while one extended and then run out again is swept again.
+ */
+export function useRoadmapExpiry(ctx: CommandContext): void {
+  const { factContext } = usePrismsData();
+  const hydrated = useIsHydrated();
+  const status = useStatus();
+  const commands = useCommands(ctx);
+  const today = useToday();
+  const [openedAt] = useState(() => Date.now());
+  const [graceOver, setGraceOver] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setGraceOver(true), EXPIRY_OFFLINE_GRACE_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const syncedSinceOpen = (status.lastSyncedAt?.getTime() ?? 0) >= openedAt;
+  const fresh = syncedSinceOpen || (graceOver && !status.connected);
+  const swept = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!hydrated || !fresh) return;
+    // the live tree: an archived roadmap is not in it, so only the unarchived are judged
+    const due = expiredRoadmapIds(factContext.tree.byId.values(), today).filter((id) => {
+      const key = `${id}|${roadmapExpiresOn(factContext.tree.byId.get(id))}`;
+      if (swept.current.has(key)) return false;
+      swept.current.add(key);
+      return true;
+    });
+    if (due.length > 0) void commands.expireRoadmaps();
+  }, [hydrated, fresh, factContext, today, commands]);
 }
 
 /**

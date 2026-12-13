@@ -9,7 +9,7 @@
  * started, then the ones with no tasks yet. Finished projects leave the groups
  * and are listed once, at the bottom.
  */
-import { ancestorsOf, childrenOf, type Node, type StepsByTask, type TreeIndex } from '@prisms/core';
+import { ancestorsOf, childrenOf, isProjectComplete, type Node, type StepsByTask, type TreeIndex } from '@prisms/core';
 
 import { buildShape, donePercent, donePercentLabel } from './vision-shape';
 
@@ -73,9 +73,14 @@ export function projectProgress(tree: TreeIndex, project: Node, steps?: StepsByT
   const shape = buildShape(tree, project.id, steps);
   const tasks = shape?.tasks ?? 0;
   const openTasks = shape?.openTasks ?? 0;
-  // a project marked complete counts as done even if it still holds an open task
-  const state: ProgressState =
-    project.completed_at !== null || (tasks > 0 && openTasks === 0) ? 'done' : tasks === 0 ? 'empty' : tasks === openTasks ? 'todo' : 'active';
+  // done only when every task is (and it wasn't reopened since) — never by hand
+  const state: ProgressState = isProjectComplete(tree, project.id)
+    ? 'done'
+    : tasks === 0
+      ? 'empty'
+      : tasks === openTasks
+        ? 'todo'
+        : 'active';
   return {
     project,
     vision: ancestorsOf(tree, project.id).find((a) => a.node_type === 'vision') ?? null,

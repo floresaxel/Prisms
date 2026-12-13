@@ -4,7 +4,7 @@
  *
  * Two layouts over the same roadmap (see roadmap-flow.ts), switched in place:
  *
- *   Structured  one row per outcome, one column per level. Drag a card up or
+ *   Structured  one row per outcome, one column per phase. Drag a card up or
  *               down to change its outcome, or drag its dot onto an outcome; drag
  *               a card's dot onto another card to say which comes first.
  *               Columns follow from the links. A card
@@ -30,7 +30,7 @@
  * vision (outcome rings, counts, warnings, the display menu, top right), how you
  * look at it and what you add (the dock: views, layout, + Project / Outcome /
  * Milestone, the link tool), and where you are (zoom and the minimap, bottom
- * left). Milestones stand on the board as gates after the level their projects
+ * right). Milestones stand on the board as gates after the phase their projects
  * end on. Keys: P, O, M add; L links; F fits; 0, + and − zoom.
  *
  * The details sheet slides in over the right edge for whatever is selected: a
@@ -84,6 +84,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { pentagonPath } from './ProjectDot';
+import { RoadmapMinimap } from './RoadmapMinimap';
 import { SearchPick, type SearchPickOption } from './SearchPick';
 import { skipMotion } from './pageSwap';
 import { useTabSwap } from './tabSwap';
@@ -103,7 +104,7 @@ const VIEW_TABS: readonly { value: RoadmapView; label: string; icon: 'flow' | 'o
 ];
 /** The canvas's insets: what the islands cover along the top and the bottom, and the details sheet's width. */
 const INSET = { T: 64, B: 76, SHEET: 400 } as const;
-/** The band between the level headers and the first row that milestone flags stand in; one more per stacked flag. */
+/** The band between the phase headers and the first row that milestone flags stand in; one more per stacked flag. */
 const GATE_BAND = 34;
 const GATE_STACK = 24;
 /** Structured <-> Free flow: how long the cards glide, as the canvas mockup has it. */
@@ -842,7 +843,7 @@ export function RoadmapFlow({
       ),
     );
     await Promise.all(writes);
-    say('Lined up like Structured: one row per outcome, one column per level.');
+    say('Lined up like Structured: one row per outcome, one column per phase.');
   };
 
   // --- inline rename (free flow) ----------------------------------------------------------
@@ -889,12 +890,12 @@ export function RoadmapFlow({
       });
     writeFlowLayout(l);
     dragRef.current = null;
-    say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per level. Your free-flow spots are kept.');
+    say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
   };
 
   // --- milestones as gates (Structured) ------------------------------------------------------
-  // A milestone stands between levels: after the last level any of its projects is in. Its
-  // flag waits in a band between the level headers and the first row; the rows move down
+  // A milestone stands between phases: after the last phase any of its projects is in. Its
+  // flag waits in a band between the phase headers and the first row; the rows move down
   // to make room (`offY`), and flags at the same gate stack.
   const gates = useMemo(() => {
     const out: { m: RoadmapMilestoneModel; x: number; stack: number }[] = [];
@@ -1273,7 +1274,7 @@ export function RoadmapFlow({
       if (!lane) return;
       const target = lane.id === NONE_LANE ? null : lane.id;
       if ((card(d.id)?.outcomeId ?? null) === target) {
-        say('Levels come from the links. Drag a card’s blue dot onto another card to change the order.');
+        say('Phases come from the links. Drag a card’s blue dot onto another card to change the order.');
         return;
       }
       if (!msMode) pick(d.id);
@@ -1636,7 +1637,7 @@ export function RoadmapFlow({
                 const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
                 return (
                   <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
-                    Level {i + 1}
+                    Phase {i + 1}
                     <span>{plural(n, 'project')}</span>
                   </div>
                 );
@@ -1761,7 +1762,7 @@ export function RoadmapFlow({
                     type="button"
                     className="px-rf-body"
                     aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
-                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `level ${c.step}`}, ${c.meta}`}
+                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}`}
                     onPointerDown={(e) => sCardDown(e, c.id)}
                     onClick={(e) => {
                       if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id); // keyboard; pointer picks on release
@@ -2009,7 +2010,7 @@ export function RoadmapFlow({
                   <VisionDoor size={22} />
                   <span className="px-rf-eyebrow">Vision</span>
                   <span className="px-rf-vdoor-text">{vision?.title ?? 'No vision'}</span>
-                  <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'level')}` : 'Nothing leads here yet'}</span>
+                  <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
                   <span style={{ flex: '1 1 auto' }} />
                   <span className="px-rf-vdoor-meta">Every outcome group feeds the vision</span>
                 </div>
@@ -2050,14 +2051,14 @@ export function RoadmapFlow({
                         type="button"
                         className="px-rf-body"
                         aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
-                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `level ${c.step}`}, ${c.meta}`}
+                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}`}
                         onPointerDown={(e) => fCardDown(e, c.id)}
                         onClick={(e) => {
                           if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id);
                         }}
                       >
                         <span className="px-rf-ftop">
-                          <span className="px-rf-fstep" title="Level in the order of work">{c.step ?? '·'}</span>
+                          <span className="px-rf-fstep" title="Phase in the order of work">{c.step ?? '·'}</span>
                           <span className="px-rf-ftitle">{c.title}</span>
                         </span>
                         <span className="px-rf-meta">
@@ -2186,31 +2187,7 @@ export function RoadmapFlow({
     };
   }, [pickedId]);
 
-  // The minimap follows the board's scroll (only while it is showing).
-  const [vpBox, setVpBox] = useState({ l: 0, t: 0, w: 0, h: 0 });
-  useEffect(() => {
-    if (!mmOn || view !== 'flow') return;
-    const vp = scrollRef.current;
-    if (!vp) return;
-    let raf = 0;
-    const read = () => {
-      raf = 0;
-      const cs = getComputedStyle(vp);
-      setVpBox({ l: vp.scrollLeft - (parseFloat(cs.paddingLeft) || 0), t: vp.scrollTop - (parseFloat(cs.paddingTop) || 0), w: vp.clientWidth, h: vp.clientHeight });
-    };
-    const on = () => {
-      if (!raf) raf = requestAnimationFrame(read);
-    };
-    read();
-    vp.addEventListener('scroll', on, { passive: true });
-    window.addEventListener('resize', on);
-    return () => {
-      vp.removeEventListener('scroll', on);
-      window.removeEventListener('resize', on);
-      cancelAnimationFrame(raf);
-    };
-  }, [mmOn, view, layout, zoom, sheetOpen]);
-
+  /** The minimap (components/RoadmapMinimap): the board drawn small. It follows the scroll itself. */
   const minimap = () => {
     const W = contentSize.w;
     const H = contentSize.h;
@@ -2236,32 +2213,10 @@ export function RoadmapFlow({
       for (const c of sflow.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.y + offY) * sc} width={S.CAPW * sc} height={S.H * sc} rx={1.5} fill="#d5dae3" />);
       rects.push(<rect key="door" x={sflow.thX * sc} y={(sflow.thTop + offY) * sc} width={S.THW * sc} height={sflow.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
     }
-    const jump = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
-      const vp = scrollRef.current;
-      if (!vp) return;
-      const r = e.currentTarget.getBoundingClientRect();
-      const bx = (e.clientX - r.left) / sc;
-      const by = (e.clientY - r.top) / sc;
-      const cs = getComputedStyle(vp);
-      const left = (parseFloat(cs.paddingLeft) || 0) + bx * zoom - vp.clientWidth / 2;
-      const top = (parseFloat(cs.paddingTop) || 0) + by * zoom - vp.clientHeight / 2;
-      if (typeof vp.scrollTo === 'function') vp.scrollTo({ left, top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-    };
     return (
-      <div className="px-cv-mm" data-testid="rf-mm" onClick={jump} title="Click to move there">
-        <svg width={W * sc} height={H * sc} aria-hidden="true">
-          {rects}
-        </svg>
-        <div
-          className="px-cv-mm-vp"
-          style={{
-            left: Math.max(0, (vpBox.l / zoom) * sc),
-            top: Math.max(0, (vpBox.t / zoom) * sc),
-            width: Math.min(W, vpBox.w / zoom) * sc,
-            height: Math.min(H, vpBox.h / zoom) * sc,
-          }}
-        />
-      </div>
+      <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={sc} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
+        {rects}
+      </RoadmapMinimap>
     );
   };
 
@@ -2431,7 +2386,7 @@ export function RoadmapFlow({
           onClick={() => setProgOpen(!progOpen)}
         >
           <span>
-            <b data-testid="rm-step-count">{flow.maxStep}</b>{flow.maxStep === 1 ? 'level' : 'levels'}
+            <b data-testid="rm-step-count">{flow.maxStep}</b>{flow.maxStep === 1 ? 'phase' : 'phases'}
           </span>
           <span>
             <b data-testid="rm-project-count">{flow.cards.length}</b>projects
@@ -2504,7 +2459,7 @@ export function RoadmapFlow({
               onClick: () => (allOpen ? openSet.clear() : openSet.setAll(openable)),
               note: layout === 'structured' ? 'Show every project’s task groups and tasks in place.' : 'Only in Structured.',
             })}
-            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: 'Line it all up like Structured: a row per outcome, a column per level.' })}
+            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: 'Line it all up like Structured: a row per outcome, a column per phase.' })}
             <div className="px-cv-msep" />
             {menuItem({ id: 'rf-minimap', icon: 'minimap', label: 'Minimap', pressed: mmOn, disabled: view !== 'flow', onClick: () => setMmOn(!mmOn) })}
           </div>,
@@ -2519,7 +2474,7 @@ export function RoadmapFlow({
             <div className="px-cv-prog-top">
               <b data-testid="rm-progress-pct">{model.pct}%</b> of tasks done
               <span>
-                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'level' : 'levels'} to the vision
+                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'phase' : 'phases'} to the vision
               </span>
             </div>
             <div className="px-cv-prog-bar">
@@ -2559,7 +2514,7 @@ export function RoadmapFlow({
             <div className="px-cv-seg px-cv-seg--ic" role="radiogroup" aria-label="Flow layout">
               {(
                 [
-                  ['structured', 'Structured: rows are outcomes, the levels come from the links', 'flow'],
+                  ['structured', 'Structured: rows are outcomes, the phases come from the links', 'flow'],
                   ['free', 'Free flow: move, group and relink by hand', 'freeflow'],
                 ] as const
               ).map(([value, label, icon]) => (
@@ -2590,8 +2545,8 @@ export function RoadmapFlow({
         )}
       </div>
 
-      {/* bottom left: where you are */}
-      {mmOn && view === 'flow' && <div className="px-cv-isl px-cv-mmisl">{minimap()}</div>}
+      {/* bottom right: where you are (the minimap shows while you move around, or always with its switch) */}
+      {view === 'flow' && minimap()}
       <div className="px-cv-isl px-cv-zoom" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
         <button type="button" className="px-cv-ib" aria-label="Zoom out" title="Zoom out (−)" data-testid="rm-zoom-out" onClick={() => zp.zoomBy(-1)}>
           <Ic name="zout" />
@@ -2987,7 +2942,7 @@ function ProjectPanel({
   const hasOutcomes = outcomes.length > 0;
   return (
     <>
-      <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Level ${c.step} of ${maxStep}`} onClose={onClose} />
+      <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Phase ${c.step} of ${maxStep}`} onClose={onClose} />
       <div className="px-rf-stack">
         <CommitText id="rf-p-title" className="px-rf-title-input" value={c.title} label="Project name" onCommit={(t) => t.trim() && onRename(t.trim())} />
         <div className="px-rf-state" data-testid="rf-p-state">
@@ -3188,7 +3143,7 @@ function OutcomePanel({
               <Door state={c.state} pct={c.pct} />
               <span>{c.title}</span>
             </button>
-            <span className="px-rf-dep-kind px-rf-dep-kind--static">{c.step === null ? 'any time' : `level ${c.step}`}</span>
+            <span className="px-rf-dep-kind px-rf-dep-kind--static">{c.step === null ? 'any time' : `phase ${c.step}`}</span>
           </div>
         ))}
         <button type="button" className="px-rf-addbtn" data-testid="rf-o-add-project" onClick={onAddProject}>
@@ -3289,7 +3244,7 @@ function LinkPanel({
               </button>
             </div>
             <p className="px-rf-hint">
-              {l.kind === 'SS' ? `${b.title} can start once ${a.title} has started. They share a level.` : `${b.title} starts after ${a.title} is finished.`}
+              {l.kind === 'SS' ? `${b.title} can start once ${a.title} has started. They share a phase.` : `${b.title} starts after ${a.title} is finished.`}
               {l.inner && ' Tasks inside the two projects link them too.'}
             </p>
           </div>
@@ -3668,7 +3623,7 @@ function RoadmapPanel({
           <button key={m.id} type="button" className="px-cv-msrow" data-testid={`rf-panel-ms-${m.id}`} onClick={() => onMilestone(m.id)}>
             <Ic name="flag" />
             <span>{m.name || 'Untitled milestone'}</span>
-            <span className="px-rf-n">after level {msStep(m) || '–'}</span>
+            <span className="px-rf-n">after phase {msStep(m) || '–'}</span>
           </button>
         ))}
         {milestones.length === 0 && <p className="px-rf-empty">No milestones yet. Group projects into one to gate what comes after.</p>}
@@ -3685,7 +3640,7 @@ function RoadmapPanel({
             <b>
               <Ic name="flow" /> Structured
             </b>
-            Rows are outcomes; levels come from the links.
+            Rows are outcomes; phases come from the links.
           </button>
           <button type="button" aria-pressed={layout === 'free'} onClick={() => onLayout('free')}>
             <b>

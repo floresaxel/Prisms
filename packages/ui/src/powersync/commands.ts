@@ -14,14 +14,21 @@
  */
 import {
   archivedSubtreeIds,
+  bucketDate,
   buildTreeIndex,
   currentRoadmapOf,
+  expiredRoadmapIds,
   initialSortOrder,
+  isArchivedRoadmap,
+  isExpiredRoadmap,
   normalizeJournalTags,
   resolveAdjustFields,
   sortOrderBetween,
   withCurrentRoadmap,
   withRoadmapArchived,
+  withRoadmapExpiry,
+  withRoadmapRestored,
+  type IsoDate,
   type Node,
 } from '@prisms/core';
 
@@ -32,7 +39,7 @@ import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './dele
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
 import { createExecuteCommand, type ExecuteDeps } from './execute';
 import { readMergedRows, type OverlayStore } from './overlay-store';
-import { toDiagramLayout, toNode, toTaskStep, toTimeEntry } from './rows';
+import { toDiagramLayout, toNode, toTaskStep, toTimeEntry, toUserSettings } from './rows';
 
 export interface CommandContext {
   userId: string;
@@ -92,6 +99,17 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     );
     for (const r of running) await clockOut(String(r['id']), at);
   };
+  /** Every node as the user sees it now: the replica with this device's pending edits on top. */
+  const mergedNodes = async (): Promise<Node[]> => (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+  /**
+   * The user's day right now (their timezone and day-reset hour) — the day a
+   * temporary roadmap's expiry is read against, the same one the lists use.
+   */
+  const today = async (): Promise<IsoDate> => {
+    const row = (await readMergedRows(store, 'user_settings'))[0];
+    const s = toUserSettings((row ?? {}) as Record<string, unknown>);
+    return bucketDate(iso(ctx), s.day_reset_hour, s.timezone);
+  };
   /**
    * The task defaults of the project a node sits in (the node itself, or the
    * nearest project above it — a task under a milestone gets its project's).
@@ -147,18 +165,24 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      */
     archiveRoadmap,
 
-    /** Bring an archived roadmap back, with everything under it, as one of its vision's roadmaps. */
+    /**
+     * Bring an archived roadmap back, with everything under it, as one of its
+     * vision's roadmaps. A temporary one whose time ran out comes back for a fresh
+     * term (graph/archive.ts withRoadmapRestored), or the expiry sweep would take
+     * it straight back to the archive.
+     */
     async restoreRoadmap(roadmapId: string): Promise<void> {
-      const roadmap = (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>)).find((n) => n.id === roadmapId);
+      const roadmap = (await mergedNodes()).find((n) => n.id === roadmapId);
       if (!roadmap || roadmap.node_type !== 'roadmap') return;
-      await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapArchived(roadmap.attributes, null) });
+      await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapRestored(roadmap.attributes, await today()) });
     },
     /**
      * Make `roadmapId` its vision's current roadmap: it is brought back if it was
-     * archived, and the roadmap that was current is archived (archiveRoadmap).
+     * archived (for a fresh term if it was a temporary one that ran out), and the
+     * roadmap that was current is archived (archiveRoadmap).
      */
     async switchRoadmap(roadmapId: string): Promise<void> {
-      const nodes = (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+      const nodes = await mergedNodes();
       const tree = buildTreeIndex(nodes);
       const target = tree.byId.get(roadmapId);
       if (!target || target.node_type !== 'roadmap' || !target.parent_id) return;
@@ -166,11 +190,32 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       if (!vision || vision.node_type !== 'vision') return;
       const previous = currentRoadmapOf(tree, vision.id);
       await run('node.set_attributes', { id: vision.id, attributes: withCurrentRoadmap(vision.attributes, target.id) });
-      if (target.attributes['archived_at'] !== undefined) {
-        await run('node.set_attributes', { id: target.id, attributes: withRoadmapArchived(target.attributes, null) });
+      const day = await today();
+      if (isArchivedRoadmap(target) || isExpiredRoadmap(target, day)) {
+        await run('node.set_attributes', { id: target.id, attributes: withRoadmapRestored(target.attributes, day) });
       }
       if (previous && previous.id !== target.id) await archiveRoadmap(previous.id);
-    },    async uncheck(taskId: string): Promise<void> {
+    },
+    /**
+     * Make a roadmap temporary until `expiresOn` (the last day it is live), or
+     * permanent again (`null`). Past its expiry, the expiry sweep archives it.
+     */
+    async setRoadmapExpiry(roadmapId: string, expiresOn: IsoDate | null): Promise<void> {
+      const roadmap = (await mergedNodes()).find((n) => n.id === roadmapId && n.deleted_at === null);
+      if (!roadmap || roadmap.node_type !== 'roadmap') return;
+      await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapExpiry(roadmap.attributes, expiresOn) });
+    },
+    /**
+     * The expiry sweep: archive every temporary roadmap whose time is up today
+     * (archiveRoadmap, so a timer running under one stops too). Returns the ids it
+     * archived. Read from the merged store, so one restored a moment ago counts.
+     */
+    async expireRoadmaps(): Promise<string[]> {
+      const due = expiredRoadmapIds(await mergedNodes(), await today());
+      for (const id of due) await archiveRoadmap(id);
+      return due;
+    },
+    async uncheck(taskId: string): Promise<void> {
       await run('node.uncheck', { id: taskId });
     },
     async rename(taskId: string, title: string): Promise<void> {
