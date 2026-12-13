@@ -3,10 +3,10 @@
  * tab: the task with when it started and for how long under it, then — in a
  * tight 2×2 block on the right, about a third of the row — the focus multiple
  * (counting at 1.0 until then) beside what it counts, and under it the clock-out
- * time beside Clear, which saves them (a changed clock-out through
+ * time beside Save, which saves them (a changed clock-out through
  * `timer.adjust`, the multiple through `timer.review`) and so takes the item off
  * the list. Changing either does NOT clear the item: both are kept in the row
- * until Clear, so the review can be taken a step at a time.
+ * until Save, so the review can be taken a step at a time.
  *
  * The clock-out is edited as a wall time in the user's timezone, written the
  * way the Settings › Clock choice says (9:10 PM or 21:10) — a text field rather
@@ -55,7 +55,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
   const shown = parseFocus(draft) ?? value;
 
-  // ── the clock-out time, kept in the row until Clear ──
+  // ── the clock-out time, kept in the row until Save ──
   const startMs = isoToEpochMillis(s.entry.started_at);
   const storedEndMs = s.entry.ended_at ? isoToEpochMillis(s.entry.ended_at) : startMs + s.minutes * 60_000;
   const storedEnd = clockTime(storedEndMs, timezone);
@@ -127,7 +127,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
       await commands.review({ entryId: s.entry.id, focusFactor: shown, completedSession: s.entry.completed_session === true && s.taskDone });
     } catch (e) {
       setBusy(false);
-      setError(e instanceof Error ? e.message : 'Could not clear this review.');
+      setError(e instanceof Error ? e.message : 'Could not save this review.');
     }
   }
 
@@ -171,7 +171,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           </span>
         </div>
       </div>
-      {/* what to set, in a tight 2×2: the multiple and what it counts, the clock-out time and Clear */}
+      {/* what to set, in a tight 2×2: the multiple and what it counts, the clock-out time and Save */}
       <div className="px-sr-adjust">
         <FocusStepper
           prefix="sr"
@@ -229,7 +229,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           {nextDay && <span className="px-sr-nextday" title="The session ran past midnight">+1 day</span>}
         </span>
         <button className="px-btn px-btn--sm px-btn--primary px-sr-clear" data-testid={`sr-clear-${s.entry.id}`} disabled={busy || endProblem !== null} onClick={() => void clear()}>
-          Clear
+          Save
         </button>
         {shownError && (
           <div className="px-sr-error" role="alert" id={`sr-error-${s.entry.id}`} data-testid={`sr-error-${s.entry.id}`}>

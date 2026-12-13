@@ -8,13 +8,21 @@
  * leaves the list instantly and reconciles when the server confirms.
  *
  * A session clocked out with "Review later" is a regular (info) item here too —
- * set its focus multiple, then Clear (`SessionReviewRow`) — counted with the rest.
+ * set its focus multiple, then Save (`SessionReviewRow`) — counted with the rest.
+ *
+ * "Clear all" in the top bar closes every item the current filter shows at once,
+ * after a confirmation that warns each item is best reviewed on its own: inbox
+ * items are dismissed, and session reviews are saved as recorded (1.0× multiple,
+ * clock-out unchanged). Testids: review-clear-all, review-clear-all-dialog,
+ * review-clear-all-confirm, review-clear-all-cancel.
  */
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
   Ic,
   ListSkeleton,
+  Modal,
   useCommands,
   useLongSessions,
   useReviewInbox,
@@ -23,7 +31,7 @@ import {
   type CommandContext,
   type ReviewItemView,
 } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import { PageActions, PageHead } from '../components/PageHead';
 
 import { LongSessionRow } from '../components/LongSessionRow';
 import { SessionReviewRow } from '../components/SessionReviewRow';
@@ -105,11 +113,82 @@ export function Review({ ctx }: { ctx: CommandContext }) {
     { key: 'info', label: 'Info', n: counts.info },
   ];
 
+  // ── Clear all: everything the current filter shows, once confirmed ──
+  const [askClearAll, setAskClearAll] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+  const shownCount = shown.length + shownSessions.length;
+
+  async function clearAll() {
+    setClearing(true);
+    setClearError(null);
+    const results = await Promise.allSettled([
+      ...shown.map((item) => commands.dismissReviewItem(item.id)),
+      // saved as recorded: a 1.0× multiple and the clock-out left as it is
+      ...shownSessions.map((s) =>
+        commands.review({ entryId: s.entry.id, focusFactor: 1.0, completedSession: s.entry.completed_session === true && s.taskDone }),
+      ),
+    ]);
+    setClearing(false);
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed > 0) setClearError(`${failed} item${failed === 1 ? '' : 's'} could not be cleared — try again.`);
+    else setAskClearAll(false);
+  }
+
+  const clearAllModal = (
+    <Modal
+      open={askClearAll}
+      title="Clear all review items?"
+      onClose={() => {
+        if (!clearing) setAskClearAll(false);
+      }}
+      actions={
+        <>
+          <button type="button" className="px-btn" data-testid="review-clear-all-cancel" disabled={clearing} onClick={() => setAskClearAll(false)}>
+            Cancel
+          </button>
+          <button type="button" className="px-btn px-btn--danger" data-testid="review-clear-all-confirm" disabled={clearing} onClick={() => void clearAll()}>
+            {clearing ? 'Clearing…' : `Clear ${shownCount}`}
+          </button>
+        </>
+      }
+    >
+      <div data-testid="review-clear-all-dialog">
+        <p style={{ marginTop: 0 }}>
+          For the best accuracy, each item should be reviewed on its own — sessions especially, so their focus multiple and clock-out time are right.
+        </p>
+        <p className="px-muted" style={{ marginBottom: 0 }}>
+          Clearing all {shownCount === 1 ? 'this item' : `${shownCount} items`} at once dismisses them, and saves any session reviews as recorded (1.0× multiple, clock-out unchanged). Are you sure?
+        </p>
+        {clearError && (
+          <p style={{ marginBottom: 0, color: 'var(--px-danger)' }} role="alert" data-testid="review-clear-all-error">
+            {clearError}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+
   return (
     <section data-testid="review-inbox">
       <PageHead>
         <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
+        <PageActions>
+          <button
+            type="button"
+            className="px-btn px-btn--sm"
+            data-testid="review-clear-all"
+            disabled={shownCount === 0}
+            onClick={() => {
+              setClearError(null);
+              setAskClearAll(true);
+            }}
+          >
+            Clear all
+          </button>
+        </PageActions>
       </PageHead>
+      {typeof document === 'undefined' ? clearAllModal : createPortal(clearAllModal, document.body)}
 
       <div className="px-rv-filters">
         {pills.map((p) => (
