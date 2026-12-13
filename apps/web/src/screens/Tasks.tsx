@@ -536,9 +536,9 @@ const BY_DATE_MODE_KEY = 'prisms.tasks.bydate-mode';
 function readByDateMode(): ByDateMode {
   try {
     const v = localStorage.getItem(BY_DATE_MODE_KEY);
-    return isByDateMode(v) ? v : 'all';
+    return isByDateMode(v) ? v : 'open';
   } catch {
-    return 'all';
+    return 'open';
   }
 }
 
@@ -552,8 +552,8 @@ interface ByDateProps {
 
 /**
  * Tasks › By date: tasks and captures newest first in one long list (all-tasks.ts),
- * with a mode picker on top — All (open, done and recently deleted) or Open (still
- * to do, each with its check-off). The mode is remembered on this device. Rows
+ * with a mode picker on top — Open tasks (the default: still to do, each with its
+ * check-off) or All tasks (open, done and recently deleted). The mode is remembered on this device. Rows
  * can be pinned to the top or deleted after a "Delete?"; a deleted row (All only)
  * offers Restore instead.
  */
@@ -577,7 +577,6 @@ function ByDatePanel(props: ByDateProps) {
             </button>
           ))}
         </div>
-        <span className="px-muted">{mode === 'all' ? 'everything, done and recently deleted too' : 'only what is still to do'}</span>
       </div>
       {mode === 'all' ? <ByDateAll {...props} /> : <ByDateList {...props} mode="open" deleted={[]} />}
     </div>

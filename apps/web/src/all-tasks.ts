@@ -1,10 +1,10 @@
 /**
  * Tasks › By date: tasks and captures newest first (by when each was made), in
  * one long list, under a mode picked at the top of the tab:
- *   • All — every one: open, done, and the ones deleted recently (those come
+ *   • Open tasks (the default) — only what is still to do: nothing done,
+ *     nothing deleted; each row can be checked off.
+ *   • All tasks — every one: open, done, and the ones deleted recently (those come
  *     from Recently deleted's read and carry Restore instead of pin / delete).
- *   • Open — only what is still to do: nothing done, nothing deleted; each row
- *     can be checked off.
  *
  * A task can be pinned here: pinned tasks sit above the rest, newest first among
  * themselves. The pin is stored ON THE TASK (`attributes.tasks_pinned`), like the
@@ -23,8 +23,8 @@ import { isUniversallyPinned, newestFirst, UNIVERSAL_PIN_ATTR } from './myday-li
 export const ALL_TASKS_PIN_ATTR = 'tasks_pinned';
 
 export type ByDateMode = 'all' | 'open';
-export const BY_DATE_MODES: readonly ByDateMode[] = ['all', 'open'];
-export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { all: 'All', open: 'Open' };
+export const BY_DATE_MODES: readonly ByDateMode[] = ['open', 'all'];
+export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { open: 'Open tasks', all: 'All tasks' };
 
 export function isByDateMode(v: unknown): v is ByDateMode {
   return typeof v === 'string' && (BY_DATE_MODES as readonly string[]).includes(v);

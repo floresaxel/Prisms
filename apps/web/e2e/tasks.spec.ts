@@ -379,7 +379,7 @@ test('the Inbox × asks before deleting — Keep and Escape leave the item, Dele
   await expect(page.getByTestId('inbox')).toContainText('Keep me');
 });
 
-test('By date: All lists everything newest first (deleted too, with Restore); Open checks off; pins hold through a reload', async ({ page }) => {
+test('By date: Open is the default; All lists everything newest first (deleted too, with Restore); Open checks off; pins hold through a reload', async ({ page }) => {
   await register(page, 'bydate');
   await goto(page, 'tasks');
   for (const t of ['First made', 'Second made', 'Third made', 'Fourth made']) {
@@ -394,6 +394,10 @@ test('By date: All lists everything newest first (deleted too, with Restore); Op
   const live = 'li:not(.px-row-ghost)';
   const titles = () => list.locator(`${live} .px-t-title`);
   const row = (t: string) => list.locator(live, { hasText: t });
+  // Open tasks is the default, and sits left of All tasks
+  await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'open');
+  await expect(page.getByTestId('bydate').getByRole('radio')).toHaveText(['Open tasks', 'All tasks']);
+  await page.getByTestId('bydate-mode-all').click();
   await expect(page.getByTestId('bydate')).toHaveAttribute('data-mode', 'all');
   await expect(titles()).toHaveText(['Fourth made', 'Third made', 'Second made', 'First made']);
 
