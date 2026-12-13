@@ -2538,7 +2538,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
    what is under it (`.px-td-lower`) each scroll when they run out of room — the
    page gives up its room first. */
 .px-modal--card.px-td--page { width: min(700px, 100%); padding: 0; overflow: hidden; border: 0; border-radius: 18px; box-shadow: 0 0 0 1px rgba(14,23,38,.06), 0 2px 4px rgba(14,23,38,.04), 0 30px 70px -24px rgba(14,23,38,.30); }
-.px-td--page { --px-td-page-h: clamp(190px, 38vh, 420px); --px-td-page-min: clamp(96px, 17vh, 136px); }
+.px-td--page { --px-td-page-h: 132px; --px-td-page-min: clamp(96px, 17vh, 136px); }
 .px-td--page .px-td-write { flex: 1 99999 auto; min-height: var(--px-td-page-min); }
 .px-td--page .px-td-lower { flex: 0 1 auto; min-height: 0; }
 /* A section slid open (SlideOpen.tsx): the card holds the height it had and the page
@@ -2579,9 +2579,10 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td--page .px-td-title:focus { background: none; }
 .px-td--page .px-td-body--done .px-td-title { color: var(--px-text-dim); }
 
-/* the page: Details, as much room as about half the window (the ::before, which
-   takes up that room when nothing else does). Markdown renders as it is typed; the
-   page grows with its text, then scrolls it. */
+/* the page: Details, a few lines' room when it is empty or short (the ::before,
+   which takes up that room when nothing else does), so a bare task's card stays
+   small. Markdown renders as it is typed; the page grows with its text, then
+   scrolls it once the card is out of room. */
 .px-td-write { position: relative; display: grid; grid-template: minmax(0, 1fr) 42px / minmax(0, 1fr); padding-top: 14px; overflow: clip; cursor: text; }
 .px-td-write::before { content: ''; grid-area: 1 / 1; width: 0; height: var(--px-td-page-h); }
 .px-td-page { grid-area: 1 / 1; min-height: 0; }

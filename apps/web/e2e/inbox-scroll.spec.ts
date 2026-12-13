@@ -75,8 +75,9 @@ const listState = (page: Page, testId = 'inbox') =>
       whole: whole.length,
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
-      // the height limit ScrollRows set: room for N two-line rows, whatever rows are there
-      // (NaN mid-resize: while the card eases to a new height the list's limit is '100%')
+      // the height limit ScrollRows set: room for N two-line rows, whatever rows are there.
+      // While the card animates its height the list is at `100%` instead: no limit yet (NaN),
+      // so a poll for one waits the animation out rather than reading 100 px.
       maxH: (ul as HTMLElement).style.maxHeight.endsWith('px') ? parseFloat((ul as HTMLElement).style.maxHeight) : NaN,
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
       // How much of each end's fade shows RIGHT NOW (0–1): the card's computed value,

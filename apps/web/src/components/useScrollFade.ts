@@ -98,10 +98,23 @@ export function useScrollFade<T extends HTMLElement>(
       ? attachScrollHandoff(el, () => host?.current?.classList.contains('px-rows--glass') ?? false)
       : undefined;
 
+    // The element's size, and each row's: a row that grows once the element is at its
+    // height limit (a title wrapping, the typeface arriving) changes only the scroll height.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(runNow);
+    const watchRows = () => {
+      for (const row of Array.from(el.children)) ro?.observe(row);
+    };
     ro?.observe(el);
+    watchRows();
     // rows come and go: re-answer — the scroll height changed
-    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(runNow);
+    const mo =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver((records) => {
+            for (const r of records) for (const n of Array.from(r.removedNodes)) if (n instanceof Element) ro?.unobserve(n);
+            watchRows();
+            runNow();
+          });
     mo?.observe(el, { childList: true });
 
     return () => {
