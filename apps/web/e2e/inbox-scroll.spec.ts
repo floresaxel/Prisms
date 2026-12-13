@@ -245,7 +245,13 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect.poll(async () => (await listState(page, 'worklist')).rows, { timeout: 30_000 }).toBe(15);
 
   // ── maximised: room for 10 two-line rows, no bar, a fade and blur below only ──
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBeGreaterThan(0);
+  // (the baseline is taken once the web fonts are in: they reflow the headers, and My Day refits after)
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(async () => {
+    const a = (await listState(page, 'worklist')).maxH;
+    await page.waitForTimeout(250);
+    return a > 0 && (await listState(page, 'worklist')).maxH === a; // settled: the same a beat later
+  }).toBe(true);
   let s = await listState(page, 'worklist');
   const maxH = s.maxH;
   expect(s.client).toBe(maxH);
