@@ -1,9 +1,11 @@
 /**
- * Habits that complete themselves, and the Dashboard's habit review.
+ * Habits that complete themselves, and the Habits & Skills scoreboard.
  *  - A daily target or a quota met by the clock writes today's check-off on
  *    its own (no click), and the row reaches the server.
- *  - Dashboard › Habits: the calendar heatmap shades each day by progress,
- *    the stats and the per-habit table follow the picked range and habit.
+ *  - The consistency map shades each day by progress (all daily habits, or one
+ *    picked), the metrics band and the map follow the range, "Worth a look"
+ *    fixes a goal in one click, and a check-off can be taken back or a missed
+ *    day fixed from a card — both reach the server.
  * History is back-dated with SQL on the throwaway e2e account (created_at is
  * server-set). Requires the live stack (see playwright.config.ts).
  */
@@ -84,7 +86,7 @@ test('a met daily target or quota checks the habit off by itself', async ({ page
 
   // nothing clicked: the target habit turns Done, and both check-offs reach the server
   await goto(page, 'habits');
-  await expect(page.getByTestId(`habit-check-${ids.target}`)).toHaveText('Done ✓', { timeout: 40_000 });
+  await expect(page.getByTestId(`habit-now-${ids.target}`)).toHaveText('Done · 5m practiced', { timeout: 40_000 });
   const sql = postgres(DB_URL, { max: 1 });
   try {
     await expect
@@ -95,7 +97,7 @@ test('a met daily target or quota checks the habit off by itself', async ({ page
   }
 });
 
-test('Dashboard › Habits: heatmap, stats, ranges and picking one habit', async ({ page }) => {
+test('Habits & Skills: consistency map, metrics by range, a one-click fix, undo and backfill', async ({ page }) => {
   await register(page, 'dash');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: randomUUID(), read: randomUUID(), deep: randomUUID() };
   const readDays = [1, 2, 3, 5, 6, 8, 9, 10, 12, 13]; // checked off
@@ -128,43 +130,69 @@ test('Dashboard › Habits: heatmap, stats, ranges and picking one habit', async
     await sql.end();
   }
 
-  await goto(page, 'dashboard');
+  await goto(page, 'habits');
   const card = page.getByTestId('habit-review');
-  await expect(card.getByTestId(`habit-review-row-${ids.deep}`)).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByTestId(`habit-pick-${ids.deep}`)).toBeVisible({ timeout: 30_000 });
   const cell = (daysAgo: number) => card.getByTestId(`habit-cell-${localDate(noon(daysAgo))}`);
 
-  // All habits: both done → darkest; Read done + Deep work half → level 3; neither → empty
+  // All daily habits: both done → darkest; Read done + Deep work half → level 3; neither → empty
   await expect(cell(1)).toHaveAttribute('data-level', '4', { timeout: 30_000 });
   await expect(cell(3)).toHaveAttribute('data-level', '3');
   await expect(cell(4)).toHaveAttribute('data-level', '0');
-  // 4 weeks = 28 day cells (some may be in the future this week)
-  await expect(card.locator('[data-testid^="habit-cell-"]')).not.toHaveCount(0);
 
   // hover a day: the tooltip names it
   await cell(3).hover();
-  await expect(card.getByTestId('habit-tip')).toContainText('1 of 2 done');
-  await expect(card.getByTestId('habit-tip')).toContainText('30m clocked');
+  await expect(page.getByTestId('habit-tip')).toContainText('1 of 2 daily habits done');
+  await expect(page.getByTestId('habit-tip')).toContainText('30m clocked');
 
-  // pick Deep work: its own shades, its own stats
+  // pick Deep work: its own shades; its card keeps its streak (yesterday and the day before)
   await card.getByTestId(`habit-pick-${ids.deep}`).click();
   await expect(cell(3)).toHaveAttribute('data-level', '2');
   await expect(cell(1)).toHaveAttribute('data-level', '4');
-  await expect(card.getByTestId('habit-review-done')).toHaveText('3');
-  await expect(card.getByTestId('habit-review-streak')).toHaveText('2');
+  await expect(page.getByTestId(`streak-${ids.deep}`)).toHaveText('2');
 
-  // a longer range shows more weeks
-  const before = await card.locator('.px-hr-col').count();
-  await card.getByTestId('habit-range-3m').click();
-  await expect(card.locator('.px-hr-col')).toHaveCount(13);
-  expect(before).toBe(4);
+  // the metrics band follows the range; the map widens to the whole year for Year
+  await expect(page.getByTestId('habit-kpi-rate')).toContainText('goals met');
+  await expect(card.locator('[data-testid="habit-heatmap"] > .px-hr-col')).toHaveCount(26);
+  await page.getByTestId('habit-range-year').click();
+  await expect(card.locator('[data-testid="habit-heatmap"] > .px-hr-col')).toHaveCount(52);
+  await expect(page.getByTestId('habit-kpi-rate')).toContainText('Completion · year');
+  await page.getByTestId('habit-range-4w').click();
+
+  // Worth a look: Deep work is rarely met; its fix sets the goal to what is really put in
+  const fix = page.getByTestId(`habit-fix-${ids.deep}`);
+  await expect(fix).toHaveText('Set the goal to 15m a day');
+  await fix.click();
+  await expect(page.getByTestId(`habit-stats-${ids.deep}`)).toHaveText('15m a day on Thesis');
+
+  // check off today, then take it back: the server keeps the undo
+  const today = localDate(new Date());
+  const mark = page.getByTestId(`habit-check-${ids.read}`);
+  await mark.click();
+  await expect(mark).toHaveText('Done');
+  await mark.click();
+  await expect(mark).toHaveText('Mark done');
+  // and fix a missed day from the card's strip
+  await page.getByTestId(`habit-day-${ids.read}-${localDate(noon(4))}`).click();
+  await expect(page.getByTestId(`habit-day-${ids.read}-${localDate(noon(4))}`)).toHaveAttribute('aria-pressed', 'true');
+  const db = postgres(DB_URL, { max: 1 });
+  try {
+    await expect
+      .poll(async () => (await db`SELECT deleted_at IS NOT NULL AS gone FROM habit_completions WHERE habit_id = ${ids.read} AND occurrence_date = ${today}`).map((r) => r['gone']), { timeout: 40_000 })
+      .toEqual([true]);
+    await expect
+      .poll(async () => (await db`SELECT id FROM habit_completions WHERE habit_id = ${ids.read} AND occurrence_date = ${localDate(noon(4))} AND deleted_at IS NULL`).length, { timeout: 40_000 })
+      .toBe(1);
+  } finally {
+    await db.end();
+  }
 
   if (process.env['SHOT_DIR']) {
     await card.getByTestId('habit-pick-all').click();
-    await card.scrollIntoViewIfNeeded();
-    await card.screenshot({ path: `${process.env['SHOT_DIR']}/habit-review.png` });
-    for (const r of ['4w', 'year'] as const) {
-      await card.getByTestId(`habit-range-${r}`).click();
-      await card.screenshot({ path: `${process.env['SHOT_DIR']}/habit-review-${r}.png` });
+    await page.screenshot({ path: `${process.env['SHOT_DIR']}/habit-review.png`, fullPage: true });
+    for (const r of ['week', 'year'] as const) {
+      await page.getByTestId(`habit-range-${r}`).click();
+      await page.screenshot({ path: `${process.env['SHOT_DIR']}/habit-review-${r}.png`, fullPage: true });
     }
   }
 });

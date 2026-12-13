@@ -353,6 +353,8 @@ export const habitCheckOffSchema = z.strictObject({
   occurrence_date: isoDateSchema,
   completed_at: isoDateTimeSchema,
 });
+/** Take a check-off back (the completion row's id): a mis-tap, or a past day fixed the other way. */
+export const habitUncheckSchema = idOnly;
 
 // --- sprints ----------------------------------------------------------------
 
@@ -618,6 +620,7 @@ export const COMMAND_SCHEMAS = {
   'habit.update': habitUpdateSchema,
   'habit.delete': habitDeleteSchema,
   'habit.check_off': habitCheckOffSchema,
+  'habit.uncheck': habitUncheckSchema,
   'sprint.create': sprintCreateSchema,
   'sprint.add_node': sprintAddNodeSchema,
   'sprint.remove_node': sprintRemoveNodeSchema,

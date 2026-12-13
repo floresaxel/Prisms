@@ -34,8 +34,11 @@ import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeEdge, makeEntry, makeNode } from '../helpers/fixtures';
 
 describe('catalog completeness + strictness (DoD schema test)', () => {
-  it('registers all 50 §8.1 verbs (incl. layout.renormalize_order) + 7 tag + 2 review + 6 journal + 5 step verbs + timer.adjust + node.restore + break.log + timezone.change and resolves names', () => {
-    expect(COMMAND_NAMES.length).toBe(77);
+  it('registers all 50 §8.1 verbs (incl. layout.renormalize_order) + 7 tag + 2 review + 6 journal + 5 step verbs + timer.adjust + node.restore + break.log + timezone.change + habit.uncheck and resolves names', () => {
+    expect(COMMAND_NAMES.length).toBe(78);
+    expect(isCommandName('habit.uncheck')).toBe(true); // Habits: take a check-off back, or fix a past day
+    expect(COMMAND_SCHEMAS['habit.uncheck'].safeParse({ id: idOf(1) }).success).toBe(true);
+    expect(COMMAND_SCHEMAS['habit.uncheck'].safeParse({ id: idOf(1), habit_id: idOf(2) }).success).toBe(false);
     expect(isCommandName('timer.delete')).toBe(true); // task details › time log: take a session off
     expect(isCommandName('block.update')).toBe(true);
     expect(isCommandName('timezone.change')).toBe(true); // the account's zone moves; the day log records it

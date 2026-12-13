@@ -1,14 +1,12 @@
 /**
- * Analytics (§1.2, formerly Dashboard): organized into three clear sections so
- * time tracking, delivery progress, and habit consistency each have a distinct
- * home instead of competing in one flat grid:
+ * Analytics (§1.2, formerly Dashboard): organized into two clear sections so
+ * time tracking and delivery progress each have a distinct home instead of
+ * competing in one flat grid (habit tracking lives on the Habits tab):
  *
  *   1. Time & effort — cumulative hours by vision + project bar chart (with
  *      optional estimated hours overlay), followed by daily/7-day logged time.
  *   2. Progress & forecast — project completion by vision paired with burndown
  *      & projection and decision-board priority ranking.
- *   3. Habits & consistency — calendar heatmap, range stats, and per-habit
- *      streak/completion breakdown.
  *
  * Every panel is a core selector over local facts, so the whole view renders
  * offline; the projection carries a freshness label from the server aggregate's
@@ -21,13 +19,11 @@ import {
   useDashboard,
   useDecisionBoards,
   useDecisionsHydrated,
-  useHabitsHydrated,
   useIsHydrated,
   useNodeTree,
 } from '@prisms/ui';
 
 import { formatAxisMinutes, niceHourScale } from '../analytics-hours';
-import { HabitReviewCard } from '../components/HabitReviewCard';
 import { LoggedTimeCard } from '../components/LoggedTimeCard';
 import { PageHead } from '../components/PageHead';
 import { ProjectCompletionCard } from '../components/ProjectCompletionCard';
@@ -125,10 +121,9 @@ export function Analytics() {
   const tree = useNodeTree();
   const priority = boards[0]?.ranking ?? [];
   // §7.15: each panel gates its own empty branch — completion on the shared base
-  // tables, priority on the decision-board read, habits on the habits read.
+  // tables, priority on the decision-board read.
   const sessionHydrated = useIsHydrated();
   const boardsHydrated = useDecisionsHydrated();
-  const habitsHydrated = useHabitsHydrated();
 
   const proj = data.burndown.projection;
 
@@ -201,15 +196,6 @@ export function Analytics() {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Section 3: Habits & consistency */}
-      <div className="px-an-sec" aria-labelledby="an-sec-habits">
-        <div className="px-an-sechead">
-          <h2 id="an-sec-habits" className="px-an-sectitle">Habits &amp; consistency</h2>
-          <span className="px-an-secsub">Calendar heatmap, completion rates, and streaks</span>
-        </div>
-        <HabitReviewCard now={now} habitsHydrated={habitsHydrated} />
       </div>
     </section>
   );
