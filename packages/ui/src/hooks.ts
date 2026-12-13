@@ -8,6 +8,7 @@ import { usePowerSync, useQuery } from '@powersync/react';
 import {
   addDays,
   ancestorsOf,
+  isProjectComplete,
   asEpochMillis,
   buildTreeIndex,
   blockingMilestonesForTask,
@@ -781,16 +782,30 @@ export interface PromoteTarget {
   type: 'project' | 'milestone';
 }
 
-/** Valid parents for a promoted activity (I1: a task's parent is a project or milestone). */
-export function usePromoteTargets(): PromoteTarget[] {
+/**
+ * Valid parents for a promoted activity (I1: a task's parent is a project or milestone).
+ * A complete project (every task done, not reopened — isProjectComplete) is left
+ * out, with its milestones, so nothing new is assigned to it. `keepId` keeps one
+ * target in anyway: the parent a task already has, so its picker still names it.
+ */
+export function usePromoteTargets(keepId?: string | null): PromoteTarget[] {
   const tree = useNodeTree();
   return useMemo(() => {
+    const complete = new Map<string, boolean>();
+    const isComplete = (projectId: string) => {
+      let c = complete.get(projectId);
+      if (c === undefined) complete.set(projectId, (c = isProjectComplete(tree, projectId)));
+      return c;
+    };
     const out: PromoteTarget[] = [];
     for (const n of tree.byId.values()) {
-      if (n.node_type === 'project' || n.node_type === 'milestone') out.push({ id: n.id, title: n.title, type: n.node_type });
+      if (n.node_type !== 'project' && n.node_type !== 'milestone') continue;
+      const project = n.node_type === 'project' ? n : ancestorsOf(tree, n.id).find((a) => a.node_type === 'project');
+      if (n.id !== keepId && project && isComplete(project.id)) continue;
+      out.push({ id: n.id, title: n.title, type: n.node_type });
     }
     return out.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1));
-  }, [tree]);
+  }, [tree, keepId]);
 }
 
 /** Minutes left until the next day-reset (§7.2), using the user's settings. */

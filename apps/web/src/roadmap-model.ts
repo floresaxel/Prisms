@@ -20,6 +20,7 @@
 import {
   buildEdgeIndex,
   evaluateRoadmapMilestones,
+  projectReopenedAt,
   type Edge,
   type Node,
   type RoadmapMilestone,
@@ -103,8 +104,20 @@ export interface RoadmapModel {
   readonly pct: number;
 }
 
-/** A project is finished when it has tasks and none of them is open. */
-export const isFinished = (shape: ShapeNode): boolean => shape.tasks > 0 && shape.openTasks === 0;
+/**
+ * A project is finished when it has tasks and none of them is open — unless it was
+ * reopened by hand after its last task was done (see isProjectComplete in core).
+ */
+export const isFinished = (shape: ShapeNode): boolean => {
+  if (shape.tasks === 0 || shape.openTasks > 0) return false;
+  const reopened = shape.node.node_type === 'project' ? projectReopenedAt(shape.node) : null;
+  return reopened === null || lastTaskDoneAt(shape) > reopened;
+};
+
+function lastTaskDoneAt(shape: ShapeNode): number {
+  if (shape.node.node_type === 'task') return shape.node.completed_at ? Date.parse(shape.node.completed_at) : -Infinity;
+  return shape.children.reduce((m, c) => Math.max(m, lastTaskDoneAt(c)), -Infinity);
+}
 
 /** Finds the project, of the ones in `projectIds`, that a node sits in (or is), if any. */
 export function projectFinder(tree: TreeIndex, projectIds: { has(id: string): boolean }): (id: string) => string | null {

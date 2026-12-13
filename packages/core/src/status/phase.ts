@@ -14,29 +14,33 @@
  */
 import type { Node } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
-import { descendantsOf } from '../graph/tree';
+import { descendantsOf, type TreeIndex } from '../graph/tree';
 import type { Instant } from '../time/instant';
 
 import type { FactContext } from './context';
+import { projectTasksComplete } from './milestones';
 
 export type ProjectPhase = 'completed' | 'executing' | 'planned' | 'idle';
+
+/** The project's live, counted tasks (obsolete ones never count). */
+function projectTasks(tree: TreeIndex, projectId: Uuid): Node[] {
+  return descendantsOf(tree, projectId).filter(
+    (n: Node) => n.node_type === 'task' && n.completion_disposition !== 'obsolete',
+  );
+}
 
 export function projectPhase(
   projectId: Uuid,
   ctx: FactContext,
   now: Instant,
 ): ProjectPhase {
-  const tasks = descendantsOf(ctx.tree, projectId).filter(
-    (n: Node) => n.node_type === 'task',
-  );
+  const tasks = projectTasks(ctx.tree, projectId);
   if (tasks.length === 0) return 'idle';
 
-  let allDone = true;
   let anyDoneOrOngoing = false;
   let anyScheduled = false;
   for (const task of tasks) {
     const done = task.completed_at !== null;
-    if (!done) allDone = false;
     if (done || ctx.openEntryFor(task.id) !== undefined) {
       anyDoneOrOngoing = true;
     } else if (ctx.hasCommittedBlockAtOrAfter(task.id, now)) {
@@ -44,7 +48,8 @@ export function projectPhase(
     }
   }
 
-  if (allDone) return 'completed';
+  // all done, unless reopened by hand since (isProjectComplete)
+  if (projectTasksComplete(ctx.tree.byId.get(projectId), tasks)) return 'completed';
   if (anyDoneOrOngoing) return 'executing';
   if (anyScheduled) return 'planned';
   return 'idle';
