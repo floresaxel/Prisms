@@ -482,6 +482,13 @@ export function VisionHoursCard({
                         {estimateVarianceText(hover.row.loggedMinutes, hover.row.estimatedMinutes)}
                       </div>
                     )}
+                    {hover.row.budgetMinutes > 0 && (
+                      <div className="px-vh-tip-sub" data-testid="project-hours-estimate-source">
+                        {hover.row.budgetMinutes >= hover.row.taskEstimateMinutes
+                          ? `Hours budget${hover.row.taskEstimateMinutes > 0 ? ` · tasks ${formatDayLogDuration(hover.row.taskEstimateMinutes)}` : ''}`
+                          : `Tasks · budget ${formatDayLogDuration(hover.row.budgetMinutes)}`}
+                      </div>
+                    )}
                     {hover.row.unestimatedTaskCount > 0 && (
                       <div className="px-vh-tip-sub">
                         {hover.row.unestimatedTaskCount} task{hover.row.unestimatedTaskCount === 1 ? '' : 's'} without estimate

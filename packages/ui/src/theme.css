@@ -2349,6 +2349,14 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-td-rm-confirm { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--px-text-dim); }
 .px-td-note { font-size: 12px; color: var(--px-faint); }
 .px-td-note--over { color: var(--px-danger); }
+/* a small inline checkbox beside a field (the hours budget's "Strict") */
+.px-td-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--px-text-dim); white-space: nowrap; cursor: pointer; user-select: none; }
+.px-td-check input { flex: none; width: 13px; height: 13px; margin: 0; accent-color: var(--px-blue); cursor: inherit; }
+/* a warning that spans the property grid, with its one-click fix at the end */
+.px-td-warn { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border: 1px solid var(--px-red-brd); border-radius: 8px; background: var(--px-red-bg); color: var(--px-danger); font-size: 12.5px; }
+.px-td-warn > .px-ic { flex: none; width: 14px; height: 14px; }
+.px-td-warn-t { flex: 1 1 auto; min-width: 0; }
+.px-td-warn .px-btn { flex: none; }
 /* the "+" chips that add an optional field to the card (empty ones stay hidden) */
 .px-td-adds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .px-td-add { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border: 1px dashed var(--px-border-2); border-radius: 999px; background: none; color: var(--px-text-dim); font: inherit; font-size: 12.5px; line-height: 16px; cursor: pointer; }

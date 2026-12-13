@@ -265,6 +265,16 @@ export function ProjectList({
                     <span>
                       <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={13} />
                       {p.node.title}
+                      {p.overBudgetMinutes > 0 && p.standing !== 'done' && (
+                        <span
+                          className="px-pj-meta px-pj-meta--over"
+                          data-testid={`pj-row-over-budget-${p.id}`}
+                          title={`Tasks estimated ${shortMinutes(p.overBudgetMinutes)} past the strict hours budget`}
+                          aria-label="Tasks estimated past the strict hours budget"
+                        >
+                          <Ic name="alert" />
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td>

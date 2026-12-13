@@ -72,6 +72,16 @@ function ProjectCard({
         <ProjectEmblem color={project.visionHex} pct={project.pct} standing={project.standing} size={18} />
         <span className="px-pj-card-crumb">{crumb}</span>
         <RunningDot running={project.isRunning && !done} />
+        {project.overBudgetMinutes > 0 && !done && (
+          <span
+            className="px-pj-meta px-pj-meta--over"
+            data-testid={`pj-card-over-budget-${project.id}`}
+            title={`Tasks estimated ${shortMinutes(project.overBudgetMinutes)} past the strict hours budget`}
+            aria-label="Tasks estimated past the strict hours budget"
+          >
+            <Ic name="alert" />
+          </span>
+        )}
         {project.details.size && (
           <span className="px-pj-size" title={`Rough size: ${project.details.size}`}>
             {project.details.size}

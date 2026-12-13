@@ -10,6 +10,7 @@ import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { buildTreeIndex } from '@prisms/core';
 import type { PrismsCommands } from '@prisms/ui';
 
 import { NewProjectDialog } from '../src/components/NewProjectDialog';
@@ -17,7 +18,7 @@ import { ProjectDetailPanel } from '../src/components/ProjectDetailPanel';
 import { ProjectGallery } from '../src/components/ProjectGallery';
 import { ProjectLandscape } from '../src/components/ProjectLandscape';
 import { ProjectTimeline } from '../src/components/ProjectTimeline';
-import { buildProjectsPortfolio } from '../src/projects-model';
+import { buildProjectsPortfolio, estimateBudgetPercent, estimateOverBudget } from '../src/projects-model';
 
 import { roadmapFixture } from './util/roadmap-fixture';
 
@@ -231,6 +232,106 @@ describe('ProjectDetailPanel', () => {
     // Mark complete
     fireEvent.click(screen.getByTestId('pj-detail-complete'));
     expect(commands.checkOff).toHaveBeenCalledWith(project.id);
+  });
+});
+
+/** The fixture with "Draft act two" (tasks estimated at 5h) given an hours budget, strict or not. */
+function budgetedPortfolio(budgetMinutes: number, strict: boolean) {
+  const fx = roadmapFixture();
+  const rows = [...fx.tree.byId.values()].map((n) =>
+    n.id === fx.ids.p2.id
+      ? { ...n, estimate_minutes: budgetMinutes, attributes: strict ? { ...n.attributes, budget_strict: true } : n.attributes }
+      : n,
+  );
+  const tree = buildTreeIndex(rows);
+  const portfolio = buildProjectsPortfolio({ tree, edges: fx.edges, todayDate: '2026-06-15' });
+  return { fx, tree, portfolio, project: portfolio.byId.get(fx.ids.p2.id)! };
+}
+
+function renderDetail(b: ReturnType<typeof budgetedPortfolio>, commands = mockCommands()) {
+  render(
+    createElement(ProjectDetailPanel, {
+      project: b.project,
+      portfolio: b.portfolio,
+      tree: b.tree,
+      todayDate: '2026-06-15',
+      commands,
+      onSelectProject: vi.fn(),
+      onClose: vi.fn(),
+    }),
+  );
+  return commands;
+}
+
+describe('Strict hours budget', () => {
+  it('rolls the task estimates and strictness into the project overview', () => {
+    expect(estimateOverBudget(240, 300, true)).toBe(60);
+    expect(estimateOverBudget(240, 300, false)).toBe(0);
+    expect(estimateOverBudget(null, 300, true)).toBe(0);
+    expect(estimateOverBudget(360, 300, true)).toBe(0);
+    expect(estimateBudgetPercent(240, 300)).toBe(125);
+    expect(estimateBudgetPercent(null, 300)).toBeNull();
+
+    const { project } = budgetedPortfolio(240, true);
+    expect(project).toMatchObject({ taskEstimateMinutes: 300, budgetMinutes: 240, budgetStrict: true, overBudgetMinutes: 60 });
+  });
+
+  it('shows the task estimate as a share of the budget, and no warning while the budget is loose', () => {
+    renderDetail(budgetedPortfolio(240, false));
+    expect(screen.getByTestId('pj-detail-budget-estimate').textContent).toBe('5h 0m in task estimates · 125% of budget');
+    expect(screen.queryByTestId('pj-detail-budget-warn')).toBeNull();
+    expect((screen.getByTestId('pj-detail-budget-strict') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('turns strict on and off through the project attributes', () => {
+    const commands = renderDetail(budgetedPortfolio(240, false));
+    fireEvent.click(screen.getByTestId('pj-detail-budget-strict'));
+    expect(commands.setNodeAttributes).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ budget_strict: true }));
+    cleanup();
+    const again = renderDetail(budgetedPortfolio(240, true));
+    fireEvent.click(screen.getByTestId('pj-detail-budget-strict'));
+    expect(again.setNodeAttributes).toHaveBeenLastCalledWith(expect.any(String), expect.not.objectContaining({ budget_strict: true }));
+  });
+
+  it('warns when a strict budget is outgrown and matches it to the estimate in one click', () => {
+    const b = budgetedPortfolio(240, true);
+    const commands = renderDetail(b);
+    const warn = screen.getByTestId('pj-detail-budget-warn');
+    expect(warn.textContent).toContain('1h 0m over the 4h 0m budget');
+    fireEvent.click(screen.getByTestId('pj-detail-budget-match'));
+    expect(commands.setEstimate).toHaveBeenCalledWith(b.project.id, 300);
+    expect((screen.getByTestId('pj-detail-budget') as HTMLInputElement).value).toBe('5');
+  });
+
+  it('marks an outgrown strict budget on the project card', () => {
+    const over = budgetedPortfolio(240, true);
+    render(
+      createElement(ProjectGallery, {
+        projects: over.portfolio.projects,
+        visions: over.portfolio.visions,
+        roadmaps: over.portfolio.roadmaps,
+        groupBy: 'none',
+        selectedId: null,
+        todayDate: '2026-06-15',
+        onSelect: vi.fn(),
+      }),
+    );
+    expect(screen.getByTestId(`pj-card-over-budget-${over.project.id}`)).toBeTruthy();
+    cleanup();
+
+    const loose = budgetedPortfolio(240, false);
+    render(
+      createElement(ProjectGallery, {
+        projects: loose.portfolio.projects,
+        visions: loose.portfolio.visions,
+        roadmaps: loose.portfolio.roadmaps,
+        groupBy: 'none',
+        selectedId: null,
+        todayDate: '2026-06-15',
+        onSelect: vi.fn(),
+      }),
+    );
+    expect(screen.queryByTestId(`pj-card-over-budget-${loose.project.id}`)).toBeNull();
   });
 });
 
