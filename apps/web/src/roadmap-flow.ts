@@ -44,6 +44,8 @@ export interface FlowOutcome {
   /** Free-flow spot of its empty group (only used while nothing delivers it). */
   readonly x?: number;
   readonly y?: number;
+  /** Flagged as critical: it, everything that delivers it and all they wait on glow (`criticalPath`). */
+  readonly critical?: boolean;
 }
 
 export interface ProjectExtras {
@@ -79,6 +81,7 @@ export function readOutcomes(attributes: unknown): FlowOutcome[] {
       statement: str(o['statement']),
       measure: str(o['measure']),
       ...(x !== undefined && y !== undefined ? { x, y } : {}),
+      ...(o['critical'] === true ? { critical: true } : {}),
     });
   }
   return out;
@@ -94,8 +97,21 @@ export function withOutcomes(attributes: Attrs, outcomes: readonly FlowOutcome[]
       statement: o.statement,
       measure: o.measure,
       ...(o.x !== undefined && o.y !== undefined ? { x: Math.round(o.x), y: Math.round(o.y) } : {}),
+      ...(o.critical ? { critical: true } : {}),
     })),
   };
+}
+
+/** Is the project flagged as on the critical path (`attributes.critical`)? */
+export const readCritical = (attributes: unknown): boolean =>
+  !!attributes && typeof attributes === 'object' && (attributes as Attrs)['critical'] === true;
+
+/** A project's attributes with its critical flag set or cleared; every other key is kept. */
+export function withCritical(attributes: Attrs, on: boolean): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...attributes };
+  if (on) next['critical'] = true;
+  else delete next['critical'];
+  return next;
 }
 
 export function readExtras(attributes: unknown): ProjectExtras {
@@ -156,7 +172,7 @@ const r1 = (v: number): number => Math.round(v * 10) / 10;
  * wide loop when the target is not to the right. Both layouts draw every link with
  * it, so a card gliding from one to the other keeps the same kind of line.
  */
-export function curve(sx: number, sy: number, tx: number, ty: number): { d: string; head: string; mx: number; my: number } {
+export function curve(sx: number, sy: number, tx: number, ty: number): { d: string; head: string; mx: number; my: number; pts: Cubic } {
   [sx, sy, tx, ty] = [r1(sx), r1(sy), r1(tx), r1(ty)];
   const back = tx < sx + 24;
   const dx = back ? 70 : r1(Math.max(26, (tx - sx) * 0.5));
@@ -166,7 +182,61 @@ export function curve(sx: number, sy: number, tx: number, ty: number): { d: stri
     head: `M ${tx - 1} ${ty} L ${tx - 9} ${ty - 4.5} L ${tx - 9} ${ty + 4.5} Z`,
     mx: 0.125 * sx + 0.375 * (sx + dx) + 0.375 * (ex - dx) + 0.125 * ex,
     my: (sy + ty) / 2,
+    pts: [sx, sy, sx + dx, sy, ex - dx, ty, ex, ty],
   };
+}
+
+/** A cubic Bézier's start, two handles and end: x0 y0 x1 y1 x2 y2 x3 y3. */
+export type Cubic = readonly [number, number, number, number, number, number, number, number];
+
+/** How far apart the chevrons on a project → outcome line ride, and how big each is. */
+export const CHEVRON = { GAP: 30, ARM: 5, REACH: 4 } as const;
+
+/**
+ * Chevrons riding a curve, each pointing the way it runs: `>` marks every `CHEVRON.GAP`
+ * along its length, centred in it, clear of both ends (the arrowhead sits at the far one).
+ * One path of open `>` strokes, to draw over the line in the same colour.
+ */
+export function chevronsAlong(c: Cubic, gap: number = CHEVRON.GAP): string {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = c;
+  const at = (t: number) => {
+    const u = 1 - t;
+    return {
+      x: u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+      y: u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+    };
+  };
+  // the length along the curve, sampled
+  const N = 48;
+  const pts = Array.from({ length: N + 1 }, (_, i) => at(i / N));
+  const len = [0];
+  for (let i = 1; i <= N; i++) len.push(len[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y));
+  const total = len[N]!;
+  const clear = 10;
+  const n = Math.floor((total - 2 * clear) / gap) + 1;
+  if (n < 1) return '';
+  const first = (total - (n - 1) * gap) / 2;
+  let d = '';
+  let i = 1;
+  for (let k = 0; k < n; k++) {
+    const s = first + k * gap;
+    while (i < N && len[i]! < s) i++;
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const f = (s - len[i - 1]!) / (len[i]! - len[i - 1]! || 1);
+    const px = a.x + (b.x - a.x) * f;
+    const py = a.y + (b.y - a.y) * f;
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const ux = (b.x - a.x) / l;
+    const uy = (b.y - a.y) / l;
+    // tip ahead of the point, the two arms swept back either side of the line
+    const tx = px + ux * CHEVRON.REACH;
+    const ty = py + uy * CHEVRON.REACH;
+    const bx = px - ux * CHEVRON.REACH;
+    const by = py - uy * CHEVRON.REACH;
+    d += `M ${r1(bx - uy * CHEVRON.ARM)} ${r1(by + ux * CHEVRON.ARM)} L ${r1(tx)} ${r1(ty)} L ${r1(bx + uy * CHEVRON.ARM)} ${r1(by - ux * CHEVRON.ARM)} `;
+  }
+  return d.trim();
 }
 
 /** A free-flow group's box around its cards' spots. */
@@ -199,6 +269,46 @@ export function reaches(links: readonly Pick<RoadmapLink, 'from' | 'to'>[], from
   return false;
 }
 
+export interface CriticalPath {
+  /** Projects flagged critical themselves. */
+  readonly flagged: ReadonlySet<string>;
+  /** Outcomes flagged critical. */
+  readonly outcomes: ReadonlySet<string>;
+  /** Every project that glows: the flagged ones, those delivering a flagged outcome, and all they wait on. */
+  readonly cards: ReadonlySet<string>;
+  /** The links between them (`linkKey`), all the way back. */
+  readonly links: ReadonlySet<string>;
+}
+
+/**
+ * What the critical flags light: from each flagged project, and each project that delivers
+ * a flagged outcome, back along every link into it (finish → start or start together), all
+ * the way to the left. Only what comes before: nothing after a flagged project glows.
+ */
+export function criticalPath(
+  links: readonly Pick<RoadmapLink, 'from' | 'to'>[],
+  projects: readonly { readonly id: string; readonly critical: boolean; readonly outcomeId: string | null }[],
+  outcomes: readonly Pick<FlowOutcome, 'id' | 'critical'>[],
+): CriticalPath {
+  const flaggedOutcomes = new Set(outcomes.filter((o) => o.critical).map((o) => o.id));
+  const flagged = new Set(projects.filter((p) => p.critical).map((p) => p.id));
+  const cards = new Set(projects.filter((p) => p.critical || (p.outcomeId !== null && flaggedOutcomes.has(p.outcomeId))).map((p) => p.id));
+  const into = new Map<string, Pick<RoadmapLink, 'from' | 'to'>[]>();
+  for (const l of links) (into.get(l.to) ?? into.set(l.to, []).get(l.to)!).push(l);
+  const onPath = new Set<string>();
+  const stack = [...cards];
+  while (stack.length) {
+    const id = stack.pop()!;
+    for (const l of into.get(id) ?? []) {
+      onPath.add(linkKey(l));
+      if (cards.has(l.from)) continue;
+      cards.add(l.from);
+      stack.push(l.from);
+    }
+  }
+  return { flagged, outcomes: flaggedOutcomes, cards, links: onPath };
+}
+
 // --- the flow model -------------------------------------------------------------------
 
 export interface FlowCard {
@@ -215,6 +325,8 @@ export interface FlowCard {
   readonly outcomeId: string | null;
   /** Delivers an outcome, or leads (along links) to a project that does. */
   readonly leads: boolean;
+  /** Flagged as critical itself (`attributes.critical`). */
+  readonly critical: boolean;
   readonly meta: string;
   // structured geometry
   readonly lane: string;
@@ -259,6 +371,18 @@ export interface RoutedLink {
   readonly head: string;
 }
 
+/** A line Structured draws that is not a link: a project into its outcome, or an outcome into the vision. */
+export interface FlowDecor {
+  readonly key: string;
+  readonly d: string;
+  readonly head?: string;
+  /** A project → outcome line's chevrons (`chevronsAlong`); an outcome → vision arrow has none. */
+  readonly chev?: string;
+  readonly capId?: string;
+  /** The project a project → outcome line leaves from. */
+  readonly from?: string;
+}
+
 export interface FlowGap {
   readonly key: string;
   readonly kind: 'outcome' | 'project';
@@ -274,8 +398,8 @@ export interface FlowModel {
   readonly lanes: readonly FlowLane[];
   readonly caps: readonly FlowCap[];
   readonly routed: readonly RoutedLink[];
-  /** Dashed lane-to-outcome lines and outcome → vision arrows. */
-  readonly decor: readonly { key: string; d: string; head?: string; dashed: boolean; capId?: string; from?: string }[];
+  /** Project → outcome lines (with chevrons) and outcome → vision arrows. */
+  readonly decor: readonly FlowDecor[];
   readonly maxStep: number;
   /** Distance between step columns: S.PITCH, or wider so the roadmap fills the canvas. */
   readonly pitch: number;
@@ -287,6 +411,8 @@ export interface FlowModel {
   readonly boardH: number;
   readonly onChain: ReadonlySet<string>;
   readonly chainLinks: ReadonlySet<string>;
+  /** What the critical flags light. */
+  readonly crit: CriticalPath;
   readonly gaps: readonly FlowGap[];
 }
 
@@ -372,6 +498,7 @@ export function buildFlow(
       extras,
       outcomeId,
       leads: leads.has(p.node.id),
+      critical: readCritical(p.node.attributes),
       meta: cardMeta(card),
       lane: outcomeId ?? NONE_LANE,
       row: 0,
@@ -477,20 +604,20 @@ export function buildFlow(
       count: l.members.length,
       done: l.members.filter((c) => c.state === 'done').length,
     }));
-  const decor: { key: string; d: string; head?: string; dashed: boolean; capId?: string; from?: string }[] = [];
+  const decor: FlowDecor[] = [];
   for (const cap of caps) {
     const lane = lanes.find((l) => l.id === cap.outcome.id)!;
     // every project the row ends on (nothing in the row comes after it) runs into
-    // its outcome, a light dashed curve each
+    // its outcome: one light continuous curve each, chevrons riding it, an arrowhead at the outcome
     for (const c of lane.members) {
       if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
-      decor.push({ key: `lane-${cap.outcome.id}-${c.id}`, d: curve(c.x + S.W, c.cy, capX + 8, cap.cy).d, dashed: true, capId: cap.outcome.id, from: c.id });
+      const k = curve(c.x + S.W, c.cy, capX, cap.cy);
+      decor.push({ key: `lane-${cap.outcome.id}-${c.id}`, d: k.d, head: k.head, chev: chevronsAlong(k.pts), capId: cap.outcome.id, from: c.id });
     }
     decor.push({
       key: `cap-${cap.outcome.id}`,
       d: `M ${capX + S.CAPW} ${cap.cy} L ${thX - 7} ${cap.cy}`,
       head: headAt(thX, cap.cy),
-      dashed: false,
       capId: cap.outcome.id,
     });
   }
@@ -528,6 +655,7 @@ export function buildFlow(
     boardH,
     onChain,
     chainLinks,
+    crit: criticalPath(model.links, cards, outcomes),
     gaps,
   };
 }
