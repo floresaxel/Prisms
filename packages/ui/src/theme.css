@@ -201,11 +201,11 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 @media (prefers-reduced-motion: reduce) { .px-brand-logo--act { transition: none; } }
 /* min-height:0 — a flex item defaults to min-height:auto, which refuses to
    shrink below its content and would push the foot out of the column again. */
-.px-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -4px; scrollbar-width: none; -ms-overflow-style: none; }
+.px-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -8px; scrollbar-width: none; -ms-overflow-style: none; }
 /* The canvas mockup's `.sb-nav`, sideways: as tall as the nav, scrolling sideways with the
    browser's own bar, which therefore runs along the nav's foot. Only the rail overflows
    (its hidden words and counts keep their width), so only the rail draws it: ◂ ● ▸. */
-.px-nav-in { box-sizing: border-box; min-height: 100%; padding: 0 4px; overflow-x: auto; overflow-y: hidden; }
+.px-nav-in { box-sizing: border-box; min-height: 100%; padding: 0 8px; overflow-x: auto; overflow-y: hidden; }
 /* The mockup's rail overflows by its count badges (68px of content in 43px of room);
    an account with no counts would have none, and no bar. This keeps the content at the
    mockup's width whatever is counted: it fits the open column, and on the rail it is
@@ -243,6 +243,9 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-nav-in > :first-child > .px-nav-group { height: 18px; padding-top: 2px; padding-bottom: 3px; }
 :is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-in > :first-child > .px-nav-group::before { opacity: 0; }
 .px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
+/* The press area reaches 8px past the row on either side (into the nav's gutter, out to the
+   sidebar's edge on the rail) without changing what is drawn: the pill stays the same shape. */
+.px-navlink::after { content: ''; position: absolute; inset: 0 -8px; }
 .px-navlink .px-ic { width: 16px; height: 16px; flex: none; color: currentColor; }
 .px-navlink-lbl { flex: 1 1 auto; }
 .px-navlink:hover { background: var(--px-surface-2); color: var(--px-text); }
