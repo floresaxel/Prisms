@@ -75,8 +75,10 @@ const listState = (page: Page, testId = 'inbox') =>
       whole: whole.length,
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
-      // the height limit ScrollRows set: room for N two-line rows, whatever rows are there
-      maxH: parseFloat((ul as HTMLElement).style.maxHeight),
+      // the height limit ScrollRows set: room for N two-line rows, whatever rows are there.
+      // While the card animates its height the list is at `100%` instead: no limit yet (NaN),
+      // so a poll for one waits the animation out rather than reading 100 px.
+      maxH: (ul as HTMLElement).style.maxHeight.endsWith('px') ? parseFloat((ul as HTMLElement).style.maxHeight) : NaN,
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
       // How much of each end's fade shows RIGHT NOW (0–1): the card's computed value,
       // so it is mid-way while the transition runs. What the hook asked for is the
