@@ -28,6 +28,7 @@ import {
   useIsHydrated,
   usePrismsData,
   useReviewInbox,
+  useRoadmapExpiry,
   type BreadcrumbSpec,
   type CommandContext,
   type CommandRejection,
@@ -221,6 +222,12 @@ function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivEleme
 /** Isolated null-rendering runner so 30s/300s habit checks never re-render Shell or Layout. */
 function HabitAutoCompleter({ ctx }: { ctx: CommandContext }) {
   useHabitAutoComplete(ctx);
+  return null;
+}
+
+/** The same for the expiry sweep: a temporary roadmap whose last day is over files itself in the archive. */
+function RoadmapExpiry({ ctx }: { ctx: CommandContext }) {
+  useRoadmapExpiry(ctx);
   return null;
 }
 
@@ -488,6 +495,7 @@ function AuthedApp({
           and survive navigation (navigate() only swaps the screen below). */}
       <PrismsDataProvider>
         <HabitAutoCompleter ctx={ctx} />
+        <RoadmapExpiry ctx={ctx} />
         <Shell
           user={user}
           route={route}

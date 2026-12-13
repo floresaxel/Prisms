@@ -229,9 +229,47 @@ describe('ProjectDetailPanel', () => {
       expect.objectContaining({ projectId: project.id, title: 'Midpoint turn' }),
     );
 
-    // Mark complete
-    fireEvent.click(screen.getByTestId('pj-detail-complete'));
-    expect(commands.checkOff).toHaveBeenCalledWith(project.id);
+    // No manual Complete: the project completes itself once its tasks are all done
+    expect(screen.queryByTestId('pj-detail-complete')).toBeNull();
+    expect(screen.queryByTestId('pj-detail-reopen')).toBeNull();
+    expect(commands.checkOff).not.toHaveBeenCalled();
+  });
+
+  it('a project whose tasks are all done is complete, and Reopen stamps reopened_at', () => {
+    const { fx, portfolio } = buildFixturePortfolio();
+    const project = portfolio.byId.get(fx.ids.p1.id)!;
+    expect(project.standing).toBe('done');
+    const commands = mockCommands();
+    render(
+      createElement(ProjectDetailPanel, {
+        project,
+        portfolio,
+        tree: fx.tree,
+        todayDate: '2026-06-15',
+        commands,
+        onSelectProject: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    fireEvent.click(screen.getByTestId('pj-detail-reopen'));
+    expect(commands.setNodeAttributes).toHaveBeenCalledWith(
+      project.id,
+      expect.objectContaining({ reopened_at: expect.any(String) }),
+    );
+    expect(commands.checkOff).not.toHaveBeenCalled();
+  });
+
+  it('a reopened project stays open at 100% until a task is completed after the reopen', () => {
+    const fx = roadmapFixture();
+    const reopen = (at: string) =>
+      buildTreeIndex(
+        [...fx.tree.byId.values()].map((n) => (n.id === fx.ids.p1.id ? { ...n, attributes: { ...n.attributes, reopened_at: at } } : n)),
+      );
+    const later = buildProjectsPortfolio({ tree: reopen('2099-01-01T00:00:00.000Z'), edges: fx.edges, todayDate: '2026-06-15' });
+    expect(later.byId.get(fx.ids.p1.id)!.standing).not.toBe('done');
+    expect(later.byId.get(fx.ids.p1.id)!.pct).toBe(100);
+    const earlier = buildProjectsPortfolio({ tree: reopen('2000-01-01T00:00:00.000Z'), edges: fx.edges, todayDate: '2026-06-15' });
+    expect(earlier.byId.get(fx.ids.p1.id)!.standing).toBe('done');
   });
 });
 

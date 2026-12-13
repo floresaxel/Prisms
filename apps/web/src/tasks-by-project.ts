@@ -1,4 +1,4 @@
-import { ancestorsOf, type Node, type TaskStatus, type TreeIndex } from '@prisms/core';
+import { ancestorsOf, isProjectComplete, type Node, type TaskStatus, type TreeIndex } from '@prisms/core';
 import { visionColorOf, visionHex } from '@prisms/ui';
 import { isUniversallyPinned, pinnedFirst } from './myday-lists';
 
@@ -82,11 +82,11 @@ function bySortOrder(a: Node, b: Node): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** All live (non-deleted, non-completed) project nodes in the tree, in sort_order. */
+/** All live (non-deleted, not complete — see isProjectComplete) project nodes in the tree, in sort_order. */
 export function allLiveProjects(tree: TreeIndex): Node[] {
   const out: Node[] = [];
   for (const n of tree.byId.values()) {
-    if (n.node_type === 'project' && n.deleted_at === null && n.completed_at === null) out.push(n);
+    if (n.node_type === 'project' && n.deleted_at === null && !isProjectComplete(tree, n.id)) out.push(n);
   }
   out.sort(bySortOrder);
   return out;
