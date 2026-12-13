@@ -114,7 +114,7 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/projects': { section: 'Plan', page: 'Projects' },
   '/analytics': { section: 'Track & automate', page: 'Analytics' },
   '/automations': { section: 'Track & automate', page: 'Automations' },
-  '/review': { section: 'My work', page: 'Review' },
+  '/review': { section: 'Track & automate', page: 'Review' },
   '/settings': { section: 'Workspace', page: 'Settings' },
 };
 
@@ -270,7 +270,15 @@ function Shell({
   const groups: NavGroupSpec[] = useMemo(
     () => [
       {
-        items: [{ key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' }],
+        label: 'Plan',
+        // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
+        // projects. Each level is managed on its own screen (I1). It comes first:
+        // the plan sets what the day's work is for.
+        items: [
+          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
+          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
+          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
+        ],
       },
       {
         label: 'My work',
@@ -282,22 +290,13 @@ function Shell({
         ],
       },
       {
-        label: 'Plan',
-        // top-down, the way the tree is: a vision owns roadmaps, a roadmap owns
-        // projects. Each level is managed on its own screen (I1).
-        items: [
-          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
-          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
-        ],
-      },
-      {
         // what runs on its own and what it adds up to: habits that repeat,
         // the hours they log, and the rules that act for you
         label: 'Track & automate',
         items: [
           { key: 'habits', label: 'Habits & Skills', href: '/habits', icon: 'repeat' },
           { key: 'dashboard', label: 'Analytics', href: '/analytics', icon: 'chart' },
+          { key: 'review', label: 'Review', href: '/review', icon: 'bell', badge: reviewCount, badgeTone: 'alert' },
           { key: 'automations', label: 'Automations', href: '/automations', icon: 'zap' },
         ],
       },
