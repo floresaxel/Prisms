@@ -10,7 +10,8 @@
  * A session clocked out with "Review later" is a regular (info) item here too —
  * set its focus multiple, then Save (`SessionReviewRow`) — counted with the rest.
  *
- * "Clear all" in the top bar closes every item the current filter shows at once,
+ * "Clear all" — at the right end of the filter row, over the list, and only while
+ * the list has items — closes every item the current filter shows at once,
  * after a confirmation that warns each item is best reviewed on its own: inbox
  * items are dismissed, and session reviews are saved as recorded (1.0× multiple,
  * clock-out unchanged). Testids: review-clear-all, review-clear-all-dialog,
@@ -31,7 +32,7 @@ import {
   type CommandContext,
   type ReviewItemView,
 } from '@prisms/ui';
-import { PageActions, PageHead } from '../components/PageHead';
+import { PageHead } from '../components/PageHead';
 
 import { LongSessionRow } from '../components/LongSessionRow';
 import { SessionReviewRow } from '../components/SessionReviewRow';
@@ -173,12 +174,22 @@ export function Review({ ctx }: { ctx: CommandContext }) {
     <section data-testid="review-inbox">
       <PageHead>
         <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
-        <PageActions>
+      </PageHead>
+      {typeof document === 'undefined' ? clearAllModal : createPortal(clearAllModal, document.body)}
+
+      {/* as wide as the list, so Clear all sits over the list's right edge */}
+      <div className="px-rv-filters" style={{ maxWidth: 920 }}>
+        {pills.map((p) => (
+          <button key={p.key} className={`px-rv-f${filter === p.key ? ' px-rv-f--on' : ''}`} data-testid={`review-filter-${p.key}`} onClick={() => setFilter(p.key)}>
+            {p.label} · {p.n}
+          </button>
+        ))}
+        {shownCount > 0 && (
           <button
             type="button"
             className="px-btn px-btn--sm"
+            style={{ marginLeft: 'auto' }}
             data-testid="review-clear-all"
-            disabled={shownCount === 0}
             onClick={() => {
               setClearError(null);
               setAskClearAll(true);
@@ -186,16 +197,7 @@ export function Review({ ctx }: { ctx: CommandContext }) {
           >
             Clear all
           </button>
-        </PageActions>
-      </PageHead>
-      {typeof document === 'undefined' ? clearAllModal : createPortal(clearAllModal, document.body)}
-
-      <div className="px-rv-filters">
-        {pills.map((p) => (
-          <button key={p.key} className={`px-rv-f${filter === p.key ? ' px-rv-f--on' : ''}`} data-testid={`review-filter-${p.key}`} onClick={() => setFilter(p.key)}>
-            {p.label} · {p.n}
-          </button>
-        ))}
+        )}
       </div>
 
       {total === 0 ? (
