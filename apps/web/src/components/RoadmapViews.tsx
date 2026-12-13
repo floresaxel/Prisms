@@ -369,10 +369,7 @@ function OrderView({
         data-state={p.state}
         data-step={p.step ?? 'any'}
         onClick={() => onPick(p.node.id)}
-        onMouseEnter={() => setHoverId(p.node.id)}
-        onMouseLeave={() => setHoverId(null)}
-        onFocus={() => setHoverId(p.node.id)}
-        onBlur={() => setHoverId(null)}
+        {...litWhileOver(p.node.id, setHoverId)}
       >
         <Ring pct={p.pct} />
         <span className="px-rm-card-main">
@@ -429,6 +426,30 @@ function OrderView({
       )}
     </div>
   );
+}
+
+/**
+ * Hover handlers that light a project's chain while the pointer is on the
+ * element and clear it the moment it leaves. Focus lights it only when it is
+ * keyboard focus: a click (or focus handed back after a sheet closes) must not
+ * keep a branch lit with the cursor somewhere else.
+ */
+function litWhileOver(id: string, set: (id: string | null) => void) {
+  const keyboard = (el: Element) => {
+    try {
+      return el.matches(':focus-visible');
+    } catch {
+      return true; // engines without :focus-visible (jsdom): treat focus as keyboard
+    }
+  };
+  return {
+    onMouseEnter: () => set(id),
+    onMouseLeave: () => set(null),
+    onFocus: (e: { currentTarget: Element }) => {
+      if (keyboard(e.currentTarget)) set(id);
+    },
+    onBlur: () => set(null),
+  };
 }
 
 // --- Mind map -----------------------------------------------------------------
@@ -541,9 +562,7 @@ function MindMap({
                 data-side={pl.side}
                 style={column ? { left: pl.x, right: 0, top: pl.y } : { left: pl.x, top: pl.y, width: T.PROJ_W }}
                 onClick={() => onPick(pl.id)}
-                onMouseEnter={() => setHoverId(pl.id)}
-                onFocus={() => setHoverId(pl.id)}
-                onBlur={() => setHoverId(null)}
+                {...litWhileOver(pl.id, setHoverId)}
               >
                 <Ring pct={p.pct} />
                 <span className="px-rm-card-main">
@@ -561,6 +580,7 @@ function MindMap({
                   title={`${folded.has(pl.id) ? 'Show' : 'Hide'} its task groups and tasks`}
                   style={{ left: pl.side === 'right' ? pl.x + T.PROJ_W + 4 : pl.x - 22, top: pl.y }}
                   onClick={() => onFold(pl.id)}
+                  {...litWhileOver(pl.id, setHoverId)}
                 >
                   {folded.has(pl.id) ? items : '–'}
                 </button>
@@ -582,19 +602,41 @@ function MindMap({
                 data-testid={`rm-more-${tw.projectId}`}
                 style={{ ...pos, maxWidth: twigMax }}
                 onClick={() => onShowAll(tw.projectId)}
+                {...litWhileOver(tw.projectId, setHoverId)}
               >
                 +{tw.more} more
               </button>
             );
           }
-          return <Twig key={tw.item.node.id} item={tw.item} style={{ ...pos, maxWidth: twigMax }} dim={!isLit} />;
+          return (
+            <Twig
+              key={tw.item.node.id}
+              item={tw.item}
+              style={{ ...pos, maxWidth: twigMax }}
+              dim={!isLit}
+              onEnter={() => setHoverId(tw.projectId)}
+              onLeave={() => setHoverId(null)}
+            />
+          );
         })}
       </div>
     </div>
   );
 }
 
-function Twig({ item, style, dim }: { item: ShapeNode; style: CSSProperties; dim: boolean }) {
+function Twig({
+  item,
+  style,
+  dim,
+  onEnter,
+  onLeave,
+}: {
+  item: ShapeNode;
+  style: CSSProperties;
+  dim: boolean;
+  onEnter: () => void;
+  onLeave: () => void;
+}) {
   const n = item.node;
   const ms = n.node_type === 'milestone';
   const done = itemDone(item);
@@ -604,6 +646,8 @@ function Twig({ item, style, dim }: { item: ShapeNode; style: CSSProperties; dim
       data-testid={`rm-twig-${n.id}`}
       style={style}
       title={n.title}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
     >
       <i className="px-rm-twig-dot" />
       <span className="px-rm-twig-t">{n.title}</span>
