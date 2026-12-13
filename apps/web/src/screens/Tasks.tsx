@@ -57,6 +57,7 @@ import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByD
 import { archivedTaskGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
+import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { CheckFace } from '../components/CheckFace';
 import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
@@ -154,16 +155,19 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
   const focusAfter = useFocusAfterRender();
   const pickCaptureTo = (id: string) => {
     setCaptureTo(id);
-    focusAfter(title.trim() === '' ? captureInput : captureButton);
+    focusAfter(title.trim() === '' || titleOverLimit(title) ? captureInput : captureButton);
   };
   // "Clock in" beside Capture: clock into the new task at once (a project is needed)
   const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
   const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : NO_PROJECT_TITLE;
 
+  // past the title limit the ring turns red and Capture greys out (the core would refuse it)
+  const overLimit = titleOverLimit(title);
+
   async function capture(e: FormEvent) {
     e.preventDefault();
     const t = title.trim();
-    if (t === '') return;
+    if (t === '' || overLimit) return;
     if (captureTarget) {
       // straight into the chosen project, at the end of its list
       const last = tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
@@ -181,13 +185,17 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
 
   return (
     <form className="px-capture" onSubmit={capture}>
-      <input
-        ref={captureInput}
-        data-testid="activity-title"
-        placeholder="Capture task"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-      />
+      <span className={`px-capture-title${titleRingShown(title) ? ' px-capture-title--ring' : ''}`}>
+        <input
+          ref={captureInput}
+          data-testid="activity-title"
+          placeholder="Capture task"
+          aria-invalid={overLimit || undefined}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <TitleLimitRing text={title} testId="activity-title-limit" />
+      </span>
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"
@@ -202,7 +210,7 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
           newProject={newProject}
         />
       </span>
-      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add">Capture</button>
+      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add" disabled={overLimit}>Capture</button>
       <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
     </form>
   );
