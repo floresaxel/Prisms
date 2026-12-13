@@ -646,7 +646,7 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
         <RunningDot running={running.has(id)} />
         <div className="px-t-main"><div className="px-t-title"><EditableTitle node={r.task} commands={commands} /></div>{meta}</div>
         {r.state === 'done' && <span className="px-tag px-tag--green"><Ic name="check" />done</span>}
-        <PinButton id={id} pinned={r.pinned} onToggle={() => togglePin(r.task)} />
+        <PinButton id={id} pinned={r.pinned} universal={isUniversallyPinned(r.task)} onToggle={() => togglePin(r.task)} />
         <InboxDelete title={r.task.title} testId={`bydate-delete-${id}`} onDelete={() => void commands.softDelete(id)} />
       </li>
     );

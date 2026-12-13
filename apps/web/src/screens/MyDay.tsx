@@ -292,7 +292,7 @@ const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, today
       <ProgressCell id={id} progress={item.progress} />
       {item.task.due_date && <DueDate chip date={item.task.due_date} todayDate={todayDate} />}
       <ClockInButton testId={`clock-in-${id}`} disabled={clockInLock !== null} title={clockInLock ?? undefined} onClick={onClockIn} />
-      <PinButton id={id} pinned={pinned} onToggle={onPin} />
+      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(item.task)} onToggle={onPin} />
     </li>
     {hasSteps && stepsOpen && (
       <li className="px-sub-wrap" data-flip-id={`sub-${id}`}>
@@ -332,7 +332,7 @@ const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, 
         title={clockInLock ?? 'Override the blocker and start the timer'}
         onClick={onForce}
       />
-      <PinButton id={id} pinned={pinned} onToggle={onPin} />
+      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(b.task)} onToggle={onPin} />
     </li>
   );
 });

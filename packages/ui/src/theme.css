@@ -1777,6 +1777,8 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 .px-row-pin:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
 .px-row-pin--on, .px-row-pin--on:hover { opacity: 1; color: var(--px-blue); background: var(--px-blue-bg); }
 .px-row-pin--on svg { fill: currentColor; }
+/* the universal pin keeps the Details card's pentagon: an outline round a solid core, not a filled blob */
+.px-row-pin--universal svg { fill: none; }
 .px-tag .px-ic { width: 12px; height: 12px; }
 
 /* a header chip that does something (My Day's "N blocked" opens the Blocked list) */
