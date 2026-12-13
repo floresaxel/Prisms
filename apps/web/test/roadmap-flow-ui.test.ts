@@ -133,11 +133,29 @@ describe('the screen layout', () => {
     fireEvent.click(screen.getByTestId('rf-display'));
     fireEvent.click(screen.getByTestId('rf-chain'));
     expect(screen.getByTestId('rf-chain').getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByTestId('rf-mm')).toBeNull();
+    // the minimap waits out of sight (it shows while you move around) until it is switched on
+    expect(screen.getByTestId('rf-mmisl').dataset.shown).toBe('false');
     fireEvent.click(screen.getByTestId('rf-minimap'));
     expect(screen.getByTestId('rf-minimap').getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('rf-mm')).toBeTruthy(); // the minimap, above the zoom island
+    expect(screen.getByTestId('rf-mmisl').dataset.shown).toBe('true'); // above the zoom island
     expect(screen.queryByTestId('rf-tidy')).toBeNull(); // Free flow's alone
+  });
+
+  it('shows the minimap while you move the map, and rounds its view rectangle into the corners it reaches', async () => {
+    setup();
+    const isl = screen.getByTestId('rf-mmisl');
+    const vp = document.querySelector<HTMLElement>('.px-rf-scroll')!;
+    fireEvent.scroll(vp); // a scroll the canvas made on its own
+    expect(isl.dataset.shown).toBe('false');
+    // a view bigger than the whole roadmap: the rectangle fills the minimap, corners and all
+    Object.defineProperty(vp, 'clientWidth', { configurable: true, value: 100000 });
+    Object.defineProperty(vp, 'clientHeight', { configurable: true, value: 100000 });
+    fireEvent.wheel(vp);
+    fireEvent.scroll(vp);
+    await act(() => new Promise((r) => setTimeout(r, 40)));
+    expect(isl.dataset.shown).toBe('true');
+    const rect = isl.querySelector<HTMLElement>('.px-cv-mm-vp')!;
+    expect(rect.style.borderRadius).toBe('9px 9px 9px 9px');
   });
 
   it('adds a project from the toolbar and hands its name to the details column', async () => {

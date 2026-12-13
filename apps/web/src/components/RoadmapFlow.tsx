@@ -30,7 +30,7 @@
  * vision (outcome rings, counts, warnings, the display menu, top right), how you
  * look at it and what you add (the dock: views, layout, + Project / Outcome /
  * Milestone, the link tool), and where you are (zoom and the minimap, bottom
- * left). Milestones stand on the board as gates after the level their projects
+ * right). Milestones stand on the board as gates after the level their projects
  * end on. Keys: P, O, M add; L links; F fits; 0, + and − zoom.
  *
  * The details sheet slides in over the right edge for whatever is selected: a
@@ -84,6 +84,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { pentagonPath } from './ProjectDot';
+import { RoadmapMinimap } from './RoadmapMinimap';
 import { SearchPick, type SearchPickOption } from './SearchPick';
 import { skipMotion } from './pageSwap';
 import { useTabSwap } from './tabSwap';
@@ -2186,31 +2187,7 @@ export function RoadmapFlow({
     };
   }, [pickedId]);
 
-  // The minimap follows the board's scroll (only while it is showing).
-  const [vpBox, setVpBox] = useState({ l: 0, t: 0, w: 0, h: 0 });
-  useEffect(() => {
-    if (!mmOn || view !== 'flow') return;
-    const vp = scrollRef.current;
-    if (!vp) return;
-    let raf = 0;
-    const read = () => {
-      raf = 0;
-      const cs = getComputedStyle(vp);
-      setVpBox({ l: vp.scrollLeft - (parseFloat(cs.paddingLeft) || 0), t: vp.scrollTop - (parseFloat(cs.paddingTop) || 0), w: vp.clientWidth, h: vp.clientHeight });
-    };
-    const on = () => {
-      if (!raf) raf = requestAnimationFrame(read);
-    };
-    read();
-    vp.addEventListener('scroll', on, { passive: true });
-    window.addEventListener('resize', on);
-    return () => {
-      vp.removeEventListener('scroll', on);
-      window.removeEventListener('resize', on);
-      cancelAnimationFrame(raf);
-    };
-  }, [mmOn, view, layout, zoom, sheetOpen]);
-
+  /** The minimap (components/RoadmapMinimap): the board drawn small. It follows the scroll itself. */
   const minimap = () => {
     const W = contentSize.w;
     const H = contentSize.h;
@@ -2236,32 +2213,10 @@ export function RoadmapFlow({
       for (const c of sflow.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.y + offY) * sc} width={S.CAPW * sc} height={S.H * sc} rx={1.5} fill="#d5dae3" />);
       rects.push(<rect key="door" x={sflow.thX * sc} y={(sflow.thTop + offY) * sc} width={S.THW * sc} height={sflow.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
     }
-    const jump = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
-      const vp = scrollRef.current;
-      if (!vp) return;
-      const r = e.currentTarget.getBoundingClientRect();
-      const bx = (e.clientX - r.left) / sc;
-      const by = (e.clientY - r.top) / sc;
-      const cs = getComputedStyle(vp);
-      const left = (parseFloat(cs.paddingLeft) || 0) + bx * zoom - vp.clientWidth / 2;
-      const top = (parseFloat(cs.paddingTop) || 0) + by * zoom - vp.clientHeight / 2;
-      if (typeof vp.scrollTo === 'function') vp.scrollTo({ left, top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-    };
     return (
-      <div className="px-cv-mm" data-testid="rf-mm" onClick={jump} title="Click to move there">
-        <svg width={W * sc} height={H * sc} aria-hidden="true">
-          {rects}
-        </svg>
-        <div
-          className="px-cv-mm-vp"
-          style={{
-            left: Math.max(0, (vpBox.l / zoom) * sc),
-            top: Math.max(0, (vpBox.t / zoom) * sc),
-            width: Math.min(W, vpBox.w / zoom) * sc,
-            height: Math.min(H, vpBox.h / zoom) * sc,
-          }}
-        />
-      </div>
+      <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={sc} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
+        {rects}
+      </RoadmapMinimap>
     );
   };
 
@@ -2590,8 +2545,8 @@ export function RoadmapFlow({
         )}
       </div>
 
-      {/* bottom left: where you are */}
-      {mmOn && view === 'flow' && <div className="px-cv-isl px-cv-mmisl">{minimap()}</div>}
+      {/* bottom right: where you are (the minimap shows while you move around, or always with its switch) */}
+      {view === 'flow' && minimap()}
       <div className="px-cv-isl px-cv-zoom" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
         <button type="button" className="px-cv-ib" aria-label="Zoom out" title="Zoom out (−)" data-testid="rm-zoom-out" onClick={() => zp.zoomBy(-1)}>
           <Ic name="zout" />
