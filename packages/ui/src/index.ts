@@ -100,6 +100,8 @@ export {
   withDurationEstimate,
   formatDuration,
   durationEndDate,
+  readBudgetStrict,
+  withBudgetStrict,
   type TaskDefaults,
   type DefaultedTaskFields,
   type DurationUnit,

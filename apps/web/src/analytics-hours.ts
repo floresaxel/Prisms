@@ -1,8 +1,9 @@
 /**
  * Analytics › Hours by vision & project, without a DOM: rolls up cumulative
  * split-focus logged minutes per vision and per project, alongside each
- * project's estimated minutes (sum of live non-obsolete task estimates, or the
- * project node's own estimate_minutes when no tasks are estimated).
+ * project's estimated minutes: the greater of its hours budget (the project
+ * node's own estimate_minutes) and the sum of its live non-obsolete task
+ * estimates.
  *
  * Pure so every aggregation rule, filter, and chart scale tick can be unit
  * tested without a DOM.
@@ -14,8 +15,12 @@ export interface ProjectHoursRow {
   readonly vision: Node | null;
   /** Cumulative split-focus logged minutes across all live tasks under this project. */
   readonly loggedMinutes: number;
-  /** Total estimated minutes across live non-obsolete tasks (or project.estimate_minutes fallback). */
+  /** The greater of the project's hours budget and its tasks' summed estimates. */
   readonly estimatedMinutes: number;
+  /** Summed estimates of the live non-obsolete tasks under this project. */
+  readonly taskEstimateMinutes: number;
+  /** The project's own hours budget (estimate_minutes), 0 when unset. */
+  readonly budgetMinutes: number;
   /** Estimated minutes of open (incomplete) live tasks under this project. */
   readonly openEstimatedMinutes: number;
   /** Live (non-obsolete) tasks under this project. */
@@ -65,6 +70,35 @@ function compareProjectHours(a: ProjectHoursRow, b: ProjectHoursRow): number {
   return a.project.title.localeCompare(b.project.title);
 }
 
+export interface TaskEstimateTotals {
+  /** Summed estimates of the live (non-obsolete) tasks under the node, done ones included. */
+  readonly estimatedMinutes: number;
+  /** …of those still open. */
+  readonly openEstimatedMinutes: number;
+  readonly taskCount: number;
+  readonly unestimatedTaskCount: number;
+}
+
+/** What the tasks under a node (a project) are estimated at, done ones included, obsolete ones not. */
+export function taskEstimateTotals(tree: TreeIndex, nodeId: string): TaskEstimateTotals {
+  let estimatedMinutes = 0;
+  let openEstimatedMinutes = 0;
+  let taskCount = 0;
+  let unestimatedTaskCount = 0;
+  for (const node of descendantsOf(tree, nodeId)) {
+    if (node.node_type !== 'task') continue;
+    if (node.completion_disposition === 'obsolete') continue;
+    taskCount += 1;
+    if (node.estimate_minutes !== null && node.estimate_minutes > 0) {
+      estimatedMinutes += node.estimate_minutes;
+      if (node.completed_at === null) openEstimatedMinutes += node.estimate_minutes;
+    } else {
+      unestimatedTaskCount += 1;
+    }
+  }
+  return { estimatedMinutes, openEstimatedMinutes, taskCount, unestimatedTaskCount };
+}
+
 /** Measure one project's logged and estimated minutes from the tree and project-logged map. */
 export function projectHoursRow(
   tree: TreeIndex,
@@ -74,25 +108,10 @@ export function projectHoursRow(
   const rawLogged = loggedByProject.get(project.id) ?? 0;
   const loggedMinutes = Number.isFinite(rawLogged) && rawLogged > 0 ? rawLogged : 0;
 
-  let taskEstMinutes = 0;
-  let openEstimatedMinutes = 0;
-  let taskCount = 0;
-  let unestimatedTaskCount = 0;
-
-  for (const node of descendantsOf(tree, project.id)) {
-    if (node.node_type !== 'task') continue;
-    if (node.completion_disposition === 'obsolete') continue;
-    taskCount += 1;
-    if (node.estimate_minutes !== null && node.estimate_minutes > 0) {
-      taskEstMinutes += node.estimate_minutes;
-      if (node.completed_at === null) openEstimatedMinutes += node.estimate_minutes;
-    } else {
-      unestimatedTaskCount += 1;
-    }
-  }
-
-  const projectOwnEst = project.estimate_minutes !== null && project.estimate_minutes > 0 ? project.estimate_minutes : 0;
-  const estimatedMinutes = taskEstMinutes > 0 ? taskEstMinutes : projectOwnEst;
+  const tasks = taskEstimateTotals(tree, project.id);
+  const budgetMinutes = project.estimate_minutes !== null && project.estimate_minutes > 0 ? project.estimate_minutes : 0;
+  // the budget counts as the project's estimate unless its tasks already add up to more
+  const estimatedMinutes = Math.max(tasks.estimatedMinutes, budgetMinutes);
   const vision = ancestorsOf(tree, project.id).find((a) => a.node_type === 'vision') ?? null;
 
   return {
@@ -100,9 +119,11 @@ export function projectHoursRow(
     vision,
     loggedMinutes,
     estimatedMinutes,
-    openEstimatedMinutes,
-    taskCount,
-    unestimatedTaskCount,
+    taskEstimateMinutes: tasks.estimatedMinutes,
+    budgetMinutes,
+    openEstimatedMinutes: tasks.openEstimatedMinutes,
+    taskCount: tasks.taskCount,
+    unestimatedTaskCount: tasks.unestimatedTaskCount,
     ratio: estimatedMinutes > 0 ? loggedMinutes / estimatedMinutes : null,
   };
 }

@@ -117,8 +117,29 @@ describe('buildHoursAnalytics', () => {
     expect(byId.get(pBudget)).toMatchObject({
       loggedMinutes: 0,
       estimatedMinutes: 420,
+      taskEstimateMinutes: 0,
+      budgetMinutes: 420,
       taskCount: 0,
     });
+  });
+
+  it('uses the greater of the hours budget and the task estimates as the project estimate', () => {
+    const pBig = uuid(30); // budget 20h, tasks 2h → the budget
+    const pSmall = uuid(31); // budget 1h, tasks 2h → the tasks
+    const t = withNodes(
+      { id: pBig, node_type: 'project', title: 'Big budget', parent_id: ids.r1.id, estimate_minutes: 1200 },
+      { id: uuid(32), node_type: 'task', title: 'A', parent_id: pBig, estimate_minutes: 120 },
+      { id: pSmall, node_type: 'project', title: 'Small budget', parent_id: ids.r1.id, estimate_minutes: 60 },
+      { id: uuid(33), node_type: 'task', title: 'B', parent_id: pSmall, estimate_minutes: 120 },
+    );
+    const a = buildHoursAnalytics(t, new Map());
+    const byId = new Map(a.projects.map((p) => [p.project.id, p]));
+    expect(byId.get(pBig)).toMatchObject({ estimatedMinutes: 1200, taskEstimateMinutes: 120, budgetMinutes: 1200 });
+    expect(byId.get(pSmall)).toMatchObject({ estimatedMinutes: 120, taskEstimateMinutes: 120, budgetMinutes: 60 });
+    // the vision total counts each project's greater figure
+    const vision = a.visions.find((v) => v.vision?.id === ids.v.id)!;
+    expect(vision.estimatedMinutes).toBe(vision.projects.reduce((s, p) => s + p.estimatedMinutes, 0));
+    expect(chartProjectsFor(a, { visionFilter: 'all', includeEstimatedOnly: true }).map((p) => p.project.id)).toContain(pBig);
   });
 
   it('includes logged hours on finished projects in both vision totals and project bars', () => {

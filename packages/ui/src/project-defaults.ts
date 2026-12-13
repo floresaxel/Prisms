@@ -8,6 +8,8 @@
  *   its milestones) starts with it, unless the creator already gave its own.
  * - **Duration estimate** (`duration_estimate`): how long the project is
  *   expected to take on the calendar ("6 weeks"), separate from the hours budget.
+ * - **Strict budget** (`budget_strict`): the hours budget is a ceiling, so the
+ *   project warns when its tasks are estimated past it.
  *
  * Pure: read/patch helpers only. `createCommands().createTask` applies the
  * defaults; the project card edits them.
@@ -127,6 +129,21 @@ export function applyTaskDefaults(
   if (!givenLocation && defaults.location !== '') attrs['location'] = defaults.location;
   if (Object.keys(attrs).length > 0) out.attributes = attrs;
   return out;
+}
+
+// --- strict budget -----------------------------------------------------------
+
+/** True when the project's hours budget is strict (a ceiling its task estimates should stay under). */
+export function readBudgetStrict(attributes: unknown): boolean {
+  return obj(attributes)?.['budget_strict'] === true;
+}
+
+/** Turn the strict budget on or off, keeping every other key (off drops the key). */
+export function withBudgetStrict(attributes: Attrs, strict: boolean): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...attributes };
+  if (strict) next['budget_strict'] = true;
+  else delete next['budget_strict'];
+  return next;
 }
 
 // --- duration estimate -------------------------------------------------------

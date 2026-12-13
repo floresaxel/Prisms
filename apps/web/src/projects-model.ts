@@ -22,6 +22,7 @@ import {
 } from '@prisms/core';
 import {
   durationEndDate,
+  readBudgetStrict,
   readDurationEstimate,
   readTaskDefaults,
   visionColorOf,
@@ -39,6 +40,7 @@ import {
   type ProjectExtras,
   type ProjectSize,
 } from './roadmap-flow';
+import { taskEstimateTotals } from './analytics-hours';
 import { buildShape, donePercent, donePercentLabel, shortMinutes, type ShapeNode } from './vision-shape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -203,6 +205,12 @@ export interface ProjectOverview {
   readonly openUnestimated: number;
   readonly loggedMinutes: number;
   readonly budgetMinutes: number | null;
+  /** Summed estimates of the project's live tasks, done ones included (obsolete ones not). */
+  readonly taskEstimateMinutes: number;
+  /** The hours budget is strict: a ceiling the task estimates should stay under. */
+  readonly budgetStrict: boolean;
+  /** How far the task estimates run past a strict budget; 0 when within it, or the budget is not strict. */
+  readonly overBudgetMinutes: number;
   /** How long it is expected to take on the calendar ("6 weeks"); null = not estimated. */
   readonly durationEstimate: DurationEstimate | null;
   /** What a new task in this project starts with; blank fields are set per task. */
@@ -249,6 +257,21 @@ export interface ProjectsPortfolio {
 }
 
 const MS_PER_DAY = 86_400_000;
+
+/**
+ * Minutes the tasks' estimates run past the hours budget — only when the budget
+ * is strict and set; 0 otherwise (a loose budget is a guide, never a warning).
+ */
+export function estimateOverBudget(budgetMinutes: number | null, taskEstimateMinutes: number, strict: boolean): number {
+  if (!strict || budgetMinutes === null || budgetMinutes <= 0) return 0;
+  return Math.max(0, Math.round(taskEstimateMinutes) - budgetMinutes);
+}
+
+/** The task estimates as a share of the hours budget (rounded %); null without a budget. */
+export function estimateBudgetPercent(budgetMinutes: number | null, taskEstimateMinutes: number): number | null {
+  if (budgetMinutes === null || budgetMinutes <= 0) return null;
+  return Math.round((taskEstimateMinutes / budgetMinutes) * 100);
+}
 
 export function parseIsoDateMs(iso: string | null | undefined): number | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -467,6 +490,8 @@ export function buildProjectsPortfolio(input: {
     const durationEstimate = readDurationEstimate(node.attributes);
     const span = inferSpan(node, shape, durationEstimate);
     const scheduleHealth = computeScheduleHealth(isDone, span, pct, todayDate);
+    const taskEstimateMinutes = taskEstimateTotals(tree, node.id).estimatedMinutes;
+    const budgetStrict = readBudgetStrict(node.attributes);
 
     // Direct milestone children (structural checkpoints, not tasks)
     const milestones: ProjectMilestone[] = childrenOf(tree, node.id)
@@ -512,6 +537,9 @@ export function buildProjectsPortfolio(input: {
       openUnestimated: shape.openUnestimated,
       loggedMinutes: logged,
       budgetMinutes: node.estimate_minutes,
+      taskEstimateMinutes,
+      budgetStrict,
+      overBudgetMinutes: estimateOverBudget(node.estimate_minutes, taskEstimateMinutes, budgetStrict),
       durationEstimate,
       taskDefaults: readTaskDefaults(node.attributes),
       milestones,

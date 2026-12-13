@@ -38,6 +38,7 @@ import {
   Modal,
   newId,
   readTaskDefaults,
+  withBudgetStrict,
   withDurationEstimate,
   withTaskDefaults,
   type DurationUnit,
@@ -48,6 +49,7 @@ import {
 
 import { formatMinutes } from '../format';
 import {
+  estimateBudgetPercent,
   formatShortDate,
   normalizeProjectTags,
   relativeDueText,
@@ -298,6 +300,14 @@ function ProjectDetailBody({
     const minutes = Math.max(1, Math.round(hours * 60));
     if (minutes !== project.budgetMinutes) run(() => commands.setEstimate(project.id, minutes));
   }
+  /** The one-click fix for a strict budget the tasks have outgrown: the budget becomes their estimate. */
+  function matchBudgetToEstimate() {
+    const minutes = Math.round(project.taskEstimateMinutes);
+    if (minutes <= 0 || minutes === project.budgetMinutes) return;
+    budgetEditing.current = false;
+    setBudget(hoursText(minutes));
+    run(() => commands.setEstimate(project.id, minutes));
+  }
 
   // ── milestones ──
   const [msTitle, setMsTitle] = useState('');
@@ -399,6 +409,7 @@ function ProjectDetailBody({
   const overdue = dueRel !== null && dueRel.endsWith('overdue');
   const budgetPct =
     project.budgetMinutes && project.budgetMinutes > 0 ? Math.round((project.loggedMinutes / project.budgetMinutes) * 100) : null;
+  const estimatePct = estimateBudgetPercent(project.budgetMinutes, project.taskEstimateMinutes);
   const crumb = [project.vision?.title ?? 'No vision', project.roadmap?.title].filter(Boolean).join(' › ');
   const deleteParts: string[] = [];
   if (project.milestones.length > 0) deleteParts.push(`${project.milestones.length} milestone${project.milestones.length === 1 ? '' : 's'}`);
@@ -668,6 +679,18 @@ function ProjectDetailBody({
             }}
           />
           <span className="px-td-unit">hours</span>
+          <label className="px-td-check" title="Strict: warn when the tasks are estimated past this budget">
+            <input
+              type="checkbox"
+              data-testid="pj-detail-budget-strict"
+              checked={project.budgetStrict}
+              onChange={(e) => {
+                const strict = e.target.checked;
+                patchAttrs((base) => withBudgetStrict(base, strict));
+              }}
+            />
+            Strict
+          </label>
           {budgetPct !== null ? (
             <span className={`px-td-note${budgetPct > 100 ? ' px-td-note--over' : ''}`}>
               {formatMinutes(Math.round(project.loggedMinutes))} logged · {budgetPct}% of budget
@@ -675,7 +698,39 @@ function ProjectDetailBody({
           ) : (
             project.loggedMinutes > 0 && <span className="px-td-note">{formatMinutes(Math.round(project.loggedMinutes))} logged</span>
           )}
+          {estimatePct !== null ? (
+            <span
+              className={`px-td-note${project.overBudgetMinutes > 0 ? ' px-td-note--over' : ''}`}
+              data-testid="pj-detail-budget-estimate"
+              title="What the project's tasks are estimated at, as a share of the hours budget"
+            >
+              {formatMinutes(project.taskEstimateMinutes)} in task estimates · {estimatePct}% of budget
+            </span>
+          ) : (
+            project.taskEstimateMinutes > 0 && (
+              <span className="px-td-note" data-testid="pj-detail-budget-estimate">
+                {formatMinutes(project.taskEstimateMinutes)} in task estimates
+              </span>
+            )
+          )}
         </Prop>
+        {project.overBudgetMinutes > 0 && project.budgetMinutes !== null && (
+          <div className="px-td-warn" role="alert" data-testid="pj-detail-budget-warn">
+            <Ic name="alert" />
+            <span className="px-td-warn-t">
+              The tasks are estimated at {formatMinutes(project.taskEstimateMinutes)} —{' '}
+              {formatMinutes(project.overBudgetMinutes)} over the {formatMinutes(project.budgetMinutes)} budget.
+            </span>
+            <button
+              type="button"
+              className="px-btn px-btn--sm"
+              data-testid="pj-detail-budget-match"
+              onClick={matchBudgetToEstimate}
+            >
+              Set budget to {hoursText(project.taskEstimateMinutes)} h
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="px-td-sec">
