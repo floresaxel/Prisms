@@ -3968,6 +3968,9 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .px-rf-route path { transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
 .px-rf-chevrons { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.px-rf-decor path { transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
+/* pointing at a project lights the outcomes on its path to the right */
+.px-rf-cap--trace { border-color: var(--px-rf-ink); box-shadow: 0 0 0 .5px var(--px-rf-ink); background: var(--px-surface); }
 .px-rf-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 
 .px-rf-card, .px-rf-fcard { position: absolute; }

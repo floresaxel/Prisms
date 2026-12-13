@@ -643,6 +643,27 @@ describe('pointing at something', () => {
     expect(readout()).toBe('');
   });
 
+  it('lights its path to the right: the line into each outcome it reaches, the outcome, and its arrow to the vision', () => {
+    const { ids } = setup();
+    const ink = (testId: string) => screen.getByTestId(testId).querySelector('path')!.getAttribute('stroke');
+    const cap = (o: string) => screen.getByTestId(`rf-cap-${o}`).className;
+    point(body(ids.p2.id)); // Draft act two delivers Draft
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(INK);
+    expect(screen.getByTestId(`rf-deliver-${ids.p2.id}`).dataset['traceLit']).toBe('true');
+    expect(ink('rf-tovision-o-draft')).toBe(INK);
+    expect(cap('o-draft')).toContain('px-rf-cap--trace');
+    expect(cap('o-cover')).toContain('px-rf-cap--dim');
+    expect(ink('rf-tovision-o-cover')).toBe(FAINT);
+    // Beta readers delivers nothing, nor does anything after it: no outcome lights
+    point(body(ids.p4.id));
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(FAINT);
+    expect(cap('o-draft')).not.toContain('px-rf-cap--trace');
+    expect(ink('rf-tovision-o-draft')).toBe(FAINT);
+    fireEvent.pointerLeave(board());
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe('var(--px-rf-deliver)');
+    expect(cap('o-draft')).not.toContain('px-rf-cap--dim');
+  });
+
   it('traces the one row it is on, and steps the other rows back', () => {
     const { ids } = setup();
     fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));

@@ -190,7 +190,7 @@ export function curve(sx: number, sy: number, tx: number, ty: number): { d: stri
 export type Cubic = readonly [number, number, number, number, number, number, number, number];
 
 /** How far apart the chevrons on a project → outcome line ride, and how big each is. */
-export const CHEVRON = { GAP: 30, ARM: 5, REACH: 4 } as const;
+export const CHEVRON = { GAP: 60, ARM: 5, REACH: 4 } as const;
 
 /**
  * Chevrons riding a curve, each pointing the way it runs: `>` marks every `CHEVRON.GAP`
