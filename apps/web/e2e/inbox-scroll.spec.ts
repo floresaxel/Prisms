@@ -76,7 +76,8 @@ const listState = (page: Page, testId = 'inbox') =>
       client: ul.clientHeight,
       scroll: ul.scrollHeight,
       // the height limit ScrollRows set: room for N two-line rows, whatever rows are there
-      maxH: parseFloat((ul as HTMLElement).style.maxHeight),
+      // (NaN mid-resize: while the card eases to a new height the list's limit is '100%')
+      maxH: (ul as HTMLElement).style.maxHeight.endsWith('px') ? parseFloat((ul as HTMLElement).style.maxHeight) : NaN,
       barWidth: (ul as HTMLElement).offsetWidth - ul.clientWidth,
       // How much of each end's fade shows RIGHT NOW (0–1): the card's computed value,
       // so it is mid-way while the transition runs. What the hook asked for is the
@@ -262,12 +263,12 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   // ── an open steps panel scrolls with the rows: the card keeps its size ──
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
-  s = await listState(page, 'worklist');
-  expect(s.maxH).toBe(maxH);
-  expect(s.client).toBe(maxH);
+  // poll: a single read can land mid-resize; what matters is where it settles
+  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
+  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toHaveCount(0);
-  expect((await listState(page, 'worklist')).client).toBe(maxH);
+  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
 
   // ── maximised: fits inside the viewport with no outer page scroll ──
   const pageOverflow = () =>
