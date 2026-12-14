@@ -5657,6 +5657,12 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 
 /* milestones on the board: a dashed gate after the step its projects end on, with its flag */
 .px-rf-layer { position: absolute; left: 0; }
+/* The vision (and Structured's outcomes) pinned to the canvas's right edge (pinRight.tsx): over the
+   cards and the milestone flags. Scrolled so it stands over the rows, Structured's column sits on a
+   strip of frosted glass they pass under, fading in at its left edge. */
+.px-rf-pin { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; }
+.px-rf-pin-glass { position: absolute; background: color-mix(in srgb, var(--px-surface) 74%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px); mask-image: linear-gradient(to right, transparent, #000 22px); }
+.px-rf-board--free .px-rf-vdoor, .px-rf-board--free .px-rf-pin-glass { z-index: 4; }
 .px-rf-gate { position: absolute; z-index: 1; width: 0; border-left: 1.5px dashed rgba(14,23,38,.22); pointer-events: none; }
 .px-rf-gate-flag { position: absolute; z-index: 4; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border: 1px solid var(--px-border-2); border-radius: 11px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; font-size: 11.5px; font-weight: 600; color: var(--px-ink); white-space: nowrap; cursor: pointer; }
 .px-rf-gate-flag .px-ic { width: 12px; height: 12px; }

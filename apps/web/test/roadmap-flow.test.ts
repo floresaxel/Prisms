@@ -18,6 +18,7 @@ import {
   F,
   freeLayout,
   NONE_LANE,
+  pinnedDecor,
   reaches,
   readCritical,
   readExtras,
@@ -128,6 +129,22 @@ describe('a project into its outcome', () => {
       expect(Math.sign(ay!)).toBe(-Math.sign(by!));
     }
     expect(chevronsAlong([0, 0, 6, 0, 12, 0, 18, 0])).toBe(''); // an 18px run: too short for any
+  });
+
+  it('reaches the outcomes wherever they are pinned, and leaves out a card they stand over', () => {
+    const { flow } = setup();
+    expect(pinnedDecor(flow, 0)).toBe(flow.decor);
+    const ends = (decor: readonly { d: string }[]) => decor.map((r) => Number(r.d.match(/(-?[\d.]+) -?[\d.]+$/)![1]));
+    // zoomed out: the column stands further right, every line stretches to it, the arrows into the vision move with it
+    const wide = pinnedDecor(flow, 300);
+    expect(wide.length).toBe(flow.decor.length);
+    expect(ends(wide)).toEqual(ends(flow.decor).map((x) => x + 300));
+    // scrolled left: the column stands over the last phase, whose line no longer shows
+    const last = Math.max(...flow.cards.map((c) => c.x));
+    const over = pinnedDecor(flow, last + S.W - flow.capX);
+    expect(over.filter((r) => !r.from).length).toBe(flow.caps.length);
+    expect(over.some((r) => r.from && flow.byId.get(r.from)!.x === last)).toBe(false);
+    expect(over.some((r) => r.from)).toBe(true);
     // a short run whose handles cross doubles back: none of its chevrons point backwards
     for (const run of [30, 40, 50]) {
       const back = chevronsAlong(curve(0, 0, run + 8, 0).pts).match(/M [^M]+/g) ?? [];
