@@ -195,7 +195,8 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(s.whole).toBe(2);
   expect(s.wantBot).toBe('0');
   // a project's rows have no project line, yet sit at the same height as every other list's
-  for (const h of s.rowHeights) expect(Math.abs(h - rowH)).toBeLessThanOrEqual(1);
+  // (within a pixel and a half: rows land on fractional pixels, and a missing project line is ~15px)
+  for (const h of s.rowHeights) expect(Math.abs(h - rowH)).toBeLessThanOrEqual(1.5);
   // too short to scroll: no fade and no blur at all — not even a trace
   expect(s.fadeOff).toBe(true);
   expect([s.edgeTop, s.edgeBot]).toEqual([0, 0]);
