@@ -47,7 +47,7 @@ async function showDetailsField(page: Page): Promise<void> {
 
 test('an Inbox capture completes from the Inbox — as an unfocused task, or added to a project first', async ({ page }) => {
   await register(page, 'complete');
-  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), q: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
@@ -55,6 +55,8 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        // a second project: completing Launch's only task auto-completes it, which takes it out of the pickers
+        cmd('node.create', { id: ids.q, node_type: 'project', title: 'Offsite', sort_order: 'a1', parent_id: ids.r }),
       ],
     },
   });
@@ -102,8 +104,8 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   // ── a project already picked in the row: the check assigns it and completes, no dialog ──
   const venue = await rowId('Book the venue');
   await page.getByTestId(`promote-target-${venue}`).click();
-  await page.getByTestId(`promote-target-${venue}-opt-${ids.p}`).click();
-  await expect(page.getByTestId(`promote-target-${venue}`)).toHaveAttribute('data-value', ids.p);
+  await page.getByTestId(`promote-target-${venue}-opt-${ids.q}`).click();
+  await expect(page.getByTestId(`promote-target-${venue}`)).toHaveAttribute('data-value', ids.q);
   await page.getByTestId(`inbox-check-${venue}`).click();
   await expect(page.getByTestId('inbox')).not.toContainText('Book the venue');
   await expect(page.getByTestId('inbox-complete-dialog')).toHaveCount(0);
