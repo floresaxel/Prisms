@@ -59,7 +59,7 @@ import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { CheckFace } from '../components/CheckFace';
-import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
+import { assignAndComplete, CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
 import { DueDate } from '../components/DueDate';
 import { InboxDelete } from '../components/InboxDelete';
 import { PinButton } from '../components/PinButton';
@@ -868,7 +868,8 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
       }}
     >
       {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to assign to a project">⋮⋮</span>}
-      <InboxCheck activity={activity} onComplete={onComplete} />
+      {/* A project already picked in the row: the check assigns it and completes, no dialog. */}
+      <InboxCheck activity={activity} onComplete={() => (selected !== '' ? assignAndComplete(commands, activity.id, selected) : onComplete())} />
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={activity} commands={commands} />
