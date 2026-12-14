@@ -52,6 +52,8 @@ import { loggedText } from '../format';
 import {
   boxOf,
   buildFlow,
+  CAP_INSET,
+  CAP_SHAPE,
   chevronsAlong,
   curve,
   emptyBox,
@@ -81,7 +83,7 @@ import {
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
-import { itemDone, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
+import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
 import { ORing } from './OutcomeRing';
@@ -150,6 +152,8 @@ type Drag =
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
 
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
+/** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
+const OUTCOME_TRACE = 'outcome:';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
@@ -552,17 +556,68 @@ export function RoadmapFlow({
   const traceId = idle && !multiOn && !chain && !drag && !linkMode ? hover : null;
   const trace = useMemo(() => {
     if (traceId === null) return null;
-    const rest = [...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
+    if (traceId.startsWith(OUTCOME_TRACE)) {
+      // Pointing at an outcome: what delivers it and everything that leads there (never what
+      // comes after), the lines into it, and its arrow to the vision.
+      const oid = traceId.slice(OUTCOME_TRACE.length);
+      const o = outcomes.find((x) => x.id === oid);
+      if (!o) return null;
+      const delivers = flow.cards.filter((c) => c.outcomeId === oid).map((c) => c.id);
+      const before = new Set(delivers);
+      const queue = [...delivers];
+      while (queue.length) {
+        const id = queue.pop()!;
+        for (const l of model.links)
+          if (l.to === id && !before.has(l.from)) {
+            before.add(l.from);
+            queue.push(l.from);
+          }
+      }
+      const projectOf = projectFinder(model.tree, model.byId);
+      const keep = (id: string) => {
+        const p = projectOf(id);
+        return p === null || before.has(p);
+      };
+      const all = traceFrom(model, delivers);
+      const edges = new Set(model.edges.filter((e) => all.edges.has(e.id) && keep(e.predecessor_id) && keep(e.successor_id)).map((e) => e.id));
+      const lit = new Set([...litIds(model, all)].filter(keep));
+      const name = o.name || 'Outcome';
+      return {
+        edges,
+        lit,
+        ahead: new Set(delivers),
+        outcomes: new Set([oid]),
+        text: delivers.length ? `${name} · delivered by ${plural(delivers.length, 'project')}${before.size > delivers.length ? `, ${before.size - delivers.length} more before them` : ''}` : `${name} · nothing delivers it yet`,
+      };
+    }
+    const rest =[...openModel.rows.values()].flat().find((r) => r.kind === 'more' && r.id === traceId);
     const ids = rest?.kind === 'more' ? rest.hidden : [traceId];
     const node = model.tree.byId.get(rest?.kind === 'more' ? rest.parentId : traceId);
     if (!node) return null;
     const { nodes, edges } = traceFrom(model, ids);
+    const lit = litIds(model, { nodes, edges });
+    // The path to the right: the project it is in and every project after it on the chain,
+    // then the outcomes they deliver (their lines in, the outcome, its arrow to the vision).
+    const start = projectFinder(model.tree, model.byId)(node.id);
+    const ahead = new Set<string>(start ? [start] : []);
+    const queue = [...ahead];
+    while (queue.length) {
+      const id = queue.pop()!;
+      for (const l of model.links)
+        if (l.from === id && lit.has(l.to) && !ahead.has(l.to)) {
+          ahead.add(l.to);
+          queue.push(l.to);
+        }
+    }
+    const reached = new Set(flow.cards.filter((c) => ahead.has(c.id) && c.outcomeId).map((c) => c.outcomeId!));
     return {
       edges,
-      lit: litIds(model, { nodes, edges }),
+      lit,
+      ahead,
+      outcomes: reached,
       text: traceReadout(model, ids, rest ? `${ids.length} more in ${node.title}` : node.title),
     };
-  }, [traceId, model, openModel]);
+  }, [traceId, model, openModel, flow.cards, outcomes]);
   // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
   const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
@@ -957,7 +1012,7 @@ export function RoadmapFlow({
         const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
         if (!a || !cap) continue;
         const ink = flow.crit.outcomes.has(cap.outcome.id) ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)';
-        const k = curve(a.x + a.w, a.y + hy, sflow.capX, cap.cy + offY);
+        const k = curve(a.x + a.w, a.y + hy, sflow.capX + CAP_INSET, cap.cy + offY);
         out += `<path d="${k.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path class="px-rf-chevrons" d="${chevronsAlong(k.pts)}" stroke="${ink}"/><path d="${k.head}" fill="${ink}"/>`;
       }
     return out;
@@ -1600,13 +1655,6 @@ export function RoadmapFlow({
       </span>
     ) : null;
 
-  /** The bolt on a project flagged as critical (a milestone's tick takes its place while picking). */
-  const critMark = (c: FlowCard) =>
-    c.critical ? (
-      <span className="px-rf-critmark" title="Critical path" aria-hidden="true">
-        <Ic name="zap" />
-      </span>
-    ) : null;
 
   // --- render: structured ---------------------------------------------------------------------
   const structured = () => {
@@ -1620,7 +1668,7 @@ export function RoadmapFlow({
       const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
       const by = b ? b.cy : d.y;
       // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
-      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
+      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
@@ -1718,11 +1766,13 @@ export function RoadmapFlow({
                   const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
                   // a critical outcome: the arrows into it and its arrow into the vision glow
                   const lit = r.capId !== undefined && sflow.crit.outcomes.has(r.capId);
-                  const stroke = lit ? 'var(--px-rf-crit)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
+                  // pointing at a project: the path to its right lights, out to the vision, and the rest steps back
+                  const traced = trace ? (r.from ? trace.ahead.has(r.from) : r.capId !== undefined && trace.outcomes.has(r.capId)) : undefined;
+                  const stroke = lit ? 'var(--px-rf-crit)' : traced ? 'var(--px-rf-ink)' : traced === false ? 'var(--px-border)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
                   return (
-                    <g key={r.key} data-testid={r.from ? `rf-deliver-${r.from}` : undefined} data-crit={lit || undefined}>
+                    <g key={r.key} className="px-rf-decor" data-testid={r.from ? `rf-deliver-${r.from}` : `rf-tovision-${r.capId}`} data-crit={lit || undefined} data-trace-lit={traced || undefined}>
                       {lit && <path className="px-rf-crit-glow" d={r.d} />}
-                      <path d={r.d} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinecap="round" />
+                      <path d={r.d} fill="none" stroke={stroke} strokeWidth={traced ? 2 : 1.5} strokeLinecap="round" />
                       {r.chev && <path className="px-rf-chevrons" d={r.chev} stroke={stroke} />}
                       {r.head && <path d={r.head} fill={stroke} />}
                     </g>
@@ -1764,7 +1814,6 @@ export function RoadmapFlow({
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                     (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
                     chain && sflow.onChain.has(c.id) && 'px-rf-card--chain',
-                    sflow.crit.cards.has(c.id) && 'px-rf-card--crit',
                     c.critical && 'px-rf-card--crit-flag',
                     c.state === 'done' && 'px-rf-card--done',
                     opens(c) && 'px-rf-card--opens',
@@ -1785,7 +1834,7 @@ export function RoadmapFlow({
                   data-crit={sflow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
                   style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
                 >
-                  {msTick(c.id) ?? critMark(c)}
+                  {msTick(c.id)}
                   <button
                     type="button"
                     className="px-rf-body"
@@ -1832,18 +1881,24 @@ export function RoadmapFlow({
                     c.count === 0 && 'px-rf-cap--warn',
                     sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
                     toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
-                    ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id)) && 'px-rf-cap--dim',
+                    ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id) || (trace && !trace.outcomes.has(c.outcome.id))) && 'px-rf-cap--dim',
+                    trace?.outcomes.has(c.outcome.id) && 'px-rf-cap--trace',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   data-testid={`rf-cap-${c.outcome.id}`}
                   data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
+                  data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
                   style={{ left: c.x, top: c.y }}
                   onClick={() => {
                     setSel({ kind: 'outcome', id: c.outcome.id });
                     setMulti([]);
                   }}
                 >
+                  <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
+                    <path className="px-rf-cap-halo" d={CAP_SHAPE} />
+                    <path className="px-rf-cap-edge" d={CAP_SHAPE} />
+                  </svg>
                   <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</span>
                   <span className="px-rf-cap-meta">
                     {c.count === 0 && <Warn size={11} />}
@@ -1915,7 +1970,10 @@ export function RoadmapFlow({
     const toVision = groups.map((g) => {
       const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, g.box.y + 17));
       const sx = g.box.x + g.box.w;
-      return { key: `v-${g.o.id}`, d: `M ${sx} ${g.box.y + 17} C ${sx + 40} ${g.box.y + 17}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) };
+      const sy = g.box.y + 17;
+      // one continuous line with chevrons riding it, as Structured draws a project into its outcome
+      const chev = chevronsAlong([sx, sy, sx + 40, sy, size.vx - 48, y, size.vx - 8, y]);
+      return { key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) };
     });
     let preview: { d: string; head: string } | null = null;
     const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
@@ -2016,12 +2074,13 @@ export function RoadmapFlow({
               {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
                 {toVision.map((v) => {
-                  // a critical outcome's line into the vision glows, solid
-                  const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-lane-link)';
+                  // a critical outcome's line into the vision glows
+                  const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
                   return (
-                    <g key={v.key} data-testid={`rf-tovision-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
+                    <g key={v.key} className="px-rf-decor" data-testid={`rf-tovision-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
                       {v.crit && <path className="px-rf-crit-glow" d={v.d} />}
-                      <path d={v.d} fill="none" stroke={ink} strokeWidth={v.crit ? 2 : 1.5} strokeDasharray={v.crit ? undefined : '4 5'} strokeLinecap="round" />
+                      <path d={v.d} fill="none" stroke={ink} strokeWidth={v.crit ? 2 : 1.5} strokeLinecap="round" />
+                      {v.chev && <path className="px-rf-chevrons" d={v.chev} stroke={ink} />}
                       <path d={v.head} fill={ink} />
                     </g>
                   );
@@ -2067,7 +2126,6 @@ export function RoadmapFlow({
                       dragging && 'px-rf-fcard--drag',
                       dimCard(c) && !dragging && 'px-rf-card--dim',
                       chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
-                      flow.crit.cards.has(c.id) && 'px-rf-card--crit',
                       c.critical && 'px-rf-card--crit-flag',
                       c.state === 'done' && 'px-rf-card--done',
                       d && d.kind === 'flink' && d.over === c.id && 'px-rf-card--target',
@@ -2083,7 +2141,7 @@ export function RoadmapFlow({
                     data-crit={flow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
                     style={{ left: q.x, top: q.y }}
                   >
-                    {msTick(c.id) ?? critMark(c)}
+                    {msTick(c.id)}
                     {editing?.kind === 'project' && editing.id === c.id ? (
                       editInput(c.id, 'project', 'px-rf-finput', 'Project name', 'Name this project')
                     ) : (

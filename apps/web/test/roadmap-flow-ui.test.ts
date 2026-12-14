@@ -643,6 +643,55 @@ describe('pointing at something', () => {
     expect(readout()).toBe('');
   });
 
+  it('lights its path to the right: the line into each outcome it reaches, the outcome, and its arrow to the vision', () => {
+    const { ids } = setup();
+    const ink = (testId: string) => screen.getByTestId(testId).querySelector('path')!.getAttribute('stroke');
+    const cap = (o: string) => screen.getByTestId(`rf-cap-${o}`).className;
+    point(body(ids.p2.id)); // Draft act two delivers Draft
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(INK);
+    expect(screen.getByTestId(`rf-deliver-${ids.p2.id}`).dataset['traceLit']).toBe('true');
+    expect(ink('rf-tovision-o-draft')).toBe(INK);
+    expect(cap('o-draft')).toContain('px-rf-cap--trace');
+    expect(cap('o-cover')).toContain('px-rf-cap--dim');
+    expect(ink('rf-tovision-o-cover')).toBe(FAINT);
+    // Beta readers delivers nothing, nor does anything after it: no outcome lights
+    point(body(ids.p4.id));
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(FAINT);
+    expect(cap('o-draft')).not.toContain('px-rf-cap--trace');
+    expect(ink('rf-tovision-o-draft')).toBe(FAINT);
+    fireEvent.pointerLeave(board());
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe('var(--px-rf-deliver)');
+    expect(cap('o-draft')).not.toContain('px-rf-cap--dim');
+  });
+
+  it('lights an outcome the same way: what delivers it and all before, the lines in, and its arrow to the vision', () => {
+    const { ids } = setup();
+    const ink = (testId: string) => screen.getByTestId(testId).querySelector('path')!.getAttribute('stroke');
+    point(screen.getByTestId('rf-cap-o-draft').querySelector('.px-rf-cap-title')!); // Research + Draft act two deliver it
+    expect([ids.p1, ids.p2].map((p) => dim(p.id))).toEqual([false, false]);
+    // what comes after them is not on its way there
+    expect([ids.p3, ids.p4, ids.p5, ids.p6].map((p) => dim(p.id))).toEqual([true, true, true, true]);
+    expect(colour(ids.p1, ids.p2)).toBe(INK);
+    expect(colour(ids.p1, ids.p3)).toBe(FAINT);
+    expect(ink(`rf-deliver-${ids.p2.id}`)).toBe(INK);
+    expect(ink('rf-tovision-o-draft')).toBe(INK);
+    expect(screen.getByTestId('rf-cap-o-draft').className).toContain('px-rf-cap--trace');
+    expect(screen.getByTestId('rf-cap-o-cover').className).toContain('px-rf-cap--dim');
+    expect(readout()).toBe('Draft · delivered by 2 projects');
+    point(screen.getByTestId('rf-cap-o-cover'));
+    expect(readout()).toBe('Cover · nothing delivers it yet');
+    expect(ink('rf-tovision-o-cover')).toBe(INK);
+    fireEvent.pointerLeave(board());
+    expect(readout()).toBe('');
+  });
+
+  it('draws each outcome as a rounded pentagon', () => {
+    setup();
+    const edge = screen.getByTestId('rf-cap-o-draft').querySelector('.px-rf-cap-edge')!;
+    expect(edge.getAttribute('d')).toMatch(/^M .* Q .*Z$/);
+    expect(edge.getAttribute('d')!.match(/Q/g)).toHaveLength(5);
+  });
+
   it('traces the one row it is on, and steps the other rows back', () => {
     const { ids } = setup();
     fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));
@@ -812,8 +861,14 @@ describe('the details panel', () => {
       const cardOf = (id: string) => screen.getByTestId(layout === 'free' ? `rf-fcard-${id}` : `rf-card-${id}`);
       expect(cardOf(ids.p4.id).dataset['crit']).toBe('flag');
       expect(cardOf(ids.p4.id).classList.contains('px-rf-card--crit-flag')).toBe(true);
-      // everything Beta readers waits on glows; Final draft, after it, does not
-      for (const p of [ids.p1, ids.p2, ids.p3]) expect(cardOf(p.id).dataset['crit']).toBe('path');
+      // no bolt: the glow alone marks it
+      expect(cardOf(ids.p4.id).querySelector('.px-rf-critmark')).toBeNull();
+      // everything Beta readers waits on is on the path, but only its arrows glow, never its cards;
+      // Final draft, after it, is not on it at all
+      for (const p of [ids.p1, ids.p2, ids.p3]) {
+        expect(cardOf(p.id).dataset['crit']).toBe('path');
+        expect(cardOf(p.id).className).not.toMatch(/px-rf-card--crit/);
+      }
       expect(cardOf(ids.p5.id).dataset['crit']).toBeUndefined();
       expect(cardOf(ids.p6.id).dataset['crit']).toBeUndefined();
       const lit = (from: { id: string }, to: { id: string }) =>
@@ -825,6 +880,12 @@ describe('the details panel', () => {
         expect(screen.getByTestId('rf-group-o-draft').dataset['crit']).toBe('true');
         expect(screen.getByTestId('rf-tovision-o-draft').dataset['crit']).toBe('true');
         expect(screen.getByTestId('rf-tovision-o-cover').dataset['crit']).toBeUndefined();
+        // every outcome's line into the vision is a continuous chevron line, as in Structured
+        for (const o of ['o-draft', 'o-cover']) {
+          const v = screen.getByTestId(`rf-tovision-${o}`);
+          expect(v.querySelector('.px-rf-chevrons')?.getAttribute('d')).toMatch(/^M /);
+          expect(v.querySelector('path:not(.px-rf-crit-glow)')!.getAttribute('stroke-dasharray')).toBeNull();
+        }
       } else {
         expect(screen.getByTestId('rf-cap-o-draft').classList.contains('px-rf-cap--crit')).toBe(true);
         expect(screen.getByTestId('rf-cap-o-cover').classList.contains('px-rf-cap--crit')).toBe(false);

@@ -255,18 +255,26 @@ test('Plan › Roadmap › Flow opens its cards in place', async ({ page }) => {
   // --- opening a card: what is under it moves straight down, what is beside it stays put ---
   const meta = card(id.research).locator('.px-rf-meta');
   const metaTop = await meta.evaluate((el: HTMLElement) => el.offsetTop);
-  const below = await boxOf(card(id.website));
-  const beside = await boxOf(card(id.draft));
+  // where a card sits ON THE BOARD: the board itself may scroll or re-centre in the window while a
+  // card opens (a slow runner catches it mid-way), and that is not a card moving
+  const board = flow.getByTestId('rf-board');
+  const onBoard = async (l: Locator) => {
+    const [b, o] = [await boxOf(l), await boxOf(board)];
+    return { x: b.x - o.x, y: b.y - o.y };
+  };
+  const below = await onBoard(card(id.website));
+  const beside = await onBoard(card(id.draft));
+  const besideH = (await boxOf(card(id.draft))).height;
   await chevron(id.research).click();
   await expect(chevron(id.research)).toHaveAttribute('aria-expanded', 'true');
   await expect(row(id.sources)).toBeVisible();
   await row(id.sources).click();
   await expect(row(id.s1)).toBeVisible();
   // four rows of it, once it has eased open
-  await expect.poll(async () => (await boxOf(card(id.website))).y - below.y).toBeGreaterThan(80);
-  expect((await boxOf(card(id.website))).x).toBeCloseTo(below.x, 1);
-  expect((await boxOf(card(id.draft))).x).toBeCloseTo(beside.x, 1);
-  expect((await boxOf(card(id.draft))).y).toBeCloseTo(beside.y, 1);
+  await expect.poll(async () => (await onBoard(card(id.website))).y - below.y).toBeGreaterThan(80);
+  expect((await onBoard(card(id.website))).x).toBeCloseTo(below.x, 1);
+  expect((await onBoard(card(id.draft))).x).toBeCloseTo(beside.x, 1);
+  expect((await onBoard(card(id.draft))).y).toBeCloseTo(beside.y, 1);
   // the header keeps its shape: its last line doesn't slide down with the card's foot
   expect(await meta.evaluate((el: HTMLElement) => el.offsetTop)).toBe(metaTop);
 
@@ -313,5 +321,5 @@ test('Plan › Roadmap › Flow opens its cards in place', async ({ page }) => {
   await all.click();
   await expect(flow.locator('.px-rf-row')).toHaveCount(0);
   await expect(link(id.research, id.draft)).toHaveCount(1);
-  expect((await boxOf(card(id.draft))).height).toBe(beside.height);
+  expect((await boxOf(card(id.draft))).height).toBe(besideH);
 });

@@ -275,12 +275,15 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   // ── an open steps panel scrolls with the rows: the card keeps its size ──
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
-  // poll: a single read can land mid-resize; what matters is where it settles
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
-  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
+  // poll: a single read can land mid-resize; what matters is where it settles. Within a pixel:
+  // the height is worked out from the window and can round either way (770 vs 771 on CI), while
+  // a card that grew with the panel would be a whole steps panel taller.
+  const near = (v: number) => Math.abs(v - maxH);
+  await expect.poll(async () => near((await listState(page, 'worklist')).maxH)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => near((await listState(page, 'worklist')).client)).toBeLessThanOrEqual(1);
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toHaveCount(0);
-  await expect.poll(async () => (await listState(page, 'worklist')).client).toBe(maxH);
+  await expect.poll(async () => near((await listState(page, 'worklist')).client)).toBeLessThanOrEqual(1);
 
   // ── maximised: fits inside the viewport with no outer page scroll ──
   const pageOverflow = () =>

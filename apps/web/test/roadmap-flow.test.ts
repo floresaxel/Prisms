@@ -105,8 +105,9 @@ describe('a project into its outcome', () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) {
       expect(l.head).toBeTruthy();
-      expect(l.chev).toBeTruthy();
+      expect(l.chev).toBeDefined(); // empty on a run too short to carry one
     }
+    expect(lines.some((l) => l.chev)).toBe(true);
     // the outcome → vision arrows have none
     expect(flow.decor.filter((d) => !d.from).every((d) => d.chev === undefined)).toBe(true);
   });
@@ -127,6 +128,14 @@ describe('a project into its outcome', () => {
       expect(Math.sign(ay!)).toBe(-Math.sign(by!));
     }
     expect(chevronsAlong([0, 0, 6, 0, 12, 0, 18, 0])).toBe(''); // an 18px run: too short for any
+    // a short run whose handles cross doubles back: none of its chevrons point backwards
+    for (const run of [30, 40, 50]) {
+      const back = chevronsAlong(curve(0, 0, run + 8, 0).pts).match(/M [^M]+/g) ?? [];
+      for (const m of back) {
+        const [ax, , tx] = m.trim().split(/[ML ]+/).filter(Boolean).map(Number);
+        expect(tx).toBeGreaterThan(ax!);
+      }
+    }
   });
 });
 
