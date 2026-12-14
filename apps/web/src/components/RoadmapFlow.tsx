@@ -42,7 +42,7 @@
  * Presentational: everything it writes goes through `actions`, so it renders in
  * tests without a sync runtime (Roadmap.tsx wires the real commands).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { readRoadmapMilestones, withRoadmapMilestones, type Edge, type Node, type RoadmapMilestone } from '@prisms/core';
 import { Ic, type IconName } from '@prisms/ui';
@@ -62,6 +62,8 @@ import {
   inBox,
   linkKey,
   NONE_LANE,
+  PIN_CLEAR,
+  pinnedDecor,
   PROJECT_SIZES,
   reaches,
   readFlowLayout,
@@ -76,6 +78,7 @@ import {
   type Box,
   type DoorState,
   type FlowCard,
+  type FlowDecor,
   type FlowLayout,
   type FlowModel,
   type FlowOutcome,
@@ -87,6 +90,7 @@ import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKi
 import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
 import { ORing } from './OutcomeRing';
+import { Pinned, useViewRight } from './pinRight';
 import { pentagonPath } from './ProjectDot';
 import { RoadmapMinimap } from './RoadmapMinimap';
 import { SearchPick, type SearchPickOption } from './SearchPick';
@@ -394,6 +398,13 @@ export function RoadmapFlow({
           ? !t.closest('.px-rf-board')
           : !t.closest('button, a, .px-rf-card, .px-rf-chip'),
   });
+  // The vision (and Structured's outcomes) stand at the canvas's right edge whatever the scroll
+  // and the zoom: where that edge is, read after zp has re-anchored a zoom's scroll.
+  const viewRight = useViewRight(scrollRef, zoom);
+  /** For the pinned column's clip path (useId's punctuation doesn't belong in a url(#…)). */
+  const pinId = `rf-pin${useId().replace(/[^\w-]/g, '')}`;
+  /** Structured: how far right of where buildFlow stood them the outcomes and the vision are, pinned to that edge. */
+  const sPinDx = (right: number) => (Number.isFinite(right) ? right - sflow.boardW : 0);
 
   // A pending spot is dropped once the synced row agrees with it.
   useEffect(() => {
@@ -1006,15 +1017,18 @@ export function RoadmapFlow({
       const ink = flow.crit.links.has(linkKey(l)) ? 'var(--px-rf-crit)' : 'var(--px-rf-link)';
       out += `<path d="${c.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"${l.kind === 'SS' ? ' stroke-dasharray="5 4"' : ''}/><path d="${c.head}" fill="${ink}"/>`;
     }
-    if (layout === 'structured')
+    if (layout === 'structured') {
+      const capX = sflow.capX + sPinDx(viewRight.get());
       for (const r of sflow.decor) {
         const a = r.from ? at.get(r.from) : undefined;
         const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
-        if (!a || !cap) continue;
+        // (none from a card that lands under the pinned outcomes)
+        if (!a || !cap || sflow.byId.get(r.from!)!.x + S.W > capX - PIN_CLEAR) continue;
         const ink = flow.crit.outcomes.has(cap.outcome.id) ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)';
-        const k = curve(a.x + a.w, a.y + hy, sflow.capX + CAP_INSET, cap.cy + offY);
+        const k = curve(a.x + a.w, a.y + hy, capX + CAP_INSET, cap.cy + offY);
         out += `<path d="${k.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path class="px-rf-chevrons" d="${chevronsAlong(k.pts)}" stroke="${ink}"/><path d="${k.head}" fill="${ink}"/>`;
       }
+    }
     return out;
   };
   useLayoutEffect(() => {
@@ -1090,6 +1104,8 @@ export function RoadmapFlow({
   })();
   /** The canvas's padding, in board units: lanes bleed through it so no strip of page shows. */
   const bleed = { l: room.pl / zoom, r: room.pr / zoom, b: room.pb / zoom };
+  /** Free flow: where the vision door stands, pinned to the canvas's right edge (where the layout put it until that is known). */
+  const fPinVx = (right: number) => (Number.isFinite(right) ? right - F.VW - 24 : boardSize.vx);
   /** The pointer in board units — Structured's below the gate band, where its rows are laid out. */
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
@@ -1148,7 +1164,7 @@ export function RoadmapFlow({
     return false;
   };
   const sCardAt = (p: Point) => sflow.cards.find((c) => p.x >= c.x && p.x <= c.x + S.W && p.y >= c.y && p.y <= c.y + c.h);
-  const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX - 8);
+  const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX + sPinDx(viewRight.get()) - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
   const frozenBoxes = (dragIds: readonly string[]) =>
@@ -1159,7 +1175,10 @@ export function RoadmapFlow({
       return { id: o.id, box, whole: members.length > 0 && still.length === 0 };
     });
   /** Structured: the outcome whose cap (right of the rows) is under `p`. */
-  const sCapAt = (p: Point) => sflow.caps.find((c) => p.x >= c.x && p.x <= c.x + S.CAPW && p.y >= c.y && p.y <= c.y + S.H)?.outcome.id ?? null;
+  const sCapAt = (p: Point) => {
+    const dx = sPinDx(viewRight.get());
+    return sflow.caps.find((c) => p.x >= c.x + dx && p.x <= c.x + dx + S.CAPW && p.y >= c.y && p.y <= c.y + S.H)?.outcome.id ?? null;
+  };
   /** Free flow: the outcome group whose name strip is under `p` — or, for an empty group, anywhere in it. */
   const fGroupHeadAt = (p: Point) => {
     for (const f of frozenBoxes([])) {
@@ -1668,7 +1687,7 @@ export function RoadmapFlow({
       const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
       const by = b ? b.cy : d.y;
       // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
-      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
+      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + sPinDx(viewRight.get()) + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
@@ -1684,6 +1703,109 @@ export function RoadmapFlow({
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     // The vision stands from its first outcome down to the board's foot, however short the roadmap.
     const thH = Math.max(sflow.thH, boardSize.h - offY - sflow.thTop - 18);
+    /** A project → outcome line, or an outcome → vision arrow; `bare` for the copy drawn over the pinned column's glass (no test ids). */
+    const decorEl = (r: FlowDecor, bare = false) => {
+      const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
+      // a critical outcome: the arrows into it and its arrow into the vision glow
+      const lit = r.capId !== undefined && sflow.crit.outcomes.has(r.capId);
+      // pointing at a project: the path to its right lights, out to the vision, and the rest steps back
+      const traced = trace ? (r.from ? trace.ahead.has(r.from) : r.capId !== undefined && trace.outcomes.has(r.capId)) : undefined;
+      const stroke = lit ? 'var(--px-rf-crit)' : traced ? 'var(--px-rf-ink)' : traced === false ? 'var(--px-border)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
+      return (
+        <g key={r.key} className="px-rf-decor" data-testid={bare ? undefined : r.from ? `rf-deliver-${r.from}` : `rf-tovision-${r.capId}`} data-crit={lit || undefined} data-trace-lit={traced || undefined}>
+          {lit && <path className="px-rf-crit-glow" d={r.d} />}
+          <path d={r.d} fill="none" stroke={stroke} strokeWidth={traced ? 2 : 1.5} strokeLinecap="round" />
+          {r.chev && <path className="px-rf-chevrons" d={r.chev} stroke={stroke} />}
+          {r.head && <path d={r.head} fill={stroke} />}
+        </g>
+      );
+    };
+    /** The outcomes, their arrows into the vision and the vision, pinned to the canvas's right edge. Scrolled
+     *  so they stand over the rows, they sit on a strip of glass the rows pass under. */
+    const pinnedFront = (right: number) => {
+      const dx = sPinDx(right);
+      const capX = sflow.capX + dx;
+      const glassX = capX - PIN_CLEAR;
+      const lines = pinnedDecor(sflow, dx);
+      return (
+        <div className="px-rf-pin" data-testid="rf-pin" data-dx={Math.round(dx)}>
+          {dx < 0 && (
+            <>
+              <div
+                className="px-rf-pin-glass"
+                style={{ left: glassX, top: -offY, width: boardSize.w + bleed.r - glassX, height: boardSize.h + bleed.b, opacity: Math.min(1, -dx / 32) }}
+              />
+              {/* the lines into the outcomes again, over the glass, where they run across it */}
+              <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
+                <clipPath id={`${pinId}-clip`}>
+                  <rect x={glassX} y={-offY} width={boardSize.w + bleed.r} height={boardSize.h + bleed.b} />
+                </clipPath>
+                <g clipPath={`url(#${pinId}-clip)`}>{lines.filter((r) => r.from && !gliding).map((r) => decorEl(r, true))}</g>
+              </svg>
+            </>
+          )}
+          <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
+            {lines.filter((r) => !r.from).map((r) => decorEl(r))}
+          </svg>
+          {sflow.caps.length > 0 && (
+            <div className="px-rf-step-h" style={{ left: capX, top: 14 - offY }}>
+              Outcomes
+              <span>
+                {flow.caps.filter((c) => c.count > 0 && c.done === c.count).length} of {flow.caps.length} true
+              </span>
+            </div>
+          )}
+          {sflow.caps.map((c) => (
+            <button
+              key={`cap-${c.outcome.id}`}
+              type="button"
+              className={[
+                'px-rf-cap',
+                sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
+                c.count === 0 && 'px-rf-cap--warn',
+                sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
+                toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
+                ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id) || (trace && !trace.outcomes.has(c.outcome.id))) && 'px-rf-cap--dim',
+                trace?.outcomes.has(c.outcome.id) && 'px-rf-cap--trace',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              data-testid={`rf-cap-${c.outcome.id}`}
+              data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
+              data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
+              style={{ left: c.x + dx, top: c.y }}
+              onClick={() => {
+                setSel({ kind: 'outcome', id: c.outcome.id });
+                setMulti([]);
+              }}
+            >
+              <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
+                <path className="px-rf-cap-halo" d={CAP_SHAPE} />
+                <path className="px-rf-cap-edge" d={CAP_SHAPE} />
+              </svg>
+              <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</span>
+              <span className="px-rf-cap-meta">
+                {c.count === 0 && <Warn size={11} />}
+                {c.count ? `${c.done} of ${c.count} done` : 'Nothing delivers this'}
+              </span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
+            data-testid="rf-vision"
+            data-glide="vision"
+            style={{ left: sflow.thX + dx, top: sflow.thTop, height: thH }}
+            aria-label={`The vision: ${vision?.title ?? ''}`}
+            onClick={openRoadmap}
+          >
+            <VisionDoor size={16} />
+            <span className="px-rf-threshold-label">Vision</span>
+            <span className="px-rf-threshold-floor" />
+          </button>
+        </div>
+      );
+    };
     return (
       <>
         <div className="px-rf-scroll" ref={scrollRef} onPointerDownCapture={onBoardDown} onClick={onBoardClick}>
@@ -1710,14 +1832,6 @@ export function RoadmapFlow({
                   </div>
                 );
               })}
-              {sflow.caps.length > 0 && (
-                <div className="px-rf-step-h" style={{ left: sflow.capX }}>
-                  Outcomes
-                  <span>
-                    {flow.caps.filter((c) => c.count > 0 && c.done === c.count).length} of {flow.caps.length} true
-                  </span>
-                </div>
-              )}
               {/* everything laid out in rows, below the band the milestone flags stand in */}
               <div className="px-rf-layer" style={{ top: offY, width: boardSize.w, height: boardSize.h - offY }}>
               {gates.map((g) => (
@@ -1762,22 +1876,8 @@ export function RoadmapFlow({
               ))}
               {glideLayer(boardSize.w, boardSize.h, -offY)}
               <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
-                {sflow.decor.filter((r) => !(gliding && r.from)).map((r) => {
-                  const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
-                  // a critical outcome: the arrows into it and its arrow into the vision glow
-                  const lit = r.capId !== undefined && sflow.crit.outcomes.has(r.capId);
-                  // pointing at a project: the path to its right lights, out to the vision, and the rest steps back
-                  const traced = trace ? (r.from ? trace.ahead.has(r.from) : r.capId !== undefined && trace.outcomes.has(r.capId)) : undefined;
-                  const stroke = lit ? 'var(--px-rf-crit)' : traced ? 'var(--px-rf-ink)' : traced === false ? 'var(--px-border)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
-                  return (
-                    <g key={r.key} className="px-rf-decor" data-testid={r.from ? `rf-deliver-${r.from}` : `rf-tovision-${r.capId}`} data-crit={lit || undefined} data-trace-lit={traced || undefined}>
-                      {lit && <path className="px-rf-crit-glow" d={r.d} />}
-                      <path d={r.d} fill="none" stroke={stroke} strokeWidth={traced ? 2 : 1.5} strokeLinecap="round" />
-                      {r.chev && <path className="px-rf-chevrons" d={r.chev} stroke={stroke} />}
-                      {r.head && <path d={r.head} fill={stroke} />}
-                    </g>
-                  );
-                })}
+                {/* each project the rows end on, into its outcome: redrawn as the outcomes stay pinned */}
+                <Pinned at={viewRight}>{(right) => (gliding ? null : pinnedDecor(sflow, sPinDx(right)).filter((r) => r.from).map((r) => decorEl(r)))}</Pinned>
                 {!gliding && routed.map((r) => (
                   <Route key={r.key} id={r.key} kind={r.item.kind} crit={sflow.crit.links.has(linkKey(r.link))}>
                     {sflow.crit.links.has(linkKey(r.link)) && <path className="px-rf-crit-glow" d={r.d} />}
@@ -1871,54 +1971,7 @@ export function RoadmapFlow({
                   <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
                 </div>
               ))}
-              {sflow.caps.map((c) => (
-                <button
-                  key={`cap-${c.outcome.id}`}
-                  type="button"
-                  className={[
-                    'px-rf-cap',
-                    sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
-                    c.count === 0 && 'px-rf-cap--warn',
-                    sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
-                    toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
-                    ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id) || (trace && !trace.outcomes.has(c.outcome.id))) && 'px-rf-cap--dim',
-                    trace?.outcomes.has(c.outcome.id) && 'px-rf-cap--trace',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  data-testid={`rf-cap-${c.outcome.id}`}
-                  data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
-                  data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
-                  style={{ left: c.x, top: c.y }}
-                  onClick={() => {
-                    setSel({ kind: 'outcome', id: c.outcome.id });
-                    setMulti([]);
-                  }}
-                >
-                  <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
-                    <path className="px-rf-cap-halo" d={CAP_SHAPE} />
-                    <path className="px-rf-cap-edge" d={CAP_SHAPE} />
-                  </svg>
-                  <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</span>
-                  <span className="px-rf-cap-meta">
-                    {c.count === 0 && <Warn size={11} />}
-                    {c.count ? `${c.done} of ${c.count} done` : 'Nothing delivers this'}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
-                data-testid="rf-vision"
-                data-glide="vision"
-                style={{ left: sflow.thX, top: sflow.thTop, height: thH }}
-                aria-label={`The vision: ${vision?.title ?? ''}`}
-                onClick={openRoadmap}
-              >
-                <VisionDoor size={16} />
-                <span className="px-rf-threshold-label">Vision</span>
-                <span className="px-rf-threshold-floor" />
-              </button>
+              <Pinned at={viewRight}>{pinnedFront}</Pinned>
               {lifted && lifted.x !== undefined && (
                 <div className={`px-rf-card px-rf-card--ghost${opens(card(lifted.id)!) ? ' px-rf-card--opens' : ''}`} style={{ left: lifted.x, top: lifted.y }}>
                   <span className="px-rf-body">
@@ -1967,14 +2020,17 @@ export function RoadmapFlow({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.z - b.z);
-    const toVision = groups.map((g) => {
-      const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, g.box.y + 17));
-      const sx = g.box.x + g.box.w;
-      const sy = g.box.y + 17;
-      // one continuous line with chevrons riding it, as Structured draws a project into its outcome
-      const chev = chevronsAlong([sx, sy, sx + 40, sy, size.vx - 48, y, size.vx - 8, y]);
-      return { key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${size.vx - 48} ${y}, ${size.vx - 8} ${y}`, head: `M ${size.vx - 1} ${y} L ${size.vx - 8} ${y - 4.5} L ${size.vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) };
-    });
+    /** Each group's line into the vision door, standing at `vx`; none from a group the door stands over. */
+    const toVision = (vx: number) =>
+      groups.flatMap((g) => {
+        const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, g.box.y + 17));
+        const sx = g.box.x + g.box.w;
+        const sy = g.box.y + 17;
+        if (sx > vx - 56) return [];
+        // one continuous line with chevrons riding it, as Structured draws a project into its outcome
+        const chev = chevronsAlong([sx, sy, sx + 40, sy, vx - 48, y, vx - 8, y]);
+        return [{ key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${vx - 48} ${y}, ${vx - 8} ${y}`, head: `M ${vx - 1} ${y} L ${vx - 8} ${y - 4.5} L ${vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) }];
+      });
     let preview: { d: string; head: string } | null = null;
     const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
     if (d && d.kind === 'flink' && d.moved) {
@@ -2073,18 +2129,22 @@ export function RoadmapFlow({
               })}
               {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
-                {toVision.map((v) => {
-                  // a critical outcome's line into the vision glows
-                  const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
-                  return (
-                    <g key={v.key} className="px-rf-decor" data-testid={`rf-tovision-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
-                      {v.crit && <path className="px-rf-crit-glow" d={v.d} />}
-                      <path d={v.d} fill="none" stroke={ink} strokeWidth={v.crit ? 2 : 1.5} strokeLinecap="round" />
-                      {v.chev && <path className="px-rf-chevrons" d={v.chev} stroke={ink} />}
-                      <path d={v.head} fill={ink} />
-                    </g>
-                  );
-                })}
+                <Pinned at={viewRight}>
+                  {(right) =>
+                    toVision(fPinVx(right)).map((v) => {
+                      // a critical outcome's line into the vision glows
+                      const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
+                      return (
+                        <g key={v.key} className="px-rf-decor" data-testid={`rf-tovision-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
+                          {v.crit && <path className="px-rf-crit-glow" d={v.d} />}
+                          <path d={v.d} fill="none" stroke={ink} strokeWidth={v.crit ? 2 : 1.5} strokeLinecap="round" />
+                          {v.chev && <path className="px-rf-chevrons" d={v.chev} stroke={ink} />}
+                          <path d={v.head} fill={ink} />
+                        </g>
+                      );
+                    })
+                  }
+                </Pinned>
                 {!gliding && links.map((v) => (
                   <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind} data-crit={flow.crit.links.has(v.key) || undefined}>
                     {flow.crit.links.has(v.key) && <path className="px-rf-crit-glow" d={v.d} />}
@@ -2100,19 +2160,33 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
-              <div className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}`} data-glide="vision" style={{ left: size.vx, top: F.VY, width: F.VW, height: size.vh }}>
-                <div className="px-rf-vdoor-frame" />
-                <div className="px-rf-vdoor-fill">
-                  <VisionDoor size={22} />
-                  <span className="px-rf-eyebrow">Vision</span>
-                  <span className="px-rf-vdoor-text">{vision?.title ?? 'No vision'}</span>
-                  <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
-                  <span style={{ flex: '1 1 auto' }} />
-                  <span className="px-rf-vdoor-meta">Every outcome group feeds the vision</span>
-                </div>
-                <div className="px-rf-vdoor-floor" />
-                <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`The vision: ${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
-              </div>
+              {/* the vision door, pinned to the canvas's right edge: what it stands over passes under it */}
+              <Pinned at={viewRight}>
+                {(right) => (
+                  <>
+                  {/* standing over the groups, the door sits on glass that runs on to the window's edge, so nothing peeks out beside it */}
+                  {fPinVx(right) < size.vx && (
+                    <div
+                      className="px-rf-pin-glass"
+                      style={{ left: fPinVx(right) + F.VW / 2, top: 0, width: size.w + bleed.r - fPinVx(right) - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (size.vx - fPinVx(right)) / 32) }}
+                    />
+                  )}
+                  <div className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}`} data-glide="vision" style={{ left: fPinVx(right), top: F.VY, width: F.VW, height: size.vh }}>
+                    <div className="px-rf-vdoor-frame" />
+                    <div className="px-rf-vdoor-fill">
+                      <VisionDoor size={22} />
+                      <span className="px-rf-eyebrow">Vision</span>
+                      <span className="px-rf-vdoor-text">{vision?.title ?? 'No vision'}</span>
+                      <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
+                      <span style={{ flex: '1 1 auto' }} />
+                      <span className="px-rf-vdoor-meta">Every outcome group feeds the vision</span>
+                    </div>
+                    <div className="px-rf-vdoor-floor" />
+                    <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`The vision: ${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
+                  </div>
+                  </>
+                )}
+              </Pinned>
               {flow.cards.map((c) => {
                 const q = live.get(c.id);
                 if (!q) return null;

@@ -468,6 +468,41 @@ export function cardMeta(card: Pick<FlowCard, 'state' | 'pct' | 'step' | 'projec
   return `Waits on ${count}`;
 }
 
+/** A project into its outcome on the Structured board, the outcome's column standing at `capX`. */
+function deliverLine(c: Pick<FlowCard, 'id' | 'x' | 'cy'>, cap: Pick<FlowCap, 'outcome' | 'cy'>, capX: number): FlowDecor {
+  const k = curve(c.x + S.W, c.cy, capX + CAP_INSET, cap.cy);
+  return { key: `lane-${cap.outcome.id}-${c.id}`, d: k.d, head: k.head, chev: chevronsAlong(k.pts), capId: cap.outcome.id, from: c.id };
+}
+
+/**
+ * Structured's outcomes and vision pinned to the canvas's right edge: the column moved `dx`
+ * from where `buildFlow` stood it. Each project's line into its outcome is redrawn to reach it;
+ * one whose card is under the column (`dx` < 0 when scrolled left) is left out.
+ */
+export function pinnedDecor(flow: Pick<FlowModel, 'decor' | 'byId' | 'caps' | 'capX'>, dx: number): readonly FlowDecor[] {
+  if (dx === 0) return flow.decor;
+  const capX = flow.capX + dx;
+  const out: FlowDecor[] = [];
+  for (const r of flow.decor) {
+    if (!r.from) {
+      out.push({ ...r, d: shiftPath(r.d, dx), head: r.head && shiftPath(r.head, dx) });
+      continue;
+    }
+    const c = flow.byId.get(r.from);
+    const cap = flow.caps.find((q) => q.outcome.id === r.capId);
+    if (!c || !cap || c.x + S.W > capX - PIN_CLEAR) continue;
+    out.push(deliverLine(c, cap, capX));
+  }
+  return out;
+}
+/** How far left of the pinned outcomes a card has to end for its line into them to show. */
+export const PIN_CLEAR = 24;
+
+/** An absolute `M x y L x y …` path moved `dx` to the right. */
+function shiftPath(d: string, dx: number): string {
+  return d.replace(/([ML]) (-?[\d.]+) /g, (_, cmd: string, x: string) => `${cmd} ${r1(Number(x) + dx)} `);
+}
+
 const CLOSED: ReadonlySet<string> = new Set();
 /** The space between two cards stacked in a column. */
 const GAP = S.ROW - S.H;
@@ -649,8 +684,7 @@ export function buildFlow(
     // its outcome: one light continuous curve each, chevrons riding it, an arrowhead at the outcome
     for (const c of lane.members) {
       if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
-      const k = curve(c.x + S.W, c.cy, capX + CAP_INSET, cap.cy);
-      decor.push({ key: `lane-${cap.outcome.id}-${c.id}`, d: k.d, head: k.head, chev: chevronsAlong(k.pts), capId: cap.outcome.id, from: c.id });
+      decor.push(deliverLine(c, cap, capX));
     }
     decor.push({
       key: `cap-${cap.outcome.id}`,
