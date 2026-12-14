@@ -457,12 +457,23 @@ export function Projects({
                 all={shown.projects}
                 visions={shown.visions}
                 roadmaps={shown.roadmaps}
+                nodes={inArchive ? fullTree : tree}
+                todayDate={todayDate}
                 selectedId={selected?.id ?? null}
                 onSelect={open}
                 onOpenRoadmap={onNavigate ? (id) => onNavigate(`/roadmap#${id}`) : undefined}
               />
             )}
-            {tab === 'list' && <ProjectList projects={filtered} byId={shown.byId} selectedId={selected?.id ?? null} onSelect={open} />}
+            {tab === 'list' && (
+              <ProjectList
+                projects={filtered}
+                byId={shown.byId}
+                nodes={inArchive ? fullTree : tree}
+                todayDate={todayDate}
+                selectedId={selected?.id ?? null}
+                onSelect={open}
+              />
+            )}
           </>
         )}
       </div>

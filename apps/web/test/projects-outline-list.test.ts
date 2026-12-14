@@ -32,21 +32,38 @@ function portfolioOf(todayDate = '2026-12-01', patch: (rows: Node[]) => Node[] =
       return r;
     }),
   );
-  const portfolio = buildProjectsPortfolio({ tree: buildTreeIndex(rows), edges: fx.edges, todayDate, loggedMinutes: new Map([[ids.p2.id, 95]]) });
-  return { ids, portfolio };
+  const tree = buildTreeIndex(rows);
+  const portfolio = buildProjectsPortfolio({ tree, edges: fx.edges, todayDate, loggedMinutes: new Map([[ids.p2.id, 95]]) });
+  return { ids, portfolio, tree };
 }
+
+/** The task names a project's dropped-open list shows, in order. */
+const taskNames = (projectId: string) =>
+  [...screen.getByTestId(`pj-tasks-${projectId}`).querySelectorAll('.px-pj-task-t')].map((b) => b.textContent);
 
 afterEach(cleanup);
 
 describe('Outline', () => {
   /** only names the projects a filter leaves showing. */
   const mount = (only?: (ids: ReturnType<typeof roadmapFixture>['ids']) => readonly Node[]) => {
-    const { ids, portfolio } = portfolioOf();
+    const { ids, portfolio, tree } = portfolioOf();
     const onSelect = vi.fn();
     const onOpenRoadmap = vi.fn();
     const keep = only ? new Set(only(ids).map((n) => n.id)) : null;
     const projects = keep ? portfolio.projects.filter((p) => keep.has(p.id)) : portfolio.projects;
-    render(createElement(ProjectOutline, { projects, all: portfolio.projects, visions: portfolio.visions, roadmaps: portfolio.roadmaps, selectedId: ids.p2.id, onSelect, onOpenRoadmap }));
+    render(
+      createElement(ProjectOutline, {
+        projects,
+        all: portfolio.projects,
+        visions: portfolio.visions,
+        roadmaps: portfolio.roadmaps,
+        nodes: tree,
+        todayDate: '2026-12-01',
+        selectedId: ids.p2.id,
+        onSelect,
+        onOpenRoadmap,
+      }),
+    );
     return { ids, onSelect, onOpenRoadmap };
   };
 
@@ -80,11 +97,29 @@ describe('Outline', () => {
     expect(within(audience).queryByTestId(/^pj-outline-outcome-/)).toBeNull();
   });
 
-  it('opens a project’s details, and a roadmap on Plan › Roadmaps', () => {
+  it('drops a project’s tasks open from its row, and shuts them again', () => {
+    const { ids, onSelect } = mount();
+    const row = screen.getByTestId(`pj-outline-${ids.p3.id}`);
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId(`pj-tasks-${ids.p3.id}`)).toBeNull();
+    fireEvent.click(row);
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    // every task, the milestone's included; open ones first, then the done one
+    expect(taskNames(ids.p3.id)).toEqual(['Rewrite opening', 'Fix POV slips', 'Read-through']);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    // a project with no tasks says so
+    fireEvent.click(screen.getByTestId(`pj-outline-${ids.p7.id}`));
+    expect(screen.getByTestId(`pj-tasks-${ids.p7.id}`).textContent).toContain('No tasks yet');
+  });
+
+  it('opens a project’s details from its title only, and a roadmap on Plan › Roadmaps', () => {
     const { ids, onSelect, onOpenRoadmap } = mount();
-    expect(screen.getByTestId(`pj-outline-${ids.p2.id}`).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByTestId(`pj-outline-${ids.p4.id}`));
+    expect(screen.getByTestId(`pj-outline-${ids.p2.id}`).className).toContain('--sel');
+    fireEvent.click(screen.getByTestId(`pj-title-${ids.p4.id}`));
     expect(onSelect).toHaveBeenCalledWith(ids.p4.id);
+    expect(screen.getByTestId(`pj-outline-${ids.p4.id}`).getAttribute('aria-expanded')).toBe('false'); // the title does not also drop it open
     fireEvent.click(screen.getByTestId(`pj-outline-roadmap-${ids.r2.id}`));
     expect(onOpenRoadmap).toHaveBeenCalledWith(ids.r2.id);
   });
@@ -104,9 +139,18 @@ describe('Outline', () => {
 
 describe('List', () => {
   const mount = (todayDate?: string) => {
-    const { ids, portfolio } = portfolioOf(todayDate, (rows) => rows.map((r) => (r.title === 'Research' ? { ...r, due_date: '2026-11-01' } : r)));
+    const { ids, portfolio, tree } = portfolioOf(todayDate, (rows) => rows.map((r) => (r.title === 'Research' ? { ...r, due_date: '2026-11-01' } : r)));
     const onSelect = vi.fn();
-    render(createElement(ProjectList, { projects: portfolio.projects, byId: portfolio.byId, selectedId: ids.p4.id, onSelect }));
+    render(
+      createElement(ProjectList, {
+        projects: portfolio.projects,
+        byId: portfolio.byId,
+        nodes: tree,
+        todayDate: todayDate ?? '2026-12-01',
+        selectedId: ids.p4.id,
+        onSelect,
+      }),
+    );
     return { ids, onSelect };
   };
   const row = (id: string) => screen.getByTestId(`pj-row-${id}`);
@@ -140,12 +184,23 @@ describe('List', () => {
     expect(due(ids.p2.id, '20 Dec').className).not.toContain('px-due--past');
   });
 
-  it('opens a project’s details from its row, by click or by key', () => {
+  it('drops a project’s tasks open from its row, by click or by key', () => {
     const { ids, onSelect } = mount();
     expect(row(ids.p4.id).getAttribute('aria-selected')).toBe('true');
     fireEvent.click(row(ids.p2.id));
-    expect(onSelect).toHaveBeenCalledWith(ids.p2.id);
+    expect(row(ids.p2.id).getAttribute('aria-expanded')).toBe('true');
+    expect(taskNames(ids.p2.id)).toEqual(['Write ch. 11', 'Pick a title', 'Outline']);
     fireEvent.keyDown(row(ids.p6.id), { key: 'Enter' });
-    expect(onSelect).toHaveBeenCalledWith(ids.p6.id);
+    expect(taskNames(ids.p6.id)).toEqual(['Morning pages']);
+    fireEvent.click(row(ids.p2.id));
+    expect(row(ids.p2.id).getAttribute('aria-expanded')).toBe('false');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('opens a project’s details from its title text only', () => {
+    const { ids, onSelect } = mount();
+    fireEvent.click(screen.getByTestId(`pj-title-${ids.p2.id}`));
+    expect(onSelect).toHaveBeenCalledWith(ids.p2.id);
+    expect(row(ids.p2.id).getAttribute('aria-expanded')).toBe('false');
   });
 });
