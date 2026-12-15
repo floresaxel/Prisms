@@ -268,13 +268,13 @@ function HoldsUpTag({ id, count }: { id: string; count: number }) {
   );
 }
 
-const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: () => void; onCheck: () => void; onClockIn: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
+const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: (id: string) => void; onCheck: (item: MyDayItem) => void; onClockIn: (id: string) => void; holdsUp?: number; pinned: boolean; onPin: (task: Node) => void }) {
   const id = item.task.id;
   const hasSteps = steps.length > 0;
   return (
     <>
     <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-flip-id={id} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
-      <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={onCheck}><CheckFace /></button>
+      <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={() => onCheck(item)}><CheckFace /></button>
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={item.task} commands={commands} />
@@ -289,11 +289,11 @@ const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, today
         </div>
       </div>
       {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
-      {hasSteps && <StepsToggle taskId={id} steps={steps} open={stepsOpen} onToggle={onToggleSteps} />}
+      {hasSteps && <StepsToggle taskId={id} steps={steps} open={stepsOpen} onToggle={() => onToggleSteps(id)} />}
       <ProgressCell id={id} progress={item.progress} />
       {item.task.due_date && <DueDate chip date={item.task.due_date} todayDate={todayDate} />}
-      <ClockInButton testId={`clock-in-${id}`} disabled={clockInLock !== null} title={clockInLock ?? undefined} onClick={onClockIn} />
-      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(item.task)} onToggle={onPin} />
+      <ClockInButton testId={`clock-in-${id}`} disabled={clockInLock !== null} title={clockInLock ?? undefined} onClick={() => onClockIn(id)} />
+      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(item.task)} onToggle={() => onPin(item.task)} />
     </li>
     {hasSteps && stepsOpen && (
       <li className="px-sub-wrap" data-flip-id={`sub-${id}`}>
@@ -308,7 +308,7 @@ const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, today
  * A blocked task (muted): what blocks it, and Force clock in to override that.
  * Shown under Blocked, and under Bottlenecks / Overdue when it is blocked too.
  */
-const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: () => void; holdsUp?: number; pinned: boolean; onPin: () => void }) {
+const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: (id: string) => void; holdsUp?: number; pinned: boolean; onPin: (task: Node) => void }) {
   const id = b.task.id;
   return (
     <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-flip-id={id} data-project={projectId ?? ''} {...detail.rowProps(id)}>
@@ -331,9 +331,9 @@ const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, 
         label="Force clock in"
         disabled={clockInLock !== null}
         title={clockInLock ?? 'Override the blocker and start the timer'}
-        onClick={onForce}
+        onClick={() => onForce(id)}
       />
-      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(b.task)} onToggle={onPin} />
+      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(b.task)} onToggle={() => onPin(b.task)} />
     </li>
   );
 });
@@ -575,7 +575,10 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const [doneCollapsed, toggleDone] = useCollapsed('prisms.myday.done');
   const { stacked } = listLayout(viewWidth);
   const doneOpen = showDone && !doneCollapsed;
-  const filteredIds = filtered.map((r) => r.task.id);
+  const filteredIds = useMemo(() => filtered.map((r) => r.task.id), [filtered]);
+  const requestClockIn = timersApi.requestClockIn;
+  const clockInTask = useCallback((id: string) => requestClockIn(id), [requestClockIn]);
+  const forceClockInTask = useCallback((id: string) => requestClockIn(id, { force: true }), [requestClockIn]);
 
   // ── fit the viewport without outer page scrolling when side-by-side ──
   const colsRef = useRef<HTMLDivElement>(null);
@@ -733,21 +736,30 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
   useEffect(() => {
     if (stacked) return undefined;
+    let raf = 0;
     const onResize = () => latestRecomputeFit.current('resize');
-    window.addEventListener('resize', onResize);
+    const onObserve = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        latestRecomputeFit.current('resize');
+      });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
     const content = colsRef.current?.closest<HTMLElement>('.px-content') ?? null;
-    const ro = content && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    const ro = content && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onObserve) : null;
     if (ro && content) ro.observe(content);
     // and once the web fonts are in: swapping them in after the first fit changes the
     // headers' height with nothing above noticing, which left the lists' fit a pixel
     // stale until the next unrelated refit (opening a steps panel, say). Not a
     // ResizeObserver on the column: that refits mid-animation and cuts it short.
     const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-    fonts?.addEventListener?.('loadingdone', onResize);
-    void fonts?.ready?.then(onResize);
+    fonts?.addEventListener?.('loadingdone', onObserve);
+    void fonts?.ready?.then(onObserve);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
-      fonts?.removeEventListener?.('loadingdone', onResize);
+      fonts?.removeEventListener?.('loadingdone', onObserve);
       ro?.disconnect();
     };
   }, [stacked]);
@@ -890,7 +902,6 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
             {filtered.map((row) => {
               const id = row.task.id;
               const pinned = isPinnedIn(row.task, listKey);
-              const onPin = () => togglePin(row.task);
               return row.item ? (
                 <AvailableRow
                   key={id}
@@ -902,12 +913,12 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                   detail={detail}
                   steps={stepsByTask.get(id) ?? NO_STEPS}
                   stepsOpen={openSteps.has(id)}
-                  onToggleSteps={() => toggleSteps(id)}
-                  onCheck={() => checkOff(row.item!)}
-                  onClockIn={() => timersApi.requestClockIn(id)}
+                  onToggleSteps={toggleSteps}
+                  onCheck={checkOff}
+                  onClockIn={clockInTask}
                   holdsUp={row.holdsUp}
                   pinned={pinned}
-                  onPin={onPin}
+                  onPin={togglePin}
                 />
               ) : row.blocked ? (
                 <BlockedRow
@@ -920,10 +931,10 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                   clockInLock={clockInLock}
                   commands={commands}
                   detail={detail}
-                  onForce={() => timersApi.requestClockIn(id, { force: true })}
+                  onForce={forceClockInTask}
                   holdsUp={row.holdsUp}
                   pinned={pinned}
-                  onPin={onPin}
+                  onPin={togglePin}
                 />
               ) : null;
             })}
@@ -947,7 +958,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
               </div>
               <ul className="px-rows" data-testid="myday-captured">
                 {capturedToday.map((a) => (
-                  <CapturedRow key={a.id} activity={a} targets={promoteTargets} newProject={newProject} commands={commands} detail={detail} onComplete={() => setCompleting(a)} />
+                  <CapturedRow key={a.id} activity={a} targets={promoteTargets} newProject={newProject} commands={commands} detail={detail} onComplete={setCompleting} />
                 ))}
               </ul>
             </>
@@ -980,7 +991,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
         <div className="px-day-rail">
           {running && <WhyThisMatters taskId={running.entry.task_id} tree={ctxFacts.tree} />}
-          <TodayPlan agenda={agenda} now={nowMin} ctxFacts={ctxFacts} commands={commands} onNavigate={onNavigate} />
+          <TodayPlan blocks={agenda.blocks} now={nowMin} ctxFacts={ctxFacts} commands={commands} onNavigate={onNavigate} />
           <HabitsToday habits={habits} onNavigate={onNavigate} />
         </div>
       </div>
@@ -994,7 +1005,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
  * into from here — promoting it (as on Tasks) makes it a real task, which keeps
  * its due date and moves up into Available now.
  */
-function CapturedRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: () => void }) {
+const CapturedRow = memo(function CapturedRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: (activity: Node) => void }) {
   // Same as the Tasks Inbox row: nothing preselected, so Assign waits for a choice —
   // and picking a project moves focus on to Assign, so pick + Enter assigns.
   const [parentId, setParentId] = useState('');
@@ -1004,7 +1015,7 @@ function CapturedRow({ activity, targets, newProject, commands, detail, onComple
   const pinned = isUniversallyPinned(activity);
   return (
     <li className={`px-trow px-trow--inbox${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-captured-${activity.id}`} {...detail.rowProps(activity.id)}>
-      <InboxCheck activity={activity} onComplete={onComplete} testId={`myday-captured-check-${activity.id}`} />
+      <InboxCheck activity={activity} onComplete={() => onComplete(activity)} testId={`myday-captured-check-${activity.id}`} />
       <div className="px-t-main">
         <div className="px-t-title">
           <EditableTitle node={activity} commands={commands} />
@@ -1036,17 +1047,17 @@ function CapturedRow({ activity, targets, newProject, commands, detail, onComple
       <InboxDelete title={activity.title} testId={`myday-captured-delete-${activity.id}`} onDelete={() => void commands.softDelete(activity.id)} />
     </li>
   );
-}
+});
 
 /** Right-rail "Today's plan": today's blocks with suggestion accept/reject (D5). */
 const TodayPlan = memo(function TodayPlan({
-  agenda,
+  blocks: allBlocks,
   now,
   ctxFacts,
   commands,
   onNavigate,
 }: {
-  agenda: ReturnType<typeof useAgenda>;
+  blocks: ReturnType<typeof useAgenda>['blocks'];
   now: Instant;
   ctxFacts: ReturnType<typeof useFactContext>;
   commands: ReturnType<typeof useCommands>;
@@ -1054,9 +1065,13 @@ const TodayPlan = memo(function TodayPlan({
 }) {
   const clockFormat = useClockFormatPref();
   const today = ctxFacts.today(now);
-  const blocks = agenda.blocks
-    .filter((b) => !b.superseded && bucketDate(b.startsAt, b.allDay ? 0 : ctxFacts.dayResetHour, ctxFacts.timezone) === today)
-    .sort((a, b) => a.startsAt - b.startsAt);
+  const blocks = useMemo(
+    () =>
+      allBlocks
+        .filter((b) => !b.superseded && bucketDate(b.startsAt, b.allDay ? 0 : ctxFacts.dayResetHour, ctxFacts.timezone) === today)
+        .sort((a, b) => a.startsAt - b.startsAt),
+    [allBlocks, ctxFacts.dayResetHour, ctxFacts.timezone, today],
+  );
 
   return (
     <div className="px-card">

@@ -227,17 +227,22 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
       const tweened = new Set(tweenedRows(motion));
       const sizing = strips.filter((s, i) => tweened.has(s.dataset.row === undefined ? i : Number(s.dataset.row)));
       if (sizing.length > 0) {
+        const stripCols = sizing.map((strip) => ({
+          strip,
+          row: rows[Number(strip.dataset.row ?? 0)],
+          cols: colsIn(strip),
+        }));
         const frame = (e: number) => {
-          for (const strip of sizing) {
-            const row = rows[Number(strip.dataset.row ?? 0)];
+          for (let s = 0; s < stripCols.length; s++) {
+            const { strip, row, cols } = stripCols[s]!;
             if (!row) continue;
             strip.style.gridTemplateColumns = row.cols
               .map((c) => `minmax(0, ${(c.from + (c.to - c.from) * e).toFixed(4)}fr)`)
               .join(' ');
-            colsIn(strip).forEach((col, i) => {
+            for (let i = 0; i < cols.length; i++) {
               const c = row.cols[i];
-              if (c && c.from !== c.to) col.style.opacity = String(c.from + (c.to - c.from) * e);
-            });
+              if (c && c.from !== c.to) cols[i]!.style.opacity = String(c.from + (c.to - c.from) * e);
+            }
           }
         };
         for (const s of sizing) s.classList.add('px-cal-days--sizing');
@@ -257,10 +262,10 @@ export function useCalMotion(rootRef: RefObject<HTMLElement | null>): [CalMotion
         );
         cleanups.push(() => {
           cancelAnimationFrame(raf);
-          for (const strip of sizing) {
+          for (const { strip, cols } of stripCols) {
             strip.classList.remove('px-cal-days--sizing');
             strip.style.gridTemplateColumns = '';
-            for (const col of colsIn(strip)) col.style.opacity = '';
+            for (const col of cols) col.style.opacity = '';
           }
         });
       }

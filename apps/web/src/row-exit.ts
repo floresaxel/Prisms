@@ -37,11 +37,23 @@ export const ROW_EXIT_MS = 240;
 
 const CARD_CLASS = 'px-run-card';
 const BANNER_CLASS = 'px-day-banner';
-const ROW_SELECTOR = `li.px-trow:not(.px-muted), li.px-sub-wrap, .${CARD_CLASS}, .${BANNER_CLASS}`;
 /** Containers whose children can animate in: lists, the stack of running cards, and My Day status banners. */
 const LIST_SELECTOR = 'ul, ol, [data-card-list], [data-banner-list]';
 const GHOST_CLASS = 'px-row-ghost';
 export const CARD_FADE_AT = 0.45;
+
+const isListEl = (el: Element): boolean =>
+  el.tagName === 'UL' || el.tagName === 'OL' || el.hasAttribute('data-card-list') || el.hasAttribute('data-banner-list');
+
+const isExitRow = (el: HTMLElement): boolean =>
+  (el.tagName === 'LI' && ((el.classList.contains('px-trow') && !el.classList.contains('px-muted')) || el.classList.contains('px-sub-wrap'))) ||
+  el.classList.contains(CARD_CLASS) ||
+  el.classList.contains(BANNER_CLASS);
+
+const isEnterRow = (el: HTMLElement): boolean =>
+  (el.tagName === 'LI' && el.classList.contains('px-trow') && !el.classList.contains('px-muted') && !el.classList.contains('px-ag-skel')) ||
+  el.classList.contains(CARD_CLASS) ||
+  el.classList.contains(BANNER_CLASS);
 
 let reducedMotionQuery: MediaQueryList | null | undefined;
 let reducedMotionCached = false;
@@ -346,8 +358,6 @@ export const ROW_ENTER_MAX = 3;
 export const ROW_ENTER_CLASS = 'px-row-in';
 export const ROW_ENTER_END = 'px-row-in-end';
 
-const ENTER_SELECTOR = `li.px-trow:not(.px-muted):not(.px-ag-skel), .${CARD_CLASS}, .${BANNER_CLASS}`;
-
 /** Open `row` into its list; false when it can't (not laid out: a folded list). */
 function open(row: HTMLElement): boolean {
   const h = row.getBoundingClientRect().height;
@@ -381,31 +391,38 @@ export function watchRowExits(root: HTMLElement | null): () => void {
   // when each list was first on the page: rows only animate into a settled one
   const seen = new WeakMap<Element, number>();
   const note = (el: Element, at: number) => {
-    const lists = el.matches(LIST_SELECTOR) ? [el, ...el.querySelectorAll(LIST_SELECTOR)] : [...el.querySelectorAll(LIST_SELECTOR)];
-    for (const l of lists) if (!seen.has(l)) seen.set(l, at);
+    if (isListEl(el) && !seen.has(el)) seen.set(el, at);
+    if (!el.firstElementChild) return;
+    const nested = el.querySelectorAll(LIST_SELECTOR);
+    for (let i = 0; i < nested.length; i++) {
+      const l = nested[i]!;
+      if (!seen.has(l)) seen.set(l, at);
+    }
   };
   note(root, -Infinity); // what is on the page already counts as settled
-  const enter = (records: MutationRecord[], now: number) => {
+  const enter = (records: MutationRecord[], now: number, removedSet: Set<Node>) => {
     // what left each list in this batch, by test id: coming back is a move or a re-render
     const left = new Map<Node, Set<string>>();
     const added = new Map<HTMLElement, HTMLElement[]>();
     for (const rec of records) {
-      rec.removedNodes.forEach((n) => {
+      for (let i = 0; i < rec.removedNodes.length; i++) {
+        const n = rec.removedNodes[i]!;
         const id = n instanceof HTMLElement ? n.getAttribute('data-testid') : null;
-        if (!id) return;
+        if (!id) continue;
         let ids = left.get(rec.target);
         if (!ids) left.set(rec.target, (ids = new Set()));
         ids.add(id);
-      });
+      }
       const list = rec.target;
-      if (!(list instanceof HTMLElement)) continue;
-      rec.addedNodes.forEach((n) => {
-        if (!(n instanceof HTMLElement) || !n.isConnected || n.parentNode !== list) return;
-        if (!n.matches(ENTER_SELECTOR) || n.classList.contains(GHOST_CLASS)) return;
+      if (!(list instanceof HTMLElement) || !isListEl(list)) continue;
+      for (let i = 0; i < rec.addedNodes.length; i++) {
+        const n = rec.addedNodes[i]!;
+        if (!(n instanceof HTMLElement) || !n.isConnected || n.parentNode !== list) continue;
+        if (!isEnterRow(n) || n.classList.contains(GHOST_CLASS)) continue;
         const rows = added.get(list) ?? [];
         if (!rows.includes(n)) rows.push(n);
         added.set(list, rows);
-      });
+      }
     }
     for (const [list, rows] of added) {
       const isCardStack = list.hasAttribute('data-card-list');
@@ -417,7 +434,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       for (const row of rows) {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
-        if (records.some((r) => [...r.removedNodes].includes(row))) continue; // moved
+        if (removedSet.has(row)) continue; // moved
         if (row.classList.contains(CARD_CLASS)) {
           if (!settled && !takeClockIn(row)) continue;
           arrive(row, true);
@@ -435,19 +452,46 @@ export function watchRowExits(root: HTMLElement | null): () => void {
   };
   const observer = new MutationObserver((records) => {
     const now = performance.now();
-    // new lists (a screen, a panel) — noted before anything can animate into them
-    for (const rec of records) rec.addedNodes.forEach((n) => n instanceof Element && note(n, now));
-    if (reducedMotion()) return;
-    enter(records, now);
-    for (const rec of records) {
+    // Skip mutations inside rich-text editors (ProseMirror mutates DOM on every keystroke).
+    const relevant: MutationRecord[] = [];
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i]!;
+      const t = rec.target;
+      if (t instanceof Element && t.closest('.ProseMirror')) continue;
+      relevant.push(rec);
+      for (let j = 0; j < rec.addedNodes.length; j++) {
+        const n = rec.addedNodes[j]!;
+        if (n instanceof Element) note(n, now);
+      }
+    }
+    if (relevant.length === 0 || reducedMotion()) return;
+    const removedSet = new Set<Node>();
+    for (let i = 0; i < relevant.length; i++) {
+      const rn = relevant[i]!.removedNodes;
+      for (let j = 0; j < rn.length; j++) removedSet.add(rn[j]!);
+    }
+    enter(relevant, now, removedSet);
+    for (let i = 0; i < relevant.length; i++) {
+      const rec = relevant[i]!;
       const list = rec.target;
-      if (!(list instanceof HTMLElement) || !list.isConnected) continue; // the whole list went away
+      if (!(list instanceof HTMLElement) || !list.isConnected || !isListEl(list)) continue; // the whole list went away or not a list
       if (list.dataset.rowExit === 'off') continue; // the list is being swapped for another one, which fades as a whole
-      rec.removedNodes.forEach((node) => {
-        if (!(node instanceof HTMLElement) || node.isConnected) return; // moved, not removed
-        if (!node.matches(ROW_SELECTOR) || node.classList.contains(GHOST_CLASS)) return;
+      for (let j = 0; j < rec.removedNodes.length; j++) {
+        const node = rec.removedNodes[j]!;
+        if (!(node instanceof HTMLElement) || node.isConnected) continue; // moved, not removed
+        if (!isExitRow(node) || node.classList.contains(GHOST_CLASS)) continue;
         const testId = node.getAttribute('data-testid');
-        if (testId && [...list.children].some((c) => c.getAttribute('data-testid') === testId)) return; // re-rendered in place
+        if (testId) {
+          let replaced = false;
+          const kids = list.children;
+          for (let k = 0; k < kids.length; k++) {
+            if (kids[k]!.getAttribute('data-testid') === testId) {
+              replaced = true;
+              break;
+            }
+          }
+          if (replaced) continue; // re-rendered in place
+        }
         const completion = takeCompletion(node);
         const done = completion !== null;
         // a reopened task's DONE row (the one with the green check) is the one that drains
@@ -462,7 +506,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         } else if (ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS)) depart(ghost);
         else if (reopened) collapse(ghost, REOPEN_HOLD_MS);
         else collapse(ghost);
-      });
+      }
     }
   });
   observer.observe(root, { childList: true, subtree: true });

@@ -17,7 +17,8 @@
 type Rgba = [number, number, number, number];
 
 /** Colours in another notation, as the browser itself draws them (see `parseColor`). */
-const resolved = new Map<string, Rgba | null>();
+const COLOR_CACHE = new Map<string, Rgba | null>();
+const COLOR_CACHE_CAP = 256;
 let probe: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -30,13 +31,17 @@ let probe: CanvasRenderingContext2D | null | undefined;
  * not plain rgb is drawn onto a one-pixel canvas and read back.
  */
 export function parseColor(c: string): Rgba | null {
+  if (!c || c === 'none') return null;
+  const hit = COLOR_CACHE.get(c);
+  if (hit !== undefined) return hit;
   const m = c.match(/^rgba?\(([^)]+)\)$/);
   if (m) {
     const p = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
-    return [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+    const res: Rgba = [p[0] ?? 0, p[1] ?? 0, p[2] ?? 0, p[3] ?? 1];
+    if (COLOR_CACHE.size >= COLOR_CACHE_CAP) COLOR_CACHE.clear();
+    COLOR_CACHE.set(c, res);
+    return res;
   }
-  if (!c || c === 'none') return null;
-  if (resolved.has(c)) return resolved.get(c)!;
   if (probe === undefined) {
     const cv = typeof document === 'undefined' ? null : document.createElement('canvas');
     if (cv) cv.width = cv.height = 1;
@@ -57,9 +62,13 @@ export function parseColor(c: string): Rgba | null {
       out = [d[0]!, d[1]!, d[2]!, d[3]! / 255];
     }
   }
-  resolved.set(c, out);
+  if (COLOR_CACHE.size >= COLOR_CACHE_CAP) COLOR_CACHE.clear();
+  COLOR_CACHE.set(c, out);
   return out;
 }
+
+const FONT_METRICS = new Map<string, { asc: number; desc: number }>();
+if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loadingdone', () => FONT_METRICS.clear());
 
 export const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
 
@@ -194,6 +203,18 @@ export interface PaintOptions {
 export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOptions): void {
   const { ox, oy } = o;
   const inBands = (b: DOMRect) => !o.bands || o.bands.some((band) => b.bottom >= band.top && b.top <= band.bottom);
+  const sharedRange = document.createRange();
+
+  // Cache getComputedStyle per element for this paint pass (shared by walk and clipOf).
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const styleOf = (el: Element): CSSStyleDeclaration => {
+    let cs = styles.get(el);
+    if (!cs) {
+      cs = getComputedStyle(el);
+      styles.set(el, cs);
+    }
+    return cs;
+  };
 
   // what clips an element: the overlap of every ancestor (below `root`) that hides its overflow
   const clips = new Map<Element, DOMRect | null>();
@@ -201,7 +222,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (el === root || !el.parentElement) return null;
     if (clips.has(el)) return clips.get(el)!;
     const outer = clipOf(el.parentElement);
-    const cs = getComputedStyle(el);
+    const cs = styleOf(el);
     let r = outer;
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
       let b = el.getBoundingClientRect();
@@ -231,17 +252,21 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
   const text = (node: Text, parent: Element, cs: CSSStyleDeclaration, alpha: number) => {
     const s = node.data;
     if (!s.trim()) return;
-    c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const fontKey = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    c.font = fontKey;
     if ('letterSpacing' in c) (c as unknown as { letterSpacing: string }).letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
     c.fillStyle = cs.color;
     c.globalAlpha = alpha;
     c.textBaseline = 'alphabetic';
-    const m = c.measureText('Hg');
-    const asc = m.fontBoundingBoxAscent;
-    const desc = m.fontBoundingBoxDescent;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+    let fm = FONT_METRICS.get(fontKey);
+    if (!fm) {
+      const m = c.measureText('Hg');
+      fm = { asc: m.fontBoundingBoxAscent, desc: m.fontBoundingBoxDescent };
+      FONT_METRICS.set(fontKey, fm);
+    }
+    const { asc, desc } = fm;
+    sharedRange.selectNodeContents(node);
+    const rects = [...sharedRange.getClientRects()].filter((r) => r.width > 0);
     const at = (str: string, r: DOMRect) => c.fillText(str, r.left - ox, r.top - oy + (r.height - (asc + desc)) / 2 + asc);
     if (rects.length === 1) {
       let str = s;
@@ -265,9 +290,9 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         let i = 0;
         for (const word of s.split(/(\s+)/)) {
           if (word.trim()) {
-            range.setStart(node, i);
-            range.setEnd(node, i + word.length);
-            const r = range.getClientRects()[0];
+            sharedRange.setStart(node, i);
+            sharedRange.setEnd(node, i + word.length);
+            const r = sharedRange.getClientRects()[0];
             if (r) at(word, r);
           }
           i += word.length;
@@ -327,7 +352,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     // outside every band: not even its style is looked at (a long list is mostly this)
     const b = el === root ? null : el.getBoundingClientRect();
     if (b && !inBands(b)) return;
-    const cs = getComputedStyle(el);
+    const cs = styleOf(el);
     if (cs.display === 'none') return;
     const op = el === root && o.rootOpacity === false ? 1 : parseFloat(cs.opacity);
     const a = alpha * (Number.isNaN(op) ? 1 : op);

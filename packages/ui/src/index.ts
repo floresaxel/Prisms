@@ -126,6 +126,7 @@ export { uploadClientCommands, UploadClientError, MAX_UPLOAD_BATCH, type UploadC
 
 // persistent client read layer (1.4 §7.14, Fix A) — M11
 export { PrismsDataProvider, usePrismsData, toOverlayEffect, type OverlayRead, type PrismsData, type SharedRows } from './powersync/data-provider';
+export { WarmQueryPool, rowsEqual, isWarmPoolDb, type WarmPoolDb, type WarmWatchState } from './powersync/warm-query-pool';
 export { createReadinessGate, ReadinessProvider, useReadinessGate, useHoldReady, useGatePending, type ReadinessGate } from './readiness';
 export { tablesFromSql, watchTablesFromSql, type ResolvesTables } from './powersync/watched-tables';
 

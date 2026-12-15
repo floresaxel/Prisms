@@ -108,6 +108,11 @@ export function preloadScreen(route: Route): void {
   load(route).catch(() => undefined);
 }
 
+/** True once `route`'s chunk is already loaded in memory. */
+export function isScreenLoaded(route: Route): boolean {
+  return loaded.has(route);
+}
+
 /** A screen's chunk; once this resolves the screen renders without suspending. */
 export function loadScreen(route: Route): Promise<unknown> {
   return load(route);

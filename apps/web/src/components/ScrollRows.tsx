@@ -197,10 +197,20 @@ export function ScrollRows({
       lastMeasureSig.current = ''; // measure again once the explicit cap goes
       return `${Math.round(maxHeightPx)}px`;
     }
-    const kids = Array.from(ul.children);
-    const first = kids.find(isSettledRow) as HTMLElement | undefined;
+    const children = ul.children;
+    let first: HTMLElement | undefined;
+    let anyRow = false;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
+      if (isSettledRow(child)) {
+        first = child as HTMLElement;
+        anyRow = true;
+        break;
+      }
+      if (!anyRow && isRow(child)) anyRow = true;
+    }
     // the only rows are still opening: their height says nothing yet, keep the limit (measured again when they're open)
-    if (!first && kids.some(isRow)) return null;
+    if (!first && anyRow) return null;
     const sig = `${maxRows}|${ul.clientWidth}|${first ? 1 : 0}`;
     if (!force && sig === lastMeasureSig.current && first === lastFirstRow.current) return null;
     // room for maxRows two-line rows, whatever the rows there now happen to be
@@ -229,6 +239,7 @@ export function ScrollRows({
     // While the card resizes, let the list fill the card's animated height so
     // shrinking never exposes a blank white band above the bottom border.
     if (want !== '') ul.style.maxHeight = '100%';
+    c.dataset.swapping = '1';
     const anim =
       spec.kind === 'timer-exit'
         ? c.animate([{ height: `${from}px` }, { height: `${from}px`, offset: CARD_FADE_AT }, { height: `${to}px` }], {
@@ -243,11 +254,15 @@ export function ScrollRows({
     const finish = () => {
       if (grow.current !== anim) return;
       grow.current = null;
+      delete c.dataset.swapping;
       if (ref.current) applySizing(ref.current, targetWant.current);
+      c.dispatchEvent(new Event('px-swap-end'));
     };
     anim.onfinish = finish;
     anim.oncancel = finish;
   };
+
+  const tracksHeight = swapKey !== undefined || resizeAnim !== undefined;
 
   const applySettled = (force = false) => {
     const ul = ref.current;
@@ -262,7 +277,7 @@ export function ScrollRows({
       applySizing(ul, want);
       lastMaxH.current = want;
     }
-    lastH.current = c.offsetHeight;
+    if (tracksHeight) lastH.current = c.offsetHeight;
   };
 
   // The latest `applySettled`, for the observer below, which is set up once.
@@ -311,7 +326,7 @@ export function ScrollRows({
         applySizing(ul, want);
         lastMaxH.current = want;
       }
-      lastH.current = c.offsetHeight;
+      if (tracksHeight) lastH.current = c.offsetHeight;
     } else if (want !== null) {
       targetWant.current = want;
     }
@@ -321,11 +336,16 @@ export function ScrollRows({
     const ul = ref.current;
     if (!ul || typeof ResizeObserver === 'undefined') return undefined;
     let width = ul.clientWidth;
+    let raf = 0;
     const ro = new ResizeObserver(() => {
-      if (ul.clientWidth !== width) {
-        width = ul.clientWidth;
-        latest.current(true);
-      }
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (ul.clientWidth !== width) {
+          width = ul.clientWidth;
+          latest.current(true);
+        }
+      });
     });
     ro.observe(ul);
     // a row that opened into the list now has its real height
@@ -338,6 +358,7 @@ export function ScrollRows({
     });
     return () => {
       live = false;
+      if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
       ul.removeEventListener(ROW_ENTER_END, opened);
     };

@@ -66,15 +66,22 @@ export function useColumnsFit(boardRef: RefObject<HTMLElement | null>, active: b
       const next = columnsFit(avail, above, below);
       setFit((prev) => (prev?.boardPx === next?.boardPx && prev?.rowsPx === next?.rowsPx ? prev : next));
     };
+    let raf = 0;
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        measure();
+      });
+    };
     measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
     if (ro) {
       if (content) ro.observe(content);
       ro.observe(board);
       // the Projects bar above can wrap onto more lines, moving the board down
       if (board.parentElement) ro.observe(board.parentElement);
     }
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', schedule, { passive: true });
     // a web font arriving changes the header's height
     let live = true;
     void document.fonts?.ready.then(() => {
@@ -82,8 +89,9 @@ export function useColumnsFit(boardRef: RefObject<HTMLElement | null>, active: b
     });
     return () => {
       live = false;
+      if (raf) cancelAnimationFrame(raf);
       ro?.disconnect();
-      window.removeEventListener('resize', measure);
+      window.removeEventListener('resize', schedule);
     };
   }, [boardRef, active]);
   return fit;

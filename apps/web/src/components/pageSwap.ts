@@ -25,7 +25,7 @@ export const PAGE_OUT_MS = 112;
 /** Longest a screen swap waits for incoming content to settle before blurring in anyway. */
 export const PAGE_SETTLE_MAX_MS = 300;
 /** Matches `px-page-in` in theme.css (plus slack), for when animationend never comes. */
-const PAGE_IN_MS = 200;
+const PAGE_IN_MS = 160;
 
 export function skipMotion(): boolean {
   return typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,17 +57,19 @@ export async function settleForSwap(
   const firstBudget = Math.max(0, deadline - Date.now());
   if (firstBudget <= 0) return;
   await Promise.race([nextFrame(), wait(firstBudget)]);
+  if (!isCurrent()) return;
+  if (!gate || gate.pending() === 0) return;
   while (isCurrent()) {
     const left = deadline - Date.now();
     if (left <= 0) break;
-    if (gate && gate.pending() > 0) {
+    if (gate.pending() > 0) {
       await gate.whenReady(left);
       if (!isCurrent()) return;
     }
     const rem = deadline - Date.now();
     if (rem <= 0) break;
     await Promise.race([nextFrame(), wait(rem)]);
-    if (!gate || gate.pending() === 0) break;
+    if (gate.pending() === 0) break;
   }
 }
 
@@ -76,6 +78,12 @@ export interface PageSwapOptions {
   gate?: ReadinessGate | null;
   /** Safety timeout (ms) for the post-commit settle wait. Defaults to `PAGE_SETTLE_MAX_MS`. */
   settleMaxMs?: number;
+  /**
+   * When true (the next screen's chunk is already loaded in memory), skip the
+   * outgoing `PAGE_OUT_MS` fade stall and commit immediately; only hold if the
+   * incoming screen actually registers a cold readiness hold during commit.
+   */
+  instant?: boolean;
 }
 
 /**
@@ -97,7 +105,19 @@ export async function swapPage(
     return;
   }
   // a swap started before the first reveal also ends the boot state
-  page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold');
+  page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold', 'px-page--out');
+  if (options?.instant) {
+    flushSync(commit);
+    if (!isCurrent()) return;
+    if (options.gate && options.gate.pending() > 0) {
+      page.classList.add('px-page--hold');
+      await settleForSwap(options.gate, options.settleMaxMs ?? PAGE_SETTLE_MAX_MS, isCurrent);
+      if (!isCurrent()) return;
+      page.classList.remove('px-page--hold');
+    }
+    playIn(page, isCurrent);
+    return;
+  }
   page.classList.add('px-page--out');
   await Promise.all([ready.catch(() => undefined), wait(PAGE_OUT_MS)]);
   if (!isCurrent()) return;

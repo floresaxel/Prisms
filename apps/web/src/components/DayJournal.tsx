@@ -14,7 +14,7 @@
  * (and on unmount) via `journal.write`; an explicit Delete soft-deletes; empty
  * saves are allowed.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -74,7 +74,7 @@ const urlTransform = (url: string): string => (SAFE_URL.test(url) ? url : '');
  * Sanitized markdown renderer (D2). No raw-HTML path (no rehype-raw), href scheme
  * allowlist, task checkboxes disabled. Exported so tests can assert inertness.
  */
-export function MarkdownView({ markdown }: { markdown: string }) {
+export const MarkdownView = memo(function MarkdownView({ markdown }: { markdown: string }) {
   return (
     <div className="px-md" data-testid="journal-preview">
       <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={urlTransform}>
@@ -82,7 +82,7 @@ export function MarkdownView({ markdown }: { markdown: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 /**
  * Editor for one day. Mounted with `key={date}` by the Agenda so it re-initializes
@@ -472,6 +472,8 @@ export function DayJournalPanel({
     setDraft('');
   }
 
+  const renderLocked = useCallback((markdown: string) => <MarkdownView markdown={markdown} />, []);
+
   return (
     /* `--ready` marks the day as READ, not merely mounted — the Agenda fades the
        panel in on it. Keyed off loading rather than mount so the fade belongs to
@@ -652,7 +654,7 @@ export function DayJournalPanel({
         onBlur={flush}
         locked={preview}
         animate={lockWorked}
-        renderLocked={(markdown) => <MarkdownView markdown={markdown} />}
+        renderLocked={renderLocked}
       />
 
       {/* OUTSIDE the editor and the preview, in both modes — never part of the

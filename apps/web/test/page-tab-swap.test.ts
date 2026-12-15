@@ -203,6 +203,38 @@ describe('pageSwap', () => {
     expect(page.classList.contains('px-page--boot')).toBe(false);
     expect(page.classList.contains('px-page--in')).toBe(true);
   });
+
+  it('instant swap commits immediately with zero PAGE_OUT_MS stall when warm, and still holds on a cold gate', async () => {
+    const page = document.createElement('div');
+    document.body.appendChild(page);
+    const gate = createReadinessGate();
+    const commitWarm = vi.fn();
+
+    await swapPage(page, Promise.resolve(), () => true, commitWarm, { gate, instant: true });
+    expect(commitWarm).toHaveBeenCalledTimes(1);
+    expect(page.classList.contains('px-page--out')).toBe(false);
+    expect(page.classList.contains('px-page--hold')).toBe(false);
+    expect(page.classList.contains('px-page--in')).toBe(true);
+
+    let release!: () => void;
+    const cold = swapPage(
+      page,
+      Promise.resolve(),
+      () => true,
+      () => {
+        release = gate.hold();
+      },
+      { gate, instant: true, settleMaxMs: 200 },
+    );
+    expect(page.classList.contains('px-page--out')).toBe(false);
+    expect(page.classList.contains('px-page--hold')).toBe(true);
+
+    release();
+    await vi.advanceTimersByTimeAsync(40);
+    await cold;
+    expect(page.classList.contains('px-page--hold')).toBe(false);
+    expect(page.classList.contains('px-page--in')).toBe(true);
+  });
 });
 
 describe('tabSwap', () => {

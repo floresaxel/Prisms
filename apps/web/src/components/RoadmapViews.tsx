@@ -47,9 +47,21 @@ function useWidth(): [(el: HTMLElement | null) => (() => void) | undefined, numb
   const [w, setW] = useState(0);
   const ref = useCallback((el: HTMLElement | null) => {
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e?.contentRect.width ?? 0)));
+    let raf = 0;
+    let pending = 0;
+    const ro = new ResizeObserver(([e]) => {
+      pending = Math.round(e?.contentRect.width ?? 0);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setW((prev) => (prev === pending ? prev : pending));
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
   return [ref, w];
 }
@@ -112,15 +124,23 @@ export function RoadmapViews({
   const [fill, setFill] = useState(0);
   const cardRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
+    let raf = 0;
     const measure = () => {
+      raf = 0;
       const el = cardRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top + (el.closest('.px-content')?.scrollTop ?? 0);
       setFill(Math.max(420, window.innerHeight - top - 24));
     };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', schedule);
+    };
   }, []);
   // what the body can use: the card less its bar (~56) and strip (~46) and padding
   const bodyFill = Math.max(240, fill - 56 - 46 - 32);
@@ -346,11 +366,21 @@ function OrderView({
       setArrows(out);
       setSize({ w: box.scrollWidth, h: b.height / k });
     };
+    let raf = 0;
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        draw();
+      });
+    };
     draw();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(draw);
+    const ro = new ResizeObserver(schedule);
     ro.observe(box);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
     // `lit` is derived from hoverId, which is in the deps
   }, [model, hoverId]);
 

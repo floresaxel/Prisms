@@ -101,11 +101,16 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
    pinned, the slot is the whole sidebar and the page sits beside it. Its active
    row keeps the house blue. */
 .px-app { --px-rail-ms: 160ms; --px-rail-ease: cubic-bezier(0.4, 0, 0.2, 1); }
-.px-sidebar-slot { position: relative; z-index: 30; flex: none; width: 211px; transition: width var(--px-rail-ms) var(--px-rail-ease); }
+/* The layout slot snaps cleanly on pin/unpin (no multi-frame `width` transition
+   that would squeeze and re-wrap every task row and calendar grid 60 times/sec);
+   `.px-sidebar` itself stays absolutely anchored to the left edge of the slot so
+   its own 52px ↔ 211px glide still animates smoothly over the page. */
+.px-sidebar-slot { position: relative; z-index: 30; flex: none; width: 211px; }
 .px-sidebar-slot--rail { width: 52px; }
-.px-sidebar-slot--rail > .px-sidebar { position: absolute; inset: 0 auto 0 0; }
+.px-sidebar-slot > .px-sidebar { position: absolute; inset: 0 auto 0 0; }
 .px-sidebar {
   width: 211px; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  contain: layout style;
   padding: 12px 10px 10px; background: var(--px-sb-bg);
   border-right: 1px solid var(--px-border);
   /* The motion is the canvas mockup's: the column's width and gutter ease (160ms, in-out),
@@ -532,19 +537,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    until the incoming screen has settled, then `.px-page--in` takes over */
 .px-page--boot,
 .px-page--hold { opacity: 0; pointer-events: none; }
-.px-page--in { animation: px-page-in 165ms ease-out; }
+.px-page--in { animation: px-page-in 120ms cubic-bezier(0.2, 0, 0, 1); }
 @keyframes px-tab-out { to { opacity: 0; } }
 @keyframes px-tab-in { from { opacity: 0; } }
-.px-tab--hold { opacity: 0; filter: blur(2.5px); pointer-events: none; }
-.px-tab--in { animation: px-tab-in 140ms ease-out; }
+.px-tab--hold { opacity: 0; pointer-events: none; }
+.px-tab--in { animation: px-tab-in 100ms ease-out; }
 .px-vt-tab::view-transition-old(root),
 .px-vt-tab::view-transition-new(root) { animation: none; }
 .px-vt-tab::view-transition-group(px-tabpanel),
 .px-vt-tab::view-transition-group(px-tabaux) { animation: none; }
 .px-vt-tab::view-transition-old(px-tabpanel),
-.px-vt-tab::view-transition-old(px-tabaux) { animation: px-tab-out 90ms ease-in both; }
+.px-vt-tab::view-transition-old(px-tabaux) { animation: px-tab-out 60ms ease-in both; }
 .px-vt-tab::view-transition-new(px-tabpanel),
-.px-vt-tab::view-transition-new(px-tabaux) { animation: px-tab-in 140ms ease-out 40ms both; }
+.px-vt-tab::view-transition-new(px-tabaux) { animation: px-tab-in 100ms ease-out 20ms both; }
 /* On a scrolled page the snapshots would run up over the frozen header and the top
    bar (a named panel is drawn over the whole page, clipped by nothing), and a tab
    that moves the scroll would carry the outgoing one with it. tabSwap.ts measures
@@ -657,7 +662,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 .px-agenda--side .px-agenda-cal { grid-area: cal; align-self: start; }
 .px-agenda--side .px-agenda-todo { grid-area: todo; align-self: start; }
-.px-agenda--side .px-agenda-journal { grid-area: note; contain: size; min-height: 180px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.px-agenda--side .px-agenda-journal { grid-area: note; contain: size layout style; min-height: 180px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 /* the note's own gap above it is the card's padding here */
 .px-agenda--side .px-agenda-journal .px-note-layer { padding-top: 4px; }
 /* …and its writing field reaches down to the card's bottom edge rather than
@@ -898,7 +903,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-row--dragging { opacity: 0.4; }
 
 /* the column template is set inline — the day count is measured, not fixed. */
-.px-cal-grid { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); overflow: hidden; min-width: 0; }
+.px-cal-grid { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); overflow: hidden; min-width: 0; contain: layout style; }
 /* The day columns, in their own clipped strip beside the hour gutter: paging
    slides this strip sideways (the gutter stays put) and a span change animates
    its track widths — agenda-motion.ts. */
@@ -942,7 +947,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-col { border-right: 1px solid var(--px-border); }
 .px-cal-col:last-child { border-right: none; }
 .px-cal-col-head { height: 28px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--px-text-dim); background: var(--px-surface); }
-.px-cal-col-body { position: relative; }
+.px-cal-col-body { position: relative; contain: layout style; }
 .px-cal-line { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--px-border); opacity: 0.5; }
 
 /* left/right come from the LANE (set inline): overlapping blocks now split the
@@ -5244,7 +5249,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-pj-sec-add:hover { background: var(--px-surface-2); color: var(--px-text); }
 .px-pj-sec-add .px-ic { width: 12px; height: 12px; }
 .px-pj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
-.px-pj-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 13px 15px 12px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: var(--px-shadow); color: var(--px-text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.12s ease; }
+.px-pj-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 13px 15px 12px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: var(--px-shadow); color: var(--px-text); font: inherit; text-align: left; cursor: pointer; contain: layout style; transition: border-color 0.12s ease; }
 .px-pj-card:hover { border-color: var(--px-border-2); }
 .px-pj-card:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 2px; }
 .px-pj-card--sel, .px-pj-card--sel:hover { border-color: var(--px-accent); }

@@ -105,9 +105,21 @@ export function VisionShape({
   const [chartW, setChartW] = useState(0);
   const measure = useCallback((el: HTMLDivElement | null) => {
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(([entry]) => setChartW(entry?.contentRect.width ?? 0));
+    let raf = 0;
+    let pending = 0;
+    const ro = new ResizeObserver(([entry]) => {
+      pending = Math.round(entry?.contentRect.width ?? 0);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setChartW((prev) => (prev === pending ? prev : pending));
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
 
   if (!shape) return null;
