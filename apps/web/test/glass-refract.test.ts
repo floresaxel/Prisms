@@ -14,7 +14,7 @@ describe('glass refraction map', () => {
   it('pulls hardest at the rim and not at all past the bevel', () => {
     expect(bevelPull(0)).toBe(1);
     expect(bevelPull(1)).toBe(0);
-    expect(bevelPull(0.5)).toBeCloseTo(0.25);
+    expect(bevelPull(0.5)).toBeCloseTo(0.125);
   });
 
   it('leaves the flat middle alone and bends the rims inwards', () => {

@@ -17,10 +17,10 @@ export function roundedRectSdf(x: number, y: number, w: number, h: number, r: nu
   return Math.hypot(ox, oy) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-/** How far in the bevel pulls, 0..1, at depth `t` across it (0 at the rim, 1 where the flat starts): steep at the rim, flat inside. */
+/** How far in the bevel pulls, 0..1, at depth `t` across it (0 at the rim, 1 where the flat starts): steep right at the rim, flat soon inside. */
 export function bevelPull(t: number): number {
-  const k = Math.min(1, Math.max(0, t));
-  return (1 - k) * (1 - k);
+  const k = 1 - Math.min(1, Math.max(0, t));
+  return k * k * k;
 }
 
 /**

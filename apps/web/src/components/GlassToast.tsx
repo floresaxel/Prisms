@@ -4,9 +4,9 @@ import { refractionMap } from '../glass-refract';
 import { svgBackdrop } from './useLegendLens';
 
 /** How wide the rim's bend is (px), and the most it shifts what is behind (px, green; red a little more, blue a little less). */
-const BEVEL = 14;
-const SHIFT = 10;
-const SPREAD = 0.14;
+const BEVEL = 11;
+const SHIFT = 5;
+const SPREAD = 0.06;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let seq = 0;
