@@ -1,6 +1,6 @@
 import { ancestorsOf, isProjectComplete, type Node, type TaskStatus, type TreeIndex } from '@prisms/core';
 import { visionColorOf, visionHex } from '@prisms/ui';
-import { isUniversallyPinned, pinnedFirst } from './myday-lists';
+import { isUniversallyPinned, newestFirst, pinnedFirst } from './myday-lists';
 
 export interface ProjectTaskItem {
   task: Node;
@@ -152,7 +152,9 @@ export function buildProjectGroups(
   for (const g of activeGroups) {
     byId.set(g.project.id, {
       project: g.project,
-      tasks: pinnedFirst(g.tasks, isUniversallyPinned),
+      // newest first (latest added on top), pinned rows lifted above them; the
+      // hook hands them over in sort_order, which captures append to: oldest first
+      tasks: pinnedFirst([...g.tasks].sort((a, b) => newestFirst(a.task, b.task)), isUniversallyPinned),
     });
   }
 

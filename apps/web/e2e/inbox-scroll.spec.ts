@@ -303,7 +303,8 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   expect(minH).toBeLessThanOrEqual(halfH);
   expect(minH).toBeGreaterThanOrEqual(120);
   await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page, 'worklist')).maxH).toBe(maxH);
+  // back to the same size, within the same rounding pixel as above
+  await expect.poll(async () => near((await listState(page, 'worklist')).maxH)).toBeLessThanOrEqual(1);
 
   // ── scrolled to the end: the fade eases from the bottom to the top ──
   // (scroll again on every poll: right after a resize the rows can still be settling, and a

@@ -116,6 +116,33 @@ const stubDeps = () => {
   };
 };
 
+describe('node.create: a pending node is the newest one, whatever the clocks say', () => {
+  const create = async (existing: OverlayRow[]) => {
+    const m = memoryStore({ nodes: existing });
+    const { execute } = createExecuteCommand(m.store, { userId: 'u1', deviceId: 'web-1' }, stubDeps());
+    const add = (id: string) => execute('node.create', { id, node_type: 'activity', title: 'New', sort_order: 'a0' });
+    const stampOf = (id: string) => m.allEffects().find((e) => e.row_id === id)!.fields['created_at'];
+    return { ...m, add, stampOf };
+  };
+  const SECOND = '22222222-2222-7222-8222-222222222222';
+
+  it('stamps it after rows from a server clock running ahead, and after an earlier pending one', async () => {
+    const t = await create([{ id: 'x', created_at: '2026-06-27 00:00:03.250400+00' }, { id: 'y', created_at: null }]);
+    await t.add(NODE);
+    await t.add(SECOND);
+    expect(t.stampOf(NODE)).toBe('2026-06-27T00:00:03.251Z');
+    expect(t.stampOf(SECOND)).toBe('2026-06-27T00:00:03.252Z');
+    // display only: the queued command keeps this device's own time
+    expect(t.allCommands()[0]!.created_at).toBe('2026-06-27T00:00:00.000Z');
+  });
+
+  it('uses this device’s clock when nothing here is newer', async () => {
+    const t = await create([{ id: 'x', created_at: '2026-06-26T23:00:00.000Z' }]);
+    await t.add(NODE);
+    expect(t.stampOf(NODE)).toBe('2026-06-27T00:00:00.000Z');
+  });
+});
+
 describe('schema: overlay tables are local-only and out of appSchema (R15)', () => {
   const names = (s: { tables: { name: string }[] }) => s.tables.map((t) => t.name);
 

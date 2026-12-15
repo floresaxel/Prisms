@@ -84,6 +84,24 @@ describe('StatusIndex — initial build matches taskStatus', () => {
   });
 });
 
+describe('StatusIndex — a synced row corrects an optimistic created_at', () => {
+  it('takes the server created_at from an update, and keeps it when an update omits it', () => {
+    const w = world(2);
+    const index = new StatusIndex(factRows(w), NOW, SETTINGS);
+    const id = idOf(900);
+    const project = w.project.id;
+    // the optimistic insert, stamped by a browser clock trailing the server's
+    index.apply([{ table: 'nodes', op: 'insert', row_id: id, fields: { user_id: 'u', parent_id: project, node_type: 'task', title: 'new', sort_order: 'b0', created_at: '2026-06-15T11:59:58.000Z' } }]);
+    expect(index.freshView().tree.byId.get(id)?.created_at).toBe('2026-06-15T11:59:58.000Z');
+    // its canonical row syncs down with the server's stamp
+    index.apply([{ table: 'nodes', op: 'update', row_id: id, fields: { title: 'new', created_at: '2026-06-15 12:00:01.250000+00' } }]);
+    expect(index.freshView().tree.byId.get(id)?.created_at).toBe('2026-06-15 12:00:01.250000+00');
+    // a column patch without it leaves it alone
+    index.apply([{ table: 'nodes', op: 'update', row_id: id, fields: { title: 'renamed' } }]);
+    expect(index.freshView().tree.byId.get(id)?.created_at).toBe('2026-06-15 12:00:01.250000+00');
+  });
+});
+
 describe('StatusIndex — transitions + locality (instrumented)', () => {
   it('check_off makes the task done and unblocks its FS successor — touching only those two', () => {
     const w = world(10);
