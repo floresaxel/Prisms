@@ -479,7 +479,8 @@ function collect(
     const node = liveNodes.get(taskId);
     if (node === undefined) continue;
     const endMs = entry.ended_at === null ? null : epochOf(entry.ended_at);
-    const closed = endMs !== null && endMs > startMs;
+    // an end ON the start is a session trimmed to nothing (0 minutes), not a running one
+    const closed = endMs !== null && endMs >= startMs;
     const rawFocus = entry.focus_factor;
     const focusFactor =
       typeof rawFocus === 'number' && Number.isFinite(rawFocus) && rawFocus >= 0 && rawFocus <= 1 ? rawFocus : null;

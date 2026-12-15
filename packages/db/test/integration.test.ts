@@ -160,6 +160,16 @@ describe.skipIf(!adminUrl)('migrations + seed against fresh postgres', () => {
     ).rejects.toThrow(/blocks_interval_check/);
   });
 
+  it('I6 check on sessions: an end may equal the start (0028), never precede it', async () => {
+    const [task] = await sql`
+      SELECT id FROM nodes WHERE user_id = ${DEMO_USER_ID} AND node_type = 'task' LIMIT 1`;
+    const session = (endedAt: string) =>
+      sql`INSERT INTO time_entries (id, user_id, task_id, started_at, ended_at, device_id, updated_at)
+          VALUES (gen_random_uuid(), ${DEMO_USER_ID}, ${task!['id']}, '2026-06-14T08:00:00Z', ${endedAt}, 'test-device', now())`;
+    await session('2026-06-14T08:00:00Z');
+    await expect(session('2026-06-14T07:59:59Z')).rejects.toThrow(/entries_interval_check/);
+  });
+
   it('focus_factor check: 0 up to 1.0 are allowed (0.1 steps included); below 0 and above 1 are refused', async () => {
     const [task] = await sql`
       SELECT id FROM nodes WHERE user_id = ${DEMO_USER_ID} AND node_type = 'task' LIMIT 1`;

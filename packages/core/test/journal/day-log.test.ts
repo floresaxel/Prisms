@@ -546,6 +546,15 @@ describe('computeDayLog — clocked time + project/vision attribution', () => {
     expect(computeDayLog({ date: day, ...facts, ...settings })).toBeNull();
   });
 
+  it('shows a session trimmed back to its own start as finished with 0 minutes, not as running', () => {
+    const none = makeEntry({ id: idOf(515), task_id: idOf(4), started_at: runStart, ended_at: runStart, original_ended_at: runEnd, edited: true });
+    const log = computeDayLog({ date: day, nodes: tree, blocks: [], timeEntries: [none], ...settings })!;
+    expect(log.clocked[0]).toMatchObject({ ended_at: runStart, minutes: 0, edited: true, original_ended_at: runEnd });
+    expect(log.clocked_minutes ?? 0).toBe(0);
+    expect(dayLogEntriesSchema.safeParse(log).success).toBe(true);
+    expect(renderDayLogMarkdown(log, { timezone: NY })).not.toContain('running');
+  });
+
   it('treats a backwards end as still running rather than a negative duration', () => {
     const odd = makeEntry({ id: idOf(513), task_id: idOf(4), started_at: runEnd, ended_at: runStart });
     const log = computeDayLog({ date: day, nodes: tree, blocks: [], timeEntries: [odd], ...settings })!;
