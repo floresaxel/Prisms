@@ -384,12 +384,14 @@ $Engine = {
   # once a minute: the watcher asks every few seconds and gh takes ~2 s. If gh
   # can't answer (offline, not signed in) the last answer stands, and with none
   # yet nothing is left out. A new commit on a closed branch brings it back.
+  # The same answer gives the OPEN PRs by branch name, for the window to name.
   function Get-ClosedTips {
     if ($sync.ClosedTips -and [datetime]::UtcNow -lt $sync.ClosedNext) { return $sync.ClosedTips }
     $sync.ClosedNext = [datetime]::UtcNow.AddSeconds(60)
     $tips = $null
+    $open = $null
     try {
-      $psi = [Diagnostics.ProcessStartInfo]::new('gh.exe', 'pr list --state closed --limit 300 --json number,headRefOid')
+      $psi = [Diagnostics.ProcessStartInfo]::new('gh.exe', 'pr list --state all --limit 300 --json number,headRefOid,headRefName,state')
       $psi.WorkingDirectory = $sync.Repo
       $psi.UseShellExecute = $false
       $psi.CreateNoWindow = $true
@@ -401,9 +403,14 @@ $Engine = {
       if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch {} }
       elseif ($p.ExitCode -eq 0) {
         $tips = @{}
-        foreach ($pr in @($out.Result | ConvertFrom-Json)) { $tips[$pr.headRefOid] = $pr.number }
+        $open = @{}
+        foreach ($pr in @($out.Result | ConvertFrom-Json)) {
+          if ($pr.state -eq 'OPEN') { $open[$pr.headRefName] = $pr.number }
+          else { $tips[$pr.headRefOid] = $pr.number }
+        }
       }
     } catch {}
+    if ($null -ne $open) { $sync.OpenPrs = $open }
     if ($null -ne $tips) { $sync.ClosedTips = $tips }
     elseif (-not $sync.ClosedWarned) { $sync.ClosedWarned = $true; Write-StackLog 'code     gh pr list failed: closed branches are not left out' }
     $sync.ClosedTips ?? @{}
@@ -425,6 +432,41 @@ $Engine = {
         })
     $key = (@("$baseName=$base") + @($branches | ForEach-Object { "$($_.Name)=$($_.Sha)" })) -join ';'
     @{ Base = $base; BaseName = $baseName; Branches = $branches; Key = $key }
+  }
+
+  # What the site is built from, for the window and the shortcut's hover text:
+  # the newest PR main has taken in (squash "… (#N)" or "Merge pull request #N"
+  # on its first-parent line) and the newest commit anywhere in the build.
+  # Tips are @{ Name; Sha }, main's own first. Never stops a start: an answer
+  # git can't give is just left blank.
+  function Get-BuildInfo([string]$Base, [object[]]$Tips, [string]$Dir = $sync.Repo) {
+    $info = @{ Pr = $null; PrAt = $null; OpenPrs = @(); CommitAt = $null; CommitSha = ''; CommitFrom = '' }
+    try {
+      foreach ($line in @(& git.exe -C $Dir log --first-parent -300 '--format=%ct %s' $Base 2>$null)) {
+        if ($line -match '^(\d+) (?:.*\(#(\d+)\)\s*$|Merge pull request #(\d+))') {
+          $info.Pr = [int]($Matches[2] ?? $Matches[3])
+          $info.PrAt = [DateTimeOffset]::FromUnixTimeSeconds([int64]$Matches[1]).LocalDateTime
+          break
+        }
+      }
+      $Tips = @($Tips | Where-Object { $_ -and $_.Sha })
+      if ($Tips.Count) {
+        $dates = @(& git.exe -C $Dir show -s '--format=%ct %h' @($Tips | ForEach-Object { $_.Sha }) 2>$null)
+        $best = -1
+        for ($i = 0; $i -lt [math]::Min($dates.Count, $Tips.Count); $i++) {
+          $when, $short = $dates[$i] -split ' '
+          if ([int64]$when -gt $best) {
+            $best = [int64]$when
+            $info.CommitAt = [DateTimeOffset]::FromUnixTimeSeconds($best).LocalDateTime
+            $info.CommitSha = $short
+            $info.CommitFrom = $Tips[$i].Name
+          }
+        }
+      }
+      $open = $sync.OpenPrs ?? @{}
+      $info.OpenPrs = @($Tips | ForEach-Object { $open[$_.Name] } | Where-Object { $_ } | Sort-Object -Unique)
+    } catch { Write-StackLog "code     build info: $($_.Exception.Message)" }
+    $info
   }
 
   # git in the build tree, as a merge bot: its own name on the merge commits
@@ -471,6 +513,9 @@ $Engine = {
         if ((Test-Path -LiteralPath $from) -and -not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $from -Destination $to }
       }
       $sync.CodeNote = ''
+      $headSha = & git.exe -C $sync.Checkout rev-parse HEAD 2>$null
+      $headName = & git.exe -C $sync.Checkout rev-parse --abbrev-ref HEAD 2>$null
+      $sync.BuildInfo = Get-BuildInfo 'HEAD' @(@{ Name = $headName; Sha = $headSha }) $sync.Checkout
       Set-Row code ok ($sync.WebMode -eq 'dev' ? 'this checkout, live (dev server)' : 'this checkout as it is')
       return
     }
@@ -583,6 +628,8 @@ $Engine = {
     if ($merged.Count) { $note += "${nl}with: $($merged -join ', ')" }
     if ($skipped.Count) { $note += "${nl}left out (they conflict): $($skipped -join ', ')" }
     $sync.CodeNote = $note
+    $tips = @(@{ Name = 'main'; Sha = $sel.Base }) + @($sel.Branches | Where-Object { $merged -contains $_.Name })
+    $sync.BuildInfo = Get-BuildInfo $sel.Base $tips
     $detail = "main + $($merged.Count) branch$($merged.Count -eq 1 ? '' : 'es')"
     if ($skipped.Count) {
       $detail += " · left out: $($skipped -join ', ')"
@@ -1023,6 +1070,9 @@ $Engine = {
       Step-Server api
       Step-Server web
       $sync.UpAt = Get-Date
+      # kept through later refreshes and failures: the last start that got all the way up
+      $sync.BootedAt = $sync.UpAt
+      $sync.BootTook = [int]($sync.UpAt - $sync.StartedAt).TotalSeconds
       Set-Phase up 'Prisms is up and running'
     } catch [OperationCanceledException] {
       Write-StackLog 'start cancelled'
@@ -1208,6 +1258,11 @@ function New-StackSync {
   $s.CodeKey = $null
   $s.PendingKey = $null
   $s.CodeNote = ''
+  # the newest PR and commit in the build (Get-BuildInfo), and the last full start
+  $s.BuildInfo = $null
+  $s.OpenPrs = @{}
+  $s.BootedAt = $null
+  $s.BootTook = 0
   # files the servers never load: a merge conflict confined to these doesn't keep a branch off the site
   $s.InertPaths = '(^|/)(e2e|__tests__|tests?|docs|Blueprints)/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$'
   $s.ServerBins = @('apps\server\node_modules\.bin\tsx.cmd', 'apps\web\node_modules\.bin\vite.cmd', 'packages\db\node_modules\.bin\tsx.cmd')
@@ -1313,9 +1368,38 @@ function Get-ShortcutScript {
   $script:ScriptPath
 }
 
+# A moment, said the short way: "today 14:32", "yesterday 09:05", "Mon 14 Dec 18:20".
+# -Absolute always gives the date: text that is kept (the shortcut's) goes stale.
+function Format-When($When, [switch]$Seconds, [switch]$Absolute) {
+  if (-not $When) { return '' }
+  $time = $When.ToString($Seconds ? 'HH:mm:ss' : 'HH:mm')
+  $days = ((Get-Date).Date - $When.Date).Days
+  if (-not $Absolute -and $days -eq 0) { return "today $time" }
+  if (-not $Absolute -and $days -eq 1) { return "yesterday $time" }
+  $When.ToString('ddd d MMM ') + $time
+}
+
+# What the window and the shortcut say about the build: the newest PR on main
+# (and any open PRs whose branches are merged in), the newest commit, the last
+# full start. Values only; each caller lays them out.
+function Get-BuildLines([switch]$Absolute) {
+  $i = $sync.BuildInfo
+  $pr = 'not known yet'
+  $commit = 'not known yet'
+  if ($i) {
+    if ($i.Pr) { $pr = "#$($i.Pr) · merged $(Format-When $i.PrAt -Absolute:$Absolute)" }
+    elseif ($i.CommitAt) { $pr = 'none found on main' }
+    if ($i.OpenPrs.Count) { $pr += ' · open: ' + (($i.OpenPrs | ForEach-Object { "#$_" }) -join ', ') }
+    if ($i.CommitAt) { $commit = "$(Format-When $i.CommitAt -Absolute:$Absolute) · $($i.CommitFrom) ($($i.CommitSha))" }
+  }
+  $booted = $sync.BootedAt ? "$(Format-When $sync.BootedAt -Seconds -Absolute:$Absolute) · took $($sync.BootTook) s" : 'not yet'
+  [ordered]@{ pr = $pr; commit = $commit; booted = $booted }
+}
+
 # Keeps the desktop shortcut current: it starts the launcher Get-ShortcutScript
 # names, and shows the icon of the current artwork (a new icon path when that
-# changes, so Explorer cannot serve the old picture from its cache).
+# changes, so Explorer cannot serve the old picture from its cache). Its hover
+# text names the newest PR and commit in the build and when it last came up.
 function Update-StackShortcut {
   try {
     $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Prisms.lnk'
@@ -1335,8 +1419,19 @@ function Update-StackShortcut {
     }
     $ico = Get-StackIcon
     if ($ico -and $s.IconLocation -ne "$ico,0") { $s.IconLocation = "$ico,0"; $changed += 'icon updated' }
-    if (-not $changed.Count) { return }
+    # Only once a start got all the way up; before that the last one's text stands.
+    # Not logged: it changes on every start.
+    $described = $false
+    if ($sync.BootedAt -and $sync.BuildInfo) {
+      $l = Get-BuildLines -Absolute
+      $desc = "Prisms dev stack · latest PR $($l.pr) · last commit $($l.commit) · booted $($l.booted)"
+      # a shortcut's comment holds at most 259 characters
+      if ($desc.Length -gt 259) { $desc = $desc.Substring(0, 258) + '…' }
+      if ($s.Description -ne $desc) { $s.Description = $desc; $described = $true }
+    }
+    if (-not $changed.Count -and -not $described) { return }
     $s.Save()
+    if (-not $changed.Count) { return }
     [IO.File]::AppendAllText((Join-Path $sync.LogDir 'launcher.log'),
       ('{0:yyyy-MM-dd HH:mm:ss}  shortcut  {1}{2}' -f (Get-Date), ($changed -join ', '), [Environment]::NewLine))
   } catch { }
@@ -1463,6 +1558,21 @@ function New-StackWindow {
     $grid.Controls.AddRange(@($mark, $name, $detail))
     $rows[$key] = @{ Mark = $mark; Detail = $detail }
   }
+  # What the build holds and when it last came up, under the parts, in the
+  # same columns (no mark) and a step quieter.
+  $info = @{}
+  $first = $true
+  foreach ($pair in @(@('pr', 'Latest PR'), @('commit', 'Last commit'), @('booted', 'Booted'))) {
+    $blank = New-Label '' $C.Grey $fMark
+    $name = New-Label $pair[1] $C.Dim $fSmall
+    $name.MinimumSize = [Drawing.Size]::new((Px 116), 0)
+    $value = New-Label '' $C.Ink $fSmall
+    if ($first) { foreach ($l in $blank, $name, $value) { $l.Margin = Pad 0 12 8 2 } }
+    else { foreach ($l in $blank, $name, $value) { $l.Margin = Pad 0 2 8 2 } }
+    $first = $false
+    $grid.Controls.AddRange(@($blank, $name, $value))
+    $info[$pair[0]] = $value
+  }
   $root.Controls.Add($grid)
 
   $rule = [Windows.Forms.Panel]::new()
@@ -1514,7 +1624,7 @@ function New-StackWindow {
   $tips.AutoPopDelay = 20000
   $tips.SetToolTip($update, ($sync.Integrate ? 'Get the newest main from GitHub, then rebuild with every active branch on top' : 'Get the newest version from GitHub, rebuild and restart'))
 
-  @{ Form = $form; Rows = $rows; Glyph = $glyph; Banner = $banner; Sub = $sub; Link = $link
+  @{ Form = $form; Rows = $rows; Info = $info; Glyph = $glyph; Banner = $banner; Sub = $sub; Link = $link
     Open = $open; Toggle = $toggle; Update = $update; Logs = $logs; Colors = $C; Tips = $tips; CodeNote = $null }
 }
 
@@ -1529,6 +1639,8 @@ function Update-StackWindow($Ui) {
     $row.Detail.Text = $r.Detail
     $row.Detail.ForeColor = $r.State -eq 'fail' ? $C.Red : $C.Dim
   }
+  $lines = Get-BuildLines
+  foreach ($k in $lines.Keys) { $Ui.Info[$k].Text = $lines[$k] }
   # which branches the site is built from, on hover
   if ($Ui.CodeNote -ne $sync.CodeNote) {
     $Ui.CodeNote = $sync.CodeNote
