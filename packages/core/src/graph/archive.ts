@@ -159,17 +159,68 @@ export function roadmapStanding(index: TreeIndex, roadmap: Node): RoadmapStandin
   return currentRoadmapOf(index, roadmap.parent_id)?.id === roadmap.id ? 'current' : 'alternate';
 }
 
+/**
+ * A PROJECT can be archived on its own too: deciding a roadmap decision archives the
+ * projects of the path not taken (status/decisions.ts). Like an archived roadmap's
+ * work, it and everything under it leave every list; unlike a roadmap, the project
+ * itself leaves the roadmap as well. Reopening the decision brings it back.
+ *
+ *   project attributes.archived_at   ISO instant it was archived (absent = live)
+ *   project attributes.archived_by   what archived it: `decision:<id>`
+ */
+export const PROJECT_ARCHIVED_KEY = 'archived_at' as const;
+export const PROJECT_ARCHIVED_BY_KEY = 'archived_by' as const;
+
+/** When `node` (a project) was archived on its own, or null when it is live. */
+export function projectArchivedAt(node: ArchiveFields | undefined | null): string | null {
+  if (!node || node.node_type !== 'project') return null;
+  const at = node.attributes[PROJECT_ARCHIVED_KEY];
+  return typeof at === 'string' && at !== '' ? at : null;
+}
+
+/** Whether `node` is a project archived on its own (by a decision). */
+export function isArchivedProject(node: ArchiveFields | undefined | null): boolean {
+  return projectArchivedAt(node) !== null;
+}
+
+/** What archived a project (`decision:<id>`), or null. */
+export function projectArchivedBy(node: ArchiveFields | undefined | null): string | null {
+  if (!isArchivedProject(node)) return null;
+  const by = node!.attributes[PROJECT_ARCHIVED_BY_KEY];
+  return typeof by === 'string' && by !== '' ? by : null;
+}
+
+/** A copy of a project's attributes archived at `at` by `by`, or brought back (`at` null). */
+export function withProjectArchived(attributes: Readonly<Record<string, unknown>>, at: string | null, by?: string): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  if (at === null) {
+    delete next[PROJECT_ARCHIVED_KEY];
+    delete next[PROJECT_ARCHIVED_BY_KEY];
+  } else {
+    next[PROJECT_ARCHIVED_KEY] = at;
+    if (by) next[PROJECT_ARCHIVED_BY_KEY] = by;
+    else delete next[PROJECT_ARCHIVED_BY_KEY];
+  }
+  return next as JsonObject;
+}
+
+/** What a decision writes as `archived_by`. */
+export const decisionArchiver = (decisionId: string): string => `decision:${decisionId}`;
+
 type ArchiveRow = Pick<Node, 'id' | 'parent_id' | 'node_type' | 'attributes' | 'deleted_at'>;
 
 /**
- * Every live node under an archived roadmap (the roadmaps themselves excluded).
+ * Every live node under an archived roadmap (the roadmaps themselves excluded), and every
+ * project archived on its own with everything under it (those projects included).
  * Walks raw rows rather than a TreeIndex, so the read layer can leave these out
  * BEFORE it builds its index. Cycle-safe; O(rows) and free when nothing is archived.
  */
 export function archivedSubtreeIds(rows: Iterable<ArchiveRow>): Set<Uuid> {
   const out = new Set<Uuid>();
   const all = [...rows];
-  const roots = all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id);
+  const projects = all.filter((r) => r.deleted_at === null && isArchivedProject(r)).map((r) => r.id);
+  for (const id of projects) out.add(id);
+  const roots = [...all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id), ...projects];
   if (roots.length === 0) return out;
   const kids = new Map<Uuid, Uuid[]>();
   for (const r of all) {

@@ -59,7 +59,7 @@ import {
 import { PageHead } from '../components/PageHead';
 
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
-import { archivedTaskGroups } from '../archive-lists';
+import { archivedTaskGroups, decisionArchiveGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
@@ -848,15 +848,48 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
 function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
   const full = useFullNodeTree();
   const groups = useMemo(() => archivedTaskGroups(full), [full]);
+  const decided = useMemo(() => decisionArchiveGroups(full), [full]);
   const rows = useVisibleRows();
   const today = useTodayDate();
   return (
     <div data-testid="archived-list">
       <p className="px-deleted-note">
-        Tasks of archived roadmaps. They stay out of your lists, and their projects out of the ones you can assign tasks to, until
-        their roadmap is restored or switched back to in Roadmaps.
+        Tasks of archived roadmaps, and of paths a roadmap decision didn’t take. They stay out of your lists, and their projects out of
+        the ones you can assign tasks to, until their roadmap is restored or the decision reopened.
       </p>
-      {groups.length === 0 ? (
+      {decided.map((g) => (
+        <div key={`${g.roadmap.id}:${g.decisionId}`} data-testid={`archived-decision-${g.decisionId}`}>
+          <div className="px-sec px-sec--archived">
+            {g.path}
+            <span className="px-sec-cnt">
+              · not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {g.projects.length === 1 ? 'project' : 'projects'}, {g.tasks.length}{' '}
+              {g.tasks.length === 1 ? 'task' : 'tasks'}
+            </span>
+            <span className="px-sec-ln" />
+            <button className="px-btn px-btn--sm" data-testid={`archived-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>
+              Reopen decision
+            </button>
+          </div>
+          <ScrollRows className="px-rows--muted" testId={`archived-decision-tasks-${g.decisionId}`} maxRows={rows}>
+            {g.tasks.length === 0 && <li className="px-trow px-muted">No tasks.</li>}
+            {g.tasks.map(({ task, project }) => (
+              <li className={`px-trow px-trow--archived${task.completed_at !== null ? ' px-trow--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
+                <span className="px-deleted-ic">
+                  <Ic name={task.completed_at !== null ? 'check' : 'archive'} />
+                </span>
+                <div className="px-t-main">
+                  <div className="px-t-title">{task.title}</div>
+                  <div className="px-t-meta">
+                    {project && <span className="px-proj">{project.title}</span>}
+                    {task.completed_at !== null && <span>done</span>}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ScrollRows>
+        </div>
+      ))}
+      {groups.length === 0 && decided.length > 0 ? null : groups.length === 0 ? (
         <ul className="px-rows">
           <li className="px-trow px-muted">Nothing archived.</li>
         </ul>

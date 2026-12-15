@@ -20,7 +20,9 @@
  * Status, steps and "waits on" come from roadmap-model, so they agree with the
  * Order / Mind map / Outline / List views and with Plan › Vision.
  */
-import type { RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
+import type { DecisionBranch } from '@prisms/core';
+
+import type { RoadmapDecisionModel, RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
 import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
 
 // --- what lives in attributes ----------------------------------------------------
@@ -379,6 +381,105 @@ export interface FlowCard {
   readonly rows: readonly FlowRow[];
 }
 
+/** A decision on the Structured board: a diamond in a card's slot, in its origin's row. */
+export interface FlowDecision {
+  readonly id: string;
+  readonly model: RoadmapDecisionModel;
+  readonly lane: string;
+  readonly col: number;
+  readonly row: number;
+  readonly x: number;
+  readonly y: number;
+  readonly cy: number;
+  readonly h: number;
+}
+
+/** A line to or from a decision: an origin into it, it out to a path's first project, or a project pointing back to it. */
+export interface DecisionLine {
+  readonly key: string;
+  readonly kind: 'from' | DecisionBranch | 'back';
+  readonly decisionId: string;
+  readonly projectId: string;
+  readonly d: string;
+  readonly head: string;
+}
+
+/** Where a decision diamond filling `b` is met: its origin on the left point, the two paths
+ *  leaving its upper and lower right sides, and what points back at its foot. */
+export function decisionPorts(b: Box): { in: Point; a: Point; b: Point; back: Point } {
+  return {
+    in: { x: b.x, y: b.y + b.h / 2 },
+    a: { x: b.x + (b.w * 3) / 4, y: b.y + b.h / 4 },
+    b: { x: b.x + (b.w * 3) / 4, y: b.y + (b.h * 3) / 4 },
+    back: { x: b.x + b.w / 2, y: b.y + b.h },
+  };
+}
+
+/** The diamond's outline in its own w × h box, corners slightly rounded. */
+export const diamondPath = (w: number, h: number): string =>
+  roundedPolygon(
+    [
+      [w / 2, 1],
+      [w - 1, h / 2],
+      [w / 2, h - 1],
+      [1, h / 2],
+    ],
+    6,
+  );
+
+/**
+ * Every decision's lines, drawn from where things stand (`card` for a project's box,
+ * `diamond` for a decision's): each origin into the left point, each path out to the
+ * project it starts with (the path not taken has none — it was archived), and each project
+ * pointing back, from its foot round to the diamond's.
+ */
+export function decisionLines(
+  decisions: readonly RoadmapDecisionModel[],
+  card: (id: string) => Box | undefined,
+  diamond: (id: string) => Box | undefined,
+): DecisionLine[] {
+  const out: DecisionLine[] = [];
+  for (const dec of decisions) {
+    const box = diamond(dec.id);
+    if (!box) continue;
+    const port = decisionPorts(box);
+    for (const id of dec.fromIds) {
+      const c = card(id);
+      if (!c) continue;
+      const k = curve(c.x + c.w, c.y + c.h / 2, port.in.x, port.in.y);
+      out.push({ key: `dec-${dec.id}-from-${id}`, kind: 'from', decisionId: dec.id, projectId: id, d: k.d, head: k.head });
+    }
+    for (const b of ['a', 'b'] as const) {
+      if (dec.chosen && dec.chosen !== b) continue;
+      const p = port[b];
+      for (const id of dec[b].ids) {
+        const c = card(id);
+        if (!c) continue;
+        const k = curve(p.x, p.y, c.x, c.y + c.h / 2);
+        out.push({ key: `dec-${dec.id}-${b}-${id}`, kind: b, decisionId: dec.id, projectId: id, d: k.d, head: k.head });
+      }
+    }
+    for (const id of dec.backIds) {
+      const c = card(id);
+      if (!c) continue;
+      const sx = r1(c.x + c.w / 2);
+      const sy = r1(c.y + c.h);
+      const tx = r1(port.back.x);
+      const ty = r1(port.back.y);
+      const low = Math.max(sy, ty) + 44;
+      out.push({
+        key: `dec-${dec.id}-back-${id}`,
+        kind: 'back',
+        decisionId: dec.id,
+        projectId: id,
+        d: `M ${sx} ${sy} C ${sx} ${low}, ${tx} ${low}, ${tx} ${ty + 8}`,
+        head: `M ${tx} ${ty + 1} L ${tx - 4.5} ${ty + 8} L ${tx + 4.5} ${ty + 8} Z`,
+      });
+    }
+  }
+  return out;
+}
+
 export interface FlowLane {
   readonly id: string; // outcome id, or NONE_LANE
   readonly outcome: FlowOutcome | null;
@@ -435,6 +536,11 @@ export interface FlowModel {
   readonly links: readonly RoadmapLink[];
   readonly lanes: readonly FlowLane[];
   readonly caps: readonly FlowCap[];
+  /** The decisions, placed (Structured). */
+  readonly decisions: readonly FlowDecision[];
+  readonly decisionById: ReadonlyMap<string, FlowDecision>;
+  /** Their lines in, out and back (Structured). */
+  readonly decisionLines: readonly DecisionLine[];
   readonly routed: readonly RoutedLink[];
   /** Project → outcome lines (with chevrons) and outcome → vision arrows. */
   readonly decor: readonly FlowDecor[];
@@ -465,7 +571,9 @@ export function cardMeta(card: Pick<FlowCard, 'state' | 'pct' | 'step' | 'projec
   if (card.state === 'now') return `${card.pct}%`;
   if (card.state === 'ready') return card.step === null ? 'Any time' : 'Ready';
   const count = card.project.blockedBy.length + card.project.blockedByMilestones.length;
-  return `Waits on ${count}`;
+  const decisions = card.project.blockedByDecisions.length;
+  if (count === 0 && decisions > 0) return decisions === 1 ? 'Waits on a decision' : `Waits on ${decisions} decisions`;
+  return `Waits on ${count + decisions}`;
 }
 
 /** A project into its outcome on the Structured board, the outcome's column standing at `capX`. */
@@ -542,16 +650,22 @@ export function buildFlow(
   const leads = new Set<string>();
   const stack = projects.filter((p) => known.has(delivers.get(p.node.id)!.outcomeId ?? '')).map((p) => p.node.id);
   for (const id of stack) leads.add(id);
+  // a decision's origin leads on through it, to each of its paths
+  const decPrev = new Map<string, string[]>();
+  for (const d of model.decisions) for (const id of [...d.a.ids, ...d.b.ids]) (decPrev.get(id) ?? decPrev.set(id, []).get(id)!).push(...d.fromIds);
   while (stack.length) {
     const id = stack.pop()!;
-    for (const a of model.byId.get(id)?.waitsOn ?? []) {
+    for (const a of [...(model.byId.get(id)?.waitsOn ?? []), ...(decPrev.get(id) ?? [])]) {
       if (leads.has(a)) continue;
       leads.add(a);
       stack.push(a);
     }
   }
 
-  const maxStep = projects.reduce((m, p) => (p.step === null ? m : Math.max(m, p.step + 1)), 0);
+  const maxStep = Math.max(
+    projects.reduce((m, p) => (p.step === null ? m : Math.max(m, p.step + 1)), 0),
+    ...model.decisions.map((d) => d.step + 1),
+  );
   const nCols = Math.max(3, maxStep);
   const natural = S.X0 + (nCols - 1) * S.PITCH + S.W + 28 + S.CAPW + 18 + S.THW + 14;
   const slack = Math.max(0, minW - natural);
@@ -583,11 +697,19 @@ export function buildFlow(
   });
   const laneDefs: { id: string; outcome: FlowOutcome | null }[] = outcomes.map((o) => ({ id: o.id, outcome: o }));
   if (outcomes.length === 0 || drafts.some((c) => c.outcomeId === null)) laneDefs.push({ id: NONE_LANE, outcome: null });
+  // A decision stands in the row of what leads into it (else of its first path), in its own column.
+  const draftById = new Map(drafts.map((c) => [c.id, c]));
+  type DecDraft = { -readonly [K in keyof FlowDecision]: FlowDecision[K] };
+  const decDrafts: DecDraft[] = model.decisions.map((d) => {
+    const ref = [...d.fromIds, ...d.a.ids, ...d.b.ids].map((id) => draftById.get(id)).find((c) => c !== undefined);
+    return { id: d.id, model: d, lane: ref?.lane ?? laneDefs[0]?.id ?? NONE_LANE, col: d.step, row: 0, x: 0, y: 0, cy: 0, h: S.H };
+  });
   let y: number = S.TOP;
   const lanes: FlowLane[] = laneDefs.map((l, index) => {
     const members = drafts.filter((c) => c.lane === l.id);
-    const cols = new Map<number, Draft[]>();
-    for (const c of members) (cols.get(c.col) ?? cols.set(c.col, []).get(c.col)!).push(c);
+    const slots: (Draft | DecDraft)[] = [...members, ...decDrafts.filter((d) => d.lane === l.id)];
+    const cols = new Map<number, (Draft | DecDraft)[]>();
+    for (const c of slots) (cols.get(c.col) ?? cols.set(c.col, []).get(c.col)!).push(c);
     let rows = 1;
     for (const list of cols.values()) {
       list.forEach((c, r) => (c.row = r));
@@ -597,14 +719,14 @@ export function buildFlow(
     // Each row of cards is a band as tall as its tallest card, so one that opens
     // pushes everything under it down and nothing sideways.
     const band = Array<number>(rows).fill(S.H);
-    for (const c of members) band[c.row] = Math.max(band[c.row]!, c.h);
+    for (const c of slots) band[c.row] = Math.max(band[c.row]!, c.h);
     let below = top + 24;
     const bandTop = band.map((bh) => {
       const at = below;
       below += bh + GAP;
       return at;
     });
-    for (const c of members) {
+    for (const c of slots) {
       c.x = S.X0 + c.col * pitch;
       c.y = bandTop[c.row]!;
       c.cy = c.y + S.H / 2;
@@ -684,6 +806,8 @@ export function buildFlow(
     // its outcome: one light continuous curve each, chevrons riding it, an arrowhead at the outcome
     for (const c of lane.members) {
       if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
+      // (nor one that leads on into a decision in its row)
+      if (decDrafts.some((d) => d.lane === lane.id && d.model.fromIds.includes(c.id))) continue;
       decor.push(deliverLine(c, cap, capX));
     }
     decor.push({
@@ -708,6 +832,17 @@ export function buildFlow(
       if (c.outcomeId === null) gaps.push({ key: `p:${c.id}`, kind: 'project', id: c.id, text: `“${c.title}” doesn’t deliver an outcome` });
   }
 
+  const decisions: FlowDecision[] = decDrafts;
+  const decisionById = new Map(decisions.map((d) => [d.id, d]));
+  const cardBox = (id: string): Box | undefined => {
+    const c = byId.get(id);
+    return c && { x: c.x, y: c.y, w: S.W, h: S.H };
+  };
+  const decBox = (id: string): Box | undefined => {
+    const d = decisionById.get(id);
+    return d && { x: d.x, y: d.y, w: S.W, h: S.H };
+  };
+
   return {
     cards,
     byId,
@@ -715,6 +850,9 @@ export function buildFlow(
     links: model.links,
     lanes,
     caps,
+    decisions,
+    decisionById,
+    decisionLines: decisionLines(model.decisions, cardBox, decBox),
     routed,
     decor,
     maxStep,
@@ -743,15 +881,17 @@ export const BAND_DROP = 34;
  * outcome's band BAND_DROP lower than the one above, so its group's header has room. Switching
  * layouts then moves a card only a little.
  */
-export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; empty: Map<string, Point> } {
+export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; empty: Map<string, Point>; dec: Map<string, Point> } {
   const proj = new Map<string, Point>();
   const empty = new Map<string, Point>();
+  const dec = new Map<string, Point>();
   const pitch = Math.max(flow.pitch, F.W + 36);
   flow.lanes.forEach((l, li) => {
     for (const c of l.members) proj.set(c.id, { x: S.X0 + 10 + c.col * pitch, y: c.y + li * BAND_DROP });
+    for (const d of flow.decisions) if (d.lane === l.id) dec.set(d.id, { x: S.X0 + 10 + d.col * pitch, y: d.y + li * BAND_DROP });
     if (l.outcome && l.members.length === 0) empty.set(l.id, { x: S.X0 + 10, y: l.top + 24 + li * BAND_DROP });
   });
-  return { proj, empty };
+  return { proj, empty, dec };
 }
 
 /** A small, steady offset for each card (-2…2 steps): set down by hand rather than on a grid, as the mockup has it. */
@@ -768,8 +908,10 @@ export interface FreeLayout {
   readonly proj: ReadonlyMap<string, Point>;
   /** Spots of outcomes nothing delivers yet. */
   readonly empty: ReadonlyMap<string, Point>;
+  /** Every decision's spot: where it was dropped, else near its Structured spot. */
+  readonly dec: ReadonlyMap<string, Point>;
   /** The Structured arrangement, for "Tidy up". */
-  readonly tidy: { proj: ReadonlyMap<string, Point>; empty: ReadonlyMap<string, Point> };
+  readonly tidy: { proj: ReadonlyMap<string, Point>; empty: ReadonlyMap<string, Point>; dec: ReadonlyMap<string, Point> };
   /** True when nothing has been placed by hand yet. */
   readonly pristine: boolean;
 }
@@ -810,7 +952,13 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
       bottom = spot.y + F.H;
     }
   }
-  return { proj, empty, tidy, pristine };
+  const dec = new Map<string, Point>();
+  for (const d of flow.decisions) {
+    const own = d.model.decision;
+    if (own.x !== undefined && own.y !== undefined) dec.set(d.id, { x: own.x, y: own.y });
+    else dec.set(d.id, loosely(d.id, tidy.dec.get(d.id) ?? { x: F.X0, y: bottom + 40 }));
+  }
+  return { proj, empty, dec, tidy, pristine };
 }
 
 /** A free spot for a card joining `outcomeId`: under that group's cards (or in its empty box). */

@@ -580,6 +580,8 @@ function RoadmapDetail({
       setPosition: (id, spot, existingId) =>
         commands.setLayoutPosition({ ...(existingId ? { existingId } : {}), diagramId: roadmap.id, nodeId: id, x: spot.x, y: spot.y }),
       deleteProject: (id) => commands.softDelete(id),
+      decide: (decisionId, branch, losing) => commands.decideRoadmapDecision(roadmap.id, decisionId, branch, losing),
+      reopenDecision: (decisionId) => commands.reopenRoadmapDecision(roadmap.id, decisionId),
       newId,
       confirm: (message) => window.confirm(message),
     }),

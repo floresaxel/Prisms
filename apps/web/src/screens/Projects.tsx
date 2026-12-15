@@ -54,6 +54,7 @@ import { ProjectTimeline } from '../components/ProjectTimeline';
 import { useRunningTaskIds } from '../components/RunningDot';
 import { VisionMark } from '../components/VisionMark';
 import { buildProjectsPortfolio, filterProjects, type ProjectStanding } from '../projects-model';
+import { decisionArchiveGroups } from '../archive-lists';
 import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { useTodayDate } from '../use-today-date';
 import { shortMinutes } from '../vision-shape';
@@ -158,6 +159,8 @@ export function Projects({
         .sort((a, b) => (roadmapArchivedAt(b)! < roadmapArchivedAt(a)! ? -1 : 1)),
     [fullTree],
   );
+  /** Paths a roadmap decision didn't take (archive-lists.ts): reopened from here, or from their roadmap. */
+  const decidedOut = useMemo(() => (archivedIds.size === 0 ? [] : decisionArchiveGroups(fullTree)), [archivedIds, fullTree]);
   const inArchive = standingFilter === 'archived' && archivePortfolio !== null;
   // the archive goes away when its last roadmap is restored: back to every project
   useEffect(() => {
@@ -380,8 +383,8 @@ export function Projects({
           <div className="px-pj-archive" data-testid="pj-archive">
             <p>
               <Ic name="archive" />
-              Projects of archived roadmaps. They and their tasks stay out of your lists and the projects you can assign to,
-              until their roadmap is restored or switched back to.
+              Projects of archived roadmaps, and of paths a roadmap decision didn’t take. They and their tasks stay out of your
+              lists and the projects you can assign to, until their roadmap is restored or the decision reopened.
             </p>
             {archivedRoadmaps.map((r) => (
               <div key={r.id} className="px-pj-archive-row" data-testid={`pj-archive-${r.id}`}>
@@ -397,6 +400,22 @@ export function Projects({
                 )}
                 <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-restore-${r.id}`} onClick={() => void commands.restoreRoadmap(r.id)}>
                   {restoreLabel(r, todayDate)}
+                </button>
+              </div>
+            ))}
+            {decidedOut.map((g) => (
+              <div key={`${g.roadmap.id}:${g.decisionId}`} className="px-pj-archive-row" data-testid={`pj-archive-decision-${g.decisionId}`}>
+                <b>{g.path}</b>
+                <span>
+                  not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {g.projects.length === 1 ? 'project' : 'projects'}
+                </span>
+                {onNavigate && (
+                  <button type="button" className="px-btn px-btn--sm px-btn--ghost" onClick={() => onNavigate(`/roadmap#${g.roadmap.id}`)}>
+                    <Ic name="route" /> Open roadmap
+                  </button>
+                )}
+                <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>
+                  Reopen decision
                 </button>
               </div>
             ))}
