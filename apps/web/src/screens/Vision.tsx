@@ -544,13 +544,13 @@ function VisionDetail({
 
         <div className="px-mgr-stats" data-testid="vis-stats">
           <span className="px-mgr-stat">
-            <b>{counts.roadmaps.length}</b> roadmaps
+            <b>{counts.roadmaps.length}</b> {tr('roadmaps')}
           </span>
           <span className="px-mgr-stat">
-            <b>{counts.projects}</b> projects
+            <b>{counts.projects}</b> {tr('projects')}
           </span>
           <span className="px-mgr-stat">
-            <b>{counts.tasks}</b> tasks
+            <b>{counts.tasks}</b> {tr('tasks')}
           </span>
           <span className="px-mgr-stat" data-testid="vis-completion">
             <b>{completionPct}%</b> complete

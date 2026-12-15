@@ -2960,7 +2960,7 @@ export function RoadmapFlow({
             <b data-testid="rm-step-count">{flow.maxStep}</b>{flow.maxStep === 1 ? 'phase' : 'phases'}
           </span>
           <span>
-            <b data-testid="rm-project-count">{flow.cards.length}</b>projects
+            <b data-testid="rm-project-count">{flow.cards.length}</b>{tr('projects')}
           </span>
           <span>
             <b>{doneCount}</b>done
