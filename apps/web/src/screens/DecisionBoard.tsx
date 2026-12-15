@@ -24,13 +24,14 @@ import {
 
 import { ProjectDot } from '../components/ProjectDot';
 import { usePersistedText } from '../drafts';
+import { plural, tr } from '../terms';
 
 function ProjectName({ id, title, tree, onSelectProject }: { id: string; title: string; tree: TreeIndex; onSelectProject?: (id: string) => void }) {
   return (
     <span className="px-pj-dec-name">
       <ProjectDot tree={tree} projectId={id} testId={null} />
       {onSelectProject ? (
-        <button type="button" className="px-pj-dec-pick" title="Open this project" onClick={() => onSelectProject(id)}>
+        <button type="button" className="px-pj-dec-pick" title={tr('Open this project')} onClick={() => onSelectProject(id)}>
           {title}
         </button>
       ) : (
@@ -69,23 +70,22 @@ function BoardGrid({
       <div className="px-pj-view-bar">
         <h2 className="px-pj-dec-title">{view.board.title}</h2>
         <span className="px-pj-view-lbl">
-          {view.criteria.length} {view.criteria.length === 1 ? 'criterion' : 'criteria'} · {view.projects.length} project
-          {view.projects.length === 1 ? '' : 's'}
+          {view.criteria.length} {view.criteria.length === 1 ? 'criterion' : 'criteria'} · {plural(view.projects.length, 'project')}
         </span>
       </div>
 
       <div className="px-pj-dec-body">
         <div className="px-pj-dec-matrix">
           {view.criteria.length === 0 ? (
-            <p className="px-td-hint">Add a criterion — what makes a project worth doing first? — then score each project 0–10.</p>
+            <p className="px-td-hint">{tr('Add a criterion — what makes a project worth doing first? — then score each project 0–10.')}</p>
           ) : view.projects.length === 0 ? (
-            <p className="px-td-hint">No projects to score yet.</p>
+            <p className="px-td-hint">{tr('No projects to score yet.')}</p>
           ) : (
             <div className="px-pj-dec-scroll">
               <table className="px-pj-dec-table">
                 <thead>
                   <tr>
-                    <th>Project</th>
+                    <th>{tr('Project')}</th>
                     {view.criteria.map((c) => (
                       <th key={c.id}>
                         <span className="px-pj-dec-crit">{c.label}</span>
@@ -173,7 +173,7 @@ function BoardGrid({
             Ranking
           </div>
           {view.ranking.length === 0 ? (
-            <p className="px-td-hint">Scores rank the projects here.</p>
+            <p className="px-td-hint">{tr('Scores rank the projects here.')}</p>
           ) : null}
           <ol className="px-pj-rank" data-testid={`ranking-${view.board.id}`}>
             {view.ranking.map((r, i) => (
@@ -203,7 +203,7 @@ export function DecisionBoard({ ctx, onSelectProject }: { ctx: CommandContext; o
     if (!hydrated) return <Skeleton testId="decisions-skeleton" />;
     return (
       <div className="px-rm-empty px-pj-empty">
-        <p>No boards yet. A board weighs your projects against what matters — impact, urgency, effort — and ranks them.</p>
+        <p>{tr('No boards yet. A board weighs your projects against what matters — impact, urgency, effort — and ranks them.')}</p>
         <button type="button" className="px-btn px-btn--primary" data-testid="new-board" onClick={() => void commands.createBoard('Priorities')}>
           <Ic name="plus" /> New board
         </button>

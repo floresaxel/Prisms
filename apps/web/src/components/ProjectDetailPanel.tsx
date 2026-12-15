@@ -62,21 +62,34 @@ import { AnchorPop } from './AnchorPop';
 import { ProjectEmblem } from './ProjectEmblem';
 import { dayText, monthCells, monthTitle, parseDay, shiftMonth } from './project-detail-dates';
 import { RunMark } from './RunMark';
+import { article, lower, useTerms, type Noun, type Terms, tr } from '../terms';
 import { SearchPick, type SearchPickOption } from './SearchPick';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
 
 type SectionKey = 'about' | 'brief' | 'dates' | 'hours' | 'ms' | 'deps' | 'defs' | 'links';
-const SECTIONS: readonly { key: SectionKey; name: string }[] = [
-  { key: 'about', name: 'About' },
-  { key: 'brief', name: 'Brief' },
-  { key: 'dates', name: 'Dates' },
-  { key: 'hours', name: 'Hours' },
-  { key: 'ms', name: 'Milestones' },
-  { key: 'deps', name: 'Before and after' },
-  { key: 'defs', name: 'New tasks' },
-  { key: 'links', name: 'Links and tags' },
-];
+const SECTION_KEYS: readonly SectionKey[] = ['about', 'brief', 'dates', 'hours', 'ms', 'deps', 'defs', 'links'];
+/** Each section's name in the words of the language profile. */
+function sectionName(key: SectionKey, t: Terms): string {
+  switch (key) {
+    case 'about':
+      return t.pd.about;
+    case 'brief':
+      return t.pd.brief;
+    case 'dates':
+      return t.pd.dates;
+    case 'hours':
+      return t.pd.hours;
+    case 'ms':
+      return t.milestone.many;
+    case 'deps':
+      return t.pd.deps;
+    case 'defs':
+      return t.pd.taskDefaults;
+    case 'links':
+      return t.pd.linksTags;
+  }
+}
 const SIZE_NAME: Record<ProjectSize, string> = { S: 'Small', M: 'Medium', L: 'Large' };
 
 /** Does this browser grow a textarea to its text by itself (`field-sizing: content`)? */
@@ -87,7 +100,9 @@ function fit(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
+/** "3 stories": a count in the profile's own word for the thing. */
+const count = (n: number, noun: Noun) => `${n} ${lower(n === 1 ? noun.one : noun.many)}`;
 
 /** Minutes → the hours text an hours field shows (one decimal at most). */
 function hoursText(minutes: number | null): string {
@@ -430,7 +445,7 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
     <Modal
       open={project !== null}
       size="card"
-      label={project ? `Project details: ${project.node.title}` : 'Project details'}
+      label={project ? `${tr('Project details: ')}${project.node.title}` : tr('Project details')}
       onClose={onClose}
       className="px-pjf"
     >
@@ -456,6 +471,12 @@ function ProjectDetailBody({
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const hex = project.visionHex;
+  const t = useTerms();
+  const pd = t.pd;
+  const sections = SECTION_KEYS.map((key) => ({ key, name: sectionName(key, t) }));
+  const projectWord = lower(t.project.one);
+  const taskWord = lower(t.task.one);
+  const tasksWord = lower(t.task.many);
 
   // ── the one popover open at a time, hung under the control that opened it ──
   const [pop, setPop] = useState<{ name: PopName; el: HTMLElement; arg?: string } | null>(null);
@@ -648,7 +669,7 @@ function ProjectDetailBody({
       }))
       .filter((g) => g.items.length > 0);
     const orphan = portfolio.roadmaps.filter((r) => !r.parent_id || !visionById.has(r.parent_id));
-    if (orphan.length > 0) groups.push({ key: '__none', label: 'No vision', hex: null, items: orphan });
+    if (orphan.length > 0) groups.push({ key: '__none', label: tr('No vision'), hex: null, items: orphan });
     return groups;
   }, [portfolio.visions, portfolio.roadmaps, portfolio.projects, visionById]);
   const outcomes = useMemo(() => (project.roadmap ? readOutcomes(project.roadmap.attributes) : []), [project.roadmap]);
@@ -735,21 +756,21 @@ function ProjectDetailBody({
       bad: project.overBudgetMinutes > 0,
     },
     ms: { text: project.milestones.length ? `${msReached} of ${project.milestones.length}` : '', bad: msLate },
-    deps: { text: blockers ? `${blockers} in the way` : links ? String(links) : '', bad: blockers > 0 },
+    deps: { text: blockers ? pd.blocking(blockers) : links ? String(links) : '', bad: blockers > 0 },
     defs: { text: defaultsSet ? `${defaultsSet} set` : '' },
     links: {
       text: project.details.links.length + project.details.tags.length ? String(project.details.links.length + project.details.tags.length) : '',
     },
   };
   const deleteParts: string[] = [];
-  if (project.milestones.length > 0) deleteParts.push(plural(project.milestones.length, 'milestone'));
-  if (project.tasks > 0) deleteParts.push(plural(project.tasks, 'task'));
+  if (project.milestones.length > 0) deleteParts.push(count(project.milestones.length, t.milestone));
+  if (project.tasks > 0) deleteParts.push(count(project.tasks, t.task));
 
   function onNavKey(e: KeyboardEvent<HTMLElement>) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const i = SECTIONS.findIndex((s) => s.key === sec);
-    const to = SECTIONS[(i + (e.key === 'ArrowDown' ? 1 : SECTIONS.length - 1)) % SECTIONS.length]!;
+    const i = sections.findIndex((s) => s.key === sec);
+    const to = sections[(i + (e.key === 'ArrowDown' ? 1 : sections.length - 1)) % sections.length]!;
     goTo(to.key);
     e.currentTarget.querySelector<HTMLElement>(`[data-sec="${to.key}"]`)?.focus();
   }
@@ -757,76 +778,76 @@ function ProjectDetailBody({
   // ═══════════════ the sections ═══════════════
   const about = (
     <>
-      <Field label="Name" htmlFor="pj-detail-title">
+      <Field label={pd.name} htmlFor="pj-detail-title">
         <CommitField
           id="pj-detail-title"
-          label="Project name"
+          label={tr('Project name')}
           className="px-pjf-inp"
           value={project.node.title}
-          placeholder="Untitled project"
+          placeholder={`Untitled ${projectWord}`}
           onCommit={(v) => {
             const t = v.replace(/\s*[\r\n]+\s*/g, ' ').trim();
             if (t && t !== project.node.title) run(() => commands.rename(project.id, t));
           }}
         />
       </Field>
-      <Field label="Where it stands" htmlFor="pj-detail-pulse">
+      <Field label={pd.statusNote} htmlFor="pj-detail-pulse">
         <CommitField
           id="pj-detail-pulse"
-          label="Where it stands"
+          label={pd.statusNote}
           className="px-pjf-inp"
           value={project.details.statusNote}
-          placeholder="In one line"
+          placeholder={pd.statusNotePlaceholder}
           onCommit={(v) => patchDetails({ statusNote: v.trim() })}
         />
       </Field>
-      <Field label="Done when" htmlFor="pj-detail-done-when">
+      <Field label={pd.doneWhen} htmlFor="pj-detail-done-when">
         <CommitField
           id="pj-detail-done-when"
-          label="Done when"
+          label={pd.doneWhen}
           multiline
           rows={2}
           className="px-pjf-inp px-pjf-inp--area"
           value={project.details.doneWhen}
-          placeholder="One sentence: what is true once this is finished?"
+          placeholder={pd.doneWhenPlaceholder}
           onCommit={(v) => patchDetails({ doneWhen: v.trim() })}
         />
       </Field>
       <div className="px-pjf-f2">
-        <Field label="Roadmap">
+        <Field label={t.roadmap.one}>
           <button
             type="button"
             className="px-pjf-inp px-pjf-inp--pick"
             data-testid="pj-detail-roadmap"
-            aria-label="Roadmap"
+            aria-label={tr('Roadmap')}
             aria-haspopup="dialog"
             aria-expanded={isOpen('roadmap')}
             onClick={(e) => togglePop('roadmap', e.currentTarget)}
           >
-            <span className={project.roadmap ? '' : 'px-pjf-none'}>{project.roadmap?.title ?? 'No roadmap'}</span>
+            <span className={project.roadmap ? '' : 'px-pjf-none'}>{project.roadmap?.title ?? `No ${lower(t.roadmap.one)}`}</span>
             <Ic name="chevd" />
           </button>
         </Field>
-        <Field label="Outcome">
+        <Field label={t.outcome.one}>
           {outcomes.length > 0 ? (
             <button
               type="button"
               className="px-pjf-inp px-pjf-inp--pick"
               data-testid="pj-detail-outcome"
-              aria-label="Outcome"
+              aria-label={tr('Outcome')}
               aria-haspopup="dialog"
               aria-expanded={isOpen('outcome')}
               onClick={(e) => togglePop('outcome', e.currentTarget)}
             >
-              <span className={outcome ? '' : 'px-pjf-none'}>{outcome ? outcome.name || 'Outcome' : 'None in particular'}</span>
+              <span className={outcome ? '' : 'px-pjf-none'}>{outcome ? outcome.name || t.outcome.one : 'None in particular'}</span>
               <Ic name="chevd" />
             </button>
           ) : (
-            <p className="px-pjf-hint px-pjf-hint--in">{project.roadmap ? 'This roadmap has none yet.' : 'Pick a roadmap first.'}</p>
+            <p className="px-pjf-hint px-pjf-hint--in">{project.roadmap ? `This ${lower(t.roadmap.one)} has none yet.` : `Pick ${article(lower(t.roadmap.one))} first.`}</p>
           )}
         </Field>
       </div>
-      <Field label="Size">
+      <Field label={pd.size}>
         <div className="px-pjf-seg" role="group" aria-label="Rough size">
           {PROJECT_SIZES.map((s) => {
             const on = project.details.size === s.value;
@@ -850,12 +871,12 @@ function ProjectDetailBody({
   const brief = (
     <CommitField
       id="pj-detail-desc"
-      label="Brief"
+      label={pd.brief}
       multiline
       rows={8}
       className="px-pjf-brief"
       value={project.node.description}
-      placeholder="Goals, context, decisions, boundaries, open questions"
+      placeholder={pd.briefPlaceholder}
       onCommit={(v) => run(() => commands.setDescription(project.id, v.trimEnd()))}
     />
   );
@@ -863,7 +884,7 @@ function ProjectDetailBody({
   const dates = (
     <>
       <div className="px-pjf-f3">
-        <Field label="Starts" htmlFor="pj-detail-start">
+        <Field label={pd.starts} htmlFor="pj-detail-start">
           <DateInput
             id="pj-detail-start"
             label="Start date"
@@ -875,7 +896,7 @@ function ProjectDetailBody({
             onBad={badDate}
           />
         </Field>
-        <Field label="Target" htmlFor="pj-detail-due">
+        <Field label={pd.target} htmlFor="pj-detail-due">
           <DateInput
             id="pj-detail-due"
             label="Target date"
@@ -887,7 +908,7 @@ function ProjectDetailBody({
             onBad={badDate}
           />
         </Field>
-        <Field label="Should take" htmlFor="pj-detail-duration">
+        <Field label={pd.shouldTake} htmlFor="pj-detail-duration">
           <div className="px-pjf-inp px-pjf-inp--dur">
             <input
               id="pj-detail-duration"
@@ -946,7 +967,7 @@ function ProjectDetailBody({
         </p>
       ) : (
         !due &&
-        project.span.end && <p className="px-pjf-hint">With no target, its tasks and milestones end {dayText(project.span.end, todayDate)}.</p>
+        project.span.end && <p className="px-pjf-hint">With no target, its {tasksWord} and {lower(t.milestone.many)} end {dayText(project.span.end, todayDate)}.</p>
       )}
       <div className="px-pjf-cals" data-testid="pj-detail-calendar">
         <MonthGrid
@@ -988,7 +1009,7 @@ function ProjectDetailBody({
   const hours = (
     <>
       <div className="px-pjf-f3 px-pjf-f3--end">
-        <Field label="Budget" htmlFor="pj-detail-budget">
+        <Field label={pd.budget} htmlFor="pj-detail-budget">
           <div className="px-pjf-inp px-pjf-inp--num">
             <input
               id="pj-detail-budget"
@@ -1026,26 +1047,26 @@ function ProjectDetailBody({
             }}
           >
             <i />
-            Warn me when tasks go over
+            {pd.strict}
           </button>
         </div>
       </div>
       {project.overBudgetMinutes > 0 && project.budgetMinutes !== null && (
         <div className="px-pjf-warn" role="alert" data-testid="pj-detail-budget-warn">
           <span>
-            The tasks add up to {formatMinutes(project.taskEstimateMinutes)}, {formatMinutes(project.overBudgetMinutes)} over the{' '}
-            {formatMinutes(project.budgetMinutes)} budget.
+            The {tasksWord} add up to {formatMinutes(project.taskEstimateMinutes)}, {formatMinutes(project.overBudgetMinutes)} over the{' '}
+            {formatMinutes(project.budgetMinutes)} {lower(pd.budget)}.
           </span>
           <button type="button" className="px-btn px-btn--sm" data-testid="pj-detail-budget-match" onClick={matchBudgetToEstimate}>
-            Set budget to {hoursText(project.taskEstimateMinutes)} h
+            Set {lower(pd.budget)} to {hoursText(project.taskEstimateMinutes)} h
           </button>
         </div>
       )}
       <div className="px-pjf-bars">
         {project.budgetMinutes !== null && bar('Budget', project.budgetMinutes, 'b')}
-        {bar('In task estimates', project.taskEstimateMinutes, project.overBudgetMinutes > 0 ? 'over' : 'e', 'pj-detail-budget-estimate')}
-        {bar('Logged', project.loggedMinutes, 'v', 'pj-detail-logged')}
-        {bar('Left to do', project.openMinutes, 'e')}
+        {bar(pd.estimated, project.taskEstimateMinutes, project.overBudgetMinutes > 0 ? 'over' : 'e', 'pj-detail-budget-estimate')}
+        {bar(pd.logged, project.loggedMinutes, 'v', 'pj-detail-logged')}
+        {bar(pd.left, project.openMinutes, 'e')}
       </div>
     </>
   );
@@ -1061,7 +1082,7 @@ function ProjectDetailBody({
                 <ProjectEmblem color={hex} pct={m.pct} standing={m.done ? 'done' : 'active'} size={14} />
                 <CommitField
                   id={`pj-ms-title-${m.id}`}
-                  label="Milestone name"
+                  label={`${t.milestone.one} name`}
                   className={`px-pjf-bare${m.done ? ' px-pjf-struck' : ''}`}
                   value={m.title}
                   onCommit={(t) => {
@@ -1071,7 +1092,7 @@ function ProjectDetailBody({
                 />
                 {confirmMs === m.id ? (
                   <span className="px-pjf-ask">
-                    Delete with its {plural(m.tasks, 'task')}?
+                    Delete with its {count(m.tasks, t.task)}?
                     <button
                       type="button"
                       className="px-btn px-btn--sm px-btn--danger"
@@ -1104,7 +1125,7 @@ function ProjectDetailBody({
                     <button
                       type="button"
                       className="px-pjf-ib px-pjf-rv"
-                      aria-label={`Delete milestone ${m.title}`}
+                      aria-label={`${tr('Delete milestone ')}${m.title}`}
                       onClick={() => (m.tasks > 0 ? setConfirmMs(m.id) : run(() => commands.softDelete(m.id)))}
                     >
                       <Ic name="x" />
@@ -1121,8 +1142,8 @@ function ProjectDetailBody({
         <input
           className="px-pjf-bare"
           data-testid="pj-ms-new-title"
-          aria-label="Add a milestone"
-          placeholder="Add a milestone"
+          aria-label={`Add ${article(lower(t.milestone.one))}`}
+          placeholder={`Add ${article(lower(t.milestone.one))}`}
           value={msTitle}
           onChange={(e) => setMsTitle(e.target.value)}
           onKeyDown={(e) => {
@@ -1137,7 +1158,7 @@ function ProjectDetailBody({
             <button
               type="button"
               className={`px-pjf-dt${msDate ? '' : ' px-pjf-dt--none'}`}
-              aria-label="Milestone target date"
+              aria-label={tr('Milestone target date')}
               aria-expanded={isOpen('msdate', 'new')}
               onClick={(e) => {
                 setMsYm((msDate ?? todayDate).slice(0, 7));
@@ -1170,7 +1191,7 @@ function ProjectDetailBody({
                   <button
                     type="button"
                     className={`px-pjf-dep${target.standing === 'done' ? ' px-pjf-struck' : ''}`}
-                    title="Open this project"
+                    title={`Open this ${projectWord}`}
                     onClick={() => onSelectProject(target.id)}
                   >
                     {target.node.title}
@@ -1183,7 +1204,7 @@ function ProjectDetailBody({
                         title="Switch between one after the other, and side by side"
                         onClick={() => toggleEdgeKind(l.edge!)}
                       >
-                        {l.kind === 'SS' ? 'side by side' : side === 'in' ? 'first' : 'after'}
+                        {l.kind === 'SS' ? pd.kindTogether : side === 'in' ? pd.kindFirst : pd.kindAfter}
                       </button>
                       <button
                         type="button"
@@ -1195,8 +1216,8 @@ function ProjectDetailBody({
                       </button>
                     </>
                   ) : (
-                    <span className="px-pjf-kind" title="Linked through their tasks">
-                      via tasks
+                    <span className="px-pjf-kind" title={tr('Linked through their tasks')}>
+                      {tr('via tasks')}
                     </span>
                   )}
                 </li>
@@ -1207,10 +1228,10 @@ function ProjectDetailBody({
         <div className="px-pjf-pick">
           <SearchPick
             options={side === 'in' ? addableBefore : addableAfter}
-            placeholder={side === 'in' ? 'Something that comes first' : 'Something this unlocks'}
-            label={side === 'in' ? 'Add a project this waits for' : 'Add a project this unlocks'}
+            placeholder={side === 'in' ? pd.addBefore : pd.addAfter}
+            label={side === 'in' ? tr('Add a project this waits for') : tr('Add a project this unlocks')}
             testId={side === 'in' ? 'pj-dep-add-before' : 'pj-dep-add-after'}
-            nothing="No other project can be linked here"
+            nothing={`No other ${projectWord} can be linked here`}
             onPick={(id) =>
               run(() =>
                 commands.createEdge(
@@ -1227,8 +1248,8 @@ function ProjectDetailBody({
   };
   const deps = (
     <>
-      <Field label="Waits for">{depSide('in')}</Field>
-      <Field label="Unlocks">{depSide('out')}</Field>
+      <Field label={pd.waitsFor}>{depSide('in')}</Field>
+      <Field label={pd.unlocks}>{depSide('out')}</Field>
     </>
   );
 
@@ -1243,10 +1264,10 @@ function ProjectDetailBody({
   const defaults = (
     <div className="px-pjf-defs" data-testid="pj-task-defaults">
       <p className="px-pjf-hint px-pjf-hint--top">
-        New tasks in this project start with whatever you fill in here. Leave a field blank to set it task by task.
+        {pd.defaultsHint}
       </p>
       <div className="px-pjf-f3">
-        <Field label="Time each" htmlFor="pj-default-hours">
+        <Field label={pd.timeEach} htmlFor="pj-default-hours">
           <HoursInput
             id="pj-default-hours"
             label="Default hours"
@@ -1254,18 +1275,18 @@ function ProjectDetailBody({
             onCommit={(m) => patchTaskDefaults({ estimateMinutes: m })}
           />
         </Field>
-        <Field label="Place" htmlFor="pj-default-location" className="px-pjf-f3-2">
+        <Field label={pd.place} htmlFor="pj-default-location" className="px-pjf-f3-2">
           <CommitField
             id="pj-default-location"
             label="Default location"
             className="px-pjf-inp"
             value={d.location}
-            placeholder="Set per task"
+            placeholder={tr('Set per task')}
             onCommit={(v) => patchTaskDefaults({ location: v.trim() })}
           />
         </Field>
       </div>
-      <Field label="Details" htmlFor="pj-default-details">
+      <Field label={pd.defaultDetails} htmlFor="pj-default-details">
         <CommitField
           id="pj-default-details"
           label="Default details"
@@ -1273,11 +1294,11 @@ function ProjectDetailBody({
           rows={2}
           className="px-pjf-inp px-pjf-inp--area"
           value={d.description}
-          placeholder="Set per task"
+          placeholder={tr('Set per task')}
           onCommit={(v) => patchTaskDefaults({ description: v.trimEnd() })}
         />
       </Field>
-      <Field label="Steps">
+      <Field label={pd.steps}>
         {d.steps.length > 0 && (
           <ol className="px-pjf-lis" data-testid="pj-default-steps">
             {d.steps.map((s, i) => (
@@ -1314,7 +1335,7 @@ function ProjectDetailBody({
             className="px-pjf-bare"
             data-testid="pj-default-step-new"
             aria-label="Add a default step"
-            placeholder={d.steps.length ? 'Add a step' : 'Steps: set per task'}
+            placeholder={d.steps.length ? `Add to ${lower(pd.steps)}` : `${pd.steps}: set per ${taskWord}`}
             value={stepDraft}
             onChange={(e) => setStepDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -1336,7 +1357,7 @@ function ProjectDetailBody({
 
   const linksAndTags = (
     <>
-      <Field label="Links">
+      <Field label={pd.links}>
         {project.details.links.length > 0 && (
           <ul className="px-pjf-lis" data-testid="pj-detail-links">
             {project.details.links.map((l) => (
@@ -1369,7 +1390,7 @@ function ProjectDetailBody({
           Add a link
         </button>
       </Field>
-      <Field label="Tags">
+      <Field label={pd.tags}>
         <div className="px-pjf-tags" data-testid="pj-detail-tags">
           {project.details.tags.map((t) => (
             <span key={t} className="px-pjf-tag">
@@ -1431,17 +1452,17 @@ function ProjectDetailBody({
           <>
             <dl className="px-pjf-nums">
               <div>
-                <dt>Tasks done</dt>
+                <dt>{t.task.many} done</dt>
                 <dd>
                   {project.doneTasks} of {project.tasks}
                 </dd>
               </div>
               <div>
-                <dt>Logged</dt>
+                <dt>{pd.logged}</dt>
                 <dd>{formatMinutes(Math.round(project.loggedMinutes))}</dd>
               </div>
               <div>
-                <dt>Left to do</dt>
+                <dt>{pd.left}</dt>
                 <dd>{formatMinutes(project.openMinutes)}</dd>
               </div>
             </dl>
@@ -1449,7 +1470,7 @@ function ProjectDetailBody({
               <div className="px-pjf-pfoot">
                 <span className="px-grow" />
                 <button type="button" className="px-pjf-lnk" onClick={() => onNavigate('/tasks')}>
-                  Open its tasks
+                  Open its {tasksWord}
                 </button>
               </div>
             )}
@@ -1493,7 +1514,7 @@ function ProjectDetailBody({
               >
                 <Ic name="route" />
                 <span>
-                  <b>See it on the roadmap</b>
+                  <b>See it on the {lower(t.roadmap.one)}</b>
                 </span>
               </button>
             )}
@@ -1501,7 +1522,7 @@ function ProjectDetailBody({
               <button type="button" className="px-pjf-opt" data-testid="pj-detail-tasks-link" onClick={() => onNavigate('/tasks')}>
                 <Ic name="list" />
                 <span>
-                  <b>Open its tasks</b>
+                  <b>Open its {tasksWord}</b>
                 </span>
               </button>
             )}
@@ -1509,14 +1530,14 @@ function ProjectDetailBody({
             <button type="button" className="px-pjf-opt px-pjf-opt--red" data-testid="pj-detail-delete" onClick={() => setConfirmDelete(true)}>
               <Ic name="trash" />
               <span>
-                <b>Delete project</b>
+                <b>Delete {projectWord}</b>
               </span>
             </button>
           </>
         );
       case 'roadmap':
         return (
-          <div role="listbox" aria-label="Roadmap">
+          <div role="listbox" aria-label={tr('Roadmap')}>
             {roadmapGroups.map((g) => (
               <div key={g.key} role="group" aria-label={g.label}>
                 <div className="px-pjf-pgrp">
@@ -1532,7 +1553,7 @@ function ProjectDetailBody({
         );
       case 'outcome':
         return (
-          <div role="listbox" aria-label="Outcome">
+          <div role="listbox" aria-label={tr('Outcome')}>
             {outcomes.map((o) =>
               opt(
                 o.id === project.details.outcomeId,
@@ -1541,7 +1562,7 @@ function ProjectDetailBody({
                   patchDetails({ outcomeId: o.id });
                   closePop(true);
                 },
-                o.name || 'Outcome',
+                o.name || t.outcome.one,
                 o.statement || undefined,
               ),
             )}
@@ -1552,7 +1573,7 @@ function ProjectDetailBody({
                 patchDetails({ outcomeId: null });
                 closePop(true);
               },
-              'No particular outcome',
+              `No particular ${lower(t.outcome.one)}`,
             )}
           </div>
         );
@@ -1634,19 +1655,19 @@ function ProjectDetailBody({
   const POP_LABEL: Record<PopName, string> = {
     progress: 'Progress',
     more: 'More actions',
-    roadmap: 'Pick a roadmap',
-    outcome: 'Pick an outcome',
-    msdate: 'Milestone date',
+    roadmap: `Pick ${article(lower(t.roadmap.one))}`,
+    outcome: tr('Pick an outcome'),
+    msdate: tr('Milestone date'),
     link: 'Add a link',
   };
 
-  const current = SECTIONS.find((s) => s.key === sec)!;
+  const current = sections.find((s) => s.key === sec)!;
   return (
     <div className="px-pjf-grid" data-testid="pj-detail-panel" data-project={project.id} style={{ ['--pj-c' as string]: hex }}>
       <aside className="px-pjf-side">
         <div className="px-pjf-id">
           <ProjectEmblem color={hex} pct={project.pct} standing={project.standing} size={26} />
-          <h2 title={project.node.title}>{project.node.title || 'Untitled project'}</h2>
+          <h2 title={project.node.title}>{project.node.title || `Untitled ${projectWord}`}</h2>
           <div className="px-pjf-sts">
             <span className={`px-pjf-st px-pjf-st--${project.standing}`} data-testid="pj-detail-standing">
               {STANDING_LABEL[project.standing]}
@@ -1670,13 +1691,13 @@ function ProjectDetailBody({
                 <b style={{ width: `${done ? 100 : project.exactPct}%` }} />
               </i>
               <span>
-                <b>{project.pct}%</b> {project.doneTasks} of {plural(project.tasks, 'task')}
+                <b>{project.pct}%</b> {project.doneTasks} of {count(project.tasks, t.task)}
               </span>
             </button>
           )}
         </div>
         <nav aria-label="Sections" onKeyDown={onNavKey}>
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <button
               key={s.key}
               type="button"
@@ -1702,7 +1723,7 @@ function ProjectDetailBody({
               type="button"
               className="px-btn px-btn--sm"
               data-testid="pj-detail-reopen"
-              title="Open it again so tasks can be assigned to it. It finishes by itself when its tasks are all done."
+              title={`Open it again so ${tasksWord} can be assigned to it. It finishes by itself when its ${tasksWord} are all done.`}
               onClick={reopen}
             >
               Reopen
@@ -1718,7 +1739,7 @@ function ProjectDetailBody({
           >
             <Ic name="dots" />
           </button>
-          <button type="button" className="px-pjf-ib px-pjf-ib--l" data-testid="pj-detail-close" aria-label="Close project details" onClick={onClose}>
+          <button type="button" className="px-pjf-ib px-pjf-ib--l" data-testid="pj-detail-close" aria-label={`Close ${projectWord} details`} onClick={onClose}>
             <Ic name="x" />
           </button>
         </header>

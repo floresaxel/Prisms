@@ -10,6 +10,7 @@ import { formatDayLogDuration, type Instant, type IsoDate, type TreeIndex } from
 import { useLoggedTimeByDay } from '@prisms/ui';
 
 import { ProjectDot, projectVisionHex } from './ProjectDot';
+import { tr } from '../terms';
 
 const DAYS_SHOWN = 7;
 
@@ -26,8 +27,8 @@ function dayLabel(date: IsoDate, today: IsoDate): string {
 }
 
 function projectTitle(tree: TreeIndex, id: string | null): string {
-  if (id === null) return 'No project';
-  return tree.byId.get(id)?.title || 'Untitled project';
+  if (id === null) return tr('No project');
+  return tree.byId.get(id)?.title || tr('Untitled project');
 }
 
 export function LoggedTimeCard({ now, tree }: { now: Instant; tree: TreeIndex }) {

@@ -10,6 +10,7 @@
  * bars.
  */
 import { useState } from 'react';
+import { tr } from '../terms';
 
 const KEY = 'prisms.capture.clock-in';
 
@@ -51,7 +52,7 @@ export function CaptureClockIn({
   return (
     <label
       className={`px-capture-clk${checked && !disabled ? ' px-capture-clk--on' : ''}${disabled ? ' px-capture-clk--off' : ''}`}
-      title={disabledReason ?? 'Clock into the task as soon as it is captured'}
+      title={disabledReason ?? tr('Clock into the task as soon as it is captured')}
     >
       <input type="checkbox" data-testid={testId} checked={checked && !disabled} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       Clock in

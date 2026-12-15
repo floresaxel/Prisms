@@ -22,6 +22,7 @@ import {
   type VisionColor,
   type VisionHorizon,
 } from '@prisms/ui';
+import { tr } from '../terms';
 
 const AMOUNT_OPTIONS = Array.from({ length: HORIZON_MAX - HORIZON_MIN + 1 }, (_, i) => HORIZON_MIN + i);
 
@@ -126,7 +127,7 @@ export function ColorField({
   testPrefix: string;
 }) {
   return (
-    <div className="px-swatches" role="radiogroup" aria-label="vision colour">
+    <div className="px-swatches" role="radiogroup" aria-label={tr('vision colour')}>
       {VISION_PALETTE.map((c) => {
         const used = taken.has(c.id) && c.id !== value;
         return (
@@ -136,7 +137,7 @@ export function ColorField({
             role="radio"
             aria-checked={c.id === value}
             aria-label={used ? `${c.label} (already used)` : c.label}
-            title={used ? `${c.label} — already used by another vision` : c.label}
+            title={used ? `${c.label}${tr(' — already used by another vision')}` : c.label}
             disabled={used}
             data-testid={`${testPrefix}-swatch-${c.id}`}
             className={`px-swatch${c.id === value ? ' px-swatch--on' : ''}`}

@@ -23,6 +23,7 @@ import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH, pentagonRing } fr
 import { pentagonPath } from './ProjectDot';
 import { ProjectEmblem } from './ProjectEmblem';
 import { RunningDot } from './RunningDot';
+import { tr } from '../terms';
 
 /** The now mark: the Agenda's rounded pentagon, turned to point DOWN into the line. */
 const NOW_ROUND = 0.28;
@@ -64,7 +65,7 @@ export function ProjectTimeline({
   if (projects.length === 0) {
     return (
       <p className="px-pj-none" data-testid="pj-timeline-empty">
-        No projects match these filters.
+        {tr('No projects match these filters.')}
       </p>
     );
   }
@@ -91,18 +92,18 @@ export function ProjectTimeline({
         <span className="px-grow" />
         <span className="px-pj-tl-key">
           <i className="px-pj-tl-key-bar" /> dates set
-          <i className="px-pj-tl-key-bar px-pj-tl-key-bar--inferred" /> from its milestones &amp; tasks
+          <i className="px-pj-tl-key-bar px-pj-tl-key-bar--inferred" /> {tr('from its milestones & tasks')}
         </span>
       </div>
 
       {runway.bars.length === 0 ? (
         <p className="px-pj-none px-pj-none--in">
-          None of these projects has dates yet. Open one below to give it a start or a target date.
+          {tr('None of these projects has dates yet. Open one below to give it a start or a target date.')}
         </p>
       ) : (
         <div className="px-pj-tl-grid">
           <div className="px-pj-tl-head">
-            <span className="px-pj-tl-rail">Project</span>
+            <span className="px-pj-tl-rail">{tr('Project')}</span>
             <span className="px-pj-tl-lane">
               {runway.months.map((m) => (
                 <span key={m.key} className="px-pj-tl-month" style={{ left: `${m.x0}%` }}>
@@ -147,7 +148,7 @@ export function ProjectTimeline({
                 <button type="button" className="px-pj-tl-rail px-pj-tl-pick" onClick={() => onSelect(p.id)}>
                   <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={16} />
                   <span className="px-pj-tl-name">
-                    <b>{p.node.title || 'Untitled project'}</b>
+                    <b>{p.node.title || tr('Untitled project')}</b>
                     <small>{[p.roadmap?.title ?? p.vision?.title, dueRel ?? STANDING_LABEL[p.standing]].filter(Boolean).join(' · ')}</small>
                   </span>
                   <RunningDot running={p.isRunning && !done} />
@@ -173,7 +174,7 @@ export function ProjectTimeline({
                     data-testid={`pj-tl-bar-${p.id}`}
                     title={
                       `${p.node.title}: ${formatDateRange(bar.startIso, bar.endIso)} · ${p.pct}% done` +
-                      (p.span.inferred ? ' — dates from its milestones and tasks; open it to set the project’s own' : '')
+                      (p.span.inferred ? tr(' — dates from its milestones and tasks; open it to set the project’s own') : '')
                     }
                     onClick={() => onSelect(p.id)}
                   >
@@ -184,7 +185,7 @@ export function ProjectTimeline({
                       key={m.id}
                       className="px-pj-tl-ms"
                       style={{ left: `${m.x}%` }}
-                      title={`Milestone: ${m.title} · ${formatShortDate(m.dueDate)}${m.done ? ' · reached' : ` · ${m.pct}%`}`}
+                      title={`${tr('Milestone: ')}${m.title} · ${formatShortDate(m.dueDate)}${m.done ? ' · reached' : ` · ${m.pct}%`}`}
                     >
                       <MilestoneMark color={p.visionHex} pct={m.pct} done={m.done} />
                     </span>
@@ -213,7 +214,7 @@ export function ProjectTimeline({
                 onClick={() => onSelect(p.id)}
               >
                 <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={12} />
-                {p.node.title || 'Untitled project'}
+                {p.node.title || tr('Untitled project')}
               </button>
             ))}
           </div>

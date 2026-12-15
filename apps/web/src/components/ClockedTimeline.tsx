@@ -39,6 +39,7 @@ import { describeTimezone } from '../timezones';
 import { DayLogContext } from './DayLogContext';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { useOptionalTaskDetail } from './TaskDetail';
+import { tr } from '../terms';
 
 /**
  * The colour of a task's vision, when known: it overrides the task's own tone
@@ -297,7 +298,7 @@ export function ClockedSection({
                   data-state={focusState(card.focus, { taskId: t.taskId })}
                   aria-pressed={detail ? undefined : sameFocus(card.pinned, f)}
                   aria-haspopup={detail ? 'dialog' : undefined}
-                  title={detail ? 'Open task details' : undefined}
+                  title={detail ? tr('Open task details') : undefined}
                   onMouseEnter={() => card.hover(f)}
                   onMouseLeave={() => card.hover(null)}
                   onFocus={() => card.hover(f)}
@@ -315,7 +316,7 @@ export function ClockedSection({
                       <span
                         className="px-daylog-mark"
                         data-testid="daylog-split"
-                        title="Overlapped with another task — shared time was split"
+                        title={tr('Overlapped with another task — shared time was split')}
                       >
                         split
                       </span>
@@ -347,7 +348,7 @@ export function ClockedSection({
             open={open}
             size="card"
             title={`Clocked · ${dayLabel(date)}`}
-            subtitle={`${formatDayLogDuration(totalMinutes)} total · ${entries.length + truncated} session${entries.length + truncated === 1 ? '' : 's'} · ${day.tasks.length} task${day.tasks.length === 1 ? '' : 's'}${zones > 0 ? ` · ${zones} timezone change${zones === 1 ? '' : 's'}` : ''}`}
+            subtitle={`${formatDayLogDuration(totalMinutes)} total · ${entries.length + truncated} session${entries.length + truncated === 1 ? '' : 's'} · ${day.tasks.length}${tr(' task' + (day.tasks.length === 1 ? '' : 's'))}${zones > 0 ? ` · ${zones} timezone change${zones === 1 ? '' : 's'}` : ''}`}
             onClose={close}
             actions={
               <button type="button" className="px-btn" data-testid="daylog-clock-close" onClick={close}>
@@ -356,7 +357,7 @@ export function ClockedSection({
             }
           >
             <div className="px-clk-pop" data-testid="daylog-clock-popup" onClick={pop.clear}>
-              <p className="px-clk-hint px-muted">Hover a log to follow its task through the day · click one to single it out.</p>
+              <p className="px-clk-hint px-muted">{tr('Hover a log to follow its task through the day · click one to single it out.')}</p>
               <div className="px-clk-pop-body">
                 <DayBar
                   segments={day.segments}
@@ -409,7 +410,7 @@ export function ClockedSection({
                                 <span
                                   className="px-daylog-mark"
                                   data-testid="daylog-split"
-                                  title="Overlapped with another task — shared time was split"
+                                  title={tr('Overlapped with another task — shared time was split')}
                                 >
                                   split
                                 </span>

@@ -18,13 +18,18 @@
 import { ancestorsOf, type Node, type TreeIndex } from '@prisms/core';
 
 import { isUniversallyPinned, newestFirst, UNIVERSAL_PIN_ATTR } from './myday-lists';
+import { tr } from './terms';
 
 /** The task attribute that marks a task pinned on Tasks › By date. */
 export const ALL_TASKS_PIN_ATTR = 'tasks_pinned';
 
 export type ByDateMode = 'all' | 'open';
 export const BY_DATE_MODES: readonly ByDateMode[] = ['open', 'all'];
-export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { open: 'Open tasks', all: 'All tasks' };
+export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { get open() {
+    return tr('Open tasks');
+  }, get all() {
+    return tr('All tasks');
+  } };
 
 export function isByDateMode(v: unknown): v is ByDateMode {
   return typeof v === 'string' && (BY_DATE_MODES as readonly string[]).includes(v);

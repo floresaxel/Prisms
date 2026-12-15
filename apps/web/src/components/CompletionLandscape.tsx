@@ -24,6 +24,7 @@ import {
 import { hoursLeft, type CompletionOverview } from '../project-completion';
 import { pentagonRing } from './pentagon';
 import { pentagonPath, ProjectDot } from './ProjectDot';
+import { tr } from '../terms';
 
 const H = 300;
 const PAD = { left: 46, right: 14, top: 16, bottom: 26 };
@@ -50,7 +51,7 @@ function colourOf(d: LandscapeDot): string {
   return d.progress.vision ? visionHex(visionColorOf(d.progress.vision)) : 'var(--px-faint)';
 }
 
-const titleOf = (d: LandscapeDot) => d.progress.project.title || 'Untitled project';
+const titleOf = (d: LandscapeDot) => d.progress.project.title || tr('Untitled project');
 
 /** The card's own width, so the chart is drawn 1:1 instead of scaled. */
 function useWidth() {
@@ -142,9 +143,9 @@ function tipLines(d: LandscapeDot): [string, string][] {
   const left =
     p.openMinutes > 0
       ? `${hoursLeft(p.openMinutes)}${p.openUnestimated > 0 ? ` + ${p.openUnestimated} unestimated` : ''}`
-      : `${p.openUnestimated} task${p.openUnestimated === 1 ? '' : 's'} unestimated`;
+      : `${p.openUnestimated}${tr(' task' + (p.openUnestimated === 1 ? '' : 's'))} unestimated`;
   return [
-    ['Done', `${p.label}% · ${p.doneTasks}/${p.tasks} tasks`],
+    ['Done', `${p.label}% · ${p.doneTasks}/${p.tasks}${tr(' tasks')}`],
     ['Time left', left],
     ['Logged', d.loggedMinutes > 0 ? hoursLeft(d.loggedMinutes) : 'Nothing yet'],
   ];
@@ -216,7 +217,7 @@ export function CompletionLandscape({
   if (model.dots.length === 0) {
     return (
       <div className="px-dash-pad px-muted" data-testid="completion-landscape-empty">
-        Nothing in progress to plot — projects show here once they have open tasks.
+        {tr('Nothing in progress to plot — projects show here once they have open tasks.')}
       </div>
     );
   }
@@ -249,7 +250,7 @@ export function CompletionLandscape({
           height={H}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label={`Projects by completion against ${axisLabel.toLowerCase()}`}
+          aria-label={`${tr('Projects by completion against ')}${axisLabel.toLowerCase()}`}
         >
           {zoneTop !== null && (
             <g data-testid="completion-closeout-zone">
@@ -282,7 +283,7 @@ export function CompletionLandscape({
           ))}
           {nothingLogged && (
             <text x={(PAD.left + W - PAD.right) / 2} y={(plotTop + plotBottom) / 2} textAnchor="middle" className="px-cl-note">
-              No time logged on these projects yet
+              {tr('No time logged on these projects yet')}
             </text>
           )}
           {model.hasLane && (
@@ -352,7 +353,7 @@ export function CompletionLandscape({
       </div>
 
       {visions.length > 1 && (
-        <div className="px-cl-legend" role="group" aria-label="Show one vision">
+        <div className="px-cl-legend" role="group" aria-label={tr('Show one vision')}>
           {visions.map((v) => (
             <button
               key={v.id}
@@ -375,7 +376,7 @@ export function CompletionLandscape({
         <span className="px-cl-next-k">Close out next</span>
         {closeOut.length === 0 ? (
           <span className="px-cl-next-none">
-            Nothing yet — a project lands here at {CLOSE_OUT_PERCENT}% done with 2h or less estimated left.
+            {tr('Nothing yet — a project lands here at')} {CLOSE_OUT_PERCENT}% done with 2h or less estimated left.
           </span>
         ) : (
           <ul className="px-cl-next-list">

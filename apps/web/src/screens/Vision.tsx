@@ -54,6 +54,8 @@ import {
   type VisionColor,
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
+import { lower, tr } from '../terms';
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
@@ -66,7 +68,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const solid = (c: VisionColor) => visionHex(c);
 const soft = (c: VisionColor) => `color-mix(in srgb, ${visionHex(c)} 10%, var(--px-surface))`;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 
 function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
   const last = childrenOf(tree, parentId).at(-1)?.sort_order ?? null;
@@ -189,9 +191,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   function removeVision(v: Node) {
     const counts = countsFor(tree, v.id);
     const owned = [
-      `${counts.roadmaps.length} roadmap${counts.roadmaps.length === 1 ? '' : 's'}`,
-      `${counts.projects} project${counts.projects === 1 ? '' : 's'}`,
-      `${counts.tasks} task${counts.tasks === 1 ? '' : 's'}`,
+      `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`,
+      `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`,
+      `${counts.tasks}${tr(' task' + (counts.tasks === 1 ? '' : 's'))}`,
     ].join(', ');
     if (!window.confirm(`Delete "${v.title}"? Everything under it goes with it: ${owned}.`)) return;
     void commands.softDelete(v.id);
@@ -221,10 +223,10 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
       className="px-btn px-btn--primary"
       data-testid="vis-new"
       disabled={busy || visions.length >= MAX_VISIONS}
-      title={visions.length >= MAX_VISIONS ? `At most ${MAX_VISIONS} visions (I2)` : undefined}
+      title={visions.length >= MAX_VISIONS ? `At most ${MAX_VISIONS}${tr(' visions (I2)')}` : undefined}
       onClick={() => setDialogOpen(true)}
     >
-      <Ic name="plus" /> New vision
+      <Ic name="plus" /> New <Term of={(t) => lower(t.vision.one)} />
     </button>
   );
 
@@ -233,12 +235,13 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
     return (
       <section>
         <PageHead>
-          <h1>Vision</h1>
+          <h1>
+          <Term of={(t) => t.vision.one} />
+        </h1>
         </PageHead>
         <div className="px-rm-empty" data-testid="vision-empty">
           <p>
-            Nothing hangs from anything yet. A vision is the root — name it, say what it means, give it a rough timeline
-            and a colour. Its roadmaps, and every project and task under them, carry that colour.
+            {tr('Nothing hangs from anything yet. A vision is the root — name it, say what it means, give it a rough timeline and a colour. Its roadmaps, and every project and task under them, carry that colour.')}
           </p>
           {newVisionBtn}
         </div>
@@ -250,7 +253,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   return (
     <section>
       <PageHead>
-        <h1>Vision</h1>
+        <h1>
+          <Term of={(t) => t.vision.one} />
+        </h1>
         <span className="px-page-sub" data-testid="vis-count">
           {visions.length} of {MAX_VISIONS}
         </span>
@@ -276,8 +281,8 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                     <span className="px-mgr-item-title">{v.title}</span>
                     <span className="px-mgr-item-sub">
                       {counts.roadmaps.length > 0 || counts.projects === 0
-                        ? `${counts.roadmaps.length} roadmap${counts.roadmaps.length === 1 ? '' : 's'}`
-                        : `${counts.projects} project${counts.projects === 1 ? '' : 's'}`}
+                        ? `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`
+                        : `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`}
                       {horizon && ` · ${horizon}`}
                     </span>
                   </span>
@@ -508,8 +513,8 @@ function VisionDetail({
           type="button"
           className="px-rm-alt-btn"
           data-testid={`vis-alt-roadmap-${r.id}`}
-          title={`Create alternate roadmap (OR plan) from ${r.title}`}
-          aria-label={`Create alternate roadmap (OR plan) from ${r.title}`}
+          title={`${tr('Create alternate roadmap (OR plan) from ')}${r.title}`}
+          aria-label={`${tr('Create alternate roadmap (OR plan) from ')}${r.title}`}
           disabled={cloning}
           onClick={() => setOrSourceId(r.id)}
         >
@@ -539,13 +544,13 @@ function VisionDetail({
 
         <div className="px-mgr-stats" data-testid="vis-stats">
           <span className="px-mgr-stat">
-            <b>{counts.roadmaps.length}</b> roadmaps
+            <b>{counts.roadmaps.length}</b> {tr('roadmaps')}
           </span>
           <span className="px-mgr-stat">
-            <b>{counts.projects}</b> projects
+            <b>{counts.projects}</b> {tr('projects')}
           </span>
           <span className="px-mgr-stat">
-            <b>{counts.tasks}</b> tasks
+            <b>{counts.tasks}</b> {tr('tasks')}
           </span>
           <span className="px-mgr-stat" data-testid="vis-completion">
             <b>{completionPct}%</b> complete
@@ -569,7 +574,7 @@ function VisionDetail({
 
       <div className="px-mgr-card">
         <div className="px-mgr-head" style={{ marginBottom: 10 }}>
-          <b style={{ fontSize: 13 }}>Roadmaps</b>
+          <b style={{ fontSize: 13 }}>{tr('Roadmaps')}</b>
           <div className="px-head-actions">
             {counts.roadmaps.length > 0 && (
               <button
@@ -579,11 +584,11 @@ function VisionDetail({
                 disabled={cloning}
                 onClick={() => setOrSourceId(counts.roadmaps[0]!.id)}
               >
-                <Ic name="plus" /> Create alternate roadmap
+                <Ic name="plus" /> {tr('Create alternate roadmap')}
               </button>
             )}
             <button className="px-btn px-btn--sm" data-testid="vis-manage-roadmaps" onClick={() => onNavigate('/roadmap')}>
-              <Ic name="route" /> Manage roadmaps
+              <Ic name="route" /> {tr('Manage roadmaps')}
             </button>
           </div>
         </div>
@@ -591,7 +596,7 @@ function VisionDetail({
           counts.directRoadmap && counts.projects > 0 ? (
             <div className="px-mgr-chips">
               <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: '0 0 8px', fontSize: 12.5, width: '100%' }}>
-                No named roadmaps yet — this vision has {counts.projects} direct project{counts.projects === 1 ? '' : 's'}.
+                {tr('No named roadmaps yet — this vision has')} {counts.projects} {tr('direct project' + (counts.projects === 1 ? '' : 's'))}.
               </p>
               <button
                 className="px-rm-chip"
@@ -599,12 +604,12 @@ function VisionDetail({
                 style={{ background: soft(color), borderColor: solid(color), color: solid(color) }}
                 onClick={() => onNavigate(`/roadmap#${counts.directRoadmap!.id}`)}
               >
-                Open projects flow
+                {tr('Open projects flow')}
               </button>
             </div>
           ) : (
             <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: 0, fontSize: 12.5 }}>
-              No roadmaps under this vision yet — roadmaps are optional, or create one to organize projects.
+              {tr('No roadmaps under this vision yet — roadmaps are optional, or create one to organize projects.')}
             </p>
           )
         ) : (
@@ -618,7 +623,7 @@ function VisionDetail({
                 <div key={entry.groupId} className="px-or-group" data-testid={`vis-or-group-${entry.groupId}`}>
                   <div className="px-or-group-head">
                     <span className="px-or-badge px-or-badge--lead">OR paths</span>
-                    <span className="px-or-group-note">Furthest path counts toward vision progress</span>
+                    <span className="px-or-group-note">{tr('Furthest path counts toward vision progress')}</span>
                   </div>
                   <div className="px-mgr-chips px-or-group-chips">
                     {entry.roadmaps.map((r, i) => (
@@ -696,8 +701,8 @@ function AlternateRoadmapDialog({
     <Modal
       open={open}
       size="card"
-      title="Create alternate roadmap (OR plan)"
-      subtitle="Duplicates all projects, milestones, tasks, dependency links, and outcomes as an alternate path under this vision. Vision progress follows whichever OR path is furthest."
+      title={tr('Create alternate roadmap (OR plan)')}
+      subtitle={tr('Duplicates all projects, milestones, tasks, dependency links, and outcomes as an alternate path under this vision. Vision progress follows whichever OR path is furthest.')}
       onClose={onClose}
       actions={
         <>
@@ -711,7 +716,7 @@ function AlternateRoadmapDialog({
             disabled={!canSubmit}
             onClick={() => onCreate(sourceId, title.trim())}
           >
-            Create alternate roadmap
+            {tr('Create alternate roadmap')}
           </button>
         </>
       }
@@ -719,7 +724,7 @@ function AlternateRoadmapDialog({
       <div data-testid="vis-or-dialog">
         <div className="px-vd-field">
           <label className="px-vd-lbl" htmlFor="vis-or-source">
-            Duplicate from roadmap
+            {tr('Duplicate from roadmap')}
           </label>
           <select
             id="vis-or-source"
@@ -742,7 +747,7 @@ function AlternateRoadmapDialog({
 
         <div className="px-vd-field" style={{ marginBottom: 8 }}>
           <label className="px-vd-lbl" htmlFor="vis-or-title">
-            Alternate roadmap name
+            {tr('Alternate roadmap name')}
           </label>
           <input
             id="vis-or-title"

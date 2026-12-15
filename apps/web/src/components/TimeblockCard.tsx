@@ -14,6 +14,7 @@ import type { Instant } from '@prisms/core';
 import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
 
 import { breakTakenText } from '../break';
+import { tr } from '../terms';
 
 const QUICK_DURATIONS = [
   { label: '15m', minutes: 15 },
@@ -195,12 +196,12 @@ export function TimeblockCreateCard({
   const duration = Math.max(15, endMinOfDay - startMinOfDay);
   const modeSummary = fields.isTask
     ? fields.blocksOthers
-      ? 'Scheduled task · blocks other items & scheduler'
-      : 'Scheduled task · flexible (does not block other items)'
+      ? tr('Scheduled task · blocks other items & scheduler')
+      : tr('Scheduled task · flexible (does not block other items)')
     : fields.blocksOthers
       ? 'Blocked-off time · marks this window unavailable'
       : 'Timeblock · note on schedule (non-blocking)';
-  const summary = fields.allDay ? `All day · ${fields.isTask ? 'scheduled task' : 'timeblock'} for the whole day` : modeSummary;
+  const summary = fields.allDay ? `All day · ${fields.isTask ? tr('scheduled task') : 'timeblock'} for the whole day` : modeSummary;
 
   const handleToggleTask = () => {
     const nextIsTask = !fields.isTask;
@@ -238,7 +239,7 @@ export function TimeblockCreateCard({
     >
       <div className="px-tb-head">
         <span className="px-tb-badge" data-kind={fields.isTask ? 'task' : fields.blocksOthers ? 'blocked' : 'timeblock'}>
-          {fields.isTask ? 'Task timeblock' : fields.blocksOthers ? 'Blocked-off time' : 'Timeblock'}
+          {fields.isTask ? tr('Task timeblock') : fields.blocksOthers ? 'Blocked-off time' : 'Timeblock'}
         </span>
         <button
           type="button"
@@ -254,8 +255,8 @@ export function TimeblockCreateCard({
       <input
         className="px-input px-tb-title-input"
         data-testid="slot-draft-title"
-        aria-label={fields.isTask ? 'New task title' : 'Timeblock title or reason'}
-        placeholder={fields.isTask ? 'Add a task' : 'Reason (e.g., Appointment, Commute, Lunch)'}
+        aria-label={fields.isTask ? tr('New task title') : 'Timeblock title or reason'}
+        placeholder={fields.isTask ? tr('Add a task') : 'Reason (e.g., Appointment, Commute, Lunch)'}
         autoFocus
         value={fields.title}
         onChange={(e) => onChangeFields({ title: e.target.value, linkedTaskId: null })}
@@ -293,7 +294,7 @@ export function TimeblockCreateCard({
 
       {fields.isTask && availableTasks.length > 0 && (
         <label className="px-tb-field">
-          <span className="px-tb-lbl">Or schedule existing task</span>
+          <span className="px-tb-lbl">{tr('Or schedule existing task')}</span>
           <select
             className="px-select px-tb-select"
             data-testid="tb-existing-task"
@@ -307,7 +308,7 @@ export function TimeblockCreateCard({
               });
             }}
           >
-            <option value="">Create new task from title above</option>
+            <option value="">{tr('Create new task from title above')}</option>
             {availableTasks.map((t) => (
               <option key={t.task.id} value={t.task.id}>
                 {t.task.title}
@@ -326,7 +327,7 @@ export function TimeblockCreateCard({
           onClick={handleToggleTask}
         >
           <Ic name="tasklist" />
-          <span>Task</span>
+          <span>{tr('Task')}</span>
         </button>
         <button
           type="button"
@@ -433,7 +434,7 @@ export function TimeblockCreateCard({
           disabled={fields.title.trim() === '' && !fields.linkedTaskId}
           onClick={onCommit}
         >
-          {fields.isTask ? 'Schedule task' : fields.blocksOthers ? 'Block off time' : 'Save timeblock'}
+          {fields.isTask ? tr('Schedule task') : fields.blocksOthers ? 'Block off time' : 'Save timeblock'}
         </button>
         <button type="button" className="px-btn px-btn--ghost" onClick={onCancel}>
           Cancel
@@ -506,8 +507,8 @@ export function TimeblockEditCard({
         ? 'Break'
         : isTask
           ? block.blocksOthers
-            ? 'Blocking task timeblock'
-            : 'Task timeblock'
+            ? tr('Blocking task timeblock')
+            : tr('Task timeblock')
           : block.blocksOthers
             ? 'Blocked-off time'
             : 'Timeblock';
@@ -633,7 +634,7 @@ export function TimeblockEditCard({
             }}
           >
             <Ic name="tasklist" />
-            <span>Task</span>
+            <span>{tr('Task')}</span>
           </button>
         )}
         <button
@@ -675,7 +676,7 @@ export function TimeblockEditCard({
 
       {pickingTask && !isTask && (
         <label className="px-tb-field">
-          <span className="px-tb-lbl">Link to a task</span>
+          <span className="px-tb-lbl">{tr('Link to a task')}</span>
           <select
             className="px-select px-tb-select"
             data-testid="tb-task-picker"
@@ -687,7 +688,7 @@ export function TimeblockEditCard({
               void commands.updateBlock({ id: block.id, blockKind: 'task', taskId: id });
             }}
           >
-            <option value="">Choose a task…</option>
+            <option value="">{tr('Choose a task…')}</option>
             {allTasks.map((t) => (
               <option key={t.task.id} value={t.task.id}>
                 {t.task.title}

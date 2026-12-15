@@ -39,6 +39,7 @@ import { useTabSwap } from '../components/tabSwap';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { noteHeadingOf, useNoteTitleFormatPref } from '../note-date-format';
 import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
+import { tr } from '../terms';
 
 const MONTHS_SHOWN = 12;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -545,11 +546,11 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
         <select
           className="px-select px-jn-sel"
           data-testid="journal-filter-vision"
-          aria-label="filter by vision"
+          aria-label={tr('filter by vision')}
           value={filter.vision?.id ?? ''}
           onChange={(e) => patch({ vision: pickRef(refs.visions, e.target.value) })}
         >
-          <option value="">All visions</option>
+          <option value="">{tr('All visions')}</option>
           {refs.visions.map((v) => (
             <option key={v.id} value={v.id}>{v.title || '(untitled)'}</option>
           ))}
@@ -557,11 +558,11 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
         <select
           className="px-select px-jn-sel"
           data-testid="journal-filter-project"
-          aria-label="filter by project"
+          aria-label={tr('filter by project')}
           value={filter.project?.id ?? ''}
           onChange={(e) => patch({ project: pickRef(refs.projects, e.target.value) })}
         >
-          <option value="">All projects</option>
+          <option value="">{tr('All projects')}</option>
           {refs.projects.map((p) => (
             <option key={p.id} value={p.id}>{p.title || '(untitled)'}</option>
           ))}

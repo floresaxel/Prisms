@@ -43,6 +43,7 @@ import {
 } from './roadmap-flow';
 import { taskEstimateTotals } from './analytics-hours';
 import { buildShape, donePercent, donePercentLabel, type ShapeNode } from './vision-shape';
+import { tr } from './terms';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -647,17 +648,25 @@ export interface ProjectGroup {
 // The words Roadmap and My Day already use for a project's state.
 const STANDING_META: Record<ProjectStanding, { label: string; subtitle: string; order: number }> = {
   active: { label: 'In progress', subtitle: 'Work has started or time is logged', order: 0 },
-  blocked: { label: 'Blocked', subtitle: 'Waiting for another project to finish', order: 1 },
+  blocked: { label: 'Blocked', get subtitle() {
+    return tr('Waiting for another project to finish');
+  }, order: 1 },
   ready: { label: 'Ready to start', subtitle: 'Nothing has to come first', order: 2 },
-  empty: { label: 'No tasks yet', subtitle: 'Defined, not broken down yet', order: 3 },
-  done: { label: 'Finished', subtitle: 'Completed projects', order: 4 },
+  empty: { get label() {
+    return tr('No tasks yet');
+  }, subtitle: 'Defined, not broken down yet', order: 3 },
+  done: { label: 'Finished', get subtitle() {
+    return tr('Completed projects');
+  }, order: 4 },
 };
 
 export const STANDING_LABEL: Record<ProjectStanding, string> = {
   active: 'In progress',
   blocked: 'Blocked',
   ready: 'Ready to start',
-  empty: 'No tasks yet',
+  get empty() {
+    return tr('No tasks yet');
+  },
   done: 'Finished',
 };
 
@@ -679,7 +688,7 @@ export function groupProjectsByVision(
       label: v.title,
       color: visionHex(visionColorOf(v)),
       vision: v,
-      subtitle: `${items.length} project${items.length === 1 ? '' : 's'}`,
+      subtitle: `${items.length}${tr(' project' + (items.length === 1 ? '' : 's'))}`,
       projects: items,
     });
   }
@@ -687,9 +696,9 @@ export function groupProjectsByVision(
   if (orphan && orphan.length > 0) {
     groups.push({
       key: '__none',
-      label: 'No vision',
+      label: tr('No vision'),
       vision: null,
-      subtitle: `${orphan.length} project${orphan.length === 1 ? '' : 's'}`,
+      subtitle: `${orphan.length}${tr(' project' + (orphan.length === 1 ? '' : 's'))}`,
       projects: orphan,
     });
   }

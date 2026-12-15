@@ -11,6 +11,7 @@ import { ancestorsOf, type TreeIndex } from '@prisms/core';
 import type { AgendaTask } from '@prisms/ui';
 
 import { isUniversallyPinned, pinnedFirst } from './myday-lists';
+import { tr } from './terms';
 
 export type AgendaListKey = 'todo' | 'available' | 'all' | 'inbox' | `project:${string}`;
 
@@ -47,9 +48,13 @@ export interface AgendaLists {
 const EMPTY: Record<'todo' | 'available' | 'all' | 'inbox' | 'project', string> = {
   todo: 'Nothing to place.',
   available: 'Nothing available right now.',
-  all: 'No open tasks.',
+  get all() {
+    return tr('No open tasks.');
+  },
   inbox: 'Nothing unassigned.',
-  project: 'No open tasks in this project.',
+  get project() {
+    return tr('No open tasks in this project.');
+  },
 };
 
 /** What the list says when it has no rows. */
@@ -93,7 +98,7 @@ export function buildAgendaLists(
   const fixed: Record<'todo' | 'available' | 'all' | 'inbox', { label: string; rows: AgendaTask[] }> = {
     todo: { label: 'To schedule', rows: [...todo] },
     available: { label: 'All Available', rows: available },
-    all: { label: 'All tasks', rows: [...all] },
+    all: { label: tr('All tasks'), rows: [...all] },
     inbox: { label: 'Unassigned', rows: inbox },
   };
   const main: AgendaListOption[] = (Object.keys(fixed) as (keyof typeof fixed)[]).map((key) => ({

@@ -24,6 +24,7 @@ import type { DecisionBranch } from '@prisms/core';
 
 import type { RoadmapDecisionModel, RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
 import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
+import { tr } from './terms';
 
 // --- what lives in attributes ----------------------------------------------------
 
@@ -829,7 +830,7 @@ export function buildFlow(
       if (cap.count === 0)
         gaps.push({ key: `o:${cap.outcome.id}`, kind: 'outcome', id: cap.outcome.id, text: `“${cap.outcome.statement || cap.outcome.name}” has nothing delivering it` });
     for (const c of cards)
-      if (c.outcomeId === null) gaps.push({ key: `p:${c.id}`, kind: 'project', id: c.id, text: `“${c.title}” doesn’t deliver an outcome` });
+      if (c.outcomeId === null) gaps.push({ key: `p:${c.id}`, kind: 'project', id: c.id, text: `“${c.title}${tr('” doesn’t deliver an outcome')}` });
   }
 
   const decisions: FlowDecision[] = decDrafts;

@@ -87,6 +87,7 @@ import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
 import { useMeasuredWidth } from '../use-measured-width';
+import { tr } from '../terms';
 
 // The whole day: the grid scrolls (CalScroll) rather than leaving hours out.
 const GRID_START_HOUR = 0;
@@ -616,7 +617,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         return {
           id: entry.id,
           taskId: entry.task_id,
-          title: task?.title ?? 'Task',
+          title: task?.title ?? tr('Task'),
           startsAt,
           // `now` steps once a minute: a timer started since the last step has no length yet
           endsAt: asEpochMillis(Math.max(now, startsAt)),
@@ -1406,7 +1407,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
       <PageHead>
-        <h1>Agenda</h1>
+        <h1>{tr('Agenda')}</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
           const from = days[0] ?? '';
@@ -1641,7 +1642,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 className="px-cal-col-body"
                 data-testid={tid(`day-body-${col}`)}
                 style={{ height: bodyHeight }}
-                title={!live || drag || resize || draft ? undefined : 'Click or drag to add a task here'}
+                title={!live || drag || resize || draft ? undefined : tr('Click or drag to add a task here')}
                 onMouseDown={live ? (e) => startDraft(e, col, date) : undefined}
               >
                 {/* hour grid lines */}

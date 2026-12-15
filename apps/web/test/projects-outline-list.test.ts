@@ -212,11 +212,11 @@ describe('List', () => {
     // Write ch. 11: nothing before it, 90 of 180 minutes logged, unlocks Pick a title and Send manuscript
     expect(t('state', ids.t3.id)).toBe('Ready');
     expect(t('logged', ids.t3.id)).toBe('1.5h / 3h');
-    expect(t('links', ids.t3.id)).toBe('Unlocks 2');
+    expect(t('links', ids.t3.id)).toBe('Blocks 2'); // Technical words, the default profile
     // Pick a title waits on Write ch. 11; no estimate, nothing logged
     expect(t('state', ids.t4.id)).toBe('Blocked');
     expect(t('logged', ids.t4.id)).toBe('–');
-    expect(t('links', ids.t4.id)).toBe('Waits on 1');
+    expect(t('links', ids.t4.id)).toBe('Depends on 1');
     // Outline is done: what it waited on (Harbour visit) is done too, so it waits on nothing
     expect(t('state', ids.t2.id)).toBe('Done');
     expect(t('links', ids.t2.id)).toBe('');

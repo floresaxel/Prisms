@@ -120,6 +120,7 @@ import { useOpenSet } from './useOpenSet';
 import { VisionMark } from './VisionMark';
 import { edgePan, useZoomPan } from './zoomPan';
 import { ZoomStage } from './ZoomStage';
+import { tr } from '../terms';
 
 export type OtherView = Exclude<RoadmapView, 'flow'>;
 /** The dock's view switch: the builder first, then the read-only views. (Outline and
@@ -190,7 +191,7 @@ type Drag =
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
 /** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
 const OUTCOME_TRACE = 'outcome:';
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n: number, w: string) => tr(`${n} ${w}${n === 1 ? '' : 's'}`);
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
 /** Where `pentagonPath` (circumradius 1, centred) lands in the door's viewBox: over
@@ -253,7 +254,7 @@ function Route({ id, kind, crit, children }: { id: string; kind: LinkKind; crit?
 function insideOf(c: FlowCard): string {
   const groups = c.project.shape.children.filter((x) => x.node.node_type !== 'task').length;
   const tasks = c.project.shape.children.length - groups;
-  return [groups > 0 && plural(groups, 'task group'), tasks > 0 && plural(tasks, 'task')].filter(Boolean).join(' and ');
+  return [groups > 0 && plural(groups, tr('task group')), tasks > 0 && plural(tasks, 'task')].filter(Boolean).join(' and ');
 }
 function VisionDoor({ size }: { size: number }) {
   return (
@@ -659,7 +660,7 @@ export function RoadmapFlow({
       const all = traceFrom(model, delivers);
       const edges = new Set(model.edges.filter((e) => all.edges.has(e.id) && keep(e.predecessor_id) && keep(e.successor_id)).map((e) => e.id));
       const lit = new Set([...litIds(model, all)].filter(keep));
-      const name = o.name || 'Outcome';
+      const name = o.name || tr('Outcome');
       return {
         edges,
         lit,
@@ -737,9 +738,9 @@ export function RoadmapFlow({
 
   // --- writes --------------------------------------------------------------------------
   const saveOutcomes = (next: readonly FlowOutcome[]) =>
-    safe('save the outcomes', () => writeAttrs(roadmap.id, withOutcomes(attrsOf(roadmap.id, roadmap.attributes), next)));
+    safe(tr('save the outcomes'), () => writeAttrs(roadmap.id, withOutcomes(attrsOf(roadmap.id, roadmap.attributes), next)));
   const saveMilestones = (next: readonly RoadmapMilestone[]) =>
-    safe('save the milestones', () => writeAttrs(roadmap.id, withRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes), next)));
+    safe(tr('save the milestones'), () => writeAttrs(roadmap.id, withRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes), next)));
   /** A milestone as it stands: the one being made, or as last written. */
   const msNow = (id: string) => (msDraft?.m.id === id ? msDraft.m : milestonesNow().find((m) => m.id === id));
   /**
@@ -750,7 +751,7 @@ export function RoadmapFlow({
   const addMilestone = async (members: readonly string[] = []) => {
     const m: RoadmapMilestone = {
       id: actions.newId(),
-      name: 'New milestone',
+      name: tr('New milestone'),
       blocking: true,
       projectIds: [...members],
       afterIds: [],
@@ -784,7 +785,7 @@ export function RoadmapFlow({
   const msPickProject = (id: string, mode: 'in' | 'after', pid: string) => {
     const cur = msNow(id);
     if (!cur) return;
-    const name = `“${cur.name || 'this milestone'}”`;
+    const name = `“${cur.name || tr('this milestone')}”`;
     if (mode === 'in') {
       if (cur.afterIds.includes(pid)) return say(`“${title(pid)}” comes after ${name}, so it can’t be in it too.`);
       const has = cur.projectIds.includes(pid);
@@ -825,8 +826,8 @@ export function RoadmapFlow({
     if (!cur) return;
     const back = cur.chosen ? cur.archivedIds.length : 0;
     const msg = back
-      ? `Delete the decision ${decName(cur)}? The ${plural(back, 'project')} it archived come back to the roadmap.`
-      : `Delete the decision ${decName(cur)}? Its projects stay untouched.`;
+      ? `Delete the decision ${decName(cur)}? The ${plural(back, 'project')}${tr(' it archived come back to the roadmap.')}`
+      : `Delete the decision ${decName(cur)}${tr('? Its projects stay untouched.')}`;
     if (!actions.confirm(msg)) return;
     // (what it archived can only come back through it: if that fails, it stays)
     if (cur.chosen && !(await reopenDecision(id, true))) return;
@@ -894,8 +895,8 @@ export function RoadmapFlow({
       return say(`“${title(pid)}” now starts “${branchName(cur, b)}”.`);
     }
     const from = cur.fromIds.map((f) => card(f)).find((c) => c !== undefined);
-    const nid = await safe('add the project', () =>
-      actions.createProject({ title: 'New project', ...(from?.outcomeId ? { attributes: withExtras({}, { outcomeId: from.outcomeId }) } : {}) }),
+    const nid = await safe(tr('add the project'), () =>
+      actions.createProject({ title: tr('New project'), ...(from?.outcomeId ? { attributes: withExtras({}, { outcomeId: from.outcomeId }) } : {}) }),
     );
     if (!nid) return;
     const fresh = decisionsNow().find((d) => d.id === id) ?? cur;
@@ -915,7 +916,7 @@ export function RoadmapFlow({
     const names = losing.map(title).filter(Boolean);
     const other = branchName(cur, otherBranch(b));
     const msg = losing.length
-      ? `Go with “${branchName(cur, b)}”? ${plural(losing.length, 'project')} only on “${other}” (${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''}) will be archived with all ${losing.length === 1 ? 'its' : 'their'} tasks and hidden from the roadmap. Reopening the decision brings ${losing.length === 1 ? 'it' : 'them'} back.`
+      ? `Go with “${branchName(cur, b)}”? ${plural(losing.length, 'project')} only on “${other}” (${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''}) will be archived with all ${losing.length === 1 ? 'its' : 'their'}${tr(' tasks and hidden from the roadmap. Reopening the decision brings ')}${losing.length === 1 ? 'it' : 'them'} back.`
       : `Go with “${branchName(cur, b)}”? Nothing is only on “${other}”, so nothing is archived.`;
     if (!actions.confirm(msg)) return;
     // the command writes the roadmap's attributes itself: what this view last wrote is stale now
@@ -939,7 +940,7 @@ export function RoadmapFlow({
     });
     written.current.delete(roadmap.id);
     if (!ok) return false;
-    if (!quiet) say(`${decName(cur)} is open again${cur.archivedIds.length ? `: ${plural(cur.archivedIds.length, 'project')} back on the roadmap` : ''}.`);
+    if (!quiet) say(`${decName(cur)} is open again${cur.archivedIds.length ? `: ${plural(cur.archivedIds.length, 'project')}${tr(' back on the roadmap')}` : ''}.`);
     return true;
   };
   const pickDecision = (id: string) => {
@@ -953,27 +954,27 @@ export function RoadmapFlow({
     await patchMilestone(id, { blocking: nextBlocking });
     say(
       nextBlocking
-        ? `“${cur.name || 'Milestone'}” now blocks downstream items until complete.`
-        : `“${cur.name || 'Milestone'}” is now a non-blocking checkpoint.`,
+        ? `“${cur.name || tr('Milestone')}” now blocks downstream items until complete.`
+        : `“${cur.name || tr('Milestone')}” is now a non-blocking checkpoint.`,
     );
   };
   const deleteMilestone = async (id: string) => {
     const cur = milestonesNow().find((m) => m.id === id);
     if (!cur) return;
-    if (!actions.confirm(`Delete milestone “${cur.name || 'Untitled milestone'}”? Its projects stay untouched.`)) return;
+    if (!actions.confirm(`${tr('Delete milestone “')}${cur.name || tr('Untitled milestone')}${tr('”? Its projects stay untouched.')}`)) return;
     await saveMilestones(withoutMilestone(id));
     if (sel.kind === 'milestone' && sel.id === id) clearSel();
   };
   const setExtras = (id: string, patch: Parameters<typeof withExtras>[1]) => {
     const c = card(id);
     if (!c) return Promise.resolve(undefined);
-    return safe('save the project', () => writeAttrs(id, withExtras(attrsOf(id, c.project.node.attributes), patch)));
+    return safe(tr('save the project'), () => writeAttrs(id, withExtras(attrsOf(id, c.project.node.attributes), patch)));
   };
   /** Flag a project as on the critical path (or not): it and all it waits on glow. */
   const setCritical = (id: string, on: boolean) => {
     const c = card(id);
     if (!c) return Promise.resolve(undefined);
-    return safe('flag the project', () => writeAttrs(id, withCritical(attrsOf(id, c.project.node.attributes), on)));
+    return safe(tr('flag the project'), () => writeAttrs(id, withCritical(attrsOf(id, c.project.node.attributes), on)));
   };
   const place = (id: string, spot: Point) => {
     const p = { x: Math.max(8, snap(spot.x)), y: Math.max(8, snap(spot.y)) };
@@ -1000,7 +1001,7 @@ export function RoadmapFlow({
   };
   /** A project's dot dropped on an outcome: the project now delivers it. */
   const deliverByLink = async (id: string, outcomeId: string) => {
-    const name = `“${outcomeById(outcomeId)?.name || 'that outcome'}”`;
+    const name = `“${outcomeById(outcomeId)?.name || tr('that outcome')}”`;
     if ((card(id)?.outcomeId ?? null) === outcomeId) return say(`“${title(id)}” already delivers ${name}.`);
     await setOutcome(id, outcomeId);
     say(`“${title(id)}” now delivers ${name}.`);
@@ -1018,7 +1019,7 @@ export function RoadmapFlow({
     if (!l.edge) return;
     await safe('remove the link', () => actions.deleteLink(l.edge!.id));
     if (sel.kind === 'link' && sel.key === linkKey(l)) clearSel();
-    say(l.inner ? `Removed. ${title(l.to)} still waits on ${title(l.from)} through their tasks.` : `${title(l.to)} no longer waits on ${title(l.from)}.`);
+    say(l.inner ? `Removed. ${title(l.to)} still waits on ${title(l.from)}${tr(' through their tasks.')}` : `${title(l.to)} no longer waits on ${title(l.from)}.`);
   };
   const setLinkKind = async (l: RoadmapLink, kind: LinkKind) => {
     if (!l.edge || l.edge.edge_type === kind) return;
@@ -1039,8 +1040,8 @@ export function RoadmapFlow({
   };
   const addProject = async (opts: { outcomeId?: string | null; after?: string; before?: string; at?: Point; inline?: boolean } = {}) => {
     const outcomeId = opts.outcomeId ?? null;
-    const id = await safe('add the project', () =>
-      actions.createProject({ title: 'New project', ...(outcomeId ? { attributes: withExtras({}, { outcomeId }) } : {}) }),
+    const id = await safe(tr('add the project'), () =>
+      actions.createProject({ title: tr('New project'), ...(outcomeId ? { attributes: withExtras({}, { outcomeId }) } : {}) }),
     );
     if (!id) return;
     if (opts.after) await safe('link it', () => actions.createLink(opts.after!, id, 'FS'));
@@ -1061,13 +1062,13 @@ export function RoadmapFlow({
     });
   const deleteProjects = async (ids: readonly string[]) => {
     if (ids.length === 0) return;
-    const what = ids.length === 1 ? `“${title(ids[0]!)}”` : `${ids.length} projects`;
-    if (!actions.confirm(`Delete ${what}? Everything inside ${ids.length === 1 ? 'it' : 'them'} — task groups and tasks — goes too.`)) return;
-    for (const id of ids) await safe('delete the project', () => actions.deleteProject(id));
+    const what = ids.length === 1 ? `“${title(ids[0]!)}”` : `${ids.length}${tr(' projects')}`;
+    if (!actions.confirm(`Delete ${what}? Everything inside ${ids.length === 1 ? 'it' : 'them'}${tr(' — task groups and tasks — goes too.')}`)) return;
+    for (const id of ids) await safe(tr('delete the project'), () => actions.deleteProject(id));
     clearSel();
   };
   const addOutcome = async (members: readonly string[] = []) => {
-    const o: FlowOutcome = { id: actions.newId(), name: 'New outcome', statement: '', measure: '' };
+    const o: FlowOutcome = { id: actions.newId(), name: tr('New outcome'), statement: '', measure: '' };
     await saveOutcomes([...outcomesNow(), o]);
     for (const id of members) await setExtras(id, { outcomeId: o.id });
     setMulti([]);
@@ -1088,7 +1089,7 @@ export function RoadmapFlow({
   const deleteOutcome = async (id: string) => {
     const o = outcomeById(id);
     const n = flow.cards.filter((c) => c.outcomeId === id).length;
-    if (n > 0 && !actions.confirm(`Remove the outcome “${o?.name || 'Outcome'}”? Its ${plural(n, 'project')} stay, delivering no outcome.`)) return;
+    if (n > 0 && !actions.confirm(`${tr('Remove the outcome “')}${o?.name || tr('Outcome')}”? Its ${plural(n, 'project')}${tr(' stay, delivering no outcome.')}`)) return;
     await saveOutcomes(outcomesNow().filter((x) => x.id !== id));
     clearSel();
   };
@@ -1138,7 +1139,7 @@ export function RoadmapFlow({
           return t ? { ...q, x: t.x, y: t.y } : q;
         }),
       );
-    say('Lined up like Structured: one row per outcome, one column per phase.');
+    say(tr('Lined up like Structured: one row per outcome, one column per phase.'));
   };
 
   // --- inline rename (free flow) ----------------------------------------------------------
@@ -1185,7 +1186,7 @@ export function RoadmapFlow({
       });
     writeFlowLayout(l);
     dragRef.current = null;
-    say(l === 'free' ? 'Free flow: groups are your outcomes. Move anything; the order still comes from the links.' : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
+    say(l === 'free' ? tr('Free flow: groups are your outcomes. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
   };
 
   // --- milestones as gates (Structured) ------------------------------------------------------
@@ -1613,7 +1614,7 @@ export function RoadmapFlow({
       }
       if (!picking) pick(d.id);
       void setOutcome(d.id, target).then(() =>
-        say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || 'that outcome'}”.` : `“${title(d.id)}” no longer delivers an outcome.`),
+        say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || tr('that outcome')}”.` : `“${title(d.id)}${tr('” no longer delivers an outcome.')}`),
       );
       return;
     }
@@ -1626,7 +1627,7 @@ export function RoadmapFlow({
       return;
     }
     if (d.kind === 'dlink') {
-      if (d.moved && !d.over && layout === 'structured') return say('Drop the path’s dot on the project it starts, or click it for a new one.');
+      if (d.moved && !d.over && layout === 'structured') return say(tr('Drop the path’s dot on the project it starts, or click it for a new one.'));
       // a click adds a new project on the path, beside the diamond (in Free flow, where it was let go)
       const q = free.dec.get(d.id);
       const at = d.moved ? { x: p.x - 12, y: p.y - F.H / 2 } : q && { x: q.x + F.COLP, y: q.y + (d.branch === 'a' ? -F.ROW / 2 : F.ROW / 2) };
@@ -1645,7 +1646,7 @@ export function RoadmapFlow({
         return boardPick(d.id);
       }
       const over = sCardAt(p);
-      if (!over || over.id === d.id) return say('Drop the dot on another project to link them, on a decision, or on an outcome for it to deliver.');
+      if (!over || over.id === d.id) return say(tr('Drop the dot on another project to link them, on a decision, or on an outcome for it to deliver.'));
       void (d.side === 'r' ? addLink(d.id, over.id) : addLink(over.id, d.id));
       return;
     }
@@ -1768,10 +1769,10 @@ export function RoadmapFlow({
       const target = d.over ?? (own?.whole ? c.outcomeId : null);
       if (target !== c.outcomeId) {
         await setExtras(id, { outcomeId: target });
-        note = target ? `now delivers “${outcomeById(target)?.name || 'that outcome'}”` : `no longer delivers “${outcomeById(c.outcomeId)?.name || 'its outcome'}”`;
+        note = target ? `now delivers “${outcomeById(target)?.name || tr('that outcome')}”` : `no longer delivers “${outcomeById(c.outcomeId)?.name || tr('its outcome')}”`;
       }
     }
-    if (note) say(`${d.ids.length === 1 ? `“${title(d.ids[0]!)}”` : `${d.ids.length} projects:`} ${note}.`);
+    if (note) say(`${d.ids.length === 1 ? `“${title(d.ids[0]!)}”` : `${d.ids.length}${tr(' projects:')}`} ${note}.`);
   };
 
   // keyboard
@@ -1996,8 +1997,8 @@ export function RoadmapFlow({
               className={`px-rf-dec-port px-rf-dec-port--${br}${dec.chosen === br ? ' px-rf-dec-port--took' : ''}`}
               data-testid={`rf-dec-port-${br}-${dec.id}`}
               style={{ left: port[br].x, top: port[br].y }}
-              aria-label={`${branchName(dec, br)}: drag onto the project it starts, or click to add one`}
-              title={`${branchName(dec, br)} — drag onto the project it starts, or click to add one`}
+              aria-label={`${branchName(dec, br)}${tr(': drag onto the project it starts, or click to add one')}`}
+              title={`${branchName(dec, br)}${tr(' — drag onto the project it starts, or click to add one')}`}
               onPointerDown={(e) => decPortDown(e, dec.id, br)}
             >
               {dec.chosen === br ? <Ic name="check" /> : br.toUpperCase()}
@@ -2122,7 +2123,7 @@ export function RoadmapFlow({
           </svg>
           {sflow.caps.length > 0 && (
             <div className="px-rf-step-h" style={{ left: capX, top: 14 - offY }}>
-              Outcomes
+              {tr('Outcomes')}
               <span>
                 {flow.caps.filter((c) => c.count > 0 && c.done === c.count).length} of {flow.caps.length} true
               </span>
@@ -2156,7 +2157,7 @@ export function RoadmapFlow({
                 <path className="px-rf-cap-halo" d={CAP_SHAPE} />
                 <path className="px-rf-cap-edge" d={CAP_SHAPE} />
               </svg>
-              <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</span>
+              <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || tr('Untitled outcome')}</span>
               <span className="px-rf-cap-meta">
                 {c.count === 0 && <Warn size={11} />}
                 {c.count ? `${c.done} of ${c.count} done` : 'Nothing delivers this'}
@@ -2169,11 +2170,11 @@ export function RoadmapFlow({
             data-testid="rf-vision"
             data-glide="vision"
             style={{ left: sflow.thX + dx, top: sflow.thTop, height: thH }}
-            aria-label={`The vision: ${vision?.title ?? ''}`}
+            aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`}
             onClick={openRoadmap}
           >
             <VisionDoor size={16} />
-            <span className="px-rf-threshold-label">Vision</span>
+            <span className="px-rf-threshold-label">{tr('Vision')}</span>
             <span className="px-rf-threshold-floor" />
           </button>
         </div>
@@ -2218,7 +2219,7 @@ export function RoadmapFlow({
                   className={`px-rf-gate-flag${sel.kind === 'milestone' && sel.id === g.m.id ? ' px-rf-gate-flag--sel' : ''}${g.m.currentlyBlocking ? ' px-rf-gate-flag--block' : ''}${g.m.satisfied ? ' px-rf-gate-flag--done' : ''}`}
                   data-testid={`rf-gate-${g.m.id}`}
                   style={{ left: g.x, top: 34 + g.stack * GATE_STACK - offY }}
-                  title={`${g.m.name || 'Untitled milestone'} · ${g.m.totalCount ? `${g.m.completedCount}/${g.m.totalCount} done` : 'no projects'}${g.m.blocking ? ' · blocks what comes after' : ' · checkpoint'}`}
+                  title={`${g.m.name || tr('Untitled milestone')} · ${g.m.totalCount ? `${g.m.completedCount}/${g.m.totalCount} done` : tr('no projects')}${g.m.blocking ? ' · blocks what comes after' : ' · checkpoint'}`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => {
                     setSel({ kind: 'milestone', id: g.m.id });
@@ -2226,7 +2227,7 @@ export function RoadmapFlow({
                   }}
                 >
                   <Ic name="flag" />
-                  <span>{g.m.name || 'Untitled milestone'}</span>
+                  <span>{g.m.name || tr('Untitled milestone')}</span>
                 </button>
               ))}
               {sflow.lanes.map((l) => (
@@ -2244,7 +2245,7 @@ export function RoadmapFlow({
                     ) : (
                       hasOutcomes && <Warn size={11} />
                     )}
-                    {l.outcome ? l.outcome.name || 'Outcome' : hasOutcomes ? 'Not delivering an outcome' : 'Projects'}
+                    {l.outcome ? l.outcome.name || tr('Outcome') : hasOutcomes ? tr('Not delivering an outcome') : tr('Projects')}
                   </span>
                 </div>
               ))}
@@ -2278,7 +2279,7 @@ export function RoadmapFlow({
                     style={{ left: S.X0, top: c.y, width: sflow.pitch + S.W }}
                     onClick={() => void addProject({ outcomeId: c.outcome.id })}
                   >
-                    <Ic name="plus" /> Add the first project for this outcome
+                    <Ic name="plus" /> {tr('Add the first project for this outcome')}
                   </button>
                 ))}
               {sflow.cards.map((c) => (
@@ -2491,13 +2492,13 @@ export function RoadmapFlow({
                     onPointerDown={(e) => fGroupDown(e, g.o.id, true)}
                   >
                     {editing?.kind === 'outcome' && editing.id === g.o.id ? (
-                      editInput(g.o.id, 'outcome', 'px-rf-group-input', 'Outcome name', 'Name this outcome')
+                      editInput(g.o.id, 'outcome', 'px-rf-group-input', tr('Outcome name'), tr('Name this outcome'))
                     ) : (
                       <button
                         type="button"
                         className="px-rf-group-head"
                         aria-pressed={isSel}
-                        aria-label={`Outcome ${g.o.name}. Drag to move, double-click to rename.`}
+                        aria-label={`${tr('Outcome ')}${g.o.name}. Drag to move, double-click to rename.`}
                         onPointerDown={(e) => fGroupDown(e, g.o.id)}
                         onClick={(e) => {
                           if (e.detail === 0) setSel({ kind: 'outcome', id: g.o.id });
@@ -2506,14 +2507,14 @@ export function RoadmapFlow({
                         <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true" className="px-rf-grip">
                           <circle cx="2.5" cy="2" r="1.2" /><circle cx="7.5" cy="2" r="1.2" /><circle cx="2.5" cy="6" r="1.2" /><circle cx="7.5" cy="6" r="1.2" /><circle cx="2.5" cy="10" r="1.2" /><circle cx="7.5" cy="10" r="1.2" />
                         </svg>
-                        <span>{g.o.name || 'Outcome'}</span>
+                        <span>{g.o.name || tr('Outcome')}</span>
                         {g.o.statement && <span className="px-rf-group-t">· {g.o.statement}</span>}
                         <span className="px-rf-group-n">{g.count ? `${g.done}/${g.count}` : ''}</span>
                       </button>
                     )}
                     {g.empty && (
                       <span className="px-rf-group-empty">
-                        <Warn /> Nothing delivers this yet. Drop projects here.
+                        <Warn /> {tr('Nothing delivers this yet. Drop projects here.')}
                       </span>
                     )}
                   </div>
@@ -2568,14 +2569,14 @@ export function RoadmapFlow({
                     <div className="px-rf-vdoor-frame" />
                     <div className="px-rf-vdoor-fill">
                       <VisionDoor size={22} />
-                      <span className="px-rf-eyebrow">Vision</span>
-                      <span className="px-rf-vdoor-text">{vision?.title ?? 'No vision'}</span>
+                      <span className="px-rf-eyebrow">{tr('Vision')}</span>
+                      <span className="px-rf-vdoor-text">{vision?.title ?? tr('No vision')}</span>
                       <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
                       <span style={{ flex: '1 1 auto' }} />
-                      <span className="px-rf-vdoor-meta">Every outcome group feeds the vision</span>
+                      <span className="px-rf-vdoor-meta">{tr('Every outcome group feeds the vision')}</span>
                     </div>
                     <div className="px-rf-vdoor-floor" />
-                    <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`The vision: ${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
+                    <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
                   </div>
                   </>
                 )}
@@ -2610,7 +2611,7 @@ export function RoadmapFlow({
                   >
                     {msTick(c.id)}
                     {editing?.kind === 'project' && editing.id === c.id ? (
-                      editInput(c.id, 'project', 'px-rf-finput', 'Project name', 'Name this project')
+                      editInput(c.id, 'project', 'px-rf-finput', tr('Project name'), tr('Name this project'))
                     ) : (
                       <button
                         type="button"
@@ -2630,17 +2631,17 @@ export function RoadmapFlow({
                           <Door state={c.state} pct={c.pct} />
                           <span>{c.meta}</span>
                           {hasOutcomes && !c.leads && (
-                            <span className="px-rf-dead" title="Doesn’t deliver an outcome or lead to one">
+                            <span className="px-rf-dead" title={tr('Doesn’t deliver an outcome or lead to one')}>
                               <Warn size={10} /> dead end
                             </span>
                           )}
                         </span>
                       </button>
                     )}
-                    <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`Add a project before ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'l', 'flink')}>
+                    <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`${tr('Add a project before ')}${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'l', 'flink')}>
                       <Ic name="plus" />
                     </button>
-                    <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`Add a project after ${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'r', 'flink')}>
+                    <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`${tr('Add a project after ')}${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'r', 'flink')}>
                       <Ic name="plus" />
                     </button>
                   </div>
@@ -2662,7 +2663,7 @@ export function RoadmapFlow({
                       </button>
                     </>
                   )}
-                  {!chipLink.link.edge && <span className="px-rf-chip-note">via tasks</span>}
+                  {!chipLink.link.edge && <span className="px-rf-chip-note">{tr('via tasks')}</span>}
                 </div>
               )}
               {marquee && <div className="px-rf-marquee" style={marquee} />}
@@ -2833,7 +2834,7 @@ export function RoadmapFlow({
       {/* the board, or another view of the roadmap, edge to edge */}
       <section
         className="px-cv-stage"
-        aria-label="Roadmap builder"
+        aria-label={tr('Roadmap builder')}
         data-testid="rm-views"
         data-view={view}
         ref={stageRef}
@@ -2856,18 +2857,18 @@ export function RoadmapFlow({
         <div className="px-cv-empty">
           <div>
             <VisionDoor size={30} />
-            <h3>{hasOutcomes ? 'Now, what delivers each outcome?' : 'Start with what has to be true'}</h3>
+            <h3>{hasOutcomes ? tr('Now, what delivers each outcome?') : 'Start with what has to be true'}</h3>
             <p data-testid="rm-no-projects">
-              This roadmap has no projects yet. {hasOutcomes ? 'Add the projects that make each outcome true; the order comes from the links between them.' : 'Name the few outcomes it has to make true, then add the projects that deliver each one.'}
+              {tr('This roadmap has no projects yet.')} {hasOutcomes ? tr('Add the projects that make each outcome true; the order comes from the links between them.') : tr('Name the few outcomes it has to make true, then add the projects that deliver each one.')}
             </p>
             <div className="px-cv-empty-row">
               {!hasOutcomes && (
                 <button type="button" className="px-cv-btn" onClick={() => void addOutcome()}>
-                  <Ic name="target" /> Outcome
+                  <Ic name="target" /> {tr('Outcome')}
                 </button>
               )}
               <button type="button" className="px-cv-btn px-cv-btn--ink" onClick={addProjectFromDock}>
-                <Ic name="plus" /> Project
+                <Ic name="plus" /> {tr('Project')}
               </button>
             </div>
           </div>
@@ -2884,14 +2885,14 @@ export function RoadmapFlow({
             data-testid="rm-switch"
             aria-haspopup="dialog"
             aria-expanded={pop === 'switch'}
-            title="Switch roadmap"
+            title={tr('Switch roadmap')}
             disabled={!switcher}
             onClick={() => togglePop('switch')}
           >
             {visionColor && <VisionMark hex={visionColor.hex} color={visionColor.name} testId="rm-vision-swatch" />}
             <span className="px-cv-rm-t">
               <small>
-                <span data-testid="rm-vision-name">{vision ? vision.title : 'No vision'}</span>
+                <span data-testid="rm-vision-name">{vision ? vision.title : tr('No vision')}</span>
                 {horizon ? ` · ${horizon}` : ''}
               </small>
               <b data-testid="rm-name">{roadmapName}</b>
@@ -2901,14 +2902,14 @@ export function RoadmapFlow({
           switcher?.(() => setPop(null)),
           'px-cv-pop--switch',
         )}
-        <span className="px-cv-pct" data-testid="rm-pct" title="Tasks done across the roadmap">
+        <span className="px-cv-pct" data-testid="rm-pct" title={tr('Tasks done across the roadmap')}>
           <Door state={model.pct >= 100 ? 'done' : 'now'} pct={model.pct} size={14} />
           {model.pct}%
         </span>
         {menu &&
           popWrap(
             'menu',
-            <button type="button" className="px-cv-ib" data-testid="rm-menu" aria-haspopup="menu" aria-expanded={pop === 'menu'} aria-label={`Options for ${roadmapName}`} title="Roadmap options" onClick={() => togglePop('menu')}>
+            <button type="button" className="px-cv-ib" data-testid="rm-menu" aria-haspopup="menu" aria-expanded={pop === 'menu'} aria-label={`Options for ${roadmapName}`} title={tr('Roadmap options')} onClick={() => togglePop('menu')}>
               <Ic name="dots" />
             </button>,
             <div className="px-cv-menu" role="menu">
@@ -2925,11 +2926,11 @@ export function RoadmapFlow({
 
       {/* top right: whether it reaches its vision */}
       <div className="px-cv-isl px-cv-status">
-        <button type="button" className="px-cv-truth" data-testid="rf-outcomes" title="This roadmap is done when every outcome is true" onClick={toggleRoadmap}>
+        <button type="button" className="px-cv-truth" data-testid="rf-outcomes" title={tr('This roadmap is done when every outcome is true')} onClick={toggleRoadmap}>
           {flow.caps.length > 0 && (
             <span className="px-cv-pents">
               {flow.caps.map((c) => (
-                <span key={c.outcome.id} data-testid={`rf-ochip-${c.outcome.id}`} title={c.outcome.statement || c.outcome.name || 'Untitled outcome'}>
+                <span key={c.outcome.id} data-testid={`rf-ochip-${c.outcome.id}`} title={c.outcome.statement || c.outcome.name || tr('Untitled outcome')}>
                   <ORing frac={c.count ? c.done / c.count : 0} warn={c.count === 0} />
                 </span>
               ))}
@@ -2941,7 +2942,7 @@ export function RoadmapFlow({
                 <b>{truth}</b> of {plural(outcomes.length, 'outcome')} true
               </>
             ) : (
-              'No outcomes yet'
+              tr('No outcomes yet')
             )}
           </span>
         </button>
@@ -2959,7 +2960,7 @@ export function RoadmapFlow({
             <b data-testid="rm-step-count">{flow.maxStep}</b>{flow.maxStep === 1 ? 'phase' : 'phases'}
           </span>
           <span>
-            <b data-testid="rm-project-count">{flow.cards.length}</b>projects
+            <b data-testid="rm-project-count">{flow.cards.length}</b>{tr('projects')}
           </span>
           <span>
             <b>{doneCount}</b>done
@@ -2987,11 +2988,11 @@ export function RoadmapFlow({
               <span>{flow.gaps.length}</span>
               <span className="px-sr-only">{flow.gaps.length === 1 ? 'warning' : 'warnings'}</span>
             </button>,
-            <div id="rf-gaps-menu" className="px-cv-warnpop" role="dialog" aria-label="Roadmap warnings" data-testid="rf-gaps-menu">
+            <div id="rf-gaps-menu" className="px-cv-warnpop" role="dialog" aria-label={tr('Roadmap warnings')} data-testid="rf-gaps-menu">
               <div className="px-cv-warnpop-h">
                 <Warn size={14} />
                 <span>
-                  <b>{plural(flow.gaps.length, 'gap')}</b> between this roadmap and its vision
+                  <b>{plural(flow.gaps.length, 'gap')}</b> {tr('between this roadmap and its vision')}
                 </span>
               </div>
               {flow.gaps.map((g) => (
@@ -3007,7 +3008,7 @@ export function RoadmapFlow({
                 >
                   {g.kind === 'outcome' ? <ORing frac={0} warn /> : <Door state={card(g.id)?.state ?? 'ready'} pct={card(g.id)?.pct ?? 0} size={12} />}
                   <span>{g.text}</span>
-                  <span className="px-cv-warnact">{g.kind === 'outcome' ? 'Add a project' : 'Assign'}</span>
+                  <span className="px-cv-warnact">{g.kind === 'outcome' ? tr('Add a project') : 'Assign'}</span>
                 </button>
               ))}
             </div>,
@@ -3027,24 +3028,24 @@ export function RoadmapFlow({
               pressed: allOpen && openable.length > 0,
               disabled: view !== 'flow' || layout !== 'structured' || openable.length === 0,
               onClick: () => (allOpen ? openSet.clear() : openSet.setAll(openable)),
-              note: layout === 'structured' ? 'Show every project’s task groups and tasks in place.' : 'Only in Structured.',
+              note: layout === 'structured' ? tr('Show every project’s task groups and tasks in place.') : 'Only in Structured.',
             })}
-            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: 'Line it all up like Structured: a row per outcome, a column per phase.' })}
+            {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: tr('Line it all up like Structured: a row per outcome, a column per phase.') })}
             <div className="px-cv-msep" />
             {menuItem({ id: 'rf-minimap', icon: 'minimap', label: 'Minimap', pressed: mmOn, disabled: view !== 'flow', onClick: () => setMmOn(!mmOn) })}
           </div>,
           'px-cv-pop--end',
         )}
-        <button type="button" className="px-cv-ib" data-testid="rf-details" aria-pressed={sel.kind === 'roadmap'} aria-label="Roadmap details" title="Roadmap details" onClick={toggleRoadmap}>
+        <button type="button" className="px-cv-ib" data-testid="rf-details" aria-pressed={sel.kind === 'roadmap'} aria-label={tr('Roadmap details')} title={tr('Roadmap details')} onClick={toggleRoadmap}>
           <Ic name="panel" />
         </button>
         {/* the stats open the island in place onto the roadmap's progress (mockup B's bar) */}
         <div id="rm-progress" className="px-cv-prog" data-testid="rm-progress" aria-hidden={!progOpen} inert={!progOpen}>
           <div className="px-cv-prog-in">
             <div className="px-cv-prog-top">
-              <b data-testid="rm-progress-pct">{model.pct}%</b> of tasks done
+              <b data-testid="rm-progress-pct">{model.pct}%</b> {tr('of tasks done')}
               <span>
-                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'phase' : 'phases'} to the vision
+                <b>{flow.maxStep}</b> {flow.maxStep === 1 ? 'phase' : 'phases'} {tr('to the vision')}
               </span>
             </div>
             <div className="px-cv-prog-bar">
@@ -3069,7 +3070,7 @@ export function RoadmapFlow({
       {/* the dock: how you look at it, and what you add */}
       <div className="px-cv-isl px-cv-dock">
         {renderView && (
-          <div className="px-cv-seg px-cv-views" role="radiogroup" aria-label="Roadmap view">
+          <div className="px-cv-seg px-cv-views" role="radiogroup" aria-label={tr('Roadmap view')}>
             {VIEW_TABS.map((v) => (
               <button key={v.value} type="button" role="radio" aria-checked={view === v.value} data-testid={`rm-view-${v.value}`} title={v.label} onClick={() => setView(v.value)}>
                 <Ic name={v.icon} />
@@ -3084,7 +3085,7 @@ export function RoadmapFlow({
             <div className="px-cv-seg px-cv-seg--ic" role="radiogroup" aria-label="Flow layout">
               {(
                 [
-                  ['structured', 'Structured: rows are outcomes, the phases come from the links', 'flow'],
+                  ['structured', tr('Structured: rows are outcomes, the phases come from the links'), 'flow'],
                   ['free', 'Free flow: move, group and relink by hand', 'freeflow'],
                 ] as const
               ).map(([value, label, icon]) => (
@@ -3096,14 +3097,14 @@ export function RoadmapFlow({
           </>
         )}
         <span className="px-cv-div" />
-        <button type="button" className="px-cv-btn px-cv-btn--ink" data-testid="rf-add-project" title="New project (P)" onClick={addProjectFromDock}>
-          <Ic name="plus" /> Project
+        <button type="button" className="px-cv-btn px-cv-btn--ink" data-testid="rf-add-project" title={tr('New project (P)')} onClick={addProjectFromDock}>
+          <Ic name="plus" /> {tr('Project')}
         </button>
-        <button type="button" className="px-cv-btn" data-testid="rf-add-outcome" title={multiOn ? 'Group them as an outcome (O)' : 'New outcome (O)'} onClick={() => void addOutcome(multiOn ? multi : [])}>
-          <Ic name="target" /> <span>{multiOn ? 'Group as outcome' : 'Outcome'}</span>
+        <button type="button" className="px-cv-btn" data-testid="rf-add-outcome" title={multiOn ? tr('Group them as an outcome (O)') : tr('New outcome (O)')} onClick={() => void addOutcome(multiOn ? multi : [])}>
+          <Ic name="target" /> <span>{multiOn ? tr('Group as outcome') : tr('Outcome')}</span>
         </button>
-        <button type="button" className="px-cv-btn" data-testid="rf-add-milestone" title={multiOn ? 'Group them as a milestone (M)' : 'New milestone (M)'} onClick={() => void addMilestone(multiOn ? multi : [])}>
-          <Ic name="flag" /> <span>{multiOn ? 'Group as milestone' : 'Milestone'}</span>
+        <button type="button" className="px-cv-btn" data-testid="rf-add-milestone" title={multiOn ? tr('Group them as a milestone (M)') : tr('New milestone (M)')} onClick={() => void addMilestone(multiOn ? multi : [])}>
+          <Ic name="flag" /> <span>{multiOn ? tr('Group as milestone') : tr('Milestone')}</span>
         </button>
         <button
           type="button"
@@ -3117,7 +3118,7 @@ export function RoadmapFlow({
         {view === 'flow' && (
           <>
             <span className="px-cv-div" />
-            <button type="button" className="px-cv-ib" data-testid="rf-link-tool" aria-pressed={linkMode} aria-label="Link two projects" title="Link two projects (L)" onClick={() => setLinkMode(!linkMode)}>
+            <button type="button" className="px-cv-ib" data-testid="rf-link-tool" aria-pressed={linkMode} aria-label={tr('Link two projects')} title={tr('Link two projects (L)')} onClick={() => setLinkMode(!linkMode)}>
               <Ic name="link" />
             </button>
           </>
@@ -3136,7 +3137,7 @@ export function RoadmapFlow({
         <button type="button" className="px-cv-ib" aria-label="Zoom in" title="Zoom in (+)" data-testid="rm-zoom-in" onClick={() => zp.zoomBy(1)}>
           <Ic name="zin" />
         </button>
-        <button type="button" className="px-cv-ib" aria-label="Fit" title="Fit the roadmap (F)" data-testid="rm-zoom-fit" onClick={zp.fit}>
+        <button type="button" className="px-cv-ib" aria-label="Fit" title={tr('Fit the roadmap (F)')} data-testid="rm-zoom-fit" onClick={zp.fit}>
           <Ic name="fit" />
         </button>
         <span className="px-cv-div" />
@@ -3149,7 +3150,7 @@ export function RoadmapFlow({
       {linkMode && view === 'flow' && (
         <div className="px-cv-pick" role="status" data-testid="rf-link-banner">
           <Ic name="link" />
-          <span>{linkFrom ? `Now pick what comes after “${title(linkFrom)}”` : 'Pick the project that has to happen first'}</span>
+          <span>{linkFrom ? `Now pick what comes after “${title(linkFrom)}”` : tr('Pick the project that has to happen first')}</span>
           <button type="button" onClick={() => setLinkMode(false)}>
             {linkFrom ? 'Cancel' : 'Done'}
           </button>
@@ -3160,7 +3161,7 @@ export function RoadmapFlow({
         <div className={`px-cv-pick px-cv-pick--ms-${msMode}`} role="status" data-testid="rf-ms-banner">
           <Ic name={msMode === 'in' ? 'flag' : 'lock'} />
           <span>
-            {msMode === 'in' ? `Click projects to add them to “${selM.name || 'the milestone'}”` : `Click the projects “${selM.name || 'the milestone'}” blocks`}
+            {msMode === 'in' ? `${tr('Click projects to add them to “')}${selM.name || tr('the milestone')}”` : `${tr('Click the projects “')}${selM.name || tr('the milestone')}” blocks`}
           </span>
           <button type="button" onClick={() => setMsPick(null)}>
             Done
@@ -3173,10 +3174,10 @@ export function RoadmapFlow({
           <Ic name="decision" />
           <span>
             {decMode === 'from'
-              ? `Click the projects that lead into ${decName(selD)}`
+              ? `${tr('Click the projects that lead into ')}${decName(selD)}`
               : decMode === 'back'
-                ? `Click the projects that point back to ${decName(selD)}`
-                : `Click the project that starts “${branchName(selD, decMode)}”`}
+                ? `${tr('Click the projects that point back to ')}${decName(selD)}`
+                : `${tr('Click the project that starts “')}${branchName(selD, decMode)}”`}
           </span>
           <button type="button" onClick={() => setDecPick(null)}>
             Done
@@ -3207,7 +3208,7 @@ export function RoadmapFlow({
             onClose={clearSel}
             onDeliver={async (oid) => {
               for (const id of multi) if (card(id)?.outcomeId !== oid) await setOutcome(id, oid);
-              say(`${plural(multi.length, 'project')} now ${oid ? `deliver “${outcomeById(oid)?.name || 'that outcome'}”` : 'deliver no outcome'}.`);
+              say(`${plural(multi.length, 'project')} now ${oid ? `deliver “${outcomeById(oid)?.name || tr('that outcome')}”` : tr('deliver no outcome')}.`);
             }}
             onGroup={() => void addOutcome(multi)}
             onMilestone={() => void addMilestone(multi)}
@@ -3390,7 +3391,7 @@ function CardFace({ c, warn }: { c: FlowCard; warn: boolean }) {
         <Door state={c.state} pct={c.pct} />
         <span>{c.meta}</span>
         {warn && (
-          <span title="Doesn’t deliver an outcome">
+          <span title={tr('Doesn’t deliver an outcome')}>
             <Warn />
           </span>
         )}
@@ -3503,8 +3504,8 @@ function DepRow({ id, flow, side, link, onPick, onKind, onRemove }: { id: string
           {kindLabel(link.kind, side)}
         </button>
       ) : (
-        <span className="px-rf-dep-kind px-rf-dep-kind--static" title="Linked through tasks inside the two projects — edit those in Projects">
-          via tasks
+        <span className="px-rf-dep-kind px-rf-dep-kind--static" title={tr('Linked through tasks inside the two projects — edit those in Projects')}>
+          {tr('via tasks')}
         </span>
       )}
       {link.edge && (
@@ -3567,7 +3568,7 @@ function ProjectPanel({
   const milestones = p.shape.children.filter((x) => x.node.node_type === 'milestone');
   const blockerParts = [
     ...p.blockedBy.map((b) => flow.byId.get(b)?.title ?? '').filter(Boolean),
-    ...p.blockedByMilestones.map((m) => `Milestone: ${m.name || 'Untitled'}`),
+    ...p.blockedByMilestones.map((m) => `${tr('Milestone: ')}${m.name || 'Untitled'}`),
     ...p.blockedByDecisions.map((id) => `the decision “${flow.decisionById.get(id)?.model.question || 'Untitled'}”`),
   ];
   /** Its part in each decision it has one in. */
@@ -3581,7 +3582,7 @@ function ProjectPanel({
   });
   const stateText =
     c.state === 'done'
-      ? 'Done — every task in it is finished.'
+      ? tr('Done — every task in it is finished.')
       : c.state === 'now'
         ? `In progress · ${c.pct}% done`
         : c.state === 'ready'
@@ -3597,13 +3598,13 @@ function ProjectPanel({
         ...flow.cards.filter((q) => q.critical && q.id !== c.id && reaches(flow.links, c.id, q.id)).map((q) => `“${q.title}”`),
         ...outcomes
           .filter((o) => o.critical && flow.cards.some((q) => q.outcomeId === o.id && (q.id === c.id || reaches(flow.links, c.id, q.id))))
-          .map((o) => `the outcome “${o.name || 'Outcome'}”`),
+          .map((o) => `${tr('the outcome “')}${o.name || tr('Outcome')}”`),
       ];
   return (
     <>
-      <PanelHead eyebrow="Project" chip={c.step === null ? 'Any time' : `Phase ${c.step} of ${maxStep}`} onClose={onClose} />
+      <PanelHead eyebrow={tr('Project')} chip={c.step === null ? 'Any time' : `Phase ${c.step} of ${maxStep}`} onClose={onClose} />
       <div className="px-rf-stack">
-        <CommitText id="rf-p-title" className="px-rf-title-input" value={c.title} label="Project name" onCommit={(t) => t.trim() && onRename(t.trim())} />
+        <CommitText id="rf-p-title" className="px-rf-title-input" value={c.title} label={tr('Project name')} onCommit={(t) => t.trim() && onRename(t.trim())} />
         <div className="px-rf-state" data-testid="rf-p-state">
           <Door state={c.state} pct={c.pct} size={12} />
           <span>{stateText}</span>
@@ -3617,7 +3618,7 @@ function ProjectPanel({
                 className="px-rf-ms-blocker-chip"
                 onClick={() => onPickMilestone(m.id)}
               >
-                ◆ Blocked by {m.name || 'Untitled milestone'} ({m.completedCount}/{m.totalCount})
+                ◆ Blocked by {m.name || tr('Untitled milestone')} ({m.completedCount}/{m.totalCount})
               </button>
             ))}
           </div>
@@ -3635,15 +3636,15 @@ function ProjectPanel({
       <CritToggle
         on={c.critical}
         testId="rf-p-critical"
-        hint={c.critical ? 'It glows, with every arrow and project before it.' : critFor.length > 0 ? `Glows: it comes before ${critFor.join(', ')}.` : 'Light it and everything before it.'}
+        hint={c.critical ? tr('It glows, with every arrow and project before it.') : critFor.length > 0 ? `Glows: it comes before ${critFor.join(', ')}.` : 'Light it and everything before it.'}
         onToggle={() => onCritical(!c.critical)}
       />
-      {flow.onChain.has(c.id) && c.state !== 'done' && <div className="px-rf-note">On the longest chain. A slip here pushes back the whole roadmap.</div>}
+      {flow.onChain.has(c.id) && c.state !== 'done' && <div className="px-rf-note">{tr('On the longest chain. A slip here pushes back the whole roadmap.')}</div>}
       {hasOutcomes && !c.outcomeId && (
         <div className="px-rf-warnnote">
           <Warn size={14} />
           <span>
-            This doesn’t move any outcome{c.leads ? ' itself, though it leads to projects that do.' : ', so it doesn’t move the vision. Pick the outcome it serves.'}
+            {tr('This doesn’t move any outcome')}{c.leads ? tr(' itself, though it leads to projects that do.') : tr(', so it doesn’t move the vision. Pick the outcome it serves.')}
           </span>
         </div>
       )}
@@ -3652,10 +3653,10 @@ function ProjectPanel({
           Delivers
         </label>
         <select id="rf-p-outcome" data-testid="rf-p-outcome" className={`px-rf-select${hasOutcomes && !c.outcomeId ? ' px-rf-select--warn' : ''}`} value={c.outcomeId ?? ''} onChange={(e) => onOutcome(e.target.value || null)}>
-          <option value="">No outcome</option>
+          <option value="">{tr('No outcome')}</option>
           {outcomes.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.name || 'Outcome'}
+              {o.name || tr('Outcome')}
               {o.statement ? ` · ${o.statement}` : ''}
             </option>
           ))}
@@ -3665,7 +3666,7 @@ function ProjectPanel({
         <label className="px-rf-label" htmlFor="rf-p-done">
           Done when
         </label>
-        <CommitText id="rf-p-done" multiline className="px-rf-textarea" value={c.extras.doneWhen} label="Done when" placeholder="One sentence: what is true once this project is finished?" onCommit={onDoneWhen} />
+        <CommitText id="rf-p-done" multiline className="px-rf-textarea" value={c.extras.doneWhen} label="Done when" placeholder={tr('One sentence: what is true once this project is finished?')} onCommit={onDoneWhen} />
       </div>
       <div className="px-rf-field">
         <span className="px-rf-label" id="rf-p-size-l">
@@ -3714,7 +3715,7 @@ function ProjectPanel({
         {outLinks.length === 0 && <p className="px-rf-empty">Nothing waits on it yet.</p>}
         <select className="px-rf-add" data-testid="rf-add-after" aria-label="Add what this makes possible" value="" onChange={(e) => e.target.value && onAddAfter(e.target.value)}>
           <option value="">+ Add what this makes possible…</option>
-          <option value="__new">A new project</option>
+          <option value="__new">{tr('A new project')}</option>
           {after.map((q) => (
             <option key={q.id} value={q.id}>
               {q.title}
@@ -3724,7 +3725,7 @@ function ProjectPanel({
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Task groups</span>
+          <span>{tr('Task groups')}</span>
           <span className="px-rf-n">{milestones.length ? `${milestones.filter(itemDone).length} of ${milestones.length}` : ''}</span>
         </div>
         {milestones.map((m) => (
@@ -3733,9 +3734,9 @@ function ProjectPanel({
             <span>{m.node.title}</span>
           </div>
         ))}
-        {milestones.length === 0 && <p className="px-rf-empty">No task groups yet.</p>}
+        {milestones.length === 0 && <p className="px-rf-empty">{tr('No task groups yet.')}</p>}
         <p className="px-rf-hint">
-          {p.shape.tasks ? `${plural(p.shape.tasks, 'task')} live inside the project — ${p.shape.openTasks} open. This view never shows them.` : 'No tasks yet. Add task groups and tasks in Projects when it gets closer.'}
+          {p.shape.tasks ? `${plural(p.shape.tasks, 'task')}${tr(' live inside the project — ')}${p.shape.openTasks} open. This view never shows them.` : tr('No tasks yet. Add task groups and tasks in Projects when it gets closer.')}
         </p>
       </div>
       <div className="px-rf-foot">
@@ -3779,17 +3780,17 @@ function OutcomePanel({
   const sorted = [...cards].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
   return (
     <>
-      <PanelHead eyebrow="Outcome" chip={free ? 'a group in free flow' : 'a row in the flow'} onClose={onClose} />
+      <PanelHead eyebrow={tr('Outcome')} chip={free ? 'a group in free flow' : 'a row in the flow'} onClose={onClose} />
       <div className="px-rf-field">
         <label className="px-rf-label" htmlFor="rf-o-name">
           Short name
         </label>
-        <CommitText id="rf-o-name" className="px-rf-input" value={o.name} label="Short name" onCommit={(v) => onPatch({ name: v.trim() || 'Outcome' })} />
+        <CommitText id="rf-o-name" className="px-rf-input" value={o.name} label="Short name" onCommit={(v) => onPatch({ name: v.trim() || tr('Outcome') })} />
       </div>
       <CritToggle
         on={!!o.critical}
         testId="rf-o-critical"
-        hint={o.critical ? 'It glows, with its arrow into the vision and everything that leads to it.' : 'Light it, its arrow into the vision, and everything that leads to it.'}
+        hint={o.critical ? tr('It glows, with its arrow into the vision and everything that leads to it.') : tr('Light it, its arrow into the vision, and everything that leads to it.')}
         onToggle={() => onPatch({ critical: !o.critical })}
       />
       <div className="px-rf-field">
@@ -3801,7 +3802,7 @@ function OutcomePanel({
       {cards.length === 0 && (
         <div className="px-rf-warnnote">
           <Warn size={14} />
-          <span>Nothing on this roadmap delivers this yet. Until something does, the roadmap can’t reach its vision.</span>
+          <span>{tr('Nothing on this roadmap delivers this yet. Until something does, the roadmap can’t reach its vision.')}</span>
         </div>
       )}
       <div className="px-rf-field">
@@ -3812,7 +3813,7 @@ function OutcomePanel({
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Projects that deliver it</span>
+          <span>{tr('Projects that deliver it')}</span>
           <span className="px-rf-n">
             {cards.filter((c) => c.state === 'done').length} of {cards.length} done
           </span>
@@ -3827,7 +3828,7 @@ function OutcomePanel({
           </div>
         ))}
         <button type="button" className="px-rf-addbtn" data-testid="rf-o-add-project" onClick={onAddProject}>
-          <Ic name="plus" /> Add a project for this outcome
+          <Ic name="plus" /> {tr('Add a project for this outcome')}
         </button>
       </div>
       <div className="px-rf-foot">
@@ -3839,7 +3840,7 @@ function OutcomePanel({
         </button>
         <span style={{ flex: '1 1 auto' }} />
         <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-o-delete" onClick={onDelete}>
-          {free ? 'Ungroup' : 'Remove outcome'}
+          {free ? 'Ungroup' : tr('Remove outcome')}
         </button>
       </div>
     </>
@@ -3925,7 +3926,7 @@ function LinkPanel({
             </div>
             <p className="px-rf-hint">
               {l.kind === 'SS' ? `${b.title} can start once ${a.title} has started. They share a phase.` : `${b.title} starts after ${a.title} is finished.`}
-              {l.inner && ' Tasks inside the two projects link them too.'}
+              {l.inner && tr(' Tasks inside the two projects link them too.')}
             </p>
           </div>
           <div className="px-rf-foot">
@@ -3939,7 +3940,7 @@ function LinkPanel({
           </div>
         </>
       ) : (
-        <p className="px-rf-hint">These two are linked through tasks inside them. Change those links in Projects.</p>
+        <p className="px-rf-hint">{tr('These two are linked through tasks inside them. Change those links in Projects.')}</p>
       )}
     </>
   );
@@ -3968,7 +3969,7 @@ function MultiPanel({
 }) {
   return (
     <>
-      <PanelHead eyebrow={`${cards.length} projects selected`} onClose={onClose} />
+      <PanelHead eyebrow={`${cards.length}${tr(' projects selected')}`} onClose={onClose} />
       <div className="px-rf-stack">
         {cards.map((c) => (
           <div key={c.id} className="px-rf-dep">
@@ -3976,13 +3977,13 @@ function MultiPanel({
               <Door state={c.state} pct={c.pct} />
               <span>{c.title}</span>
             </button>
-            <span className="px-rf-dep-kind px-rf-dep-kind--static">{outcomes.find((o) => o.id === c.outcomeId)?.name ?? 'no outcome'}</span>
+            <span className="px-rf-dep-kind px-rf-dep-kind--static">{outcomes.find((o) => o.id === c.outcomeId)?.name ?? tr('no outcome')}</span>
           </div>
         ))}
       </div>
       <div className="px-rf-field">
         <label className="px-rf-label" htmlFor="rf-multi-outcome">
-          Deliver one outcome
+          {tr('Deliver one outcome')}
         </label>
         <select
           id="rf-multi-outcome"
@@ -3999,17 +4000,17 @@ function MultiPanel({
           <option value="">Choose…</option>
           {outcomes.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.name || 'Outcome'}
+              {o.name || tr('Outcome')}
             </option>
           ))}
-          <option value="__new">A new outcome (group them)</option>
-          <option value="__none">No outcome</option>
+          <option value="__new">{tr('A new outcome (group them)')}</option>
+          <option value="__none">{tr('No outcome')}</option>
         </select>
         <p className="px-rf-hint">In free flow this is the same as dragging them into a group.</p>
       </div>
       <div className="px-rf-foot">
         <button type="button" className="px-btn px-btn--sm" data-testid="rf-multi-milestone" onClick={onMilestone}>
-          Group as milestone
+          {tr('Group as milestone')}
         </button>
         <button type="button" className="px-btn px-btn--sm" data-testid="rf-multi-chain" onClick={onChain}>
           Link left to right
@@ -4060,7 +4061,7 @@ function MilestonePanel({
     ...flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id)).map(projectOption),
     ...milestones
       .filter((o) => o.id !== m.id && !afterSet.has(o.id))
-      .map((o) => ({ id: o.id, label: o.name || 'Untitled milestone', lead: <span className="px-rf-ms-diamond" aria-hidden="true">◆</span> })),
+      .map((o) => ({ id: o.id, label: o.name || tr('Untitled milestone'), lead: <span className="px-rf-ms-diamond" aria-hidden="true">◆</span> })),
   ];
   /** A section's own pick button: pressed, a click on a project on the board adds it there. */
   const pickButton = (which: 'in' | 'after') => (
@@ -4069,7 +4070,7 @@ function MilestonePanel({
       className={`px-rf-mspick px-rf-mspick--${which}`}
       data-testid={which === 'in' ? 'rf-m-pick-in' : 'rf-m-pick-after'}
       aria-pressed={mode === which}
-      title={which === 'in' ? 'Click projects on the board to add them to this milestone' : 'Click the projects on the board that this milestone blocks'}
+      title={which === 'in' ? tr('Click projects on the board to add them to this milestone') : tr('Click the projects on the board that this milestone blocks')}
       onClick={() => onMode(mode === which ? null : which)}
     >
       <Ic name={which === 'in' ? 'plus' : 'lock'} />
@@ -4079,14 +4080,14 @@ function MilestonePanel({
 
   return (
     <>
-      <PanelHead eyebrow="Milestone" chip={m.blocking ? 'Blocks after' : 'Checkpoint'} onClose={onClose} />
+      <PanelHead eyebrow={tr('Milestone')} chip={m.blocking ? 'Blocks after' : 'Checkpoint'} onClose={onClose} />
       <div className="px-rf-stack">
         <CommitText
           id="rf-m-name"
           className="px-rf-title-input"
           value={m.name}
-          label="Milestone name"
-          placeholder="Milestone name…"
+          label={tr('Milestone name')}
+          placeholder={tr('Milestone name…')}
           onCommit={(t) => t.trim() && onPatch({ name: t.trim() })}
         />
         <div className="px-rf-ms-toggle-row">
@@ -4104,13 +4105,13 @@ function MilestonePanel({
         </div>
         <p className="px-rf-hint">
           {m.blocking
-            ? 'Projects and tasks after this milestone stay blocked until every project in this milestone finishes.'
-            : 'Non-blocking checkpoint — projects and tasks after this milestone can move forward freely.'}
+            ? tr('Projects and tasks after this milestone stay blocked until every project in this milestone finishes.')
+            : tr('Non-blocking checkpoint — projects and tasks after this milestone can move forward freely.')}
         </p>
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Projects in this milestone</span>
+          <span>{tr('Projects in this milestone')}</span>
           <span className="px-rf-n">{m.totalCount ? `${m.completedCount} of ${m.totalCount}` : '0'}</span>
           {pickButton('in')}
         </div>
@@ -4126,7 +4127,7 @@ function MilestonePanel({
               <button
                 type="button"
                 className="px-rf-dep-x"
-                aria-label={`Remove ${c.title} from milestone`}
+                aria-label={`Remove ${c.title}${tr(' from milestone')}`}
                 onClick={() => onPatch({ projectIds: m.projectIds.filter((id) => id !== pid) })}
               >
                 <Ic name="x" />
@@ -4137,24 +4138,24 @@ function MilestonePanel({
         {m.projectIds.length === 0 && (
           <p className="px-rf-empty" data-testid="rf-m-empty">
             {saved
-              ? 'Add the projects that must finish for this milestone to be complete.'
+              ? tr('Add the projects that must finish for this milestone to be complete.')
               : mode === 'in'
-                ? 'Click the projects on the board that must finish for this milestone, or search for them below. It’s saved once it holds one.'
-                : 'Add the projects that must finish for this milestone. It’s saved once it holds one.'}
+                ? tr('Click the projects on the board that must finish for this milestone, or search for them below. It’s saved once it holds one.')
+                : tr('Add the projects that must finish for this milestone. It’s saved once it holds one.')}
           </p>
         )}
         <SearchPick
           testId="rf-m-add-project"
-          label="Add project to milestone"
-          placeholder="Add project to milestone…"
-          nothing="Every project is already placed"
+          label={tr('Add project to milestone')}
+          placeholder={tr('Add project to milestone…')}
+          nothing={tr('Every project is already placed')}
           options={addableMembers}
           onPick={(id) => onPatch({ projectIds: [...m.projectIds, id] })}
         />
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Comes after this milestone</span>
+          <span>{tr('Comes after this milestone')}</span>
           <span className="px-rf-n">{m.afterIds.length}</span>
           {pickButton('after')}
         </div>
@@ -4170,7 +4171,7 @@ function MilestonePanel({
                 onClick={() => (c ? onPick(c.id) : onPickMilestone(otherMs!.id))}
               >
                 {c ? <Door state={c.state} pct={c.pct} /> : <span className="px-rf-ms-diamond" aria-hidden="true">◆</span>}
-                <span>{c ? c.title : otherMs!.name || 'Untitled milestone'}</span>
+                <span>{c ? c.title : otherMs!.name || tr('Untitled milestone')}</span>
               </button>
               <button
                 type="button"
@@ -4184,12 +4185,12 @@ function MilestonePanel({
           );
         })}
         {m.afterIds.length === 0 && (
-          <p className="px-rf-empty">{mode === 'after' ? 'Click the projects on the board that wait on this milestone.' : 'Nothing placed after this milestone yet.'}</p>
+          <p className="px-rf-empty">{mode === 'after' ? tr('Click the projects on the board that wait on this milestone.') : tr('Nothing placed after this milestone yet.')}</p>
         )}
         <SearchPick
           testId="rf-m-add-after"
-          label="Add item after this milestone"
-          placeholder="Add project or milestone after…"
+          label={tr('Add item after this milestone')}
+          placeholder={tr('Add project or milestone after…')}
           nothing="Everything is already placed"
           options={addableAfter}
           onPick={(id) => onPatch({ afterIds: [...m.afterIds, id] })}
@@ -4257,7 +4258,7 @@ function DecisionPanel({
       className={`px-rf-mspick px-rf-mspick--${role === 'a' || role === 'b' ? 'in' : 'after'}`}
       data-testid={`rf-d-pick-${role}`}
       aria-pressed={mode === role}
-      title={`Click projects on the board: ${what}`}
+      title={`${tr('Click projects on the board: ')}${what}`}
       onClick={() => onMode(mode === role ? null : role)}
     >
       <Ic name="plus" />
@@ -4302,16 +4303,16 @@ function DecisionPanel({
         </div>
         {lost ? (
           <p className="px-rf-empty" data-testid={`rf-d-archived-${b}`}>
-            <Ic name="archive" /> Not taken: {d.decision.archivedIds.length ? `${plural(d.decision.archivedIds.length, 'project')} archived and hidden from the roadmap.` : 'nothing was only on this path.'}
+            <Ic name="archive" /> Not taken: {d.decision.archivedIds.length ? `${plural(d.decision.archivedIds.length, 'project')}${tr(' archived and hidden from the roadmap.')}` : 'nothing was only on this path.'}
           </p>
         ) : (
           <>
             {rows(d[b].ids, b)}
-            {d[b].ids.length === 0 && <p className="px-rf-empty">{mode === b ? 'Click the project this path starts with.' : 'No project on this path yet.'}</p>}
+            {d[b].ids.length === 0 && <p className="px-rf-empty">{mode === b ? tr('Click the project this path starts with.') : tr('No project on this path yet.')}</p>}
             <div className="px-rf-dpath-add">
-              <SearchPick testId={`rf-d-add-${b}`} label={`Start path ${b.toUpperCase()} with a project`} placeholder="Starts with…" nothing="Every project is already placed" options={addable} onPick={(id) => onRole(id, b)} />
+              <SearchPick testId={`rf-d-add-${b}`} label={`Start path ${b.toUpperCase()}${tr(' with a project')}`} placeholder="Starts with…" nothing={tr('Every project is already placed')} options={addable} onPick={(id) => onRole(id, b)} />
               <button type="button" className="px-btn px-btn--sm" data-testid={`rf-d-new-${b}`} onClick={() => onNewOnPath(b)}>
-                <Ic name="plus" /> New project
+                <Ic name="plus" /> {tr('New project')}
               </button>
             </div>
           </>
@@ -4328,7 +4329,7 @@ function DecisionPanel({
         <p className="px-rf-hint">
           {d.chosen
             ? `Went with “${branchName(d, d.chosen)}”${decidedOn ? ` on ${decidedOn.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}. The other path is archived and hidden.`
-            : 'Both paths wait until you decide. Going with one archives every project only the other path reaches, with all their tasks.'}
+            : tr('Both paths wait until you decide. Going with one archives every project only the other path reaches, with all their tasks.')}
         </p>
       </div>
       <div className="px-rf-sec">
@@ -4338,8 +4339,8 @@ function DecisionPanel({
           {pickButton('from', 'what leads into this decision')}
         </div>
         {rows(d.fromIds, 'from')}
-        {d.fromIds.length === 0 && <p className="px-rf-empty">{mode === 'from' ? 'Click the projects that lead into it.' : 'Nothing leads into it yet: it can be decided any time.'}</p>}
-        <SearchPick testId="rf-d-add-from" label="Add a project that leads into this decision" placeholder="Add what comes before…" nothing="Every project is already placed" options={addable} onPick={(id) => onRole(id, 'from')} />
+        {d.fromIds.length === 0 && <p className="px-rf-empty">{mode === 'from' ? tr('Click the projects that lead into it.') : 'Nothing leads into it yet: it can be decided any time.'}</p>}
+        <SearchPick testId="rf-d-add-from" label={tr('Add a project that leads into this decision')} placeholder="Add what comes before…" nothing={tr('Every project is already placed')} options={addable} onPick={(id) => onRole(id, 'from')} />
       </div>
       {path('a')}
       {path('b')}
@@ -4350,8 +4351,8 @@ function DecisionPanel({
           {pickButton('back', 'what points back to this decision')}
         </div>
         {rows(d.backIds, 'back')}
-        {d.backIds.length === 0 && <p className="px-rf-empty">{mode === 'back' ? 'Click the projects that return to this question.' : 'Nothing returns to this question yet.'}</p>}
-        <SearchPick testId="rf-d-add-back" label="Add a project that points back to this decision" placeholder="Add what points back…" nothing="Every project is already placed" options={addableBack} onPick={(id) => onRole(id, 'back')} />
+        {d.backIds.length === 0 && <p className="px-rf-empty">{mode === 'back' ? tr('Click the projects that return to this question.') : 'Nothing returns to this question yet.'}</p>}
+        <SearchPick testId="rf-d-add-back" label={tr('Add a project that points back to this decision')} placeholder="Add what points back…" nothing={tr('Every project is already placed')} options={addableBack} onPick={(id) => onRole(id, 'back')} />
       </div>
       <div className="px-rf-sec px-rf-ddecide">
         {d.chosen ? (
@@ -4423,20 +4424,20 @@ function RoadmapPanel({
 }) {
   return (
     <>
-      <PanelHead eyebrow="Vision" chip={horizon} onClose={onClose} />
+      <PanelHead eyebrow={tr('Vision')} chip={horizon} onClose={onClose} />
       <div className="px-rf-stack px-cv-vis">
         <div className="px-rf-vision-title" data-testid="rf-vision-title">
           {visionColor && <VisionMark hex={visionColor.hex} color={visionColor.name} />}
-          <span>{vision?.title ?? 'No vision'}</span>
+          <span>{vision?.title ?? tr('No vision')}</span>
         </div>
         {vision?.description && <p className="px-rf-hint">{vision.description}</p>}
         <button type="button" className="px-cv-link" onClick={onEditVision}>
-          Edit in Plan › Vision
+          {tr('Edit in Plan › Vision')}
         </button>
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Roadmap</span>
+          <span>{tr('Roadmap')}</span>
         </div>
         {titleSlot ?? <div className="px-cv-rmtitle">{title}</div>}
         {!titleSlot && description.trim() !== '' && (
@@ -4447,7 +4448,7 @@ function RoadmapPanel({
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Done when every outcome is true</span>
+          <span>{tr('Done when every outcome is true')}</span>
           <span className="px-rf-n">
             {truth}/{caps.length}
           </span>
@@ -4456,31 +4457,31 @@ function RoadmapPanel({
           {caps.map((c) => (
             <button key={c.outcome.id} type="button" className={`px-cv-ocard${c.count ? '' : ' px-cv-ocard--gap'}`} data-testid={`rf-panel-outcome-${c.outcome.id}`} onClick={() => onOutcome(c.outcome.id)}>
               <ORing frac={c.count ? c.done / c.count : 0} warn={!c.count} />
-              <b>{c.outcome.statement || c.outcome.name || 'Untitled outcome'}</b>
+              <b>{c.outcome.statement || c.outcome.name || tr('Untitled outcome')}</b>
               <small>{c.count ? `${c.done}/${c.count}` : 'gap'}</small>
             </button>
           ))}
         </div>
-        {caps.length === 0 && <p className="px-rf-empty">No outcomes yet. Add the few things that have to be true — each becomes a row of the flow.</p>}
+        {caps.length === 0 && <p className="px-rf-empty">{tr('No outcomes yet. Add the few things that have to be true — each becomes a row of the flow.')}</p>}
         <button type="button" className="px-rf-addbtn" data-testid="rf-panel-add-outcome" onClick={onAddOutcome}>
-          <Ic name="plus" /> Add an outcome
+          <Ic name="plus" /> {tr('Add an outcome')}
         </button>
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>Milestones</span>
+          <span>{tr('Milestones')}</span>
           <span className="px-rf-n">{milestones.length}</span>
         </div>
         {milestones.map((m) => (
           <button key={m.id} type="button" className="px-cv-msrow" data-testid={`rf-panel-ms-${m.id}`} onClick={() => onMilestone(m.id)}>
             <Ic name="flag" />
-            <span>{m.name || 'Untitled milestone'}</span>
+            <span>{m.name || tr('Untitled milestone')}</span>
             <span className="px-rf-n">after phase {msStep(m) || '–'}</span>
           </button>
         ))}
-        {milestones.length === 0 && <p className="px-rf-empty">No milestones yet. Group projects into one to gate what comes after.</p>}
+        {milestones.length === 0 && <p className="px-rf-empty">{tr('No milestones yet. Group projects into one to gate what comes after.')}</p>}
         <button type="button" className="px-rf-addbtn" data-testid="rf-panel-add-milestone" onClick={onAddMilestone}>
-          <Ic name="plus" /> Add a milestone
+          <Ic name="plus" /> {tr('Add a milestone')}
         </button>
       </div>
       <div className="px-rf-sec">
@@ -4492,7 +4493,7 @@ function RoadmapPanel({
             <b>
               <Ic name="flow" /> Structured
             </b>
-            Rows are outcomes; phases come from the links.
+            {tr('Rows are outcomes; phases come from the links.')}
           </button>
           <button type="button" aria-pressed={layout === 'free'} onClick={() => onLayout('free')}>
             <b>

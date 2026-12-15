@@ -27,6 +27,7 @@ import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 import { Ic } from '@prisms/ui';
 
 import { followCaret, growDown, track, useGrow } from './editor-grow';
+import { tr } from '../terms';
 
 /** Link schemes allowed in a note; everything else is refused (matches MarkdownView, D2). */
 const SAFE_PROTOCOLS = ['http', 'https', 'mailto'];
@@ -57,7 +58,9 @@ const TOOLBAR: ToolItem[] = [
   { key: 'h2', label: 'H2', title: 'Heading', run: (e) => e.chain().focus().toggleHeading({ level: 2 }).run() },
   { key: 'bullet', label: '•', title: 'Bullet list', run: (e) => e.chain().focus().toggleBulletList().run() },
   { key: 'ordered', label: '1.', title: 'Numbered list', run: (e) => e.chain().focus().toggleOrderedList().run() },
-  { key: 'task', label: <Ic name="tasklist" />, title: 'Task list', run: (e) => e.chain().focus().toggleTaskList().run() },
+  { key: 'task', label: <Ic name="tasklist" />, get title() {
+    return tr('Task list');
+  }, run: (e) => e.chain().focus().toggleTaskList().run() },
   { key: 'quote', label: '❝', title: 'Quote', run: (e) => e.chain().focus().toggleBlockquote().run() },
   // StarterKit's horizontalRule; tiptap-markdown serializes it to `---`, so the
   // divider survives the round trip to storage, the .md export and every client.

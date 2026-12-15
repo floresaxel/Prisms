@@ -115,6 +115,7 @@ import { useSecondClock } from './useSecondClock';
 
 import { loadMarkdownField, peekMarkdownField, type MarkdownFieldComponent } from './markdown-field-loader';
 import { newProjectFor } from './useNewProject';
+import { tr } from '../terms';
 
 // --- the shared controller ------------------------------------------------------
 
@@ -167,7 +168,7 @@ export function TaskOpenLink({ taskId, className, testId, children }: { taskId: 
       className={`px-task-open${className ? ` ${className}` : ''}`}
       data-testid={testId}
       aria-haspopup="dialog"
-      title="Open task details"
+      title={tr('Open task details')}
       onClick={(e) => {
         e.stopPropagation();
         detail.open(taskId);
@@ -314,7 +315,7 @@ export function EditableTitle({ node, commands }: { node: Node; commands: Prisms
     <EditableText
       value={node.title}
       onSave={(t) => void commands.rename(node.id, t)}
-      label="Task title"
+      label={tr('Task title')}
       testId={`title-${node.id}`}
       inputTestId={`title-input-${node.id}`}
       after={<DetailsMark node={node} />}
@@ -467,7 +468,7 @@ function TaskDetailDialog({ taskId, ctx, onOpenTask, onClose }: { taskId: string
   }, [taskId, node, onClose]);
 
   return (
-    <Modal open={open} size="card" label={node ? `Task details: ${node.title}` : 'Task details'} onClose={onClose} className="px-td px-td--page">
+    <Modal open={open} size="card" label={node ? `${tr('Task details: ')}${node.title}` : tr('Task details')} onClose={onClose} className="px-td px-td--page">
       {/* keyed by task: every field's draft starts over when the card switches task */}
       {node && <TaskDetailBody key={node.id} node={node} facts={facts} ctx={ctx} onOpenTask={onOpenTask} onClose={onClose} />}
     </Modal>
@@ -624,7 +625,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const trail = ancestorsOf(facts.tree, node.id).reverse();
   const project = trail.find((n) => n.node_type === 'project') ?? null;
   const status = isTask ? taskStatus(node, facts, asEpochMillis(Date.now())) : null;
-  const kind = isCapture ? 'Unassigned capture' : node.habit_id !== null ? 'Habit task' : 'Task';
+  const kind = isCapture ? 'Unassigned capture' : node.habit_id !== null ? tr('Habit task') : tr('Task');
 
   // ── title ──
   const title = useDraft(node.title);
@@ -849,7 +850,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
             </div>
           )}
           {!isTask && (
-            <p className="px-td-hint" data-testid="td-capture-hint">Assign this capture to a project to give it a start date, a duration, steps and dependencies.</p>
+            <p className="px-td-hint" data-testid="td-capture-hint">{tr('Assign this capture to a project to give it a start date, a duration, steps and dependencies.')}</p>
           )}
         </div>
 
@@ -1003,7 +1004,7 @@ function ClockControl({ taskId, blocked }: { taskId: string; blocked: boolean })
           : atLimit
             ? `${MAX_OPEN_TIMERS} timers are already running — clock out of one first`
             : blocked
-              ? 'This task is blocked — override the blocker and start the timer'
+              ? tr('This task is blocked — override the blocker and start the timer')
               : undefined
       }
       onClick={() => timersApi.requestClockIn(taskId, blocked ? { force: true } : undefined)}
@@ -1127,7 +1128,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
     return (
       <span className="px-td-tok px-td-tok--static">
         <Ic name="repeat" />
-        Repeats with a habit — not in a project
+        {tr('Repeats with a habit — not in a project')}
       </span>
     );
   }
@@ -1137,7 +1138,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
   const label = (t: PromoteTarget) => {
     if (t.type !== 'milestone') return t.title;
     const parent = facts.tree.byId.get(facts.tree.byId.get(t.id)?.parent_id ?? '');
-    return parent ? `${parent.title} › ${t.title}` : `${t.title} (task group)`;
+    return parent ? `${parent.title} › ${t.title}` : `${t.title}${tr(' (task group)')}`;
   };
   const sorted = [...targets].sort((a, b) => label(a).localeCompare(label(b)));
 
@@ -1162,7 +1163,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
         value={current}
         onChange={choose}
         labelOf={label}
-        placeholder="Unassigned — not in a project yet"
+        placeholder={tr('Unassigned — not in a project yet')}
         newProject={newProjectFor(facts.tree, commands)}
       />
     </Token>
@@ -1410,7 +1411,7 @@ function DetailsField({ node, commands, run }: FieldProps) {
   }
   /** Where the live field puts its editing tools: under the text, not scrolling with it. */
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
-  const placeholder = 'Describe the task: what done looks like, links, anything someone doing this needs to know.';
+  const placeholder = tr('Describe the task: what done looks like, links, anything someone doing this needs to know.');
   const live = Field !== null && !plainFocused;
   return (
     <div
@@ -1541,7 +1542,7 @@ function StepsSection({ node, commands, run, open, fresh, onToggle, onRemove }: 
         ))}
       </div>
       {frozen ? (
-        steps.length > 0 && <p className="px-td-hint">The task is done, so its steps are frozen.</p>
+        steps.length > 0 && <p className="px-td-hint">{tr('The task is done, so its steps are frozen.')}</p>
       ) : (
         <div className="px-addstep px-td-addstep">
           <Ic name="plus" />
@@ -1665,7 +1666,7 @@ function dependencyCandidates(node: Node, facts: FactContext, side: 'before' | '
     const [pred, succ] = side === 'before' ? [t.id, node.id] : [node.id, t.id];
     if (findEdgeBetween(facts.edgeIndex, pred, succ) || wouldCreateCycle(facts.edgeIndex, pred, succ)) continue;
     const project = ancestorsOf(facts.tree, t.id).find((a) => a.node_type === 'project');
-    const group = project?.title ?? (t.habit_id !== null ? 'Habit tasks' : 'Other tasks');
+    const group = project?.title ?? (t.habit_id !== null ? tr('Habit tasks') : tr('Other tasks'));
     const list = groups.get(group) ?? [];
     list.push({ id: t.id, title: t.title, group });
     groups.set(group, list);
@@ -1733,7 +1734,7 @@ function DependencyLists({ node, facts, holding, commands, run, onOpenTask }: Fi
         facts={facts}
         testId="td-dep-add-before"
         candidates={before}
-        placeholder="+ Add a task this waits on…"
+        placeholder={tr('+ Add a task this waits on…')}
         onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: id, successorId: node.id }); })}
         onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
         onOpenTask={onOpenTask}
@@ -1746,7 +1747,7 @@ function DependencyLists({ node, facts, holding, commands, run, onOpenTask }: Fi
         facts={facts}
         testId="td-dep-add-after"
         candidates={after}
-        placeholder="+ Add a task this blocks…"
+        placeholder={tr('+ Add a task this blocks…')}
         onAdd={(id) => void run(async () => { await commands.createEdge({ predecessorId: node.id, successorId: id }); })}
         onRemove={(e) => void run(() => commands.deleteEdge(e.id))}
         onOpenTask={onOpenTask}
@@ -1794,7 +1795,7 @@ function DepList({
             return (
               <li key={edge.id} className={`px-td-dep-row${taskDone ? ' px-td-dep-row--done' : ''}${holding.includes(task) ? ' px-td-dep-row--holding' : ''}`} data-testid={`td-dep-${edge.id}`}>
                 <Tick done={taskDone} />
-                <button type="button" className="px-td-dep-link" title="Open this task" onClick={() => onOpenTask(task.id)}>{task.title}</button>
+                <button type="button" className="px-td-dep-link" title={tr('Open this task')} onClick={() => onOpenTask(task.id)}>{task.title}</button>
                 {edge.edge_type !== 'FS' && <span className="px-tag px-tag--grey" title="Dependency type">{edge.edge_type}</span>}
                 <button type="button" className="px-td-ib px-td-ib--danger" aria-label={`Remove dependency on “${task.title}”`} onClick={() => onRemove(edge)}><Ic name="x" /></button>
               </li>
@@ -1813,7 +1814,7 @@ function DepList({
           if (e.target.value !== '') onAdd(e.target.value);
         }}
       >
-        <option value="">{candidates.size === 0 ? 'No other open task to link' : placeholder}</option>
+        <option value="">{candidates.size === 0 ? tr('No other open task to link') : placeholder}</option>
         {[...candidates.entries()].map(([group, list]) => (
           <optgroup key={group} label={group}>
             {list.map((c) => (

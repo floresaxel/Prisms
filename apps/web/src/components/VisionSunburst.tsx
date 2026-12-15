@@ -40,6 +40,7 @@ import {
 } from '../vision-shape';
 
 import { useSunburstMotion, type SunburstGeometry } from './sunburstMotion';
+import { tr } from '../terms';
 
 /** viewBox geometry, in SVG user units (the chart scales to its box). */
 const SIZE = 440;
@@ -57,10 +58,18 @@ const GEO: SunburstGeometry = {
 const CHAR = 6.1;
 
 const PLURAL_TYPE: Record<string, string> = {
-  roadmap: 'Roadmaps',
-  project: 'Projects',
-  milestone: 'Task groups',
-  task: 'Tasks',
+  get roadmap() {
+    return tr('Roadmaps');
+  },
+  get project() {
+    return tr('Projects');
+  },
+  get milestone() {
+    return tr('Task groups');
+  },
+  get task() {
+    return tr('Tasks');
+  },
 };
 
 /** Every node under `root`, root excluded, depth first (the order slices stack in). */
@@ -117,7 +126,7 @@ export function VisionSunburst({
   useSunburstMotion(svgRef, GEO, slots, Math.max(1, rings), donePercent(focus) / 100, done, root.node.id);
 
   const def = shapeDefinition(focus);
-  const missingLabel = !def.hasRoadmaps ? 'no prisms' : !def.hasProjects ? 'no projects' : 'no tasks';
+  const missingLabel = !def.hasRoadmaps ? 'no prisms' : !def.hasProjects ? tr('no projects') : tr('no tasks');
   const measure = SHAPE_METRICS.find((m) => m.value === metric)!.label.toLowerCase();
 
   // The child of the focus that the hovered slice sits under, so its row lights up too.
@@ -270,10 +279,10 @@ export function VisionSunburst({
         {kids.length === 0 ? (
           <p className="px-sun-side-empty" data-testid="shape-sunburst-empty-side">
             {focus.node.node_type === 'vision'
-              ? 'No prisms yet — add a prism to start forming outer layers around this vision.'
+              ? tr('No prisms yet — add a prism to start forming outer layers around this vision.')
               : focus.node.node_type === 'roadmap'
-                ? 'No projects in this prism yet.'
-                : 'No tasks in this project yet.'}
+                ? tr('No projects in this prism yet.')
+                : tr('No tasks in this project yet.')}
           </p>
         ) : (
           <>

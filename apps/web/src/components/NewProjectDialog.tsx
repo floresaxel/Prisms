@@ -13,6 +13,7 @@ import {
   withProjectDetails,
 } from '../projects-model';
 import { PROJECT_SIZES, readOutcomes, type ProjectSize } from '../roadmap-flow';
+import { lower, useTerms, tr } from '../terms';
 import { VisionMark } from './VisionMark';
 
 export interface NewProjectPayload {
@@ -44,6 +45,7 @@ export function NewProjectDialog({
   onCreate: (values: NewProjectPayload) => void;
   onNavigate?: (href: string) => void;
 }) {
+  const t = useTerms();
   const [title, setTitle] = useState('');
   const [roadmapId, setRoadmapId] = useState('');
   const [outcomeId, setOutcomeId] = useState<string>('');
@@ -106,11 +108,11 @@ export function NewProjectDialog({
   function submit() {
     if (busy) return;
     if (title.trim() === '') {
-      setError('Give the project a name.');
+      setError(tr('Give the project a name.'));
       return;
     }
     if (!roadmapId) {
-      setError('Pick a roadmap for this project.');
+      setError(tr('Pick a roadmap for this project.'));
       return;
     }
     if (Number.isNaN(parsedBudget)) {
@@ -146,8 +148,8 @@ export function NewProjectDialog({
     <Modal
       open={open}
       size="card"
-      title="New project"
-      subtitle="Shape the project itself — where it belongs, what done looks like, and its rough window."
+      title={`New ${lower(t.project.one)}`}
+      subtitle={tr('Shape the project itself — where it belongs, what done looks like, and its rough window.')}
       onClose={onClose}
       actions={
         roadmaps.length === 0 ? (
@@ -164,7 +166,7 @@ export function NewProjectDialog({
                   onNavigate(visions.length === 0 ? '/vision' : '/roadmap');
                 }}
               >
-                {visions.length === 0 ? 'Go to Vision' : 'Go to Roadmap'}
+                {visions.length === 0 ? tr('Go to Vision') : tr('Go to Roadmap')}
               </button>
             )}
           </>
@@ -180,7 +182,7 @@ export function NewProjectDialog({
               disabled={busy || !valid}
               onClick={submit}
             >
-              Create project
+              Create {lower(t.project.one)}
             </button>
           </>
         )
@@ -189,8 +191,8 @@ export function NewProjectDialog({
       {roadmaps.length === 0 ? (
         <p className="px-muted" style={{ margin: 0, lineHeight: 1.55 }}>
           {visions.length === 0
-            ? 'Every project belongs to a roadmap under a vision. Start by creating a vision first.'
-            : 'Every project belongs to a roadmap. Create a roadmap under one of your visions first.'}
+            ? tr('Every project belongs to a roadmap under a vision. Start by creating a vision first.')
+            : tr('Every project belongs to a roadmap. Create a roadmap under one of your visions first.')}
         </p>
       ) : (
         <div className="px-pj-form">
@@ -218,7 +220,7 @@ export function NewProjectDialog({
           <div className="px-pj-form-row">
             <div className="px-vd-field">
               <label className="px-vd-lbl" htmlFor="pj-new-roadmap">
-                Roadmap
+                {t.roadmap.one}
               </label>
               <label className="px-scope px-pj-scope-full">
                 <VisionMark hex={visionHex(visionColorOf(selectedVision))} />
@@ -233,7 +235,7 @@ export function NewProjectDialog({
                   }}
                 >
                   {groupedRoadmaps.map((g) => (
-                    <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? 'No vision'}>
+                    <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? tr('No vision')}>
                       {g.items.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.title}
@@ -248,7 +250,7 @@ export function NewProjectDialog({
             {outcomes.length > 0 && (
               <div className="px-vd-field">
                 <label className="px-vd-lbl" htmlFor="pj-new-outcome">
-                  Delivers outcome
+                  Delivers {lower(t.outcome.one)}
                 </label>
                 <select
                   id="pj-new-outcome"
@@ -257,10 +259,10 @@ export function NewProjectDialog({
                   value={outcomeId}
                   onChange={(e) => setOutcomeId(e.target.value)}
                 >
-                  <option value="">No specific outcome</option>
+                  <option value="">{tr('No specific outcome')}</option>
                   {outcomes.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.name || 'Outcome'}
+                      {o.name || t.outcome.one}
                     </option>
                   ))}
                 </select>
@@ -270,13 +272,13 @@ export function NewProjectDialog({
 
           <div className="px-vd-field">
             <label className="px-vd-lbl" htmlFor="pj-new-done-when">
-              Done when
+              {t.pd.doneWhen}
             </label>
             <input
               id="pj-new-done-when"
               className="px-vd-input"
               data-testid="pj-new-done-when"
-              placeholder="One sentence: what is true once this project is finished?"
+              placeholder={tr('One sentence: what is true once this project is finished?')}
               value={doneWhen}
               onChange={(e) => setDoneWhen(e.target.value)}
             />
@@ -284,13 +286,13 @@ export function NewProjectDialog({
 
           <div className="px-vd-field">
             <label className="px-vd-lbl" htmlFor="pj-new-desc">
-              Brief &amp; context
+              {t.profile === 'friendly' ? 'Brief & context' : t.pd.brief}
             </label>
             <textarea
               id="pj-new-desc"
               className="px-vd-input"
               data-testid="pj-new-desc"
-              placeholder="Why this project matters, key constraints, scope boundaries…"
+              placeholder={tr('Why this project matters, key constraints, scope boundaries…')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
@@ -331,7 +333,7 @@ export function NewProjectDialog({
             </div>
             <div className="px-vd-field">
               <label className="px-vd-lbl" htmlFor="pj-new-budget">
-                Hours budget
+                {t.profile === 'friendly' ? 'Hours budget' : t.pd.hours}
               </label>
               <input
                 id="pj-new-budget"
@@ -352,7 +354,7 @@ export function NewProjectDialog({
 
           <div className="px-pj-form-row">
             <div className="px-vd-field" style={{ marginBottom: 0 }}>
-              <span className="px-vd-lbl">Rough size</span>
+              <span className="px-vd-lbl">{t.profile === 'friendly' ? 'Rough size' : t.pd.size}</span>
               <div className="px-rf-seg" role="group" aria-label="Rough size">
                 {PROJECT_SIZES.map((s) => (
                   <button
@@ -369,7 +371,7 @@ export function NewProjectDialog({
             </div>
             <div className="px-vd-field" style={{ marginBottom: 0 }}>
               <label className="px-vd-lbl" htmlFor="pj-new-tags">
-                Tags
+                {t.pd.tags}
               </label>
               <input
                 id="pj-new-tags"

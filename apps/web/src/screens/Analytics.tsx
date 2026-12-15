@@ -29,6 +29,7 @@ import { PageHead } from '../components/PageHead';
 import { ProjectCompletionCard } from '../components/ProjectCompletionCard';
 import { ProjectDot } from '../components/ProjectDot';
 import { VisionHoursCard } from '../components/VisionHoursCard';
+import { tr } from '../terms';
 
 function shortDate(date: IsoDate): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, {
@@ -145,7 +146,7 @@ export function Analytics() {
       <div className="px-an-sec" aria-labelledby="an-sec-progress">
         <div className="px-an-sechead">
           <h2 id="an-sec-progress" className="px-an-sectitle">Progress &amp; forecast</h2>
-          <span className="px-an-secsub">Completion by vision, remaining work burndown, and project priority ranking</span>
+          <span className="px-an-secsub">{tr('Completion by vision, remaining work burndown, and project priority ranking')}</span>
         </div>
         <div className="px-an-cols">
           <ProjectCompletionCard tree={tree} hydrated={sessionHydrated} />

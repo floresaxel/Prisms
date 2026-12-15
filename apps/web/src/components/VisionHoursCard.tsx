@@ -24,6 +24,7 @@ import {
   type VisionFilter,
 } from '../analytics-hours';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
+import { plural, tr } from '../terms';
 
 const VISION_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} -1 ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
 const VISION_MARK_PATH = pentagonRing(1);
@@ -51,7 +52,7 @@ function visionColour(vision: Node | null): string {
 
 /** Split a project title into at most two neat lines that fit inside `maxChars` per line. */
 function wrapLabel(title: string, maxChars: number): [string, string?] {
-  const clean = title.trim() || 'Untitled project';
+  const clean = title.trim() || tr('Untitled project');
   if (clean.length <= maxChars) return [clean];
   const cut = clean.lastIndexOf(' ', maxChars);
   const splitAt = cut >= Math.floor(maxChars * 0.45) ? cut : maxChars;
@@ -143,7 +144,7 @@ export function VisionHoursCard({
     <div className="px-card px-vh" data-testid="vision-hours">
       <div className="px-card-title px-vh-head">
         <div className="px-vh-title-group">
-          <span>Hours by vision &amp; project</span>
+          <span>{tr('Hours by vision & project')}</span>
           <span className="px-vh-total-pill" data-testid="vision-hours-total">
             {formatDayLogDuration(analytics.totalLoggedMinutes)} logged
             {showEstimated && analytics.totalEstimatedMinutes > 0 && (
@@ -168,17 +169,17 @@ export function VisionHoursCard({
       <div className="px-vh-body">
         {analytics.visions.length === 0 ? (
           <div className="px-vh-empty px-muted">
-            {hydrated ? 'No visions yet — create a vision on the Vision screen to track cumulative hours.' : 'Loading…'}
+            {hydrated ? tr('No visions yet — create a vision on the Vision screen to track cumulative hours.') : 'Loading…'}
           </div>
         ) : (
           <>
-            <div className="px-vh-visions" role="group" aria-label="Cumulative logged hours by vision" data-testid="vision-hours-summary">
+            <div className="px-vh-visions" role="group" aria-label={tr('Cumulative logged hours by vision')} data-testid="vision-hours-summary">
               {analytics.visions.map((v) => {
                 const key: VisionFilter = v.vision ? v.vision.id : 'none';
                 const selected = activeFilter === key;
                 const colour = visionColour(v.vision);
                 const share = Math.round(v.sharePercent);
-                const title = v.vision?.title || 'No vision';
+                const title = v.vision?.title || tr('No vision');
                 return (
                   <button
                     key={key}
@@ -202,7 +203,7 @@ export function VisionHoursCard({
                       {formatDayLogDuration(v.loggedMinutes)}
                     </div>
                     <div className="px-vh-vmeta">
-                      {v.projects.length} project{v.projects.length === 1 ? '' : 's'}
+                      {plural(v.projects.length, 'project')}
                       {showEstimated && v.estimatedMinutes > 0 && (
                         <> · {formatDayLogDuration(v.estimatedMinutes)} est.</>
                       )}
@@ -220,8 +221,8 @@ export function VisionHoursCard({
                 <div className="px-vh-subleft">
                   <span className="px-vh-sublabel">
                     {activeVisionSummary
-                      ? `${activeVisionSummary.vision?.title || 'No vision'} · project hours`
-                      : 'Logged hours per project'}
+                      ? `${activeVisionSummary.vision?.title || tr('No vision')}${tr(' · project hours')}`
+                      : tr('Logged hours per project')}
                   </span>
                   {activeVisionSummary && (
                     <button
@@ -230,7 +231,7 @@ export function VisionHoursCard({
                       data-testid="vision-hours-clear-filter"
                       onClick={() => setVisionFilter('all')}
                     >
-                      Show all visions
+                      {tr('Show all visions')}
                     </button>
                   )}
                 </div>
@@ -263,10 +264,10 @@ export function VisionHoursCard({
                 {bars.length === 0 ? (
                   <div className="px-vh-chart-empty px-muted" data-testid="project-hours-empty">
                     {activeVisionSummary
-                      ? 'No logged hours under this vision yet.'
+                      ? tr('No logged hours under this vision yet.')
                       : hasEstimatedProjects && !showEstimated
-                        ? 'No hours logged yet. Enable “Overlay estimated hours” to view planned project estimates.'
-                        : 'No hours logged yet — clock in on a task to see project totals here.'}
+                        ? tr('No hours logged yet. Enable “Overlay estimated hours” to view planned project estimates.')
+                        : tr('No hours logged yet — clock in on a task to see project totals here.')}
                   </div>
                 ) : (
                   <div className="px-vh-scroll">
@@ -278,8 +279,8 @@ export function VisionHoursCard({
                       role="img"
                       aria-label={
                         showEstimated
-                          ? 'Bar chart of cumulative logged hours per project with estimated hours overlaid'
-                          : 'Bar chart of cumulative logged hours per project'
+                          ? tr('Bar chart of cumulative logged hours per project with estimated hours overlaid')
+                          : tr('Bar chart of cumulative logged hours per project')
                       }
                       data-testid="project-hours-chart"
                     >
@@ -326,12 +327,12 @@ export function VisionHoursCard({
                         const over = hasEst && Math.round(row.loggedMinutes) > Math.round(row.estimatedMinutes);
 
                         const topY = hasEst ? Math.min(drawLoggedY, drawEstY) : drawLoggedY;
-                        const [line1, line2] = wrapLabel(row.project.title || 'Untitled project', maxLabelChars);
+                        const [line1, line2] = wrapLabel(row.project.title || tr('Untitled project'), maxLabelChars);
                         const isHovered = hover?.row.project.id === row.project.id;
 
                         const variance = estimateVarianceText(row.loggedMinutes, row.estimatedMinutes);
                         const aria = [
-                          row.project.title || 'Untitled project',
+                          row.project.title || tr('Untitled project'),
                           `${formatDayLogDuration(row.loggedMinutes)} logged`,
                           row.estimatedMinutes > 0 ? `${formatDayLogDuration(row.estimatedMinutes)} estimated` : 'no estimate',
                           variance,
@@ -464,7 +465,7 @@ export function VisionHoursCard({
                   >
                     <div className="px-vh-tip-head">
                       <span className="px-vh-tip-dot" style={{ background: visionColour(hover.row.vision) }} />
-                      <b>{hover.row.project.title || 'Untitled project'}</b>
+                      <b>{hover.row.project.title || tr('Untitled project')}</b>
                     </div>
                     {hover.row.vision && <span className="px-vh-tip-vis">{hover.row.vision.title}</span>}
                     <div className="px-vh-tip-row">
@@ -485,13 +486,13 @@ export function VisionHoursCard({
                     {hover.row.budgetMinutes > 0 && (
                       <div className="px-vh-tip-sub" data-testid="project-hours-estimate-source">
                         {hover.row.budgetMinutes >= hover.row.taskEstimateMinutes
-                          ? `Hours budget${hover.row.taskEstimateMinutes > 0 ? ` · tasks ${formatDayLogDuration(hover.row.taskEstimateMinutes)}` : ''}`
-                          : `Tasks · budget ${formatDayLogDuration(hover.row.budgetMinutes)}`}
+                          ? `Hours budget${hover.row.taskEstimateMinutes > 0 ? `${tr(' · tasks ')}${formatDayLogDuration(hover.row.taskEstimateMinutes)}` : ''}`
+                          : `${tr('Tasks · budget ')}${formatDayLogDuration(hover.row.budgetMinutes)}`}
                       </div>
                     )}
                     {hover.row.unestimatedTaskCount > 0 && (
                       <div className="px-vh-tip-sub">
-                        {hover.row.unestimatedTaskCount} task{hover.row.unestimatedTaskCount === 1 ? '' : 's'} without estimate
+                        {plural(hover.row.unestimatedTaskCount, 'task')} without estimate
                       </div>
                     )}
                   </div>

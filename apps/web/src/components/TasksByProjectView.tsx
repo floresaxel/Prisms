@@ -38,6 +38,7 @@ import { ScrollRows } from './ScrollRows';
 import { useTabSwap } from './tabSwap';
 import { useColumnsFit } from './useColumnsFit';
 import { useLegendLens } from './useLegendLens';
+import { tr } from '../terms';
 
 export interface RowDragBindings {
   onMouseDown: (e: ReactMouseEvent) => void;
@@ -256,7 +257,7 @@ export function TasksByProjectView({
           await commands.moveNode(origin.nodeId, targetProjectId, sortOrder);
         }
       } catch (err) {
-        setMoveError(err instanceof Error ? err.message : 'Could not move task');
+        setMoveError(err instanceof Error ? err.message : tr('Could not move task'));
       }
     },
     [commands, tree],
@@ -394,7 +395,7 @@ export function TasksByProjectView({
     >
       {portalInto(toolbarSlot, (
       <div className="px-byproj-bar" data-testid="byproject-toolbar">
-        <div className="px-byproj-views" role="group" aria-label="By project layout">
+        <div className="px-byproj-views" role="group" aria-label={tr('By project layout')}>
           <button
             type="button"
             className={`px-byproj-vbtn${layout === 'vertical' ? ' px-byproj-vbtn--on' : ''}`}
@@ -446,7 +447,7 @@ export function TasksByProjectView({
               <div className="px-rows" style={{ marginTop: 12 }}>
                 <ul className="px-list">
                   <li className="px-trow px-muted" data-testid="byproject-filter-empty">
-                    No matching projects with open tasks.
+                    {tr('No matching projects with open tasks.')}
                   </li>
                 </ul>
               </div>
@@ -467,7 +468,7 @@ export function TasksByProjectView({
                     data-testid={`project-toggle-${g.project.id}`}
                     aria-expanded={!folded}
                     aria-controls={listId}
-                    title={folded ? 'Show this project’s tasks' : 'Hide this project’s tasks'}
+                    title={folded ? tr('Show this project’s tasks') : tr('Hide this project’s tasks')}
                     onClick={() => toggleProjectFold(g.project.id)}
                   >
                     <Ic name="chevd" className="px-ic px-sec-cv" />
@@ -481,7 +482,7 @@ export function TasksByProjectView({
                     maxRows={inboxRows}
                     className={folded ? 'px-hide' : undefined}
                   >
-                    {g.tasks.length === 0 && <li className="px-trow px-muted">No open tasks.</li>}
+                    {g.tasks.length === 0 && <li className="px-trow px-muted">{tr('No open tasks.')}</li>}
                     {g.tasks.map((t) => renderTaskRow(t))}
                   </ScrollRows>
                 </div>
@@ -557,7 +558,7 @@ export function TasksByProjectView({
                 <div className="px-rows">
                   <ul className="px-list">
                     <li className="px-trow px-muted">
-                      {filterActive ? 'No projects match this filter.' : 'No projects yet.'}
+                      {filterActive ? tr('No projects match this filter.') : tr('No projects yet.')}
                     </li>
                   </ul>
                 </div>
@@ -583,7 +584,7 @@ export function TasksByProjectView({
                   <ScrollRows testId={`project-group-${g.project.id}`} maxRows={24} maxHeightPx={colsFit?.rowsPx} className="px-proj-col-rows">
                     {g.tasks.length === 0 && (
                       <li className="px-trow px-muted">
-                        {isDropTarget ? 'Drop here to assign' : 'No open tasks.'}
+                        {isDropTarget ? 'Drop here to assign' : tr('No open tasks.')}
                       </li>
                     )}
                     {g.tasks.map((t) => renderTaskRow(t, makeDragBindings('task', t.task, g.project.id)))}
@@ -676,8 +677,8 @@ function ProjectFilterPicker({
           type="button"
           className="px-pfilter-clr"
           data-testid="byproject-filter-clear"
-          aria-label="Show all projects"
-          title="Show all projects"
+          aria-label={tr('Show all projects')}
+          title={tr('Show all projects')}
           onClick={() => onChange({ kind: 'all' })}
         >
           <Ic name="x" />
@@ -687,7 +688,7 @@ function ProjectFilterPicker({
         <div
           className="px-pfilter-pop"
           role="dialog"
-          aria-label="Filter projects"
+          aria-label={tr('Filter projects')}
           data-testid="byproject-filter-menu"
         >
           <button
@@ -699,13 +700,13 @@ function ProjectFilterPicker({
               setOpen(false);
             }}
           >
-            <span>All projects</span>
+            <span>{tr('All projects')}</span>
             <span className="px-sec-cnt">{liveProjects.length}</span>
           </button>
 
           {visions.length > 0 && (
             <div className="px-pfilter-grp">
-              <div className="px-pfilter-hd">By vision</div>
+              <div className="px-pfilter-hd">{tr('By vision')}</div>
               <div className="px-pfilter-chips">
                 {visions.map((v) => {
                   const active = filter.kind === 'vision' && filter.visionId === v.id;
@@ -733,7 +734,7 @@ function ProjectFilterPicker({
 
           {liveProjects.length > 0 && (
             <div className="px-pfilter-grp">
-              <div className="px-pfilter-hd">Specific projects</div>
+              <div className="px-pfilter-hd">{tr('Specific projects')}</div>
               <div className="px-pfilter-list">
                 {liveProjects.map((p) => {
                   const checked = selectedIds.has(p.id);
@@ -789,10 +790,10 @@ function ProjectLegend({
     return (
       <nav
         className="px-proj-legend px-proj-legend--bar"
-        aria-label="Project legend"
+        aria-label={tr('Project legend')}
         data-testid="project-legend"
       >
-        <span className="px-proj-legend-lbl">Projects</span>
+        <span className="px-proj-legend-lbl">{tr('Projects')}</span>
         {filter}
         <div className="px-proj-legend-bar-items">
           <button
@@ -823,9 +824,9 @@ function ProjectLegend({
   }
 
   return (
-    <aside className="px-proj-legend-wrap" aria-label="Project legend">
+    <aside className="px-proj-legend-wrap" aria-label={tr('Project legend')}>
       <div className="px-proj-legend-head">
-        <div className="px-proj-legend-hd">Projects</div>
+        <div className="px-proj-legend-hd">{tr('Projects')}</div>
         {filter}
       </div>
       <nav ref={navRef} className="px-proj-legend px-proj-legend--rail" data-testid="project-legend">

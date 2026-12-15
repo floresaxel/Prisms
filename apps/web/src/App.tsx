@@ -53,6 +53,7 @@ import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
 import { watchRowExits } from './row-exit';
+import { useTerms, type Terms, tr } from './terms';
 import {
   Agenda,
   Analytics,
@@ -103,15 +104,30 @@ const HASH_REDIRECTS: Record<string, Record<string, string>> = {
   '/projects': { '#roadmap': '/roadmap' },
 };
 
+/** The page's breadcrumb, its name in the words of the language profile. */
+function crumbFor(route: Route, t: Terms): BreadcrumbSpec {
+  const c = CRUMBS[route];
+  const page = { '/vision': t.vision.one, '/roadmap': t.roadmap.many, '/projects': t.project.many, '/tasks': t.task.many }[route as string];
+  return page ? { ...c, page } : c;
+}
+
 const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/': { section: 'My work', page: 'My Day' },
-  '/tasks': { section: 'My work', page: 'Tasks' },
-  '/agenda': { section: 'My work', page: 'Agenda' },
+  '/tasks': { section: 'My work', get page() {
+    return tr('Tasks');
+  } },
+  '/agenda': { section: 'My work', get page() { return tr('Agenda'); } },
   '/habits': { section: 'Track & automate', page: 'Habits & Skills' },
   '/journal': { section: 'My work', page: 'Journal' },
-  '/vision': { section: 'Plan', page: 'Vision' },
-  '/roadmap': { section: 'Plan', page: 'Roadmaps' },
-  '/projects': { section: 'Plan', page: 'Projects' },
+  '/vision': { section: 'Plan', get page() {
+    return tr('Vision');
+  } },
+  '/roadmap': { section: 'Plan', get page() {
+    return tr('Roadmaps');
+  } },
+  '/projects': { section: 'Plan', get page() {
+    return tr('Projects');
+  } },
   '/analytics': { section: 'Track & automate', page: 'Analytics' },
   '/automations': { section: 'Track & automate', page: 'Automations' },
   '/review': { section: 'Track & automate', page: 'Review' },
@@ -267,6 +283,8 @@ function Shell({
   // a row taken out of any list on the page collapses away instead of vanishing
   useEffect(() => watchRowExits(document.getElementById(PAGE_SWAP_ID)), []);
 
+  // the words of the language profile (Settings › Language)
+  const terms = useTerms();
   const groups: NavGroupSpec[] = useMemo(
     () => [
       {
@@ -275,17 +293,17 @@ function Shell({
         // projects. Each level is managed on its own screen (I1). It comes first:
         // the plan sets what the day's work is for.
         items: [
-          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
-          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
+          { key: 'vision', label: terms.vision.one, href: '/vision', icon: 'pentagon' },
+          { key: 'roadmap', label: terms.roadmap.many, href: '/roadmap', icon: 'route' },
+          { key: 'projects', label: terms.project.many, href: '/projects', icon: 'layers' },
         ],
       },
       {
         label: 'My work',
         items: [
-          { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
+          { key: 'tasks', label: terms.task.many, href: '/tasks', icon: 'list', badge: inboxCount },
           { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
-          { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
+          { key: 'agenda', label: tr('Agenda'), href: '/agenda', icon: 'cal' },
           { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
         ],
       },
@@ -301,7 +319,7 @@ function Shell({
         ],
       },
     ],
-    [inboxCount, reviewCount],
+    [inboxCount, reviewCount, terms],
   );
   const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
 
@@ -337,7 +355,7 @@ function Shell({
       bleed={route === '/roadmap'}
       active={navRoute}
       onNavigate={navigate}
-      breadcrumb={CRUMBS[navRoute]}
+      breadcrumb={crumbFor(navRoute, terms)}
       clock={<TimezoneClock ctx={ctx} />}
       timer={<GlobalTimer />}
       user={{ name: user.name, email: user.email }}
@@ -370,8 +388,10 @@ function Shell({
       {/* data-route: the screen actually shown (it lags navRoute during a swap) */}
       <div id={PAGE_SWAP_ID} data-route={route} ref={pageRef}>
         <ReadinessProvider gate={pageGate}>
-          {/* keyed by route: a screen that failed to load does not take the next one down with it */}
-          <ScreenBoundary key={route}>{screen}</ScreenBoundary>
+          {/* keyed by route: a screen that failed to load does not take the next one down with it. And by
+              the language profile, so a change made in another tab renames everything on this one too
+              (not Settings, where the change is made: it keeps its place and its Saved note) */}
+          <ScreenBoundary key={route === '/settings' ? route : `:${terms.profile}`}>{screen}</ScreenBoundary>
         </ReadinessProvider>
       </div>
     </Layout>

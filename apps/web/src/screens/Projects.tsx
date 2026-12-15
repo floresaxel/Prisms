@@ -47,6 +47,8 @@ import {
 import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
 import { NewProjectDialog, type NewProjectPayload } from '../components/NewProjectDialog';
 import { PageActions, PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
+import { lower, plural, tr } from '../terms';
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
 import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
@@ -81,7 +83,9 @@ const STANDING_FILTERS: readonly { value: StandingFilter; label: string }[] = [
 ];
 
 const GROUP_MODES: readonly { value: GalleryGroupMode; label: string }[] = [
-  { value: 'vision', label: 'Vision' },
+  { value: 'vision', get label() {
+    return tr('Vision');
+  } },
   { value: 'standing', label: 'State' },
   { value: 'none', label: 'None' },
 ];
@@ -239,10 +243,12 @@ export function Projects({
   return (
     <section className="px-pj" data-testid="projects-screen">
       <PageHead>
-        <h1>Projects</h1>
+        <h1>
+          <Term of={(t) => t.project.many} />
+        </h1>
         {portfolio.totals.total > 0 && (
           <span className="px-page-sub" data-testid="pj-summary">
-            {portfolio.totals.total} project{portfolio.totals.total === 1 ? '' : 's'}
+            {plural(portfolio.totals.total, 'project')}
             {portfolio.totals.active > 0 && ` · ${portfolio.totals.active} in progress`}
             {portfolio.totals.blocked > 0 && ` · ${portfolio.totals.blocked} blocked`}
             {portfolio.totals.done > 0 && ` · ${portfolio.totals.done} finished`}
@@ -257,7 +263,7 @@ export function Projects({
             disabled={busy}
             onClick={() => openCreate()}
           >
-            <Ic name="plus" /> New project
+            <Ic name="plus" /> New <Term of={(t) => lower(t.project.one)} />
           </button>
         </PageActions>
       </PageHead>
@@ -269,7 +275,7 @@ export function Projects({
       <div ref={panelRef} role="tabpanel" className="px-pj-stage">
         {tab !== 'decisions' && (portfolio.totals.total > 0 || archivedProjects.length > 0) && (
           <div className="px-pj-filters" data-testid="pj-filters">
-            <div className="px-vd-units" role="radiogroup" aria-label="Show projects">
+            <div className="px-vd-units" role="radiogroup" aria-label={tr('Show projects')}>
               {[...STANDING_FILTERS, ...(archivedIds.size > 0 ? [{ value: 'archived' as const, label: 'Archived' }] : [])].map((s) => (
                 <button
                   key={s.value}
@@ -286,7 +292,7 @@ export function Projects({
             </div>
 
             {portfolio.visions.length > 1 && (
-              <div className="px-pj-chips" role="group" aria-label="Vision">
+              <div className="px-pj-chips" role="group" aria-label={tr('Vision')}>
                 {portfolio.visions.map((v) => {
                   const on = visionFilter === v.id;
                   return (
@@ -347,7 +353,7 @@ export function Projects({
             {tab === 'gallery' && (
               <div className="px-pj-group-by">
                 <span>Group</span>
-                <div className="px-vd-units" role="radiogroup" aria-label="Group projects by" data-testid="pj-groupby">
+                <div className="px-vd-units" role="radiogroup" aria-label={tr('Group projects by')} data-testid="pj-groupby">
                   {GROUP_MODES.map((g) => (
                     <button
                       key={g.value}
@@ -370,8 +376,8 @@ export function Projects({
               <input
                 type="search"
                 data-testid="pj-search"
-                aria-label="Find a project"
-                placeholder="Find a project"
+                aria-label={tr('Find a project')}
+                placeholder={tr('Find a project')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -383,19 +389,18 @@ export function Projects({
           <div className="px-pj-archive" data-testid="pj-archive">
             <p>
               <Ic name="archive" />
-              Projects of archived roadmaps, and of paths a roadmap decision didn’t take. They and their tasks stay out of your
-              lists and the projects you can assign to, until their roadmap is restored or the decision reopened.
+              {tr('Projects of archived roadmaps, and of paths a roadmap decision didn’t take. They and their tasks stay out of your lists and the projects you can assign to, until their roadmap is restored or the decision reopened.')}
             </p>
             {archivedRoadmaps.map((r) => (
               <div key={r.id} className="px-pj-archive-row" data-testid={`pj-archive-${r.id}`}>
                 <b>{r.title}</b>
                 <span>
                   {archivedLabel(r, todayDate)} ·{' '}
-                  {((n) => `${n} ${n === 1 ? 'project' : 'projects'}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
+                  {((n) => `${n} ${tr(n === 1 ? 'project' : 'projects')}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
                 </span>
                 {onNavigate && (
                   <button type="button" className="px-btn px-btn--sm px-btn--ghost" data-testid={`pj-archive-open-${r.id}`} onClick={() => onNavigate(`/roadmap#${r.id}`)}>
-                    <Ic name="route" /> Open roadmap
+                    <Ic name="route" /> {tr('Open roadmap')}
                   </button>
                 )}
                 <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-restore-${r.id}`} onClick={() => void commands.restoreRoadmap(r.id)}>
@@ -407,11 +412,11 @@ export function Projects({
               <div key={`${g.roadmap.id}:${g.decisionId}`} className="px-pj-archive-row" data-testid={`pj-archive-decision-${g.decisionId}`}>
                 <b>{g.path}</b>
                 <span>
-                  not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {g.projects.length === 1 ? 'project' : 'projects'}
+                  not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {tr(g.projects.length === 1 ? 'project' : 'projects')}
                 </span>
                 {onNavigate && (
                   <button type="button" className="px-btn px-btn--sm px-btn--ghost" onClick={() => onNavigate(`/roadmap#${g.roadmap.id}`)}>
-                    <Ic name="route" /> Open roadmap
+                    <Ic name="route" /> {tr('Open roadmap')}
                   </button>
                 )}
                 <button type="button" className="px-btn px-btn--sm" data-testid={`pj-archive-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>
@@ -426,8 +431,7 @@ export function Projects({
         ) : portfolio.totals.total === 0 && !inArchive ? (
           <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
             <p>
-              No projects yet. A project sits under a roadmap, has a clear finish line and a window, and gathers the
-              work that moves a vision forward.
+              {tr('No projects yet. A project sits under a roadmap, has a clear finish line and a window, and gathers the work that moves a vision forward.')}
             </p>
             {portfolio.roadmaps.length > 0 ? (
               <button
@@ -437,7 +441,7 @@ export function Projects({
                 disabled={busy}
                 onClick={() => openCreate()}
               >
-                <Ic name="plus" /> New project
+                <Ic name="plus" /> New <Term of={(t) => lower(t.project.one)} />
               </button>
             ) : (
               onNavigate && (
@@ -447,7 +451,7 @@ export function Projects({
                   onClick={() => onNavigate(portfolio.visions.length === 0 ? '/vision' : '/roadmap')}
                 >
                   <Ic name={portfolio.visions.length === 0 ? 'pentagon' : 'route'} />
-                  {portfolio.visions.length === 0 ? 'Create a vision first' : 'Create a roadmap first'}
+                  {portfolio.visions.length === 0 ? tr('Create a vision first') : tr('Create a roadmap first')}
                 </button>
               )
             )}

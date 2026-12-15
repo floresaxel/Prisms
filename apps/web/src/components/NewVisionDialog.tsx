@@ -34,6 +34,7 @@ import {
 } from '@prisms/ui';
 
 import { ColorField, colorLabel, HorizonField, parseHorizon } from './VisionFields';
+import { tr } from '../terms';
 
 export interface NewVisionValues {
   title: string;
@@ -149,9 +150,9 @@ export function NewVisionDialog({
   const missing = !touched
     ? null
     : !titleOk
-      ? 'Give the vision a name.'
+      ? tr('Give the vision a name.')
       : !descriptionOk
-        ? 'Add a description — what does this vision actually mean?'
+        ? tr('Add a description — what does this vision actually mean?')
         : !amountOk
           ? `The timeline needs a whole number between ${HORIZON_MIN} and ${HORIZON_MAX}.`
           : null;
@@ -162,11 +163,11 @@ export function NewVisionDialog({
       // Creating is a task of its own (full screen); editing corrects a vision
       // that stays on screen, so it opens as a card over a lightly blurred page.
       size={editingId ? 'card' : 'full'}
-      title={editingId ? 'Refine vision' : 'New vision'}
+      title={editingId ? tr('Refine vision') : tr('New vision')}
       subtitle={
         editingId
           ? 'What it means, how long it runs and the colour everything under it wears.'
-          : 'A vision is the root everything else hangs from. Say what it means and roughly how long it runs — no dates, just the scale.'
+          : tr('A vision is the root everything else hangs from. Say what it means and roughly how long it runs — no dates, just the scale.')
       }
       onClose={onClose}
       actions={
@@ -178,7 +179,7 @@ export function NewVisionDialog({
             disabled={busy || !valid}
             onClick={submit}
           >
-            {editingId ? 'Save changes' : 'Create vision'}
+            {editingId ? 'Save changes' : tr('Create vision')}
           </button>
         </>
       }
@@ -204,7 +205,7 @@ export function NewVisionDialog({
           id="vd-desc"
           className="px-vd-input"
           data-testid="vision-dialog-description"
-          placeholder="What does this vision mean, and how will you know you are living it?"
+          placeholder={tr('What does this vision mean, and how will you know you are living it?')}
           value={description}
           onChange={(e) => {
             mark('description');
@@ -226,7 +227,7 @@ export function NewVisionDialog({
           }}
         />
         <p className="px-vd-hint">
-          No dates — a vision runs on the order of {HORIZON_PRESETS.months.join('/')} months,{' '}
+          {tr('No dates — a vision runs on the order of')} {HORIZON_PRESETS.months.join('/')} months,{' '}
           {HORIZON_PRESETS.years.join('/')} years or {HORIZON_PRESETS.decades.join('/')} decades. Pick one, or type any
           number from {HORIZON_MIN} to {HORIZON_MAX}.
         </p>
@@ -248,7 +249,7 @@ export function NewVisionDialog({
         <p className="px-vd-hint">
           {editingId
             ? 'Everything under this vision re-tints when you save. Struck-through swatches belong to another vision.'
-            : 'Every vision gets its own colour, and all of its roadmaps carry it. Struck-through swatches are taken.'}
+            : tr('Every vision gets its own colour, and all of its roadmaps carry it. Struck-through swatches are taken.')}
         </p>
       </div>
 
