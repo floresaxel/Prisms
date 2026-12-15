@@ -35,7 +35,7 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * Chromium draws an SVG filter as a backdrop-filter (the rims' warp); other
  * engines get the plain softening in theme.css.
  */
-const svgBackdrop = (): boolean => {
+export const svgBackdrop = (): boolean => {
   const brands = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
   return !!brands?.some((b) => /Chromium/i.test(b.brand)) && typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'url(#x)');
 };

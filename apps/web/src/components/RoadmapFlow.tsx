@@ -110,6 +110,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { Pinned, useViewRight } from './pinRight';
+import { GlassToast } from './GlassToast';
 import { pentagonPath } from './ProjectDot';
 import { RoadmapMinimap } from './RoadmapMinimap';
 import { SearchPick, type SearchPickOption } from './SearchPick';
@@ -3333,9 +3334,9 @@ export function RoadmapFlow({
        </div>
       </aside>
       {toast && (
-        <div className="px-rf-toast" role="status" data-testid="rf-toast">
+        <GlassToast className="px-rf-toast" role="status" data-testid="rf-toast">
           {toast}
-        </div>
+        </GlassToast>
       )}
     </div>
   );
