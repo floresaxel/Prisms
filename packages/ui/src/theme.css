@@ -1659,7 +1659,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    Only where there is a hover to bring them back: a touch screen keeps them.
    The waits keep a pointer merely crossing the card, or slipping off its edge,
    from flapping the toolbar; working the lock (`--anim`) skips the first one. */
-.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 265px; }
+/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (265 -> 177), so the hidden toolbar still costs the field nothing. */
+.px-agenda-journal .px-note-layer { padding-top: 4px; }
+.px-agenda-journal .px-jn-title { font-size: 17px; }
+.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 177px; }
+.px-agenda:not(.px-agenda--side) .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 139px; }
 .px-agenda-journal .px-journal-rich-wrap--locked { min-height: 0; }
 .px-agenda-journal .px-jn-field { flex: 1 0 auto; }
 /* (the title block would otherwise split the freed room with the field) */
