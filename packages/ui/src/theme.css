@@ -2991,8 +2991,64 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-pc-chev[data-open] { transform: rotate(180deg); }
 .px-pc-chips { list-style: none; margin: 6px 0 0; padding: 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }
 .px-pc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; font-size: 11.5px; border: 1px solid var(--px-border); border-radius: 999px; background: var(--px-surface); color: var(--px-text-dim); }
+/* List | Landscape, compact, at the right of the title */
+.px-pc-title:has(.px-pc-views) { align-items: center; padding-top: 7px; padding-bottom: 7px; }
+.px-pc-head-end { display: inline-flex; align-items: center; gap: 10px; }
+.px-pc-views { padding: 2px; border-radius: 8px; }
+.px-pc-views .px-vd-unit { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
+.px-pc-views .px-ic { width: 12px; height: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .px-pc-fil, .px-pc-chev { transition: none; }
+}
+
+/* Project completion › Landscape: % done across, time left (or logged) up the
+   side. Hairlines, no links or arrows, one tinted close-out corner. */
+.px-cl { padding: 4px 0 0; }
+.px-cl-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 16px 2px; }
+.px-cl-axis { font-size: 11.5px; color: var(--px-faint); font-variant-numeric: tabular-nums; }
+.px-cl-units { padding: 2px; border-radius: 8px; }
+.px-cl-units .px-vd-unit { padding: 3px 10px; font-size: 11.5px; border-radius: 6px; }
+.px-cl-host { position: relative; margin: 0 4px; }
+.px-cl-svg { display: block; max-width: 100%; height: auto; }
+.px-cl-grid { stroke: var(--px-border); stroke-width: 1; }
+.px-cl-lane-rule { stroke: var(--px-border-2); stroke-width: 1; stroke-dasharray: 2 4; }
+.px-cl-tick { font-size: 10.5px; fill: var(--px-faint); font-variant-numeric: tabular-nums; }
+.px-cl-tick--lane { font-style: italic; }
+.px-cl-note { font-size: 12px; fill: var(--px-faint); }
+.px-cl-zone { fill: var(--px-green-bg); opacity: 0.55; }
+.px-cl-zone-lbl { font-size: 10px; font-weight: 640; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--px-green); opacity: 0.85; }
+.px-cl-node { outline: none; transition: opacity 0.14s ease; }
+.px-cl-node--dim { opacity: 0.18; }
+.px-cl-hit { fill: transparent; }
+.px-cl-under { fill: var(--px-surface); }
+.px-cl-node--hot .px-cl-under, .px-cl-node:focus-visible .px-cl-under { stroke: var(--px-text); stroke-width: 0.22; stroke-linejoin: round; }
+.px-cl-lbl { font-size: 11px; font-weight: 500; fill: var(--px-text-dim); pointer-events: none; }
+.px-cl-node--close .px-cl-lbl { fill: var(--px-text); font-weight: 580; }
+.px-cl-node--hot .px-cl-lbl { fill: var(--px-text); }
+.px-cl-tip { min-width: 190px; }
+.px-cl-tip--below { transform: translate(-50%, 8px); }
+.px-cl-legend { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 0; }
+.px-cl-vis {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; font: inherit; font-size: 11.5px; font-weight: 540;
+  color: var(--px-text-dim); background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 999px; cursor: pointer;
+  transition: opacity 0.14s ease, border-color 0.14s ease;
+}
+.px-cl-vis:hover { border-color: var(--px-border-2); color: var(--px-text); }
+.px-cl-vis[aria-pressed='true'] { border-color: var(--px-text-dim); color: var(--px-text); }
+.px-cl-vis[data-off] { opacity: 0.5; }
+.px-cl-vis-dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.px-cl-vis-n { color: var(--px-faint); font-variant-numeric: tabular-nums; }
+.px-cl-next { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; padding: 10px 16px 12px; border-top: 1px solid var(--px-border); }
+.px-cl-next-k { flex: none; font-size: 10.5px; font-weight: 640; letter-spacing: 0.06em; text-transform: uppercase; color: var(--px-green); }
+.px-cl-next-none { font-size: 12px; color: var(--px-faint); }
+.px-cl-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.px-cl-next-item { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px 3px 7px; font-size: 12px; border: 1px solid var(--px-border); border-radius: 999px; background: var(--px-surface); }
+.px-cl-next-item[data-hot] { border-color: var(--px-border-2); background: var(--px-surface-2); }
+.px-cl-next-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 520; }
+.px-cl-next-meta { color: var(--px-text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.px-cl-next-more { align-self: center; font-size: 11.5px; color: var(--px-faint); }
+@media (prefers-reduced-motion: reduce) {
+  .px-cl-node, .px-cl-vis { transition: none; }
 }
 .px-plist { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .px-pli { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--px-border); font-size: 12.5px; }
@@ -5163,32 +5219,12 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-pj-beads { display: inline-flex; align-items: center; gap: 2px; margin-right: 2px; }
 .px-pj-tag { max-width: 130px; padding: 0 7px; border-radius: 999px; background: var(--px-blue-bg); color: var(--px-blue-deep); font-size: 11px; font-weight: 560; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ── Landscape, Timeline, Decisions: each sits on one white card ── */
+/* ── Timeline, Decisions: each sits on one white card ── */
 .px-pj-view { margin-top: 12px; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: var(--px-shadow); overflow: hidden; }
 .px-pj-view-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 14px; border-bottom: 1px solid var(--px-border); }
 .px-pj-view-lbl { font-size: 12px; color: var(--px-faint); }
 .px-pj-view-foot { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 9px 14px; border-top: 1px solid var(--px-border); font-size: 12.5px; color: var(--px-faint); }
 .px-pj-view-foot b { font-weight: 600; color: var(--px-text); }
-
-/* Landscape: one SVG, hairline grid, band-only pentagons, arcs that trace on hover */
-.px-pj-land-svg { display: block; width: 100%; height: auto; max-height: 64vh; }
-.px-pj-land-grid { stroke: var(--px-border); stroke-width: 1; }
-.px-pj-land-mid { stroke: var(--px-border-2); stroke-width: 1; stroke-dasharray: 3 4; }
-.px-pj-land-finish { stroke: var(--px-green); stroke-opacity: 0.5; stroke-width: 1.25; stroke-dasharray: 4 4; }
-.px-pj-land-finish-lbl { font-size: 10.5px; font-weight: 640; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--px-green); }
-.px-pj-land-tick { font-size: 10.5px; fill: var(--px-faint); font-variant-numeric: tabular-nums; }
-.px-pj-land-axis { font-size: 11px; font-weight: 560; fill: var(--px-text-dim); }
-.px-pj-land-quad { font-size: 10px; font-weight: 640; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--px-faint); opacity: 0.7; }
-.px-pj-land-arc { fill: none; stroke: var(--px-border-2); stroke-width: 1.25; transition: stroke 0.12s ease, opacity 0.12s ease; }
-.px-pj-land-arc--blk { stroke-dasharray: 4 3; }
-.px-pj-land-arc--hot { stroke: var(--px-accent); stroke-width: 1.6; }
-.px-pj-land-svg--tracing .px-pj-land-arc:not(.px-pj-land-arc--hot) { opacity: 0.25; }
-.px-pj-land-node { cursor: pointer; outline: none; transition: opacity 0.12s ease; }
-.px-pj-land-node--dim { opacity: 0.3; }
-.px-pj-land-ring { fill: none; stroke: var(--px-accent); stroke-width: 1.5; stroke-linejoin: round; }
-.px-pj-land-lbl { font-size: 11px; font-weight: 500; fill: var(--px-text-dim); paint-order: stroke; stroke: var(--px-surface); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
-.px-pj-land-node--hot .px-pj-land-lbl, .px-pj-land-node--sel .px-pj-land-lbl, .px-pj-land-node:focus-visible .px-pj-land-lbl { fill: var(--px-text); font-weight: 620; }
-.px-pj-land-run { fill: var(--px-blue); stroke: var(--px-surface); stroke-width: 1.5; }
 
 /* Timeline: a slim bar per project, dates above it, milestones on it, and the
    Agenda's now line — a red rule under a small pulsing pentagon (transform only,
@@ -5354,7 +5390,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
   .px-pj-search { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .px-pj-chip, .px-pj-card, .px-pj-land-arc, .px-pj-land-node, .px-pj-tl-span, .px-pjd-track > span, .px-pjd-tag-in { transition: none; }
+  .px-pj-chip, .px-pj-card, .px-pj-tl-span, .px-pjd-track > span, .px-pjd-tag-in { transition: none; }
   .px-pj-tl-now-mark { animation: none; }
 }
 

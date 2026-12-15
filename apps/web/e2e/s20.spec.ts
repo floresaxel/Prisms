@@ -93,7 +93,7 @@ test('projects: create a project, edit details & dependencies, and persist acros
   await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 });
 
-test('projects: Timeline runway and 2D Pentagon Landscape plot projects accurately', async ({ page }) => {
+test('projects: Timeline runway plots projects accurately', async ({ page }) => {
   await register(page, 'proj-views');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), p2: randomUUID(), edge: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -114,10 +114,6 @@ test('projects: Timeline runway and 2D Pentagon Landscape plot projects accurate
   await page.getByTestId('pj-tl-scale-fit').click();
   await expect(page.getByTestId(`pj-tl-bar-${ids.p}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId(`pj-tl-bar-${ids.p2}`)).toBeVisible();
-
-  await goto(page, 'landscape');
-  await expect(page.getByTestId(`pj-land-node-${ids.p}`)).toBeVisible();
-  await expect(page.getByTestId(`pj-land-node-${ids.p2}`)).toBeVisible();
 });
 
 test('rules: a rule built in the editor spawns a task on completion', async ({ page }) => {

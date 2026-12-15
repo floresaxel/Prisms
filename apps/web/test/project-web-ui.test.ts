@@ -287,14 +287,13 @@ afterEach(() => {
 });
 
 describe('Projects hub — project-first studio tabs & inline details editor', () => {
-  it('opens Gallery by default, opens project details on click, and switches across Landscape / Timeline / Outline / List / Decisions', () => {
+  it('opens Gallery by default, opens project details on click, and switches across Timeline / Outline / List / Decisions', () => {
     const { alpha, beta } = seedFixture();
     render(createElement(Projects, { ctx: CTX }));
 
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((el) => el.textContent?.trim())).toEqual([
       'Gallery',
-      'Landscape',
       'Timeline',
       'Outline',
       'List',
@@ -308,11 +307,6 @@ describe('Projects hub — project-first studio tabs & inline details editor', (
     expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(alpha.id);
 
     // Switching tabs preserves project-first lenses
-    fireEvent.click(screen.getByTestId('tab-landscape'));
-    expect(screen.getByTestId('pj-landscape')).toBeTruthy();
-    fireEvent.click(screen.getByTestId(`pj-land-node-${beta.id}`));
-    expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(beta.id);
-
     fireEvent.click(screen.getByTestId('tab-timeline'));
     expect(screen.getByTestId('pj-timeline')).toBeTruthy();
 

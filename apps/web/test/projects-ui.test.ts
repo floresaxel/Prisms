@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan › Projects UI tests: verifies Gallery, 2D Pentagon Landscape, Horizon
- * Timeline, NewProjectDialog, and ProjectDetailPanel (clicking projects,
+ * Plan › Projects UI tests: verifies Gallery, Horizon Timeline, NewProjectDialog, and ProjectDetailPanel (clicking projects,
  * viewing project-first presentations, creating new projects, and editing
  * every project detail through Prisms' commands).
  */
@@ -16,7 +15,6 @@ import type { PrismsCommands } from '@prisms/ui';
 import { NewProjectDialog } from '../src/components/NewProjectDialog';
 import { ProjectDetailPanel } from '../src/components/ProjectDetailPanel';
 import { ProjectGallery } from '../src/components/ProjectGallery';
-import { ProjectLandscape } from '../src/components/ProjectLandscape';
 import { ProjectTimeline } from '../src/components/ProjectTimeline';
 import { buildProjectsPortfolio, estimateBudgetPercent, estimateOverBudget } from '../src/projects-model';
 
@@ -75,32 +73,6 @@ describe('ProjectGallery', () => {
     expect(card.textContent).toContain('Draft act two');
     expect(card.textContent).toContain('2.1h logged');
     fireEvent.click(card);
-    expect(onSelect).toHaveBeenCalledWith(fx.ids.p2.id);
-  });
-});
-
-describe('ProjectLandscape', () => {
-  it('renders pentagon nodes, switches Y-axis modes, and selects on click', () => {
-    const { fx, portfolio } = buildFixturePortfolio();
-    const onSelect = vi.fn();
-
-    render(
-      createElement(ProjectLandscape, {
-        projects: portfolio.projects,
-        links: portfolio.links,
-        selectedId: null,
-        onSelect,
-      }),
-    );
-
-    const node = screen.getByTestId(`pj-land-node-${fx.ids.p2.id}`);
-    fireEvent.mouseEnter(node);
-    expect(screen.getByTestId('pj-landscape-strip').textContent).toContain('Draft act two');
-
-    fireEvent.click(screen.getByTestId('pj-land-axis-logged'));
-    expect(screen.getByTestId('pj-land-axis-logged').getAttribute('aria-checked')).toBe('true');
-
-    fireEvent.click(node);
     expect(onSelect).toHaveBeenCalledWith(fx.ids.p2.id);
   });
 });

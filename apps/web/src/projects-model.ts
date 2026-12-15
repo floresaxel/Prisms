@@ -1,6 +1,6 @@
 /**
  * Plan › Projects, without a DOM: every project rolled up as a first-class
- * entity (never a task list), powering the Gallery, 2D Pentagon Landscape,
+ * entity (never a task list), powering the Gallery,
  * Horizon Timeline, and Project Inspector.
  *
  * Completion counts come straight from `vision-shape` (`buildShape` /
@@ -42,7 +42,7 @@ import {
   type ProjectSize,
 } from './roadmap-flow';
 import { taskEstimateTotals } from './analytics-hours';
-import { buildShape, donePercent, donePercentLabel, shortMinutes, type ShapeNode } from './vision-shape';
+import { buildShape, donePercent, donePercentLabel, type ShapeNode } from './vision-shape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -710,141 +710,6 @@ export function groupProjectsByStanding(projects: readonly ProjectOverview[]): P
     });
   }
   return groups;
-}
-
-// --- 2D Pentagon Landscape layout -------------------------------------------
-
-export type LandscapeYAxis = 'effort' | 'logged' | 'leverage';
-
-export const LANDSCAPE_AXES: readonly {
-  value: LandscapeYAxis;
-  label: string;
-  yTitle: string;
-  quadrants: { tl: string; tr: string; bl: string; br: string };
-}[] = [
-  {
-    value: 'effort',
-    label: 'Remaining effort',
-    yTitle: 'Estimated effort left',
-    quadrants: { tl: 'Heavy lift', tr: 'Final push', bl: 'Starting out', br: 'Nearly home' },
-  },
-  {
-    value: 'logged',
-    label: 'Time invested',
-    yTitle: 'Hours logged',
-    quadrants: { tl: 'Deep exploration', tr: 'High investment', bl: 'Fresh start', br: 'Light & swift' },
-  },
-  {
-    value: 'leverage',
-    label: 'Leverage & priority',
-    yTitle: 'Impact & unlocks',
-    quadrants: { tl: 'High-leverage start', tr: 'Keystone finish', bl: 'Supporting work', br: 'Quick close-out' },
-  },
-];
-
-export interface LandscapePoint {
-  readonly project: ProjectOverview;
-  /** 0..100 normalized plot X (0 = 0%, 100 = 100% complete). */
-  readonly x: number;
-  /** 0..100 normalized plot Y (0 = bottom, 100 = top). */
-  readonly y: number;
-  /** Outer pentagon radius in SVG px (scales with project size / scope). */
-  readonly radius: number;
-  readonly rawY: number;
-  readonly yFormatted: string;
-}
-
-export interface LandscapeLayout {
-  readonly axis: (typeof LANDSCAPE_AXES)[number];
-  readonly points: readonly LandscapePoint[];
-  readonly maxY: number;
-  readonly yTicks: readonly { value: number; pct: number; label: string }[];
-}
-
-function sizeRadius(p: ProjectOverview): number {
-  if (p.details.size === 'L') return 26;
-  if (p.details.size === 'M') return 21;
-  if (p.details.size === 'S') return 16;
-  const scopeMin = Math.max(p.budgetMinutes ?? 0, p.openMinutes + p.loggedMinutes);
-  if (scopeMin >= 600) return 25;
-  if (scopeMin >= 180) return 20;
-  return 17;
-}
-
-function rawYFor(p: ProjectOverview, axis: LandscapeYAxis): number {
-  switch (axis) {
-    case 'effort':
-      return p.standing === 'done' ? 0 : p.openMinutes > 0 ? p.openMinutes : (p.budgetMinutes ?? 0);
-    case 'logged':
-      return Math.round(p.loggedMinutes);
-    case 'leverage': {
-      const scorePart = p.priorityScore ?? 0;
-      const unlockPart = p.unblocks.length * 2.5;
-      return Math.round((scorePart + unlockPart) * 10) / 10;
-    }
-  }
-}
-
-function formatYVal(v: number, axis: LandscapeYAxis): string {
-  if (axis === 'leverage') return v <= 0 ? '0' : v.toFixed(1).replace(/\.0$/, '');
-  return v <= 0 ? '0m' : shortMinutes(v);
-}
-
-/**
- * Places every project on a 0..100 × 0..100 field with deterministic overlap
- * nudging so coincident projects (e.g., two 0%-done projects with no estimate)
- * spread neatly apart instead of hiding under each other.
- */
-export function buildLandscapeLayout(projects: readonly ProjectOverview[], yAxis: LandscapeYAxis): LandscapeLayout {
-  const axis = LANDSCAPE_AXES.find((a) => a.value === yAxis) ?? LANDSCAPE_AXES[0]!;
-  const rawValues = projects.map((p) => rawYFor(p, yAxis));
-  const rawMax = rawValues.reduce((m, v) => Math.max(m, v), 0);
-  const maxY = yAxis === 'leverage' ? Math.max(5, Math.ceil(rawMax / 5) * 5) : Math.max(60, Math.ceil(rawMax / 60) * 60);
-
-  const placed = projects.map((project, i) => {
-    const rawY = rawValues[i]!;
-    return {
-      project,
-      x: Math.min(100, Math.max(0, project.pct)),
-      y: Math.min(100, Math.max(0, (rawY / maxY) * 100)),
-      radius: sizeRadius(project),
-      rawY,
-      yFormatted: formatYVal(rawY, yAxis),
-    };
-  });
-
-  // Gentle deterministic relaxation so overlapping pentagons separate while staying near true values.
-  const pts = placed.map((p) => ({ ...p }));
-  for (let pass = 0; pass < 8; pass++) {
-    for (let i = 0; i < pts.length; i++) {
-      for (let j = i + 1; j < pts.length; j++) {
-        const a = pts[i]!;
-        const b = pts[j]!;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const minSep = 7.5;
-        if (dist < minSep) {
-          const angle = dist > 0.01 ? Math.atan2(dy, dx) : ((i * 1.7 + j * 2.3) % (Math.PI * 2));
-          const push = (minSep - dist) * 0.52;
-          const ox = Math.cos(angle) * push;
-          const oy = Math.sin(angle) * push;
-          a.x = Math.min(99, Math.max(1, a.x - ox));
-          a.y = Math.min(98, Math.max(2, a.y - oy));
-          b.x = Math.min(99, Math.max(1, b.x + ox));
-          b.y = Math.min(98, Math.max(2, b.y + oy));
-        }
-      }
-    }
-  }
-
-  const tickSteps = [0, 0.25, 0.5, 0.75, 1];
-  const yTicks = tickSteps.map((f) => {
-    const val = Math.round(maxY * f);
-    return { value: val, pct: f * 100, label: formatYVal(val, yAxis) };
-  });
-
-  return { axis, points: pts, maxY, yTicks };
 }
 
 // --- Horizon Timeline runway layout -----------------------------------------
