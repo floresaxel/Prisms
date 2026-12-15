@@ -282,9 +282,7 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
    `min-width: 0` a flex item refuses to shrink below its text, so a long
    section/page pushed the right-hand group off the edge instead of truncating —
    the bar has a fixed height and no wrapping, so what overflows is simply lost. */
-.px-crumb { font-size: 13px; color: var(--px-faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-crumb b { color: var(--px-text); font-weight: 600; }
-.px-crumb-sep { margin: 0 7px; color: var(--px-border-2); }
+.px-crumb { font-family: var(--px-font-display); font-size: 17px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; color: var(--px-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* `flex: none` so the right-hand group is never compressed into itself by a long
    breadcrumb — that group is all fixed-meaning status, and squeezing it is how
    items end up sitting on top of one another. */

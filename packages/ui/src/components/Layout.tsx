@@ -720,13 +720,11 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
           {/* the collapse control used to live here; it belongs to the thing it
               collapses, so it now sits in the sidebar's own brand row. */}
           {/* The page's own title row is portalled in here (PageHead); the
-              breadcrumb is only the fallback for a screen that has none. */}
+              page name is only the fallback while a screen loads (or for one
+              that has none): just the name, set like the title that replaces
+              it, so the swap is seamless. */}
           <div className="px-topbar-head" ref={setHeadSlot} />
-          <div className="px-crumb">
-            <span>{breadcrumb.section}</span>
-            <span className="px-crumb-sep">/</span>
-            <b>{breadcrumb.page}</b>
-          </div>
+          <div className="px-crumb">{breadcrumb.page}</div>
           {/* the running timer: a tab hanging from the bar's top edge, placed by `useTabPlacement` */}
           <div className="px-topbar-mid" ref={midRef}>
             {timer}
