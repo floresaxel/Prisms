@@ -47,7 +47,7 @@ async function showDetailsField(page: Page): Promise<void> {
 
 test('an Inbox capture completes from the Inbox — as an unfocused task, or added to a project first', async ({ page }) => {
   await register(page, 'complete');
-  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), q: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
@@ -55,13 +55,15 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.r }),
+        // a second project: completing Launch's only task auto-completes it, which takes it out of the pickers
+        cmd('node.create', { id: ids.q, node_type: 'project', title: 'Offsite', sort_order: 'a1', parent_id: ids.r }),
       ],
     },
   });
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'tasks');
-  for (const t of ['Water the plants', 'Draft the launch email']) {
+  for (const t of ['Water the plants', 'Draft the launch email', 'Book the venue']) {
     await page.getByTestId('activity-title').fill(t);
     await page.getByTestId('activity-add').click();
     await expect(page.getByTestId('inbox')).toContainText(t);
@@ -99,17 +101,29 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   await page.getByTestId('inbox-complete-promote').click();
   await expect(page.getByTestId('inbox')).not.toContainText('Draft the launch email');
 
-  // ── both are done today; only the one without a project is marked unfocused ──
+  // ── a project already picked in the row: the check assigns it and completes, no dialog ──
+  const venue = await rowId('Book the venue');
+  await page.getByTestId(`promote-target-${venue}`).click();
+  await page.getByTestId(`promote-target-${venue}-opt-${ids.q}`).click();
+  await expect(page.getByTestId(`promote-target-${venue}`)).toHaveAttribute('data-value', ids.q);
+  await page.getByTestId(`inbox-check-${venue}`).click();
+  await expect(page.getByTestId('inbox')).not.toContainText('Book the venue');
+  await expect(page.getByTestId('inbox-complete-dialog')).toHaveCount(0);
+
+  // ── all are done today; only the one without a project is marked unfocused ──
   await page.getByTestId('tasks-tab-bystatus').click();
   await expect(page.getByTestId(`done-${plants}`)).toContainText('unfocused');
   await expect(page.getByTestId(`done-${email}`)).toBeVisible();
   await expect(page.getByTestId(`done-${email}`).getByTestId('unfocused-tag')).toHaveCount(0);
+  await expect(page.getByTestId(`done-${venue}`)).toBeVisible();
+  await expect(page.getByTestId(`done-${venue}`).getByTestId('unfocused-tag')).toHaveCount(0);
 
-  // …and the server kept both completions (survives a reload)
+  // …and the server kept every completion (survives a reload)
   await page.reload();
   await page.getByTestId('tasks-tab-bystatus').click();
   await expect(page.getByTestId(`done-${plants}`)).toContainText('unfocused', { timeout: 30_000 });
   await expect(page.getByTestId(`done-${email}`)).toBeVisible();
+  await expect(page.getByTestId(`done-${venue}`)).toBeVisible();
   await expect(page.getByTestId('status-inbox')).not.toContainText('Water the plants');
 });
 
@@ -274,7 +288,10 @@ test('every project picker can mint a project on the spot, and selects it', asyn
   await expect(rowPick).toContainText('Website');
   await expect(row.getByRole('button', { name: 'Assign', exact: true })).toBeEnabled();
 
-  await row.getByTestId(/^inbox-check-/).click();
+  // (a row with a project picked completes straight away, so open the dialog from a fresh one)
+  await page.getByTestId('activity-title').fill('Choose the colours');
+  await page.getByTestId('activity-add').click();
+  await page.getByTestId('inbox').locator('li', { hasText: 'Choose the colours' }).getByTestId(/^inbox-check-/).click();
   const target = page.getByTestId('inbox-complete-target');
   await target.click();
   await page.getByTestId('inbox-complete-target-new-open').click();
