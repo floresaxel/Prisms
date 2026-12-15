@@ -222,6 +222,7 @@ vi.mock('../src/components/TaskDetail', () => ({
     open: openTaskDetailSpy,
     rowProps: () => ({}),
   }),
+  TaskOpenLink: ({ children }: { children: unknown }) => children,
 }));
 
 vi.mock('../src/screens/Kanban', () => ({
@@ -318,11 +319,14 @@ describe('Projects hub — project-first studio tabs & inline details editor', (
     // Outline and List (moved here from Plan › Roadmap) show every project and open its details
     fireEvent.click(screen.getByTestId('tab-outline'));
     expect(screen.getByTestId('pj-outline')).toBeTruthy();
+    // a row drops its tasks open; only the project's title opens its details
     fireEvent.click(screen.getByTestId(`pj-outline-${alpha.id}`));
+    expect(screen.getByTestId(`pj-outline-${alpha.id}`).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByTestId(`pj-title-${alpha.id}`));
     expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(alpha.id);
     fireEvent.click(screen.getByTestId('tab-list'));
     expect(screen.getByTestId('pj-list')).toBeTruthy();
-    fireEvent.click(screen.getByTestId(`pj-row-${beta.id}`));
+    fireEvent.click(screen.getByTestId(`pj-title-${beta.id}`));
     expect(screen.getByTestId('pj-detail-panel').dataset.project).toBe(beta.id);
 
     fireEvent.click(screen.getByTestId('tab-decisions'));

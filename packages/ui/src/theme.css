@@ -5748,6 +5748,32 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-pj-tr:focus-visible { outline: 2px solid var(--px-accent); outline-offset: -2px; }
 .px-pj-tr--sel td, .px-pj-tr--sel:hover td { background: var(--px-blue-bg); }
 .px-pj-td-t span { display: inline-flex; align-items: center; gap: 9px; max-width: 320px; font-weight: 600; color: var(--px-ink); overflow: hidden; text-overflow: ellipsis; }
+/* Outline / List: a project's row drops its tasks open; only its title text opens the details card */
+.px-pj-ol-r--p { cursor: pointer; }
+.px-pj-ol-r--p:hover { background: var(--px-surface-2); }
+.px-pj-ol-r--p:focus-visible { outline: 2px solid var(--px-accent); outline-offset: -2px; }
+.px-pj-chev { display: inline-flex; flex: none; width: 14px; height: 14px; margin-right: -3px; color: var(--px-faint); transition: transform .2s cubic-bezier(0.2, 0, 0, 1); }
+.px-pj-chev .px-ic, .px-pj-ol-r .px-pj-chev .px-ic { width: 14px; height: 14px; color: inherit; }
+.px-pj-chev--open { transform: rotate(90deg); color: var(--px-text-dim); }
+.px-pj-ol-t, .px-pj-td-title { min-width: 0; padding: 1px 3px; margin: 0 -3px; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color .15s; }
+.px-pj-ol-t:hover, .px-pj-td-title:hover { text-decoration-color: currentColor; }
+.px-pj-ol-t:focus-visible, .px-pj-td-title:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
+.px-pj-tbl tr.px-pj-tr-x td { height: auto; padding: 0; background: #fbfbfc; }
+.px-pj-tbl tr.px-pj-tr--open td { border-bottom-color: transparent; }
+.px-pj-tbl-drop .px-pj-tasks, .px-pj-tbl-drop .px-pj-tasks-empty { padding: 2px 12px 10px 44px; }
+.px-pj-ol .px-pj-ol-drop ul.px-pj-tasks { margin-left: 15px; padding: 2px 0 6px 20px; }
+.px-pj-tasks { list-style: none; margin: 0; }
+.px-pj-task { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
+.px-pj-task small { flex: none; font: 500 11px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-pj-task small:first-of-type { margin-left: auto; }
+.px-pj-task-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 1.5px solid var(--px-border-2); border-radius: 50%; }
+.px-pj-task--done .px-pj-task-mark { border-color: var(--px-green); background: var(--px-green); color: #fff; }
+.px-pj-task-mark .px-ic { width: 9px; height: 9px; stroke-width: 3.5; }
+.px-pj-task-t { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.px-pj-task-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+.px-pj-task--done .px-pj-task-t { color: var(--px-faint); text-decoration: line-through; }
+.px-pj-tasks-empty { margin: 0; padding: 4px 0 8px 44px; font-size: 12.5px; color: var(--px-faint); }
+.px-pj-ol .px-pj-tasks-empty { padding-left: 35px; }
 .px-pj-td-rm { display: inline-flex; align-items: center; gap: 7px; }
 .px-pj-td-wait { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .px-pj-faint { color: var(--px-faint); }

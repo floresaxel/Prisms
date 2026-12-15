@@ -10,12 +10,13 @@
  *   List     one row per project: what it delivers, where it stands, how far
  *            along it is, what it waits on, its size, the time logged, its due date.
  *
- * Read-only: a project opens its details card (onSelect), a roadmap opens it on
- * Plan › Roadmap (onOpenRoadmap).
+ * Read-only: a click on a project's row drops its tasks open under it (and shuts
+ * them again); its title text opens its details card (onSelect); a task's name
+ * opens the task's card; a roadmap opens it on Plan › Roadmap (onOpenRoadmap).
  */
-import type { ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
-import { IMPLICIT_DEFAULT_ROADMAP_TITLE, isImplicitDefaultRoadmap, type Node } from '@prisms/core';
+import { descendantsOf, IMPLICIT_DEFAULT_ROADMAP_TITLE, isImplicitDefaultRoadmap, type Node, type TreeIndex } from '@prisms/core';
 import { formatHorizon, Ic, readVisionHorizon, visionColorOf, visionHex } from '@prisms/ui';
 
 import { formatShortDate, sizeLabel, STANDING_LABEL, type ProjectOverview, type ProjectStanding } from '../projects-model';
@@ -24,6 +25,8 @@ import { shortMinutes } from '../vision-shape';
 
 import { ORing } from './OutcomeRing';
 import { ProjectEmblem } from './ProjectEmblem';
+import { SlideOpen } from './SlideOpen';
+import { TaskOpenLink } from './TaskDetail';
 import { VisionMark } from './VisionMark';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -42,6 +45,75 @@ function Warn() {
       <path d="M12 3l10 18H2z" />
       <path d="M12 10v5" />
     </svg>
+  );
+}
+
+/** Which projects have their tasks dropped open. */
+function useExpanded() {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) =>
+    setOpen((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  return [open, toggle] as const;
+}
+
+/** A project's live tasks (obsolete ones not), open first, each group in the project's own order. */
+function tasksOf(tree: TreeIndex, projectId: string): Node[] {
+  const tasks = descendantsOf(tree, projectId).filter((n) => n.node_type === 'task' && n.completion_disposition !== 'obsolete');
+  return [...tasks.filter((t) => t.completed_at === null), ...tasks.filter((t) => t.completed_at !== null)];
+}
+
+/** The tasks a project holds, dropped open under its row. */
+function ProjectTasks({ tree, project, todayDate }: { tree: TreeIndex; project: ProjectOverview; todayDate: string }) {
+  const tasks = tasksOf(tree, project.id);
+  if (tasks.length === 0) {
+    return (
+      <p className="px-pj-tasks-empty" data-testid={`pj-tasks-${project.id}`}>
+        No tasks yet.
+      </p>
+    );
+  }
+  return (
+    <ul className="px-pj-tasks" data-testid={`pj-tasks-${project.id}`}>
+      {tasks.map((t) => {
+        const done = t.completed_at !== null;
+        return (
+          <li key={t.id} className={`px-pj-task${done ? ' px-pj-task--done' : ''}`} data-testid={`pj-task-${t.id}`}>
+            <span className="px-pj-task-mark" aria-label={done ? 'Done' : 'Open'}>
+              {done && <Ic name="check" />}
+            </span>
+            <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
+              {t.title || 'Untitled task'}
+            </TaskOpenLink>
+            {t.estimate_minutes !== null && t.estimate_minutes > 0 && <small>{shortMinutes(t.estimate_minutes)}</small>}
+            {t.due_date && <small className={!done && t.due_date < todayDate ? 'px-due--past' : undefined}>{formatShortDate(t.due_date)}</small>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** A project's title: the one place on its row that opens the details card. */
+function ProjectTitle({ project, className, onSelect }: { project: ProjectOverview; className: string; onSelect: (id: string) => void }) {
+  return (
+    <button
+      type="button"
+      className={className}
+      data-testid={`pj-title-${project.id}`}
+      aria-haspopup="dialog"
+      title="Open project details"
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(project.id);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {project.node.title}
+    </button>
   );
 }
 
@@ -88,6 +160,8 @@ export function ProjectOutline({
   all = projects,
   visions,
   roadmaps,
+  nodes,
+  todayDate,
   selectedId,
   onSelect,
   onOpenRoadmap,
@@ -101,29 +175,51 @@ export function ProjectOutline({
   all?: readonly ProjectOverview[];
   visions: readonly Node[];
   roadmaps: readonly Node[];
+  /** Where each project's tasks are read from. */
+  nodes: TreeIndex;
+  todayDate: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onOpenRoadmap?: (id: string) => void;
 }) {
   const tree = treeOf(projects, visions, roadmaps);
-  const row = (p: ProjectOverview) => (
-    <li key={p.id}>
-      <button
-        type="button"
-        className={`px-pj-ol-r${selectedId === p.id ? ' px-pj-ol-r--sel' : ''}`}
-        data-testid={`pj-outline-${p.id}`}
-        aria-pressed={selectedId === p.id}
-        onClick={() => onSelect(p.id)}
-      >
-        <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={14} />
-        <span className="px-pj-ol-t">{p.node.title}</span>
-        <small>
-          {STANDING_LABEL[p.standing].toLowerCase()}
-          {p.standing !== 'done' && p.tasks > 0 ? ` · ${p.pct}%` : ''}
-        </small>
-      </button>
-    </li>
-  );
+  const [expanded, toggle] = useExpanded();
+  const row = (p: ProjectOverview) => {
+    const isOpen = expanded.has(p.id);
+    return (
+      <li key={p.id}>
+        <div
+          role="button"
+          tabIndex={0}
+          className={`px-pj-ol-r px-pj-ol-r--p${selectedId === p.id ? ' px-pj-ol-r--sel' : ''}`}
+          data-testid={`pj-outline-${p.id}`}
+          aria-expanded={isOpen}
+          aria-controls={`pj-ol-tasks-${p.id}`}
+          title={isOpen ? 'Hide its tasks' : 'Show its tasks'}
+          onClick={() => toggle(p.id)}
+          onKeyDown={(e) => {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              toggle(p.id);
+            }
+          }}
+        >
+          <span className={`px-pj-chev${isOpen ? ' px-pj-chev--open' : ''}`} aria-hidden="true">
+            <Ic name="chevr" />
+          </span>
+          <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={14} />
+          <ProjectTitle project={p} className="px-pj-ol-t" onSelect={onSelect} />
+          <small>
+            {STANDING_LABEL[p.standing].toLowerCase()}
+            {p.standing !== 'done' && p.tasks > 0 ? ` · ${p.doneTasks}/${p.tasks} · ${p.pct}%` : ''}
+          </small>
+        </div>
+        <SlideOpen open={isOpen} id={`pj-ol-tasks-${p.id}`} className="px-pj-ol-drop">
+          <ProjectTasks tree={nodes} project={p} todayDate={todayDate} />
+        </SlideOpen>
+      </li>
+    );
+  };
   const roadmapItem = (b: RoadmapBranch): ReactNode => {
     const r = b.roadmap;
     const lanes: ReactNode[] = [];
@@ -211,14 +307,20 @@ export function ProjectOutline({
 export function ProjectList({
   projects,
   byId,
+  nodes,
+  todayDate,
   selectedId,
   onSelect,
 }: {
   projects: readonly ProjectOverview[];
   byId: ReadonlyMap<string, ProjectOverview>;
+  /** Where each project's tasks are read from. */
+  nodes: TreeIndex;
+  todayDate: string;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const [expanded, toggle] = useExpanded();
   return (
     <div className="px-pj-ov" data-testid="pj-list">
       <div className="px-pj-ov-h">
@@ -246,72 +348,87 @@ export function ProjectList({
               const waits = p.blockedBy.map((id) => byId.get(id)?.node.title).filter((t): t is string => !!t);
               const due = p.span.end;
               const late = p.scheduleHealth === 'overdue';
+              const isOpen = expanded.has(p.id);
               return (
-                <tr
-                  key={p.id}
-                  className={`px-pj-tr${selectedId === p.id ? ' px-pj-tr--sel' : ''}`}
-                  data-testid={`pj-row-${p.id}`}
-                  tabIndex={0}
-                  aria-selected={selectedId === p.id}
-                  onClick={() => onSelect(p.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onSelect(p.id);
-                    }
-                  }}
-                >
-                  <td className="px-pj-td-t">
-                    <span>
-                      <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={13} />
-                      {p.node.title}
-                      {p.overBudgetMinutes > 0 && p.standing !== 'done' && (
-                        <span
-                          className="px-pj-meta px-pj-meta--over"
-                          data-testid={`pj-row-over-budget-${p.id}`}
-                          title={`Tasks estimated ${shortMinutes(p.overBudgetMinutes)} past the strict hours budget`}
-                          aria-label="Tasks estimated past the strict hours budget"
-                        >
-                          <Ic name="alert" />
+                <Fragment key={p.id}>
+                  <tr
+                    className={`px-pj-tr${selectedId === p.id ? ' px-pj-tr--sel' : ''}${isOpen ? ' px-pj-tr--open' : ''}`}
+                    data-testid={`pj-row-${p.id}`}
+                    tabIndex={0}
+                    aria-selected={selectedId === p.id}
+                    aria-expanded={isOpen}
+                    aria-controls={`pj-tbl-tasks-${p.id}`}
+                    title={isOpen ? 'Hide its tasks' : 'Show its tasks'}
+                    onClick={() => toggle(p.id)}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        toggle(p.id);
+                      }
+                    }}
+                  >
+                    <td className="px-pj-td-t">
+                      <span>
+                        <span className={`px-pj-chev${isOpen ? ' px-pj-chev--open' : ''}`} aria-hidden="true">
+                          <Ic name="chevr" />
                         </span>
+                        <ProjectEmblem color={p.visionHex} pct={p.pct} standing={p.standing} size={13} />
+                        <ProjectTitle project={p} className="px-pj-td-title" onSelect={onSelect} />
+                        {p.overBudgetMinutes > 0 && p.standing !== 'done' && (
+                          <span
+                            className="px-pj-meta px-pj-meta--over"
+                            data-testid={`pj-row-over-budget-${p.id}`}
+                            title={`Tasks estimated ${shortMinutes(p.overBudgetMinutes)} past the strict hours budget`}
+                            aria-label="Tasks estimated past the strict hours budget"
+                          >
+                            <Ic name="alert" />
+                          </span>
+                        )}
+                      </span>
+                    </td>
+                    <td>
+                      {p.roadmap ? (
+                        <span className="px-pj-td-rm">
+                          <VisionMark hex={p.visionHex} />
+                          {roadmapName(p.roadmap)}
+                        </span>
+                      ) : (
+                        <span className="px-pj-faint">–</span>
                       )}
-                    </span>
-                  </td>
-                  <td>
-                    {p.roadmap ? (
-                      <span className="px-pj-td-rm">
-                        <VisionMark hex={p.visionHex} />
-                        {roadmapName(p.roadmap)}
+                    </td>
+                    <td>
+                      {p.outcome ? (
+                        outcomeName(p.outcome)
+                      ) : hasOutcomes ? (
+                        <span className="px-pj-pill px-pj-pill--warn">
+                          <Warn /> None
+                        </span>
+                      ) : (
+                        <span className="px-pj-faint">–</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`px-pj-pill px-pj-pill--${PILL[p.standing]}`}>{STANDING_LABEL[p.standing]}</span>
+                    </td>
+                    <td>
+                      <span className="px-pj-pbar">
+                        <i style={{ width: `${p.pct}%` }} />
                       </span>
-                    ) : (
-                      <span className="px-pj-faint">–</span>
-                    )}
-                  </td>
-                  <td>
-                    {p.outcome ? (
-                      outcomeName(p.outcome)
-                    ) : hasOutcomes ? (
-                      <span className="px-pj-pill px-pj-pill--warn">
-                        <Warn /> None
-                      </span>
-                    ) : (
-                      <span className="px-pj-faint">–</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`px-pj-pill px-pj-pill--${PILL[p.standing]}`}>{STANDING_LABEL[p.standing]}</span>
-                  </td>
-                  <td>
-                    <span className="px-pj-pbar">
-                      <i style={{ width: `${p.pct}%` }} />
-                    </span>
-                    <span className="px-pj-num">{p.pct}%</span>
-                  </td>
-                  <td className="px-pj-td-wait">{waits.length ? waits.join(', ') : <span className="px-pj-faint">–</span>}</td>
-                  <td className="px-pj-num">{sizeLabel(p.details.size) || '–'}</td>
-                  <td className="px-pj-num">{p.loggedMinutes > 0 ? shortMinutes(p.loggedMinutes) : '–'}</td>
-                  <td className={`px-pj-num${late ? ' px-due--past' : ''}`}>{due ? formatShortDate(due) : '–'}</td>
-                </tr>
+                      <span className="px-pj-num">{p.pct}%</span>
+                    </td>
+                    <td className="px-pj-td-wait">{waits.length ? waits.join(', ') : <span className="px-pj-faint">–</span>}</td>
+                    <td className="px-pj-num">{sizeLabel(p.details.size) || '–'}</td>
+                    <td className="px-pj-num">{p.loggedMinutes > 0 ? shortMinutes(p.loggedMinutes) : '–'}</td>
+                    <td className={`px-pj-num${late ? ' px-due--past' : ''}`}>{due ? formatShortDate(due) : '–'}</td>
+                  </tr>
+                  <tr className="px-pj-tr-x">
+                    <td colSpan={9}>
+                      <SlideOpen open={isOpen} id={`pj-tbl-tasks-${p.id}`} className="px-pj-tbl-drop">
+                        <ProjectTasks tree={nodes} project={p} todayDate={todayDate} />
+                      </SlideOpen>
+                    </td>
+                  </tr>
+                </Fragment>
               );
             })}
           </tbody>
