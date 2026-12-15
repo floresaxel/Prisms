@@ -753,7 +753,8 @@ describe('project', () => {
   it('an Inbox capture is promoted into it, and has no steps or dependencies until then', () => {
     mount([capture]);
     openCard(capture);
-    expect(card()!.textContent).toContain('Unassigned capture');
+    expect(card()!.querySelector('.px-td-kind')!.textContent).toBe('Unassigned');
+    expect(screen.getByTestId('td-project').textContent).toContain('Assign to project');
     expect(screen.getByTestId('td-capture-hint')).toBeTruthy();
     expect(screen.queryByTestId('td-steps')).toBeNull();
     expect(screen.queryByTestId('td-deps')).toBeNull();
