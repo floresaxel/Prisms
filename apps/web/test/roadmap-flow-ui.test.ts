@@ -299,6 +299,17 @@ describe('Structured (the default)', () => {
     expect(panel().dataset.kind).toBe('none');
   });
 
+  it('opens a project’s details card from its sheet, in place rather than on Projects', () => {
+    const onOpenProject = vi.fn();
+    const { ids, onNavigate } = setup({ onOpenProject });
+    fireEvent.click(body(ids.p4.id));
+    expect(panel().dataset.kind).toBe('project');
+    expect(screen.getByTestId('rf-p-open').textContent).toBe('Open details');
+    fireEvent.click(screen.getByTestId('rf-p-open'));
+    expect(onOpenProject).toHaveBeenCalledWith(ids.p4.id);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
   it('links two projects with the link tool: the first picked comes first', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-link-tool'));

@@ -51,11 +51,13 @@ import {
   newId,
   readVisionHorizon,
   Skeleton,
+  useArchivedNodeIds,
   useCommands,
   useDependencyEdges,
   useFlowchart,
   useFullNodeTree,
   useIsHydrated,
+  useNodeTree,
   useProjectLoggedMinutes,
   visionColorOf,
   visionHex,
@@ -64,6 +66,7 @@ import {
 } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
 
+import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
 import { RoadmapViews } from '../components/RoadmapViews';
 import { useRunningTaskIds } from '../components/RunningDot';
@@ -72,6 +75,7 @@ import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
 import { restoreLabel, termLeft, weekdayLabel } from '../roadmap-term';
+import { useProjectsPortfolio } from '../use-projects-portfolio';
 import { useTodayDate } from '../use-today-date';
 import { useStepsByTask } from '../task-steps';
 
@@ -528,6 +532,47 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
 }
 
 /**
+ * The details card of a project opened from the flow: the same card the Projects
+ * screen opens, so a project is edited right here instead of on that page. It reads
+ * the live tree, or the full one for an archived project (as Projects does).
+ */
+function FlowProjectDetail({
+  id,
+  fullTree,
+  commands,
+  onNavigate,
+  onOpen,
+  onClose,
+}: {
+  /** The project the card shows; null keeps it closed. */
+  id: string | null;
+  fullTree: TreeIndex;
+  commands: ReturnType<typeof useCommands>;
+  onNavigate: (href: string) => void;
+  /** Opens another project's card (a dependency link inside this one). */
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
+  const liveTree = useNodeTree();
+  const archivedIds = useArchivedNodeIds();
+  const todayDate = useTodayDate();
+  const tree = id !== null && archivedIds.has(id) ? fullTree : liveTree;
+  const portfolio = useProjectsPortfolio(tree);
+  return (
+    <ProjectDetailPanel
+      project={id === null ? null : (portfolio.byId.get(id) ?? null)}
+      portfolio={portfolio}
+      tree={tree}
+      todayDate={todayDate}
+      commands={commands}
+      onSelectProject={onOpen}
+      onClose={onClose}
+      onNavigate={onNavigate}
+    />
+  );
+}
+
+/**
  * The selected roadmap, laid out by the builder (components/RoadmapFlow): this
  * wires its writes to the commands and hands it the pieces the screen owns —
  * the switcher, the ⋯ menu, the renamable name and the read-only views.
@@ -556,6 +601,8 @@ function RoadmapDetail({
   const steps = useStepsByTask();
   const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id, steps), [tree, edges, roadmap.id, steps]);
   const logged = useProjectLoggedMinutes();
+  /** The project whose details card is open over the flow (null = none). */
+  const [openProjectId, setOpenProjectId] = useState<string | null>(null);
 
   // Flow's free-flow spots: diagram_layouts rows with this roadmap as the diagram.
   const chart = useFlowchart(roadmap.id);
@@ -752,6 +799,7 @@ function RoadmapDetail({
         layouts={layouts}
         actions={flowActions}
         onNavigate={onNavigate}
+        onOpenProject={setOpenProjectId}
         name={nameOf(roadmap)}
         horizon={formatHorizon(readVisionHorizon(vision?.attributes)) || undefined}
         switcher={switcher}
@@ -820,6 +868,15 @@ function RoadmapDetail({
           </>
         }
         renderView={(view, ctx) => <RoadmapViews model={model} color={solid(color)} onNavigate={onNavigate} embedded={{ view, ...ctx }} />}
+      />
+
+      <FlowProjectDetail
+        id={openProjectId}
+        fullTree={tree}
+        commands={commands}
+        onNavigate={onNavigate}
+        onOpen={setOpenProjectId}
+        onClose={() => setOpenProjectId(null)}
       />
 
       <RoadmapDialog
