@@ -28,7 +28,7 @@ export function bevelPull(t: number): number {
  * the rim's bend is (px). Each pixel's shift points inwards along the edge's
  * normal: the glass samples from nearer the middle.
  */
-export function refractionMap(w: number, h: number, radius: number, bevel: number): Uint8ClampedArray {
+export function refractionMap(w: number, h: number, radius: number, bevel: number): Uint8ClampedArray<ArrayBuffer> {
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
   const r = Math.max(0, Math.min(radius, W / 2, H / 2));
