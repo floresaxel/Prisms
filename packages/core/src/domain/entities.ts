@@ -584,7 +584,7 @@ export const journalEntrySchema = z.strictObject({
   locked: z.boolean(),
   /**
    * User-editable heading (migration 0014). '' = untitled, which is what every
-   * note is until renamed; clients render the default ("Note · <entry_date>")
+   * note is until renamed; clients render their own default ("Untitled" on the web)
    * for those rather than storing it, so an untitled note never freezes a stale
    * literal and the date stays the note's identity regardless of the title.
    */

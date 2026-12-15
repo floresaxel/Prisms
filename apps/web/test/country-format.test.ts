@@ -16,11 +16,8 @@ import { DUE_FORMAT_KEY, isDueDateFormat, setDueDateFormatPref, useDueDateFormat
 import {
   isNoteDateFormat,
   NOTE_DATE_FORMAT_KEY,
-  NOTE_TITLE_FORMAT_KEY,
   setNoteDateFormatPref,
-  setNoteTitleFormatPref,
   useNoteDateFormatPref,
-  useNoteTitleFormatPref,
 } from '../src/note-date-format';
 import { isTimeFormat, setTimeFormatPref, TIME_FORMAT_KEY, useTimeFormatPref } from '../src/time-format';
 import { isWeekFormat, setWeekFormatPref, useWeekFormatPref, WEEK_FORMAT_KEY } from '../src/week-format';
@@ -40,14 +37,13 @@ afterEach(() => {
 describe('COUNTRY_PRESETS integrity', () => {
   it('includes the expected common regions with valid, unique bundles', () => {
     const ids = COUNTRY_PRESETS.map((p) => p.id);
-    expect(ids).toEqual(expect.arrayContaining(['us', 'gb', 'ca', 'mx', 'de', 'fr', 'es', 'jp', 'au', 'iso']));
+    expect(ids).toEqual(expect.arrayContaining(['us', 'gb', 'ca', 'mx', 'de', 'fr', 'jp', 'au', 'iso']));
 
     const signatures = new Set<string>();
     for (const p of COUNTRY_PRESETS) {
       expect(isCountryPresetId(p.id)).toBe(true);
       expect(isDueDateFormat(p.formats.dueDate)).toBe(true);
       expect(isNoteDateFormat(p.formats.noteDate)).toBe(true);
-      expect(isNoteDateFormat(p.formats.noteTitle)).toBe(true);
       expect(isRangeFormat(p.formats.agendaRange)).toBe(true);
       expect(isWeekFormat(p.formats.weekFormat)).toBe(true);
       expect(isTimeFormat(p.formats.timeFormat)).toBe(true);
@@ -58,11 +54,10 @@ describe('COUNTRY_PRESETS integrity', () => {
 });
 
 describe('applyCountryPreset & detectCountryPreset', () => {
-  it('applies all six format preferences together and detects the active preset', () => {
+  it('applies all five format preferences together and detects the active preset', () => {
     const { result } = renderHook(() => ({
       dueDate: useDueDateFormatPref(),
       noteDate: useNoteDateFormatPref(),
-      noteTitle: useNoteTitleFormatPref(),
       agendaRange: useRangeFormatPref(),
       weekFormat: useWeekFormatPref(),
       timeFormat: useTimeFormatPref(),
@@ -76,7 +71,6 @@ describe('applyCountryPreset & detectCountryPreset', () => {
     expect(result.current).toEqual({
       dueDate: 'mm-dd',
       noteDate: 'mmm-dd-yyyy',
-      noteTitle: 'mmm-dd-yyyy',
       agendaRange: 'month-days',
       weekFormat: 'us',
       timeFormat: '12h',
@@ -84,7 +78,6 @@ describe('applyCountryPreset & detectCountryPreset', () => {
     expect(detectCountryPreset(result.current)).toBe('us');
     expect(storage.getItem(DUE_FORMAT_KEY)).toBe('mm-dd');
     expect(storage.getItem(NOTE_DATE_FORMAT_KEY)).toBe('mmm-dd-yyyy');
-    expect(storage.getItem(NOTE_TITLE_FORMAT_KEY)).toBe('mmm-dd-yyyy');
     expect(storage.getItem(RANGE_KEY)).toBe('month-days');
     expect(storage.getItem(WEEK_FORMAT_KEY)).toBe('us');
     expect(storage.getItem(TIME_FORMAT_KEY)).toBe('12h');
@@ -94,7 +87,6 @@ describe('applyCountryPreset & detectCountryPreset', () => {
     const { result } = renderHook(() => ({
       dueDate: useDueDateFormatPref(),
       noteDate: useNoteDateFormatPref(),
-      noteTitle: useNoteTitleFormatPref(),
       agendaRange: useRangeFormatPref(),
       weekFormat: useWeekFormatPref(),
       timeFormat: useTimeFormatPref(),
@@ -129,11 +121,6 @@ describe('applyCountryPreset & detectCountryPreset', () => {
     act(() => setNoteDateFormatPref('iso'));
     expect(detectCountryPreset(result.current)).toBe('custom');
     act(() => setNoteDateFormatPref('dd-mm-yyyy'));
-    expect(detectCountryPreset(result.current)).toBe('de');
-
-    act(() => setNoteTitleFormatPref('long'));
-    expect(detectCountryPreset(result.current)).toBe('custom');
-    act(() => setNoteTitleFormatPref('dd-mm-yyyy'));
     expect(detectCountryPreset(result.current)).toBe('de');
   });
 

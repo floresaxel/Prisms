@@ -8,8 +8,11 @@
  * search, a details card's fields), with Ctrl / Cmd / Alt (shortcuts), keys that
  * type nothing (arrows, Tab, Escape, Enter…), Space on a button or a menu (it
  * presses it), and anything while a dialog is open.
+ *
+ * The Agenda's note takes stray typing by the same rules (`useStrayTyping`, in
+ * RichJournalEditor), without the focus on open.
  */
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 
 /** Whether `el` takes typing of its own: a text field, a select, an editable region, or a menu / list that reads keys. */
 export function takesTyping(el: Element | null): boolean {
@@ -47,6 +50,25 @@ function focusAtEnd(input: HTMLInputElement): void {
   }
 }
 
+/**
+ * Call `take` with each keydown that no field is taking (see the file comment).
+ * It runs before the key is typed, so whatever `take` focuses is what the browser
+ * types it into — the focus has to move right then, not a frame later.
+ */
+export function useStrayTyping(take: (e: KeyboardEvent) => void): void {
+  const latest = useRef(take);
+  useEffect(() => {
+    latest.current = take;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (routesToCapture(e)) latest.current(e);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
 /** Make `input` the screen's capture bar: focused on open, and where stray typing goes. */
 export function useTypeToCapture(input: RefObject<HTMLInputElement | null>): void {
   useEffect(() => {
@@ -54,13 +76,9 @@ export function useTypeToCapture(input: RefObject<HTMLInputElement | null>): voi
     // (not on a touch screen, where focusing it would throw up the keyboard)
     const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     if (el && !touch && !takesTyping(document.activeElement) && !document.querySelector('[aria-modal="true"]')) focusAtEnd(el);
-    const onKey = (e: KeyboardEvent) => {
-      const field = input.current;
-      if (!field || !field.isConnected || !routesToCapture(e)) return;
-      // focus moves before the key is typed, so the browser types it into the bar
-      focusAtEnd(field);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, [input]);
+  useStrayTyping(() => {
+    const field = input.current;
+    if (field?.isConnected) focusAtEnd(field);
+  });
 }

@@ -455,7 +455,7 @@ export const journalSetLockedSchema = z.strictObject({
 });
 /**
  * Rename a day's note. '' clears it back to untitled (the client then renders
- * the "Note · <date>" default). A separate verb from `journal.write` so the
+ * its own default). A separate verb from `journal.write` so the
  * heading and the prose resolve independently under per-field LWW — renaming on
  * one device never rolls back an edit made on another.
  *

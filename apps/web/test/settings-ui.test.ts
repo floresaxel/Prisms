@@ -89,7 +89,7 @@ describe('Settings screen — grouping & formatting', () => {
     expect(formatSec.contains(screen.getByTestId('settings-range'))).toBe(true);
     expect(formatSec.contains(screen.getByTestId('settings-due-format'))).toBe(true);
     expect(formatSec.contains(screen.getByTestId('settings-note-date-format'))).toBe(true);
-    expect(formatSec.contains(screen.getByTestId('settings-note-title-format'))).toBe(true);
+    expect(screen.queryByTestId('settings-note-title-format')).toBeNull(); // an untitled note is just "Untitled"
   });
 
   it('displays day-reset hour as formatted HH:MM or H:MM am/pm options (never bare 0–23)', () => {
@@ -242,7 +242,6 @@ describe('Settings screen — Week format & Country preset bundle', () => {
     expect(screen.getByTestId('clock-12h').getAttribute('aria-pressed')).toBe('true');
     expect((screen.getByTestId('settings-due-format') as HTMLSelectElement).value).toBe('mm-dd');
     expect((screen.getByTestId('settings-note-date-format') as HTMLSelectElement).value).toBe('mmm-dd-yyyy');
-    expect((screen.getByTestId('settings-note-title-format') as HTMLSelectElement).value).toBe('mmm-dd-yyyy');
     expect(storage.getItem(WEEK_FORMAT_KEY)).toBe('us');
     expect(storage.getItem(TIME_FORMAT_KEY)).toBe('12h');
     expect(screen.getByTestId('settings-week-desc').textContent).toContain('Sunday');

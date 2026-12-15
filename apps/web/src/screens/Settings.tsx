@@ -27,11 +27,8 @@ import { DUE_DATE_FORMATS, formatDueDate, setDueDateFormatPref, useDueDateFormat
 import {
   formatNoteDate,
   NOTE_DATE_FORMATS,
-  noteHeadingOf,
   setNoteDateFormatPref,
-  setNoteTitleFormatPref,
   useNoteDateFormatPref,
-  useNoteTitleFormatPref,
 } from '../note-date-format';
 import { downloadExport, downloadJournalArchive, dryRunImport, fetchExport, readImportFile, restoreImport } from '../portability';
 import { formatHour } from '../time-format';
@@ -60,13 +57,11 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
   const rangeFormat = useRangeFormatPref();
   const dueFormat = useDueDateFormatPref();
   const noteFormat = useNoteDateFormatPref();
-  const noteTitleFormat = useNoteTitleFormatPref();
   const language = useLanguageProfile();
 
   const countryPreset = detectCountryPreset({
     dueDate: dueFormat,
     noteDate: noteFormat,
-    noteTitle: noteTitleFormat,
     agendaRange: rangeFormat,
     weekFormat,
     timeFormat,
@@ -498,30 +493,6 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                       {NOTE_DATE_FORMATS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label} — {formatNoteDate(sample.from, o.value)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="px-set-row">
-                  <div className="px-set-lbl">
-                    <b>Default note title</b>
-                    <span>
-                      The date in the title an untitled note gets (&ldquo;Note · date&rdquo;). A note you have renamed keeps its own title.
-                    </span>
-                  </div>
-                  <div className="px-set-ctl">
-                    <select
-                      className="px-select"
-                      data-testid="settings-note-title-format"
-                      aria-label="default note title date format"
-                      value={noteTitleFormat}
-                      onChange={(e) => { setNoteTitleFormatPref(e.target.value); flashSaved(); }}
-                    >
-                      {NOTE_DATE_FORMATS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label} — {noteHeadingOf(sample.from, o.value)}
                         </option>
                       ))}
                     </select>

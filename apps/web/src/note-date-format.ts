@@ -1,9 +1,7 @@
 /**
- * How a note's day is written where it is shown read-only. Two separate settings:
- * the CAPTION under the note's title, and the DEFAULT TITLE ("Note · <date>") of an
- * untitled note.
+ * How a note's day is written in the CAPTION under its title.
  *
- * Both used to print the raw ISO date (`2026-11-20`), which reads as a database
+ * It used to print the raw ISO date (`2026-11-20`), which reads as a database
  * value rather than a day. The default now names the weekday too (`Fri 20 Nov 2026`);
  * Settings offers the other common shapes, each previewed live. Day and month names
  * are fixed English abbreviations so a date reads the same on every device.
@@ -15,7 +13,6 @@
 import { useSyncExternalStore } from 'react';
 
 export const NOTE_DATE_FORMAT_KEY = 'prisms.noteDate.format';
-export const NOTE_TITLE_FORMAT_KEY = 'prisms.noteTitle.format';
 
 export type NoteDateFormat = 'long' | 'dd-mmm-yyyy' | 'mmm-dd-yyyy' | 'dd-mm-yyyy' | 'mm-dd-yyyy' | 'iso';
 
@@ -62,17 +59,12 @@ export function formatNoteDate(iso: string, format: NoteDateFormat = DEFAULT_NOT
   }
 }
 
-/** The heading an untitled note carries: `Note · <date>`. */
-export const noteHeadingOf = (iso: string, format: NoteDateFormat = DEFAULT_NOTE_DATE_FORMAT): string =>
-  `Note · ${formatNoteDate(iso, format)}`;
+/** What an untitled note is called, as ghost text in its title field — never stored. */
+export const UNTITLED_NOTE = 'Untitled';
 
-// --- the stored preferences -----------------------------------------------
+// --- the stored preference ------------------------------------------------
 
-/**
- * Two independent preferences share one shape: the format of the caption under a
- * note's title, and the format used in an untitled note's default "Note · <date>"
- * title. Each is its own localStorage key and its own live store.
- */
+/** A live store over one localStorage key. */
 function createFormatPref(key: string) {
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -113,15 +105,7 @@ function createFormatPref(key: string) {
 }
 
 const caption = createFormatPref(NOTE_DATE_FORMAT_KEY);
-const title = createFormatPref(NOTE_TITLE_FORMAT_KEY);
 
 /** The caption's format: set from Settings, read live by the note panel. */
 export const setNoteDateFormatPref = caption.set;
 export const useNoteDateFormatPref = caption.use;
-/** The default title's format: set from Settings, read live wherever an untitled note is named. */
-export const setNoteTitleFormatPref = title.set;
-export const useNoteTitleFormatPref = title.use;
-
-/** Is `text` the default heading of this day in ANY format — i.e. the user typed the default back? */
-export const isDefaultNoteHeading = (text: string, iso: string): boolean =>
-  NOTE_DATE_FORMATS.some((o) => text === noteHeadingOf(iso, o.value));

@@ -288,12 +288,13 @@ describe('Journal screen — sort by tag and filters', () => {
     expect(screen.getByTestId('journal-today').getAttribute('aria-current')).toBe('true');
   });
 
-  it('Today shows what is written once there is a note, and its tags', () => {
+  it('Today shows its note’s title and tags, not its first line', () => {
     load();
-    state.months = [{ ...state.months[0]!, entry_date: '2026-06-20', content: '# Standup\nnotes', tags: ['work'] }, ...state.months];
+    state.months = [{ ...state.months[0]!, entry_date: '2026-06-20', title: 'Standup', content: '# Heading\nnotes', tags: ['work'] }, ...state.months];
     mount();
     const row = screen.getByTestId('journal-today');
     expect(row.textContent).toContain('Standup');
+    expect(row.textContent).not.toContain('Heading');
     expect(row.textContent).toContain('#work');
     expect(screen.queryByTestId('journal-today-empty')).toBeNull();
   });
@@ -384,7 +385,7 @@ describe('Journal screen — sort by tag and filters', () => {
       state.logs = new Map([['2026-06-12', busy()]]);
       mount();
       const row = screen.getByTestId('journal-day-2026-06-12');
-      expect(row.textContent).toContain('Note · Fri 12 Jun 2026'); // untitled: the default heading
+      expect(row.textContent).toBe('Fri 12'); // untitled: the date alone
       expect(screen.queryByTestId('journal-day-tags-2026-06-12')).toBeNull();
     });
 
@@ -403,18 +404,25 @@ describe('Journal screen — sort by tag and filters', () => {
       expect(screen.queryByTestId('journal-day-2026-06-11')).toBeNull();
     });
 
+    it('an untitled note shows its date alone, never its first line', () => {
+      load();
+      state.months = [note('2026-06-13', [], 'Some first line'), ...state.months];
+      mount();
+      expect(screen.getByTestId('journal-day-2026-06-13').textContent).toBe('Sat 13');
+    });
+
     it('a quiet day with nothing written is still not listed', () => {
       load();
       mount();
       expect(screen.queryByTestId('journal-day-2026-06-12')).toBeNull();
     });
 
-    it('Today names itself instead of saying "No note yet" once something happened today', () => {
+    it('Today drops "No note yet" once something happened today', () => {
       load();
       state.logs = new Map([['2026-06-20', busy()]]);
       mount();
       expect(screen.queryByTestId('journal-today-empty')).toBeNull();
-      expect(screen.getByTestId('journal-today').textContent).toContain('Note · Sat 20 Jun 2026');
+      expect(screen.getByTestId('journal-today').textContent).toBe('Today · Sat 20');
     });
 
     it('a collapsed or older month does not pull in its activity-only days', () => {

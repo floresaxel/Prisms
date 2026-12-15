@@ -2447,7 +2447,7 @@ export interface JournalDayRead {
   /**
    * The day has actually been READ — so `entry` (and each of its fields) is the
    * live value, and `entry === null` means "this day has no note", not "not yet".
-   * The title default keys off this: "Note · <date>" is a claim that the note has
+   * The title default keys off this: "Untitled" is a claim that the note has
    * NO title, and that must be a fact rather than an assumption.
    */
   isSettled: boolean;

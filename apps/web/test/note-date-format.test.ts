@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatNoteDate, noteHeadingOf, NOTE_DATE_FORMATS } from '../src/note-date-format';
+import { formatNoteDate, NOTE_DATE_FORMATS } from '../src/note-date-format';
 
 describe('formatNoteDate', () => {
   it('defaults to weekday, day, month and year', () => {
@@ -23,9 +23,5 @@ describe('formatNoteDate', () => {
   it('returns anything that is not an ISO date as it came', () => {
     expect(formatNoteDate('not a date')).toBe('not a date');
     expect(formatNoteDate('2026-13-01')).toBe('2026-13-01');
-  });
-
-  it('builds the untitled heading', () => {
-    expect(noteHeadingOf('2026-08-05', 'iso')).toBe('Note · 2026-08-05');
   });
 });
