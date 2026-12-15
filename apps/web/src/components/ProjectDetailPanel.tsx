@@ -1,13 +1,12 @@
 /**
- * A project's details card (Plan › Projects). Clicking a project anywhere on the
- * tab — a Gallery card, a Timeline bar, a Decisions row —
- * opens it: the same centred card as a task's details (`TaskDetail`), with the
- * same kicker, title, property grid, sections and footer, so a project reads and
- * edits like everything else in Prisms. It opens with the modal rise, blurs the
- * page behind it, grows down from where it opened, and Escape (or Ok) closes it.
+ * A project's details card (Plan › Projects, and the roadmap's flow). Side by
+ * side: the left column is the summary and the way in — the project's pentagon,
+ * name, state and progress, then every section with a word on where it stands
+ * (red when something is wrong there). The right side is an ordinary form with
+ * room to breathe, one section at a time, so nothing competes and little scrolls.
  *
  * Every field writes straight through Prisms' local-first commands, so a change
- * shows on the tab at once and syncs when it can.
+ * shows on the tab at once and syncs when it can. Escape (or Ok) closes it.
  */
 import {
   useEffect,
@@ -33,7 +32,6 @@ import {
   DURATION_MAX,
   DURATION_UNITS,
   durationEndDate,
-  hasTaskDefaults,
   Ic,
   isDurationAmount,
   Modal,
@@ -43,15 +41,12 @@ import {
   withDurationEstimate,
   withTaskDefaults,
   type DurationUnit,
-  type IconName,
   type PrismsCommands,
   type TaskDefaults,
 } from '@prisms/ui';
 
 import { formatMinutes } from '../format';
 import {
-  estimateBudgetPercent,
-  formatShortDate,
   normalizeProjectTags,
   relativeDueText,
   sanitizeProjectUrl,
@@ -60,23 +55,51 @@ import {
   type ProjectDetails,
   type ProjectLink,
   type ProjectOverview,
-  type ProjectStanding,
   type ProjectsPortfolio,
 } from '../projects-model';
 import { PROJECT_SIZES, reaches, readOutcomes, type ProjectSize } from '../roadmap-flow';
+import { AnchorPop } from './AnchorPop';
 import { ProjectEmblem } from './ProjectEmblem';
+import { dayText, monthCells, monthTitle, parseDay, shiftMonth } from './project-detail-dates';
 import { RunMark } from './RunMark';
-import { fitHeight, usePinnedTop } from './detailCard';
+import { SearchPick, type SearchPickOption } from './SearchPick';
+import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
 
-/** The kicker tag for each state — the tones a task card's status tag uses. */
-const STANDING_TAG: Record<ProjectStanding, { tone: string; icon?: IconName }> = {
-  active: { tone: 'blue' },
-  blocked: { tone: 'red', icon: 'alert' },
-  ready: { tone: 'teal' },
-  empty: { tone: 'grey' },
-  done: { tone: 'green', icon: 'check' },
-};
+type SectionKey = 'about' | 'brief' | 'dates' | 'hours' | 'ms' | 'deps' | 'defs' | 'links';
+const SECTIONS: readonly { key: SectionKey; name: string }[] = [
+  { key: 'about', name: 'About' },
+  { key: 'brief', name: 'Brief' },
+  { key: 'dates', name: 'Dates' },
+  { key: 'hours', name: 'Hours' },
+  { key: 'ms', name: 'Milestones' },
+  { key: 'deps', name: 'Before and after' },
+  { key: 'defs', name: 'New tasks' },
+  { key: 'links', name: 'Links and tags' },
+];
+const SIZE_NAME: Record<ProjectSize, string> = { S: 'Small', M: 'Medium', L: 'Large' };
+
+/** Does this browser grow a textarea to its text by itself (`field-sizing: content`)? */
+const sizesItself = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+function fit(el: HTMLTextAreaElement | null) {
+  if (!el || sizesItself || typeof CSS === 'undefined') return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Minutes → the hours text an hours field shows (one decimal at most). */
+function hoursText(minutes: number | null): string {
+  return minutes === null ? '' : String(Math.round((minutes / 60) * 10) / 10);
+}
+/** What was typed into an hours field, as minutes: null for blank, undefined for nonsense. */
+function readHours(text: string): number | null | undefined {
+  const t = text.trim().replace(',', '.').replace(/\s*h(ours?)?$/i, '');
+  if (t === '') return null;
+  const h = Number(t);
+  return Number.isFinite(h) && h > 0 ? Math.max(1, Math.round(h * 60)) : undefined;
+}
 
 /**
  * A text field that saves when it is left. It follows the stored value while it is
@@ -90,7 +113,7 @@ function CommitField({
   placeholder,
   label,
   multiline,
-  rows = 3,
+  rows = 2,
   className,
   onCommit,
 }: {
@@ -105,9 +128,11 @@ function CommitField({
 }) {
   const [draft, setDraft] = useState(value);
   const editing = useRef(false);
+  const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!editing.current) setDraft(value);
   }, [value]);
+  useLayoutEffect(() => fit(area.current), [draft]);
 
   const commit = () => {
     editing.current = false;
@@ -136,33 +161,255 @@ function CommitField({
     onKeyDown,
   };
   return multiline ? (
-    <textarea {...common} rows={rows} onChange={(e) => setDraft(e.target.value)} />
+    <textarea ref={area} {...common} rows={rows} onChange={(e) => setDraft(e.target.value)} />
   ) : (
     <input {...common} onChange={(e) => setDraft(e.target.value)} />
   );
 }
 
-/** One row of the property grid: an icon + label on the left, the field on the right. */
-function Prop({ icon, label, htmlFor, children }: { icon: IconName; label: string; htmlFor?: string; children: ReactNode }) {
+/** A field with its label over it. */
+function Field({ label, htmlFor, className, children }: { label: string; htmlFor?: string; className?: string; children: ReactNode }) {
   return (
-    <>
-      <label className="px-td-k" htmlFor={htmlFor}>
-        <Ic name={icon} />
-        {label}
-      </label>
-      <div className="px-td-v">{children}</div>
-    </>
+    <div className={`px-pjf-fld${className ? ` ${className}` : ''}`}>
+      {htmlFor ? (
+        <label className="px-pjf-lab" htmlFor={htmlFor}>
+          {label}
+        </label>
+      ) : (
+        <span className="px-pjf-lab">{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** An hours field ("12.5 hours") that saves when it is left; blank clears it. */
+function HoursInput({
+  id,
+  minutes,
+  label,
+  placeholder = '–',
+  onCommit,
+}: {
+  id: string;
+  minutes: number | null;
+  label: string;
+  placeholder?: string;
+  onCommit: (minutes: number | null) => void;
+}) {
+  const [text, setText] = useState(hoursText(minutes));
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(hoursText(minutes));
+  }, [minutes]);
+  const save = () => {
+    editing.current = false;
+    const m = readHours(text);
+    if (m === undefined) {
+      setText(hoursText(minutes));
+      return;
+    }
+    if (m !== minutes) onCommit(m);
+  };
+  return (
+    <div className="px-pjf-inp px-pjf-inp--num">
+      <input
+        id={id}
+        data-testid={id}
+        aria-label={label}
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={text}
+        onFocus={() => (editing.current = true)}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape' && text !== hoursText(minutes)) {
+            e.stopPropagation();
+            setText(hoursText(minutes));
+          }
+        }}
+      />
+      <span>hours</span>
+    </div>
+  );
+}
+
+/**
+ * A date you can type ("22 Jan", "fri", "+2w") or pick. It shows the stored date
+ * in words while it is not being edited, and reads what was typed when it is left.
+ */
+function DateInput({
+  id,
+  value,
+  todayDate,
+  label,
+  on,
+  onFocus,
+  onCommit,
+  onBad,
+}: {
+  id: string;
+  value: string | null;
+  todayDate: string;
+  label: string;
+  /** Lit as the date the calendar under it is setting. */
+  on?: boolean;
+  onFocus?: () => void;
+  onCommit: (iso: string | null) => void;
+  onBad: () => void;
+}) {
+  const shown = value ? dayText(value, todayDate) : '';
+  const [text, setText] = useState(shown);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(shown);
+  }, [shown]);
+  const save = () => {
+    editing.current = false;
+    if (text === shown) return;
+    if (text.trim() === '') {
+      if (value !== null) onCommit(null);
+      return;
+    }
+    const d = parseDay(text, todayDate);
+    if (!d) {
+      onBad();
+      setText(shown);
+      return;
+    }
+    setText(dayText(d, todayDate));
+    if (d !== value) onCommit(d);
+  };
+  return (
+    <div className={`px-pjf-inp px-pjf-inp--date${on ? ' px-pjf-inp--on' : ''}`}>
+      <input
+        id={id}
+        data-testid={id}
+        aria-label={label}
+        placeholder="No date"
+        autoComplete="off"
+        value={text}
+        onFocus={() => {
+          editing.current = true;
+          onFocus?.();
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape' && text !== shown) {
+            e.stopPropagation();
+            setText(shown);
+          }
+        }}
+      />
+      {value ? (
+        <button type="button" className="px-pjf-ib" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => onCommit(null)}>
+          <Ic name="x" />
+        </button>
+      ) : (
+        <Ic name="cal" />
+      )}
+    </div>
+  );
+}
+
+/** A month of days, Monday first. The project's run is tinted behind its days; today has a small pentagon under it. */
+function MonthGrid({
+  ym,
+  value,
+  start,
+  due,
+  todayDate,
+  hideOther,
+  prev = true,
+  next = true,
+  onMonth,
+  onPick,
+}: {
+  ym: string;
+  value: string | null;
+  start: string | null;
+  due: string | null;
+  todayDate: string;
+  /** Leave the days of the months either side blank (two months side by side). */
+  hideOther?: boolean;
+  prev?: boolean;
+  next?: boolean;
+  onMonth: (step: number) => void;
+  onPick: (iso: string) => void;
+}) {
+  return (
+    <div className="px-pjf-cal">
+      <div className="px-pjf-cal-h">
+        <button
+          type="button"
+          className="px-pjf-ib"
+          aria-label="Previous month"
+          style={prev ? undefined : { visibility: 'hidden' }}
+          tabIndex={prev ? undefined : -1}
+          onClick={() => onMonth(-1)}
+        >
+          <Ic name="chevl" />
+        </button>
+        <b>{monthTitle(ym)}</b>
+        <button
+          type="button"
+          className="px-pjf-ib"
+          aria-label="Next month"
+          style={next ? undefined : { visibility: 'hidden' }}
+          tabIndex={next ? undefined : -1}
+          onClick={() => onMonth(1)}
+        >
+          <Ic name="chevr" />
+        </button>
+      </div>
+      <div className="px-pjf-cal-g">
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+          <i key={i}>{d}</i>
+        ))}
+        {monthCells(ym).map(({ iso, inMonth }) => {
+          const inRun = start !== null && due !== null && iso >= start && iso <= due;
+          const cls = [
+            'px-pjf-day',
+            !inMonth && (hideOther ? 'px-pjf-day--gone' : 'px-pjf-day--off'),
+            inRun && 'px-pjf-day--run',
+            iso === start && 'px-pjf-day--a',
+            iso === due && 'px-pjf-day--b',
+            iso === value && 'px-pjf-day--on',
+            iso === todayDate && 'px-pjf-day--now',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <button
+              key={iso}
+              type="button"
+              className={cls}
+              aria-label={dayText(iso, todayDate)}
+              aria-pressed={iso === value}
+              data-day={iso}
+              tabIndex={!inMonth && hideOther ? -1 : undefined}
+              onClick={() => onPick(iso)}
+            >
+              {Number(iso.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
 function nextSortOrder(tree: TreeIndex, parentId: string): string {
   const last = childrenOf(tree, parentId).at(-1)?.sort_order ?? null;
   return last === null ? initialSortOrder() : sortOrderBetween(last, null);
-}
-
-/** Minutes → the hours text the budget field shows (one decimal at most). */
-function hoursText(minutes: number | null): string {
-  return minutes === null ? '' : String(Math.round((minutes / 60) * 10) / 10);
 }
 
 export interface ProjectDetailPanelProps {
@@ -185,13 +432,15 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
       size="card"
       label={project ? `Project details: ${project.node.title}` : 'Project details'}
       onClose={onClose}
-      className="px-td px-pjd"
+      className="px-pjf"
     >
       {/* keyed by project: every draft starts over when the card moves to another project */}
       {project && <ProjectDetailBody key={project.id} {...props} project={project} />}
     </Modal>
   );
 }
+
+type PopName = 'progress' | 'more' | 'roadmap' | 'outcome' | 'msdate' | 'link';
 
 function ProjectDetailBody({
   project,
@@ -203,18 +452,35 @@ function ProjectDetailBody({
   onClose,
   onNavigate,
 }: ProjectDetailPanelProps & { project: ProjectOverview }) {
-  const pinned = usePinnedTop();
+  const [sec, setSec] = useState<SectionKey>('about');
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const hex = project.visionHex;
+
+  // ── the one popover open at a time, hung under the control that opened it ──
+  const [pop, setPop] = useState<{ name: PopName; el: HTMLElement; arg?: string } | null>(null);
+  const popAnchor = useMemo(() => ({ current: pop?.el ?? null }), [pop?.el]);
+  const togglePop = (name: PopName, el: HTMLElement, arg?: string) => {
+    setConfirmDelete(false);
+    setPop((p) => (p && p.el === el && p.name === name ? null : { name, el, arg }));
+  };
+  const closePop = (refocus = false) => {
+    const el = pop?.el;
+    setPop(null);
+    setConfirmDelete(false);
+    if (refocus) el?.focus({ preventScroll: true });
+  };
+  const isOpen = (name: PopName, arg?: string) => pop?.name === name && pop.arg === arg;
 
   /** Run a write; a refusal shows in the card instead of vanishing. */
   const run = (write: () => Promise<unknown>) => {
     setError(null);
     write().catch((e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(/E_CYCLE/.test(msg) ? 'That link would make a loop — one of them already waits on the other.' : msg);
+      setError(/E_CYCLE/.test(msg) ? 'That link would make a loop: one of them already waits on the other.' : msg);
     });
   };
+  const badDate = () => setError('That is not a date I can read. Try “22 Jan”, “fri” or “+2w”.');
 
   // `node.set_attributes` replaces the whole bag: keep the latest bag here across
   // quick edits so one never drops a sibling's change before sync catches up.
@@ -228,8 +494,45 @@ function ProjectDetailBody({
   };
   const patchDetails = (patch: Partial<ProjectDetails>) => patchAttrs((base) => withProjectDetails(base, patch));
   /** A patch, or a function of the latest defaults (so quick edits — two steps added in a row — build on each other). */
-  const patchTaskDefaults = (patch: TaskDefaultsPatch) =>
+  const patchTaskDefaults = (patch: Partial<TaskDefaults> | ((current: TaskDefaults) => Partial<TaskDefaults>)) =>
     patchAttrs((base) => withTaskDefaults(base, typeof patch === 'function' ? patch(readTaskDefaults(base)) : patch));
+
+  // ── the body scrolls without a bar, and starts at the top of each section ──
+  const fadeHost = useRef<HTMLDivElement>(null);
+  const scroller = useScrollFade<HTMLDivElement>(28, fadeHost);
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [sec, scroller]);
+  const goTo = (key: SectionKey) => {
+    if (key === sec) return;
+    setPop(null);
+    setConfirmDelete(false);
+    setSec(key);
+  };
+
+  // ── dates ──
+  const start = project.node.start_date;
+  const due = project.node.due_date;
+  const [calWhich, setCalWhich] = useState<'start' | 'due'>(start && !due ? 'due' : 'start');
+  const [calYm, setCalYm] = useState((start ?? todayDate).slice(0, 7));
+  /** Set the start or target; refused (with a word why) when it would put them the wrong way round. */
+  function setDate(which: 'start' | 'due', d: string | null): boolean {
+    if (which === 'start' && d && due && d > due) {
+      setError(`That is after the target, ${dayText(due, todayDate)}. Move the target first.`);
+      return false;
+    }
+    if (which === 'due' && d && start && d < start) {
+      setError(`That is before it starts, ${dayText(start, todayDate)}. Move the start first.`);
+      return false;
+    }
+    run(() => commands.setDates(project.id, which === 'start' ? { startDate: d } : { dueDate: d }));
+    // a typed date out of sight brings the calendar to it
+    if (d && d.slice(0, 7) !== calYm && d.slice(0, 7) !== shiftMonth(calYm)) setCalYm(d.slice(0, 7));
+    return true;
+  }
+  function pickDay(d: string) {
+    if (setDate(calWhich, d) && calWhich === 'start' && !due) setCalWhich('due');
+  }
 
   // ── estimated duration: a whole number of days / weeks / months ──
   const [durAmount, setDurAmount] = useState(project.durationEstimate ? String(project.durationEstimate.amount) : '');
@@ -256,29 +559,8 @@ function ProjectDetailBody({
     if (current && current.amount === amount && current.unit === unit) return;
     patchAttrs((base) => withDurationEstimate(base, { amount, unit }));
   }
-  const durationEnd =
-    project.durationEstimate && project.node.start_date ? durationEndDate(project.node.start_date, project.durationEstimate) : null;
-  const durationPastTarget = durationEnd !== null && project.node.due_date !== null && durationEnd > project.node.due_date;
-
-  // ── title: a one-row textarea that grows to as many lines as the name wraps to ──
-  const [title, setTitle] = useState(project.node.title);
-  const titleEditing = useRef(false);
-  useEffect(() => {
-    if (!titleEditing.current) setTitle(project.node.title);
-  }, [project.node.title]);
-  const titleBox = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (titleBox.current) fitHeight(titleBox.current);
-  }, [title]);
-  function saveTitle() {
-    titleEditing.current = false;
-    const t = title.trim();
-    if (t === '' || t === project.node.title) {
-      setTitle(project.node.title);
-      return;
-    }
-    run(() => commands.rename(project.id, t));
-  }
+  const durationEnd = project.durationEstimate && start ? durationEndDate(start, project.durationEstimate) : null;
+  const durationPastTarget = durationEnd !== null && due !== null && durationEnd > due;
 
   // ── hours budget ──
   const [budget, setBudget] = useState(hoursText(project.budgetMinutes));
@@ -288,18 +570,12 @@ function ProjectDetailBody({
   }, [project.budgetMinutes]);
   function saveBudget() {
     budgetEditing.current = false;
-    const t = budget.trim().replace(',', '.');
-    if (t === '') {
-      if (project.budgetMinutes !== null) run(() => commands.setEstimate(project.id, null));
-      return;
-    }
-    const hours = Number(t);
-    if (!Number.isFinite(hours) || hours <= 0) {
+    const m = readHours(budget);
+    if (m === undefined) {
       setBudget(hoursText(project.budgetMinutes));
       return;
     }
-    const minutes = Math.max(1, Math.round(hours * 60));
-    if (minutes !== project.budgetMinutes) run(() => commands.setEstimate(project.id, minutes));
+    if (m !== project.budgetMinutes) run(() => commands.setEstimate(project.id, m));
   }
   /** The one-click fix for a strict budget the tasks have outgrown: the budget becomes their estimate. */
   function matchBudgetToEstimate() {
@@ -312,22 +588,23 @@ function ProjectDetailBody({
 
   // ── milestones ──
   const [msTitle, setMsTitle] = useState('');
-  const [msDate, setMsDate] = useState('');
+  const [msDate, setMsDate] = useState<string | null>(null);
   const [confirmMs, setConfirmMs] = useState<string | null>(null);
-  function addMilestone(e: FormEvent) {
-    e.preventDefault();
+  function addMilestone(e?: FormEvent) {
+    e?.preventDefault();
     const t = msTitle.trim();
     if (!t) return;
     run(() =>
-      commands.createMilestone({
-        projectId: project.id,
-        title: t,
-        sortOrder: nextSortOrder(tree, project.id),
-        dueDate: msDate || null,
-      }),
+      commands.createMilestone({ projectId: project.id, title: t, sortOrder: nextSortOrder(tree, project.id), dueDate: msDate }),
     );
     setMsTitle('');
-    setMsDate('');
+    setMsDate(null);
+  }
+  const [msYm, setMsYm] = useState(todayDate.slice(0, 7));
+  const msDue = (arg: string | undefined) => (arg === 'new' ? msDate : (project.milestones.find((m) => m.id === arg)?.dueDate ?? null));
+  function setMsDue(arg: string, d: string | null) {
+    if (arg === 'new') setMsDate(d);
+    else run(() => commands.setDates(arg, { dueDate: d }));
   }
 
   // ── tags & links ──
@@ -338,7 +615,6 @@ function ProjectDetailBody({
     patchDetails({ tags: normalizeProjectTags([...project.details.tags, ...raw.split(',')]) });
     setTagDraft('');
   }
-  const [addingLink, setAddingLink] = useState(false);
   const [linkLabel, setLinkLabel] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [linkErr, setLinkErr] = useState<string | null>(null);
@@ -346,7 +622,7 @@ function ProjectDetailBody({
     e.preventDefault();
     const url = sanitizeProjectUrl(linkUrl);
     if (!url) {
-      setLinkErr('Enter a web address (http or https).');
+      setLinkErr('Enter a web address, like figma.com/file/…');
       return;
     }
     const next: ProjectLink[] = [
@@ -357,22 +633,29 @@ function ProjectDetailBody({
     setLinkLabel('');
     setLinkUrl('');
     setLinkErr(null);
-    setAddingLink(false);
+    closePop(true);
   }
 
   // ── placement & dependencies ──
   const visionById = useMemo(() => new Map(portfolio.visions.map((v) => [v.id, v])), [portfolio.visions]);
   const roadmapGroups = useMemo(() => {
-    const groups: { key: string; label: string; items: Node[] }[] = portfolio.visions
-      .map((v) => ({ key: v.id, label: v.title, items: portfolio.roadmaps.filter((r) => r.parent_id === v.id) }))
+    const groups: { key: string; label: string; hex: string | null; items: Node[] }[] = portfolio.visions
+      .map((v) => ({
+        key: v.id,
+        label: v.title,
+        hex: portfolio.projects.find((p) => p.vision?.id === v.id)?.visionHex ?? null,
+        items: portfolio.roadmaps.filter((r) => r.parent_id === v.id),
+      }))
       .filter((g) => g.items.length > 0);
     const orphan = portfolio.roadmaps.filter((r) => !r.parent_id || !visionById.has(r.parent_id));
-    if (orphan.length > 0) groups.push({ key: '__none', label: 'No vision', items: orphan });
+    if (orphan.length > 0) groups.push({ key: '__none', label: 'No vision', hex: null, items: orphan });
     return groups;
-  }, [portfolio.visions, portfolio.roadmaps, visionById]);
+  }, [portfolio.visions, portfolio.roadmaps, portfolio.projects, visionById]);
   const outcomes = useMemo(() => (project.roadmap ? readOutcomes(project.roadmap.attributes) : []), [project.roadmap]);
+  const outcome = outcomes.find((o) => o.id === project.details.outcomeId) ?? null;
 
   function moveToRoadmap(roadmapId: string) {
+    closePop(true);
     if (!roadmapId || roadmapId === project.node.parent_id) return;
     run(() => commands.moveNode(project.id, roadmapId, nextSortOrder(tree, roadmapId)));
     // an outcome belongs to its roadmap: it does not come along
@@ -382,18 +665,23 @@ function ProjectDetailBody({
   const inLinks = useMemo(() => portfolio.links.filter((l) => l.to === project.id), [portfolio.links, project.id]);
   const outLinks = useMemo(() => portfolio.links.filter((l) => l.from === project.id), [portfolio.links, project.id]);
   // a project can wait on / unlock any other project that would not close a loop
+  const pickable = (q: ProjectOverview): SearchPickOption => ({
+    id: q.id,
+    label: q.node.title,
+    lead: <ProjectEmblem color={q.visionHex} pct={q.pct} standing={q.standing} size={12} />,
+  });
   const addableBefore = useMemo(
     () =>
-      portfolio.projects.filter(
-        (q) => q.id !== project.id && !project.waitsOn.includes(q.id) && !reaches(portfolio.links, project.id, q.id),
-      ),
+      portfolio.projects
+        .filter((q) => q.id !== project.id && !project.waitsOn.includes(q.id) && !reaches(portfolio.links, project.id, q.id))
+        .map(pickable),
     [portfolio.projects, portfolio.links, project.id, project.waitsOn],
   );
   const addableAfter = useMemo(
     () =>
-      portfolio.projects.filter(
-        (q) => q.id !== project.id && !project.unblocks.includes(q.id) && !reaches(portfolio.links, q.id, project.id),
-      ),
+      portfolio.projects
+        .filter((q) => q.id !== project.id && !project.unblocks.includes(q.id) && !reaches(portfolio.links, q.id, project.id))
+        .map(pickable),
     [portfolio.projects, portfolio.links, project.id, project.unblocks],
   );
   function toggleEdgeKind(edge: Edge) {
@@ -412,390 +700,369 @@ function ProjectDetailBody({
     // a project checked off by hand before completion was automatic
     if (project.node.completed_at !== null) run(() => commands.uncheck(project.id));
   };
-  const tag = STANDING_TAG[project.standing];
-  const dueRel = relativeDueText(project.span.end, todayDate, project.standing === 'done');
+
+  // ── what each section says in the list on the left ──
+  const dueRel = relativeDueText(project.span.end, todayDate, done);
   const overdue = dueRel !== null && dueRel.endsWith('overdue');
-  const budgetPct =
-    project.budgetMinutes && project.budgetMinutes > 0 ? Math.round((project.loggedMinutes / project.budgetMinutes) * 100) : null;
-  const estimatePct = estimateBudgetPercent(project.budgetMinutes, project.taskEstimateMinutes);
-  const crumb = [project.vision?.title ?? 'No vision', project.roadmap?.title].filter(Boolean).join(' › ');
+  const msReached = project.milestones.filter((m) => m.done).length;
+  const msLate = project.milestones.some((m) => m.dueDate !== null && m.dueDate < todayDate && !m.done);
+  const blockers = project.blockedBy.length;
+  const links = inLinks.length + outLinks.length;
+  const d = project.taskDefaults;
+  const defaultsSet = [d.estimateMinutes !== null, d.location, d.description, d.steps.length > 0].filter(Boolean).length;
+  const briefWords = project.node.description.trim() ? project.node.description.trim().split(/\s+/).length : 0;
+  const summary: Record<SectionKey, { text: string; bad?: boolean }> = {
+    about: { text: project.details.size ? SIZE_NAME[project.details.size] : '' },
+    brief: { text: briefWords ? plural(briefWords, 'word') : '' },
+    dates: {
+      text:
+        dueRel ??
+        (due
+          ? dayText(due, todayDate, true)
+          : start
+            ? `from ${dayText(start, todayDate, true)}`
+            : project.durationEstimate
+              ? `${project.durationEstimate.amount} ${project.durationEstimate.amount === 1 ? project.durationEstimate.unit.slice(0, -1) : project.durationEstimate.unit}`
+              : ''),
+      bad: overdue || durationPastTarget,
+    },
+    hours: {
+      text: project.budgetMinutes
+        ? `${hoursText(Math.round(project.loggedMinutes))} of ${hoursText(project.budgetMinutes)} h`
+        : project.loggedMinutes > 0
+          ? `${formatMinutes(Math.round(project.loggedMinutes))} logged`
+          : '',
+      bad: project.overBudgetMinutes > 0,
+    },
+    ms: { text: project.milestones.length ? `${msReached} of ${project.milestones.length}` : '', bad: msLate },
+    deps: { text: blockers ? `${blockers} in the way` : links ? String(links) : '', bad: blockers > 0 },
+    defs: { text: defaultsSet ? `${defaultsSet} set` : '' },
+    links: {
+      text: project.details.links.length + project.details.tags.length ? String(project.details.links.length + project.details.tags.length) : '',
+    },
+  };
   const deleteParts: string[] = [];
-  if (project.milestones.length > 0) deleteParts.push(`${project.milestones.length} milestone${project.milestones.length === 1 ? '' : 's'}`);
-  if (project.tasks > 0) deleteParts.push(`${project.tasks} task${project.tasks === 1 ? '' : 's'}`);
+  if (project.milestones.length > 0) deleteParts.push(plural(project.milestones.length, 'milestone'));
+  if (project.tasks > 0) deleteParts.push(plural(project.tasks, 'task'));
 
-  return (
-    <div
-      ref={pinned}
-      className="px-td-body"
-      data-testid="pj-detail-panel"
-      data-project={project.id}
-      style={{ ['--pj-c' as string]: project.visionHex }}
-    >
-      <div className="px-td-kicker">
-        <span className="px-td-kind">Project</span>
-        <span className="px-td-crumb" title={crumb}>
-          <VisionMark hex={project.visionHex} />
-          {crumb}
-        </span>
-        <span className={`px-tag px-tag--${tag.tone}`} data-testid="pj-detail-standing">
-          {tag.icon && <Ic name={tag.icon} />}
-          {STANDING_LABEL[project.standing]}
-        </span>
-        <span className="px-td-kicker-acts">
-          <button type="button" className="px-td-x" data-testid="pj-detail-close" aria-label="Close project details" onClick={onClose}>
-            <Ic name="x" />
-          </button>
-        </span>
-      </div>
+  function onNavKey(e: KeyboardEvent<HTMLElement>) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const i = SECTIONS.findIndex((s) => s.key === sec);
+    const to = SECTIONS[(i + (e.key === 'ArrowDown' ? 1 : SECTIONS.length - 1)) % SECTIONS.length]!;
+    goTo(to.key);
+    e.currentTarget.querySelector<HTMLElement>(`[data-sec="${to.key}"]`)?.focus();
+  }
 
-      <textarea
-        ref={titleBox}
-        className="px-td-title"
-        data-testid="pj-detail-title"
-        aria-label="Project name"
-        placeholder="Untitled project"
-        rows={1}
-        value={title}
-        onFocus={() => (titleEditing.current = true)}
-        onChange={(e) => setTitle(e.target.value.replace(/\s*[\r\n]+\s*/g, ' '))}
-        onBlur={saveTitle}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape' && title !== project.node.title) {
-            e.stopPropagation();
-            setTitle(project.node.title);
-          }
-        }}
-      />
-
-      <CommitField
-        id="pj-detail-pulse"
-        label="Where it stands"
-        className="px-pjd-pulse"
-        value={project.details.statusNote}
-        placeholder="Where it stands right now — one line"
-        onCommit={(v) => patchDetails({ statusNote: v.trim() })}
-      />
-
-      {/* completion: the project's pentagon, how much is done, and the time on it */}
-      <div className="px-pjd-meter" data-testid="pj-detail-meter">
-        <ProjectEmblem color={project.visionHex} pct={project.pct} standing={project.standing} size={30} />
-        <div className="px-pjd-meter-main">
-          <div className="px-pjd-meter-line">
-            <b>{project.tasks === 0 && !done ? '—' : `${project.pct}%`}</b>
-            <span>{project.tasks === 0 ? 'no tasks yet' : `${project.doneTasks} of ${project.tasks} tasks done`}</span>
-            <span className="px-grow" />
-            {project.loggedMinutes > 0 && <span>{formatMinutes(Math.round(project.loggedMinutes))} logged</span>}
-            {project.openMinutes > 0 && <span>{formatMinutes(project.openMinutes)} left</span>}
-          </div>
-          <div className="px-pjd-track">
-            <span style={{ width: `${done ? 100 : project.exactPct}%` }} />
-          </div>
-        </div>
-      </div>
-
-      <div className="px-td-props">
-        <Prop icon="route" label="Roadmap" htmlFor="pj-detail-roadmap">
-          <select
-            id="pj-detail-roadmap"
-            data-testid="pj-detail-roadmap"
-            className="px-td-in px-td-in--grow"
-            value={project.node.parent_id ?? ''}
-            onChange={(e) => moveToRoadmap(e.target.value)}
-          >
-            {!project.node.parent_id && <option value="">No roadmap</option>}
-            {roadmapGroups.map((g) => (
-              <optgroup key={g.key} label={g.label}>
-                {g.items.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.title}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </Prop>
-
-        {outcomes.length > 0 && (
-          <Prop icon="flag" label="Outcome" htmlFor="pj-detail-outcome">
-            <select
-              id="pj-detail-outcome"
-              data-testid="pj-detail-outcome"
-              className="px-td-in px-td-in--grow"
-              value={project.details.outcomeId ?? ''}
-              onChange={(e) => patchDetails({ outcomeId: e.target.value || null })}
-            >
-              <option value="">No particular outcome</option>
-              {outcomes.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name || 'Outcome'}
-                  {o.statement ? ` · ${o.statement}` : ''}
-                </option>
-              ))}
-            </select>
-          </Prop>
-        )}
-
-        <Prop icon="layers" label="Size">
-          <div className="px-vd-units" role="group" aria-label="Rough size">
-            {PROJECT_SIZES.map((s) => {
-              const on = project.details.size === s.value;
-              return (
-                <button
-                  key={s.value}
-                  type="button"
-                  className={`px-vd-unit${on ? ' px-vd-unit--on' : ''}`}
-                  aria-pressed={on}
-                  data-testid={`pj-detail-size-${s.value}`}
-                  onClick={() => patchDetails({ size: on ? null : (s.value as ProjectSize) })}
-                >
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-        </Prop>
-
-        <Prop icon="play" label="Start date" htmlFor="pj-detail-start">
-          <input
-            id="pj-detail-start"
-            type="date"
-            className="px-td-in"
-            data-testid="pj-detail-start"
-            value={project.node.start_date ?? ''}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) run(() => commands.setDates(project.id, { startDate: v }));
-            }}
-          />
-          {project.node.start_date && (
-            <button
-              type="button"
-              className="px-td-ib px-td-ib--danger"
-              aria-label="Clear start date"
-              title="Clear start date"
-              onClick={() => run(() => commands.setDates(project.id, { startDate: null }))}
-            >
-              <Ic name="x" />
-            </button>
-          )}
-        </Prop>
-
-        <Prop icon="cal" label="Target date" htmlFor="pj-detail-due">
-          <input
-            id="pj-detail-due"
-            type="date"
-            className="px-td-in"
-            data-testid="pj-detail-due"
-            value={project.node.due_date ?? ''}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) run(() => commands.setDates(project.id, { dueDate: v }));
-            }}
-          />
-          {project.node.due_date && (
-            <button
-              type="button"
-              className="px-td-ib px-td-ib--danger"
-              aria-label="Clear target date"
-              title="Clear target date"
-              onClick={() => run(() => commands.setDates(project.id, { dueDate: null }))}
-            >
-              <Ic name="x" />
-            </button>
-          )}
-          {dueRel ? (
-            <span className={`px-td-note${overdue ? ' px-td-note--over' : ''}`}>{dueRel}</span>
-          ) : (
-            !project.node.due_date &&
-            project.span.end && <span className="px-td-note">its work ends {formatShortDate(project.span.end)}</span>
-          )}
-        </Prop>
-
-        <Prop icon="gantt" label="Estimated duration" htmlFor="pj-detail-duration">
-          <input
-            id="pj-detail-duration"
-            className="px-td-in px-td-hours"
-            data-testid="pj-detail-duration"
-            inputMode="numeric"
-            placeholder="—"
-            maxLength={String(DURATION_MAX).length}
-            value={durAmount}
-            onFocus={() => (durEditing.current = true)}
-            onChange={(e) => setDurAmount(e.target.value.replace(/\D/g, ''))}
-            onBlur={() => saveDuration(durAmount, durUnit)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              } else if (e.key === 'Escape' && durAmount !== (project.durationEstimate ? String(project.durationEstimate.amount) : '')) {
-                e.stopPropagation();
-                setDurAmount(project.durationEstimate ? String(project.durationEstimate.amount) : '');
-              }
-            }}
-          />
-          <select
-            className="px-td-in"
-            data-testid="pj-detail-duration-unit"
-            aria-label="Duration unit"
-            value={durUnit}
-            onChange={(e) => {
-              const unit = e.target.value as DurationUnit;
-              setDurUnit(unit);
-              if (durAmount.trim() !== '') saveDuration(durAmount, unit);
-            }}
-          >
-            {DURATION_UNITS.map((u) => (
-              <option key={u} value={u}>
-                {durAmount === '1' ? u.slice(0, -1) : u}
-              </option>
-            ))}
-          </select>
-          {project.durationEstimate &&
-            (durationEnd ? (
-              <span className={`px-td-note${durationPastTarget ? ' px-td-note--over' : ''}`} data-testid="pj-detail-duration-note">
-                {durationPastTarget ? `ends ${formatShortDate(durationEnd)} — after the target date` : `ends ${formatShortDate(durationEnd)} from its start`}
-              </span>
-            ) : (
-              <span className="px-td-note" data-testid="pj-detail-duration-note">
-                from its start date
-              </span>
-            ))}
-        </Prop>
-
-        <Prop icon="clock" label="Hours budget" htmlFor="pj-detail-budget">
-          <input
-            id="pj-detail-budget"
-            className="px-td-in px-td-hours"
-            data-testid="pj-detail-budget"
-            inputMode="decimal"
-            placeholder="—"
-            value={budget}
-            onFocus={() => (budgetEditing.current = true)}
-            onChange={(e) => setBudget(e.target.value)}
-            onBlur={saveBudget}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              } else if (e.key === 'Escape' && budget !== hoursText(project.budgetMinutes)) {
-                e.stopPropagation();
-                setBudget(hoursText(project.budgetMinutes));
-              }
-            }}
-          />
-          <span className="px-td-unit">hours</span>
-          <label className="px-td-check" title="Strict: warn when the tasks are estimated past this budget">
-            <input
-              type="checkbox"
-              data-testid="pj-detail-budget-strict"
-              checked={project.budgetStrict}
-              onChange={(e) => {
-                const strict = e.target.checked;
-                patchAttrs((base) => withBudgetStrict(base, strict));
-              }}
-            />
-            Strict
-          </label>
-          {budgetPct !== null ? (
-            <span className={`px-td-note${budgetPct > 100 ? ' px-td-note--over' : ''}`}>
-              {formatMinutes(Math.round(project.loggedMinutes))} logged · {budgetPct}% of budget
-            </span>
-          ) : (
-            project.loggedMinutes > 0 && <span className="px-td-note">{formatMinutes(Math.round(project.loggedMinutes))} logged</span>
-          )}
-          {estimatePct !== null ? (
-            <span
-              className={`px-td-note${project.overBudgetMinutes > 0 ? ' px-td-note--over' : ''}`}
-              data-testid="pj-detail-budget-estimate"
-              title="What the project's tasks are estimated at, as a share of the hours budget"
-            >
-              {formatMinutes(project.taskEstimateMinutes)} in task estimates · {estimatePct}% of budget
-            </span>
-          ) : (
-            project.taskEstimateMinutes > 0 && (
-              <span className="px-td-note" data-testid="pj-detail-budget-estimate">
-                {formatMinutes(project.taskEstimateMinutes)} in task estimates
-              </span>
-            )
-          )}
-        </Prop>
-        {project.overBudgetMinutes > 0 && project.budgetMinutes !== null && (
-          <div className="px-td-warn" role="alert" data-testid="pj-detail-budget-warn">
-            <Ic name="alert" />
-            <span className="px-td-warn-t">
-              The tasks are estimated at {formatMinutes(project.taskEstimateMinutes)} —{' '}
-              {formatMinutes(project.overBudgetMinutes)} over the {formatMinutes(project.budgetMinutes)} budget.
-            </span>
-            <button
-              type="button"
-              className="px-btn px-btn--sm"
-              data-testid="pj-detail-budget-match"
-              onClick={matchBudgetToEstimate}
-            >
-              Set budget to {hoursText(project.taskEstimateMinutes)} h
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div className="px-td-sec">
-        <label className="px-td-sec-h" htmlFor="pj-detail-done-when">
-          <Ic name="check" />
-          Done when
-        </label>
+  // ═══════════════ the sections ═══════════════
+  const about = (
+    <>
+      <Field label="Name" htmlFor="pj-detail-title">
+        <CommitField
+          id="pj-detail-title"
+          label="Project name"
+          className="px-pjf-inp"
+          value={project.node.title}
+          placeholder="Untitled project"
+          onCommit={(v) => {
+            const t = v.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+            if (t && t !== project.node.title) run(() => commands.rename(project.id, t));
+          }}
+        />
+      </Field>
+      <Field label="Where it stands" htmlFor="pj-detail-pulse">
+        <CommitField
+          id="pj-detail-pulse"
+          label="Where it stands"
+          className="px-pjf-inp"
+          value={project.details.statusNote}
+          placeholder="In one line"
+          onCommit={(v) => patchDetails({ statusNote: v.trim() })}
+        />
+      </Field>
+      <Field label="Done when" htmlFor="pj-detail-done-when">
         <CommitField
           id="pj-detail-done-when"
           label="Done when"
           multiline
           rows={2}
-          className="px-td-in px-td-desc"
+          className="px-pjf-inp px-pjf-inp--area"
           value={project.details.doneWhen}
-          placeholder="One sentence: what is true once this project is finished?"
+          placeholder="One sentence: what is true once this is finished?"
           onCommit={(v) => patchDetails({ doneWhen: v.trim() })}
         />
+      </Field>
+      <div className="px-pjf-f2">
+        <Field label="Roadmap">
+          <button
+            type="button"
+            className="px-pjf-inp px-pjf-inp--pick"
+            data-testid="pj-detail-roadmap"
+            aria-label="Roadmap"
+            aria-haspopup="dialog"
+            aria-expanded={isOpen('roadmap')}
+            onClick={(e) => togglePop('roadmap', e.currentTarget)}
+          >
+            <span className={project.roadmap ? '' : 'px-pjf-none'}>{project.roadmap?.title ?? 'No roadmap'}</span>
+            <Ic name="chevd" />
+          </button>
+        </Field>
+        <Field label="Outcome">
+          {outcomes.length > 0 ? (
+            <button
+              type="button"
+              className="px-pjf-inp px-pjf-inp--pick"
+              data-testid="pj-detail-outcome"
+              aria-label="Outcome"
+              aria-haspopup="dialog"
+              aria-expanded={isOpen('outcome')}
+              onClick={(e) => togglePop('outcome', e.currentTarget)}
+            >
+              <span className={outcome ? '' : 'px-pjf-none'}>{outcome ? outcome.name || 'Outcome' : 'None in particular'}</span>
+              <Ic name="chevd" />
+            </button>
+          ) : (
+            <p className="px-pjf-hint px-pjf-hint--in">{project.roadmap ? 'This roadmap has none yet.' : 'Pick a roadmap first.'}</p>
+          )}
+        </Field>
       </div>
+      <Field label="Size">
+        <div className="px-pjf-seg" role="group" aria-label="Rough size">
+          {PROJECT_SIZES.map((s) => {
+            const on = project.details.size === s.value;
+            return (
+              <button
+                key={s.value}
+                type="button"
+                aria-pressed={on}
+                data-testid={`pj-detail-size-${s.value}`}
+                onClick={() => patchDetails({ size: on ? null : s.value })}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+    </>
+  );
 
-      <div className="px-td-sec">
-        <label className="px-td-sec-h" htmlFor="pj-detail-desc">
-          <Ic name="note" />
-          Brief
-        </label>
-        <CommitField
-          id="pj-detail-desc"
-          label="Brief"
-          multiline
-          rows={Math.min(10, Math.max(3, project.node.description.split('\n').length + 1))}
-          className="px-td-in px-td-desc"
-          value={project.node.description}
-          placeholder="Goals, context, decisions, boundaries, open questions…"
-          onCommit={(v) => run(() => commands.setDescription(project.id, v.trimEnd()))}
+  const brief = (
+    <CommitField
+      id="pj-detail-desc"
+      label="Brief"
+      multiline
+      rows={8}
+      className="px-pjf-brief"
+      value={project.node.description}
+      placeholder="Goals, context, decisions, boundaries, open questions"
+      onCommit={(v) => run(() => commands.setDescription(project.id, v.trimEnd()))}
+    />
+  );
+
+  const dates = (
+    <>
+      <div className="px-pjf-f3">
+        <Field label="Starts" htmlFor="pj-detail-start">
+          <DateInput
+            id="pj-detail-start"
+            label="Start date"
+            value={start}
+            todayDate={todayDate}
+            on={calWhich === 'start'}
+            onFocus={() => setCalWhich('start')}
+            onCommit={(v) => setDate('start', v)}
+            onBad={badDate}
+          />
+        </Field>
+        <Field label="Target" htmlFor="pj-detail-due">
+          <DateInput
+            id="pj-detail-due"
+            label="Target date"
+            value={due}
+            todayDate={todayDate}
+            on={calWhich === 'due'}
+            onFocus={() => setCalWhich('due')}
+            onCommit={(v) => setDate('due', v)}
+            onBad={badDate}
+          />
+        </Field>
+        <Field label="Should take" htmlFor="pj-detail-duration">
+          <div className="px-pjf-inp px-pjf-inp--dur">
+            <input
+              id="pj-detail-duration"
+              data-testid="pj-detail-duration"
+              aria-label="Estimated duration"
+              inputMode="numeric"
+              placeholder="–"
+              maxLength={String(DURATION_MAX).length}
+              value={durAmount}
+              onFocus={() => (durEditing.current = true)}
+              onChange={(e) => setDurAmount(e.target.value.replace(/\D/g, ''))}
+              onBlur={() => saveDuration(durAmount, durUnit)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape' && durAmount !== (project.durationEstimate ? String(project.durationEstimate.amount) : '')) {
+                  e.stopPropagation();
+                  setDurAmount(project.durationEstimate ? String(project.durationEstimate.amount) : '');
+                }
+              }}
+            />
+            <select
+              data-testid="pj-detail-duration-unit"
+              aria-label="Duration unit"
+              value={durUnit}
+              onChange={(e) => {
+                const unit = e.target.value as DurationUnit;
+                setDurUnit(unit);
+                if (durAmount.trim() !== '') saveDuration(durAmount, unit);
+              }}
+            >
+              {DURATION_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {durAmount === '1' ? u.slice(0, -1) : u}
+                </option>
+              ))}
+            </select>
+          </div>
+        </Field>
+      </div>
+      {project.durationEstimate ? (
+        <p className="px-pjf-hint" data-testid="pj-detail-duration-note">
+          {durationEnd ? (
+            <>
+              From its start, the estimate ends{' '}
+              <span className={durationPastTarget ? 'px-pjf-bad' : undefined}>
+                {dayText(durationEnd, todayDate)}
+                {durationPastTarget ? ', after the target' : ''}
+              </span>
+              .
+            </>
+          ) : (
+            'The estimate is counted from the start date.'
+          )}
+        </p>
+      ) : (
+        !due &&
+        project.span.end && <p className="px-pjf-hint">With no target, its tasks and milestones end {dayText(project.span.end, todayDate)}.</p>
+      )}
+      <div className="px-pjf-cals" data-testid="pj-detail-calendar">
+        <MonthGrid
+          ym={calYm}
+          value={calWhich === 'start' ? start : due}
+          start={start}
+          due={due}
+          todayDate={todayDate}
+          hideOther
+          next={false}
+          onMonth={(n) => setCalYm(shiftMonth(calYm, n))}
+          onPick={pickDay}
+        />
+        <MonthGrid
+          ym={shiftMonth(calYm)}
+          value={calWhich === 'start' ? start : due}
+          start={start}
+          due={due}
+          todayDate={todayDate}
+          hideOther
+          prev={false}
+          onMonth={(n) => setCalYm(shiftMonth(calYm, n))}
+          onPick={pickDay}
         />
       </div>
+    </>
+  );
 
-      <TaskDefaultsSection defaults={project.taskDefaults} onPatch={patchTaskDefaults} />
-
-      <div className="px-td-sec">
-        <div className="px-td-sec-h">
-          <Ic name="flag" />
-          Milestones
-          {project.milestones.length > 0 && (
-            <span className="px-td-count">
-              {project.milestones.filter((m) => m.done).length}/{project.milestones.length}
-            </span>
-          )}
+  const barTop = Math.max(project.budgetMinutes ?? 0, project.taskEstimateMinutes, project.loggedMinutes, 60);
+  const bar = (name: string, minutes: number, kind: string, testId?: string) => (
+    <div className={`px-pjf-bar px-pjf-bar--${kind}`} data-testid={testId}>
+      <span>{name}</span>
+      <i>
+        <b style={{ width: `${Math.min(100, (minutes / barTop) * 100)}%` }} />
+      </i>
+      <em>{formatMinutes(Math.round(minutes))}</em>
+    </div>
+  );
+  const hours = (
+    <>
+      <div className="px-pjf-f3 px-pjf-f3--end">
+        <Field label="Budget" htmlFor="pj-detail-budget">
+          <div className="px-pjf-inp px-pjf-inp--num">
+            <input
+              id="pj-detail-budget"
+              data-testid="pj-detail-budget"
+              aria-label="Hours budget"
+              inputMode="decimal"
+              placeholder="–"
+              value={budget}
+              onFocus={() => (budgetEditing.current = true)}
+              onChange={(e) => setBudget(e.target.value)}
+              onBlur={saveBudget}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape' && budget !== hoursText(project.budgetMinutes)) {
+                  e.stopPropagation();
+                  setBudget(hoursText(project.budgetMinutes));
+                }
+              }}
+            />
+            <span>hours</span>
+          </div>
+        </Field>
+        <div className="px-pjf-f3-2">
+          <button
+            type="button"
+            role="switch"
+            className="px-pjf-sw"
+            data-testid="pj-detail-budget-strict"
+            aria-checked={project.budgetStrict}
+            onClick={() => {
+              const strict = !project.budgetStrict;
+              patchAttrs((base) => withBudgetStrict(base, strict));
+            }}
+          >
+            <i />
+            Warn me when tasks go over
+          </button>
         </div>
-        {project.milestones.length > 0 && (
-          <ul className="px-pjd-ms" data-testid="pj-detail-milestones">
-            {project.milestones.map((m) => (
-              <li key={m.id} className={`px-pjd-ms-row${m.done ? ' px-pjd-ms-row--done' : ''}`} data-testid={`pj-ms-${m.id}`}>
-                <ProjectEmblem color={project.visionHex} pct={m.pct} standing={m.done ? 'done' : 'active'} size={12} />
+      </div>
+      {project.overBudgetMinutes > 0 && project.budgetMinutes !== null && (
+        <div className="px-pjf-warn" role="alert" data-testid="pj-detail-budget-warn">
+          <span>
+            The tasks add up to {formatMinutes(project.taskEstimateMinutes)}, {formatMinutes(project.overBudgetMinutes)} over the{' '}
+            {formatMinutes(project.budgetMinutes)} budget.
+          </span>
+          <button type="button" className="px-btn px-btn--sm" data-testid="pj-detail-budget-match" onClick={matchBudgetToEstimate}>
+            Set budget to {hoursText(project.taskEstimateMinutes)} h
+          </button>
+        </div>
+      )}
+      <div className="px-pjf-bars">
+        {project.budgetMinutes !== null && bar('Budget', project.budgetMinutes, 'b')}
+        {bar('In task estimates', project.taskEstimateMinutes, project.overBudgetMinutes > 0 ? 'over' : 'e', 'pj-detail-budget-estimate')}
+        {bar('Logged', project.loggedMinutes, 'v', 'pj-detail-logged')}
+        {bar('Left to do', project.openMinutes, 'e')}
+      </div>
+    </>
+  );
+
+  const milestones = (
+    <>
+      {project.milestones.length > 0 && (
+        <ul className="px-pjf-lis" data-testid="pj-detail-milestones">
+          {project.milestones.map((m) => {
+            const late = m.dueDate !== null && m.dueDate < todayDate && !m.done;
+            return (
+              <li key={m.id} className="px-pjf-li" data-testid={`pj-ms-${m.id}`}>
+                <ProjectEmblem color={hex} pct={m.pct} standing={m.done ? 'done' : 'active'} size={14} />
                 <CommitField
                   id={`pj-ms-title-${m.id}`}
                   label="Milestone name"
-                  className="px-pjd-ms-title"
+                  className={`px-pjf-bare${m.done ? ' px-pjf-struck' : ''}`}
                   value={m.title}
                   onCommit={(t) => {
                     const clean = t.trim();
@@ -803,8 +1070,8 @@ function ProjectDetailBody({
                   }}
                 />
                 {confirmMs === m.id ? (
-                  <span className="px-td-rm-confirm">
-                    Delete with its {m.tasks} task{m.tasks === 1 ? '' : 's'}?
+                  <span className="px-pjf-ask">
+                    Delete with its {plural(m.tasks, 'task')}?
                     <button
                       type="button"
                       className="px-btn px-btn--sm px-btn--danger"
@@ -821,19 +1088,23 @@ function ProjectDetailBody({
                   </span>
                 ) : (
                   <>
-                    <span className="px-td-note">{m.tasks === 0 ? 'checkpoint' : `${m.doneTasks}/${m.tasks}`}</span>
-                    <input
-                      type="date"
-                      className="px-td-in px-pjd-ms-date"
-                      aria-label={`Target date for ${m.title}`}
-                      value={m.dueDate ?? ''}
-                      onChange={(e) => run(() => commands.setDates(m.id, { dueDate: e.target.value || null }))}
-                    />
+                    <span className="px-pjf-dim">{m.tasks ? `${m.doneTasks}/${m.tasks}` : ''}</span>
                     <button
                       type="button"
-                      className="px-td-ib px-td-ib--danger"
+                      className={`px-pjf-dt${m.dueDate ? (late ? ' px-pjf-dt--bad' : '') : ' px-pjf-dt--none'}`}
+                      aria-label={`Target date for ${m.title}`}
+                      aria-expanded={isOpen('msdate', m.id)}
+                      onClick={(e) => {
+                        setMsYm((m.dueDate ?? todayDate).slice(0, 7));
+                        togglePop('msdate', e.currentTarget, m.id);
+                      }}
+                    >
+                      {m.dueDate ? dayText(m.dueDate, todayDate, true) : 'Set a date'}
+                    </button>
+                    <button
+                      type="button"
+                      className="px-pjf-ib px-pjf-rv"
                       aria-label={`Delete milestone ${m.title}`}
-                      title="Delete milestone"
                       onClick={() => (m.tasks > 0 ? setConfirmMs(m.id) : run(() => commands.softDelete(m.id)))}
                     >
                       <Ic name="x" />
@@ -841,142 +1112,267 @@ function ProjectDetailBody({
                   </>
                 )}
               </li>
-            ))}
+            );
+          })}
+        </ul>
+      )}
+      <form className="px-pjf-li px-pjf-li--add" onSubmit={addMilestone}>
+        <Ic name="plus" />
+        <input
+          className="px-pjf-bare"
+          data-testid="pj-ms-new-title"
+          aria-label="Add a milestone"
+          placeholder="Add a milestone"
+          value={msTitle}
+          onChange={(e) => setMsTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && msTitle !== '') {
+              e.stopPropagation();
+              setMsTitle('');
+            }
+          }}
+        />
+        {msTitle.trim() !== '' && (
+          <>
+            <button
+              type="button"
+              className={`px-pjf-dt${msDate ? '' : ' px-pjf-dt--none'}`}
+              aria-label="Milestone target date"
+              aria-expanded={isOpen('msdate', 'new')}
+              onClick={(e) => {
+                setMsYm((msDate ?? todayDate).slice(0, 7));
+                togglePop('msdate', e.currentTarget, 'new');
+              }}
+            >
+              {msDate ? dayText(msDate, todayDate, true) : 'Set a date'}
+            </button>
+            <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-ms-new-submit">
+              Add
+            </button>
+          </>
+        )}
+      </form>
+    </>
+  );
+
+  const depSide = (side: 'in' | 'out') => {
+    const list = side === 'in' ? inLinks : outLinks;
+    return (
+      <>
+        {list.length > 0 && (
+          <ul className="px-pjf-lis">
+            {list.map((l) => {
+              const target = portfolio.byId.get(side === 'in' ? l.from : l.to);
+              if (!target) return null;
+              return (
+                <li key={`${l.from}>${l.to}`} className="px-pjf-li">
+                  <ProjectEmblem color={target.visionHex} pct={target.pct} standing={target.standing} size={14} />
+                  <button
+                    type="button"
+                    className={`px-pjf-dep${target.standing === 'done' ? ' px-pjf-struck' : ''}`}
+                    title="Open this project"
+                    onClick={() => onSelectProject(target.id)}
+                  >
+                    {target.node.title}
+                  </button>
+                  {l.edge ? (
+                    <>
+                      <button
+                        type="button"
+                        className="px-pjf-kind"
+                        title="Switch between one after the other, and side by side"
+                        onClick={() => toggleEdgeKind(l.edge!)}
+                      >
+                        {l.kind === 'SS' ? 'side by side' : side === 'in' ? 'first' : 'after'}
+                      </button>
+                      <button
+                        type="button"
+                        className="px-pjf-ib px-pjf-rv"
+                        aria-label={`Remove the link with ${target.node.title}`}
+                        onClick={() => run(() => commands.deleteEdge(l.edge!.id))}
+                      >
+                        <Ic name="x" />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="px-pjf-kind" title="Linked through their tasks">
+                      via tasks
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
-        <form className="px-addstep px-pjd-ms-add" onSubmit={addMilestone}>
+        <div className="px-pjf-pick">
+          <SearchPick
+            options={side === 'in' ? addableBefore : addableAfter}
+            placeholder={side === 'in' ? 'Something that comes first' : 'Something this unlocks'}
+            label={side === 'in' ? 'Add a project this waits for' : 'Add a project this unlocks'}
+            testId={side === 'in' ? 'pj-dep-add-before' : 'pj-dep-add-after'}
+            nothing="No other project can be linked here"
+            onPick={(id) =>
+              run(() =>
+                commands.createEdge(
+                  side === 'in'
+                    ? { predecessorId: id, successorId: project.id, edgeType: 'FS' }
+                    : { predecessorId: project.id, successorId: id, edgeType: 'FS' },
+                ),
+              )
+            }
+          />
+        </div>
+      </>
+    );
+  };
+  const deps = (
+    <>
+      <Field label="Waits for">{depSide('in')}</Field>
+      <Field label="Unlocks">{depSide('out')}</Field>
+    </>
+  );
+
+  const [stepDraft, setStepDraft] = useState('');
+  function addStep(e: FormEvent) {
+    e.preventDefault();
+    const t = stepDraft.trim();
+    if (!t) return;
+    patchTaskDefaults((cur) => ({ steps: [...cur.steps, t] }));
+    setStepDraft('');
+  }
+  const defaults = (
+    <div className="px-pjf-defs" data-testid="pj-task-defaults">
+      <p className="px-pjf-hint px-pjf-hint--top">
+        New tasks in this project start with whatever you fill in here. Leave a field blank to set it task by task.
+      </p>
+      <div className="px-pjf-f3">
+        <Field label="Time each" htmlFor="pj-default-hours">
+          <HoursInput
+            id="pj-default-hours"
+            label="Default hours"
+            minutes={d.estimateMinutes}
+            onCommit={(m) => patchTaskDefaults({ estimateMinutes: m })}
+          />
+        </Field>
+        <Field label="Place" htmlFor="pj-default-location" className="px-pjf-f3-2">
+          <CommitField
+            id="pj-default-location"
+            label="Default location"
+            className="px-pjf-inp"
+            value={d.location}
+            placeholder="Set per task"
+            onCommit={(v) => patchTaskDefaults({ location: v.trim() })}
+          />
+        </Field>
+      </div>
+      <Field label="Details" htmlFor="pj-default-details">
+        <CommitField
+          id="pj-default-details"
+          label="Default details"
+          multiline
+          rows={2}
+          className="px-pjf-inp px-pjf-inp--area"
+          value={d.description}
+          placeholder="Set per task"
+          onCommit={(v) => patchTaskDefaults({ description: v.trimEnd() })}
+        />
+      </Field>
+      <Field label="Steps">
+        {d.steps.length > 0 && (
+          <ol className="px-pjf-lis" data-testid="pj-default-steps">
+            {d.steps.map((s, i) => (
+              <li key={`${i}:${s}`} className="px-pjf-li">
+                <span className="px-pjf-num">{i + 1}</span>
+                <CommitField
+                  id={`pj-default-step-${i}`}
+                  label={`Default step ${i + 1}`}
+                  className="px-pjf-bare"
+                  value={s}
+                  onCommit={(t) => {
+                    const clean = t.trim();
+                    patchTaskDefaults((cur) => ({
+                      steps: clean ? cur.steps.map((x, j) => (j === i ? clean : x)) : cur.steps.filter((_, j) => j !== i),
+                    }));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="px-pjf-ib px-pjf-rv"
+                  aria-label={`Remove default step ${s}`}
+                  onClick={() => patchTaskDefaults((cur) => ({ steps: cur.steps.filter((_, j) => j !== i) }))}
+                >
+                  <Ic name="x" />
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        <form className="px-pjf-li px-pjf-li--add" onSubmit={addStep}>
+          <Ic name="plus" />
           <input
-            data-testid="pj-ms-new-title"
-            aria-label="Add a milestone"
-            placeholder="Add a milestone — Enter to save"
-            value={msTitle}
-            onChange={(e) => setMsTitle(e.target.value)}
+            id="pj-default-step-new"
+            className="px-pjf-bare"
+            data-testid="pj-default-step-new"
+            aria-label="Add a default step"
+            placeholder={d.steps.length ? 'Add a step' : 'Steps: set per task'}
+            value={stepDraft}
+            onChange={(e) => setStepDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && msTitle !== '') {
+              if (e.key === 'Escape' && stepDraft !== '') {
                 e.stopPropagation();
-                setMsTitle('');
+                setStepDraft('');
               }
             }}
           />
-          {msTitle.trim() !== '' && (
-            <>
-              <input
-                type="date"
-                className="px-td-in px-pjd-ms-date"
-                aria-label="Milestone target date"
-                value={msDate}
-                onChange={(e) => setMsDate(e.target.value)}
-              />
-              <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-ms-new-submit">
-                Add
-              </button>
-            </>
+          {stepDraft.trim() !== '' && (
+            <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-default-step-add">
+              Add
+            </button>
           )}
         </form>
-      </div>
+      </Field>
+    </div>
+  );
 
-      <div className="px-td-sec">
-        <div className="px-td-sec-h">
-          <Ic name="net" />
-          Dependencies
-        </div>
-        <div className="px-td-deps">
-          {(
-            [
-              {
-                heading: 'Waits on',
-                hint: 'finishes first',
-                links: inLinks,
-                other: (l: (typeof inLinks)[number]) => l.from,
-                testId: 'pj-dep-add-before',
-                candidates: addableBefore,
-                placeholder: '+ A project this waits on…',
-                onAdd: (id: string) => run(() => commands.createEdge({ predecessorId: id, successorId: project.id, edgeType: 'FS' })),
-              },
-              {
-                heading: 'Unlocks',
-                hint: 'starts after this',
-                links: outLinks,
-                other: (l: (typeof outLinks)[number]) => l.to,
-                testId: 'pj-dep-add-after',
-                candidates: addableAfter,
-                placeholder: '+ A project this unlocks…',
-                onAdd: (id: string) => run(() => commands.createEdge({ predecessorId: project.id, successorId: id, edgeType: 'FS' })),
-              },
-            ] as const
-          ).map((side) => (
-            <div key={side.testId} className="px-td-dep">
-              <div className="px-td-dep-h">
-                {side.heading} <span className="px-td-note">— {side.hint}</span>
-              </div>
-              {side.links.length > 0 && (
-                <ul className="px-td-dep-list">
-                  {side.links.map((l) => {
-                    const target = portfolio.byId.get(side.other(l));
-                    if (!target) return null;
-                    return (
-                      <li key={`${l.from}>${l.to}`} className={`px-td-dep-row${target.standing === 'done' ? ' px-td-dep-row--done' : ''}`}>
-                        <ProjectEmblem color={target.visionHex} pct={target.pct} standing={target.standing} size={12} />
-                        <button type="button" className="px-td-dep-link" title="Open this project" onClick={() => onSelectProject(target.id)}>
-                          {target.node.title}
-                        </button>
-                        {l.edge ? (
-                          <>
-                            <button
-                              type="button"
-                              className="px-tag px-tag--grey px-pjd-kind"
-                              title="Switch between “finish, then start” and “start together”"
-                              onClick={() => toggleEdgeKind(l.edge!)}
-                            >
-                              {l.kind === 'SS' ? 'together' : 'then'}
-                            </button>
-                            <button
-                              type="button"
-                              className="px-td-ib px-td-ib--danger"
-                              aria-label={`Remove the link with ${target.node.title}`}
-                              onClick={() => run(() => commands.deleteEdge(l.edge!.id))}
-                            >
-                              <Ic name="x" />
-                            </button>
-                          </>
-                        ) : (
-                          <span className="px-tag px-tag--grey" title="Linked through their tasks">via tasks</span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <select
-                className="px-td-in px-td-dep-add"
-                data-testid={side.testId}
-                aria-label={side.placeholder.replace(/^\+ |…$/g, '')}
-                value=""
-                disabled={side.candidates.length === 0}
-                onChange={(e) => {
-                  if (e.target.value) side.onAdd(e.target.value);
-                }}
-              >
-                <option value="">{side.candidates.length === 0 ? 'No other project to link' : side.placeholder}</option>
-                {side.candidates.map((q) => (
-                  <option key={q.id} value={q.id}>
-                    {q.node.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="px-td-sec">
-        <div className="px-td-sec-h">
-          <Ic name="tag" />
-          Tags &amp; links
-        </div>
-        <div className="px-pjd-tags" data-testid="pj-detail-tags">
+  const linksAndTags = (
+    <>
+      <Field label="Links">
+        {project.details.links.length > 0 && (
+          <ul className="px-pjf-lis" data-testid="pj-detail-links">
+            {project.details.links.map((l) => (
+              <li key={l.id} className="px-pjf-li">
+                <Ic name="ext" />
+                <a href={l.url} target="_blank" rel="noopener noreferrer">
+                  {l.label}
+                </a>
+                <span className="px-pjf-dim px-pjf-host">{hostOf(l.url)}</span>
+                <button
+                  type="button"
+                  className="px-pjf-ib px-pjf-rv"
+                  aria-label={`Remove link ${l.label}`}
+                  onClick={() => patchDetails({ links: project.details.links.filter((x) => x.id !== l.id) })}
+                >
+                  <Ic name="x" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          className="px-pjf-li px-pjf-li--add"
+          data-testid="pj-link-add"
+          aria-expanded={isOpen('link')}
+          onClick={(e) => togglePop('link', e.currentTarget)}
+        >
+          <Ic name="plus" />
+          Add a link
+        </button>
+      </Field>
+      <Field label="Tags">
+        <div className="px-pjf-tags" data-testid="pj-detail-tags">
           {project.details.tags.map((t) => (
-            <span key={t} className="px-pjd-tag">
+            <span key={t} className="px-pjf-tag">
               #{t}
               <button type="button" aria-label={`Remove tag ${t}`} onClick={() => patchDetails({ tags: project.details.tags.filter((x) => x !== t) })}>
                 <Ic name="x" />
@@ -984,7 +1380,7 @@ function ProjectDetailBody({
             </span>
           ))}
           <input
-            className="px-pjd-tag-in"
+            className="px-pjf-tag-in"
             data-testid="pj-detail-tag-input"
             aria-label="Add a tag"
             placeholder="+ tag"
@@ -1002,298 +1398,365 @@ function ProjectDetailBody({
             onBlur={addTag}
           />
         </div>
+      </Field>
+    </>
+  );
 
-        {project.details.links.length > 0 && (
-          <ul className="px-pjd-links" data-testid="pj-detail-links">
-            {project.details.links.map((l) => (
-              <li key={l.id} className="px-pjd-link">
-                <Ic name="ext" />
-                <a href={l.url} target="_blank" rel="noopener noreferrer">
-                  {l.label}
-                </a>
-                <span className="px-td-note">{hostOf(l.url)}</span>
+  const body: Record<SectionKey, ReactNode> = {
+    about,
+    brief,
+    dates,
+    hours,
+    ms: milestones,
+    deps,
+    defs: defaults,
+    links: linksAndTags,
+  };
+
+  // ═══════════════ the popovers ═══════════════
+  const opt = (on: boolean, testId: string, onPick: () => void, main: ReactNode, sub?: string) => (
+    <button key={testId} type="button" role="option" aria-selected={on} className="px-pjf-opt" data-testid={testId} onClick={onPick}>
+      <span>
+        <b>{main}</b>
+        {sub && <em>{sub}</em>}
+      </span>
+      {on && <Ic name="check" />}
+    </button>
+  );
+  function popBody(): ReactNode {
+    if (!pop) return null;
+    switch (pop.name) {
+      case 'progress':
+        return (
+          <>
+            <dl className="px-pjf-nums">
+              <div>
+                <dt>Tasks done</dt>
+                <dd>
+                  {project.doneTasks} of {project.tasks}
+                </dd>
+              </div>
+              <div>
+                <dt>Logged</dt>
+                <dd>{formatMinutes(Math.round(project.loggedMinutes))}</dd>
+              </div>
+              <div>
+                <dt>Left to do</dt>
+                <dd>{formatMinutes(project.openMinutes)}</dd>
+              </div>
+            </dl>
+            {onNavigate && (
+              <div className="px-pjf-pfoot">
+                <span className="px-grow" />
+                <button type="button" className="px-pjf-lnk" onClick={() => onNavigate('/tasks')}>
+                  Open its tasks
+                </button>
+              </div>
+            )}
+          </>
+        );
+      case 'more':
+        if (confirmDelete)
+          return (
+            <>
+              <p className="px-pjf-pask">
+                Delete “{project.node.title}”{deleteParts.length > 0 ? ` with its ${deleteParts.join(' and ')}` : ''}?
+              </p>
+              <div className="px-pjf-pfoot">
+                <span className="px-grow" />
+                <button type="button" className="px-btn px-btn--sm" onClick={() => setConfirmDelete(false)}>
+                  Keep
+                </button>
                 <button
                   type="button"
-                  className="px-td-ib px-td-ib--danger"
-                  aria-label={`Remove link ${l.label}`}
-                  onClick={() => patchDetails({ links: project.details.links.filter((x) => x.id !== l.id) })}
+                  className="px-btn px-btn--sm px-btn--danger"
+                  data-testid="pj-detail-delete-confirm"
+                  onClick={() => {
+                    run(() => commands.softDelete(project.id));
+                    setPop(null);
+                    onClose();
+                  }}
                 >
-                  <Ic name="x" />
+                  Delete
                 </button>
-              </li>
+              </div>
+            </>
+          );
+        return (
+          <>
+            {onNavigate && project.roadmap && (
+              <button
+                type="button"
+                className="px-pjf-opt"
+                data-testid="pj-detail-roadmap-link"
+                onClick={() => onNavigate(`/roadmap#${project.roadmap!.id}`)}
+              >
+                <Ic name="route" />
+                <span>
+                  <b>See it on the roadmap</b>
+                </span>
+              </button>
+            )}
+            {onNavigate && (
+              <button type="button" className="px-pjf-opt" data-testid="pj-detail-tasks-link" onClick={() => onNavigate('/tasks')}>
+                <Ic name="list" />
+                <span>
+                  <b>Open its tasks</b>
+                </span>
+              </button>
+            )}
+            {onNavigate && <hr />}
+            <button type="button" className="px-pjf-opt px-pjf-opt--red" data-testid="pj-detail-delete" onClick={() => setConfirmDelete(true)}>
+              <Ic name="trash" />
+              <span>
+                <b>Delete project</b>
+              </span>
+            </button>
+          </>
+        );
+      case 'roadmap':
+        return (
+          <div role="listbox" aria-label="Roadmap">
+            {roadmapGroups.map((g) => (
+              <div key={g.key} role="group" aria-label={g.label}>
+                <div className="px-pjf-pgrp">
+                  {g.hex && <VisionMark hex={g.hex} />}
+                  {g.label}
+                </div>
+                {g.items.map((r) =>
+                  opt(r.id === project.node.parent_id, `pj-detail-roadmap-opt-${r.id}`, () => moveToRoadmap(r.id), r.title),
+                )}
+              </div>
             ))}
-          </ul>
-        )}
-
-        {addingLink ? (
-          <form className="px-pjd-link-form" onSubmit={addLink}>
-            <input
-              className="px-td-in"
-              data-testid="pj-link-label"
-              aria-label="Link label"
-              placeholder="Label — Figma, Repo…"
-              value={linkLabel}
-              onChange={(e) => setLinkLabel(e.target.value)}
+          </div>
+        );
+      case 'outcome':
+        return (
+          <div role="listbox" aria-label="Outcome">
+            {outcomes.map((o) =>
+              opt(
+                o.id === project.details.outcomeId,
+                `pj-detail-outcome-opt-${o.id}`,
+                () => {
+                  patchDetails({ outcomeId: o.id });
+                  closePop(true);
+                },
+                o.name || 'Outcome',
+                o.statement || undefined,
+              ),
+            )}
+            {opt(
+              !project.details.outcomeId,
+              'pj-detail-outcome-opt-none',
+              () => {
+                patchDetails({ outcomeId: null });
+                closePop(true);
+              },
+              'No particular outcome',
+            )}
+          </div>
+        );
+      case 'msdate': {
+        const arg = pop.arg!;
+        const val = msDue(arg);
+        return (
+          <>
+            {val && (
+              <div className="px-pjf-pfoot px-pjf-pfoot--top">
+                <span>{dayText(val, todayDate)}</span>
+                <span className="px-grow" />
+                <button
+                  type="button"
+                  className="px-pjf-lnk px-pjf-lnk--red"
+                  onClick={() => {
+                    setMsDue(arg, null);
+                    closePop(true);
+                  }}
+                >
+                  No date
+                </button>
+              </div>
+            )}
+            <MonthGrid
+              ym={msYm}
+              value={val}
+              start={start}
+              due={due}
+              todayDate={todayDate}
+              onMonth={(n) => setMsYm(shiftMonth(msYm, n))}
+              onPick={(iso) => {
+                setMsDue(arg, iso);
+                closePop(true);
+              }}
             />
+          </>
+        );
+      }
+      case 'link':
+        return (
+          <form onSubmit={addLink}>
             <input
-              className="px-td-in px-td-in--grow"
+              className="px-pjf-pin"
+              data-first
               data-testid="pj-link-url"
               aria-label="Link address"
-              placeholder="https://…"
+              placeholder="Paste a web address"
               value={linkUrl}
               onChange={(e) => {
                 setLinkUrl(e.target.value);
                 setLinkErr(null);
               }}
             />
-            <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-link-save">
-              Save
+            <input
+              className="px-pjf-pin"
+              data-testid="pj-link-label"
+              aria-label="Link label"
+              placeholder="Call it something (optional)"
+              value={linkLabel}
+              onChange={(e) => setLinkLabel(e.target.value)}
+            />
+            {linkErr && (
+              <p className="px-pjf-perr" role="alert">
+                {linkErr}
+              </p>
+            )}
+            <div className="px-pjf-pfoot">
+              <span className="px-grow" />
+              <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-link-save">
+                Add link
+              </button>
+            </div>
+          </form>
+        );
+    }
+  }
+  const POP_WIDTH: Record<PopName, number> = { progress: 280, more: 260, roadmap: 284, outcome: 300, msdate: 290, link: 320 };
+  const POP_LABEL: Record<PopName, string> = {
+    progress: 'Progress',
+    more: 'More actions',
+    roadmap: 'Pick a roadmap',
+    outcome: 'Pick an outcome',
+    msdate: 'Milestone date',
+    link: 'Add a link',
+  };
+
+  const current = SECTIONS.find((s) => s.key === sec)!;
+  return (
+    <div className="px-pjf-grid" data-testid="pj-detail-panel" data-project={project.id} style={{ ['--pj-c' as string]: hex }}>
+      <aside className="px-pjf-side">
+        <div className="px-pjf-id">
+          <ProjectEmblem color={hex} pct={project.pct} standing={project.standing} size={26} />
+          <h2 title={project.node.title}>{project.node.title || 'Untitled project'}</h2>
+          <div className="px-pjf-sts">
+            <span className={`px-pjf-st px-pjf-st--${project.standing}`} data-testid="pj-detail-standing">
+              {STANDING_LABEL[project.standing]}
+            </span>
+            {project.isRunning && !done && (
+              <span className="px-pjf-st px-pjf-st--now" data-testid="pj-detail-running">
+                <RunMark tone="blue" size={9} shape="pentagon" />
+                Clocked in
+              </span>
+            )}
+          </div>
+          {project.tasks > 0 && (
+            <button
+              type="button"
+              className="px-pjf-prog"
+              data-testid="pj-detail-meter"
+              aria-expanded={isOpen('progress')}
+              onClick={(e) => togglePop('progress', e.currentTarget)}
+            >
+              <i>
+                <b style={{ width: `${done ? 100 : project.exactPct}%` }} />
+              </i>
+              <span>
+                <b>{project.pct}%</b> {project.doneTasks} of {plural(project.tasks, 'task')}
+              </span>
             </button>
+          )}
+        </div>
+        <nav aria-label="Sections" onKeyDown={onNavKey}>
+          {SECTIONS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              data-sec={s.key}
+              data-testid={`pj-sec-${s.key}`}
+              aria-current={s.key === sec ? 'page' : undefined}
+              tabIndex={s.key === sec ? 0 : -1}
+              onClick={() => goTo(s.key)}
+            >
+              <span>{s.name}</span>
+              <em className={summary[s.key].bad ? 'px-pjf-bad' : undefined}>{summary[s.key].text}</em>
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="px-pjf-main">
+        <header className="px-pjf-k">
+          <h3>{current.name}</h3>
+          <span className="px-grow" />
+          {done && (
             <button
               type="button"
               className="px-btn px-btn--sm"
-              onClick={() => {
-                setAddingLink(false);
-                setLinkErr(null);
-              }}
+              data-testid="pj-detail-reopen"
+              title="Open it again so tasks can be assigned to it. It finishes by itself when its tasks are all done."
+              onClick={reopen}
             >
-              Cancel
+              Reopen
             </button>
-            {linkErr && <span className="px-td-note px-td-note--over">{linkErr}</span>}
-          </form>
-        ) : (
-          <div className="px-td-adds">
-            <button type="button" className="px-td-add" data-testid="pj-link-add" onClick={() => setAddingLink(true)}>
-              <Ic name="plus" />
-              Link
-            </button>
+          )}
+          <button
+            type="button"
+            className="px-pjf-ib px-pjf-ib--l"
+            data-testid="pj-detail-more"
+            aria-label="More actions"
+            aria-expanded={isOpen('more')}
+            onClick={(e) => togglePop('more', e.currentTarget)}
+          >
+            <Ic name="dots" />
+          </button>
+          <button type="button" className="px-pjf-ib px-pjf-ib--l" data-testid="pj-detail-close" aria-label="Close project details" onClick={onClose}>
+            <Ic name="x" />
+          </button>
+        </header>
+        <div ref={fadeHost} className="px-td-fade px-pjf-body">
+          <div ref={scroller} className="px-td-fade-in">
+            <div key={sec} className={`px-pjf-in px-pjf-in--${sec}`} data-testid={`pj-detail-sec-${sec}`}>
+              {body[sec]}
+            </div>
           </div>
-        )}
+        </div>
+        <footer className="px-pjf-foot">
+          {error && (
+            <p className="px-pjf-err" role="alert" data-testid="pj-detail-error">
+              {error}
+            </p>
+          )}
+          <span className="px-grow" />
+          <button type="button" className="px-btn px-btn--primary" data-testid="pj-detail-done" onClick={onClose}>
+            Ok
+          </button>
+        </footer>
       </div>
 
-      {error && (
-        <p className="px-error" role="alert" data-testid="pj-detail-error">
-          {error}
-        </p>
+      {pop && (
+        <AnchorPop
+          key={`${pop.name}:${pop.arg ?? ''}`}
+          anchor={popAnchor}
+          hex={hex}
+          width={POP_WIDTH[pop.name]}
+          label={POP_LABEL[pop.name]}
+          className={`px-pjf-pop px-pjf-pop--${pop.name}`}
+          testId={`pj-pop-${pop.name}`}
+          noFocus={pop.name === 'msdate'}
+          onClose={closePop}
+        >
+          {popBody()}
+        </AnchorPop>
       )}
-
-      <div className="px-td-foot">
-        {confirmDelete ? (
-          <span className="px-td-confirm">
-            Delete “{project.node.title}”{deleteParts.length > 0 ? ` with its ${deleteParts.join(' and ')}` : ''}?
-            <button
-              type="button"
-              className="px-btn px-btn--sm px-btn--danger"
-              data-testid="pj-detail-delete-confirm"
-              onClick={() => {
-                run(() => commands.softDelete(project.id));
-                onClose();
-              }}
-            >
-              Delete
-            </button>
-            <button type="button" className="px-btn px-btn--sm" onClick={() => setConfirmDelete(false)}>
-              Keep
-            </button>
-          </span>
-        ) : (
-          <button type="button" className="px-btn px-btn--sm px-td-del" data-testid="pj-detail-delete" onClick={() => setConfirmDelete(true)}>
-            <Ic name="trash" /> Delete
-          </button>
-        )}
-        <span className="px-grow" />
-        {!confirmDelete && onNavigate && project.roadmap && (
-          <button
-            type="button"
-            className="px-btn px-btn--sm px-btn--ghost"
-            data-testid="pj-detail-roadmap-link"
-            onClick={() => onNavigate(`/roadmap#${project.roadmap!.id}`)}
-          >
-            <Ic name="route" /> Roadmap
-          </button>
-        )}
-        {!confirmDelete && onNavigate && (
-          <button type="button" className="px-btn px-btn--sm px-btn--ghost" data-testid="pj-detail-tasks-link" onClick={() => onNavigate('/tasks')}>
-            <Ic name="list" /> Tasks
-          </button>
-        )}
-        {project.isRunning && !done && (
-          <span className="px-td-running" data-testid="pj-detail-running">
-            <RunMark tone="blue" size={10} wave={false} />
-            Clocked in
-          </span>
-        )}
-        {done && (
-          <button
-            type="button"
-            className="px-btn"
-            data-testid="pj-detail-reopen"
-            title="Open it again so tasks can be assigned to it — it completes itself when its tasks are all done"
-            onClick={reopen}
-          >
-            Reopen
-          </button>
-        )}
-        <button type="button" className="px-btn px-btn--primary" data-testid="pj-detail-done" onClick={onClose}>
-          Ok
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Task defaults: what every new task in the project starts with. Each field left
- * blank reads "per task" — tasks set it themselves, as before. A filled-in field
- * pre-fills new tasks (created here or assigned here from the Inbox); a task's
- * own value always wins, and existing tasks are not touched.
- */
-type TaskDefaultsPatch = Partial<TaskDefaults> | ((current: TaskDefaults) => Partial<TaskDefaults>);
-
-function TaskDefaultsSection({ defaults, onPatch }: { defaults: TaskDefaults; onPatch: (patch: TaskDefaultsPatch) => void }) {
-  const [hours, setHours] = useState(hoursText(defaults.estimateMinutes));
-  const hoursEditing = useRef(false);
-  useEffect(() => {
-    if (!hoursEditing.current) setHours(hoursText(defaults.estimateMinutes));
-  }, [defaults.estimateMinutes]);
-  function saveHours() {
-    hoursEditing.current = false;
-    const t = hours.trim().replace(',', '.');
-    if (t === '') {
-      if (defaults.estimateMinutes !== null) onPatch({ estimateMinutes: null });
-      return;
-    }
-    const h = Number(t);
-    if (!Number.isFinite(h) || h <= 0) {
-      setHours(hoursText(defaults.estimateMinutes));
-      return;
-    }
-    const minutes = Math.max(1, Math.round(h * 60));
-    if (minutes !== defaults.estimateMinutes) onPatch({ estimateMinutes: minutes });
-  }
-
-  const [stepDraft, setStepDraft] = useState('');
-  function addStep(e: FormEvent) {
-    e.preventDefault();
-    const t = stepDraft.trim();
-    if (!t) return;
-    onPatch((cur) => ({ steps: [...cur.steps, t] }));
-    setStepDraft('');
-  }
-  const set = hasTaskDefaults(defaults);
-
-  return (
-    <div className="px-td-sec" data-testid="pj-task-defaults">
-      <div className="px-td-sec-h">
-        <Ic name="sliders" />
-        Task defaults
-        {set && <span className="px-td-count">new tasks start with these</span>}
-      </div>
-      <p className="px-td-hint px-pjd-defaults-hint">
-        Fill a field in and every new task in this project starts with it. Leave it blank to set it per task.
-      </p>
-      <div className="px-td-props px-pjd-defaults">
-        <Prop icon="clock" label="Duration" htmlFor="pj-default-hours">
-          <input
-            id="pj-default-hours"
-            className="px-td-in px-td-hours"
-            data-testid="pj-default-hours"
-            inputMode="decimal"
-            placeholder="per task"
-            value={hours}
-            onFocus={() => (hoursEditing.current = true)}
-            onChange={(e) => setHours(e.target.value)}
-            onBlur={saveHours}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                e.currentTarget.blur();
-              } else if (e.key === 'Escape' && hours !== hoursText(defaults.estimateMinutes)) {
-                e.stopPropagation();
-                setHours(hoursText(defaults.estimateMinutes));
-              }
-            }}
-          />
-          <span className="px-td-unit">hours each</span>
-        </Prop>
-
-        <Prop icon="pin" label="Location" htmlFor="pj-default-location">
-          <CommitField
-            id="pj-default-location"
-            label="Default location"
-            className="px-td-in px-td-in--grow"
-            value={defaults.location}
-            placeholder="per task"
-            onCommit={(v) => onPatch({ location: v.trim() })}
-          />
-        </Prop>
-
-        <Prop icon="note" label="Details" htmlFor="pj-default-details">
-          <CommitField
-            id="pj-default-details"
-            label="Default details"
-            multiline
-            rows={Math.min(8, Math.max(2, defaults.description.split('\n').length + 1))}
-            className="px-td-in px-td-desc"
-            value={defaults.description}
-            placeholder="per task"
-            onCommit={(v) => onPatch({ description: v.trimEnd() })}
-          />
-        </Prop>
-
-        <Prop icon="tasklist" label="Steps" htmlFor="pj-default-step-new">
-          <div className="px-pjd-defsteps">
-            {defaults.steps.length > 0 && (
-              <ol className="px-pjd-defsteps-list" data-testid="pj-default-steps">
-                {defaults.steps.map((s, i) => (
-                  <li key={`${i}:${s}`} className="px-pjd-ms-row">
-                    <span className="px-pjd-defsteps-n">{i + 1}</span>
-                    <CommitField
-                      id={`pj-default-step-${i}`}
-                      label={`Default step ${i + 1}`}
-                      className="px-pjd-ms-title"
-                      value={s}
-                      onCommit={(t) => {
-                        const clean = t.trim();
-                        onPatch((cur) => ({ steps: clean ? cur.steps.map((x, j) => (j === i ? clean : x)) : cur.steps.filter((_, j) => j !== i) }));
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="px-td-ib px-td-ib--danger"
-                      aria-label={`Remove default step ${s}`}
-                      onClick={() => onPatch((cur) => ({ steps: cur.steps.filter((_, j) => j !== i) }))}
-                    >
-                      <Ic name="x" />
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <form className="px-addstep px-pjd-ms-add" onSubmit={addStep}>
-              <input
-                id="pj-default-step-new"
-                data-testid="pj-default-step-new"
-                aria-label="Add a default step"
-                placeholder={defaults.steps.length === 0 ? 'per task' : 'Add a step — Enter to save'}
-                value={stepDraft}
-                onChange={(e) => setStepDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && stepDraft !== '') {
-                    e.stopPropagation();
-                    setStepDraft('');
-                  }
-                }}
-              />
-              {stepDraft.trim() !== '' && (
-                <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-default-step-add">
-                  Add
-                </button>
-              )}
-            </form>
-          </div>
-        </Prop>
-      </div>
     </div>
   );
 }
