@@ -44,7 +44,22 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { readRoadmapMilestones, withRoadmapMilestones, type Edge, type Node, type RoadmapMilestone } from '@prisms/core';
+import {
+  decisionLosers,
+  decisionPathIds,
+  newDecision,
+  otherBranch,
+  readRoadmapDecisions,
+  readRoadmapMilestones,
+  withoutDecisionRef,
+  withRoadmapDecisions,
+  withRoadmapMilestones,
+  type DecisionBranch,
+  type Edge,
+  type Node,
+  type RoadmapDecision,
+  type RoadmapMilestone,
+} from '@prisms/core';
 import { Ic, type IconName } from '@prisms/ui';
 
 import { prefersReducedMotion } from '../agenda-motion';
@@ -56,6 +71,9 @@ import {
   CAP_SHAPE,
   chevronsAlong,
   curve,
+  decisionLines,
+  decisionPorts,
+  diamondPath,
   emptyBox,
   F,
   freeLayout,
@@ -76,6 +94,7 @@ import {
   withOutcomes,
   writeFlowLayout,
   type Box,
+  type DecisionLine,
   type DoorState,
   type FlowCard,
   type FlowDecor,
@@ -86,7 +105,7 @@ import {
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
-import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
+import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapDecisionModel, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
 import { ORing } from './OutcomeRing';
@@ -134,9 +153,17 @@ export interface FlowActions {
   deleteLink(edgeId: string): Promise<void>;
   setPosition(projectId: string, spot: Point, existingId?: string): Promise<void>;
   deleteProject(id: string): Promise<void>;
+  /** Decide decision `decisionId`: go with `branch` and archive `losing`, the projects only the other path reaches. */
+  decide(decisionId: string, branch: DecisionBranch, losing: readonly string[]): Promise<void>;
+  /** Reopen it: both paths open again, and what deciding archived comes back. */
+  reopenDecision(decisionId: string): Promise<void>;
   newId(): string;
   confirm(message: string): boolean;
 }
+
+/** What a click on a project does while a decision's details pick: lead into it, start path A or B, or point back to it. */
+type DecRole = 'from' | DecisionBranch | 'back';
+const branchName = (d: { a: { label: string }; b: { label: string } }, b: DecisionBranch) => d[b].label || `Path ${b.toUpperCase()}`;
 
 /** `none`: nothing is selected and the details sheet is shut; `roadmap`: the roadmap's own details are open. */
 type Sel =
@@ -145,12 +172,17 @@ type Sel =
   | { kind: 'project'; id: string }
   | { kind: 'outcome'; id: string }
   | { kind: 'milestone'; id: string }
+  | { kind: 'decision'; id: string }
   | { kind: 'link'; key: string };
 type Editing = { id: string; kind: 'project' | 'outcome'; draft: string };
 type Drag =
   | { kind: 'scard'; id: string; start: Point; off: Point; moved: boolean; shift: boolean; x?: number; y?: number; lane?: string | null }
-  /** A dot being dragged out of card `id`: `over` the card it would link to, or `outcome` the outcome it would deliver. */
-  | { kind: 'slink' | 'flink'; id: string; side: 'l' | 'r'; start: Point; moved: boolean; x: number; y: number; over: string | null; outcome: string | null }
+  /** A dot being dragged out of card `id`: `over` the card it would link to, `outcome` the outcome it would deliver, or `dec` the decision it would join. */
+  | { kind: 'slink' | 'flink'; id: string; side: 'l' | 'r'; start: Point; moved: boolean; x: number; y: number; over: string | null; outcome: string | null; dec: string | null }
+  /** Path `branch` of decision `id` being dragged out of its diamond, `over` the project it would start. */
+  | { kind: 'dlink'; id: string; branch: DecisionBranch; start: Point; moved: boolean; x: number; y: number; over: string | null }
+  /** A decision's diamond being moved (Free flow). */
+  | { kind: 'fdec'; id: string; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'fcards'; ids: string[]; start: Point; dx: number; dy: number; moved: boolean; clickId: string; over: string | null }
   | { kind: 'fgroup'; oid: string; ids: string[]; empty: boolean; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
@@ -323,6 +355,11 @@ export function RoadmapFlow({
    * project that can be picked glows.
    */
   const [msPick, setMsPick] = useState<{ id: string; mode: 'in' | 'after' } | null>(null);
+  /**
+   * While decision `id`'s details are open: what a click on a project does — lead into it,
+   * start one of its paths, or point back to it (a second click takes it off again).
+   */
+  const [decPick, setDecPick] = useState<{ id: string; mode: DecRole } | null>(null);
   const [mmOn, setMmOn] = useState(false);
   /** The top-right island opened onto the roadmap's progress. */
   const [progOpen, setProgOpen] = useState(false);
@@ -396,7 +433,7 @@ export function RoadmapFlow({
         ? true
         : layout === 'free'
           ? !t.closest('.px-rf-board')
-          : !t.closest('button, a, .px-rf-card, .px-rf-chip'),
+          : !t.closest('button, a, .px-rf-card, .px-rf-chip, .px-rf-dec'),
   });
   // The vision (and Structured's outcomes) stand at the canvas's right edge whatever the scroll
   // and the zoom: where that edge is, read after zp has re-anchored a zoom's scroll.
@@ -538,6 +575,33 @@ export function RoadmapFlow({
     setMsPick((p) => (p && p.id !== selMsId ? null : p));
     setMsDraft((d) => (d && d.m.id !== selMsId ? null : d));
   }, [selMsId]);
+  /** The roadmap decisions as this view last wrote them (see `written`). */
+  const decisionsNow = () => readRoadmapDecisions(attrsOf(roadmap.id, roadmap.attributes));
+  /** A decision as the details show it: as synced, or — written a moment ago and not back yet — as written. */
+  const decisionOf = (id: string): RoadmapDecisionModel | undefined => {
+    const synced = model.decisionById.get(id);
+    const own = written.current.has(roadmap.id) ? decisionsNow().find((d) => d.id === id) : undefined;
+    if (!own) return synced;
+    const live = (xs: readonly string[]) => xs.filter((x) => flow.byId.has(x));
+    return {
+      id,
+      decision: own,
+      question: own.question,
+      fromIds: live(own.fromIds),
+      a: { label: own.a.label, ids: live(own.a.ids) },
+      b: { label: own.b.label, ids: live(own.b.ids) },
+      backIds: live(own.backIds),
+      chosen: own.chosen,
+      step: synced?.step ?? 0,
+    };
+  };
+  const selD = sel.kind === 'decision' ? decisionOf(sel.id) : undefined;
+  /** What a click on a project does right now, if a decision's details are picking (see `decPick`). */
+  const decMode = selD && decPick?.id === selD.id ? decPick.mode : null;
+  const selDecId = sel.kind === 'decision' ? sel.id : null;
+  useEffect(() => setDecPick((p) => (p && p.id !== selDecId ? null : p)), [selDecId]);
+  /** Picking for a milestone or a decision: a click on a project adds it there. */
+  const picking = !!msMode || !!decMode;
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
   const multiOn = multi.length > 1;
 
@@ -631,8 +695,8 @@ export function RoadmapFlow({
   }, [traceId, model, openModel, flow.cards, outcomes]);
   // A new project, outcome or milestone is named in the details panel: once its panel is up,
   // its placeholder name is focused and selected, ready to type over.
-  const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' } | null>(null);
-  const shownId = selP?.id ?? selO?.id ?? selM?.id ?? null;
+  const [focusReq, setFocusReq] = useState<{ id: string; el: 'rf-p-title' | 'rf-o-name' | 'rf-m-name' | 'rf-d-question' } | null>(null);
+  const shownId = selP?.id ?? selO?.id ?? selM?.id ?? selD?.id ?? null;
   useEffect(() => {
     if (!focusReq || focusReq.id !== shownId) return;
     const el = document.getElementById(focusReq.el) as HTMLInputElement | null;
@@ -728,10 +792,156 @@ export function RoadmapFlow({
       void patchMilestone(id, { afterIds: has ? cur.afterIds.filter((x) => x !== pid) : [...cur.afterIds, pid] });
     }
   };
-  /** A click on a project on the board (or in a view): picks it — or, while a milestone is picking, adds it there. */
+  /** A click on a project on the board (or in a view): picks it — or, while a milestone or decision is picking, adds it there. */
   const boardPick = (id: string) => {
     if (selM && msMode) msPickProject(selM.id, msMode, id);
+    else if (selD && decMode) void decPickProject(selD.id, decMode, id);
     else pick(id);
+  };
+
+  // --- decisions -------------------------------------------------------------------------
+  /** Writes the decisions; false (having said why) when it couldn't. */
+  const saveDecisions = async (next: readonly RoadmapDecision[]): Promise<boolean> =>
+    (await safe('save the decision', async () => {
+      await writeAttrs(roadmap.id, withRoadmapDecisions(attrsOf(roadmap.id, roadmap.attributes), next));
+      return true;
+    })) ?? false;
+  const patchDecision = (id: string, patch: Partial<RoadmapDecision>) => saveDecisions(decisionsNow().map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  const decName = (d: Pick<RoadmapDecision, 'question'> | undefined) => `“${d?.question || 'this decision'}”`;
+  /** A new decision after `from` (what is selected): its details open picking what comes next. */
+  const addDecision = async (from: readonly string[] = []) => {
+    const d = newDecision(actions.newId(), from);
+    await saveDecisions([...decisionsNow(), d]);
+    setMulti([]);
+    setSel({ kind: 'decision', id: d.id });
+    setDecPick({ id: d.id, mode: from.length ? 'a' : 'from' });
+    setFocusReq({ id: d.id, el: 'rf-d-question' });
+  };
+  const deleteDecision = async (id: string) => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur) return;
+    const back = cur.chosen ? cur.archivedIds.length : 0;
+    const msg = back
+      ? `Delete the decision ${decName(cur)}? The ${plural(back, 'project')} it archived come back to the roadmap.`
+      : `Delete the decision ${decName(cur)}? Its projects stay untouched.`;
+    if (!actions.confirm(msg)) return;
+    // (what it archived can only come back through it: if that fails, it stays)
+    if (cur.chosen && !(await reopenDecision(id, true))) return;
+    await saveDecisions(decisionsNow().filter((d) => d.id !== id));
+    if (sel.kind === 'decision' && sel.id === id) clearSel();
+  };
+  /** Projects on path `b` of decision `d`, as the board's links have them now. */
+  const pathOf = (d: RoadmapDecision, b: DecisionBranch) => decisionPathIds(d, b, flow.links, decisionsNow());
+  /** Whether project `pid` has part `role` in decision `d`. */
+  const hasRole = (d: Pick<RoadmapDecision, 'fromIds' | 'a' | 'b' | 'backIds'>, pid: string, role: DecRole): boolean =>
+    role === 'from' ? d.fromIds.includes(pid) : role === 'back' ? d.backIds.includes(pid) : d[role].ids.includes(pid);
+  /** Whether project `pid` has any part in decision `d`. */
+  const inDecision = (d: Pick<RoadmapDecision, 'fromIds' | 'a' | 'b' | 'backIds'>, pid: string): boolean =>
+    (['from', 'a', 'b', 'back'] as const).some((r) => hasRole(d, pid, r));
+  /**
+   * Give project `pid` part `role` in decision `id`, or take it away (`on` false). Leading in and
+   * starting path A or B rule each other out; pointing back goes with starting a path (the end of
+   * a short path returns to the question), not with leading in. False, having said why, when it can't.
+   */
+  const setDecisionRole = async (id: string, pid: string, role: DecRole, on = true): Promise<boolean> => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur) return false;
+    const without = (xs: readonly string[]) => xs.filter((x) => x !== pid);
+    if (!on) {
+      if (role === 'from') return patchDecision(id, { fromIds: without(cur.fromIds) });
+      if (role === 'back') return patchDecision(id, { backIds: without(cur.backIds) });
+      return patchDecision(id, { [role]: { ...cur[role], ids: without(cur[role].ids) } });
+    }
+    const t = `“${title(pid)}”`;
+    if (role === 'from' && (pathOf(cur, 'a').has(pid) || pathOf(cur, 'b').has(pid)))
+      return (say(`${t} comes after ${decName(cur)}: it can point back to it, but not lead into it.`), false);
+    if ((role === 'a' || role === 'b') && cur.fromIds.some((f) => f === pid || reaches(flow.links, pid, f)))
+      return (say(`${t} comes before ${decName(cur)}, so it can’t start one of its paths.`), false);
+    if (role === 'back') return patchDecision(id, { fromIds: without(cur.fromIds), backIds: [...without(cur.backIds), pid] });
+    const next = withoutDecisionRef(cur, pid);
+    if (role === 'from') return patchDecision(id, { ...next, fromIds: [...next.fromIds, pid] });
+    return patchDecision(id, { ...next, backIds: cur.backIds, [role]: { ...next[role], ids: [...next[role].ids, pid] } });
+  };
+  /** A click on project `pid` while decision `id` is picking `mode`: on, or (if it is already) off. */
+  const decPickProject = (id: string, mode: DecRole, pid: string) => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur) return;
+    return setDecisionRole(id, pid, mode, !hasRole(cur, pid, mode));
+  };
+  /** A project's dot dropped on a diamond: from its right it leads in (or, from further on, points back); from its left it starts a path. */
+  const joinDecision = async (id: string, pid: string, side: 'l' | 'r') => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur) return;
+    const t = `“${title(pid)}”`;
+    if (side === 'r') {
+      const later = pathOf(cur, 'a').has(pid) || pathOf(cur, 'b').has(pid);
+      if (!(await setDecisionRole(id, pid, later ? 'back' : 'from'))) return;
+      return say(later ? `${t} now points back to ${decName(cur)}.` : `${t} now leads into ${decName(cur)}.`);
+    }
+    const b: DecisionBranch = cur.chosen ?? (cur.a.ids.length <= cur.b.ids.length ? 'a' : 'b');
+    if (!(await setDecisionRole(id, pid, b))) return;
+    say(`${t} now starts “${branchName(cur, b)}”.`);
+  };
+  /** A path's dot let go: on a project it starts the path; a click adds a new project there. */
+  const startPath = async (id: string, b: DecisionBranch, pid: string | null, at?: Point) => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur) return;
+    if (pid) {
+      if (!(await setDecisionRole(id, pid, b))) return;
+      return say(`“${title(pid)}” now starts “${branchName(cur, b)}”.`);
+    }
+    const from = cur.fromIds.map((f) => card(f)).find((c) => c !== undefined);
+    const nid = await safe('add the project', () =>
+      actions.createProject({ title: 'New project', ...(from?.outcomeId ? { attributes: withExtras({}, { outcomeId: from.outcomeId }) } : {}) }),
+    );
+    if (!nid) return;
+    const fresh = decisionsNow().find((d) => d.id === id) ?? cur;
+    await patchDecision(id, { [b]: { ...fresh[b], ids: [...fresh[b].ids, nid] } });
+    if (at || layout === 'free' || !free.pristine) {
+      await pinAll([nid]);
+      await place(nid, at ?? spotIn(flow, free, from?.outcomeId ?? null, null));
+    }
+    pick(nid);
+    setFocusReq({ id: nid, el: 'rf-p-title' });
+  };
+  /** Go with path `b`: what only the other path reaches is archived and leaves the roadmap. */
+  const decide = async (id: string, b: DecisionBranch) => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur || cur.chosen) return;
+    const losing = decisionLosers(cur, b, flow.links, decisionsNow());
+    const names = losing.map(title).filter(Boolean);
+    const other = branchName(cur, otherBranch(b));
+    const msg = losing.length
+      ? `Go with “${branchName(cur, b)}”? ${plural(losing.length, 'project')} only on “${other}” (${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''}) will be archived with all ${losing.length === 1 ? 'its' : 'their'} tasks and hidden from the roadmap. Reopening the decision brings ${losing.length === 1 ? 'it' : 'them'} back.`
+      : `Go with “${branchName(cur, b)}”? Nothing is only on “${other}”, so nothing is archived.`;
+    if (!actions.confirm(msg)) return;
+    // the command writes the roadmap's attributes itself: what this view last wrote is stale now
+    written.current.delete(roadmap.id);
+    const ok = await safe('decide', async () => {
+      await actions.decide(id, b, losing);
+      return true;
+    });
+    written.current.delete(roadmap.id);
+    if (!ok) return;
+    setDecPick(null);
+    say(`Going with “${branchName(cur, b)}”.${losing.length ? ` ${plural(losing.length, 'project')} archived.` : ''}`);
+  };
+  const reopenDecision = async (id: string, quiet = false): Promise<boolean> => {
+    const cur = decisionsNow().find((d) => d.id === id);
+    if (!cur?.chosen) return false;
+    written.current.delete(roadmap.id);
+    const ok = await safe('reopen the decision', async () => {
+      await actions.reopenDecision(id);
+      return true;
+    });
+    written.current.delete(roadmap.id);
+    if (!ok) return false;
+    if (!quiet) say(`${decName(cur)} is open again${cur.archivedIds.length ? `: ${plural(cur.archivedIds.length, 'project')} back on the roadmap` : ''}.`);
+    return true;
+  };
+  const pickDecision = (id: string) => {
+    setSel({ kind: 'decision', id });
+    setMulti([]);
   };
   const toggleMilestoneBlocking = async (id: string) => {
     const cur = msNow(id);
@@ -917,6 +1127,14 @@ export function RoadmapFlow({
       ),
     );
     await Promise.all(writes);
+    // the diamonds too (after the outcomes: both are written into the roadmap's attributes)
+    if (decisionsNow().length)
+      await saveDecisions(
+        decisionsNow().map((q) => {
+          const t = free.tidy.dec.get(q.id);
+          return t ? { ...q, x: t.x, y: t.y } : q;
+        }),
+      );
     say('Lined up like Structured: one row per outcome, one column per phase.');
   };
 
@@ -1123,13 +1341,13 @@ export function RoadmapFlow({
   const onBoardDown = (e: ReactPointerEvent) => {
     endGlide();
     const t = e.target as Element;
-    emptyDown.current = t.closest?.('button, a, input, textarea, select, .px-rf-card, .px-rf-fcard, .px-rf-chip, .px-rf-group') ? null : { x: e.clientX, y: e.clientY };
+    emptyDown.current = t.closest?.('button, a, input, textarea, select, .px-rf-card, .px-rf-fcard, .px-rf-chip, .px-rf-group, .px-rf-dec') ? null : { x: e.clientX, y: e.clientY };
   };
   const onBoardClick = (e: { clientX: number; clientY: number }) => {
     const d = emptyDown.current;
     emptyDown.current = null;
     // (picking for the link tool or a milestone, a click that misses a card changes nothing)
-    if (linkMode || msMode || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (linkMode || picking || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     if (sel.kind !== 'none' || multi.length > 0) clearSel();
   };
   /** The link tool: the first card picked comes first, the second waits on it. */
@@ -1164,6 +1382,26 @@ export function RoadmapFlow({
     return false;
   };
   const sCardAt = (p: Point) => sflow.cards.find((c) => p.x >= c.x && p.x <= c.x + S.W && p.y >= c.y && p.y <= c.y + c.h);
+  /** The decision whose diamond is under `p` (Structured, then Free flow). */
+  const sDecAt = (p: Point) => sflow.decisions.find((d) => p.x >= d.x && p.x <= d.x + S.W && p.y >= d.y && p.y <= d.y + S.H)?.id ?? null;
+  const fDecAt = (p: Point) => [...free.dec].find(([, q]) => p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0] ?? null;
+  /** A path's dot pressed on decision `id`'s diamond: dragged onto a project it starts the path; a click adds one. */
+  const decPortDown = (e: ReactPointerEvent, id: string, branch: DecisionBranch) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    commitEdit();
+    capture(e);
+    const p = pt(e);
+    begin({ kind: 'dlink', id, branch, start: p, moved: false, x: p.x, y: p.y, over: null });
+  };
+  /** Free flow: a press on a diamond takes hold of it (a click opens its details). */
+  const fDecDown = (e: ReactPointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    commitEdit();
+    capture(e);
+    begin({ kind: 'fdec', id, start: pt(e), dx: 0, dy: 0, moved: false });
+  };
   const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX + sPinDx(viewRight.get()) - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
@@ -1212,12 +1450,12 @@ export function RoadmapFlow({
     const p = pt(e);
     // Nothing is picked yet: a drag must not slide the details sheet in (and pan the board
     // away from where the link is going). A press that never moves picks it on release.
-    begin({ kind, id, side, start: p, moved: false, x: p.x, y: p.y, over: null, outcome: null });
+    begin({ kind, id, side, start: p, moved: false, x: p.x, y: p.y, over: null, outcome: null, dec: null });
   };
 
   // free flow
   const fBoardDown = (e: ReactPointerEvent) => {
-    if (e.button !== 0 || msMode) return; // a milestone picking: a press that misses a card changes nothing
+    if (e.button !== 0 || picking) return; // a milestone picking: a press that misses a card changes nothing
     commitEdit();
     const p = pt(e);
     if (isDouble('bg', p)) {
@@ -1235,20 +1473,20 @@ export function RoadmapFlow({
     if (linkMode) return linkPick(id);
     const p = pt(e);
     // A milestone picking: the card is added on release (a drag still moves it).
-    if (!msMode && isDouble(id, p)) {
+    if (!picking && isDouble(id, p)) {
       dragRef.current = null;
       startEdit({ id, kind: 'project', draft: title(id) });
       return;
     }
-    if (!msMode && e.shiftKey) {
+    if (!picking && e.shiftKey) {
       const ids = multi.includes(id) ? multi.filter((x) => x !== id) : [...multi, id];
       setMulti(ids);
       if (ids.length === 1) setSel({ kind: 'project', id: ids[0]! });
       else if (ids.length === 0) setSel({ kind: 'none' });
       return;
     }
-    const ids = !msMode && multiOn && multi.includes(id) ? multi : [id];
-    if (ids.length === 1 && !msMode) pick(id);
+    const ids = !picking && multiOn && multi.includes(id) ? multi : [id];
+    if (ids.length === 1 && !picking) pick(id);
     capture(e);
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
@@ -1258,7 +1496,7 @@ export function RoadmapFlow({
    * there, as a double press on open canvas does.
    */
   const fGroupDown = (e: ReactPointerEvent, oid: string, body = false) => {
-    if (e.button !== 0 || (body && msMode)) return;
+    if (e.button !== 0 || (body && picking)) return;
     e.stopPropagation();
     commitEdit();
     const p = pt(e);
@@ -1306,7 +1544,15 @@ export function RoadmapFlow({
       d.y = p.y;
       d.over = (d.kind === 'slink' ? sCardAt(p)?.id : fCardAt(p, d.id)) ?? null;
       if (d.over === d.id) d.over = null;
-      d.outcome = d.over ? null : d.kind === 'slink' ? sCapAt(p) : fGroupHeadAt(p);
+      d.dec = d.over ? null : d.kind === 'slink' ? sDecAt(p) : fDecAt(p);
+      d.outcome = d.over || d.dec ? null : d.kind === 'slink' ? sCapAt(p) : fGroupHeadAt(p);
+    } else if (d.kind === 'dlink') {
+      d.x = p.x;
+      d.y = p.y;
+      d.over = (layout === 'structured' ? sCardAt(p)?.id : fCardAt(p, '')) ?? null;
+    } else if (d.kind === 'fdec') {
+      d.dx = p.x - d.start.x;
+      d.dy = p.y - d.start.y;
     } else if (d.kind === 'fcards') {
       d.dx = p.x - d.start.x;
       d.dy = p.y - d.start.y;
@@ -1345,7 +1591,7 @@ export function RoadmapFlow({
     if (d.kind === 'scard') {
       if (!d.moved) {
         if (linkMode) return linkPick(d.id);
-        if (msMode) return boardPick(d.id);
+        if (picking) return boardPick(d.id);
         if (d.shift) {
           const ids = multi.includes(d.id) ? multi.filter((x) => x !== d.id) : [...multi, d.id];
           setMulti(ids);
@@ -1362,7 +1608,7 @@ export function RoadmapFlow({
         say('Phases come from the links. Drag a card’s blue dot onto another card to change the order.');
         return;
       }
-      if (!msMode) pick(d.id);
+      if (!picking) pick(d.id);
       void setOutcome(d.id, target).then(() =>
         say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || 'that outcome'}”.` : `“${title(d.id)}” no longer delivers an outcome.`),
       );
@@ -1372,13 +1618,31 @@ export function RoadmapFlow({
       void deliverByLink(d.id, d.outcome);
       return;
     }
+    if ((d.kind === 'slink' || d.kind === 'flink') && d.moved && d.dec) {
+      void joinDecision(d.dec, d.id, d.side);
+      return;
+    }
+    if (d.kind === 'dlink') {
+      if (d.moved && !d.over && layout === 'structured') return say('Drop the path’s dot on the project it starts, or click it for a new one.');
+      // a click adds a new project on the path, beside the diamond (in Free flow, where it was let go)
+      const q = free.dec.get(d.id);
+      const at = d.moved ? { x: p.x - 12, y: p.y - F.H / 2 } : q && { x: q.x + F.COLP, y: q.y + (d.branch === 'a' ? -F.ROW / 2 : F.ROW / 2) };
+      void startPath(d.id, d.branch, d.over, layout === 'free' ? at : undefined);
+      return;
+    }
+    if (d.kind === 'fdec') {
+      if (!d.moved) return pickDecision(d.id);
+      const q = free.dec.get(d.id);
+      if (q) void patchDecision(d.id, { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) });
+      return;
+    }
     if (d.kind === 'slink') {
       if (!d.moved) {
         if (linkMode) return linkPick(d.id);
         return boardPick(d.id);
       }
       const over = sCardAt(p);
-      if (!over || over.id === d.id) return say('Drop the dot on another project to link them, or on an outcome for it to deliver.');
+      if (!over || over.id === d.id) return say('Drop the dot on another project to link them, on a decision, or on an outcome for it to deliver.');
       void (d.side === 'r' ? addLink(d.id, over.id) : addLink(over.id, d.id));
       return;
     }
@@ -1526,6 +1790,7 @@ export function RoadmapFlow({
         onCancel();
         if (linkMode) setLinkMode(false);
         else if (msMode) setMsPick(null);
+        else if (decMode) setDecPick(null);
         else clearSel();
         return;
       }
@@ -1534,12 +1799,13 @@ export function RoadmapFlow({
         startEdit({ id: selP.id, kind: 'project', draft: selP.title });
         return;
       }
-      // The canvas's keys: P project, O outcome, M milestone, L link, F fit, 0 back to 100%, + / − zoom.
+      // The canvas's keys: P project, O outcome, M milestone, D decision, L link, F fit, 0 back to 100%, + / − zoom.
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const k = e.key.toLowerCase();
       if (k === 'p') addProjectFromDock();
       else if (k === 'o') void addOutcome(multiOn ? multi : []);
       else if (k === 'm') void addMilestone(multiOn ? multi : []);
+      else if (k === 'd') void addDecision(multiOn ? multi : selP ? [selP.id] : []);
       else if (k === 'l' && view === 'flow') setLinkMode(!linkMode);
       else if (k === 'f') zp.fit();
       else if (k === '0') zp.reset();
@@ -1655,6 +1921,8 @@ export function RoadmapFlow({
   const cardWarn = (c: FlowCard) => hasOutcomes && c.outcomeId === null;
   /** While a milestone is picking, project `id` is on its list, can go on it, or is held by its other list. */
   const msState = (id: string): 'on' | 'can' | 'held' | null => {
+    // a decision picking: every project can take the part (a click moves it from another)
+    if (decMode && selD) return hasRole(selD, id, decMode) ? 'on' : 'can';
     if (!msMode || !selM) return null;
     if ((msMode === 'in' ? selM.projectIds : selM.afterIds).includes(id)) return 'on';
     return (msMode === 'in' ? selM.afterIds : selM.projectIds).includes(id) ? 'held' : 'can';
@@ -1664,16 +1932,109 @@ export function RoadmapFlow({
     const s = msState(id);
     if (!s) return false;
     if (s === 'held') return 'px-rf-card--dim';
-    return `px-rf-card--ms px-rf-card--ms-${msMode}${s === 'on' ? ' px-rf-card--ms-on' : ''}`;
+    const tone = decMode ? (decMode === 'back' || decMode === 'from' ? 'after' : 'in') : msMode;
+    return `px-rf-card--ms px-rf-card--ms-${tone}${s === 'on' ? ' px-rf-card--ms-on' : ''}`;
   };
   /** The tick on a card that is on the list being picked. */
   const msTick = (id: string) =>
     msState(id) === 'on' ? (
       <span className="px-rf-mstick" aria-hidden="true">
-        <Ic name={msMode === 'after' ? 'lock' : 'check'} />
+        <Ic name={msMode === 'after' && !decMode ? 'lock' : 'check'} />
       </span>
     ) : null;
 
+
+  // --- decisions on the board ------------------------------------------------------------------
+  /**
+   * A decision's diamond filling box `b`: the question inside, origin in at the left point, path A
+   * out of the upper right side and B out of the lower one — each a dot to drag onto the project it
+   * starts (a click adds a new one). Decided, only the path taken leaves it, ticked.
+   */
+  const diamondEl = (dec: RoadmapDecisionModel, b: Box, freeFlow: boolean) => {
+    const port = decisionPorts({ x: 0, y: 0, w: b.w, h: b.h });
+    const isSel = sel.kind === 'decision' && sel.id === dec.id;
+    const d = drag;
+    const target = d && (d.kind === 'slink' || d.kind === 'flink') && d.moved && d.dec === dec.id;
+    const related = selP && !multiOn ? inDecision(dec, selP.id) : true;
+    const ask = dec.question || 'Untitled decision';
+    return (
+      <div
+        key={`dec-${dec.id}`}
+        className={['px-rf-dec', isSel && 'px-rf-dec--sel', dec.chosen && 'px-rf-dec--decided', target && 'px-rf-dec--target', !related && 'px-rf-card--dim', d?.kind === 'fdec' && d.id === dec.id && d.moved && 'px-rf-dec--drag'].filter(Boolean).join(' ')}
+        data-testid={`rf-dec-${dec.id}`}
+        data-chosen={dec.chosen ?? undefined}
+        style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+        onPointerDown={freeFlow ? (e) => fDecDown(e, dec.id) : (e) => e.stopPropagation()}
+      >
+        <svg className="px-rf-dec-shape" width={b.w} height={b.h} viewBox={`0 0 ${b.w} ${b.h}`} aria-hidden="true">
+          <path className="px-rf-dec-halo" d={diamondPath(b.w, b.h)} />
+          <path className="px-rf-dec-edge" d={diamondPath(b.w, b.h)} />
+        </svg>
+        <button
+          type="button"
+          className="px-rf-dec-body"
+          aria-pressed={isSel}
+          aria-label={`Decision: ${ask}${dec.chosen ? `, went with ${branchName(dec, dec.chosen)}` : ', open'}`}
+          title={dec.chosen ? `${ask} → ${branchName(dec, dec.chosen)}` : `${ask}\nA: ${branchName(dec, 'a')}\nB: ${branchName(dec, 'b')}`}
+          onClick={(e) => {
+            // Free flow picks on release (a drag moves it); the keyboard clicks here
+            if (!freeFlow || e.detail === 0) pickDecision(dec.id);
+          }}
+        >
+          <span className="px-rf-dec-q">{ask}</span>
+          {dec.chosen && <span className="px-rf-dec-took">→ {branchName(dec, dec.chosen)}</span>}
+        </button>
+        {(['a', 'b'] as const)
+          .filter((br) => !dec.chosen || dec.chosen === br)
+          .map((br) => (
+            <button
+              key={br}
+              type="button"
+              className={`px-rf-dec-port px-rf-dec-port--${br}${dec.chosen === br ? ' px-rf-dec-port--took' : ''}`}
+              data-testid={`rf-dec-port-${br}-${dec.id}`}
+              style={{ left: port[br].x, top: port[br].y }}
+              aria-label={`${branchName(dec, br)}: drag onto the project it starts, or click to add one`}
+              title={`${branchName(dec, br)} — drag onto the project it starts, or click to add one`}
+              onPointerDown={(e) => decPortDown(e, dec.id, br)}
+            >
+              {dec.chosen === br ? <Ic name="check" /> : br.toUpperCase()}
+            </button>
+          ))}
+      </div>
+    );
+  };
+  /** Where a decision's lines are drawn and how: what leads in like a link, each path in its own ink, a point back dashed. */
+  const decLineEls = (lines: readonly DecisionLine[]) =>
+    lines.map((l) => {
+      const hot = (sel.kind === 'decision' && sel.id === l.decisionId) || (selP && !multiOn && selP.id === l.projectId);
+      const ink = l.kind === 'a' ? 'var(--px-rf-dec-a)' : l.kind === 'b' ? 'var(--px-rf-dec-b)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
+      return (
+        <g key={l.key} className={`px-rf-decline px-rf-decline--${l.kind}`} data-testid={`rf-decline-${l.kind}-${l.decisionId}-${l.projectId}`}>
+          <path d={l.d} fill="none" stroke={ink} strokeWidth={hot ? 2.25 : 1.5} strokeDasharray={l.kind === 'back' ? '5 4' : undefined} strokeLinecap="round" />
+          <path d={l.head} fill={ink} />
+        </g>
+      );
+    });
+  /** The line a dot draws while it is dragged out of a diamond (or onto one). */
+  const decPreview = (port: (id: string) => Box | undefined, cardBox: (id: string) => Box | undefined) => {
+    const d = drag;
+    if (!d || !d.moved) return null;
+    if (d.kind === 'dlink') {
+      const b = port(d.id);
+      if (!b) return null;
+      const from = decisionPorts(b)[d.branch];
+      const to = d.over ? cardBox(d.over) : undefined;
+      return curve(from.x, from.y, to ? to.x : d.x, to ? to.y + to.h / 2 : d.y);
+    }
+    if ((d.kind === 'slink' || d.kind === 'flink') && d.dec) {
+      const b = port(d.dec);
+      const a = cardBox(d.id);
+      if (!b || !a) return null;
+      const ports = decisionPorts(b);
+      return d.side === 'r' ? curve(a.x + a.w, a.y + a.h / 2, ports.in.x, ports.in.y) : curve(ports.a.x, ports.a.y, a.x, a.y + a.h / 2);
+    }
+    return null;
+  };
 
   // --- render: structured ---------------------------------------------------------------------
   const structured = () => {
@@ -1689,6 +2050,15 @@ export function RoadmapFlow({
       // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
       preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + sPinDx(viewRight.get()) + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
+    const sDecBox = (id: string): Box | undefined => {
+      const q = sflow.decisionById.get(id);
+      return q && { x: q.x, y: q.y, w: S.W, h: S.H };
+    };
+    const sCardBox = (id: string): Box | undefined => {
+      const q = sflow.byId.get(id);
+      return q && { x: q.x, y: q.y, w: S.W, h: S.H };
+    };
+    preview = decPreview(sDecBox, sCardBox) ?? preview;
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
     const routed = sflow.routed
       .map((r) => {
@@ -1825,10 +2195,11 @@ export function RoadmapFlow({
             >
               {Array.from({ length: sflow.maxStep }, (_, i) => {
                 const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
+                const k = sflow.decisions.filter((q) => q.col === i).length;
                 return (
                   <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
                     Phase {i + 1}
-                    <span>{plural(n, 'project')}</span>
+                    <span>{n === 0 && k > 0 ? plural(k, 'decision') : plural(n, 'project')}</span>
                   </div>
                 );
               })}
@@ -1878,6 +2249,7 @@ export function RoadmapFlow({
               <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
                 {/* each project the rows end on, into its outcome: redrawn as the outcomes stay pinned */}
                 <Pinned at={viewRight}>{(right) => (gliding ? null : pinnedDecor(sflow, sPinDx(right)).filter((r) => r.from).map((r) => decorEl(r)))}</Pinned>
+                {!gliding && decLineEls(sflow.decisionLines)}
                 {!gliding && routed.map((r) => (
                   <Route key={r.key} id={r.key} kind={r.item.kind} crit={sflow.crit.links.has(linkKey(r.link))}>
                     {sflow.crit.links.has(linkKey(r.link)) && <path className="px-rf-crit-glow" d={r.d} />}
@@ -1938,7 +2310,7 @@ export function RoadmapFlow({
                   <button
                     type="button"
                     className="px-rf-body"
-                    aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
+                    aria-pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
                     aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
                     onPointerDown={(e) => sCardDown(e, c.id)}
                     onClick={(e) => {
@@ -1971,6 +2343,7 @@ export function RoadmapFlow({
                   <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
                 </div>
               ))}
+              {!gliding && sflow.decisions.map((q) => diamondEl(q.model, { x: q.x, y: q.y, w: S.W, h: S.H }, false))}
               <Pinned at={viewRight}>{pinnedFront}</Pinned>
               {lifted && lifted.x !== undefined && (
                 <div className={`px-rf-card px-rf-card--ghost${opens(card(lifted.id)!) ? ' px-rf-card--opens' : ''}`} style={{ left: lifted.x, top: lifted.y }}>
@@ -2048,6 +2421,22 @@ export function RoadmapFlow({
           ? curve(a.x + F.W, a.y + F.H / 2, tx, ty)
           : curve(tx, ty, a.x, a.y + F.H / 2);
     }
+    // decisions: each diamond where it was put (moving with its drag), its lines drawn from the live spots
+    const liveDec = new Map(free.dec);
+    if (d && d.kind === 'fdec' && d.moved) {
+      const q = free.dec.get(d.id);
+      if (q) liveDec.set(d.id, { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) });
+    }
+    const fDecBox = (id: string): Box | undefined => {
+      const q = liveDec.get(id);
+      return q && { x: q.x, y: q.y, w: F.W, h: F.H };
+    };
+    const fCardBox = (id: string): Box | undefined => {
+      const q = live.get(id);
+      return q && { x: q.x, y: q.y, w: F.W, h: F.H };
+    };
+    const decLines = decisionLines(model.decisions, fCardBox, fDecBox);
+    preview = decPreview(fDecBox, fCardBox) ?? preview;
     const marquee = d && d.kind === 'marquee' && d.moved ? { left: Math.min(d.x0, d.x1), top: Math.min(d.y0, d.y1), width: Math.abs(d.x1 - d.x0), height: Math.abs(d.y1 - d.y0) } : null;
     const editInput = (id: string, kind: Editing['kind'], cls: string, label: string, placeholder: string) => (
       <input
@@ -2145,6 +2534,7 @@ export function RoadmapFlow({
                     })
                   }
                 </Pinned>
+                {!gliding && decLineEls(decLines)}
                 {!gliding && links.map((v) => (
                   <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind} data-crit={flow.crit.links.has(v.key) || undefined}>
                     {flow.crit.links.has(v.key) && <path className="px-rf-crit-glow" d={v.d} />}
@@ -2222,7 +2612,7 @@ export function RoadmapFlow({
                       <button
                         type="button"
                         className="px-rf-body"
-                        aria-pressed={msMode ? msState(c.id) === 'on' : selP?.id === c.id}
+                        aria-pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
                         aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
                         onPointerDown={(e) => fCardDown(e, c.id)}
                         onClick={(e) => {
@@ -2252,6 +2642,10 @@ export function RoadmapFlow({
                     </button>
                   </div>
                 );
+              })}
+              {!gliding && model.decisions.map((q) => {
+                const b = fDecBox(q.id);
+                return b ? diamondEl(q, b, true) : null;
               })}
               {chipLink && (
                 <div className="px-rf-chip" style={{ left: chipLink.x, top: chipLink.y }} onPointerDown={(e) => e.stopPropagation()}>
@@ -2306,6 +2700,7 @@ export function RoadmapFlow({
   /** Whether the milestone in the sheet is in the roadmap yet (a new one is once it holds a project). */
   const pMSaved = !!pM && (msDraft?.m.id === pM.id ? msDraft.saved : model.milestoneById.has(pM.id));
   const pL = shownSel.kind === 'link' ? flow.links.find((l) => linkKey(l) === shownSel.key) : undefined;
+  const pD = shownSel.kind === 'decision' ? decisionOf(shownSel.id) : undefined;
   const pickMilestone = (id: string) => {
     setSel({ kind: 'milestone', id });
     setMulti([]);
@@ -2707,6 +3102,15 @@ export function RoadmapFlow({
         <button type="button" className="px-cv-btn" data-testid="rf-add-milestone" title={multiOn ? 'Group them as a milestone (M)' : 'New milestone (M)'} onClick={() => void addMilestone(multiOn ? multi : [])}>
           <Ic name="flag" /> <span>{multiOn ? 'Group as milestone' : 'Milestone'}</span>
         </button>
+        <button
+          type="button"
+          className="px-cv-btn"
+          data-testid="rf-add-decision"
+          title={selP && !multiOn ? `A decision after “${selP.title}” (D)` : 'New decision: two alternative paths (D)'}
+          onClick={() => void addDecision(multiOn ? multi : selP ? [selP.id] : [])}
+        >
+          <Ic name="decision" /> <span>Decision</span>
+        </button>
         {view === 'flow' && (
           <>
             <span className="px-cv-div" />
@@ -2760,6 +3164,22 @@ export function RoadmapFlow({
           </button>
         </div>
       )}
+      {/* a decision picking says what a click on a project does */}
+      {selD && decMode && !linkMode && (
+        <div className={`px-cv-pick px-cv-pick--ms-${decMode === 'a' || decMode === 'b' ? 'in' : 'after'}`} role="status" data-testid="rf-dec-banner">
+          <Ic name="decision" />
+          <span>
+            {decMode === 'from'
+              ? `Click the projects that lead into ${decName(selD)}`
+              : decMode === 'back'
+                ? `Click the projects that point back to ${decName(selD)}`
+                : `Click the project that starts “${branchName(selD, decMode)}”`}
+          </span>
+          <button type="button" onClick={() => setDecPick(null)}>
+            Done
+          </button>
+        </div>
+      )}
       {/* the chain under the pointer, in words */}
       <p className={`px-cv-trace${trace ? ' px-cv-trace--on' : ''}`} data-testid="rf-trace" aria-live="polite">
         {trace?.text}
@@ -2801,6 +3221,7 @@ export function RoadmapFlow({
             loggedMinutes={logged?.get(pP.id) ?? 0}
             onPick={pick}
             onPickMilestone={pickMilestone}
+            onPickDecision={pickDecision}
             onClose={clearSel}
             onRename={(t) => void safe('rename it', () => actions.rename(pP.id, t))}
             onOutcome={(oid) => void setOutcome(pP.id, oid)}
@@ -2857,6 +3278,27 @@ export function RoadmapFlow({
             onPatch={(patch) => void patchMilestone(pM.id, patch)}
             onToggleBlocking={() => void toggleMilestoneBlocking(pM.id)}
             onDelete={() => void deleteMilestone(pM.id)}
+          />
+        ) : pD ? (
+          <DecisionPanel
+            key={pD.id}
+            d={pD}
+            flow={flow}
+            mode={decPick?.id === pD.id ? decPick.mode : null}
+            pathCount={(b) => pathOf(pD.decision, b).size}
+            onPick={pick}
+            onClose={clearSel}
+            onMode={(mode) => setDecPick(mode ? { id: pD.id, mode } : null)}
+            onQuestion={(q) => void patchDecision(pD.id, { question: q })}
+            onLabel={(b, label) => {
+              const cur = decisionsNow().find((x) => x.id === pD.id);
+              if (cur) void patchDecision(pD.id, { [b]: { ...cur[b], label } });
+            }}
+            onRole={(pid, role, on) => void setDecisionRole(pD.id, pid, role, on)}
+            onNewOnPath={(b) => void startPath(pD.id, b, null)}
+            onDecide={(b) => void decide(pD.id, b)}
+            onReopen={() => void reopenDecision(pD.id)}
+            onDelete={() => void deleteDecision(pD.id)}
           />
         ) : (
           <RoadmapPanel
@@ -2922,6 +3364,10 @@ function freeBoardSize(free: FreeLayout, drag: Drag | null) {
     const b = emptyBox(q);
     right = Math.max(right, b.x + b.w);
     bottom = Math.max(bottom, b.y + b.h);
+  }
+  for (const q of free.dec.values()) {
+    right = Math.max(right, q.x + F.W + 16);
+    bottom = Math.max(bottom, q.y + F.H + 14);
   }
   const vx = Math.max(F.MIN_VX, right + 90);
   const h = Math.max(640, bottom + 70);
@@ -3075,6 +3521,7 @@ function ProjectPanel({
   loggedMinutes,
   onPick,
   onPickMilestone,
+  onPickDecision,
   onClose,
   onRename,
   onOutcome,
@@ -3095,6 +3542,7 @@ function ProjectPanel({
   loggedMinutes: number;
   onPick: (id: string) => void;
   onPickMilestone: (id: string) => void;
+  onPickDecision: (id: string) => void;
   onClose: () => void;
   onRename: (t: string) => void;
   onOutcome: (id: string | null) => void;
@@ -3117,7 +3565,17 @@ function ProjectPanel({
   const blockerParts = [
     ...p.blockedBy.map((b) => flow.byId.get(b)?.title ?? '').filter(Boolean),
     ...p.blockedByMilestones.map((m) => `Milestone: ${m.name || 'Untitled'}`),
+    ...p.blockedByDecisions.map((id) => `the decision “${flow.decisionById.get(id)?.model.question || 'Untitled'}”`),
   ];
+  /** Its part in each decision it has one in. */
+  const decParts = flow.decisions.flatMap((q) => {
+    const m = q.model;
+    const ask = `“${m.question || 'Untitled decision'}”`;
+    if (m.fromIds.includes(c.id)) return [{ id: m.id, text: `Leads into ${ask}` }];
+    for (const b of ['a', 'b'] as const) if (m[b].ids.includes(c.id)) return [{ id: m.id, text: `Starts ${branchName(m, b)} of ${ask}` }];
+    if (m.backIds.includes(c.id)) return [{ id: m.id, text: `Points back to ${ask}` }];
+    return [];
+  });
   const stateText =
     c.state === 'done'
       ? 'Done — every task in it is finished.'
@@ -3157,6 +3615,15 @@ function ProjectPanel({
                 onClick={() => onPickMilestone(m.id)}
               >
                 ◆ Blocked by {m.name || 'Untitled milestone'} ({m.completedCount}/{m.totalCount})
+              </button>
+            ))}
+          </div>
+        )}
+        {decParts.length > 0 && (
+          <div className="px-rf-ms-blockers" data-testid="rf-p-decisions">
+            {decParts.map((x) => (
+              <button key={x.id} type="button" className="px-rf-ms-blocker-chip px-rf-dec-chip" onClick={() => onPickDecision(x.id)}>
+                <Ic name="decision" /> {x.text}
               </button>
             ))}
           </div>
@@ -3733,6 +4200,178 @@ function MilestonePanel({
           </button>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * A decision's details: what is being decided, what leads into it, its two paths (named, with
+ * the projects each starts), what points back to it — and the decision itself. Going with a path
+ * archives everything only the other path reaches; reopening brings it back.
+ */
+function DecisionPanel({
+  d,
+  flow,
+  mode,
+  pathCount,
+  onPick,
+  onClose,
+  onMode,
+  onQuestion,
+  onLabel,
+  onRole,
+  onNewOnPath,
+  onDecide,
+  onReopen,
+  onDelete,
+}: {
+  d: RoadmapDecisionModel;
+  flow: FlowModel;
+  /** What a click on a project on the board does now. */
+  mode: DecRole | null;
+  /** How many projects are on path `b`, all the way along. */
+  pathCount: (b: DecisionBranch) => number;
+  onPick: (id: string) => void;
+  onClose: () => void;
+  onMode: (mode: DecRole | null) => void;
+  onQuestion: (q: string) => void;
+  onLabel: (b: DecisionBranch, label: string) => void;
+  /** Give a project a part in the decision, or (on false) take it away. */
+  onRole: (pid: string, role: DecRole, on?: boolean) => void;
+  onNewOnPath: (b: DecisionBranch) => void;
+  onDecide: (b: DecisionBranch) => void;
+  onReopen: () => void;
+  onDelete: () => void;
+}) {
+  const option = (c: FlowCard): SearchPickOption => ({ id: c.id, label: c.title, lead: <Door state={c.state} pct={c.pct} /> });
+  // leading in and starting a path rule each other out; pointing back goes with a path
+  const placed = new Set([...d.fromIds, ...d.a.ids, ...d.b.ids]);
+  const addable = flow.cards.filter((c) => !placed.has(c.id)).map(option);
+  const addableBack = flow.cards.filter((c) => !d.backIds.includes(c.id) && !d.fromIds.includes(c.id)).map(option);
+  const pickButton = (role: DecRole, what: string) => (
+    <button
+      type="button"
+      className={`px-rf-mspick px-rf-mspick--${role === 'a' || role === 'b' ? 'in' : 'after'}`}
+      data-testid={`rf-d-pick-${role}`}
+      aria-pressed={mode === role}
+      title={`Click projects on the board: ${what}`}
+      onClick={() => onMode(mode === role ? null : role)}
+    >
+      <Ic name="plus" />
+      Pick
+    </button>
+  );
+  const rows = (ids: readonly string[], role: DecRole) =>
+    ids.map((pid) => {
+      const c = flow.byId.get(pid);
+      if (!c) return null;
+      return (
+        <div key={pid} className="px-rf-dep" data-testid={`rf-d-${role}-${pid}`}>
+          <button type="button" className="px-rf-dep-name" onClick={() => onPick(pid)}>
+            <Door state={c.state} pct={c.pct} />
+            <span>{c.title}</span>
+          </button>
+          <button type="button" className="px-rf-dep-x" aria-label={`Take ${c.title} off this list`} onClick={() => onRole(pid, role, false)}>
+            <Ic name="x" />
+          </button>
+        </div>
+      );
+    });
+  const path = (b: DecisionBranch) => {
+    const n = pathCount(b);
+    const lost = d.chosen !== null && d.chosen !== b;
+    return (
+      <div className={`px-rf-sec px-rf-dpath px-rf-dpath--${b}${d.chosen === b ? ' px-rf-dpath--took' : ''}`} data-testid={`rf-d-path-${b}`}>
+        <div className="px-rf-sec-head">
+          <span className="px-rf-dpath-badge" aria-hidden="true">
+            {d.chosen === b ? <Ic name="check" /> : b.toUpperCase()}
+          </span>
+          <CommitText
+            id={`rf-d-label-${b}`}
+            className="px-rf-dpath-label"
+            value={d[b].label}
+            label={`Path ${b.toUpperCase()} name`}
+            placeholder={`Path ${b.toUpperCase()}…`}
+            onCommit={(t) => onLabel(b, t.trim())}
+          />
+          {!lost && <span className="px-rf-n">{n ? plural(n, 'project') : ''}</span>}
+          {!d.chosen && pickButton(b, `what starts path ${b.toUpperCase()}`)}
+        </div>
+        {lost ? (
+          <p className="px-rf-empty" data-testid={`rf-d-archived-${b}`}>
+            <Ic name="archive" /> Not taken: {d.decision.archivedIds.length ? `${plural(d.decision.archivedIds.length, 'project')} archived and hidden from the roadmap.` : 'nothing was only on this path.'}
+          </p>
+        ) : (
+          <>
+            {rows(d[b].ids, b)}
+            {d[b].ids.length === 0 && <p className="px-rf-empty">{mode === b ? 'Click the project this path starts with.' : 'No project on this path yet.'}</p>}
+            <div className="px-rf-dpath-add">
+              <SearchPick testId={`rf-d-add-${b}`} label={`Start path ${b.toUpperCase()} with a project`} placeholder="Starts with…" nothing="Every project is already placed" options={addable} onPick={(id) => onRole(id, b)} />
+              <button type="button" className="px-btn px-btn--sm" data-testid={`rf-d-new-${b}`} onClick={() => onNewOnPath(b)}>
+                <Ic name="plus" /> New project
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+  const decidedOn = d.decision.decidedAt ? new Date(d.decision.decidedAt) : null;
+  return (
+    <>
+      <PanelHead eyebrow="Decision" chip={d.chosen ? 'Decided' : 'Open'} onClose={onClose} />
+      <div className="px-rf-stack">
+        <CommitText id="rf-d-question" className="px-rf-title-input" value={d.question} label="What is being decided" placeholder="What has to be decided?" onCommit={(t) => onQuestion(t.trim())} />
+        <p className="px-rf-hint">
+          {d.chosen
+            ? `Went with “${branchName(d, d.chosen)}”${decidedOn ? ` on ${decidedOn.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}. The other path is archived and hidden.`
+            : 'Both paths wait until you decide. Going with one archives every project only the other path reaches, with all their tasks.'}
+        </p>
+      </div>
+      <div className="px-rf-sec">
+        <div className="px-rf-sec-head">
+          <span>Comes after</span>
+          <span className="px-rf-n">{d.fromIds.length || ''}</span>
+          {pickButton('from', 'what leads into this decision')}
+        </div>
+        {rows(d.fromIds, 'from')}
+        {d.fromIds.length === 0 && <p className="px-rf-empty">{mode === 'from' ? 'Click the projects that lead into it.' : 'Nothing leads into it yet: it can be decided any time.'}</p>}
+        <SearchPick testId="rf-d-add-from" label="Add a project that leads into this decision" placeholder="Add what comes before…" nothing="Every project is already placed" options={addable} onPick={(id) => onRole(id, 'from')} />
+      </div>
+      {path('a')}
+      {path('b')}
+      <div className="px-rf-sec">
+        <div className="px-rf-sec-head">
+          <span>Points back here</span>
+          <span className="px-rf-n">{d.backIds.length || ''}</span>
+          {pickButton('back', 'what points back to this decision')}
+        </div>
+        {rows(d.backIds, 'back')}
+        {d.backIds.length === 0 && <p className="px-rf-empty">{mode === 'back' ? 'Click the projects that return to this question.' : 'Nothing returns to this question yet.'}</p>}
+        <SearchPick testId="rf-d-add-back" label="Add a project that points back to this decision" placeholder="Add what points back…" nothing="Every project is already placed" options={addableBack} onPick={(id) => onRole(id, 'back')} />
+      </div>
+      <div className="px-rf-sec px-rf-ddecide">
+        {d.chosen ? (
+          <button type="button" className="px-btn px-btn--sm" data-testid="rf-d-reopen" onClick={onReopen}>
+            <Ic name="repeat" /> Reopen decision
+          </button>
+        ) : (
+          (['a', 'b'] as const).map((b) => (
+            <button key={b} type="button" className={`px-btn px-btn--sm px-rf-dgo px-rf-dgo--${b}`} data-testid={`rf-d-go-${b}`} onClick={() => onDecide(b)}>
+              <span className="px-rf-dpath-badge" aria-hidden="true">
+                {b.toUpperCase()}
+              </span>
+              Go with {branchName(d, b)}
+            </button>
+          ))
+        )}
+      </div>
+      <div className="px-rf-foot">
+        <span style={{ flex: '1 1 auto' }} />
+        <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-d-delete" onClick={onDelete}>
+          <Ic name="trash" /> Delete
+        </button>
+      </div>
     </>
   );
 }

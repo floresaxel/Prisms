@@ -9,7 +9,7 @@
  */
 import { createElement } from 'react';
 
-import { buildTreeIndex, readRoadmapMilestones, type Edge, type Node } from '@prisms/core';
+import { buildTreeIndex, readRoadmapDecisions, readRoadmapMilestones, withProjectArchived, withRoadmapDecisions, type DecisionBranch, type Edge, type Node } from '@prisms/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +48,8 @@ function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx
     deleteLink: vi.fn(async () => undefined),
     setPosition: vi.fn(async () => undefined),
     deleteProject: vi.fn(async () => undefined),
+    decide: vi.fn(async () => undefined),
+    reopenDecision: vi.fn(async () => undefined),
     newId: () => 'o-new',
     confirm: vi.fn(() => true),
   };
@@ -1089,6 +1091,8 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
       deleteLink: vi.fn(async () => undefined),
       setPosition: vi.fn(async () => undefined),
       deleteProject: vi.fn(async () => undefined),
+      decide: vi.fn(async () => undefined),
+      reopenDecision: vi.fn(async () => undefined),
       newId: () => 'ms-1',
       confirm: vi.fn(() => true),
     };
@@ -1274,5 +1278,158 @@ describe('dragging a project’s dot', () => {
     await flush();
     expect(actions.setAttributes).toHaveBeenCalledWith(ids.p3.id, expect.objectContaining({ outcome_id: 'o-draft' }));
     expect(actions.createProject).not.toHaveBeenCalled();
+  });
+});
+
+describe('roadmap decisions', () => {
+  /** A board that re-renders from its rows as the actions write them, the way sync does. */
+  function live() {
+    const fx = roadmapFixture();
+    const { ids } = fx;
+    let rows: Node[] = fx.rows.map((r) => (r.id === ids.r.id ? { ...r, attributes: { keep: 'me' } } : r));
+    const renderCurrent = () => {
+      const tree = buildTreeIndex(rows);
+      return createElement(RoadmapFlow, {
+        model: buildRoadmapModel(tree, fx.edges, ids.r.id)!,
+        roadmap: tree.byId.get(ids.r.id)!,
+        vision: tree.byId.get(ids.v.id)!,
+        layouts: new Map(),
+        actions,
+        onNavigate: vi.fn(),
+      });
+    };
+    const write = (id: string, attrs: Record<string, unknown>) => {
+      rows = rows.map((r) => (r.id === id ? { ...r, attributes: attrs as Node['attributes'] } : r));
+      rendered.rerender(renderCurrent());
+    };
+    const actions: FlowActions = {
+      createProject: vi.fn(async () => 'new-project'),
+      rename: vi.fn(async () => undefined),
+      setAttributes: vi.fn(async (id, attrs) => write(id, attrs)),
+      createLink: vi.fn(async () => undefined),
+      deleteLink: vi.fn(async () => undefined),
+      setPosition: vi.fn(async () => undefined),
+      deleteProject: vi.fn(async () => undefined),
+      // as the command does: the losing projects archived, the decision taken
+      decide: vi.fn(async (decisionId: string, branch: DecisionBranch, losing: readonly string[]) => {
+        for (const id of losing) write(id, withProjectArchived(rows.find((r) => r.id === id)!.attributes, '2026-12-14T09:00:00.000Z', `decision:${decisionId}`));
+        const r = rows.find((x) => x.id === ids.r.id)!;
+        const next = readRoadmapDecisions(r.attributes).map((d) => (d.id === decisionId ? { ...d, chosen: branch, archivedIds: [...losing] } : d));
+        write(ids.r.id, withRoadmapDecisions(r.attributes, next));
+      }),
+      reopenDecision: vi.fn(async () => undefined),
+      newId: () => 'dec-1',
+      confirm: vi.fn(() => true),
+    };
+    const rendered = render(renderCurrent());
+    return { ids, actions, rows: () => rows };
+  }
+
+  it('adds one after the picked project, picks its paths on the board, and archives the path not taken', async () => {
+    const { ids, actions, rows } = live();
+    // Writing habit (linked to nothing) is picked: the decision comes after it
+    fireEvent.click(body(ids.p6.id));
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    await flush();
+    expect(panel().dataset.kind).toBe('decision');
+    expect(readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes)[0]).toMatchObject({ id: 'dec-1', fromIds: [ids.p6.id] });
+    expect(rows().find((r) => r.id === ids.r.id)!.attributes['keep']).toBe('me');
+    // it opens picking path A: every project glows, and a click starts the path
+    expect(screen.getByTestId('rf-d-pick-a').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('rf-dec-banner').textContent).toContain('Path A');
+    expect(screen.getByTestId(`rf-card-${ids.p7.id}`).dataset.ms).toBe('can');
+    fireEvent.click(body(ids.p7.id));
+    await flush();
+    expect(screen.getByTestId(`rf-card-${ids.p7.id}`).dataset.ms).toBe('on');
+    // path B, found by typing
+    const addB = screen.getByTestId('rf-d-add-b');
+    const finalTitle = rows().find((r) => r.id === ids.p5.id)!.title;
+    fireEvent.focus(addB);
+    fireEvent.change(addB, { target: { value: finalTitle.slice(0, 5) } });
+    fireEvent.keyDown(addB, { key: 'Enter' });
+    await flush();
+    expect(screen.getByTestId(`rf-d-b-${ids.p5.id}`)).toBeTruthy();
+    // on the board: the diamond, the origin's line in and a line out to each path
+    const diamond = screen.getByTestId('rf-dec-dec-1');
+    expect(diamond.dataset.chosen).toBeUndefined();
+    expect(screen.getByTestId(`rf-decline-from-dec-1-${ids.p6.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`rf-decline-a-dec-1-${ids.p7.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`rf-decline-b-dec-1-${ids.p5.id}`)).toBeTruthy();
+    // both paths wait on it
+    expect(screen.getByTestId(`rf-card-${ids.p7.id}`).dataset.state).toBe('wait');
+
+    // going with A archives what only B reaches, after asking
+    fireEvent.click(screen.getByTestId('rf-d-go-a'));
+    await flush();
+    expect(actions.confirm).toHaveBeenCalledWith(expect.stringContaining(finalTitle));
+    expect(actions.decide).toHaveBeenCalledWith('dec-1', 'a', [ids.p5.id]);
+    expect(screen.queryByTestId(`rf-card-${ids.p5.id}`)).toBeNull();
+    expect(screen.getByTestId('rf-dec-dec-1').dataset.chosen).toBe('a');
+    expect(screen.queryByTestId('rf-dec-port-b-dec-1')).toBeNull();
+    expect(screen.getByTestId(`rf-card-${ids.p7.id}`).dataset.state).not.toBe('wait');
+    expect(screen.getByTestId('rf-d-archived-b').textContent).toContain('1 project archived');
+    fireEvent.click(screen.getByTestId('rf-d-reopen'));
+    await flush();
+    expect(actions.reopenDecision).toHaveBeenCalledWith('dec-1');
+  });
+
+  it('takes a project’s dot dropped on the diamond as leading into it, or — from further on — pointing back', async () => {
+    const { ids, rows } = live();
+    fireEvent.click(body(ids.p6.id));
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    await flush();
+    fireEvent.click(body(ids.p7.id)); // starts path A
+    await flush();
+    fireEvent.keyDown(document.body, { key: 'Escape' }); // done picking
+    const mid = (el: HTMLElement) => ({ clientX: parseFloat(el.style.left) + 68, clientY: parseFloat(el.style.top) + 38 });
+    const drop = async (from: string) => {
+      const diamond = screen.getByTestId('rf-dec-dec-1');
+      fireEvent.pointerDown(screen.getByTestId(`rf-port-r-${from}`), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(screen.getByTestId('rf-board'), mid(diamond));
+      expect(screen.getByTestId('rf-dec-dec-1').className).toContain('px-rf-dec--target');
+      fireEvent.pointerUp(screen.getByTestId('rf-board'), mid(diamond));
+      await flush();
+    };
+    const dec = () => readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes)[0]!;
+    await drop(ids.p1.id);
+    expect(dec().fromIds).toEqual([ids.p6.id, ids.p1.id]);
+    await drop(ids.p7.id); // on path A: it points back, and still starts the path
+    expect(dec().backIds).toEqual([ids.p7.id]);
+    expect(dec().a.ids).toEqual([ids.p7.id]);
+    expect(screen.getByTestId(`rf-decline-back-dec-1-${ids.p7.id}`)).toBeTruthy();
+  });
+
+  it('says why when a drop is refused, and changes nothing', async () => {
+    const { ids, rows } = live();
+    // the decision comes after Final draft, which Research leads to: Research can't start a path
+    fireEvent.click(body(ids.p5.id));
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    await flush();
+    const before = readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes);
+    const card = screen.getByTestId(`rf-card-${ids.p1.id}`);
+    const at = { clientX: parseFloat(card.style.left) + 68, clientY: parseFloat(card.style.top) + 38 };
+    fireEvent.pointerDown(screen.getByTestId('rf-dec-port-a-dec-1'), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), at);
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), at);
+    await flush();
+    expect(screen.getByTestId('rf-toast').textContent).toContain('can’t start one of its paths');
+    expect(readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes)).toEqual(before);
+  });
+
+  it('keeps a decided decision when what it archived can’t be brought back', async () => {
+    const { ids, actions, rows } = live();
+    fireEvent.click(body(ids.p6.id));
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    await flush();
+    fireEvent.click(body(ids.p7.id)); // starts path A
+    await flush();
+    fireEvent.click(screen.getByTestId('rf-d-go-b')); // …so going with B archives it
+    await flush();
+    expect(actions.decide).toHaveBeenCalledWith('dec-1', 'b', [ids.p7.id]);
+    (actions.reopenDecision as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByTestId('rf-d-delete'));
+    await flush();
+    expect(readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes)).toHaveLength(1);
+    expect(screen.getByTestId('rf-toast').textContent).toContain('Couldn’t reopen the decision');
   });
 });

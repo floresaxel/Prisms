@@ -4090,6 +4090,53 @@ button.px-rf-row { cursor: pointer; }
 /* a project's dot dragged onto it: let go and the project delivers this outcome */
 .px-rf-cap--target { --cap-stroke: var(--px-rf-sel); --cap-w: 1.5px; --cap-dash: 5 4; --cap-fill: var(--px-rf-sel-bg); opacity: 1; }
 
+/* A decision (status/decisions.ts, as a swimlane diagram's diamond): in a card's slot, its
+   question inside, what leads in meeting its left point, path A leaving its upper right side
+   and B its lower one. Decided, only the path taken leaves it, ticked; the other is archived. */
+.px-rb { --px-rf-dec-a: #0e9384; --px-rf-dec-b: #7c5cf0; }
+.px-rf-dec { --dec-fill: var(--px-surface); --dec-stroke: var(--px-border-2); --dec-w: 1.25px; position: absolute; z-index: 2; box-sizing: border-box; transition: opacity 150ms; }
+.px-rf-dec-shape { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.px-rf-dec-edge { fill: var(--dec-fill); stroke: var(--dec-stroke); stroke-width: var(--dec-w); stroke-linejoin: round; transition: stroke 150ms, fill 150ms, stroke-width 150ms; }
+.px-rf-dec-halo { fill: none; stroke: none; }
+.px-rf-dec-body { position: absolute; inset: 13% 33% 13% 14%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; border: 0; background: none; font: inherit; color: var(--px-text); text-align: center; cursor: pointer; }
+.px-rf-board--free .px-rf-dec-body { cursor: grab; }
+.px-rf-dec-body:focus-visible { outline: none; }
+.px-rf-dec:has(.px-rf-dec-body:focus-visible) { --dec-stroke: var(--px-rf-sel); --dec-w: 2px; }
+.px-rf-dec-q { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; font-size: 11.5px; line-height: 14px; font-weight: 600; }
+.px-rf-dec-took { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 600; color: var(--px-rf-dec-a); }
+.px-rf-dec[data-chosen='b'] .px-rf-dec-took { color: var(--px-rf-dec-b); }
+/* :where keeps hover as weak as a class, so every state below wins over it */
+.px-rf-dec:where(:hover) { --dec-stroke: var(--px-faint); }
+.px-rf-dec--decided { --dec-fill: var(--px-surface-2); }
+.px-rf-dec--sel { --dec-stroke: var(--px-rf-sel); --dec-w: 2.5px; }
+/* a project's dot dragged onto it: let go and the project leads into it (or points back) */
+.px-rf-dec--target { --dec-stroke: var(--px-rf-sel); --dec-w: 1.5px; --dec-fill: var(--px-rf-sel-bg); }
+.px-rf-dec--drag { z-index: 5; opacity: .85; }
+.px-rf-dec-port { --dec-port: var(--px-rf-dec-a); position: absolute; z-index: 3; width: 18px; height: 18px; margin: -9px 0 0 -9px; display: grid; place-items: center; padding: 0; border: 1.5px solid var(--dec-port); border-radius: 50%; background: var(--px-surface); color: var(--dec-port); font: inherit; font-size: 10px; font-weight: 700; line-height: 1; cursor: crosshair; transition: transform 120ms, background 120ms, color 120ms; }
+.px-rf-dec-port--b { --dec-port: var(--px-rf-dec-b); }
+.px-rf-dec-port:hover, .px-rf-dec-port:focus-visible { outline: none; transform: scale(1.2); background: var(--dec-port); color: #fff; }
+.px-rf-dec-port--took { background: var(--dec-port); color: #fff; }
+.px-rf-dec-port .px-ic { width: 10px; height: 10px; stroke-width: 3; }
+.px-rf-board--linking .px-rf-dec-port { opacity: .4; }
+/* its details: each path tinted with its own ink */
+.px-rf-dpath--a, .px-rf-dgo--a { --dec-port: var(--px-rf-dec-a); }
+.px-rf-dpath--b, .px-rf-dgo--b { --dec-port: var(--px-rf-dec-b); }
+.px-rf-dpath .px-rf-sec-head { align-items: center; }
+.px-rf-dpath .px-rf-n { flex: none; white-space: nowrap; }
+.px-rf-dpath-badge { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--dec-port); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
+.px-rf-dpath-badge .px-ic { width: 10px; height: 10px; stroke-width: 3; }
+.px-rf-dpath-label { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--px-text); }
+.px-rf-dpath-label:hover { border-color: var(--px-border); }
+.px-rf-dpath-label:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
+.px-rf-dpath-label::placeholder { color: var(--dec-port); opacity: .8; }
+.px-rf-dpath-add { display: flex; flex-direction: column; gap: 6px; }
+.px-rf-dpath-add > .px-btn { align-self: flex-start; }
+.px-rf-dpath .px-rf-empty .px-ic { width: 12px; height: 12px; vertical-align: -2px; }
+.px-rf-ddecide { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.px-rf-dgo { display: inline-flex; align-items: center; gap: 6px; border-color: var(--dec-port); }
+.px-rf-dgo:hover { background: color-mix(in srgb, var(--dec-port) 10%, var(--px-surface)); }
+.px-rf-dec-chip { border-color: var(--px-border); background: var(--px-surface-2); color: var(--px-text); }
+.px-rf-dec-chip .px-ic { width: 12px; height: 12px; }
 /* The critical path. A flagged project glows (and wears a bolt); every project before it glows
    more softly, and the links between them glow along their length. A flagged outcome glows
    too, with the arrows into it and its arrow into the vision. Breathing like the vision's

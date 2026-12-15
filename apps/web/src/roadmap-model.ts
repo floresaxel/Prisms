@@ -19,10 +19,18 @@
  */
 import {
   buildEdgeIndex,
+  buildTreeIndex,
+  childrenOf,
+  DECISION_BRANCHES,
+  descendantsOf,
   evaluateRoadmapMilestones,
+  isArchivedProject,
   projectReopenedAt,
+  readRoadmapDecisions,
+  type DecisionBranch,
   type Edge,
   type Node,
+  type RoadmapDecision,
   type RoadmapMilestone,
   type StepsByTask,
   type TreeIndex,
@@ -63,6 +71,23 @@ export interface RoadmapMilestoneModel {
   readonly milestone: RoadmapMilestone;
 }
 
+/** One Roadmap Decision (status/decisions in core) as it stands on the live roadmap. */
+export interface RoadmapDecisionModel {
+  readonly id: string;
+  readonly decision: RoadmapDecision;
+  readonly question: string;
+  /** Live projects leading into it, in roadmap order. */
+  readonly fromIds: readonly string[];
+  /** Each path's label and the live projects it starts with. */
+  readonly a: { readonly label: string; readonly ids: readonly string[] };
+  readonly b: { readonly label: string; readonly ids: readonly string[] };
+  /** Live projects that point back to it. */
+  readonly backIds: readonly string[];
+  readonly chosen: DecisionBranch | null;
+  /** 0-based step it stands in: one after its origin. */
+  readonly step: number;
+}
+
 export interface RoadmapProject {
   readonly node: Node;
   /** The project's own roll-up, and its task groups and tasks as children. */
@@ -75,6 +100,8 @@ export interface RoadmapProject {
   readonly blockedBy: readonly string[];
   /** Roadmap milestones currently blocking this project (blocking=true and unsatisfied). */
   readonly blockedByMilestones: readonly RoadmapMilestoneModel[];
+  /** Open decisions whose path this project starts (it waits on them until they are decided). */
+  readonly blockedByDecisions: readonly string[];
   /** Projects waiting on this one. */
   readonly unblocks: readonly string[];
   readonly state: ProjectState;
@@ -92,6 +119,9 @@ export interface RoadmapModel {
   /** Roadmap milestones defined on this roadmap, in order. */
   readonly milestones: readonly RoadmapMilestoneModel[];
   readonly milestoneById: ReadonlyMap<string, RoadmapMilestoneModel>;
+  /** Roadmap decisions, in order. */
+  readonly decisions: readonly RoadmapDecisionModel[];
+  readonly decisionById: ReadonlyMap<string, RoadmapDecisionModel>;
   /** Linked projects by step: what has to finish before what. */
   readonly steps: readonly (readonly RoadmapProject[])[];
   /** Projects no dependency touches: they can happen any time. */
@@ -130,14 +160,31 @@ export function projectFinder(tree: TreeIndex, projectIds: { has(id: string): bo
   };
 }
 
+/**
+ * The tree without the projects a decision archived (and all under them): the roadmap
+ * screen reads the FULL tree, so an archived roadmap can still be looked at, but a path
+ * not taken is gone from its roadmap. The same index when there are none.
+ */
+function withoutArchivedProjects(tree: TreeIndex, roadmapId: string): TreeIndex {
+  const gone = childrenOf(tree, roadmapId).filter((c) => c.node_type === 'project' && isArchivedProject(c));
+  if (gone.length === 0) return tree;
+  const out = new Set<string>();
+  for (const p of gone) {
+    out.add(p.id);
+    for (const d of descendantsOf(tree, p.id)) out.add(d.id);
+  }
+  return buildTreeIndex([...tree.byId.values()].filter((n) => !out.has(n.id)));
+}
+
 export function buildRoadmapModel(
-  tree: TreeIndex,
+  fullTree: TreeIndex,
   edges: readonly Edge[],
   roadmapId: string,
   taskSteps?: StepsByTask,
 ): RoadmapModel | null {
-  const roadmap = tree.byId.get(roadmapId);
+  const roadmap = fullTree.byId.get(roadmapId);
   if (!roadmap) return null;
+  const tree = withoutArchivedProjects(fullTree, roadmapId);
   const root = buildShape(tree, roadmapId, taskSteps)!;
   const shapes = root.children.filter((c) => c.node.node_type === 'project');
   const projectIds = new Set(shapes.map((s) => s.node.id));
@@ -199,11 +246,37 @@ export function buildRoadmapModel(
     }
   }
 
+  // Decisions: each stands in a step of its own after its origin, and its paths start
+  // after it. Only live projects of this roadmap count (a path not taken is archived).
+  const decisionDefs = readRoadmapDecisions(roadmap.attributes);
+  const live = (xs: readonly string[]) => xs.filter((id) => projectIds.has(id));
+  /** Per project: the decisions whose path it starts (the taken one only, once decided). */
+  const startsOf = new Map<string, string[]>();
+  for (const d of decisionDefs)
+    for (const b of DECISION_BRANCHES) {
+      if (d.chosen && d.chosen !== b) continue;
+      for (const id of live(d[b].ids)) (startsOf.get(id) ?? startsOf.set(id, []).get(id)!).push(d.id);
+    }
+  const decisionById = new Map(decisionDefs.map((d) => [d.id, d]));
+  const decTouched = new Set<string>();
+  for (const d of decisionDefs) for (const id of [...live(d.fromIds), ...live(d.a.ids), ...live(d.b.ids), ...live(d.backIds)]) decTouched.add(id);
+
   // Step = the longest chain of prerequisites in front of a project; an SS link
   // shares its predecessor's step. A rolled-up cycle (A's task waits on B's,
   // B's on A's) is cut where it closes.
   const depth = new Map<string, number>();
   const onPath = new Set<string>();
+  const decDepth = new Map<string, number>();
+  /** A decision's step: one after the last of its origin (0 with none). */
+  const decStepOf = (id: string): number => {
+    const known = decDepth.get(id);
+    if (known !== undefined) return known;
+    const d = decisionById.get(id)!;
+    let s = 0;
+    for (const f of live(d.fromIds)) if (!onPath.has(f)) s = Math.max(s, stepOf(f) + 1);
+    decDepth.set(id, s);
+    return s;
+  };
   const stepOf = (id: string): number => {
     const known = depth.get(id);
     if (known !== undefined) return known;
@@ -211,6 +284,7 @@ export function buildRoadmapModel(
     let d = 0;
     for (const p of waits.get(id) ?? []) if (!onPath.has(p)) d = Math.max(d, stepOf(p) + (kindOf(p, id) === 'SS' ? 0 : 1));
     for (const p of msPrev.get(id) ?? []) if (!onPath.has(p)) d = Math.max(d, stepOf(p) + 1);
+    for (const dec of startsOf.get(id) ?? []) d = Math.max(d, decStepOf(dec) + 1);
     onPath.delete(id);
     depth.set(id, d);
     return d;
@@ -226,10 +300,12 @@ export function buildRoadmapModel(
     const blockedByMilestones = (msEval.blockingByProjectId.get(id) ?? [])
       .map((m) => milestoneById.get(m.id))
       .filter((m): m is RoadmapMilestoneModel => m !== undefined);
-    const linked = waitsOn.length > 0 || (unblocks.get(id)?.size ?? 0) > 0 || msTouched.has(id);
+    const linked = waitsOn.length > 0 || (unblocks.get(id)?.size ?? 0) > 0 || msTouched.has(id) || decTouched.has(id);
+    // a path waits on its decision until it is decided
+    const blockedByDecisions = (startsOf.get(id) ?? []).filter((dec) => !decisionById.get(dec)!.chosen);
     const state: ProjectState = finished.get(id)
       ? 'done'
-      : blockedBy.length > 0 || blockedByMilestones.length > 0
+      : blockedBy.length > 0 || blockedByMilestones.length > 0 || blockedByDecisions.length > 0
         ? 'blocked'
         : shape.tasks - shape.openTasks > 0
           ? 'progress'
@@ -241,6 +317,7 @@ export function buildRoadmapModel(
       waitsOn,
       blockedBy,
       blockedByMilestones,
+      blockedByDecisions,
       unblocks: inOrder(unblocks.get(id)),
       state,
       step: linked ? stepOf(id) : null,
@@ -249,6 +326,18 @@ export function buildRoadmapModel(
 
   const steps: RoadmapProject[][] = [];
   for (const p of projects) if (p.step !== null) (steps[p.step] ??= []).push(p);
+
+  const decisions: RoadmapDecisionModel[] = decisionDefs.map((d) => ({
+    id: d.id,
+    decision: d,
+    question: d.question,
+    fromIds: inOrder(new Set(live(d.fromIds))),
+    a: { label: d.a.label, ids: inOrder(new Set(live(d.a.ids))) },
+    b: { label: d.b.label, ids: inOrder(new Set(live(d.b.ids))) },
+    backIds: inOrder(new Set(live(d.backIds))),
+    chosen: d.chosen,
+    step: decStepOf(d.id),
+  }));
 
   const links: RoadmapLink[] = projects.flatMap((p) =>
     p.waitsOn.map((from) => {
@@ -265,6 +354,8 @@ export function buildRoadmapModel(
     byId: new Map(projects.map((p) => [p.node.id, p])),
     milestones,
     milestoneById,
+    decisions,
+    decisionById: new Map(decisions.map((d) => [d.id, d])),
     steps: steps.filter(Boolean),
     free: projects.filter((p) => p.step === null),
     links,

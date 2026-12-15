@@ -178,13 +178,18 @@ const NONE_HIDDEN: ReadonlySet<string> = new Set();
  * Free (no allocation) while no roadmap is archived.
  */
 function archivedNodeIds(rows: readonly Row[]): ReadonlySet<string> {
+  // (a project a roadmap decision set aside is archived the same way, by the same key)
   const marked = rows.some(
-    (r) => r['node_type'] === 'roadmap' && r['deleted_at'] == null && JSON.stringify(r['attributes'] ?? '').includes(ROADMAP_ARCHIVED_KEY),
+    (r) =>
+      (r['node_type'] === 'roadmap' || r['node_type'] === 'project') &&
+      r['deleted_at'] == null &&
+      JSON.stringify(r['attributes'] ?? '').includes(ROADMAP_ARCHIVED_KEY),
   );
   if (!marked) return NONE_HIDDEN;
   const nodes = rows.map((r) => {
     const n = toNode(r);
-    return { id: n.id, parent_id: n.parent_id, node_type: n.node_type, attributes: n.node_type === 'roadmap' ? n.attributes : {}, deleted_at: n.deleted_at };
+    const keep = n.node_type === 'roadmap' || n.node_type === 'project';
+    return { id: n.id, parent_id: n.parent_id, node_type: n.node_type, attributes: keep ? n.attributes : {}, deleted_at: n.deleted_at };
   });
   const out = archivedSubtreeIds(nodes);
   // the archived roadmaps themselves too: no picker offers a roadmap to add work to that nobody would see

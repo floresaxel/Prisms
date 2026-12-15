@@ -17,17 +17,24 @@ import {
   bucketDate,
   buildTreeIndex,
   currentRoadmapOf,
+  decisionArchiver,
   expiredRoadmapIds,
   initialSortOrder,
+  isArchivedProject,
   isArchivedRoadmap,
   isExpiredRoadmap,
   normalizeJournalTags,
+  projectArchivedBy,
+  readRoadmapDecisions,
   resolveAdjustFields,
   sortOrderBetween,
   withCurrentRoadmap,
+  withProjectArchived,
   withRoadmapArchived,
+  withRoadmapDecisions,
   withRoadmapExpiry,
   withRoadmapRestored,
+  type DecisionBranch,
   type IsoDate,
   type Node,
 } from '@prisms/core';
@@ -214,6 +221,66 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       const due = expiredRoadmapIds(await mergedNodes(), await today());
       for (const id of due) await archiveRoadmap(id);
       return due;
+    },
+    /**
+     * Decide roadmap decision `decisionId` (status/decisions.ts): go with path `chosen`,
+     * and archive `losing` — the projects only the other path reaches, worked out by
+     * the caller from the roadmap's links (decisionLosers). Each leaves the roadmap and
+     * every list with all it holds; a timer running under one stops now. The decision
+     * remembers what it archived, so reopening it brings exactly that back.
+     */
+    async decideRoadmapDecision(roadmapId: string, decisionId: string, chosen: DecisionBranch, losing: readonly string[]): Promise<void> {
+      const at = iso(ctx);
+      const nodes = await mergedNodes();
+      const roadmap = nodes.find((n) => n.id === roadmapId && n.deleted_at === null);
+      if (!roadmap || roadmap.node_type !== 'roadmap') return;
+      const decisions = readRoadmapDecisions(roadmap.attributes);
+      if (!decisions.some((d) => d.id === decisionId)) return;
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      const archived: string[] = [];
+      for (const id of new Set(losing)) {
+        const p = byId.get(id);
+        if (!p || p.node_type !== 'project' || p.deleted_at !== null || p.parent_id !== roadmapId || isArchivedProject(p)) continue;
+        await run('node.set_attributes', { id, attributes: withProjectArchived(p.attributes, at, decisionArchiver(decisionId)) });
+        archived.push(id);
+      }
+      await run('node.set_attributes', {
+        id: roadmapId,
+        attributes: withRoadmapDecisions(
+          roadmap.attributes,
+          decisions.map((d) => (d.id === decisionId ? { ...d, chosen, decidedAt: at, archivedIds: archived } : d)),
+        ),
+      });
+      if (archived.length === 0) return;
+      const set = new Set(archived);
+      const under = archivedSubtreeIds(nodes.map((n) => (set.has(n.id) ? { ...n, attributes: withProjectArchived(n.attributes, at) } : n)));
+      const running = (await readMergedRows(store, 'time_entries')).filter(
+        (r) => under.has(String(r['task_id'])) && r['ended_at'] == null && r['deleted_at'] == null,
+      );
+      for (const r of running) await clockOut(String(r['id']), at);
+    },
+    /**
+     * Reopen roadmap decision `decisionId`: both paths are open again, and every project
+     * deciding it archived comes back to the roadmap, unchanged.
+     */
+    async reopenRoadmapDecision(roadmapId: string, decisionId: string): Promise<void> {
+      const nodes = await mergedNodes();
+      const roadmap = nodes.find((n) => n.id === roadmapId && n.deleted_at === null);
+      if (!roadmap || roadmap.node_type !== 'roadmap') return;
+      const by = decisionArchiver(decisionId);
+      for (const p of nodes) {
+        if (p.node_type !== 'project' || p.deleted_at !== null || p.parent_id !== roadmapId || projectArchivedBy(p) !== by) continue;
+        await run('node.set_attributes', { id: p.id, attributes: withProjectArchived(p.attributes, null) });
+      }
+      const decisions = readRoadmapDecisions(roadmap.attributes);
+      if (!decisions.some((d) => d.id === decisionId && d.chosen)) return;
+      await run('node.set_attributes', {
+        id: roadmapId,
+        attributes: withRoadmapDecisions(
+          roadmap.attributes,
+          decisions.map((d) => (d.id === decisionId ? { ...d, chosen: null, archivedIds: [] } : d)),
+        ),
+      });
     },
     async uncheck(taskId: string): Promise<void> {
       await run('node.uncheck', { id: taskId });
