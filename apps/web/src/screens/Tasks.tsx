@@ -9,9 +9,12 @@
  *   • By date — one long list, newest first, under a mode picker: All (open, done
  *     and recently deleted) or Open (with check-off); rows pin to the top or
  *     delete (all-tasks.ts).
- *   • Completed — every finished task, newest first by day; the tick reopens.
- *   • Recently deleted — the last 30 days' deletions, each with Restore
- *     (`node.restore`); it holds the lazy `history` stream open while shown.
+ *   • Closed — what is no longer open, behind a Completed | Recently deleted |
+ *     Archived picker at the tab row's end:
+ *       Completed — every finished task, newest first by day; the tick reopens.
+ *       Recently deleted — the last 30 days' deletions, each with Restore
+ *       (`node.restore`); it holds the lazy `history` stream open while shown.
+ *       Archived — the tasks of archived roadmaps (only while there are any).
  * An Inbox row can be checked off without promoting it first: a dialog asks
  * whether to add it to a project and complete it, or complete it as an
  * unfocused task (no project behind it; Done today marks it so).
@@ -24,6 +27,8 @@
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+
+import { createPortal } from 'react-dom';
 
 import { usePowerSync, useStatus } from '@powersync/react';
 
@@ -228,8 +233,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
-  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'completed' | 'archived' | 'deleted'>('byproject');
-  // Archived shows only while something is (graph/archive.ts)
+  const [tab, setTab] = useState<'byproject' | 'bystatus' | 'bydate' | 'closed'>('byproject');
+  // Closed's Archived view shows only while something is (graph/archive.ts)
   const anyArchived = useArchivedNodeIds().size > 0;
   // By project portals its List | Columns toggle into the tab row's end, so that
   // slot blurs out and in with the panel rather than popping as tabs change.
@@ -314,32 +319,20 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         <button role="tab" aria-selected={tab === 'bydate'} data-testid="tasks-tab-bydate" className={`px-tab${tab === 'bydate' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bydate')}>
           <Ic name="cal" /> By date
         </button>
-        <button role="tab" aria-selected={tab === 'completed'} data-testid="tasks-tab-completed" className={`px-tab${tab === 'completed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('completed')}>
-          <Ic name="check" /> Completed
-        </button>
-        {(anyArchived || tab === 'archived') && (
-          <button role="tab" aria-selected={tab === 'archived'} data-testid="tasks-tab-archived" className={`px-tab${tab === 'archived' ? ' px-tab--on' : ''}`} onClick={() => pickTab('archived')}>
-            <Ic name="archive" /> Archived
-          </button>
-        )}
-        <button role="tab" aria-selected={tab === 'deleted'} data-testid="tasks-tab-deleted" className={`px-tab${tab === 'deleted' ? ' px-tab--on' : ''}`} onClick={() => pickTab('deleted')}>
-          <Ic name="trash" /> Recently deleted
+        <button role="tab" aria-selected={tab === 'closed'} data-testid="tasks-tab-closed" className={`px-tab${tab === 'closed' ? ' px-tab--on' : ''}`} onClick={() => pickTab('closed')}>
+          <Ic name="archive" /> Closed
         </button>
       </div>
-        {/* By project's List | Columns toggle lands here, beside the tabs */}
+        {/* By project's List | Columns toggle and Closed's Completed | Recently deleted | Archived land here, beside the tabs */}
         <div ref={tabsEndSlot} className="px-tabs-end" />
       </div>
       </div>
 
       <div ref={panelRef} role="tabpanel" style={tab === 'byproject' ? undefined : { maxWidth: 900 }}>
-        {tab === 'completed' ? (
-          <CompletedPanel commands={commands} detail={detail} />
+        {tab === 'closed' ? (
+          <ClosedPanel commands={commands} detail={detail} now={now} anyArchived={anyArchived} toolbarSlot={tabsEnd} />
         ) : tab === 'bydate' ? (
           <ByDatePanel commands={commands} detail={detail} running={running} blockedIds={blockedIds} onCompleteCapture={setCompleting} />
-        ) : tab === 'deleted' ? (
-          <DeletedPanel commands={commands} now={now} />
-        ) : tab === 'archived' ? (
-          <ArchivedPanel commands={commands} />
         ) : tab === 'byproject' ? (
           <TasksByProjectView
             tree={tree}
@@ -482,8 +475,78 @@ function byDay<T>(items: readonly T[], isoOf: (item: T) => string, nowMs: number
   return out;
 }
 
+type ClosedView = 'completed' | 'deleted' | 'archived';
+const CLOSED_VIEWS: readonly { key: ClosedView; label: string; icon: 'check' | 'trash' | 'archive' }[] = [
+  { key: 'completed', label: 'Completed', icon: 'check' },
+  { key: 'deleted', label: 'Recently deleted', icon: 'trash' },
+  { key: 'archived', label: 'Archived', icon: 'archive' },
+];
+const CLOSED_VIEW_KEY = 'prisms.tasks.closed-view';
+
+function readClosedView(): ClosedView {
+  try {
+    const v = localStorage.getItem(CLOSED_VIEW_KEY);
+    return CLOSED_VIEWS.some((c) => c.key === v) ? (v as ClosedView) : 'completed';
+  } catch {
+    return 'completed';
+  }
+}
+
 /**
- * Tasks › Completed: every finished task and capture, newest first, under a
+ * Tasks › Closed: everything no longer open, one view at a time — Completed,
+ * Recently deleted, or Archived (offered only while something is archived). The
+ * picker rides at the tab row's end, where By project keeps its List | Columns,
+ * and the last pick is remembered on this device.
+ */
+function ClosedPanel({ commands, detail, now, anyArchived, toolbarSlot }: { commands: PrismsCommands; detail: TaskDetailApi; now: Instant; anyArchived: boolean; toolbarSlot: HTMLElement | null }) {
+  const [view, setView] = useState<ClosedView>(readClosedView);
+  const [bodyRef, swap] = useTabSwap();
+  const pick = (v: ClosedView) => {
+    if (v === view) return;
+    swap(() => setView(v));
+    try {
+      localStorage.setItem(CLOSED_VIEW_KEY, v);
+    } catch {
+      /* private mode: the choice just isn't remembered */
+    }
+  };
+  const picker = (
+    <div className="px-byproj-bar" data-testid="closed-toolbar">
+      <div className="px-byproj-views" role="group" aria-label="Closed tasks">
+        {CLOSED_VIEWS.filter((c) => c.key !== 'archived' || anyArchived || view === 'archived').map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            className={`px-byproj-vbtn${view === c.key ? ' px-byproj-vbtn--on' : ''}`}
+            data-testid={`closed-view-${c.key}`}
+            aria-pressed={view === c.key}
+            onClick={() => pick(c.key)}
+          >
+            <Ic name={c.icon} />
+            <span>{c.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div data-testid="closed" data-view={view}>
+      {toolbarSlot ? createPortal(picker, toolbarSlot) : picker}
+      <div ref={bodyRef}>
+        {view === 'completed' ? (
+          <CompletedPanel commands={commands} detail={detail} />
+        ) : view === 'deleted' ? (
+          <DeletedPanel commands={commands} now={now} />
+        ) : (
+          <ArchivedPanel commands={commands} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Tasks › Closed › Completed: every finished task and capture, newest first, under a
  * heading per day. The green tick reopens one; the rest of the row opens its
  * details card, like everywhere else.
  */
@@ -710,7 +773,7 @@ function useFitByDateHeight(anchorRef: RefObject<HTMLDivElement | null>, layoutK
 }
 
 /**
- * Tasks › Recently deleted: what was deleted in the last RECENTLY_DELETED_DAYS,
+ * Tasks › Closed › Recently deleted: what was deleted in the last RECENTLY_DELETED_DAYS,
  * newest first, each with Restore. Deleted rows only reach this device through
  * the lazy `history` stream, so the panel holds it open while it shows (and lets
  * it go — PowerSync's TTL evicts the rows later — when you leave). Rows already
@@ -778,7 +841,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
 }
 
 /**
- * Tasks › Archived: the tasks of archived roadmaps (archive-lists.ts), a section per
+ * Tasks › Closed › Archived: the tasks of archived roadmaps (archive-lists.ts), a section per
  * roadmap with Restore. They are out of every other list and picker until then, so
  * the rows here only say what they were — nothing to check off or clock into.
  */

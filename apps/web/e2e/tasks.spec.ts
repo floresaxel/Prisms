@@ -530,7 +530,7 @@ test('substeps: a synced step renders, and a UI-added + toggled step survives re
   await expect(panel2.getByText('Cut tubing to length')).toBeVisible();
 });
 
-test('Completed lists finished tasks (the tick reopens); Recently deleted restores a task with its steps', async ({ page }) => {
+test('Closed › Completed lists finished tasks (the tick reopens); Closed › Recently deleted restores a task with its steps', async ({ page }) => {
   await register(page, 'archive');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), done: randomUUID(), doomed: randomUUID(), step: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -552,8 +552,9 @@ test('Completed lists finished tasks (the tick reopens); Recently deleted restor
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toBeVisible({ timeout: 30_000 });
 
-  // ── Completed: the finished task, under Today, with its project; the tick reopens it ──
-  await page.getByTestId('tasks-tab-completed').click();
+  // ── Closed › Completed: the finished task, under Today, with its project; the tick reopens it ──
+  await page.getByTestId('tasks-tab-closed').click();
+  await page.getByTestId('closed-view-completed').click();
   const done = page.getByTestId(`completed-${ids.done}`);
   await expect(done).toBeVisible({ timeout: 30_000 });
   await expect(done).toContainText('Garden');
@@ -568,8 +569,9 @@ test('Completed lists finished tasks (the tick reopens); Recently deleted restor
   await page.getByTestId('td-delete-confirm').click();
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toHaveCount(0);
 
-  // ── …it waits in Recently deleted; Restore brings it back with its step ──
-  await page.getByTestId('tasks-tab-deleted').click();
+  // ── …it waits in Closed › Recently deleted; Restore brings it back with its step ──
+  await page.getByTestId('tasks-tab-closed').click();
+  await page.getByTestId('closed-view-deleted').click();
   const gone = page.getByTestId(`deleted-${ids.doomed}`);
   await expect(gone).toBeVisible({ timeout: 30_000 });
   await expect(gone).toContainText('Garden');
