@@ -46,9 +46,8 @@ export function GlassToast({ className, children, ...rest }: HTMLAttributes<HTML
     add('feColorMatrix', { in: 'db', type: 'matrix', values: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0', result: 'cb' });
     add('feComposite', { in: 'cr', in2: 'cg', operator: 'arithmetic', k2: '1', k3: '1', result: 'rg' });
     add('feComposite', { in: 'rg', in2: 'cb', operator: 'arithmetic', k2: '1', k3: '1', result: 'bent' });
-    // a hair of softening, and a little more colour, as through real glass
-    add('feGaussianBlur', { in: 'bent', stdDeviation: '0.5', result: 'soft' });
-    add('feColorMatrix', { in: 'soft', type: 'saturate', values: '1.45' });
+    // clear, with a little more colour, as through real glass
+    add('feColorMatrix', { in: 'bent', type: 'saturate', values: '1.35' });
     host.appendChild(f);
     document.body.appendChild(host);
 
