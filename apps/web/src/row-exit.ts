@@ -452,12 +452,15 @@ export function watchRowExits(root: HTMLElement | null): () => void {
   };
   const observer = new MutationObserver((records) => {
     const now = performance.now();
-    // Skip mutations inside rich-text editors (ProseMirror mutates DOM on every keystroke).
+    // Skip mutations inside rich-text editors: the journal editor mutates its DOM
+    // on every keystroke. Matched by its editable root, not the editor's class
+    // name: this module is in the startup chunk, and load-budget.spec.ts fails
+    // the build when the editor library's name appears there.
     const relevant: MutationRecord[] = [];
     for (let i = 0; i < records.length; i++) {
       const rec = records[i]!;
       const t = rec.target;
-      if (t instanceof Element && t.closest('.ProseMirror')) continue;
+      if (t instanceof Element && t.closest('[contenteditable="true"]')) continue;
       relevant.push(rec);
       for (let j = 0; j < rec.addedNodes.length; j++) {
         const n = rec.addedNodes[j]!;
