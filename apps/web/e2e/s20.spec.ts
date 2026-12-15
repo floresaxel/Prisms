@@ -71,8 +71,9 @@ test('projects: create a project, edit details & dependencies, and persist acros
   // Beta Rollout now shows as Blocked because Alpha has an open task
   await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 
-  // The details card sits over the page: close it (Escape) before picking another project
-  await page.keyboard.press('Escape');
+  // The details card sits over the page: close it before picking another project
+  // (Ok: the focus is still in the search, where Escape first shuts its list)
+  await page.getByTestId('pj-detail-done').click();
   await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
   // Cycle prevention: opening Alpha should NOT offer Beta Rollout under "Waits on"
