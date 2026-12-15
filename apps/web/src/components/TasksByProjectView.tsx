@@ -36,6 +36,7 @@ import {
 import { ProjectDot } from './ProjectDot';
 import { ScrollRows } from './ScrollRows';
 import { useTabSwap } from './tabSwap';
+import { useColumnsFit } from './useColumnsFit';
 import { useLegendLens } from './useLegendLens';
 
 export interface RowDragBindings {
@@ -160,6 +161,8 @@ export function TasksByProjectView({
   const colsRef = useRef<HTMLDivElement>(null);
   const unassignedColRef = useRef<HTMLElement>(null);
   const highlightTimer = useRef<number | null>(null);
+  // Columns: the board runs down to the page's foot, so its sideways scrollbar stays at the bottom of the window
+  const colsFit = useColumnsFit(colsRef, layout === 'horizontal');
 
   const liveProjects = useMemo(() => allLiveProjects(tree), [tree]);
   const visions = useMemo(() => visionOptionsForProjects(tree, liveProjects), [tree, liveProjects]);
@@ -512,7 +515,12 @@ export function TasksByProjectView({
               filter={filterPicker('bar')}
             />
           )}
-          <div ref={colsRef} className="px-proj-cols" data-testid="byproject-columns">
+          <div
+            ref={colsRef}
+            className={`px-proj-cols${colsFit ? ' px-proj-cols--fit' : ''}`}
+            data-testid="byproject-columns"
+            style={colsFit ? { height: colsFit.boardPx } : undefined}
+          >
             <section
               ref={unassignedColRef}
               id="byproject-col-unassigned"
@@ -536,7 +544,7 @@ export function TasksByProjectView({
                   <Ic name="pin" className={unassignedPinned ? 'px-ic px-ic--solid' : 'px-ic'} />
                 </button>
               </div>
-              <ScrollRows testId="inbox" maxRows={24} className="px-proj-col-rows">
+              <ScrollRows testId="inbox" maxRows={24} maxHeightPx={colsFit?.rowsPx} className="px-proj-col-rows">
                 {activities.length === 0 && (
                   <li className="px-trow px-muted">{hydrated ? 'Nothing unassigned.' : 'Loading…'}</li>
                 )}
@@ -572,7 +580,7 @@ export function TasksByProjectView({
                     <span className="px-proj-col-title" title={g.project.title}>{g.project.title}</span>
                     <span className="px-sec-cnt">· {g.tasks.length}</span>
                   </div>
-                  <ScrollRows testId={`project-group-${g.project.id}`} maxRows={24} className="px-proj-col-rows">
+                  <ScrollRows testId={`project-group-${g.project.id}`} maxRows={24} maxHeightPx={colsFit?.rowsPx} className="px-proj-col-rows">
                     {g.tasks.length === 0 && (
                       <li className="px-trow px-muted">
                         {isDropTarget ? 'Drop here to assign' : 'No open tasks.'}

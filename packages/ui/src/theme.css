@@ -5076,6 +5076,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
   overflow-x: auto; padding: 2px 2px 14px;
   scrollbar-width: thin;
 }
+/* fitted down to the page's foot (useColumnsFit): the sideways bar stays at the bottom of the
+   window, and each column scrolls inside its own card, so the board itself never scrolls down */
+.px-proj-cols--fit { box-sizing: border-box; overflow-y: hidden; }
 .px-proj-col {
   flex: 0 0 340px; width: 340px; min-width: 320px;
   display: flex; flex-direction: column; gap: 6px;
