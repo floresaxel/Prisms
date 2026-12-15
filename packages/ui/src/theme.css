@@ -5470,6 +5470,8 @@ textarea.px-pjf-inp--area { display: block; height: auto; min-height: 62px; padd
 .px-pjf-hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--px-faint); }
 .px-pjf-hint--in { display: flex; align-items: center; height: 38px; }
 .px-pjf-hint--top { margin-top: -6px; max-width: 480px; }
+/* the task defaults sit in one wrapper: it keeps the section's spacing between its fields */
+.px-pjf-defs { display: flex; flex-direction: column; gap: 17px; }
 .px-pjf-seg { display: inline-flex; width: max-content; padding: 3px; border-radius: 10px; background: var(--px-surface-2); }
 .px-pjf-seg button { height: 30px; padding: 0 18px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 14px; color: var(--px-text-dim); cursor: pointer; }
 .px-pjf-seg button:hover { color: var(--px-text); }
