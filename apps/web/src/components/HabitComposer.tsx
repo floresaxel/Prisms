@@ -11,11 +11,14 @@ import { CADENCE_SHORT, CADENCES, evenLadder, hm, modeOf, quotaTargetsOf, type C
 import { Chip, Row, Seg, Stepper } from './HabitControls';
 import { HabitPent, KIND_LABEL, LevelMark } from './HabitMarks';
 import { VisionMark } from './VisionMark';
+import { tr } from '../terms';
 
 export const KIND_ICON: Record<HabitKind, IconName> = { habit: 'pentagon', time: 'clock', skill: 'ladder' };
 const KIND_BLURB: Record<HabitKind, string> = {
   habit: 'Something you do. Check it off, or let a few minutes of practice check it off for you.',
-  time: 'Hours you put in. The timer counts them on a vision or a project.',
+  get time() {
+    return tr('Hours you put in. The timer counts them on a vision or a project.');
+  },
   skill: 'Practice hours that climb through levels toward mastery.',
 };
 const PER: Record<Cadence, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
@@ -131,7 +134,7 @@ export function HabitComposer({ open, onClose, onCreate }: {
   const name = title ? <b>{title}</b> : <b>It</b>;
   let sentence;
   if (m.kind === 'time') {
-    sentence = <>{name} is met when {hm(m.hours * 60)} {PER[m.cadence]} is clocked on <b>{node?.title ?? 'its vision'}</b>.</>;
+    sentence = <>{name} is met when {hm(m.hours * 60)} {PER[m.cadence]} is clocked on <b>{node?.title ?? tr('its vision')}</b>.</>;
   } else {
     const when = m.useTarget ? `after ${m.target} min of practice` : m.kind === 'skill' ? 'whenever you practice' : 'when you check it off';
     sentence =
@@ -204,7 +207,7 @@ export function HabitComposer({ open, onClose, onCreate }: {
         <div className="px-hb-rows">
           <Row label="For">
             {visions.length === 0 ? (
-              <span className="px-hb-note" data-testid="habit-no-vision">Habits belong to a vision. Create one on the Vision tab first.</span>
+              <span className="px-hb-note" data-testid="habit-no-vision">{tr('Habits belong to a vision. Create one on the Vision tab first.')}</span>
             ) : (
               visions.map((v) => (
                 <Chip key={v.id} pressed={vision?.id === v.id} testId={`habit-vision-${v.id}`} onClick={() => { setVisionId(v.id); set({ node: null }); }}>
@@ -220,12 +223,12 @@ export function HabitComposer({ open, onClose, onCreate }: {
                 <Stepper value={m.hours} step={0.5} min={0.5} decimals={2} unit="hours" label="hours" testId="habit-quota-hours" onChange={(hours) => set({ hours })} />
                 <Seg label="Every" value={m.cadence} testId="habit-quota-cad" options={[['day', 'a day'], ['week', 'a week'], ['month', 'a month']] as const} onChange={(cadence) => set({ cadence })} />
               </Row>
-              <Row label="Counted on" note="Time clocked on any task inside it counts. It is met by the clock, never by a check-off.">
+              <Row label="Counted on" note={tr('Time clocked on any task inside it counts. It is met by the clock, never by a check-off.')}>
                 {targets.map((t) => (
                   <Chip key={t.id} pressed={node?.id === t.id} testId={`habit-quota-node-${t.id}`} onClick={() => set({ node: t.id })}>
                     {t.whole ? <VisionMark hex={visionHex(visionColorOf(vision))} /> : <Ic name="layers" />}
                     {t.title}
-                    {t.whole && <small>whole vision</small>}
+                    {t.whole && <small>{tr('whole vision')}</small>}
                   </Chip>
                 ))}
               </Row>

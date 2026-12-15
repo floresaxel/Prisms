@@ -66,6 +66,7 @@ import {
   type WebLayout,
   type WebModel,
 } from '../project-web';
+import { tr } from '../terms';
 
 export interface ProjectWebProps {
   ctx: CommandContext;
@@ -681,7 +682,7 @@ export function ProjectWeb({
   if (!selectedProject || !model || !layout || !anim) {
     return (
       <div className="px-web-empty" data-testid="project-web-empty">
-        <p className="px-muted">No projects yet. Create a project in Plan or Tasks to explore its Web.</p>
+        <p className="px-muted">{tr('No projects yet. Create a project in Plan or Tasks to explore its Web.')}</p>
       </div>
     );
   }
@@ -742,8 +743,8 @@ export function ProjectWeb({
       <div className="px-web-bar">
         <div className="px-web-bar-l">
           {projectId === null && projects.length > 1 ? (
-            <div className="px-web-project-pills" data-testid="web-project-pills" aria-label="Choose project web">
-              <span className="px-web-scope-hint">All projects — viewing:</span>
+            <div className="px-web-project-pills" data-testid="web-project-pills" aria-label={tr('Choose project web')}>
+              <span className="px-web-scope-hint">{tr('All projects — viewing:')}</span>
               {projects.map((p) => {
                 const active = p.id === selectedProject.id;
                 return (
@@ -762,7 +763,7 @@ export function ProjectWeb({
             </div>
           ) : (
             <span className="px-web-summary" data-testid="web-summary">
-              <strong>{selectedProject.title}</strong> · {model.outcomes.length} outcomes · {model.tasks.length} tasks
+              <strong>{selectedProject.title}</strong> · {model.outcomes.length} {tr('outcomes ·')} {model.tasks.length} tasks
             </span>
           )}
 
@@ -783,8 +784,8 @@ export function ProjectWeb({
                 ref={newOutcomeInputRef}
                 type="text"
                 className="px-web-input"
-                placeholder="Outcome name…"
-                aria-label="New outcome name"
+                placeholder={tr('Outcome name…')}
+                aria-label={tr('New outcome name')}
                 data-testid="web-outcome-input"
                 value={newOutcomeName}
                 onChange={(e) => setNewOutcomeName(e.target.value)}
@@ -816,7 +817,7 @@ export function ProjectWeb({
               data-testid="web-add-outcome-btn"
               onClick={openOutcomeComposer}
             >
-              <Ic name="plus" size={12} /> Outcome
+              <Ic name="plus" size={12} /> {tr('Outcome')}
             </button>
           )}
 
@@ -824,8 +825,8 @@ export function ProjectWeb({
             <input
               type="text"
               className="px-web-input"
-              placeholder="New task…"
-              aria-label="New task title"
+              placeholder={tr('New task…')}
+              aria-label={tr('New task title')}
               data-testid="web-new-task-input"
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
@@ -833,7 +834,7 @@ export function ProjectWeb({
             {model.outcomes.length > 0 && (
               <select
                 className="px-web-select"
-                aria-label="Assign task to outcome"
+                aria-label={tr('Assign task to outcome')}
                 data-testid="web-new-task-outcome"
                 value={newTaskOutcomeId}
                 onChange={(e) => setNewTaskOutcomeId(e.target.value)}
@@ -847,7 +848,7 @@ export function ProjectWeb({
               </select>
             )}
             <button type="submit" className="px-btn px-btn--sm" data-testid="web-new-task-submit">
-              Add task
+              {tr('Add task')}
             </button>
           </form>
 
@@ -887,7 +888,7 @@ export function ProjectWeb({
           {activeLinkingOutcome && (
             <div className="px-web-mode-banner" data-testid="web-link-mode-banner">
               <span>
-                Click tasks on the web to link or unlink with <strong>{activeLinkingOutcome.name}</strong>.
+                {tr('Click tasks on the web to link or unlink with')} <strong>{activeLinkingOutcome.name}</strong>.
               </span>
               <button type="button" className="px-btn px-btn--sm" onClick={() => setLinkingOutcomeId(null)}>
                 Done
@@ -897,7 +898,7 @@ export function ProjectWeb({
           {activeBlockerSource && (
             <div className="px-web-mode-banner" data-testid="web-blocker-mode-banner">
               <span>
-                Select the task that <strong>{activeBlockerSource.title}</strong> blocks.
+                {tr('Select the task that')} <strong>{activeBlockerSource.title}</strong> blocks.
               </span>
               <button type="button" className="px-btn px-btn--sm" onClick={() => setBlockerSourceId(null)}>
                 Cancel
@@ -967,7 +968,7 @@ export function ProjectWeb({
                   textAnchor="middle"
                   className="px-web-ring-label"
                 >
-                  OUTCOMES RING
+                  {tr('OUTCOMES RING')}
                 </text>
 
                 {/* Outer Task Sub-rings (Topological Layers) */}
@@ -985,7 +986,7 @@ export function ProjectWeb({
                       textAnchor="middle"
                       className="px-web-ring-label"
                     >
-                      {idx === 0 ? 'TASKS RING' : `BLOCKED SUB-RING ${idx + 1}`}
+                      {idx === 0 ? tr('TASKS RING') : `BLOCKED SUB-RING ${idx + 1}`}
                     </text>
                   </g>
                 ))}
@@ -1138,7 +1139,7 @@ export function ProjectWeb({
                       openOutcomeComposer();
                     }}
                   >
-                    + Outcome
+                    {tr('+ Outcome')}
                   </button>
                 </div>
               </div>
@@ -1175,7 +1176,7 @@ export function ProjectWeb({
                     }}
                   >
                     <div className="px-web-outcome-head">
-                      <span className="px-web-outcome-eyebrow">OUTCOME</span>
+                      <span className="px-web-outcome-eyebrow">{tr('OUTCOME')}</span>
                       <span className="px-web-outcome-count">{linkedCount}</span>
                     </div>
 
@@ -1183,7 +1184,7 @@ export function ProjectWeb({
                       <input
                         type="text"
                         className="px-web-outcome-edit"
-                        aria-label="Rename outcome"
+                        aria-label={tr('Rename outcome')}
                         data-testid={`web-outcome-rename-input-${outcome.id}`}
                         autoFocus
                         value={editingOutcomeText}
@@ -1230,7 +1231,7 @@ export function ProjectWeb({
                         }
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {isLinking ? 'Linking…' : 'Link tasks'}
+                        {isLinking ? 'Linking…' : tr('Link tasks')}
                       </button>
                     </div>
                   </div>
@@ -1330,8 +1331,8 @@ export function ProjectWeb({
                           <button
                             type="button"
                             className="px-web-mini-port"
-                            title="Drag onto an outcome to link"
-                            aria-label={`Assign ${task.title} to an outcome`}
+                            title={tr('Drag onto an outcome to link')}
+                            aria-label={`Assign ${task.title}${tr(' to an outcome')}`}
                             data-testid={`web-task-outcome-handle-${task.id}`}
                             onPointerDown={(e) =>
                               beginDrag(e, { kind: 'task-to-outcome', taskId: task.id })
@@ -1344,7 +1345,7 @@ export function ProjectWeb({
                         <button
                           type="button"
                           className={`px-web-mini-port${isBlockerSource ? ' active' : ''}`}
-                          title="Drag onto another task (or click, then click target) to add blocker"
+                          title={tr('Drag onto another task (or click, then click target) to add blocker')}
                           aria-label={`Add blocker from ${task.title}`}
                           data-testid={`web-task-block-${task.id}`}
                           onPointerDown={(e) =>
@@ -1396,16 +1397,16 @@ export function ProjectWeb({
             />
           ) : (
             <div className="px-web-insp-pane" data-testid="web-insp-project">
-              <div className="px-web-insp-eyebrow">PROJECT WEB</div>
+              <div className="px-web-insp-eyebrow">{tr('PROJECT WEB')}</div>
               <h3 className="px-web-insp-title">{selectedProject.title}</h3>
               <p className="px-web-insp-sub">
-                {model.completedCount} of {model.totalCount} tasks done ({Math.round(model.completionPercent)}%)
+                {model.completedCount} of {model.totalCount} {tr('tasks done (')}{Math.round(model.completionPercent)}%)
               </p>
 
               {/* Outcomes summary */}
               <div className="px-web-insp-sec">
                 <div className="px-web-insp-sec-head">
-                  <span>Inner ring · Outcomes ({model.outcomes.length})</span>
+                  <span>{tr('Inner ring · Outcomes (')}{model.outcomes.length})</span>
                   <button
                     type="button"
                     className="px-web-text-btn"
@@ -1416,7 +1417,7 @@ export function ProjectWeb({
                 </div>
                 {model.outcomes.length === 0 ? (
                   <p className="px-muted px-web-help">
-                    Add outcomes to form the inner ring, then link project tasks onto each outcome.
+                    {tr('Add outcomes to form the inner ring, then link project tasks onto each outcome.')}
                   </p>
                 ) : (
                   <ul className="px-web-insp-list">
@@ -1446,7 +1447,7 @@ export function ProjectWeb({
               {unlinkedTasks.length > 0 && model.outcomes.length > 0 && (
                 <div className="px-web-insp-sec">
                   <div className="px-web-insp-sec-head">
-                    <span>Unlinked tasks ({unlinkedTasks.length})</span>
+                    <span>{tr('Unlinked tasks (')}{unlinkedTasks.length})</span>
                   </div>
                   <ul className="px-web-insp-list">
                     {unlinkedTasks.map((t) => (
@@ -1460,7 +1461,7 @@ export function ProjectWeb({
                         </button>
                         <select
                           className="px-web-select compact"
-                          aria-label={`Assign ${t.title} to outcome`}
+                          aria-label={`Assign ${t.title}${tr(' to outcome')}`}
                           data-testid={`web-unlinked-assign-${t.id}`}
                           value=""
                           onChange={(e) => {
@@ -1483,18 +1484,18 @@ export function ProjectWeb({
               {/* Task-to-task blockers */}
               <div className="px-web-insp-sec">
                 <div className="px-web-insp-sec-head">
-                  <span>Task blockers ({model.edges.length})</span>
+                  <span>{tr('Task blockers (')}{model.edges.length})</span>
                 </div>
                 {model.tasks.length >= 2 && (
                   <form className="px-web-blocker-form" onSubmit={onInspAddBlocker} data-testid="web-blocker-form">
                     <select
                       className="px-web-select"
-                      aria-label="Blocker task"
+                      aria-label={tr('Blocker task')}
                       data-testid="web-blocker-pred"
                       value={blockerPredId}
                       onChange={(e) => setBlockerPredId(e.target.value)}
                     >
-                      <option value="">Blocker task…</option>
+                      <option value="">{tr('Blocker task…')}</option>
                       {model.tasks.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.title}
@@ -1504,12 +1505,12 @@ export function ProjectWeb({
                     <span className="px-web-blocker-arrow-txt">blocks</span>
                     <select
                       className="px-web-select"
-                      aria-label="Blocked task"
+                      aria-label={tr('Blocked task')}
                       data-testid="web-blocker-succ"
                       value={blockerSuccId}
                       onChange={(e) => setBlockerSuccId(e.target.value)}
                     >
-                      <option value="">Target task…</option>
+                      <option value="">{tr('Target task…')}</option>
                       {model.tasks
                         .filter((t) => t.id !== blockerPredId)
                         .map((t) => (
@@ -1559,7 +1560,7 @@ export function ProjectWeb({
                   </ul>
                 ) : (
                   <p className="px-muted px-web-help">
-                    Drag “Blocks →” between tasks (or link above) to add dependencies and reorganize the web.
+                    {tr('Drag “Blocks →” between tasks (or link above) to add dependencies and reorganize the web.')}
                   </p>
                 )}
               </div>
@@ -1628,7 +1629,7 @@ function OutcomeInspector({
   return (
     <div className="px-web-insp-pane" data-testid="web-insp-outcome">
       <div className="px-web-insp-top">
-        <span className="px-web-insp-eyebrow">OUTCOME</span>
+        <span className="px-web-insp-eyebrow">{tr('OUTCOME')}</span>
         <button type="button" className="px-web-text-btn" onClick={onBackToProject}>
           Overview
         </button>
@@ -1682,7 +1683,7 @@ function OutcomeInspector({
 
       <div className="px-web-insp-sec">
         <div className="px-web-insp-sec-head">
-          <span>Tasks linked ({linked.length})</span>
+          <span>{tr('Tasks linked (')}{linked.length})</span>
           <button
             type="button"
             className={`px-web-pill compact${linkingActive ? ' active' : ''}`}
@@ -1701,8 +1702,8 @@ function OutcomeInspector({
           <input
             type="text"
             className="px-web-input"
-            placeholder="New task in outcome…"
-            aria-label="New task in this outcome"
+            placeholder={tr('New task in outcome…')}
+            aria-label={tr('New task in this outcome')}
             data-testid="web-insp-outcome-new-task"
             value={taskTitleInput}
             onChange={(e) => onTaskTitleChange(e.target.value)}
@@ -1732,7 +1733,7 @@ function OutcomeInspector({
                   <button
                     type="button"
                     className="px-web-text-btn"
-                    title="Open task details"
+                    title={tr('Open task details')}
                     onClick={() => onOpenTask(t.id)}
                   >
                     Open
@@ -1742,14 +1743,14 @@ function OutcomeInspector({
             })}
           </ul>
         ) : (
-          <p className="px-muted px-web-help">No tasks in this project yet.</p>
+          <p className="px-muted px-web-help">{tr('No tasks in this project yet.')}</p>
         )}
       </div>
 
       <div className="px-web-insp-danger">
         {confirmDelete ? (
           <div className="px-web-confirm-row">
-            <span>Remove outcome and unlink its tasks?</span>
+            <span>{tr('Remove outcome and unlink its tasks?')}</span>
             <div className="px-web-confirm-btns">
               <button
                 type="button"
@@ -1771,7 +1772,7 @@ function OutcomeInspector({
             data-testid="web-insp-outcome-delete"
             onClick={onRequestDelete}
           >
-            Delete outcome
+            {tr('Delete outcome')}
           </button>
         )}
       </div>

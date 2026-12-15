@@ -27,6 +27,7 @@
  */
 import { ancestorsOf, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
 import type { BlockedTask, MyDayItem } from '@prisms/ui';
+import { tr } from './terms';
 
 export type MyDayListKey = 'available' | 'started' | 'blocked' | 'bottlenecks' | 'overdue';
 
@@ -43,9 +44,13 @@ export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
 
 const EMPTY: Record<MyDayListKey, string> = {
   available: 'Nothing available — everything is done, blocked, or filtered out.',
-  started: 'Nothing started — clock into a task or tick off one of its steps.',
+  get started() {
+    return tr('Nothing started — clock into a task or tick off one of its steps.');
+  },
   blocked: 'Nothing blocked.',
-  bottlenecks: 'No task is holding up another.',
+  get bottlenecks() {
+    return tr('No task is holding up another.');
+  },
   overdue: 'Nothing overdue.',
 };
 

@@ -42,6 +42,7 @@ import { RunMark } from './RunMark';
 import { useTaskDetail } from './TaskDetail';
 import { useTimers } from './Timers';
 import { useSecondClock } from './useSecondClock';
+import { tr } from '../terms';
 
 /** How long the shrink-out takes (the `.px-timer-pill` transition) — the pill stays mounted this long after it starts leaving. */
 export const PILL_EXIT_MS = 260;
@@ -234,16 +235,16 @@ export function GlobalTimer() {
                 className="px-timer-menu-open"
                 role="menuitem"
                 data-testid={`timer-menu-open-${t.entry.task_id}`}
-                title={t.task?.title || 'Open task details'} // the whole title: the row cuts it short
+                title={t.task?.title || tr('Open task details')} // the whole title: the row cuts it short
                 onClick={() => openTask(t.entry.task_id)}
               >
-                <span className="px-timer-menu-title">{t.task?.title ?? 'Unknown task'}</span>
+                <span className="px-timer-menu-title">{t.task?.title ?? tr('Unknown task')}</span>
                 <span className="px-timer-menu-elapsed" data-testid={`timer-menu-elapsed-${t.entry.task_id}`}>{formatElapsed(t.elapsedMs)}</span>
               </button>
               <button
                 className="px-timer-menu-stop"
                 data-testid={`timer-menu-stop-${t.entry.task_id}`}
-                aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
+                aria-label={`Clock out of ${t.task?.title ?? tr('this task')}`}
                 onClick={() => void clockOut([t])}
               >
                 <Ic name="stop" />
@@ -277,7 +278,7 @@ function RunBody({
   const leadBody = (
     <>
       <RunMark tone="white" shape="pentagon" testId={id('timer-mark')} />
-      <span className="px-timer-pill-task">{lead.task?.title ?? 'Unknown task'}</span>
+      <span className="px-timer-pill-task">{lead.task?.title ?? tr('Unknown task')}</span>
       {others > 0 && <span className="px-timer-pill-more" data-testid={id('timer-more')}>+{others}</span>}
       <span className="px-timer-pill-elapsed" data-testid={id('timer-elapsed')}>{formatElapsed(lead.elapsedMs)}</span>
       {others > 0 && <Ic name="chevd" className="px-timer-caret" />}
@@ -303,7 +304,7 @@ function RunBody({
           className="px-timer-lead px-timer-lead--btn"
           data-testid={id('timer-open-task')}
           aria-haspopup="dialog"
-          title={lead.task?.title || 'Open task details'} // the whole title: the pill cuts it short
+          title={lead.task?.title || tr('Open task details')} // the whole title: the pill cuts it short
           tabIndex={ghost ? -1 : undefined}
           onClick={() => onOpenTask(lead.entry.task_id)}
         >

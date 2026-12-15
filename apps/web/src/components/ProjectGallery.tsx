@@ -23,6 +23,7 @@ import { ProjectEmblem } from './ProjectEmblem';
 import { Term } from './Term';
 import { RunningDot } from './RunningDot';
 import { VisionMark } from './VisionMark';
+import { tr } from '../terms';
 
 export type GalleryGroupMode = 'vision' | 'standing' | 'none';
 
@@ -58,7 +59,7 @@ function ProjectCard({
       : project.scheduleHealth === 'due_soon' || project.scheduleHealth === 'behind'
         ? ' px-pj-meta--warn'
         : '';
-  const crumb = [project.roadmap?.title ?? 'No roadmap', project.outcome?.name].filter(Boolean).join(' · ');
+  const crumb = [project.roadmap?.title ?? tr('No roadmap'), project.outcome?.name].filter(Boolean).join(' · ');
 
   return (
     <button
@@ -77,8 +78,8 @@ function ProjectCard({
           <span
             className="px-pj-meta px-pj-meta--over"
             data-testid={`pj-card-over-budget-${project.id}`}
-            title={`Tasks estimated ${shortMinutes(project.overBudgetMinutes)} past the strict hours budget`}
-            aria-label="Tasks estimated past the strict hours budget"
+            title={`${tr('Tasks estimated ')}${shortMinutes(project.overBudgetMinutes)} past the strict hours budget`}
+            aria-label={tr('Tasks estimated past the strict hours budget')}
           >
             <Ic name="alert" />
           </span>
@@ -91,7 +92,7 @@ function ProjectCard({
         {tagTone && <span className={`px-tag px-tag--${tagTone}`}>{STANDING_LABEL[project.standing]}</span>}
       </span>
 
-      <span className="px-pj-card-name">{project.node.title || 'Untitled project'}</span>
+      <span className="px-pj-card-name">{project.node.title || tr('Untitled project')}</span>
       {project.details.statusNote && <span className="px-pj-card-pulse">{project.details.statusNote}</span>}
       {project.details.doneWhen && (
         <span className="px-pj-card-done" title="Done when">
@@ -106,7 +107,7 @@ function ProjectCard({
         </span>
         <span className="px-pj-card-metrics">
           {project.tasks === 0 && !done ? (
-            <span>No tasks yet</span>
+            <span>{tr('No tasks yet')}</span>
           ) : (
             <>
               <b>{project.pct}%</b>
@@ -130,7 +131,7 @@ function ProjectCard({
         project.details.tags.length > 0) && (
         <span className="px-pj-card-foot">
           {project.milestones.length > 0 && (
-            <span className="px-pj-meta" title={`${doneMilestones} of ${project.milestones.length} milestones reached`}>
+            <span className="px-pj-meta" title={`${doneMilestones} of ${project.milestones.length}${tr(' milestones reached')}`}>
               <span className="px-pj-beads" aria-hidden="true">
                 {project.milestones.slice(0, 6).map((m) => (
                   <ProjectEmblem key={m.id} color={project.visionHex} pct={m.pct} standing={m.done ? 'done' : 'active'} size={9} />
@@ -203,7 +204,7 @@ export function ProjectGallery({
   if (projects.length === 0) {
     return (
       <p className="px-pj-none" data-testid="pj-gallery-empty">
-        No projects match these filters.
+        {tr('No projects match these filters.')}
       </p>
     );
   }
@@ -235,7 +236,7 @@ export function ProjectGallery({
                 <span className="px-sec-ln" />
                 {addRoadmapId && onAddInVision && (
                   <button type="button" className="px-pj-sec-add" onClick={() => onAddInVision(addRoadmapId)}>
-                    <Ic name="plus" /> Project
+                    <Ic name="plus" /> {tr('Project')}
                   </button>
                 )}
               </div>

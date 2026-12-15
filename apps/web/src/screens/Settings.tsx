@@ -36,7 +36,7 @@ import {
 import { downloadExport, downloadJournalArchive, dryRunImport, fetchExport, readImportFile, restoreImport } from '../portability';
 import { formatHour } from '../time-format';
 import { allTimezones, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
-import { LANGUAGE_PROFILES, setLanguageProfilePref, termsFor, useLanguageProfile, type LanguageProfile } from '../terms';
+import { LANGUAGE_PROFILES, setLanguageProfilePref, termsFor, useLanguageProfile, type LanguageProfile, tr } from '../terms';
 import { formatWeekNumber, setWeekFormatPref, useWeekFormatPref, WEEK_FORMATS } from '../week-format';
 
 /** A few of the words each profile uses, side by side with the others, so a pick shows what it changes. */
@@ -327,7 +327,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                 <div className="px-set-row">
                   <div className="px-set-lbl">
                     <b>Agenda snap</b>
-                    <span>The grid a dragged task snaps to on the Agenda. This device only — it applies straight away.</span>
+                    <span>{tr('The grid a dragged task snaps to on the Agenda. This device only — it applies straight away.')}</span>
                   </div>
                   <div className="px-set-ctl">
                     <div className="px-seg" role="group" aria-label="agenda snap interval" data-testid="settings-snap">
@@ -458,16 +458,16 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
                 <div className="px-set-row">
                   <div className="px-set-lbl">
-                    <b>Task due date</b>
+                    <b>{tr('Task due date')}</b>
                     <span>
-                      How a task&rsquo;s due date is written in your lists, next to its calendar icon. Each option is shown with today&rsquo;s date.
+                      {tr('How a task’s due date is written in your lists, next to its calendar icon. Each option is shown with today’s date.')}
                     </span>
                   </div>
                   <div className="px-set-ctl">
                     <select
                       className="px-select"
                       data-testid="settings-due-format"
-                      aria-label="task due date format"
+                      aria-label={tr('task due date format')}
                       value={dueFormat}
                       onChange={(e) => { setDueDateFormatPref(e.target.value); flashSaved(); }}
                     >

@@ -9,6 +9,7 @@
  * the round-trip — so the footer appears/disappears immediately, offline too.
  */
 import { Ic, useCommands, useUserSettings, type CommandContext } from '@prisms/ui';
+import { tr } from '../terms';
 
 export function BuiltIn({ ctx }: { ctx: CommandContext }) {
   const settings = useUserSettings();
@@ -23,10 +24,7 @@ export function BuiltIn({ ctx }: { ctx: CommandContext }) {
         </div>
         <div className="px-builtin-body">
           <p className="px-muted">
-            Adds a read-only <b>Day log</b> under each journal day listing that day&rsquo;s scheduled blocks and
-            completed tasks. It is generated from your existing tasks and agenda every time the page renders —
-            nothing is stored, so it always matches what the rest of the app says, and it can&rsquo;t be edited.
-            Turning it off hides it everywhere, including exports; turning it back on brings it straight back.
+            Adds a read-only <b>Day log</b> {tr('under each journal day listing that day’s scheduled blocks and completed tasks. It is generated from your existing tasks and agenda every time the page renders — nothing is stored, so it always matches what the rest of the app says, and it can’t be edited. Turning it off hides it everywhere, including exports; turning it back on brings it straight back.')}
           </p>
           <button
             type="button"

@@ -19,6 +19,7 @@ import { Bar, Flame, HabitPent, KindTag, Ladder, LevelMark, type PentState } fro
 import { useTimers } from './Timers';
 import type { BoardEntry } from './useHabitBoard';
 import { VisionMark } from './VisionMark';
+import { tr } from '../terms';
 
 const PER: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -37,7 +38,7 @@ export function dayWord(d: IsoDate, today: IsoDate): string {
 export function cadText(e: BoardEntry): string {
   const h = e.view.habit;
   const noun = PERIOD_NOUN[e.mode];
-  if (e.quota !== null) return `${hm(e.quota)} ${PER[noun]} on ${e.view.quota?.nodeTitle ?? 'its vision'}`;
+  if (e.quota !== null) return `${hm(e.quota)} ${PER[noun]} on ${e.view.quota?.nodeTitle ?? tr('its vision')}`;
   const base = e.target ? (isDailyMode(e.mode) ? `${e.target} min a day` : `${e.target} min, once ${PER[noun]}`) : `Every ${noun}`;
   if (e.kind === 'skill') return `${base}${h.mastery_target_hours ? ` · mastery at ${h.mastery_target_hours}h` : ''}`;
   return base + (h.streak_mode === 'perfect_planned' ? ' · planned sessions only' : '');
@@ -153,7 +154,7 @@ export function ClockButton({ entry, clock, iconOnly = false }: { entry: BoardEn
     );
   }
   const none = entry.kind === 'time' && tasks.length === 0;
-  const title = clock.onBreak ? 'On a break' : none ? `No open tasks in ${entry.view.quota?.nodeTitle ?? 'it'} to clock into` : 'Start the timer';
+  const title = clock.onBreak ? 'On a break' : none ? `${tr('No open tasks in ')}${entry.view.quota?.nodeTitle ?? 'it'} to clock into` : 'Start the timer';
   const pick = tasks.length > 1;
   return (
     <span className="px-menu" ref={ref}>

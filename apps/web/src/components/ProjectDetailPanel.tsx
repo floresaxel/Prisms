@@ -62,7 +62,7 @@ import { AnchorPop } from './AnchorPop';
 import { ProjectEmblem } from './ProjectEmblem';
 import { dayText, monthCells, monthTitle, parseDay, shiftMonth } from './project-detail-dates';
 import { RunMark } from './RunMark';
-import { article, lower, useTerms, type Noun, type Terms } from '../terms';
+import { article, lower, useTerms, type Noun, type Terms, tr } from '../terms';
 import { SearchPick, type SearchPickOption } from './SearchPick';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
@@ -445,7 +445,7 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
     <Modal
       open={project !== null}
       size="card"
-      label={project ? `Project details: ${project.node.title}` : 'Project details'}
+      label={project ? `${tr('Project details: ')}${project.node.title}` : tr('Project details')}
       onClose={onClose}
       className="px-pjf"
     >
@@ -669,7 +669,7 @@ function ProjectDetailBody({
       }))
       .filter((g) => g.items.length > 0);
     const orphan = portfolio.roadmaps.filter((r) => !r.parent_id || !visionById.has(r.parent_id));
-    if (orphan.length > 0) groups.push({ key: '__none', label: 'No vision', hex: null, items: orphan });
+    if (orphan.length > 0) groups.push({ key: '__none', label: tr('No vision'), hex: null, items: orphan });
     return groups;
   }, [portfolio.visions, portfolio.roadmaps, portfolio.projects, visionById]);
   const outcomes = useMemo(() => (project.roadmap ? readOutcomes(project.roadmap.attributes) : []), [project.roadmap]);
@@ -781,7 +781,7 @@ function ProjectDetailBody({
       <Field label={pd.name} htmlFor="pj-detail-title">
         <CommitField
           id="pj-detail-title"
-          label="Project name"
+          label={tr('Project name')}
           className="px-pjf-inp"
           value={project.node.title}
           placeholder={`Untitled ${projectWord}`}
@@ -819,7 +819,7 @@ function ProjectDetailBody({
             type="button"
             className="px-pjf-inp px-pjf-inp--pick"
             data-testid="pj-detail-roadmap"
-            aria-label="Roadmap"
+            aria-label={tr('Roadmap')}
             aria-haspopup="dialog"
             aria-expanded={isOpen('roadmap')}
             onClick={(e) => togglePop('roadmap', e.currentTarget)}
@@ -834,7 +834,7 @@ function ProjectDetailBody({
               type="button"
               className="px-pjf-inp px-pjf-inp--pick"
               data-testid="pj-detail-outcome"
-              aria-label="Outcome"
+              aria-label={tr('Outcome')}
               aria-haspopup="dialog"
               aria-expanded={isOpen('outcome')}
               onClick={(e) => togglePop('outcome', e.currentTarget)}
@@ -1125,7 +1125,7 @@ function ProjectDetailBody({
                     <button
                       type="button"
                       className="px-pjf-ib px-pjf-rv"
-                      aria-label={`Delete milestone ${m.title}`}
+                      aria-label={`${tr('Delete milestone ')}${m.title}`}
                       onClick={() => (m.tasks > 0 ? setConfirmMs(m.id) : run(() => commands.softDelete(m.id)))}
                     >
                       <Ic name="x" />
@@ -1158,7 +1158,7 @@ function ProjectDetailBody({
             <button
               type="button"
               className={`px-pjf-dt${msDate ? '' : ' px-pjf-dt--none'}`}
-              aria-label="Milestone target date"
+              aria-label={tr('Milestone target date')}
               aria-expanded={isOpen('msdate', 'new')}
               onClick={(e) => {
                 setMsYm((msDate ?? todayDate).slice(0, 7));
@@ -1216,8 +1216,8 @@ function ProjectDetailBody({
                       </button>
                     </>
                   ) : (
-                    <span className="px-pjf-kind" title="Linked through their tasks">
-                      via tasks
+                    <span className="px-pjf-kind" title={tr('Linked through their tasks')}>
+                      {tr('via tasks')}
                     </span>
                   )}
                 </li>
@@ -1229,7 +1229,7 @@ function ProjectDetailBody({
           <SearchPick
             options={side === 'in' ? addableBefore : addableAfter}
             placeholder={side === 'in' ? pd.addBefore : pd.addAfter}
-            label={side === 'in' ? 'Add a project this waits for' : 'Add a project this unlocks'}
+            label={side === 'in' ? tr('Add a project this waits for') : tr('Add a project this unlocks')}
             testId={side === 'in' ? 'pj-dep-add-before' : 'pj-dep-add-after'}
             nothing={`No other ${projectWord} can be linked here`}
             onPick={(id) =>
@@ -1281,7 +1281,7 @@ function ProjectDetailBody({
             label="Default location"
             className="px-pjf-inp"
             value={d.location}
-            placeholder="Set per task"
+            placeholder={tr('Set per task')}
             onCommit={(v) => patchTaskDefaults({ location: v.trim() })}
           />
         </Field>
@@ -1294,7 +1294,7 @@ function ProjectDetailBody({
           rows={2}
           className="px-pjf-inp px-pjf-inp--area"
           value={d.description}
-          placeholder="Set per task"
+          placeholder={tr('Set per task')}
           onCommit={(v) => patchTaskDefaults({ description: v.trimEnd() })}
         />
       </Field>
@@ -1537,7 +1537,7 @@ function ProjectDetailBody({
         );
       case 'roadmap':
         return (
-          <div role="listbox" aria-label="Roadmap">
+          <div role="listbox" aria-label={tr('Roadmap')}>
             {roadmapGroups.map((g) => (
               <div key={g.key} role="group" aria-label={g.label}>
                 <div className="px-pjf-pgrp">
@@ -1553,7 +1553,7 @@ function ProjectDetailBody({
         );
       case 'outcome':
         return (
-          <div role="listbox" aria-label="Outcome">
+          <div role="listbox" aria-label={tr('Outcome')}>
             {outcomes.map((o) =>
               opt(
                 o.id === project.details.outcomeId,
@@ -1656,8 +1656,8 @@ function ProjectDetailBody({
     progress: 'Progress',
     more: 'More actions',
     roadmap: `Pick ${article(lower(t.roadmap.one))}`,
-    outcome: 'Pick an outcome',
-    msdate: 'Milestone date',
+    outcome: tr('Pick an outcome'),
+    msdate: tr('Milestone date'),
     link: 'Add a link',
   };
 

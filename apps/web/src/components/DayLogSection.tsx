@@ -19,6 +19,7 @@ import { dayLogRefs, filterDayLog, isDayLogEmpty, type DayLogEntries, type DayLo
 import { toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { useVisionHex } from '../vision-colour';
 import { DayLogFooter } from './DayLogFooter';
+import { tr } from '../terms';
 
 function withCurrent(options: DayLogRef[], current: DayLogRef | null): DayLogRef[] {
   return current && !options.some((o) => o.id === current.id) ? [...options, current] : options;
@@ -62,11 +63,11 @@ export function DayLogSection({
           <select
             className="px-select px-daylog-sel"
             data-testid="daylog-filter-vision"
-            aria-label="filter by vision"
+            aria-label={tr('filter by vision')}
             value={filter.vision?.id ?? ''}
             onChange={(e) => patch({ vision: pick(visions, e.target.value) })}
           >
-            <option value="">All visions</option>
+            <option value="">{tr('All visions')}</option>
             {visions.map((v) => (
               <option key={v.id} value={v.id}>{v.title || '(untitled)'}</option>
             ))}
@@ -74,11 +75,11 @@ export function DayLogSection({
           <select
             className="px-select px-daylog-sel"
             data-testid="daylog-filter-project"
-            aria-label="filter by project"
+            aria-label={tr('filter by project')}
             value={filter.project?.id ?? ''}
             onChange={(e) => patch({ project: pick(projects, e.target.value) })}
           >
-            <option value="">All projects</option>
+            <option value="">{tr('All projects')}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.title || '(untitled)'}</option>
             ))}

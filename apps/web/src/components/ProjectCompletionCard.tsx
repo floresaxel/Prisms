@@ -22,6 +22,7 @@ import { completionOverview, hoursLeft, type ProjectProgress } from '../project-
 import { useStepsByTask } from '../task-steps';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 import { ProjectDot } from './ProjectDot';
+import { tr } from '../terms';
 
 const VISION_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} -1 ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
 const VISION_MARK_PATH = pentagonRing(1);
@@ -41,15 +42,15 @@ function visionColour(vision: Node | null): string {
 
 /** "3/8 tasks · 4.5h left" — the second half only while something is estimated. */
 function rowMeta(p: ProjectProgress): string {
-  if (p.state === 'empty') return 'No tasks yet';
-  const parts = [`${p.doneTasks}/${p.tasks} task${p.tasks === 1 ? '' : 's'}`];
+  if (p.state === 'empty') return tr('No tasks yet');
+  const parts = [`${p.doneTasks}/${p.tasks}${tr(' task')}${p.tasks === 1 ? '' : 's'}`];
   if (p.openMinutes > 0) parts.push(`${hoursLeft(p.openMinutes)} left`);
   return parts.join(' · ');
 }
 
 function rowTitle(p: ProjectProgress): string | undefined {
   if (p.openUnestimated === 0) return undefined;
-  return `${p.openUnestimated} open task${p.openUnestimated === 1 ? ' has' : 's have'} no estimate (not in the time left)`;
+  return `${p.openUnestimated}${tr(' open task')}${p.openUnestimated === 1 ? ' has' : 's have'} no estimate (not in the time left)`;
 }
 
 function ProjectRow({ p, tree }: { p: ProjectProgress; tree: TreeIndex }) {
@@ -57,7 +58,7 @@ function ProjectRow({ p, tree }: { p: ProjectProgress; tree: TreeIndex }) {
   return (
     <li className="px-pc-row" data-state={p.state} data-testid={`completion-${p.project.id}`} title={rowTitle(p)}>
       <ProjectDot tree={tree} projectId={p.project.id} />
-      <span className="px-pc-name">{p.project.title || 'Untitled project'}</span>
+      <span className="px-pc-name">{p.project.title || tr('Untitled project')}</span>
       <span className="px-pc-meta">{rowMeta(p)}</span>
       <span className="px-pc-pct">{p.state === 'empty' ? '—' : `${p.label}%`}</span>
       <span
@@ -109,7 +110,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
   return (
     <div className="px-card px-pc" data-testid="completion" data-view={view}>
       <div className="px-card-title px-pc-title">
-        <span>Project completion</span>
+        <span>{tr('Project completion')}</span>
         {totals.projects > 0 && (
           <span className="px-pc-head-end">
             <span className="px-pc-count" data-testid="completion-count">
@@ -138,7 +139,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
       </div>
 
       {totals.projects === 0 ? (
-        <div className="px-dash-pad px-muted">{hydrated ? 'No projects yet.' : 'Loading…'}</div>
+        <div className="px-dash-pad px-muted">{hydrated ? tr('No projects yet.') : 'Loading…'}</div>
       ) : (
         <>
           <div className="px-pc-sum" data-testid="completion-summary">
@@ -146,7 +147,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
             <span className="px-pc-sumtxt">
               <span>of all planned work done</span>
               <span className="px-pc-sumsub">
-                {totals.openTasks} open task{totals.openTasks === 1 ? '' : 's'}
+                {totals.openTasks} {tr('open task')}{totals.openTasks === 1 ? '' : 's'}
                 {totals.openMinutes > 0 && <> · {hoursLeft(totals.openMinutes)} estimated left</>}
                 {totals.openUnestimated > 0 && <> · {totals.openUnestimated} unestimated</>}
               </span>
@@ -161,7 +162,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
               <section className="px-pc-group" key={g.vision?.id ?? 'none'}>
                 <h3 className="px-pc-vision">
                   <VisionMark colour={visionColour(g.vision)} />
-                  {g.vision?.title || 'No vision'}
+                  {g.vision?.title || tr('No vision')}
                 </h3>
                 <ul className="px-pc-list">
                   {g.projects.map((p) => (
@@ -189,7 +190,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
                     {o.done.map((p) => (
                       <li key={p.project.id} className="px-pc-chip">
                         <ProjectDot tree={tree} projectId={p.project.id} />
-                        {p.project.title || 'Untitled project'}
+                        {p.project.title || tr('Untitled project')}
                       </li>
                     ))}
                   </ul>

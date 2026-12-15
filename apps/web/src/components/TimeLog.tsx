@@ -32,6 +32,7 @@ import { clockTimeOf, crossesMidnight, endAfterStart, logEditError, startFromClo
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { RunMark } from './RunMark';
 import { useScrollFade } from './useScrollFade';
+import { tr } from '../terms';
 
 type Run = (write: () => Promise<void>) => Promise<void>;
 
@@ -184,7 +185,7 @@ function LogRow({
               <span
                 className="px-daylog-mark"
                 data-testid={`td-log-split-${id}`}
-                title="Overlapped with another task — shared time was split"
+                title={tr('Overlapped with another task — shared time was split')}
               >
                 split
               </span>

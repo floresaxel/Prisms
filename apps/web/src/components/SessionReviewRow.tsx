@@ -35,6 +35,7 @@ import { endStepMinutes, reviewEnd, stepEnd, toLocalInput } from '../long-sessio
 import { FocusStepper } from './FocusStepper';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { TaskOpenLink } from './TaskDetail';
+import { tr } from '../terms';
 
 /** "Mon, Dec 7, 6:45 PM" / "Mon, Dec 7, 18:45" — when a session started, in the user's timezone. */
 function sessionStamp(iso: string, tz: string, format: ClockFormat): string {
@@ -160,7 +161,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
           <span data-testid={`sr-when-${s.entry.id}`}>Started {sessionStamp(s.entry.started_at, timezone, clock)}</span>
           <span
             data-testid={`sr-logged-${s.entry.id}`}
-            title={isSplit ? 'Overlapped with another task — shared time was split' : undefined}
+            title={isSplit ? tr('Overlapped with another task — shared time was split') : undefined}
           >
             {formatMinutes(minutes)} logged{isSplit ? ' (split)' : ''}
             {s.edited && (

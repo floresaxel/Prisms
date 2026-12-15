@@ -8,6 +8,7 @@
 import { useState } from 'react';
 
 import { explainProvenance, Ic, type ProvenanceFields } from '@prisms/ui';
+import { tr } from '../terms';
 
 /**
  * My Day's quieter variant: nothing at all for tasks you made yourself, and a
@@ -25,8 +26,8 @@ export function AutomatedMark({ row, testId }: { row: ProvenanceFields; testId: 
         className="px-why-bolt"
         data-testid={testId}
         aria-expanded={open}
-        aria-label="Automated task"
-        title="Automated task"
+        aria-label={tr('Automated task')}
+        title={tr('Automated task')}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();

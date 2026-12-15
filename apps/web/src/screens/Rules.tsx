@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { validateAutomationRule } from '@prisms/core';
 import { useCommands, useRules, useRulesHydrated, type CommandContext } from '@prisms/ui';
+import { tr } from '../terms';
 
 type Trigger = 'task_completed' | 'task_created';
 
@@ -32,7 +33,7 @@ export function Rules({ ctx }: { ctx: CommandContext }) {
         action: 'spawn_task',
         slot: 0,
         template: {
-          title: spawnTitle.trim() || 'Spawned task',
+          title: spawnTitle.trim() || tr('Spawned task'),
           parent: 'same_as_trigger',
           ...(estimate === '' ? {} : { estimate_minutes: Number(estimate) }),
         },
@@ -54,15 +55,15 @@ export function Rules({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section>
-      <p className="px-muted" style={{ marginTop: 0 }}>When a task is created/completed and matches, spawn templated tasks (§9).</p>
+      <p className="px-muted" style={{ marginTop: 0 }}>{tr('When a task is created/completed and matches, spawn templated tasks (§9).')}</p>
 
       {toast && <div className="px-error" data-testid="rule-toast" onClick={() => setToast(null)}>Rejected: {toast} (click to dismiss)</div>}
 
       <div className="px-rule-form" data-testid="rule-form">
         <label className="px-field">Trigger
           <select className="px-select" data-testid="rule-trigger" value={trigger} onChange={(e) => setTrigger(e.target.value as Trigger)}>
-            <option value="task_completed">task completed</option>
-            <option value="task_created">task created</option>
+            <option value="task_completed">{tr('task completed')}</option>
+            <option value="task_created">{tr('task created')}</option>
           </select>
         </label>
         <label className="px-field">Title matches (blank = any)
@@ -90,13 +91,13 @@ export function Rules({ ctx }: { ctx: CommandContext }) {
                 onClick={() => void commands.toggleRule(r.id, !r.enabled)}
               />
               <div className="px-rule-body">
-                <div className="px-rule-name">{r.trigger === 'task_completed' ? 'On task completed' : 'On task created'}</div>
+                <div className="px-rule-name">{r.trigger === 'task_completed' ? tr('On task completed') : tr('On task created')}</div>
                 <div className="px-flow">
                   <span className="px-flow-step">when <code>{r.trigger}</code></span>
                   <span className="px-flow-arr">→</span>
                   <span className="px-flow-step">spawn {spawns} task{spawns === 1 ? '' : 's'}</span>
                 </div>
-                <div className="px-rule-impact">Fires whenever a matching task is {r.trigger === 'task_completed' ? 'completed' : 'created'}{r.enabled ? '' : ' — currently disabled'}.</div>
+                <div className="px-rule-impact">{tr('Fires whenever a matching task is')} {r.trigger === 'task_completed' ? 'completed' : 'created'}{r.enabled ? '' : ' — currently disabled'}.</div>
               </div>
               <button className="px-btn px-btn--sm px-btn--danger" aria-label="delete" onClick={() => void commands.deleteRule(r.id)}>×</button>
             </div>

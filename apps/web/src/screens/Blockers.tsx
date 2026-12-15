@@ -9,11 +9,14 @@ import { usePersistedText } from '../drafts';
 
 import { asEpochMillis, type Instant } from '@prisms/core';
 import { useBlockedTasks, useBlockers, useCommands, useIsHydrated, type CommandContext } from '@prisms/ui';
+import { tr } from '../terms';
 
 const FACTS = [
   { fact: 'weather.precip_prob', label: 'weather: rain probability', op: 'gt', value: '0.6' },
   { fact: 'graph.unfinished_predecessors', label: 'graph: unfinished predecessors', op: 'gt', value: '0' },
-  { fact: 'project.phase', label: 'project phase is', op: 'eq', value: 'planned' },
+  { fact: 'project.phase', get label() {
+    return tr('project phase is');
+  }, op: 'eq', value: 'planned' },
   { fact: 'node.title', label: 'title matches', op: 'matches', value: '' },
 ] as const;
 
@@ -41,7 +44,7 @@ export function Blockers({ ctx }: { ctx: CommandContext }) {
 
   return (
     <section>
-      <p className="px-muted" style={{ marginTop: 0 }}>Dynamic blockers driven by graph position, phase, or title (§9.2). Scope: all tasks.</p>
+      <p className="px-muted" style={{ marginTop: 0 }}>{tr('Dynamic blockers driven by graph position, phase, or title (§9.2). Scope: all tasks.')}</p>
 
       <div className="px-rule-form" data-testid="blocker-form">
         <label className="px-field">Label
@@ -73,12 +76,12 @@ export function Blockers({ ctx }: { ctx: CommandContext }) {
               <div className="px-rule-body">
                 <div className="px-rule-name">{b.label}</div>
                 <div className="px-flow">
-                  <span className="px-flow-step">blocks a task when</span>
+                  <span className="px-flow-step">{tr('blocks a task when')}</span>
                   <span className="px-flow-arr">→</span>
                   <span className="px-flow-step"><code>{JSON.stringify(b.predicate)}</code></span>
                 </div>
                 <div className="px-rule-impact" data-testid={`blocker-impact-${b.id}`}>
-                  {b.enabled ? `Currently blocking ${impact} task${impact === 1 ? '' : 's'}.` : 'Disabled — blocking nothing.'}
+                  {b.enabled ? `Currently blocking ${impact}${tr(' task')}${impact === 1 ? '' : 's'}.` : 'Disabled — blocking nothing.'}
                 </div>
               </div>
               <button className="px-btn px-btn--sm px-btn--danger" aria-label="delete" onClick={() => void commands.deleteBlocker(b.id)}>×</button>

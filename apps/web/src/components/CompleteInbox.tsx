@@ -15,6 +15,7 @@ import { markCompleted } from '../row-exit';
 import { CheckFace } from './CheckFace';
 import { ProjectPicker } from './ProjectPicker';
 import type { NewProjectApi } from './useNewProject';
+import { tr } from '../terms';
 
 export function InboxCheck({ activity, onComplete, testId }: { activity: Node; onComplete: () => void; testId?: string }) {
   return (
@@ -74,7 +75,7 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
           {/* One button: unfocused until a project is picked, then the blue "Assign & complete". */}
           {selected === '' ? (
             <button className="px-btn" data-testid="inbox-complete-unfocused" onClick={() => finish(false)}>
-              Complete as unfocused task
+              {tr('Complete as unfocused task')}
             </button>
           ) : (
             <button className="px-btn px-btn--primary" data-testid="inbox-complete-promote" onClick={() => finish(true)}>
@@ -85,9 +86,9 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
       }
     >
       <div data-testid="inbox-complete-dialog">
-        <p className="px-modal-sub">This capture isn't in a project yet. Pick one so the work counts toward that project, or just complete it as an unfocused task.</p>
+        <p className="px-modal-sub">{tr("This capture isn't in a project yet. Pick one so the work counts toward that project, or just complete it as an unfocused task.")}</p>
         <div className="px-field">
-          <span>Add to a project</span>
+          <span>{tr('Add to a project')}</span>
           <span className="px-promote px-promote--field">
             <ProjectPicker
               variant="field"
@@ -95,7 +96,7 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
               value={selected}
               onChange={setParentId}
               testId="inbox-complete-target"
-              emptyLabel="No project to add it to"
+              emptyLabel={tr('No project to add it to')}
               newProject={newProject}
             />
           </span>

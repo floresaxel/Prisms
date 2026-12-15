@@ -1,6 +1,7 @@
 import { ancestorsOf, isProjectComplete, type Node, type TaskStatus, type TreeIndex } from '@prisms/core';
 import { visionColorOf, visionHex } from '@prisms/ui';
 import { isUniversallyPinned, newestFirst, pinnedFirst } from './myday-lists';
+import { tr } from './terms';
 
 export interface ProjectTaskItem {
   task: Node;
@@ -202,7 +203,7 @@ export function legendSectionsForGroups(tree: TreeIndex, groups: readonly Projec
   });
   return entries.map(({ vision, groups: list }) => ({
     visionId: vision?.id ?? null,
-    visionTitle: vision?.title ?? 'Other projects',
+    visionTitle: vision?.title ?? tr('Other projects'),
     hex: vision ? visionHex(visionColorOf(vision)) : null,
     groups: list,
   }));
@@ -214,16 +215,16 @@ export function projectFilterLabel(
   tree: TreeIndex,
   allProjects: readonly Node[],
 ): string {
-  if (filter.kind === 'all') return 'All projects';
+  if (filter.kind === 'all') return tr('All projects');
   if (filter.kind === 'vision') {
     const v = tree.byId.get(filter.visionId);
-    return v ? `Vision: ${v.title}` : 'Vision';
+    return v ? `${tr('Vision: ')}${v.title}` : tr('Vision');
   }
-  if (filter.projectIds.length === 0) return 'All projects';
+  if (filter.projectIds.length === 0) return tr('All projects');
   if (filter.projectIds.length === 1) {
     const firstId = filter.projectIds[0]!;
     const p = allProjects.find((n) => n.id === firstId) ?? tree.byId.get(firstId);
-    return p ? p.title : '1 project';
+    return p ? p.title : tr('1 project');
   }
-  return `${filter.projectIds.length} projects`;
+  return `${filter.projectIds.length}${tr(' projects')}`;
 }

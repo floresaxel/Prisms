@@ -44,6 +44,7 @@ import { useStepsByTask } from '../task-steps';
 
 import { useTabSwap } from './tabSwap';
 import { VisionSunburst } from './VisionSunburst';
+import { tr } from '../terms';
 
 /** Row pitch: a 44px block plus a 4px gap, matched by `.px-shape-cell` in theme.css. */
 const ROW = 48;
@@ -302,10 +303,10 @@ export function VisionShape({
         <div className="px-shape-layerbar" data-testid="shape-missing-bar">
           <span className="px-shape-layer-msg">
             {rootDef.stage === 0
-              ? 'No prisms yet — the vision shape sharpens as you add prisms, projects, and tasks.'
+              ? tr('No prisms yet — the vision shape sharpens as you add prisms, projects, and tasks.')
               : rootDef.stage === 1
-                ? 'Prisms added — add projects and tasks to sharpen further.'
-                : 'Projects added — add tasks inside a project for full definition.'}
+                ? tr('Prisms added — add projects and tasks to sharpen further.')
+                : tr('Projects added — add tasks inside a project for full definition.')}
           </span>
           {addingOpen && onAddPrism ? (
             <div className="px-shape-addform" data-testid="shape-add-prism-form">
@@ -378,7 +379,7 @@ export function VisionShape({
  */
 function Trail({ focus, onZoom }: { focus: ShapeNode; onZoom: (item: ShapeNode) => void }) {
   return (
-    <nav className="px-shape-trail" data-testid="shape-trail" aria-label="Where you are in this vision">
+    <nav className="px-shape-trail" data-testid="shape-trail" aria-label={tr('Where you are in this vision')}>
       {trailOf(focus).map((n, i) => {
         const here = n === focus;
         return (
@@ -421,13 +422,13 @@ function Note({
     if (focus.parent && focus.children.length === 0) {
       text =
         focus.node.node_type === 'roadmap'
-          ? 'This prism has no projects yet.'
-          : 'No tasks inside this branch yet.';
+          ? tr('This prism has no projects yet.')
+          : tr('No tasks inside this branch yet.');
     }
   } else if (shapeValue(focus, metric) <= 0) {
     const childrenTotal = focus.children.reduce((s, c) => s + shapeValue(c, metric), 0);
     if (metric === 'time' && focus.openTasks > 0) {
-      text = 'None of the open tasks here has an estimate yet, so there is no time to show.';
+      text = tr('None of the open tasks here has an estimate yet, so there is no time to show.');
     } else if (focus.node.node_type === 'vision' && focus.openTasks === 0 && childrenTotal > 0) {
       text = 'The leading OR path is complete; alternate OR paths still have open work.';
     } else {
@@ -435,7 +436,7 @@ function Note({
     }
   } else if (metric === 'time' && focus.openUnestimated > 0) {
     const n = focus.openUnestimated;
-    text = `${plural(n, 'open task')} ${n === 1 ? 'has' : 'have'} no estimate, so ${n === 1 ? 'it is' : 'they are'} not shown at this ${sizeWord}.`;
+    text = `${plural(n, tr('open task'))} ${n === 1 ? 'has' : 'have'} no estimate, so ${n === 1 ? 'it is' : 'they are'} not shown at this ${sizeWord}.`;
   }
   return text ? (
     <p className="px-shape-note" data-testid="shape-note">
@@ -455,10 +456,10 @@ function Detail({ item, tree, onNavigate }: { item: ShapeNode; tree: TreeIndex; 
   } else if (item.tasks === 0) {
     const parts =
       n.node_type === 'vision'
-        ? [plural(def.roadmaps, 'prism'), plural(def.projects, 'project'), '0 tasks']
+        ? [plural(def.roadmaps, 'prism'), plural(def.projects, 'project'), tr('0 tasks')]
         : n.node_type === 'roadmap'
-          ? [plural(def.projects, 'project'), '0 tasks']
-          : ['0 tasks'];
+          ? [plural(def.projects, 'project'), tr('0 tasks')]
+          : [tr('0 tasks')];
     nums = parts.join(' · ');
   } else {
     const parts = [
@@ -475,7 +476,7 @@ function Detail({ item, tree, onNavigate }: { item: ShapeNode; tree: TreeIndex; 
     ? ancestorsOf(tree, n.id).find((a) => a.node_type === 'roadmap') ?? null
     : null;
   const openHref = roadmap ? `/roadmap#${roadmap.node.id}` : implicitRoadmap ? `/roadmap#${implicitRoadmap.id}` : null;
-  const openLabel = roadmap ? (roadmap === item ? 'Open roadmap' : 'Open its roadmap') : 'Open projects flow';
+  const openLabel = roadmap ? (roadmap === item ? tr('Open roadmap') : tr('Open its roadmap')) : tr('Open projects flow');
   return (
     <div className="px-shape-detail" data-testid="shape-detail">
       <span className="px-shape-kind">{typeLabel(n.node_type)}</span>

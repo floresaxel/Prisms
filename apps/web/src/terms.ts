@@ -265,3 +265,41 @@ export function useLanguageProfile(): LanguageProfile {
 export function useTerms(): Terms {
   return termsFor(useLanguageProfile());
 }
+
+/** The live profile, read outside React (a helper building a label while a screen renders). */
+export const currentLanguageProfile = (): LanguageProfile => readProfile();
+
+// --- the names of things inside a sentence ----------------------------------
+
+const THINGS = ['vision', 'roadmap', 'project', 'milestone', 'task', 'outcome'] as const;
+const THING_RE = /\b(?:(an?|An?|AN?)(\s+))?(visions?|roadmaps?|projects?|milestones?|tasks?|outcomes?)\b/gi;
+
+/** Puts `word` in the case of `like`: "Story" for "Task", "STORY" for "TASK", "story" for "task". */
+function inCaseOf(like: string, word: string): string {
+  if (like.length > 1 && like === like.toUpperCase()) return word.toUpperCase();
+  return like.charAt(0) === like.charAt(0).toUpperCase() ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+}
+
+/**
+ * A sentence written in Prisms' own words ("Add a milestone to this project"),
+ * in the words of the live profile ("Add a sprint goal to this epic"). Every
+ * name of a thing is swapped, singular or plural, keeping its case, and an "a"
+ * or "an" right before it follows the new word ("a project" → "an epic").
+ * Profiles that keep the things' names return the sentence as it came.
+ *
+ * For text Prisms writes, never for what the user typed: a project called
+ * "Project X" must stay "Project X".
+ */
+export function tr(text: string, profile: LanguageProfile = readProfile()): string {
+  const t = termsFor(profile);
+  if (THINGS.every((k) => t[k] === FRIENDLY[k])) return text;
+  return text.replace(THING_RE, (_m, art: string | undefined, gap: string | undefined, word: string) => {
+    const base = word.toLowerCase();
+    const plural = !THINGS.includes(base as (typeof THINGS)[number]);
+    const key = (plural ? base.slice(0, -1) : base) as (typeof THINGS)[number];
+    const next = inCaseOf(word, lower(plural ? t[key].many : t[key].one));
+    if (!art) return next;
+    const a = /^[aeiou]/i.test(next) ? 'an' : 'a';
+    return `${inCaseOf(art, a)}${gap}${next}`;
+  });
+}

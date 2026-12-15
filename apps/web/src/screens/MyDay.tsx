@@ -102,6 +102,7 @@ import { useCaptureTargets, useLastClockInByTask } from '../recent-projects';
 import { CARD_ENTER_MS, markCompleted, markReopened, ROW_ENTER_CLASS } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
+import { tr } from '../terms';
 
 /** A wall-clock time in the user's Settings › Clock format ("9:10 PM" / "21:10"). */
 function fmtClock(at: string | number, format: ClockFormat): string {
@@ -261,7 +262,7 @@ const NO_STEPS: readonly TaskStep[] = [];
 /** Bottlenecks: how many open tasks wait on this one. */
 function HoldsUpTag({ id, count }: { id: string; count: number }) {
   return (
-    <span className="px-tag px-tag--amber" data-testid={`holds-up-${id}`} title="Open tasks that depend on this one, all the way down the chain">
+    <span className="px-tag px-tag--amber" data-testid={`holds-up-${id}`} title={tr('Open tasks that depend on this one, all the way down the chain')}>
       <Ic name="net" />holds up {count}
     </span>
   );
@@ -284,7 +285,7 @@ const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, today
             <span className="px-proj"><ProjectDot tree={tree} projectId={item.projectId} />{item.projectTitle}</span>
           )}
           {item.progress.estimateMinutes !== null && <span>est {formatMinutes(item.progress.estimateMinutes)}</span>}
-          {item.priority !== null && <span className="px-prio" title="Parent-project priority — Projects › Decisions">prio {item.priority.toFixed(1)}</span>}
+          {item.priority !== null && <span className="px-prio" title={tr('Parent-project priority — Projects › Decisions')}>prio {item.priority.toFixed(1)}</span>}
         </div>
       </div>
       {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
@@ -322,7 +323,7 @@ const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, 
         </div>
       </div>
       {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
-      {b.blockedBy.length > 0 ? <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0]}</span> : <span className="px-tag px-tag--red"><Ic name="alert" />waiting on a task</span>}
+      {b.blockedBy.length > 0 ? <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0]}</span> : <span className="px-tag px-tag--red"><Ic name="alert" />{tr('waiting on a task')}</span>}
       {b.task.due_date && <DueDate chip date={b.task.due_date} todayDate={todayDate} />}
       <ClockInButton
         testId={`force-clock-in-${id}`}
@@ -400,7 +401,7 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
   };
   // "Clock in" beside Capture: clock into the new task at once (a project is needed)
   const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
-  const clockInBlocked = clockInLock ?? (captureTarget ? null : NO_PROJECT_TITLE);
+  const clockInBlocked = clockInLock ?? (captureTarget ? null : tr(NO_PROJECT_TITLE));
   // past the title limit the ring turns red and Capture greys out (the core would refuse it)
   const overLimit = titleOverLimit(captureTitle);
   async function capture(e: FormEvent) {
@@ -428,8 +429,8 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
         <input
           ref={captureInput}
           data-testid="myday-capture-title"
-          aria-label="Capture a task for today"
-          placeholder="Capture task"
+          aria-label={tr('Capture a task for today')}
+          placeholder={tr('Capture task')}
           aria-invalid={overLimit || undefined}
           value={captureTitle}
           onChange={(e) => setCaptureTitle(e.target.value)}
@@ -777,7 +778,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           <span className="px-head-stat"><Ic name="cal" /> Planned {hydrated ? <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b> : <StatWait />}</span>
           <span className="px-head-stat"><Ic name="check" /> Done {hydrated ? <b data-testid="chip-done">{done.length}</b> : <StatWait />}</span>
           {hydrated && blocked.length > 0 && (
-            <button type="button" className="px-head-stat px-head-stat--warn" title="Show the blocked tasks" onClick={() => chooseList('blocked')}>
+            <button type="button" className="px-head-stat px-head-stat--warn" title={tr('Show the blocked tasks')} onClick={() => chooseList('blocked')}>
               <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
             </button>
           )}
@@ -814,7 +815,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                     <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
                       <RunMark tone="blue" shape="pentagon" testId="run-mark" />
                       <div className="px-run-main">
-                        <div className="px-run-title">{t.task?.title ?? 'Running task'}</div>
+                        <div className="px-run-title">{t.task?.title ?? tr('Running task')}</div>
                         <div className="px-run-sub">
                           {item?.projectTitle && (
                             <>
@@ -832,7 +833,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                       <button
                         className="px-btn px-btn--sm px-run-stop"
                         data-testid={`run-clock-out-${t.entry.task_id}`}
-                        aria-label={`Clock out of ${t.task?.title ?? 'this task'}`}
+                        aria-label={`Clock out of ${t.task?.title ?? tr('this task')}`}
                         onClick={() => void timersApi.clockOut([t])}
                       >
                         <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
@@ -941,7 +942,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           {capturedToday.length > 0 && (
             <>
               <div className="px-sec">
-                Captured for today <span className="px-sec-cnt">· {capturedToday.length} — assign to a project to work on it</span>
+                Captured for today <span className="px-sec-cnt">· {capturedToday.length} {tr('— assign to a project to work on it')}</span>
                 <span className="px-sec-ln" />
               </div>
               <ul className="px-rows" data-testid="myday-captured">
@@ -1094,11 +1095,21 @@ const TodayPlan = memo(function TodayPlan({
 /** Prism depth per layer of the plan (one prism per layer, vision outermost). */
 const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5 };
 const LAYER_LABEL: Record<NodeType, string> = {
-  vision: 'Vision',
-  roadmap: 'Roadmap',
-  project: 'Project',
-  milestone: 'Task group',
-  task: 'Task',
+  get vision() {
+    return tr('Vision');
+  },
+  get roadmap() {
+    return tr('Roadmap');
+  },
+  get project() {
+    return tr('Project');
+  },
+  get milestone() {
+    return tr('Task group');
+  },
+  get task() {
+    return tr('Task');
+  },
   activity: 'Activity',
 };
 

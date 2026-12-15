@@ -18,6 +18,7 @@ import {
   LANGUAGE_PROFILE_KEY,
   setLanguageProfilePref,
   termsFor,
+  tr,
   type LanguageProfile,
 } from '../src/terms';
 
@@ -106,5 +107,25 @@ describe('language profiles', () => {
     }
     expect(termsFor('scrum').project.many).toBe('Epics');
     expect(termsFor('technical').pd.place).toBe('Location');
+  });
+
+  it('rewrites the names of things in a sentence, with case and article', () => {
+    expect(tr('Add a milestone to this project', 'scrum')).toBe('Add a sprint goal to this epic');
+    expect(tr('An outcome for each roadmap', 'scrum')).toBe('A goal for each release plan');
+    expect(tr('3 Tasks · 2 projects', 'scrum')).toBe('3 Stories · 2 epics');
+    expect(tr('NO TASKS', 'scrum')).toBe('NO STORIES');
+    expect(tr('Vision', 'scrum')).toBe('Product vision');
+    expect(tr("A task's estimate", 'scrum')).toBe("A story's estimate");
+    // whole words only
+    expect(tr('Taskbar and projected visionary', 'scrum')).toBe('Taskbar and projected visionary');
+    // the other profiles keep the names
+    expect(tr('Add a milestone to this project', 'technical')).toBe('Add a milestone to this project');
+    expect(tr('Add a milestone to this project', 'friendly')).toBe('Add a milestone to this project');
+  });
+
+  it('reads the live profile when none is given', () => {
+    expect(tr('New project')).toBe('New project');
+    setLanguageProfilePref('scrum');
+    expect(tr('New project')).toBe('New epic');
   });
 });

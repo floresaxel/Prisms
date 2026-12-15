@@ -95,6 +95,7 @@ import { useMeasuredWidth } from '../use-measured-width';
 import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { useTodayDate } from '../use-today-date';
 import { useVisibleRows } from '../visible-rows';
+import { tr } from '../terms';
 
 /** Check a task off from its row: the row leaves with the completion flourish (row-exit.ts). */
 function checkOffDone(commands: PrismsCommands, taskId: string): void {
@@ -166,7 +167,7 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
   };
   // "Clock in" beside Capture: clock into the new task at once (a project is needed)
   const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
-  const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : NO_PROJECT_TITLE;
+  const clockInBlocked = timersApi.activeBreak ? ON_BREAK_TITLE : captureTarget ? null : tr(NO_PROJECT_TITLE);
 
   // past the title limit the ring turns red and Capture greys out (the core would refuse it)
   const overLimit = titleOverLimit(title);
@@ -196,7 +197,7 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
         <input
           ref={captureInput}
           data-testid="activity-title"
-          placeholder="Capture task"
+          placeholder={tr('Capture task')}
           aria-invalid={overLimit || undefined}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -211,7 +212,7 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
           onChange={pickCaptureTo}
           testId="capture-project"
           ariaLabel="Capture into"
-          title="Where new captures go — stays selected until you leave Tasks"
+          title={tr('Where new captures go — stays selected until you leave Tasks')}
           placeholder="Unassigned — assign later"
           noneLabel="Unassigned — assign later"
           newProject={newProject}
@@ -314,7 +315,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       <div className="px-tabs-row">
       <div className="px-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'byproject'} data-testid="tasks-tab-byproject" className={`px-tab${tab === 'byproject' ? ' px-tab--on' : ''}`} onClick={() => pickTab('byproject')}>
-          <Ic name="layers" /> By project
+          <Ic name="layers" /> {tr('By project')}
         </button>
         <button role="tab" aria-selected={tab === 'bystatus'} data-testid="tasks-tab-bystatus" className={`px-tab${tab === 'bystatus' ? ' px-tab--on' : ''}`} onClick={() => pickTab('bystatus')}>
           <Ic name="cols" /> By status
@@ -515,7 +516,7 @@ function ClosedPanel({ commands, detail, now, anyArchived, toolbarSlot }: { comm
   };
   const picker = (
     <div className="px-byproj-bar" data-testid="closed-toolbar">
-      <div className="px-byproj-views" role="group" aria-label="Closed tasks">
+      <div className="px-byproj-views" role="group" aria-label={tr('Closed tasks')}>
         {CLOSED_VIEWS.filter((c) => c.key !== 'archived' || anyArchived || view === 'archived').map((c) => (
           <button
             key={c.key}
@@ -725,12 +726,12 @@ function ByDateList({ commands, detail, running, blockedIds, onCompleteCapture, 
     <>
       {failed && <p className="px-error" role="alert">{failed}</p>}
       <div className="px-sec">
-        {mode === 'all' ? 'All tasks' : 'Open tasks'} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
+        {mode === 'all' ? tr('All tasks') : tr('Open tasks')} <span className="px-sec-cnt">· {rows.length}{pinnedCount > 0 ? ` — ${pinnedCount} pinned on top` : ''} — newest first</span><span className="px-sec-ln" />
         {picker}
       </div>
       <div ref={listAnchorRef} className="px-bydate-fit" data-testid="bydate-fit">
         <ScrollRows testId="bydate-list" maxRows={BY_DATE_ROWS} maxHeightPx={fittedHeight} fillHeight={fittedHeight !== undefined} swapKey={mode} flipOrder={rowIds}>
-          {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : 'No tasks yet.'}</li>}
+          {rows.length === 0 && <li className="px-trow px-muted">{!hydrated ? 'Loading…' : mode === 'open' ? 'Nothing open.' : tr('No tasks yet.')}</li>}
           {rows.map(row)}
         </ScrollRows>
       </div>
@@ -804,7 +805,7 @@ function DeletedPanel({ commands, now }: { commands: PrismsCommands; now: Instan
   const emptyText = history === 'synced' ? 'Nothing deleted recently.' : notice !== null ? 'Nothing deleted on this device.' : 'Loading…';
   return (
     <div data-testid="deleted-list" data-history={history}>
-      <p className="px-deleted-note">Tasks and captures deleted in the last {RECENTLY_DELETED_DAYS} days. Restore puts one back where it was, with its steps.</p>
+      <p className="px-deleted-note">{tr('Tasks and captures deleted in the last')} {RECENTLY_DELETED_DAYS} days. Restore puts one back where it was, with its steps.</p>
       {notice && <p className="px-deleted-warn" role="status" data-testid="deleted-notice">{notice}</p>}
       {failed && <p className="px-error" role="alert">{failed}</p>}
       {deleted.length === 0 ? (
@@ -857,8 +858,7 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
   return (
     <div data-testid="archived-list">
       <p className="px-deleted-note">
-        Tasks of archived roadmaps, and of paths a roadmap decision didn’t take. They stay out of your lists, and their projects out of
-        the ones you can assign tasks to, until their roadmap is restored or the decision reopened.
+        {tr('Tasks of archived roadmaps, and of paths a roadmap decision didn’t take. They stay out of your lists, and their projects out of the ones you can assign tasks to, until their roadmap is restored or the decision reopened.')}
       </p>
       {decided.map((g) => (
         <div key={`${g.roadmap.id}:${g.decisionId}`} data-testid={`archived-decision-${g.decisionId}`}>
@@ -874,7 +874,7 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
             </button>
           </div>
           <ScrollRows className="px-rows--muted" testId={`archived-decision-tasks-${g.decisionId}`} maxRows={rows}>
-            {g.tasks.length === 0 && <li className="px-trow px-muted">No tasks.</li>}
+            {g.tasks.length === 0 && <li className="px-trow px-muted">{tr('No tasks.')}</li>}
             {g.tasks.map(({ task, project }) => (
               <li className={`px-trow px-trow--archived${task.completed_at !== null ? ' px-trow--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
                 <span className="px-deleted-ic">
@@ -907,11 +907,11 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
               </span>
               <span className="px-sec-ln" />
               <button className="px-btn px-btn--sm" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>
-                {restoreLabel(g.roadmap, today, 'Restore roadmap')}
+                {restoreLabel(g.roadmap, today, tr('Restore roadmap'))}
               </button>
             </div>
             <ScrollRows className="px-rows--muted" testId={`archived-tasks-${g.roadmap.id}`} maxRows={rows}>
-              {g.tasks.length === 0 && <li className="px-trow px-muted">No tasks.</li>}
+              {g.tasks.length === 0 && <li className="px-trow px-muted">{tr('No tasks.')}</li>}
               {g.tasks.map(({ task, project }) => (
                 <li className={`px-trow px-trow--archived${task.completed_at !== null ? ' px-trow--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
                   <span className="px-deleted-ic">
@@ -966,7 +966,7 @@ function InboxRow({ activity, todayDate, targets, newProject, commands, detail, 
         drag?.onMouseDown(e);
       }}
     >
-      {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to assign to a project">⋮⋮</span>}
+      {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title={tr('Drag to assign to a project')}>⋮⋮</span>}
       {/* A project already picked in the row: the check assigns it and completes, no dialog. */}
       <InboxCheck activity={activity} onComplete={() => (selected !== '' ? assignAndComplete(commands, activity.id, selected) : onComplete())} />
       <div className="px-t-main">
@@ -1041,7 +1041,7 @@ function TaskRow({ task, status, blockedBy, steps, running, todayDate, commands,
           drag?.onMouseDown(e);
         }}
       >
-        {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title="Drag to move to another project">⋮⋮</span>}
+        {drag && <span className="px-drag-grip" data-testid={drag.gripTestId} aria-hidden="true" title={tr('Drag to move to another project')}>⋮⋮</span>}
         <button className="px-ckb" data-testid={`task-check-${task.id}`} aria-label="check off" disabled={isBlocked} onClick={() => checkOffDone(commands, task.id)}><CheckFace /></button>
         <RunningDot running={running} />
         <div className="px-t-main">

@@ -53,7 +53,7 @@ import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
 import { watchRowExits } from './row-exit';
-import { useTerms, type Terms } from './terms';
+import { useTerms, type Terms, tr } from './terms';
 import {
   Agenda,
   Analytics,
@@ -113,13 +113,21 @@ function crumbFor(route: Route, t: Terms): BreadcrumbSpec {
 
 const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/': { section: 'My work', page: 'My Day' },
-  '/tasks': { section: 'My work', page: 'Tasks' },
+  '/tasks': { section: 'My work', get page() {
+    return tr('Tasks');
+  } },
   '/agenda': { section: 'My work', page: 'Agenda' },
   '/habits': { section: 'Track & automate', page: 'Habits & Skills' },
   '/journal': { section: 'My work', page: 'Journal' },
-  '/vision': { section: 'Plan', page: 'Vision' },
-  '/roadmap': { section: 'Plan', page: 'Roadmaps' },
-  '/projects': { section: 'Plan', page: 'Projects' },
+  '/vision': { section: 'Plan', get page() {
+    return tr('Vision');
+  } },
+  '/roadmap': { section: 'Plan', get page() {
+    return tr('Roadmaps');
+  } },
+  '/projects': { section: 'Plan', get page() {
+    return tr('Projects');
+  } },
   '/analytics': { section: 'Track & automate', page: 'Analytics' },
   '/automations': { section: 'Track & automate', page: 'Automations' },
   '/review': { section: 'Track & automate', page: 'Review' },
@@ -380,8 +388,10 @@ function Shell({
       {/* data-route: the screen actually shown (it lags navRoute during a swap) */}
       <div id={PAGE_SWAP_ID} data-route={route} ref={pageRef}>
         <ReadinessProvider gate={pageGate}>
-          {/* keyed by route: a screen that failed to load does not take the next one down with it */}
-          <ScreenBoundary key={route}>{screen}</ScreenBoundary>
+          {/* keyed by route: a screen that failed to load does not take the next one down with it. And by
+              the language profile, so a change made in another tab renames everything on this one too
+              (not Settings, where the change is made: it keeps its place and its Saved note) */}
+          <ScreenBoundary key={route === '/settings' ? route : `:${terms.profile}`}>{screen}</ScreenBoundary>
         </ReadinessProvider>
       </div>
     </Layout>

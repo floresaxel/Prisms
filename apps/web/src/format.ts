@@ -1,3 +1,4 @@
+import { tr } from './terms';
 /** Small display formatters (a UI concern — core stays free of locale/format). */
 
 /**
@@ -27,13 +28,13 @@ export function rejectionMessage(code: string | undefined): string {
     case 'E_SUGGESTION_OVERLAPS_ANCHOR':
       return 'That suggestion overlaps a locked block, so it could not be accepted.';
     case 'E_BLOCKED_TASK':
-      return 'That task is blocked — use “Force clock in” to override the blocker.';
+      return tr('That task is blocked — use “Force clock in” to override the blocker.');
     case 'E_CLIENT_TOO_OLD':
       return 'This app version is too old to sync that change. Please update Prisms.';
     case 'E_DEPENDENCY_REJECTED':
       return 'A change this one depended on was rejected, so this was rolled back.';
     case 'E_DONE_IMMUTABLE':
-      return 'That task is already done, so the change was rolled back.';
+      return tr('That task is already done, so the change was rolled back.');
     default:
       return `Change rejected${code ? ` (${code})` : ''} and reverted.`;
   }

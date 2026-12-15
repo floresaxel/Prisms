@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { asEpochMillis, type Instant } from '@prisms/core';
 import { Skeleton, useGantt, useIsHydrated, useNodeTree } from '@prisms/ui';
+import { tr } from '../terms';
 
 const LABEL_W = 180;
 const DAY_W = 22;
@@ -41,7 +42,7 @@ export function Gantt({ projectId }: { projectId?: string | null }) {
     <section>
       {gantt.bars.length === 0 ? (
         hydrated ? (
-          <p className="px-muted">No dated tasks — schedule a block or set a due date to see bars.</p>
+          <p className="px-muted">{tr('No dated tasks — schedule a block or set a due date to see bars.')}</p>
         ) : (
           <Skeleton testId="gantt-skeleton" />
         )
@@ -106,7 +107,7 @@ export function Gantt({ projectId }: { projectId?: string | null }) {
 
       {gantt.bars.length > 0 && (
         <div className="px-gantt-legend">
-          <span className="px-lg"><i className="px-gantt-sw-bar" />Task</span>
+          <span className="px-lg"><i className="px-gantt-sw-bar" />{tr('Task')}</span>
           <span className="px-lg"><i className="px-gantt-sw-critical" />Critical path</span>
           <span className="px-lg" style={{ marginLeft: 'auto' }}>
             arrows = dependencies · critical path = longest chain of estimates

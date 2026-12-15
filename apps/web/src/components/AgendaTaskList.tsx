@@ -30,6 +30,7 @@ import { ListPicker, type ListPickerGroup } from './ListPicker';
 import { ProjectDot } from './ProjectDot';
 import { RunningDot } from './RunningDot';
 import { ScrollRows } from './ScrollRows';
+import { tr } from '../terms';
 
 const LIST_KEY = 'prisms.agenda.list';
 /** The old rows fading out… */
@@ -70,7 +71,7 @@ function fmtMinutes(m: number): string {
 /** Hover text for a row: what it is, and what a drop would actually make. */
 function rowTitle(t: AgendaTask): string {
   const parts = [t.task.title];
-  if (t.kind === 'activity') parts.push('Unassigned item — not under a project yet, so a block on it has no vision');
+  if (t.kind === 'activity') parts.push(tr('Unassigned item — not under a project yet, so a block on it has no vision'));
   if (t.scheduled) parts.push('already on the week');
   if (!t.estimated) parts.push(`no estimate, drops as a ${t.schedulable.estimateMinutes}-minute slot`);
   return parts.join(' — ');
@@ -150,7 +151,7 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   const groups: ListPickerGroup<AgendaListKey>[] = [
     { options: lists.main.map((o) => ({ key: o.key, label: o.label, count: o.count })) },
     {
-      heading: 'Projects',
+      heading: tr('Projects'),
       options: lists.projects.map((o) => ({
         key: o.key,
         label: o.label,

@@ -50,6 +50,7 @@ import { markClockedIn } from '../row-exit';
 import { StepSlider } from './StepSlider';
 import { Unfold } from './Unfold';
 import { useSecondClock } from './useSecondClock';
+import { tr } from '../terms';
 
 /**
  * Captions under the clock-out review's focus slider: 0.3 … 1.0 in tenths, labelled
@@ -291,7 +292,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   );
   const kept = timers.filter((t) => toKeep.has(t.entry.id)).length;
   const atLimit = kept >= MAX_OPEN_TIMERS;
-  const newTitle = request ? (tree.byId.get(request.taskId)?.title ?? 'this task') : '';
+  const newTitle = request ? (tree.byId.get(request.taskId)?.title ?? tr('this task')) : '';
   const review = reviews[0] ?? null;
 
   return (
@@ -313,7 +314,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
                 atLimit
                   ? `${MAX_OPEN_TIMERS} timers are the most that can run at once`
                   : kept === 0
-                    ? 'Tick a task to keep it running'
+                    ? tr('Tick a task to keep it running')
                     : undefined
               }
               onClick={() => void confirm('split')}
@@ -348,7 +349,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
                       })
                     }
                   />
-                  <span className="px-clockin-title">{t.task?.title ?? 'Running task'}</span>
+                  <span className="px-clockin-title">{t.task?.title ?? tr('Running task')}</span>
                   <span className="px-clockin-elapsed">{formatElapsed(t.elapsedMs)}</span>
                 </label>
               </li>
@@ -385,7 +386,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
                 <button
                   className={`px-btn${footerSwapped ? ' px-review-act-in' : ''}`}
                   data-testid="review-cancel"
-                  title="Don't clock out — keep timing this task"
+                  title={tr("Don't clock out — keep timing this task")}
                   onClick={() => void finishReview('cancel')}
                 >
                   Cancel
@@ -430,10 +431,10 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
             className="px-review-pill px-review-pill--done"
             data-testid="review-completed"
             aria-pressed={completed}
-            title="This session finished the task — check it off when you save"
+            title={tr('This session finished the task — check it off when you save')}
             onClick={() => setCompleted((c) => !c)}
           >
-            <Ic name="check" /> Completed this task
+            <Ic name="check" /> {tr('Completed this task')}
           </button>
           <button
             type="button"

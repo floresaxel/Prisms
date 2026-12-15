@@ -17,6 +17,7 @@ import { Bar, HabitPent, KindTag, Ladder } from './HabitMarks';
 import type { BoardEntry } from './useHabitBoard';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
+import { tr } from '../terms';
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
 
@@ -244,12 +245,12 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
 
         <section className="px-hb-sheet-sec">
           <header>
-            <span className="px-hb-eyebrow">{e.kind === 'time' ? `Open tasks in ${e.view.quota?.nodeTitle ?? 'it'}` : 'Sessions'}</span>
+            <span className="px-hb-eyebrow">{e.kind === 'time' ? `${tr('Open tasks in ')}${e.view.quota?.nodeTitle ?? 'it'}` : 'Sessions'}</span>
             <span className="px-hb-grow" />
-            <span className="px-hb-note">{e.kind === 'time' ? 'Clocked time on these counts' : 'Its tasks; clocked time is practice'}</span>
+            <span className="px-hb-note">{e.kind === 'time' ? 'Clocked time on these counts' : tr('Its tasks; clocked time is practice')}</span>
           </header>
           <ul className="px-hb-sess" data-testid="habit-tasks">
-            {tasks.length === 0 && <li className="px-hb-note">{e.kind === 'time' ? 'Nothing open in it right now.' : 'No sessions planned. Plan one and it shows in your tasks.'}</li>}
+            {tasks.length === 0 && <li className="px-hb-note">{e.kind === 'time' ? 'Nothing open in it right now.' : tr('No sessions planned. Plan one and it shows in your tasks.')}</li>}
             {tasks.slice(0, 12).map((t) => (
               <li key={t.task.id}>
                 <button type="button" className="px-hb-hk" title="Done" aria-label={`Check off ${t.task.title}`} data-testid={`habit-task-check-${t.task.id}`} onClick={() => void commands.checkOff(t.task.id)}>
@@ -317,7 +318,7 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
                     <Chip key={t.id} pressed={h.quota_node_id === t.id} testId={`edit-quota-node-${t.id}`} onClick={() => update({ quota: { nodeId: t.id, minutes: e.quota! } })}>
                       {t.whole ? <VisionMark hex={e.hex} /> : <Ic name="layers" />}
                       {t.title}
-                      {t.whole && <small>whole vision</small>}
+                      {t.whole && <small>{tr('whole vision')}</small>}
                     </Chip>
                   ))}
                 </Row>

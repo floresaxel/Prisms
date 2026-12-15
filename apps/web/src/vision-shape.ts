@@ -30,12 +30,17 @@ import {
   type StepsByTask,
   type TreeIndex,
 } from '@prisms/core';
+import { tr } from './terms';
 
 /** What a block's WIDTH stands for. Its progress bar is always "% done". */
 export const SHAPE_METRICS = [
-  { value: 'open', label: 'Open tasks' },
+  { value: 'open', get label() {
+    return tr('Open tasks');
+  } },
   { value: 'time', label: 'Time left' },
-  { value: 'all', label: 'All tasks' },
+  { value: 'all', get label() {
+    return tr('All tasks');
+  } },
 ] as const;
 export type ShapeMetric = (typeof SHAPE_METRICS)[number]['value'];
 
@@ -302,19 +307,39 @@ export function layoutShape(focus: ShapeNode, metric: ShapeMetric): ShapeCell[] 
 }
 
 const PLURAL: Record<NodeType, string> = {
-  vision: 'Visions',
-  roadmap: 'Roadmaps',
-  project: 'Projects',
-  milestone: 'Task groups',
-  task: 'Tasks',
+  get vision() {
+    return tr('Visions');
+  },
+  get roadmap() {
+    return tr('Roadmaps');
+  },
+  get project() {
+    return tr('Projects');
+  },
+  get milestone() {
+    return tr('Task groups');
+  },
+  get task() {
+    return tr('Tasks');
+  },
   activity: 'Activities',
 };
 const SINGULAR: Record<NodeType, string> = {
-  vision: 'Vision',
-  roadmap: 'Roadmap',
-  project: 'Project',
-  milestone: 'Task group',
-  task: 'Task',
+  get vision() {
+    return tr('Vision');
+  },
+  get roadmap() {
+    return tr('Roadmap');
+  },
+  get project() {
+    return tr('Project');
+  },
+  get milestone() {
+    return tr('Task group');
+  },
+  get task() {
+    return tr('Task');
+  },
   activity: 'Activity',
 };
 const TYPE_ORDER: readonly NodeType[] = ['vision', 'roadmap', 'project', 'milestone', 'task', 'activity'];
@@ -601,14 +626,14 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     const def = shapeDefinition(item);
     if (n.node_type === 'vision') {
       if (!def.hasRoadmaps) return 'No prisms yet';
-      if (!def.hasProjects) return `${def.roadmaps} prism${def.roadmaps === 1 ? '' : 's'} · no projects yet`;
-      return `${def.projects} project${def.projects === 1 ? '' : 's'} · no tasks yet`;
+      if (!def.hasProjects) return `${def.roadmaps} prism${def.roadmaps === 1 ? '' : 's'}${tr(' · no projects yet')}`;
+      return `${def.projects}${tr(' project')}${def.projects === 1 ? '' : 's'}${tr(' · no tasks yet')}`;
     }
     if (n.node_type === 'roadmap') {
-      if (!def.hasProjects) return 'No projects yet';
-      return `${def.projects} project${def.projects === 1 ? '' : 's'} · no tasks yet`;
+      if (!def.hasProjects) return tr('No projects yet');
+      return `${def.projects}${tr(' project')}${def.projects === 1 ? '' : 's'}${tr(' · no tasks yet')}`;
     }
-    return 'No tasks yet';
+    return tr('No tasks yet');
   }
   const pct = `${donePercentLabel(item)}% done`;
   switch (metric) {
@@ -617,7 +642,7 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     case 'time':
       return `${pct} · ${shortMinutes(item.openMinutes)} left`;
     case 'all':
-      return `${pct} · ${item.tasks} task${item.tasks === 1 ? '' : 's'}`;
+      return `${pct} · ${item.tasks}${tr(' task')}${item.tasks === 1 ? '' : 's'}`;
   }
 }
 

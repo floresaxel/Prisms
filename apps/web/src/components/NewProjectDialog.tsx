@@ -13,7 +13,7 @@ import {
   withProjectDetails,
 } from '../projects-model';
 import { PROJECT_SIZES, readOutcomes, type ProjectSize } from '../roadmap-flow';
-import { lower, useTerms } from '../terms';
+import { lower, useTerms, tr } from '../terms';
 import { VisionMark } from './VisionMark';
 
 export interface NewProjectPayload {
@@ -108,11 +108,11 @@ export function NewProjectDialog({
   function submit() {
     if (busy) return;
     if (title.trim() === '') {
-      setError('Give the project a name.');
+      setError(tr('Give the project a name.'));
       return;
     }
     if (!roadmapId) {
-      setError('Pick a roadmap for this project.');
+      setError(tr('Pick a roadmap for this project.'));
       return;
     }
     if (Number.isNaN(parsedBudget)) {
@@ -149,7 +149,7 @@ export function NewProjectDialog({
       open={open}
       size="card"
       title={`New ${lower(t.project.one)}`}
-      subtitle="Shape the project itself — where it belongs, what done looks like, and its rough window."
+      subtitle={tr('Shape the project itself — where it belongs, what done looks like, and its rough window.')}
       onClose={onClose}
       actions={
         roadmaps.length === 0 ? (
@@ -166,7 +166,7 @@ export function NewProjectDialog({
                   onNavigate(visions.length === 0 ? '/vision' : '/roadmap');
                 }}
               >
-                {visions.length === 0 ? 'Go to Vision' : 'Go to Roadmap'}
+                {visions.length === 0 ? tr('Go to Vision') : tr('Go to Roadmap')}
               </button>
             )}
           </>
@@ -191,8 +191,8 @@ export function NewProjectDialog({
       {roadmaps.length === 0 ? (
         <p className="px-muted" style={{ margin: 0, lineHeight: 1.55 }}>
           {visions.length === 0
-            ? 'Every project belongs to a roadmap under a vision. Start by creating a vision first.'
-            : 'Every project belongs to a roadmap. Create a roadmap under one of your visions first.'}
+            ? tr('Every project belongs to a roadmap under a vision. Start by creating a vision first.')
+            : tr('Every project belongs to a roadmap. Create a roadmap under one of your visions first.')}
         </p>
       ) : (
         <div className="px-pj-form">
@@ -235,7 +235,7 @@ export function NewProjectDialog({
                   }}
                 >
                   {groupedRoadmaps.map((g) => (
-                    <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? 'No vision'}>
+                    <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? tr('No vision')}>
                       {g.items.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.title}
@@ -259,7 +259,7 @@ export function NewProjectDialog({
                   value={outcomeId}
                   onChange={(e) => setOutcomeId(e.target.value)}
                 >
-                  <option value="">No specific outcome</option>
+                  <option value="">{tr('No specific outcome')}</option>
                   {outcomes.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name || t.outcome.one}
@@ -278,7 +278,7 @@ export function NewProjectDialog({
               id="pj-new-done-when"
               className="px-vd-input"
               data-testid="pj-new-done-when"
-              placeholder="One sentence: what is true once this project is finished?"
+              placeholder={tr('One sentence: what is true once this project is finished?')}
               value={doneWhen}
               onChange={(e) => setDoneWhen(e.target.value)}
             />
@@ -292,7 +292,7 @@ export function NewProjectDialog({
               id="pj-new-desc"
               className="px-vd-input"
               data-testid="pj-new-desc"
-              placeholder="Why this project matters, key constraints, scope boundaries…"
+              placeholder={tr('Why this project matters, key constraints, scope boundaries…')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />

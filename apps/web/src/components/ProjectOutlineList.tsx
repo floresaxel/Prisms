@@ -41,10 +41,11 @@ import { Term } from './Term';
 import { SlideOpen } from './SlideOpen';
 import { TaskOpenLink } from './TaskDetail';
 import { VisionMark } from './VisionMark';
+import { tr } from '../terms';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const roadmapName = (r: Node) => (isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title);
-const outcomeName = (o: FlowOutcome) => o.name || o.statement || 'Untitled outcome';
+const outcomeName = (o: FlowOutcome) => o.name || o.statement || tr('Untitled outcome');
 /** The share of tasks done across some projects, 0–100. */
 const pctOf = (ps: readonly ProjectOverview[]) => {
   const tasks = ps.reduce((n, p) => n + p.tasks, 0);
@@ -109,7 +110,7 @@ function ProjectTasks({ tree, project, todayDate, facts }: { tree: TreeIndex; pr
   if (tasks.length === 0) {
     return (
       <p className="px-pj-tasks-empty" data-testid={`pj-tasks-${project.id}`}>
-        No tasks yet.
+        {tr('No tasks yet.')}
       </p>
     );
   }
@@ -132,7 +133,7 @@ function ProjectTasks({ tree, project, todayDate, facts }: { tree: TreeIndex; pr
             </span>
             <span className="px-pj-task-name" title={t.title || undefined}>
               <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
-                {t.title || 'Untitled task'}
+                {t.title || tr('Untitled task')}
               </TaskOpenLink>
             </span>
             <span className="px-pj-task-c">
@@ -178,7 +179,7 @@ function ProjectTitle({ project, className, onSelect }: { project: ProjectOvervi
       className={className}
       data-testid={`pj-title-${project.id}`}
       aria-haspopup="dialog"
-      title="Open project details"
+      title={tr('Open project details')}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(project.id);
@@ -271,7 +272,7 @@ export function ProjectOutline({
           data-testid={`pj-outline-${p.id}`}
           aria-expanded={isOpen}
           aria-controls={`pj-ol-tasks-${p.id}`}
-          title={isOpen ? 'Hide its tasks' : 'Show its tasks'}
+          title={isOpen ? tr('Hide its tasks') : tr('Show its tasks')}
           onClick={() => toggle(p.id)}
           onKeyDown={(e) => {
             if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -324,7 +325,7 @@ export function ProjectOutline({
           <li key="none">
             <div className="px-pj-ol-r px-pj-ol-r--o px-pj-ol-r--gap" data-testid={`pj-outline-none-${r?.id ?? 'none'}`}>
               <Warn />
-              <b>Not delivering an outcome</b>
+              <b>{tr('Not delivering an outcome')}</b>
             </div>
             <ul>{none.map(row)}</ul>
           </li>,
@@ -334,7 +335,7 @@ export function ProjectOutline({
     return (
       <li key={r?.id ?? 'none'}>
         {r ? (
-          <button type="button" className="px-pj-ol-r" data-testid={`pj-outline-roadmap-${r.id}`} title="Open on Plan › Roadmaps" onClick={() => onOpenRoadmap?.(r.id)}>
+          <button type="button" className="px-pj-ol-r" data-testid={`pj-outline-roadmap-${r.id}`} title={tr('Open on Plan › Roadmaps')} onClick={() => onOpenRoadmap?.(r.id)}>
             <Ic name="route" />
             <b>{roadmapName(r)}</b>
             <small>
@@ -344,7 +345,7 @@ export function ProjectOutline({
         ) : (
           <div className="px-pj-ol-r">
             <Ic name="route" />
-            <b>No roadmap</b>
+            <b>{tr('No roadmap')}</b>
             <small>{plural(b.projects.length, 'project')}</small>
           </div>
         )}
@@ -356,7 +357,7 @@ export function ProjectOutline({
     <div className="px-pj-ov" data-testid="pj-outline">
       <div className="px-pj-ov-h">
         <h3>Outline</h3>
-        <span>Each vision, the outcomes its roadmaps have to make true, and what delivers each.</span>
+        <span>{tr('Each vision, the outcomes its roadmaps have to make true, and what delivers each.')}</span>
       </div>
       <ul className="px-pj-ol">
         {tree.map((v) => {
@@ -366,7 +367,7 @@ export function ProjectOutline({
             <li key={v.vision?.id ?? 'none'}>
               <div className="px-pj-ol-r px-pj-ol-r--v" data-testid={`pj-outline-vision-${v.vision?.id ?? 'none'}`}>
                 <VisionMark hex={hex} />
-                <b>{v.vision ? v.vision.title : 'No vision'}</b>
+                <b>{v.vision ? v.vision.title : tr('No vision')}</b>
                 {horizon && <small>{horizon}</small>}
               </div>
               <ul>{v.roadmaps.map(roadmapItem)}</ul>
@@ -410,8 +411,8 @@ export function ProjectList({
         <table className="px-pj-tbl">
           <thead>
             <tr>
-              <th>Project</th>
-              <th>Roadmap</th>
+              <th>{tr('Project')}</th>
+              <th>{tr('Roadmap')}</th>
               <th>Delivers</th>
               <th>State</th>
               <th>Progress</th>
@@ -441,7 +442,7 @@ export function ProjectList({
                     aria-selected={selectedId === p.id}
                     aria-expanded={isOpen}
                     aria-controls={`pj-tbl-tasks-${p.id}`}
-                    title={isOpen ? 'Hide its tasks' : 'Show its tasks'}
+                    title={isOpen ? tr('Hide its tasks') : tr('Show its tasks')}
                     onClick={() => toggle(p.id)}
                     onKeyDown={(e) => {
                       if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -461,8 +462,8 @@ export function ProjectList({
                           <span
                             className="px-pj-meta px-pj-meta--over"
                             data-testid={`pj-row-over-budget-${p.id}`}
-                            title={`Tasks estimated ${shortMinutes(p.overBudgetMinutes)} past the strict hours budget`}
-                            aria-label="Tasks estimated past the strict hours budget"
+                            title={`${tr('Tasks estimated ')}${shortMinutes(p.overBudgetMinutes)} past the strict hours budget`}
+                            aria-label={tr('Tasks estimated past the strict hours budget')}
                           >
                             <Ic name="alert" />
                           </span>
@@ -517,7 +518,7 @@ export function ProjectList({
           </tbody>
         </table>
       </div>
-      {projects.length === 0 && <p className="px-pj-ov-empty">No projects match these filters.</p>}
+      {projects.length === 0 && <p className="px-pj-ov-empty">{tr('No projects match these filters.')}</p>}
     </div>
   );
 }

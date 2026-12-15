@@ -36,6 +36,7 @@ import {
 import { shortMinutes, type ShapeNode } from '../vision-shape';
 
 import { useTabSwap } from './tabSwap';
+import { tr } from '../terms';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const fmtDue = (iso: string | null) =>
@@ -164,7 +165,7 @@ export function RoadmapViews({
       flow
     ) : empty ? (
       <p className="px-muted" data-testid="rm-no-projects" style={{ margin: 'auto', fontSize: 13, textAlign: 'center' }}>
-        This roadmap has no projects yet. Add one, and it appears here.
+        {tr('This roadmap has no projects yet. Add one, and it appears here.')}
       </p>
     ) : view === 'order' ? (
       <OrderView model={model} selectedId={selectedId} onPick={pick} minHeight={embedded ? 320 : bodyFill} />
@@ -193,7 +194,7 @@ export function RoadmapViews({
   return (
     <div className="px-mgr-card px-rmv" data-testid="rm-views" data-view={view} ref={cardRef} style={style}>
       <div className="px-rmv-bar">
-        <div className="px-vd-units" role="radiogroup" aria-label="Roadmap view">
+        <div className="px-vd-units" role="radiogroup" aria-label={tr('Roadmap view')}>
           {views.map((v) => (
             <button
               key={v.value}
@@ -234,10 +235,10 @@ function Strip({
   if (!selected) {
     return (
       <div className="px-rmv-strip" data-testid="rm-strip">
-        <span className="px-rmv-kind">Roadmap</span>
+        <span className="px-rmv-kind">{tr('Roadmap')}</span>
         <span className="px-rmv-name">{model.roadmap.title}</span>
         <span className="px-rmv-nums">
-          {model.projects.length > 0 ? 'Pick a project to see it here.' : 'Projects you add appear in every view.'}
+          {model.projects.length > 0 ? tr('Pick a project to see it here.') : tr('Projects you add appear in every view.')}
         </span>
       </div>
     );
@@ -252,11 +253,11 @@ function Strip({
   ];
   return (
     <div className="px-rmv-strip" data-testid="rm-strip">
-      <span className="px-rmv-kind">Project</span>
+      <span className="px-rmv-kind">{tr('Project')}</span>
       <span className="px-rmv-name">{selected.node.title}</span>
       <span className="px-rmv-nums">{parts.join(' · ')}</span>
       <button type="button" className="px-btn px-btn--sm px-rmv-open" data-testid="rm-open-projects" onClick={() => onNavigate('/projects')}>
-        <Ic name="layers" /> Open in Projects
+        <Ic name="layers" /> {tr('Open in Projects')}
       </button>
     </div>
   );
@@ -272,7 +273,7 @@ const blockerNames = (model: RoadmapModel, p: RoadmapProject): string => {
     if (t) parts.push(t);
   }
   for (const m of p.blockedByMilestones) {
-    parts.push(`Milestone: ${m.name || 'Untitled'}`);
+    parts.push(`${tr('Milestone: ')}${m.name || 'Untitled'}`);
   }
   return parts.join(', ');
 };
@@ -282,7 +283,7 @@ function standing(model: RoadmapModel, p: RoadmapProject): { text: string; tone:
   if (p.state === 'done') return { text: '✓ finished', tone: 'done' };
   if (p.state === 'blocked') return { text: `blocked by ${blockerNames(model, p)}`, tone: 'blocked' };
   if (p.waitsOn.length > 0 && p.state === 'todo') return { text: 'ready to start', tone: 'ready' };
-  if (p.shape.tasks === 0) return { text: 'no tasks yet', tone: 'plain' };
+  if (p.shape.tasks === 0) return { text: tr('no tasks yet'), tone: 'plain' };
   return { text: `${p.shape.openTasks} open · ${shortMinutes(p.shape.openMinutes)} left`, tone: 'plain' };
 }
 
@@ -414,13 +415,12 @@ function OrderView({
         </div>
       ) : (
         <p className="px-muted px-rm-nolinks" data-testid="rm-order-none">
-          None of these projects waits on another yet, so they can happen in any order. Link tasks across projects in
-          Projects › Graph and the order shows here.
+          {tr('None of these projects waits on another yet, so they can happen in any order. Link tasks across projects in Projects › Graph and the order shows here.')}
         </p>
       )}
       {model.free.length > 0 && (
         <div className="px-rm-free" data-testid="rm-order-free">
-          <h4>{model.steps.length > 0 ? 'Any time · nothing waits on these' : 'Projects'}</h4>
+          <h4>{model.steps.length > 0 ? 'Any time · nothing waits on these' : tr('Projects')}</h4>
           <div className="px-rm-free-row">{model.free.map(card)}</div>
         </div>
       )}
@@ -577,7 +577,7 @@ function MindMap({
                   data-testid={`rm-fold-${pl.id}`}
                   aria-expanded={!folded.has(pl.id)}
                   aria-label={`${folded.has(pl.id) ? 'Show' : 'Hide'} what is in ${p.node.title}`}
-                  title={`${folded.has(pl.id) ? 'Show' : 'Hide'} its task groups and tasks`}
+                  title={`${folded.has(pl.id) ? 'Show' : 'Hide'}${tr(' its task groups and tasks')}`}
                   style={{ left: pl.side === 'right' ? pl.x + T.PROJ_W + 4 : pl.x - 22, top: pl.y }}
                   onClick={() => onFold(pl.id)}
                   {...litWhileOver(pl.id, setHoverId)}

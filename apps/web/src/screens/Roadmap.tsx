@@ -79,6 +79,7 @@ import { restoreLabel, termLeft, weekdayLabel } from '../roadmap-term';
 import { useProjectsPortfolio } from '../use-projects-portfolio';
 import { useTodayDate } from '../use-today-date';
 import { useStepsByTask } from '../task-steps';
+import { tr } from '../terms';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
@@ -131,7 +132,7 @@ function TemporaryPick({
         className="px-rm-temp-tg"
         aria-pressed={until !== null}
         data-testid={`${testId}-toggle`}
-        title="A temporary roadmap is archived, with everything in it, once its last day is over"
+        title={tr('A temporary roadmap is archived, with everything in it, once its last day is over')}
         onClick={() => onChange(until === null ? defaultRoadmapExpiry(today) : null)}
       >
         <Ic name="clock" />
@@ -145,7 +146,7 @@ function TemporaryPick({
             type="date"
             className="px-input"
             data-testid={`${testId}-date`}
-            aria-label="Last day of the temporary roadmap"
+            aria-label={tr('Last day of the temporary roadmap')}
             min={today}
             value={until}
             onChange={(e) => {
@@ -287,12 +288,12 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         <div className="px-rm-empty" data-testid="roadmap-empty">
           <p>
             {visions.length === 0
-              ? 'A roadmap belongs to a vision, and there is no vision yet. Start one in Plan › Vision — every roadmap under it carries its colour.'
-              : 'No roadmaps yet. Create a named roadmap, or start adding projects directly under a vision — roadmaps are optional.'}
+              ? tr('A roadmap belongs to a vision, and there is no vision yet. Start one in Plan › Vision — every roadmap under it carries its colour.')
+              : tr('No roadmaps yet. Create a named roadmap, or start adding projects directly under a vision — roadmaps are optional.')}
           </p>
           {visions.length === 0 ? (
             <button className="px-btn px-btn--primary" data-testid="rm-go-vision" onClick={() => onNavigate('/vision')}>
-              <Ic name="eye" /> Go to Vision
+              <Ic name="eye" /> {tr('Go to Vision')}
             </button>
           ) : (
             <>
@@ -300,7 +301,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                 <input
                   className="px-input"
                   data-testid="rm-new-roadmap-title"
-                  placeholder="Roadmap name…"
+                  placeholder={tr('Roadmap name…')}
                   value={rmTitle}
                   onChange={(e) => setRmTitle(e.target.value)}
                   onKeyDown={(e) => {
@@ -323,7 +324,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   disabled={busy || rmTitle.trim() === ''}
                   onClick={() => void addRoadmap(formVision)}
                 >
-                  Create roadmap
+                  {tr('Create roadmap')}
                 </button>
               </div>
               <TemporaryPick until={tempUntil} today={today} onChange={setTempUntil} testId="rm-new-temp" />
@@ -335,7 +336,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   disabled={busy || !formVision}
                   onClick={() => void startDirect(formVision)}
                 >
-                  <Ic name="plus" /> Add projects without a roadmap
+                  <Ic name="plus" /> {tr('Add projects without a roadmap')}
                 </button>
               </div>
             </>
@@ -364,7 +365,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   // The switcher: every roadmap in a list grouped by its vision, each with a meter,
   // and a "+" per vision that names a new one in place.
   const switcher = (close: () => void) => (
-    <div className="px-cv-rs" role="dialog" aria-label="Roadmaps" data-testid="rm-list">
+    <div className="px-cv-rs" role="dialog" aria-label={tr('Roadmaps')} data-testid="rm-list">
       {groups.map((g) => {
         const color = visionColorOf(g.vision);
         const horizon = formatHorizon(readVisionHorizon(g.vision?.attributes));
@@ -373,15 +374,15 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           <div key={vid ?? 'none'} className="px-cv-rs-grp" style={{ ['--px-rm-pc' as string]: solid(color) }}>
             <div className="px-cv-rs-gh" title={g.vision?.description || undefined}>
               <VisionMark hex={solid(color)} />
-              <span>{g.vision ? g.vision.title : 'No vision'}</span>
+              <span>{g.vision ? g.vision.title : tr('No vision')}</span>
               {horizon && <small>· {horizon}</small>}
               {g.vision && (
                 <button
                   type="button"
                   className="px-cv-ib"
                   data-testid={`rm-add-${vid}`}
-                  aria-label={`New roadmap in ${g.vision.title}`}
-                  title={`New roadmap in ${g.vision.title}`}
+                  aria-label={`${tr('New roadmap in ')}${g.vision.title}`}
+                  title={`${tr('New roadmap in ')}${g.vision.title}`}
                   aria-expanded={creatingIn === vid}
                   onClick={() => {
                     setRmTitle('');
@@ -415,7 +416,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   data-temporary={expiresOn ? 'true' : undefined}
                   aria-current={on}
                   title={
-                    `${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? ' · an alternate roadmap' : standing === 'archived' ? ' · archived' : ''}` +
+                    `${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? tr(' · an alternate roadmap') : standing === 'archived' ? ' · archived' : ''}` +
                     (expiresOn ? ` · temporary, ${expired ? 'expired' : 'archived after'} ${weekdayLabel(expiresOn)}` : '')
                   }
                   onClick={() => {
@@ -443,15 +444,15 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                 </button>
               );
             })}
-            {g.vision && g.items.length === 0 && <div className="px-cv-rs-none">No roadmaps yet</div>}
+            {g.vision && g.items.length === 0 && <div className="px-cv-rs-none">{tr('No roadmaps yet')}</div>}
             {g.vision && creatingIn === vid && (
               <div className="px-cv-rs-newwrap">
                 <div className="px-cv-rs-new" data-testid="rm-roadmap-form">
                   <input
                     className="px-input"
                     data-testid="rm-new-roadmap-title"
-                    placeholder="Roadmap name…"
-                    aria-label="New roadmap name"
+                    placeholder={tr('Roadmap name…')}
+                    aria-label={tr('New roadmap name')}
                     autoFocus
                     value={rmTitle}
                     onChange={(e) => setRmTitle(e.target.value)}
@@ -492,7 +493,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
             onNavigate('/vision');
           }}
         >
-          <Ic name="eye" /> Manage visions
+          <Ic name="eye" /> {tr('Manage visions')}
         </button>
       </div>
     </div>
@@ -686,9 +687,9 @@ function RoadmapDetail({
     const { projects, tasks } = contentsOf(tree, roadmap.id);
     const next = standing === 'current' && vision ? childrenOf(tree, vision.id).find((r) => r.node_type === 'roadmap' && r.id !== roadmap.id && !isArchivedRoadmap(r)) : undefined;
     const msg =
-      `Archive "${nameOf(roadmap)}"? Its ${plural(projects, 'project')} and ${plural(tasks, 'task')} move to Archived in Projects and Tasks, ` +
-      `and leave your lists and the projects you can assign tasks to. Restore it any time.` +
-      (next ? ` "${nameOf(next)}" becomes the current roadmap.` : '');
+      `Archive "${nameOf(roadmap)}"? Its ${plural(projects, 'project')} and ${plural(tasks, 'task')}${tr(' move to Archived in Projects and Tasks, ')}` +
+      tr(`and leave your lists and the projects you can assign tasks to. Restore it any time.`) +
+      (next ? ` "${nameOf(next)}${tr("\" becomes the current roadmap.")}` : '');
     if (window.confirm(msg)) void commands.archiveRoadmap(roadmap.id);
   }
   const archivedAt = roadmapArchivedAt(roadmap);
@@ -736,21 +737,21 @@ function RoadmapDetail({
         <span className="px-cv-note-t" data-testid="rm-standing-text">
           {standing === 'archived'
             ? expired && expiresOn
-              ? `Ended ${weekdayLabel(expiresOn)} · its projects and tasks are in the archive`
-              : `Since ${shortDate(archivedAt!)} · its projects and tasks are in the archive`
+              ? `Ended ${weekdayLabel(expiresOn)}${tr(' · its projects and tasks are in the archive')}`
+              : `Since ${shortDate(archivedAt!)}${tr(' · its projects and tasks are in the archive')}`
             : current
-              ? `Just viewing · ${vision?.title ?? 'The vision'} works from “${nameOf(current)}”`
+              ? `Just viewing · ${vision?.title ?? tr('The vision')} works from “${nameOf(current)}”`
               : 'Just viewing'}
         </span>
         <button type="button" className="px-cv-btn px-cv-btn--sm px-cv-btn--ink" data-testid="rm-note-switch" onClick={onAskSwitch}>
-          <Ic name="swap" /> Switch to this roadmap
+          <Ic name="swap" /> {tr('Switch to this roadmap')}
         </button>
         {standing === 'archived' && (
           <button
             type="button"
             className="px-cv-btn px-cv-btn--sm"
             data-testid="rm-note-restore"
-            title={expired ? `Bring it back as an alternate roadmap, for another ${TEMPORARY_ROADMAP_DAYS} days` : 'Bring it back as an alternate roadmap'}
+            title={expired ? `${tr('Bring it back as an alternate roadmap, for another ')}${TEMPORARY_ROADMAP_DAYS} days` : tr('Bring it back as an alternate roadmap')}
             onClick={() => void commands.restoreRoadmap(roadmap.id)}
           >
             {restoreLabel(roadmap, today)}
@@ -810,15 +811,15 @@ function RoadmapDetail({
         switcher={switcher}
         menu={({ close, details }) => (
           <>
-            {menuItem({ id: 'rm-menu-edit', icon: 'pen', label: implicit ? 'Name as roadmap…' : 'Edit…', onClick: () => setEditing(true) }, close)}
-            {menuItem({ id: 'rm-menu-details', icon: 'panel', label: 'Roadmap details', onClick: details }, close)}
-            {menuItem({ id: 'rm-manage-vision', icon: 'eye', label: 'Manage visions', onClick: () => onNavigate('/vision') }, close)}
+            {menuItem({ id: 'rm-menu-edit', icon: 'pen', label: implicit ? tr('Name as roadmap…') : 'Edit…', onClick: () => setEditing(true) }, close)}
+            {menuItem({ id: 'rm-menu-details', icon: 'panel', label: tr('Roadmap details'), onClick: details }, close)}
+            {menuItem({ id: 'rm-manage-vision', icon: 'eye', label: tr('Manage visions'), onClick: () => onNavigate('/vision') }, close)}
             <div className="px-cv-msep" />
-            {standing !== 'current' && menuItem({ id: 'rm-menu-switch', icon: 'swap', label: 'Switch to this roadmap…', onClick: onAskSwitch }, close)}
+            {standing !== 'current' && menuItem({ id: 'rm-menu-switch', icon: 'swap', label: tr('Switch to this roadmap…'), onClick: onAskSwitch }, close)}
             {standing === 'archived'
-              ? menuItem({ id: 'rm-menu-restore', icon: 'archive', label: restoreLabel(roadmap, today, 'Restore roadmap'), onClick: () => void commands.restoreRoadmap(roadmap.id) }, close)
-              : menuItem({ id: 'rm-menu-archive', icon: 'archive', label: 'Archive roadmap…', onClick: archive }, close)}
-            {menuItem({ id: 'rm-delete', icon: 'trash', label: 'Delete roadmap', danger: true, onClick: remove }, close)}
+              ? menuItem({ id: 'rm-menu-restore', icon: 'archive', label: restoreLabel(roadmap, today, tr('Restore roadmap')), onClick: () => void commands.restoreRoadmap(roadmap.id) }, close)
+              : menuItem({ id: 'rm-menu-archive', icon: 'archive', label: tr('Archive roadmap…'), onClick: archive }, close)}
+            {menuItem({ id: 'rm-delete', icon: 'trash', label: tr('Delete roadmap'), danger: true, onClick: remove }, close)}
           </>
         )}
         visionColor={{ name: color, hex: solid(color) }}
@@ -827,9 +828,9 @@ function RoadmapDetail({
         titleSlot={
           implicit ? (
             <div className="px-rb-title-direct" data-testid="rm-direct-title">
-              <span className="px-rb-title-static">{vision ? `${vision.title} projects` : IMPLICIT_DEFAULT_ROADMAP_TITLE}</span>
+              <span className="px-rb-title-static">{vision ? `${vision.title}${tr(' projects')}` : IMPLICIT_DEFAULT_ROADMAP_TITLE}</span>
               <button type="button" className="px-btn px-btn--sm" data-testid="rm-promote-roadmap" onClick={() => setEditing(true)}>
-                Name as roadmap
+                {tr('Name as roadmap')}
               </button>
             </div>
           ) : (
@@ -837,7 +838,7 @@ function RoadmapDetail({
               <input
                 className="px-cv-rmtitle"
                 data-testid="rm-title"
-                aria-label="roadmap name"
+                aria-label={tr('roadmap name')}
                 value={title}
                 onFocus={() => (typing.current = 'title')}
                 onChange={(e) => setTitle(e.target.value)}
@@ -850,9 +851,9 @@ function RoadmapDetail({
               <textarea
                 className="px-rf-textarea"
                 data-testid="rm-description"
-                aria-label="What this roadmap is for"
+                aria-label={tr('What this roadmap is for')}
                 rows={2}
-                placeholder="What does this roadmap deliver, and when is it done?"
+                placeholder={tr('What does this roadmap deliver, and when is it done?')}
                 value={desc}
                 onFocus={() => (typing.current = 'desc')}
                 onChange={(e) => setDesc(e.target.value)}
@@ -864,11 +865,11 @@ function RoadmapDetail({
         footSlot={
           <>
             <button type="button" className="px-btn px-btn--sm" data-testid="rm-details-edit" onClick={() => setEditing(true)}>
-              <Ic name="pen" /> {implicit ? 'Name as roadmap…' : 'Edit…'}
+              <Ic name="pen" /> {implicit ? tr('Name as roadmap…') : 'Edit…'}
             </button>
             <span style={{ flex: '1 1 auto' }} />
             <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rm-details-delete" onClick={remove}>
-              <Ic name="trash" /> Delete roadmap
+              <Ic name="trash" /> {tr('Delete roadmap')}
             </button>
           </>
         }
@@ -949,10 +950,10 @@ function RoadmapDialog({
     <Modal
       open={open}
       size="card"
-      title={implicit ? 'Name as roadmap' : 'Edit roadmap'}
+      title={implicit ? tr('Name as roadmap') : tr('Edit roadmap')}
       subtitle={
         implicit
-          ? 'Give these direct projects a named roadmap to organize them alongside other roadmaps.'
+          ? tr('Give these direct projects a named roadmap to organize them alongside other roadmaps.')
           : 'Its name, what it is for, the vision it belongs to, and how long it lasts. Moving it re-tints everything under it.'
       }
       onClose={onClose}
@@ -967,7 +968,7 @@ function RoadmapDialog({
             disabled={!ok}
             onClick={() => onSave({ title: title.trim(), description, visionId, expiresOn })}
           >
-            {implicit ? 'Create roadmap' : 'Save changes'}
+            {implicit ? tr('Create roadmap') : 'Save changes'}
           </button>
         </>
       }
@@ -976,17 +977,17 @@ function RoadmapDialog({
         <label className="px-vd-lbl" htmlFor="rm-d-title">
           Name
         </label>
-        <input id="rm-d-title" className="px-vd-input" data-testid="rm-dialog-title" placeholder={implicit ? 'Roadmap name…' : undefined} value={title} onChange={(e) => { edited.current.add('title'); setTitle(e.target.value); }} />
+        <input id="rm-d-title" className="px-vd-input" data-testid="rm-dialog-title" placeholder={implicit ? tr('Roadmap name…') : undefined} value={title} onChange={(e) => { edited.current.add('title'); setTitle(e.target.value); }} />
       </div>
       <div className="px-vd-field">
         <label className="px-vd-lbl" htmlFor="rm-d-desc">
-          What this roadmap is for
+          {tr('What this roadmap is for')}
         </label>
         <textarea
           id="rm-d-desc"
           className="px-vd-input"
           data-testid="rm-dialog-description"
-          placeholder="What does this roadmap deliver, and when is it done?"
+          placeholder={tr('What does this roadmap deliver, and when is it done?')}
           value={description}
           onChange={(e) => {
             edited.current.add('description');
@@ -996,7 +997,7 @@ function RoadmapDialog({
       </div>
       <div className="px-vd-field">
         <label className="px-vd-lbl" htmlFor="rm-d-vision">
-          Vision
+          {tr('Vision')}
         </label>
         <label className="px-scope">
           <VisionMark hex={solid(color)} />
@@ -1010,7 +1011,7 @@ function RoadmapDialog({
             }}
           >
             {/* an orphaned roadmap has to show SOMETHING selected until it is re-homed */}
-            {!roadmap.parent_id && <option value="">No vision</option>}
+            {!roadmap.parent_id && <option value="">{tr('No vision')}</option>}
             {visions.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.title}
@@ -1077,7 +1078,7 @@ function SwitchDialog({
   const renewed = target && isExpiredRoadmap(target, today) ? defaultRoadmapExpiry(today) : null;
   const stopping = gone ? [...running].filter((id) => gone.ids.has(id)).length : 0;
   const name = target ? nameOf(target) : '';
-  const visionName = vision?.title ?? 'its vision';
+  const visionName = vision?.title ?? tr('its vision');
   return (
     <Modal
       open={target !== null}
@@ -1085,8 +1086,8 @@ function SwitchDialog({
       title={`Switch to “${name}”?`}
       subtitle={
         back
-          ? `“${name}” is archived. Make it ${visionName}’s current roadmap again${viewing ? '' : ', or just look at it'}.`
-          : `“${name}” is an alternate roadmap for ${visionName}. Make it the current one${viewing ? '' : ', or just look at it'}.`
+          ? `“${name}” is archived. Make it ${visionName}${tr('’s current roadmap again')}${viewing ? '' : ', or just look at it'}.`
+          : `“${name}${tr('” is an alternate roadmap for ')}${visionName}. Make it the current one${viewing ? '' : ', or just look at it'}.`
       }
       onClose={onClose}
       actions={
@@ -1100,7 +1101,7 @@ function SwitchDialog({
             </button>
           )}
           <button className="px-btn px-btn--primary" data-testid="rm-switch-confirm" disabled={busy || !target} onClick={() => target && onSwitch(target.id)}>
-            <Ic name="swap" /> Switch roadmaps
+            <Ic name="swap" /> {tr('Switch roadmaps')}
           </button>
         </>
       }
@@ -1110,9 +1111,8 @@ function SwitchDialog({
           <p className="px-rm-switch-row" data-testid="rm-switch-archives">
             <Ic name="archive" />
             <span>
-              <b>“{nameOf(leaving)}” is archived.</b> Its {plural(gone.projects, 'project')} and {plural(gone.tasks, 'task')} move to Archived in
-              Projects and Tasks. They leave your lists and the projects you can assign tasks to.
-              {stopping > 0 && ` ${stopping === 1 ? 'The timer running on one of its tasks stops' : `The ${stopping} timers running on its tasks stop`}.`}
+              <b>“{nameOf(leaving)}” is archived.</b> Its {plural(gone.projects, 'project')} and {plural(gone.tasks, 'task')} {tr('move to Archived in Projects and Tasks. They leave your lists and the projects you can assign tasks to.')}
+              {stopping > 0 && ` ${stopping === 1 ? tr('The timer running on one of its tasks stops') : `The ${stopping}${tr(' timers running on its tasks stop')}`}.`}
             </span>
           </p>
         )}

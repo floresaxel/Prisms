@@ -29,6 +29,7 @@ import { Ic, type PromoteTarget } from '@prisms/ui';
 
 import type { NewProjectApi } from './useNewProject';
 import { useScrollFade } from './useScrollFade';
+import { tr } from '../terms';
 
 const POP_MAX_W = 380;
 /** How long the shrink-closed animation runs: matches `px-ppick-out` in theme.css. */
@@ -100,8 +101,8 @@ export function ProjectPicker({
   value,
   onChange,
   testId,
-  emptyLabel = 'No project to assign to',
-  placeholder = 'Assign project',
+  emptyLabel = tr('No project to assign to'),
+  placeholder = tr('Assign project'),
   noneLabel,
   variant,
   ariaLabel,
@@ -337,7 +338,7 @@ export function ProjectPicker({
         {current ? (
           <span className="px-ppick-tag">
             <span className="px-ppick-name">{nameOf(current)}</span>
-            {isMilestone(current) && <span className="px-ppick-kind">task group</span>}
+            {isMilestone(current) && <span className="px-ppick-kind">{tr('task group')}</span>}
           </span>
         ) : (
           <span className="px-ppick-empty">{disabled ? emptyLabel : placeholder}</span>
@@ -350,7 +351,7 @@ export function ProjectPicker({
             popRef={pop}
             className={`px-ppick-pop px-rows--scroll${closing ? ' px-ppick-pop--out' : ''}`}
             role={making ? 'group' : 'listbox'}
-            aria-label={making ? 'New project' : 'Project'}
+            aria-label={making ? tr('New project') : tr('Project')}
             aria-hidden={closing || undefined}
             inert={closing}
             data-side={pos.bottom !== undefined ? 'up' : 'down'}
@@ -366,8 +367,8 @@ export function ProjectPicker({
                   ref={nameInput}
                   className="px-ppick-new-in"
                   data-testid={testId ? `${testId}-new-name` : undefined}
-                  placeholder="Project name"
-                  aria-label="Project name"
+                  placeholder={tr('Project name')}
+                  aria-label={tr('Project name')}
                   value={name}
                   maxLength={200}
                   onChange={(e) => setName(e.target.value)}
@@ -380,7 +381,7 @@ export function ProjectPicker({
                 {newProject.roadmaps.length > 1 && (() => {
                   const allVisions = newProject.roadmaps.every((r) => r.kind === 'vision');
                   const allRoadmaps = newProject.roadmaps.every((r) => r.kind !== 'vision');
-                  const destLabel = allVisions ? 'In vision' : allRoadmaps ? 'In roadmap' : 'Place in';
+                  const destLabel = allVisions ? tr('In vision') : allRoadmaps ? tr('In roadmap') : 'Place in';
                   return (
                   <div className="px-ppick-new-rm" role="radiogroup" aria-label={destLabel}>
                     <span className="px-ppick-new-lbl">{destLabel}</span>
@@ -410,7 +411,7 @@ export function ProjectPicker({
                     disabled={name.trim() === '' || creating}
                     onClick={() => void make()}
                   >
-                    Create project
+                    {tr('Create project')}
                   </button>
                 </div>
               </div>
@@ -439,7 +440,7 @@ export function ProjectPicker({
                     onClick={() => pick(t.id)}
                   >
                     <span className="px-ppick-name">{nameOf(t)}</span>
-                    {isMilestone(t) && <span className="px-ppick-kind">task group</span>}
+                    {isMilestone(t) && <span className="px-ppick-kind">{tr('task group')}</span>}
                   </button>
                 ))}
                 {newProject && (
@@ -449,7 +450,7 @@ export function ProjectPicker({
                     data-testid={testId ? `${testId}-new-open` : undefined}
                     onClick={() => setMaking(true)}
                   >
-                    <Ic name="plus" /> New project
+                    <Ic name="plus" /> {tr('New project')}
                   </button>
                 )}
               </>
