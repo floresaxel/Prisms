@@ -1490,7 +1490,8 @@ export function RoadmapFlow({
       return;
     }
     const ids = !picking && multiOn && multi.includes(id) ? multi : [id];
-    if (ids.length === 1 && !picking) pick(id);
+    // Nothing is picked yet: dragging a card must not slide its details sheet in.
+    // A press that never moves picks it on release.
     capture(e);
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
@@ -1612,7 +1613,6 @@ export function RoadmapFlow({
         say('Phases come from the links. Drag a card’s blue dot onto another card to change the order.');
         return;
       }
-      if (!picking) pick(d.id);
       void setOutcome(d.id, target).then(() =>
         say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || tr('that outcome')}”.` : `“${title(d.id)}${tr('” no longer delivers an outcome.')}`),
       );
