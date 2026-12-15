@@ -37,14 +37,18 @@ async function register(page: Page, tag: string) {
   await expect(page.getByTestId('sync-state')).toBeVisible();
 }
 
-/** Noon, `daysAgo` days back, local time (safely inside that day's bucket). */
+// Days are the BROWSER's days: playwright.config pins it (and so the account) to
+// New York, while the runner's own zone is UTC on CI. Reading dates in the
+// runner's zone put "today" a day ahead between 00:00 and 05:00 UTC.
+const ZONE = 'America/New_York';
+const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+/** An instant's YYYY-MM-DD in the browser's zone. */
+const localDate = (d: Date) => ymd.format(d);
+/** Midday, `daysAgo` days back, in the browser's zone (17:00 UTC is 12:00 or 13:00 there — safely inside that day's bucket). */
 function noon(daysAgo: number): Date {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  d.setHours(12, 0, 0, 0);
-  return d;
+  const [y, m, d] = localDate(new Date()).split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! - daysAgo, 17));
 }
-const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** A closed session of `minutes` starting at noon `daysAgo` days back. */
 function session(task: string, daysAgo: number, minutes: number) {
   const entry = randomUUID();
