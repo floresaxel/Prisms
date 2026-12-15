@@ -784,7 +784,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           )}
         </span>
         <PageActions>
-          <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> Open agenda</button>
+          <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> {tr('Open agenda')}</button>
         </PageActions>
       </PageHead>
 
@@ -1060,7 +1060,7 @@ const TodayPlan = memo(function TodayPlan({
 
   return (
     <div className="px-card">
-      <div className="px-card-h">Today’s plan <span className="px-hint">from Agenda</span></div>
+      <div className="px-card-h">Today’s plan <span className="px-hint">{tr('from Agenda')}</span></div>
       <div style={{ padding: '4px 0 6px' }}>
         {blocks.length === 0 && <div className="px-rail-block" style={{ borderStyle: 'dashed' }}><span className="px-grow px-muted">Nothing planned yet.</span></div>}
         {blocks.map((b) => {

@@ -1407,7 +1407,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
       <PageHead>
-        <h1>Agenda</h1>
+        <h1>{tr('Agenda')}</h1>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
           const from = days[0] ?? '';

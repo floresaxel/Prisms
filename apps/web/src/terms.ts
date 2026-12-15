@@ -1,9 +1,13 @@
 /**
  * The words Prisms uses for its own things, in three language profiles:
  *
- *   - User-friendly: plain words ("Brief", "Before and after", "New tasks").
- *   - Technical (the default): project-management words ("Details",
+ *   - Simple: plain words ("Brief", "Before and after", "New tasks"), and the
+ *     Agenda is a Calendar whose scheduled tasks are events.
+ *   - Savvy (the default): project-management words ("Details",
  *     "Dependencies", "Task Defaults", "Hours Budget").
+ *
+ * The stored values stay 'friendly' and 'technical', the profiles' first names, so
+ * a device that picked one keeps it.
  *   - Scrum: the Scrum vocabulary (epics, stories, sprint goals, capacity,
  *     definition of done).
  *
@@ -19,8 +23,8 @@ export type LanguageProfile = 'friendly' | 'technical' | 'scrum';
 export const DEFAULT_LANGUAGE_PROFILE: LanguageProfile = 'technical';
 
 export const LANGUAGE_PROFILES: readonly { value: LanguageProfile; label: string; description: string }[] = [
-  { value: 'friendly', label: 'User-friendly', description: 'Plain words: a project has a brief, hours, and things that come before and after it.' },
-  { value: 'technical', label: 'Technical', description: 'Project-management words: details, an hours budget, dependencies, task defaults.' },
+  { value: 'friendly', label: 'Simple', description: 'Plain words: a project has a brief, hours, and things that come before and after it; your calendar holds events.' },
+  { value: 'technical', label: 'Savvy', description: 'Project-management words: details, an hours budget, dependencies, task defaults.' },
   { value: 'scrum', label: 'Scrum', description: 'Scrum words: epics, stories, sprint goals, capacity, a definition of done.' },
 ];
 
@@ -40,6 +44,10 @@ export interface Terms {
   readonly milestone: Noun;
   readonly task: Noun;
   readonly outcome: Noun;
+  /** The screen that lays tasks out on the hours of the week. */
+  readonly agenda: Noun;
+  /** A task placed on the agenda, when the profile names it on its own ("Event"); null keeps "task timeblock" and "scheduled task". */
+  readonly event: Noun | null;
   /** A project's details card and the forms that share its fields. */
   readonly pd: {
     readonly about: string;
@@ -94,6 +102,8 @@ const FRIENDLY: Terms = {
   milestone: noun('Milestone', 'Milestones'),
   task: noun('Task', 'Tasks'),
   outcome: noun('Outcome', 'Outcomes'),
+  agenda: noun('Calendar', 'Calendars'),
+  event: noun('Event', 'Events'),
   pd: {
     about: 'About',
     brief: 'Brief',
@@ -138,6 +148,8 @@ const FRIENDLY: Terms = {
 const TECHNICAL: Terms = {
   ...FRIENDLY,
   profile: 'technical',
+  agenda: noun('Agenda', 'Agendas'),
+  event: null,
   pd: {
     ...FRIENDLY.pd,
     about: 'General',
@@ -181,6 +193,8 @@ const SCRUM: Terms = {
   milestone: noun('Sprint goal', 'Sprint goals'),
   task: noun('Story', 'Stories'),
   outcome: noun('Goal', 'Goals'),
+  agenda: noun('Agenda', 'Agendas'),
+  event: null,
   pd: {
     ...TECHNICAL.pd,
     about: 'Overview',
@@ -275,6 +289,9 @@ export const currentLanguageProfile = (): LanguageProfile => readProfile();
 // --- the names of things inside a sentence ----------------------------------
 
 const THINGS = ['vision', 'roadmap', 'project', 'milestone', 'task', 'outcome'] as const;
+/** "a scheduled task", "Task timeblocks", "Blocking task timeblock": a task placed on the agenda. */
+const EVENT_RE = /\b(?:(an?|An?)(\s+))?(?:(blocking|Blocking)\s+task\s+timeblock(s)?\b|(?:task\s+timeblock|scheduled\s+task)(s)?\b)/gi;
+const AGENDA_RE = /\b(?:(an?|An?)(\s+))?(agendas?)\b/gi;
 const THING_RE = /\b(?:(an?|An?|AN?)(\s+))?(visions?|roadmaps?|projects?|milestones?|tasks?|outcomes?)\b/gi;
 
 /** Puts `word` in the case of `like`: "Story" for "Task", "STORY" for "TASK", "story" for "task". */
@@ -295,8 +312,26 @@ function inCaseOf(like: string, word: string): string {
  */
 export function tr(text: string, profile: LanguageProfile = readProfile()): string {
   const t = termsFor(profile);
-  if (THINGS.every((k) => t[k] === FRIENDLY[k])) return text;
-  return text.replace(THING_RE, (_m, art: string | undefined, gap: string | undefined, word: string) => {
+  let out = text;
+  // the agenda's own words first: "scheduled task" must become "event" before "task" is renamed
+  if (t.event) {
+    const ev = t.event;
+    out = out.replace(EVENT_RE, (m: string, art: string | undefined, gap: string | undefined, blocking: string | undefined, many1: string | undefined, many2: string | undefined) => {
+      const word = lower(many1 || many2 ? ev.many : ev.one);
+      const lead = blocking ?? m.replace(/^(an?\s+)/i, '');
+      const named = blocking ? `${blocking} ${word}` : inCaseOf(lead, word);
+      return art ? `${inCaseOf(art, /^[aeiou]/i.test(named) ? 'an' : 'a')}${gap}${named}` : named;
+    });
+  }
+  if (t.agenda.one !== 'Agenda') {
+    const ag = t.agenda;
+    out = out.replace(AGENDA_RE, (_m: string, art: string | undefined, gap: string | undefined, word: string) => {
+      const next = inCaseOf(word, lower(/s$/i.test(word) ? ag.many : ag.one));
+      return art ? `${inCaseOf(art, /^[aeiou]/i.test(next) ? 'an' : 'a')}${gap}${next}` : next;
+    });
+  }
+  if (THINGS.every((k) => t[k] === FRIENDLY[k])) return out;
+  return out.replace(THING_RE, (_m, art: string | undefined, gap: string | undefined, word: string) => {
     const base = word.toLowerCase();
     const plural = !THINGS.includes(base as (typeof THINGS)[number]);
     const key = (plural ? base.slice(0, -1) : base) as (typeof THINGS)[number];

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Language profiles (Settings › Language): User-friendly, Technical (the default)
+ * Language profiles (Settings › Language): Simple, Savvy (the default)
  * and Scrum name Prisms' things differently, and the project details card, the
  * new-project dialog and the Settings control all follow the one picked.
  */
@@ -19,6 +19,7 @@ import {
   setLanguageProfilePref,
   termsFor,
   tr,
+  LANGUAGE_PROFILES,
   type LanguageProfile,
 } from '../src/terms';
 
@@ -66,7 +67,7 @@ describe('language profiles', () => {
     expect(screen.getByText('Location')).toBeTruthy();
   });
 
-  it('keeps the plain words in the User-friendly profile', () => {
+  it('keeps the plain words in the Simple profile', () => {
     setLanguageProfilePref('friendly');
     renderCard();
     expect(navNames()).toEqual(['About', 'Brief', 'Dates', 'Hours', 'Milestones', 'Before and after', 'New tasks', 'Links and tags']);
@@ -127,5 +128,31 @@ describe('language profiles', () => {
     expect(tr('New project')).toBe('New project');
     setLanguageProfilePref('scrum');
     expect(tr('New project')).toBe('New epic');
+  });
+
+  it('names the profiles Simple, Savvy and Scrum, keeping their stored values', () => {
+    expect(LANGUAGE_PROFILES.map((p) => [p.value, p.label])).toEqual([
+      ['friendly', 'Simple'],
+      ['technical', 'Savvy'],
+      ['scrum', 'Scrum'],
+    ]);
+  });
+
+  it('calls the agenda a calendar and its scheduled tasks events in Simple only', () => {
+    expect(tr('Agenda', 'friendly')).toBe('Calendar');
+    expect(tr('Open agenda', 'friendly')).toBe('Open calendar');
+    expect(tr('The grid a dragged task snaps to on the Agenda.', 'friendly')).toBe('The grid a dragged task snaps to on the Calendar.');
+    expect(tr('Task timeblock', 'friendly')).toBe('Event');
+    expect(tr('Blocking task timeblock', 'friendly')).toBe('Blocking event');
+    expect(tr('Scheduled task · flexible (does not block other items)', 'friendly')).toBe('Event · flexible (does not block other items)');
+    expect(tr('All day · scheduled task for the whole day', 'friendly')).toBe('All day · event for the whole day');
+    expect(tr('a scheduled task', 'friendly')).toBe('an event');
+    expect(tr('2 scheduled tasks', 'friendly')).toBe('2 events');
+    // a plain timeblock is not a task: it keeps its name
+    expect(tr('Timeblock', 'friendly')).toBe('Timeblock');
+    // Savvy and Scrum keep the agenda's words
+    expect(tr('Open agenda', 'technical')).toBe('Open agenda');
+    expect(tr('Task timeblock', 'technical')).toBe('Task timeblock');
+    expect(tr('Task timeblock', 'scrum')).toBe('Story timeblock');
   });
 });

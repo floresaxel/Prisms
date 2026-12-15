@@ -116,7 +116,7 @@ const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/tasks': { section: 'My work', get page() {
     return tr('Tasks');
   } },
-  '/agenda': { section: 'My work', page: 'Agenda' },
+  '/agenda': { section: 'My work', get page() { return tr('Agenda'); } },
   '/habits': { section: 'Track & automate', page: 'Habits & Skills' },
   '/journal': { section: 'My work', page: 'Journal' },
   '/vision': { section: 'Plan', get page() {
@@ -303,7 +303,7 @@ function Shell({
         items: [
           { key: 'tasks', label: terms.task.many, href: '/tasks', icon: 'list', badge: inboxCount },
           { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
-          { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
+          { key: 'agenda', label: tr('Agenda'), href: '/agenda', icon: 'cal' },
           { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
         ],
       },

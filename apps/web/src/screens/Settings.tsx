@@ -42,7 +42,7 @@ import { formatWeekNumber, setWeekFormatPref, useWeekFormatPref, WEEK_FORMATS } 
 /** A few of the words each profile uses, side by side with the others, so a pick shows what it changes. */
 function languageSample(p: LanguageProfile): string {
   const t = termsFor(p);
-  return [t.project.one, t.task.one, t.pd.brief, t.pd.deps, t.pd.taskDefaults, t.pd.hours].join(' · ');
+  return [t.project.one, t.task.one, t.pd.brief, t.pd.deps, t.pd.taskDefaults, t.pd.hours, t.agenda.one, ...(t.event ? [t.event.one] : [])].join(' · ');
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -326,11 +326,11 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
                 <div className="px-set-row">
                   <div className="px-set-lbl">
-                    <b>Agenda snap</b>
+                    <b>{tr('Agenda snap')}</b>
                     <span>{tr('The grid a dragged task snaps to on the Agenda. This device only — it applies straight away.')}</span>
                   </div>
                   <div className="px-set-ctl">
-                    <div className="px-seg" role="group" aria-label="agenda snap interval" data-testid="settings-snap">
+                    <div className="px-seg" role="group" aria-label={tr('agenda snap interval')} data-testid="settings-snap">
                       {SNAP_OPTIONS.map((o) => (
                         <button
                           key={o.value}
@@ -434,16 +434,16 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
                 <div className="px-set-row">
                   <div className="px-set-lbl">
-                    <b>Agenda date range</b>
+                    <b>{tr('Agenda date range')}</b>
                     <span>
-                      How the Agenda names the days it is showing. Each option is shown as it would read for the days ahead of you.
+                      {tr('How the Agenda names the days it is showing. Each option is shown as it would read for the days ahead of you.')}
                     </span>
                   </div>
                   <div className="px-set-ctl">
                     <select
                       className="px-select"
                       data-testid="settings-range"
-                      aria-label="agenda date range format"
+                      aria-label={tr('agenda date range format')}
                       value={rangeFormat}
                       onChange={(e) => { setRangeFormatPref(e.target.value); flashSaved(); }}
                     >
