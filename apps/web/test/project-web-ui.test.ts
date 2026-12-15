@@ -212,6 +212,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     },
     useRunningTimers: () => ({ timers: [], splitWays: 0 }),
     useProjectLoggedMinutes: () => new Map(),
+    useTaskLoggedMinutes: () => new Map(),
     useDecisionBoards: () => [],
     useCommands: () => commandSpies,
   };

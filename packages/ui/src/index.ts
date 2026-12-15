@@ -194,6 +194,7 @@ export {
   useTaskTimeEntries,
   type TaskTimeEntry,
   useProjectLoggedMinutes,
+  useTaskLoggedMinutes,
   useTasksByProject,
   useGroupedWorklist,
   useMyDayAvailable,
