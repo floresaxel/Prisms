@@ -51,7 +51,7 @@ const ROW = 48;
 /** Below this many pixels a block drops its text and is just colour. */
 const TIGHT_PX = 64;
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 
 export function VisionShape({
   tree,

@@ -24,7 +24,7 @@ import {
 
 import { ProjectDot } from '../components/ProjectDot';
 import { usePersistedText } from '../drafts';
-import { tr } from '../terms';
+import { plural, tr } from '../terms';
 
 function ProjectName({ id, title, tree, onSelectProject }: { id: string; title: string; tree: TreeIndex; onSelectProject?: (id: string) => void }) {
   return (
@@ -70,8 +70,7 @@ function BoardGrid({
       <div className="px-pj-view-bar">
         <h2 className="px-pj-dec-title">{view.board.title}</h2>
         <span className="px-pj-view-lbl">
-          {view.criteria.length} {view.criteria.length === 1 ? 'criterion' : 'criteria'} · {view.projects.length} project
-          {view.projects.length === 1 ? '' : 's'}
+          {view.criteria.length} {view.criteria.length === 1 ? 'criterion' : 'criteria'} · {plural(view.projects.length, 'project')}
         </span>
       </div>
 

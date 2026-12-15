@@ -81,7 +81,7 @@ export function Blockers({ ctx }: { ctx: CommandContext }) {
                   <span className="px-flow-step"><code>{JSON.stringify(b.predicate)}</code></span>
                 </div>
                 <div className="px-rule-impact" data-testid={`blocker-impact-${b.id}`}>
-                  {b.enabled ? `Currently blocking ${impact}${tr(' task')}${impact === 1 ? '' : 's'}.` : 'Disabled — blocking nothing.'}
+                  {b.enabled ? `Currently blocking ${impact}${tr(' task' + (impact === 1 ? '' : 's'))}.` : 'Disabled — blocking nothing.'}
                 </div>
               </div>
               <button className="px-btn px-btn--sm px-btn--danger" aria-label="delete" onClick={() => void commands.deleteBlocker(b.id)}>×</button>

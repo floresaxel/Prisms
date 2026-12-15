@@ -348,7 +348,7 @@ export function ClockedSection({
             open={open}
             size="card"
             title={`Clocked · ${dayLabel(date)}`}
-            subtitle={`${formatDayLogDuration(totalMinutes)} total · ${entries.length + truncated} session${entries.length + truncated === 1 ? '' : 's'} · ${day.tasks.length}${tr(' task')}${day.tasks.length === 1 ? '' : 's'}${zones > 0 ? ` · ${zones} timezone change${zones === 1 ? '' : 's'}` : ''}`}
+            subtitle={`${formatDayLogDuration(totalMinutes)} total · ${entries.length + truncated} session${entries.length + truncated === 1 ? '' : 's'} · ${day.tasks.length}${tr(' task' + (day.tasks.length === 1 ? '' : 's'))}${zones > 0 ? ` · ${zones} timezone change${zones === 1 ? '' : 's'}` : ''}`}
             onClose={close}
             actions={
               <button type="button" className="px-btn" data-testid="daylog-clock-close" onClick={close}>

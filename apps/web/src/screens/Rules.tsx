@@ -9,7 +9,7 @@ import { useState } from 'react';
 
 import { validateAutomationRule } from '@prisms/core';
 import { useCommands, useRules, useRulesHydrated, type CommandContext } from '@prisms/ui';
-import { tr } from '../terms';
+import { plural, tr } from '../terms';
 
 type Trigger = 'task_completed' | 'task_created';
 
@@ -95,7 +95,7 @@ export function Rules({ ctx }: { ctx: CommandContext }) {
                 <div className="px-flow">
                   <span className="px-flow-step">when <code>{r.trigger}</code></span>
                   <span className="px-flow-arr">→</span>
-                  <span className="px-flow-step">spawn {spawns} task{spawns === 1 ? '' : 's'}</span>
+                  <span className="px-flow-step">spawn {plural(spawns, 'task')}</span>
                 </div>
                 <div className="px-rule-impact">{tr('Fires whenever a matching task is')} {r.trigger === 'task_completed' ? 'completed' : 'created'}{r.enabled ? '' : ' — currently disabled'}.</div>
               </div>

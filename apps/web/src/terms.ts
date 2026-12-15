@@ -266,6 +266,9 @@ export function useTerms(): Terms {
   return termsFor(useLanguageProfile());
 }
 
+/** "3 projects", in the live profile's words ("3 epics"). For the names of things, in the singular. */
+export const plural = (n: number, word: string): string => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
+
 /** The live profile, read outside React (a helper building a label while a screen renders). */
 export const currentLanguageProfile = (): LanguageProfile => readProfile();
 

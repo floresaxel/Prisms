@@ -83,7 +83,7 @@ import { tr } from '../terms';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 /** What a roadmap is called on the canvas: a vision's direct projects have no name of their own. */
 const nameOf = (r: Node) => (isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title);
 

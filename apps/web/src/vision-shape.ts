@@ -627,11 +627,11 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     if (n.node_type === 'vision') {
       if (!def.hasRoadmaps) return 'No prisms yet';
       if (!def.hasProjects) return `${def.roadmaps} prism${def.roadmaps === 1 ? '' : 's'}${tr(' · no projects yet')}`;
-      return `${def.projects}${tr(' project')}${def.projects === 1 ? '' : 's'}${tr(' · no tasks yet')}`;
+      return `${def.projects}${tr(' project' + (def.projects === 1 ? '' : 's'))}${tr(' · no tasks yet')}`;
     }
     if (n.node_type === 'roadmap') {
       if (!def.hasProjects) return tr('No projects yet');
-      return `${def.projects}${tr(' project')}${def.projects === 1 ? '' : 's'}${tr(' · no tasks yet')}`;
+      return `${def.projects}${tr(' project' + (def.projects === 1 ? '' : 's'))}${tr(' · no tasks yet')}`;
     }
     return tr('No tasks yet');
   }
@@ -642,7 +642,7 @@ export function cellStat(item: ShapeNode, metric: ShapeMetric): string {
     case 'time':
       return `${pct} · ${shortMinutes(item.openMinutes)} left`;
     case 'all':
-      return `${pct} · ${item.tasks}${tr(' task')}${item.tasks === 1 ? '' : 's'}`;
+      return `${pct} · ${item.tasks}${tr(' task' + (item.tasks === 1 ? '' : 's'))}`;
   }
 }
 

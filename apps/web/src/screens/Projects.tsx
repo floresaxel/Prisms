@@ -48,7 +48,7 @@ import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
 import { NewProjectDialog, type NewProjectPayload } from '../components/NewProjectDialog';
 import { PageActions, PageHead } from '../components/PageHead';
 import { Term } from '../components/Term';
-import { lower, tr } from '../terms';
+import { lower, plural, tr } from '../terms';
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
 import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
@@ -248,7 +248,7 @@ export function Projects({
         </h1>
         {portfolio.totals.total > 0 && (
           <span className="px-page-sub" data-testid="pj-summary">
-            {portfolio.totals.total} project{portfolio.totals.total === 1 ? '' : 's'}
+            {plural(portfolio.totals.total, 'project')}
             {portfolio.totals.active > 0 && ` · ${portfolio.totals.active} in progress`}
             {portfolio.totals.blocked > 0 && ` · ${portfolio.totals.blocked} blocked`}
             {portfolio.totals.done > 0 && ` · ${portfolio.totals.done} finished`}
@@ -396,7 +396,7 @@ export function Projects({
                 <b>{r.title}</b>
                 <span>
                   {archivedLabel(r, todayDate)} ·{' '}
-                  {((n) => `${n} ${n === 1 ? 'project' : 'projects'}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
+                  {((n) => `${n} ${tr(n === 1 ? 'project' : 'projects')}`)(archivedProjects.filter((p) => p.roadmap?.id === r.id).length)}
                 </span>
                 {onNavigate && (
                   <button type="button" className="px-btn px-btn--sm px-btn--ghost" data-testid={`pj-archive-open-${r.id}`} onClick={() => onNavigate(`/roadmap#${r.id}`)}>
@@ -412,7 +412,7 @@ export function Projects({
               <div key={`${g.roadmap.id}:${g.decisionId}`} className="px-pj-archive-row" data-testid={`pj-archive-decision-${g.decisionId}`}>
                 <b>{g.path}</b>
                 <span>
-                  not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {g.projects.length === 1 ? 'project' : 'projects'}
+                  not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {tr(g.projects.length === 1 ? 'project' : 'projects')}
                 </span>
                 {onNavigate && (
                   <button type="button" className="px-btn px-btn--sm px-btn--ghost" onClick={() => onNavigate(`/roadmap#${g.roadmap.id}`)}>

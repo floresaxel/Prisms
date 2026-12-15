@@ -43,7 +43,7 @@ import { TaskOpenLink } from './TaskDetail';
 import { VisionMark } from './VisionMark';
 import { tr } from '../terms';
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n: number, w: string) => tr(`${n} ${w}${n === 1 ? '' : 's'}`);
 const roadmapName = (r: Node) => (isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title);
 const outcomeName = (o: FlowOutcome) => o.name || o.statement || tr('Untitled outcome');
 /** The share of tasks done across some projects, 0–100. */

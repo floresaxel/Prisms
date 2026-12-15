@@ -191,7 +191,7 @@ type Drag =
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
 /** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
 const OUTCOME_TRACE = 'outcome:';
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n: number, w: string) => tr(`${n} ${w}${n === 1 ? '' : 's'}`);
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
 /** Where `pentagonPath` (circumradius 1, centred) lands in the door's viewBox: over

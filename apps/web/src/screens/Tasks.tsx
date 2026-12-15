@@ -865,8 +865,8 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
           <div className="px-sec px-sec--archived">
             {g.path}
             <span className="px-sec-cnt">
-              · not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {g.projects.length === 1 ? 'project' : 'projects'}, {g.tasks.length}{' '}
-              {g.tasks.length === 1 ? 'task' : 'tasks'}
+              · not taken at “{g.question}” · {g.roadmap.title} · {g.projects.length} {tr(g.projects.length === 1 ? 'project' : 'projects')}, {g.tasks.length}{' '}
+              {tr(g.tasks.length === 1 ? 'task' : 'tasks')}
             </span>
             <span className="px-sec-ln" />
             <button className="px-btn px-btn--sm" data-testid={`archived-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>
@@ -903,7 +903,7 @@ function ArchivedPanel({ commands }: { commands: PrismsCommands }) {
               {g.roadmap.title}
               <span className="px-sec-cnt">
                 · {g.vision ? `${g.vision.title} · ` : ''}{archivedLabel(g.roadmap, today)} · {g.projects}{' '}
-                {g.projects === 1 ? 'project' : 'projects'}, {g.tasks.length} {g.tasks.length === 1 ? 'task' : 'tasks'}
+                {tr(g.projects === 1 ? 'project' : 'projects')}, {g.tasks.length} {tr(g.tasks.length === 1 ? 'task' : 'tasks')}
               </span>
               <span className="px-sec-ln" />
               <button className="px-btn px-btn--sm" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>

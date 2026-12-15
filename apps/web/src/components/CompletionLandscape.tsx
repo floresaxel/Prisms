@@ -143,7 +143,7 @@ function tipLines(d: LandscapeDot): [string, string][] {
   const left =
     p.openMinutes > 0
       ? `${hoursLeft(p.openMinutes)}${p.openUnestimated > 0 ? ` + ${p.openUnestimated} unestimated` : ''}`
-      : `${p.openUnestimated}${tr(' task')}${p.openUnestimated === 1 ? '' : 's'} unestimated`;
+      : `${p.openUnestimated}${tr(' task' + (p.openUnestimated === 1 ? '' : 's'))} unestimated`;
   return [
     ['Done', `${p.label}% · ${p.doneTasks}/${p.tasks}${tr(' tasks')}`],
     ['Time left', left],

@@ -24,7 +24,7 @@ import {
   type VisionFilter,
 } from '../analytics-hours';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
-import { tr } from '../terms';
+import { plural, tr } from '../terms';
 
 const VISION_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} -1 ${PENTAGON_WIDTH} ${PENTAGON_HEIGHT}`;
 const VISION_MARK_PATH = pentagonRing(1);
@@ -203,7 +203,7 @@ export function VisionHoursCard({
                       {formatDayLogDuration(v.loggedMinutes)}
                     </div>
                     <div className="px-vh-vmeta">
-                      {v.projects.length} project{v.projects.length === 1 ? '' : 's'}
+                      {plural(v.projects.length, 'project')}
                       {showEstimated && v.estimatedMinutes > 0 && (
                         <> · {formatDayLogDuration(v.estimatedMinutes)} est.</>
                       )}
@@ -492,7 +492,7 @@ export function VisionHoursCard({
                     )}
                     {hover.row.unestimatedTaskCount > 0 && (
                       <div className="px-vh-tip-sub">
-                        {hover.row.unestimatedTaskCount} task{hover.row.unestimatedTaskCount === 1 ? '' : 's'} without estimate
+                        {plural(hover.row.unestimatedTaskCount, 'task')} without estimate
                       </div>
                     )}
                   </div>

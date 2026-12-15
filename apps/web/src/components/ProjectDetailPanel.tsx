@@ -100,7 +100,7 @@ function fit(el: HTMLTextAreaElement | null) {
   el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 /** "3 stories": a count in the profile's own word for the thing. */
 const count = (n: number, noun: Noun) => `${n} ${lower(n === 1 ? noun.one : noun.many)}`;
 

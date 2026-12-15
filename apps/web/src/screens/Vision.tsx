@@ -68,7 +68,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const solid = (c: VisionColor) => visionHex(c);
 const soft = (c: VisionColor) => `color-mix(in srgb, ${visionHex(c)} 10%, var(--px-surface))`;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 
 function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
   const last = childrenOf(tree, parentId).at(-1)?.sort_order ?? null;
@@ -191,9 +191,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   function removeVision(v: Node) {
     const counts = countsFor(tree, v.id);
     const owned = [
-      `${counts.roadmaps.length}${tr(' roadmap')}${counts.roadmaps.length === 1 ? '' : 's'}`,
-      `${counts.projects}${tr(' project')}${counts.projects === 1 ? '' : 's'}`,
-      `${counts.tasks}${tr(' task')}${counts.tasks === 1 ? '' : 's'}`,
+      `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`,
+      `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`,
+      `${counts.tasks}${tr(' task' + (counts.tasks === 1 ? '' : 's'))}`,
     ].join(', ');
     if (!window.confirm(`Delete "${v.title}"? Everything under it goes with it: ${owned}.`)) return;
     void commands.softDelete(v.id);
@@ -281,8 +281,8 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                     <span className="px-mgr-item-title">{v.title}</span>
                     <span className="px-mgr-item-sub">
                       {counts.roadmaps.length > 0 || counts.projects === 0
-                        ? `${counts.roadmaps.length}${tr(' roadmap')}${counts.roadmaps.length === 1 ? '' : 's'}`
-                        : `${counts.projects}${tr(' project')}${counts.projects === 1 ? '' : 's'}`}
+                        ? `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`
+                        : `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`}
                       {horizon && ` · ${horizon}`}
                     </span>
                   </span>
@@ -596,7 +596,7 @@ function VisionDetail({
           counts.directRoadmap && counts.projects > 0 ? (
             <div className="px-mgr-chips">
               <p className="px-muted" data-testid="vis-no-roadmaps" style={{ margin: '0 0 8px', fontSize: 12.5, width: '100%' }}>
-                {tr('No named roadmaps yet — this vision has')} {counts.projects} {tr('direct project')}{counts.projects === 1 ? '' : 's'}.
+                {tr('No named roadmaps yet — this vision has')} {counts.projects} {tr('direct project' + (counts.projects === 1 ? '' : 's'))}.
               </p>
               <button
                 className="px-rm-chip"

@@ -43,7 +43,7 @@ function visionColour(vision: Node | null): string {
 /** "3/8 tasks · 4.5h left" — the second half only while something is estimated. */
 function rowMeta(p: ProjectProgress): string {
   if (p.state === 'empty') return tr('No tasks yet');
-  const parts = [`${p.doneTasks}/${p.tasks}${tr(' task')}${p.tasks === 1 ? '' : 's'}`];
+  const parts = [`${p.doneTasks}/${p.tasks}${tr(' task' + (p.tasks === 1 ? '' : 's'))}`];
   if (p.openMinutes > 0) parts.push(`${hoursLeft(p.openMinutes)} left`);
   return parts.join(' · ');
 }
@@ -147,7 +147,7 @@ export function ProjectCompletionCard({ tree, hydrated }: { tree: TreeIndex; hyd
             <span className="px-pc-sumtxt">
               <span>of all planned work done</span>
               <span className="px-pc-sumsub">
-                {totals.openTasks} {tr('open task')}{totals.openTasks === 1 ? '' : 's'}
+                {totals.openTasks} {tr('open task' + (totals.openTasks === 1 ? '' : 's'))}
                 {totals.openMinutes > 0 && <> · {hoursLeft(totals.openMinutes)} estimated left</>}
                 {totals.openUnestimated > 0 && <> · {totals.openUnestimated} unestimated</>}
               </span>

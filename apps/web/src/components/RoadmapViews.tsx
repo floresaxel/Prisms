@@ -38,7 +38,7 @@ import { shortMinutes, type ShapeNode } from '../vision-shape';
 import { useTabSwap } from './tabSwap';
 import { tr } from '../terms';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 const fmtDue = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
 

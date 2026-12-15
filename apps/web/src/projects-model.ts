@@ -688,7 +688,7 @@ export function groupProjectsByVision(
       label: v.title,
       color: visionHex(visionColorOf(v)),
       vision: v,
-      subtitle: `${items.length}${tr(' project')}${items.length === 1 ? '' : 's'}`,
+      subtitle: `${items.length}${tr(' project' + (items.length === 1 ? '' : 's'))}`,
       projects: items,
     });
   }
@@ -698,7 +698,7 @@ export function groupProjectsByVision(
       key: '__none',
       label: tr('No vision'),
       vision: null,
-      subtitle: `${orphan.length}${tr(' project')}${orphan.length === 1 ? '' : 's'}`,
+      subtitle: `${orphan.length}${tr(' project' + (orphan.length === 1 ? '' : 's'))}`,
       projects: orphan,
     });
   }
