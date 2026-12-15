@@ -607,6 +607,11 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
  * When `now` is passed, running timers are counted up to `now` (matching
  * `useLoggedTimeByDay`).
  */
+/** Minutes logged per task, split-focus shares respected (finished sessions; a running one is not counted yet). */
+export function useTaskLoggedMinutes(): ReadonlyMap<string, number> {
+  return usePrismsData().consumedByTask;
+}
+
 export function useProjectLoggedMinutes(now?: Instant): ReadonlyMap<string, number> {
   const { factContext: ctx, mappedTimeEntries } = usePrismsData();
   return useMemo(() => loggedMinutesByProject(ctx.tree, mappedTimeEntries, now), [ctx, mappedTimeEntries, now]);

@@ -35,6 +35,7 @@ import {
   useArchivedNodeIds,
   useFactContext,
   useFullNodeTree,
+  useTaskLoggedMinutes,
   useIsHydrated,
   useNodeTree,
   useProjectLoggedMinutes,
@@ -98,6 +99,7 @@ export function Projects({
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
   const loggedMinutes = useProjectLoggedMinutes();
+  const taskLoggedMinutes = useTaskLoggedMinutes();
   const runningTaskIds = useRunningTaskIds();
   const boards = useDecisionBoards();
   const todayDate = useTodayDate();
@@ -221,7 +223,10 @@ export function Projects({
     [inArchive, archivedProjects, portfolio.projects, visionFilter, standingFilter, tagFilter, query],
   );
 
-  const hasFilters = Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
+  /** What the Outline and List task drop-downs read for each task. */
+  const taskFacts = useMemo(() => ({ ctx: factContext, now, loggedMinutes: taskLoggedMinutes }), [factContext, now, taskLoggedMinutes]);
+
+  const hasFilters =Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
   const open = (id: string) => setSelectedId(id);
 
   if (portfolio.totals.total === 0 && !hydrated) {
@@ -452,6 +457,7 @@ export function Projects({
                 visions={shown.visions}
                 roadmaps={shown.roadmaps}
                 nodes={inArchive ? fullTree : tree}
+                facts={taskFacts}
                 todayDate={todayDate}
                 selectedId={selected?.id ?? null}
                 onSelect={open}
@@ -463,6 +469,7 @@ export function Projects({
                 projects={filtered}
                 byId={shown.byId}
                 nodes={inArchive ? fullTree : tree}
+                facts={taskFacts}
                 todayDate={todayDate}
                 selectedId={selected?.id ?? null}
                 onSelect={open}

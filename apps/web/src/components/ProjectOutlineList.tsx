@@ -16,7 +16,19 @@
  */
 import { Fragment, useState, type ReactNode } from 'react';
 
-import { descendantsOf, IMPLICIT_DEFAULT_ROADMAP_TITLE, isImplicitDefaultRoadmap, type Node, type TreeIndex } from '@prisms/core';
+import {
+  descendantsOf,
+  IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  incomingEdges,
+  isImplicitDefaultRoadmap,
+  outgoingEdges,
+  taskStatus,
+  type FactContext,
+  type Instant,
+  type Node,
+  type TaskStatus,
+  type TreeIndex,
+} from '@prisms/core';
 import { formatHorizon, Ic, readVisionHorizon, visionColorOf, visionHex } from '@prisms/ui';
 
 import { formatShortDate, sizeLabel, STANDING_LABEL, type ProjectOverview, type ProjectStanding } from '../projects-model';
@@ -66,8 +78,32 @@ function tasksOf(tree: TreeIndex, projectId: string): Node[] {
   return [...tasks.filter((t) => t.completed_at === null), ...tasks.filter((t) => t.completed_at !== null)];
 }
 
+/**
+ * What a task's row in the drop-down reads besides its name: where it stands,
+ * the time logged on it, and what links it to other work.
+ */
+export interface TaskFacts {
+  /** Status and dependency edges come from here (`taskStatus`, `edgeIndex`). */
+  readonly ctx: FactContext;
+  readonly now: Instant;
+  /** Minutes logged per task (split-focus shares respected). */
+  readonly loggedMinutes: ReadonlyMap<string, number>;
+}
+
+const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
+  done: { label: 'Done', tone: 'done' },
+  ongoing: { label: 'In progress', tone: 'now' },
+  blocked: { label: 'Blocked', tone: 'warn' },
+  scheduled: { label: 'Scheduled', tone: 'wait' },
+  prioritized: { label: 'Prioritized', tone: 'wait' },
+  available: { label: 'Ready', tone: 'wait' },
+};
+
+/** Live nodes on the far side of some edges, leaving out deleted ones. */
+const liveEnds = (ctx: FactContext, ids: readonly string[]) => ids.map((id) => ctx.tree.byId.get(id)).filter((n): n is Node => n !== undefined);
+
 /** The tasks a project holds, dropped open under its row. */
-function ProjectTasks({ tree, project, todayDate }: { tree: TreeIndex; project: ProjectOverview; todayDate: string }) {
+function ProjectTasks({ tree, project, todayDate, facts }: { tree: TreeIndex; project: ProjectOverview; todayDate: string; facts: TaskFacts }) {
   const tasks = tasksOf(tree, project.id);
   if (tasks.length === 0) {
     return (
@@ -76,20 +112,56 @@ function ProjectTasks({ tree, project, todayDate }: { tree: TreeIndex; project: 
       </p>
     );
   }
+  const { ctx, now, loggedMinutes } = facts;
   return (
     <ul className="px-pj-tasks" data-testid={`pj-tasks-${project.id}`}>
       {tasks.map((t) => {
         const done = t.completed_at !== null;
+        const status = STATUS[taskStatus(t, ctx, now)];
+        const logged = Math.round(loggedMinutes.get(t.id) ?? 0);
+        const estimate = t.estimate_minutes !== null && t.estimate_minutes > 0 ? t.estimate_minutes : null;
+        // waits on: what has to finish first and has not yet; unlocks: what waits on this
+        const waits = liveEnds(ctx, incomingEdges(ctx.edgeIndex, t.id).map((e) => e.predecessor_id)).filter((n) => n.completed_at === null);
+        const unlocks = liveEnds(ctx, outgoingEdges(ctx.edgeIndex, t.id).map((e) => e.successor_id));
+        const late = !done && t.due_date !== null && t.due_date < todayDate;
         return (
           <li key={t.id} className={`px-pj-task${done ? ' px-pj-task--done' : ''}`} data-testid={`pj-task-${t.id}`}>
             <span className="px-pj-task-mark" aria-label={done ? 'Done' : 'Open'}>
               {done && <Ic name="check" />}
             </span>
-            <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
-              {t.title || 'Untitled task'}
-            </TaskOpenLink>
-            {t.estimate_minutes !== null && t.estimate_minutes > 0 && <small>{shortMinutes(t.estimate_minutes)}</small>}
-            {t.due_date && <small className={!done && t.due_date < todayDate ? 'px-due--past' : undefined}>{formatShortDate(t.due_date)}</small>}
+            <span className="px-pj-task-name" title={t.title || undefined}>
+              <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
+                {t.title || 'Untitled task'}
+              </TaskOpenLink>
+            </span>
+            <span className="px-pj-task-c">
+              <span className={`px-pj-pill px-pj-pill--${status.tone}`} data-testid={`pj-task-state-${t.id}`}>
+                {status.label}
+              </span>
+            </span>
+            <span className="px-pj-task-c px-pj-num" data-testid={`pj-task-logged-${t.id}`} title={estimate ? 'Logged / estimated' : 'Logged'}>
+              <span>
+                {logged > 0 ? shortMinutes(logged) : '–'}
+                {estimate !== null && <span className="px-pj-faint"> / {shortMinutes(estimate)}</span>}
+              </span>
+            </span>
+            <span className={`px-pj-task-c px-pj-num${late ? ' px-due--past' : ''}`} data-testid={`pj-task-due-${t.id}`} title="Due">
+              {t.due_date ? formatShortDate(t.due_date) : <span className="px-pj-faint">–</span>}
+            </span>
+            <span className="px-pj-task-c px-pj-task-links" data-testid={`pj-task-links-${t.id}`}>
+              {waits.length > 0 && (
+                <span className="px-pj-meta px-pj-meta--warn" title={`Waits on ${waits.map((n) => n.title).join(', ')}`}>
+                  <Ic name="lock" />
+                  Waits on {waits.length}
+                </span>
+              )}
+              {unlocks.length > 0 && (
+                <span className="px-pj-meta" title={`Unlocks ${unlocks.map((n) => n.title).join(', ')}`}>
+                  <Ic name="net" />
+                  Unlocks {unlocks.length}
+                </span>
+              )}
+            </span>
           </li>
         );
       })}
@@ -162,6 +234,7 @@ export function ProjectOutline({
   roadmaps,
   nodes,
   todayDate,
+  facts,
   selectedId,
   onSelect,
   onOpenRoadmap,
@@ -178,6 +251,8 @@ export function ProjectOutline({
   /** Where each project's tasks are read from. */
   nodes: TreeIndex;
   todayDate: string;
+  /** What each task's row reads: its state, time logged and links. */
+  facts: TaskFacts;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onOpenRoadmap?: (id: string) => void;
@@ -215,7 +290,7 @@ export function ProjectOutline({
           </small>
         </div>
         <SlideOpen open={isOpen} id={`pj-ol-tasks-${p.id}`} className="px-pj-ol-drop">
-          <ProjectTasks tree={nodes} project={p} todayDate={todayDate} />
+          <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} />
         </SlideOpen>
       </li>
     );
@@ -309,6 +384,7 @@ export function ProjectList({
   byId,
   nodes,
   todayDate,
+  facts,
   selectedId,
   onSelect,
 }: {
@@ -317,6 +393,8 @@ export function ProjectList({
   /** Where each project's tasks are read from. */
   nodes: TreeIndex;
   todayDate: string;
+  /** What each task's row reads: its state, time logged and links. */
+  facts: TaskFacts;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -424,7 +502,7 @@ export function ProjectList({
                   <tr className="px-pj-tr-x">
                     <td colSpan={9}>
                       <SlideOpen open={isOpen} id={`pj-tbl-tasks-${p.id}`} className="px-pj-tbl-drop">
-                        <ProjectTasks tree={nodes} project={p} todayDate={todayDate} />
+                        <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} />
                       </SlideOpen>
                     </td>
                   </tr>

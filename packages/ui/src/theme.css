@@ -5801,16 +5801,23 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-pj-tbl tr.px-pj-tr--open td { border-bottom-color: transparent; }
 .px-pj-tbl-drop .px-pj-tasks, .px-pj-tbl-drop .px-pj-tasks-empty { padding: 2px 12px 10px 44px; }
 .px-pj-ol .px-pj-ol-drop ul.px-pj-tasks { margin-left: 15px; padding: 2px 0 6px 20px; }
-.px-pj-tasks { list-style: none; margin: 0; }
-.px-pj-task { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
-.px-pj-task small { flex: none; font: 500 11px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
-.px-pj-task small:first-of-type { margin-left: auto; }
-.px-pj-task-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; box-sizing: border-box; border: 1.5px solid var(--px-border-2); border-radius: 50%; }
+/* the drop-down never widens the table: it is as wide as the table's visible area (and stays put when the table scrolls sideways); long names cut off */
+.px-pj-tbl-wrap { container-type: inline-size; }
+.px-pj-tbl-drop { position: sticky; left: 0; width: 100cqw; box-sizing: border-box; }
+/* one grid for all of a project's tasks, so state, time, due and links line up row to row */
+.px-pj-tasks { list-style: none; margin: 0; display: grid; grid-template-columns: 13px minmax(0, 1fr) repeat(4, auto); align-items: center; column-gap: 14px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
+.px-pj-task { display: contents; }
+.px-pj-task > * { min-height: 30px; display: flex; align-items: center; }
+.px-pj-task-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 13px; height: 13px; min-height: 0; box-sizing: border-box; border: 1.5px solid var(--px-border-2); border-radius: 50%; }
 .px-pj-task--done .px-pj-task-mark { border-color: var(--px-green); background: var(--px-green); color: #fff; }
 .px-pj-task-mark .px-ic { width: 9px; height: 9px; stroke-width: 3.5; }
-.px-pj-task-t { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.px-pj-task-name { min-width: 0; overflow: hidden; }
+.px-pj-task-t { display: block; max-width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .px-pj-task-t:hover { text-decoration: underline; text-underline-offset: 3px; }
 .px-pj-task--done .px-pj-task-t { color: var(--px-faint); text-decoration: line-through; }
+.px-pj-task-c.px-pj-num { justify-content: flex-end; }
+.px-pj-task .px-pj-pill { height: 20px; padding: 0 8px; font-size: 11.5px; }
+.px-pj-task-links { gap: 10px; font-size: 11.5px; color: var(--px-faint); }
 .px-pj-tasks-empty { margin: 0; padding: 4px 0 8px 44px; font-size: 12.5px; color: var(--px-faint); }
 .px-pj-ol .px-pj-tasks-empty { padding-left: 35px; }
 .px-pj-td-rm { display: inline-flex; align-items: center; gap: 7px; }
