@@ -4889,8 +4889,11 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
    isn't clipped. */
 /* Frozen too, parked 10px under the frozen capture bar + tabs (Tasks.tsx publishes the
    header's height; it reaches 20px over .px-content's top padding, where sticky is measured). */
+/* z-index 2: the lists' edge blur strips and glass canvas are z-index 1, and without a
+   layer of its own the card (and its filter menu, which hangs out over the list) was
+   painted under them. Still under the frozen header (z-index 6). */
 .px-proj-legend-wrap {
-  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 10px);
+  position: sticky; top: calc(var(--px-tasks-top-h, 104px) - 10px); z-index: 2;
   padding: 10px; border-radius: 10px;
   background: var(--px-surface); border: 1px solid var(--px-border);
   display: flex; flex-direction: column;

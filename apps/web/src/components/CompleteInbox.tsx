@@ -26,6 +26,16 @@ export function InboxCheck({ activity, onComplete, testId }: { activity: Node; o
   );
 }
 
+/**
+ * Give a capture its project and check it off in one go — the dialog's "Assign &
+ * complete", and the Inbox row's check when a project is already picked there.
+ */
+export function assignAndComplete(commands: PrismsCommands, id: string, parentId: string) {
+  primeCompleteSound();
+  markCompleted(id); // before the assign: that already takes it out of Unassigned
+  void commands.promoteActivity(id, { parentId }).then(() => commands.checkOff(id));
+}
+
 export function CompleteInboxDialog({ activity, targets, newProject, commands, onClose }: { activity: Node | null; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
   // Like the Inbox row: nothing preselected, so the dialog opens on "Complete as unfocused task".
   const [parentId, setParentId] = useState('');
@@ -42,13 +52,13 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
     submittedRef.current = true;
     const id = activity.id;
     const targetParent = selected;
-    primeCompleteSound();
     setParentId('');
     onClose();
-    markCompleted(id); // before the assign: that already takes it out of Unassigned
     if (withProject) {
-      void commands.promoteActivity(id, { parentId: targetParent }).then(() => commands.checkOff(id));
+      assignAndComplete(commands, id, targetParent);
     } else {
+      primeCompleteSound();
+      markCompleted(id);
       void commands.checkOff(id);
     }
   }
