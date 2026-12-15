@@ -1,13 +1,12 @@
 /**
  * Plan › Projects pure view-model tests: attributes, portfolio rollup,
- * filtering/grouping, 2D Pentagon Landscape layout, and Horizon Timeline runway.
+ * filtering/grouping, and Horizon Timeline runway.
  */
 import { describe, expect, it } from 'vitest';
 
 import { buildTreeIndex } from '@prisms/core';
 
 import {
-  buildLandscapeLayout,
   buildProjectsPortfolio,
   buildTimelineRunway,
   filterProjects,
@@ -117,29 +116,7 @@ describe('projects portfolio rollup', () => {
   });
 });
 
-describe('2D Pentagon Landscape & Horizon Timeline layouts', () => {
-  it('places all projects within 0..100 bounds and separates coincident points', () => {
-    const fx = roadmapFixture();
-    const portfolio = buildProjectsPortfolio({
-      tree: fx.tree,
-      edges: fx.edges,
-      todayDate: '2026-06-15',
-    });
-
-    const layout = buildLandscapeLayout(portfolio.projects, 'effort');
-    expect(layout.points.length).toBe(8);
-    for (const pt of layout.points) {
-      expect(pt.x).toBeGreaterThanOrEqual(0);
-      expect(pt.x).toBeLessThanOrEqual(100);
-      expect(pt.y).toBeGreaterThanOrEqual(0);
-      expect(pt.y).toBeLessThanOrEqual(100);
-      expect(pt.radius).toBeGreaterThanOrEqual(16);
-    }
-
-    const leverage = buildLandscapeLayout(portfolio.projects, 'leverage');
-    expect(leverage.axis.value).toBe('leverage');
-  });
-
+describe('Horizon Timeline layout', () => {
   it('builds calendar runway bars and separates undated projects', () => {
     const fx = roadmapFixture();
     const portfolio = buildProjectsPortfolio({

@@ -21,9 +21,8 @@ export type NavKey =
   | 'dashboard'
   | 'automations'
   | 'settings'
-  // Projects hub tabs (#gallery|#landscape|#timeline|#decisions)
+  // Projects hub tabs (#gallery|#timeline|#decisions)
   | 'gallery'
-  | 'landscape'
   | 'timeline'
   | 'decisions'
   // Automations hub tabs (#rules|#blockers|#built-in)
@@ -31,7 +30,7 @@ export type NavKey =
   | 'blockers'
   | 'built-in';
 
-const PROJECT_TABS = new Set<NavKey>(['gallery', 'landscape', 'timeline', 'decisions']);
+const PROJECT_TABS = new Set<NavKey>(['gallery', 'timeline', 'decisions']);
 const AUTOMATION_TABS = new Set<NavKey>(['rules', 'blockers', 'built-in']);
 
 /** The route each sidebar item shows. */

@@ -71,9 +71,6 @@ test('capture', async ({ page }) => {
   await goto(page, 'gallery');
   await shot('projects-gallery');
 
-  await goto(page, 'landscape');
-  await shot('projects-landscape');
-
   await goto(page, 'timeline');
   await shot('projects-timeline');
 

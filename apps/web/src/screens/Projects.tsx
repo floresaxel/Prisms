@@ -1,10 +1,9 @@
 /**
  * Projects screen (Plan › Projects) — the projects themselves (never their task
- * checklists), through six tabs:
+ * checklists), through five tabs (the completion landscape lives on Analytics,
+ * inside the Project completion card):
  *
  *   • Gallery    a card per project, grouped by vision or state.
- *   • Landscape  every project plotted by completion against effort left, time
- *                invested or leverage, with the links between projects.
  *   • Timeline   project windows on a calendar, with milestones and the now line.
  *   • Outline    vision → roadmap → outcome → the projects delivering it.
  *   • List       a row per project: what it delivers, state, progress, what it
@@ -49,7 +48,6 @@ import { NewProjectDialog, type NewProjectPayload } from '../components/NewProje
 import { PageActions, PageHead } from '../components/PageHead';
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
-import { ProjectLandscape } from '../components/ProjectLandscape';
 import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
 import { ProjectTimeline } from '../components/ProjectTimeline';
 import { useRunningTaskIds } from '../components/RunningDot';
@@ -62,7 +60,6 @@ import { DecisionBoard } from './DecisionBoard';
 
 const TABS: readonly TabSpec[] = [
   { key: 'gallery', label: 'Gallery', icon: 'grid' },
-  { key: 'landscape', label: 'Landscape', icon: 'scatter' },
   { key: 'timeline', label: 'Timeline', icon: 'gantt' },
   { key: 'outline', label: 'Outline', icon: 'outline' },
   { key: 'list', label: 'List', icon: 'list' },
@@ -444,9 +441,6 @@ export function Projects({
                 onSelect={open}
                 onAddInVision={(rid) => openCreate(rid)}
               />
-            )}
-            {tab === 'landscape' && (
-              <ProjectLandscape projects={filtered} links={shown.links} selectedId={selected?.id ?? null} onSelect={open} />
             )}
             {tab === 'timeline' && (
               <ProjectTimeline projects={filtered} todayDate={todayDate} selectedId={selected?.id ?? null} onSelect={open} />

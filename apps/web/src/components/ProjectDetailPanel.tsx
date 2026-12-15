@@ -1,6 +1,6 @@
 /**
  * A project's details card (Plan › Projects). Clicking a project anywhere on the
- * tab — a Gallery card, a Landscape pentagon, a Timeline bar, a Decisions row —
+ * tab — a Gallery card, a Timeline bar, a Decisions row —
  * opens it: the same centred card as a task's details (`TaskDetail`), with the
  * same kicker, title, property grid, sections and footer, so a project reads and
  * edits like everything else in Prisms. It opens with the modal rise, blurs the
