@@ -238,7 +238,7 @@ describe('ProjectDetailPanel', () => {
     );
     expect(screen.getByTestId('pj-detail-standing').textContent).toBe('Blocked');
     const deps = screen.getByTestId('pj-sec-deps');
-    expect(deps.textContent).toContain('2 in the way');
+    expect(deps.textContent).toBe('Dependencies2 blocking'); // the Technical profile, the default
     expect(deps.querySelector('em')!.className).toContain('px-pjf-bad');
     expect(screen.getByTestId('pj-sec-brief').querySelector('em')!.textContent).toBe('');
   });
@@ -383,7 +383,7 @@ describe('Strict hours budget', () => {
     expect(screen.getByTestId('pj-sec-hours').querySelector('em')!.className).not.toContain('px-pjf-bad');
     fireEvent.click(screen.getByTestId('pj-sec-hours'));
     const estimate = screen.getByTestId('pj-detail-budget-estimate');
-    expect(estimate.textContent).toBe('In task estimates5h 0m');
+    expect(estimate.textContent).toBe('Estimated5h 0m');
     // the scale is the largest of the four: the estimate fills it, the 4h budget takes 80%
     expect((estimate.querySelector('b') as HTMLElement).style.width).toBe('100%');
     expect(screen.queryByTestId('pj-detail-budget-warn')).toBeNull();

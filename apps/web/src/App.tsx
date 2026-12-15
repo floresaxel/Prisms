@@ -53,6 +53,7 @@ import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
 import { watchRowExits } from './row-exit';
+import { useTerms, type Terms } from './terms';
 import {
   Agenda,
   Analytics,
@@ -102,6 +103,13 @@ const REDIRECTS: Record<string, string> = {
 const HASH_REDIRECTS: Record<string, Record<string, string>> = {
   '/projects': { '#roadmap': '/roadmap' },
 };
+
+/** The page's breadcrumb, its name in the words of the language profile. */
+function crumbFor(route: Route, t: Terms): BreadcrumbSpec {
+  const c = CRUMBS[route];
+  const page = { '/vision': t.vision.one, '/roadmap': t.roadmap.many, '/projects': t.project.many, '/tasks': t.task.many }[route as string];
+  return page ? { ...c, page } : c;
+}
 
 const CRUMBS: Record<Route, BreadcrumbSpec> = {
   '/': { section: 'My work', page: 'My Day' },
@@ -267,6 +275,8 @@ function Shell({
   // a row taken out of any list on the page collapses away instead of vanishing
   useEffect(() => watchRowExits(document.getElementById(PAGE_SWAP_ID)), []);
 
+  // the words of the language profile (Settings › Language)
+  const terms = useTerms();
   const groups: NavGroupSpec[] = useMemo(
     () => [
       {
@@ -275,15 +285,15 @@ function Shell({
         // projects. Each level is managed on its own screen (I1). It comes first:
         // the plan sets what the day's work is for.
         items: [
-          { key: 'vision', label: 'Vision', href: '/vision', icon: 'pentagon' },
-          { key: 'roadmap', label: 'Roadmaps', href: '/roadmap', icon: 'route' },
-          { key: 'projects', label: 'Projects', href: '/projects', icon: 'layers' },
+          { key: 'vision', label: terms.vision.one, href: '/vision', icon: 'pentagon' },
+          { key: 'roadmap', label: terms.roadmap.many, href: '/roadmap', icon: 'route' },
+          { key: 'projects', label: terms.project.many, href: '/projects', icon: 'layers' },
         ],
       },
       {
         label: 'My work',
         items: [
-          { key: 'tasks', label: 'Tasks', href: '/tasks', icon: 'list', badge: inboxCount },
+          { key: 'tasks', label: terms.task.many, href: '/tasks', icon: 'list', badge: inboxCount },
           { key: 'myday', label: 'My Day', href: '/', icon: 'sun' },
           { key: 'agenda', label: 'Agenda', href: '/agenda', icon: 'cal' },
           { key: 'journal', label: 'Journal', href: '/journal', icon: 'book' },
@@ -301,7 +311,7 @@ function Shell({
         ],
       },
     ],
-    [inboxCount, reviewCount],
+    [inboxCount, reviewCount, terms],
   );
   const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
 
@@ -337,7 +347,7 @@ function Shell({
       bleed={route === '/roadmap'}
       active={navRoute}
       onNavigate={navigate}
-      breadcrumb={CRUMBS[navRoute]}
+      breadcrumb={crumbFor(navRoute, terms)}
       clock={<TimezoneClock ctx={ctx} />}
       timer={<GlobalTimer />}
       user={{ name: user.name, email: user.email }}

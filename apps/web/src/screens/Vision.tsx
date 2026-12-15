@@ -54,6 +54,8 @@ import {
   type VisionColor,
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
+import { lower } from '../terms';
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
@@ -224,7 +226,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
       title={visions.length >= MAX_VISIONS ? `At most ${MAX_VISIONS} visions (I2)` : undefined}
       onClick={() => setDialogOpen(true)}
     >
-      <Ic name="plus" /> New vision
+      <Ic name="plus" /> New <Term of={(t) => lower(t.vision.one)} />
     </button>
   );
 
@@ -233,7 +235,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
     return (
       <section>
         <PageHead>
-          <h1>Vision</h1>
+          <h1>
+          <Term of={(t) => t.vision.one} />
+        </h1>
         </PageHead>
         <div className="px-rm-empty" data-testid="vision-empty">
           <p>
@@ -250,7 +254,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   return (
     <section>
       <PageHead>
-        <h1>Vision</h1>
+        <h1>
+          <Term of={(t) => t.vision.one} />
+        </h1>
         <span className="px-page-sub" data-testid="vis-count">
           {visions.length} of {MAX_VISIONS}
         </span>

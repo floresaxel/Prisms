@@ -57,6 +57,7 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
 
 import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { archivedTaskGroups, decisionArchiveGroups } from '../archive-lists';
@@ -292,7 +293,9 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   return (
     <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
       <PageHead>
-        <h1>Tasks</h1>
+        <h1>
+          <Term of={(t) => t.task.many} />
+        </h1>
       </PageHead>
 
       {/* capture bar + tab row stay frozen at the top while the tasks scroll under them */}

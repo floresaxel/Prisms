@@ -13,6 +13,7 @@ import {
   withProjectDetails,
 } from '../projects-model';
 import { PROJECT_SIZES, readOutcomes, type ProjectSize } from '../roadmap-flow';
+import { lower, useTerms } from '../terms';
 import { VisionMark } from './VisionMark';
 
 export interface NewProjectPayload {
@@ -44,6 +45,7 @@ export function NewProjectDialog({
   onCreate: (values: NewProjectPayload) => void;
   onNavigate?: (href: string) => void;
 }) {
+  const t = useTerms();
   const [title, setTitle] = useState('');
   const [roadmapId, setRoadmapId] = useState('');
   const [outcomeId, setOutcomeId] = useState<string>('');
@@ -146,7 +148,7 @@ export function NewProjectDialog({
     <Modal
       open={open}
       size="card"
-      title="New project"
+      title={`New ${lower(t.project.one)}`}
       subtitle="Shape the project itself — where it belongs, what done looks like, and its rough window."
       onClose={onClose}
       actions={
@@ -180,7 +182,7 @@ export function NewProjectDialog({
               disabled={busy || !valid}
               onClick={submit}
             >
-              Create project
+              Create {lower(t.project.one)}
             </button>
           </>
         )
@@ -218,7 +220,7 @@ export function NewProjectDialog({
           <div className="px-pj-form-row">
             <div className="px-vd-field">
               <label className="px-vd-lbl" htmlFor="pj-new-roadmap">
-                Roadmap
+                {t.roadmap.one}
               </label>
               <label className="px-scope px-pj-scope-full">
                 <VisionMark hex={visionHex(visionColorOf(selectedVision))} />
@@ -248,7 +250,7 @@ export function NewProjectDialog({
             {outcomes.length > 0 && (
               <div className="px-vd-field">
                 <label className="px-vd-lbl" htmlFor="pj-new-outcome">
-                  Delivers outcome
+                  Delivers {lower(t.outcome.one)}
                 </label>
                 <select
                   id="pj-new-outcome"
@@ -260,7 +262,7 @@ export function NewProjectDialog({
                   <option value="">No specific outcome</option>
                   {outcomes.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.name || 'Outcome'}
+                      {o.name || t.outcome.one}
                     </option>
                   ))}
                 </select>
@@ -270,7 +272,7 @@ export function NewProjectDialog({
 
           <div className="px-vd-field">
             <label className="px-vd-lbl" htmlFor="pj-new-done-when">
-              Done when
+              {t.pd.doneWhen}
             </label>
             <input
               id="pj-new-done-when"
@@ -284,7 +286,7 @@ export function NewProjectDialog({
 
           <div className="px-vd-field">
             <label className="px-vd-lbl" htmlFor="pj-new-desc">
-              Brief &amp; context
+              {t.profile === 'friendly' ? 'Brief & context' : t.pd.brief}
             </label>
             <textarea
               id="pj-new-desc"
@@ -331,7 +333,7 @@ export function NewProjectDialog({
             </div>
             <div className="px-vd-field">
               <label className="px-vd-lbl" htmlFor="pj-new-budget">
-                Hours budget
+                {t.profile === 'friendly' ? 'Hours budget' : t.pd.hours}
               </label>
               <input
                 id="pj-new-budget"
@@ -352,7 +354,7 @@ export function NewProjectDialog({
 
           <div className="px-pj-form-row">
             <div className="px-vd-field" style={{ marginBottom: 0 }}>
-              <span className="px-vd-lbl">Rough size</span>
+              <span className="px-vd-lbl">{t.profile === 'friendly' ? 'Rough size' : t.pd.size}</span>
               <div className="px-rf-seg" role="group" aria-label="Rough size">
                 {PROJECT_SIZES.map((s) => (
                   <button
@@ -369,7 +371,7 @@ export function NewProjectDialog({
             </div>
             <div className="px-vd-field" style={{ marginBottom: 0 }}>
               <label className="px-vd-lbl" htmlFor="pj-new-tags">
-                Tags
+                {t.pd.tags}
               </label>
               <input
                 id="pj-new-tags"

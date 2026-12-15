@@ -36,7 +36,14 @@ import {
 import { downloadExport, downloadJournalArchive, dryRunImport, fetchExport, readImportFile, restoreImport } from '../portability';
 import { formatHour } from '../time-format';
 import { allTimezones, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
+import { LANGUAGE_PROFILES, setLanguageProfilePref, termsFor, useLanguageProfile, type LanguageProfile } from '../terms';
 import { formatWeekNumber, setWeekFormatPref, useWeekFormatPref, WEEK_FORMATS } from '../week-format';
+
+/** A few of the words each profile uses, side by side with the others, so a pick shows what it changes. */
+function languageSample(p: LanguageProfile): string {
+  const t = termsFor(p);
+  return [t.project.one, t.task.one, t.pd.brief, t.pd.deps, t.pd.taskDefaults, t.pd.hours].join(' · ');
+}
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
@@ -54,6 +61,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
   const dueFormat = useDueDateFormatPref();
   const noteFormat = useNoteDateFormatPref();
   const noteTitleFormat = useNoteTitleFormatPref();
+  const language = useLanguageProfile();
 
   const countryPreset = detectCountryPreset({
     dueDate: dueFormat,
@@ -184,6 +192,46 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
       <div ref={panelRef} role="tabpanel">
         {tab === 'general' && (
           <div className="px-set-sections">
+            <section className="px-card" aria-labelledby="settings-language-heading" data-testid="settings-section-language">
+              <div className="px-card-h">
+                <Ic name="book" />
+                <span id="settings-language-heading">Language</span>
+                <span className="px-hint">This device only</span>
+              </div>
+              <div className="px-set-grid">
+                <div className="px-set-row">
+                  <div className="px-set-lbl">
+                    <b>Language profile</b>
+                    <span>
+                      The words Prisms uses for its own things, across the app: plain words, project-management words, or Scrum&rsquo;s. It applies straight away.
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <div className="px-seg" role="group" aria-label="language profile" data-testid="settings-language">
+                      {LANGUAGE_PROFILES.map((o) => (
+                        <button
+                          key={o.value}
+                          type="button"
+                          className={`px-seg-btn${language === o.value ? ' px-seg-btn--on' : ''}`}
+                          data-testid={`language-${o.value}`}
+                          aria-pressed={language === o.value}
+                          title={o.description}
+                          onClick={() => { setLanguageProfilePref(o.value); flashSaved(); }}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="px-set-hint" data-testid="settings-language-desc">
+                      {LANGUAGE_PROFILES.find((o) => o.value === language)?.description}
+                      <br />
+                      <span className="px-muted">{languageSample(language)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <section className="px-card" aria-labelledby="settings-time-heading" data-testid="settings-section-time">
               <div className="px-card-h">
                 <Ic name="clock" />

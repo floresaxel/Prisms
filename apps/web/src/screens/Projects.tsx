@@ -47,6 +47,8 @@ import {
 import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
 import { NewProjectDialog, type NewProjectPayload } from '../components/NewProjectDialog';
 import { PageActions, PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
+import { lower } from '../terms';
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGallery';
 import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
@@ -239,7 +241,9 @@ export function Projects({
   return (
     <section className="px-pj" data-testid="projects-screen">
       <PageHead>
-        <h1>Projects</h1>
+        <h1>
+          <Term of={(t) => t.project.many} />
+        </h1>
         {portfolio.totals.total > 0 && (
           <span className="px-page-sub" data-testid="pj-summary">
             {portfolio.totals.total} project{portfolio.totals.total === 1 ? '' : 's'}
@@ -257,7 +261,7 @@ export function Projects({
             disabled={busy}
             onClick={() => openCreate()}
           >
-            <Ic name="plus" /> New project
+            <Ic name="plus" /> New <Term of={(t) => lower(t.project.one)} />
           </button>
         </PageActions>
       </PageHead>
@@ -437,7 +441,7 @@ export function Projects({
                 disabled={busy}
                 onClick={() => openCreate()}
               >
-                <Ic name="plus" /> New project
+                <Ic name="plus" /> New <Term of={(t) => lower(t.project.one)} />
               </button>
             ) : (
               onNavigate && (

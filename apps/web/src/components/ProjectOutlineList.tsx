@@ -37,6 +37,7 @@ import { shortMinutes } from '../vision-shape';
 
 import { ORing } from './OutcomeRing';
 import { ProjectEmblem } from './ProjectEmblem';
+import { Term } from './Term';
 import { SlideOpen } from './SlideOpen';
 import { TaskOpenLink } from './TaskDetail';
 import { VisionMark } from './VisionMark';
@@ -152,13 +153,13 @@ function ProjectTasks({ tree, project, todayDate, facts }: { tree: TreeIndex; pr
               {waits.length > 0 && (
                 <span className="px-pj-meta px-pj-meta--warn" title={`Waits on ${waits.map((n) => n.title).join(', ')}`}>
                   <Ic name="lock" />
-                  Waits on {waits.length}
+                  <Term of={(t) => t.pd.waitsFor} /> {waits.length}
                 </span>
               )}
               {unlocks.length > 0 && (
                 <span className="px-pj-meta" title={`Unlocks ${unlocks.map((n) => n.title).join(', ')}`}>
                   <Ic name="net" />
-                  Unlocks {unlocks.length}
+                  <Term of={(t) => t.pd.unlocks} /> {unlocks.length}
                 </span>
               )}
             </span>
@@ -414,8 +415,12 @@ export function ProjectList({
               <th>Delivers</th>
               <th>State</th>
               <th>Progress</th>
-              <th>Waits on</th>
-              <th>Size</th>
+              <th>
+                <Term of={(t) => t.pd.waitsFor} />
+              </th>
+              <th>
+                <Term of={(t) => t.pd.size} />
+              </th>
               <th>Logged</th>
               <th>Due</th>
             </tr>

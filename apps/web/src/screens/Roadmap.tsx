@@ -65,6 +65,7 @@ import {
   type VisionColor,
 } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
+import { Term } from '../components/Term';
 
 import { ProjectDetailPanel } from '../components/ProjectDetailPanel';
 import { RoadmapFlow, type FlowActions, type SavedSpot } from '../components/RoadmapFlow';
@@ -279,7 +280,9 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     return (
       <section className="px-rm-screen px-rm-screen--empty">
         <PageHead>
-          <h1>Roadmaps</h1>
+          <h1>
+          <Term of={(t) => t.roadmap.many} />
+        </h1>
         </PageHead>
         <div className="px-rm-empty" data-testid="roadmap-empty">
           <p>
@@ -499,7 +502,9 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     <section className="px-rm-screen">
       {/* the screen's name goes in the top bar, as on every other tab */}
       <PageHead>
-        <h1>Roadmaps</h1>
+        <h1>
+          <Term of={(t) => t.roadmap.many} />
+        </h1>
       </PageHead>
       {/* keyed by id: the draft fields re-arm from the node whenever the
           selection changes, instead of carrying the last roadmap's text over. */}

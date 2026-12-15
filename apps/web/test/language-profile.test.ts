@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+/**
+ * Language profiles (Settings › Language): User-friendly, Technical (the default)
+ * and Scrum name Prisms' things differently, and the project details card, the
+ * new-project dialog and the Settings control all follow the one picked.
+ */
+import { createElement } from 'react';
+
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PrismsCommands } from '@prisms/ui';
+
+import { ProjectDetailPanel } from '../src/components/ProjectDetailPanel';
+import { buildProjectsPortfolio } from '../src/projects-model';
+import {
+  DEFAULT_LANGUAGE_PROFILE,
+  LANGUAGE_PROFILE_KEY,
+  setLanguageProfilePref,
+  termsFor,
+  type LanguageProfile,
+} from '../src/terms';
+
+import { installMemoryStorage } from './util/memory-storage';
+import { roadmapFixture } from './util/roadmap-fixture';
+
+beforeEach(() => {
+  installMemoryStorage();
+});
+afterEach(cleanup);
+
+function renderCard() {
+  const fx = roadmapFixture();
+  const portfolio = buildProjectsPortfolio({ tree: fx.tree, edges: fx.edges, todayDate: '2026-06-15' });
+  const commands = { setNodeAttributes: vi.fn().mockResolvedValue(undefined) } as unknown as PrismsCommands;
+  render(
+    createElement(ProjectDetailPanel, {
+      project: portfolio.byId.get(fx.ids.p2.id)!,
+      portfolio,
+      tree: fx.tree,
+      todayDate: '2026-06-15',
+      commands,
+      onSelectProject: vi.fn(),
+      onClose: vi.fn(),
+    }),
+  );
+}
+const navNames = () => [...document.querySelectorAll('[data-testid^="pj-sec-"] > span')].map((s) => s.textContent);
+
+describe('language profiles', () => {
+  it('defaults to Technical', () => {
+    expect(DEFAULT_LANGUAGE_PROFILE).toBe('technical');
+    renderCard();
+    expect(navNames()).toEqual([
+      'General',
+      'Details',
+      'Schedule',
+      'Hours Budget',
+      'Milestones',
+      'Dependencies',
+      'Task Defaults',
+      'Links & Tags',
+    ]);
+    fireEvent.click(screen.getByTestId('pj-sec-defs'));
+    expect(screen.getByText('Location')).toBeTruthy();
+  });
+
+  it('keeps the plain words in the User-friendly profile', () => {
+    setLanguageProfilePref('friendly');
+    renderCard();
+    expect(navNames()).toEqual(['About', 'Brief', 'Dates', 'Hours', 'Milestones', 'Before and after', 'New tasks', 'Links and tags']);
+    fireEvent.click(screen.getByTestId('pj-sec-defs'));
+    expect(screen.getByText('Place')).toBeTruthy();
+  });
+
+  it('speaks Scrum in the Scrum profile, and switches live', () => {
+    renderCard();
+    act(() => setLanguageProfilePref('scrum'));
+    expect(navNames()).toEqual([
+      'Overview',
+      'Description',
+      'Timeline',
+      'Capacity',
+      'Sprint goals',
+      'Dependencies',
+      'Story defaults',
+      'Links and labels',
+    ]);
+    expect(screen.getByText('Definition of done')).toBeTruthy();
+    expect(screen.getByTestId('pj-detail-meter').textContent).toContain('of 3 stories');
+  });
+
+  it('ignores a stored value it does not know', () => {
+    localStorage.setItem(LANGUAGE_PROFILE_KEY, 'klingon');
+    renderCard();
+    expect(navNames()[1]).toBe('Details');
+  });
+
+  it('names every thing in every profile', () => {
+    for (const p of ['friendly', 'technical', 'scrum'] as LanguageProfile[]) {
+      const t = termsFor(p);
+      for (const n of [t.vision, t.roadmap, t.project, t.milestone, t.task, t.outcome]) {
+        expect(n.one).not.toBe('');
+        expect(n.many).not.toBe('');
+      }
+    }
+    expect(termsFor('scrum').project.many).toBe('Epics');
+    expect(termsFor('technical').pd.place).toBe('Location');
+  });
+});

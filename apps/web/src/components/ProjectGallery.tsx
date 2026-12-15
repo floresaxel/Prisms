@@ -20,6 +20,7 @@ import {
 } from '../projects-model';
 import { shortMinutes } from '../vision-shape';
 import { ProjectEmblem } from './ProjectEmblem';
+import { Term } from './Term';
 import { RunningDot } from './RunningDot';
 import { VisionMark } from './VisionMark';
 
@@ -147,13 +148,13 @@ function ProjectCard({
           {project.blockedBy.length > 0 && (
             <span className="px-pj-meta px-pj-meta--warn">
               <Ic name="lock" />
-              Waits on {project.blockedBy.length}
+              <Term of={(t) => t.pd.waitsFor} /> {project.blockedBy.length}
             </span>
           )}
           {project.unblocks.length > 0 && (
             <span className="px-pj-meta">
               <Ic name="net" />
-              Unlocks {project.unblocks.length}
+              <Term of={(t) => t.pd.unlocks} /> {project.unblocks.length}
             </span>
           )}
           {project.priorityScore !== null && project.priorityScore > 0 && (
