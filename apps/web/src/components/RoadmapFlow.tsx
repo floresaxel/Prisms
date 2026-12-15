@@ -271,6 +271,7 @@ export function RoadmapFlow({
   layouts,
   actions,
   onNavigate,
+  onOpenProject,
   name,
   horizon,
   switcher,
@@ -288,6 +289,8 @@ export function RoadmapFlow({
   layouts: ReadonlyMap<string, SavedSpot>;
   actions: FlowActions;
   onNavigate: (href: string) => void;
+  /** Opens a project's details card over the roadmap, in place (the screen owns the card). */
+  onOpenProject: (id: string) => void;
   /** The roadmap's name as the top-left island shows it (a vision's direct projects have no name of their own). */
   name?: string;
   /** The owning vision's horizon ("12 months"), beside its name in the island. */
@@ -3232,7 +3235,7 @@ export function RoadmapFlow({
             onAddAfter={(id) => (id === '__new' ? void addProject({ outcomeId: pP.outcomeId, after: pP.id }) : void addLink(pP.id, id))}
             onKind={(l, k) => void setLinkKind(l, k)}
             onRemoveLink={(l) => void removeLink(l)}
-            onOpen={() => onNavigate('/projects')}
+            onOpen={() => onOpenProject(pP.id)}
             onDelete={() => void deleteProjects([pP.id])}
           />
         ) : pL ? (
@@ -3737,7 +3740,7 @@ function ProjectPanel({
       </div>
       <div className="px-rf-foot">
         <button type="button" className="px-btn px-btn--sm" data-testid="rf-p-open" onClick={onOpen}>
-          Open in Projects
+          Open details
         </button>
         <span style={{ flex: '1 1 auto' }} />
         <button type="button" className="px-btn px-btn--sm px-btn--danger" data-testid="rf-p-delete" onClick={onDelete}>
