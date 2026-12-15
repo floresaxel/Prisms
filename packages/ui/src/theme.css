@@ -4193,16 +4193,20 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-dgo:hover { background: color-mix(in srgb, var(--dec-port) 10%, var(--px-surface)); }
 .px-rf-dec-chip { border-color: var(--px-border); background: var(--px-surface-2); color: var(--px-text); }
 .px-rf-dec-chip .px-ic { width: 12px; height: 12px; }
-/* The critical path. A flagged project glows (and wears a bolt); every project before it glows
+/* The critical path. A flagged project glows; every project before it glows
    more softly, and the links between them glow along their length. A flagged outcome glows
    too, with the arrows into it and its arrow into the vision. Breathing like the vision's
    glow (opacity only, on its own layer). */
 .px-rf-card--crit-flag::after, .px-rf-group--crit::after { content: ''; position: absolute; inset: -1.5px; border-radius: 11.5px; pointer-events: none; box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .22), 0 0 8px 0 rgba(var(--px-rf-crit-rgb), .32), 0 0 18px 3px rgba(var(--px-rf-crit-rgb), .1); animation: px-vision-glow 3.2s ease-in-out infinite alternate; will-change: opacity; }
 .px-rf-card--crit-flag::after, .px-rf-group--crit::after { box-shadow: 0 0 0 1px rgba(var(--px-rf-crit-rgb), .35), 0 0 10px 1px rgba(var(--px-rf-crit-rgb), .5), 0 0 26px 6px rgba(var(--px-rf-crit-rgb), .2); }
 .px-rf-group--crit::after { inset: -1px; border-radius: 15px; }
+/* A flagged card's glow starts under its outline (1px in, same colour on same colour), so no
+   board shows between the two at any zoom, and it fades straight from the outline's edge. */
+.px-rf-card--crit-flag:not(.px-rf-card--sel)::after { inset: 1px; border-radius: 9px; box-shadow: 0 0 10px 2px rgba(var(--px-rf-crit-rgb), .6), 0 0 26px 7px rgba(var(--px-rf-crit-rgb), .2); }
 /* stepping back with the rest while something else is traced or selected */
 .px-rf-card--dim.px-rf-card--crit-flag::after { animation: none; opacity: .3; }
-.px-rf-card--crit-flag .px-rf-body { border-color: var(--px-rf-crit); box-shadow: 0 0 0 .5px var(--px-rf-crit), var(--px-shadow); }
+/* one solid border, not a border plus a ring (they leave a seam); the padding gives back the extra half pixel */
+.px-rf-card--crit-flag:where(:not(.px-rf-card--sel)) .px-rf-body { border-width: 1.5px; border-color: var(--px-rf-crit); padding: 7.5px 9.5px calc(6.5px + var(--px-rf-rows-h, 0px)); }
 .px-rf-cap--crit { --cap-stroke: var(--px-rf-crit); --cap-w: 1.5px; }
 /* a critical outcome's pentagon glows: a blurred copy of its outline, breathing */
 .px-rf-cap--crit .px-rf-cap-halo { stroke: var(--px-rf-crit); stroke-width: 7px; stroke-linejoin: round; filter: blur(4px); animation: px-crit-cap 3.2s ease-in-out infinite alternate; will-change: opacity; }

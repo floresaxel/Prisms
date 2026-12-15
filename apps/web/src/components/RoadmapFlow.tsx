@@ -3462,7 +3462,7 @@ function CritToggle({ on, testId, hint, onToggle }: { on: boolean; testId: strin
         <span>Critical path</span>
         <span className="px-rf-crit-toggle-h">{hint}</span>
       </span>
-      <Ic name="zap" />
+      <Ic name="pinned" />
     </button>
   );
 }
