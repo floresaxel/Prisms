@@ -141,6 +141,22 @@ async function preflightError(name: CommandName, p: Record<string, unknown>, sto
   }
 }
 
+/**
+ * The created_at a pending node shows until its server row syncs down: this
+ * device's clock, but never at or before a node already here. Synced rows carry
+ * the server's clock, which can run ahead of this one, and the node being made
+ * now IS the newest — without this, newest-first lists put it under them.
+ */
+async function optimisticCreatedAt(store: OverlayStore, createdAt: string): Promise<string> {
+  const own = Date.parse(createdAt);
+  let at = own;
+  for (const r of await readMergedRows(store, 'nodes')) {
+    const t = Date.parse(String(r['created_at'] ?? ''));
+    if (t >= at) at = t + 1; // false for an unreadable stamp (NaN)
+  }
+  return at === own ? createdAt : new Date(at).toISOString();
+}
+
 /** §I10 closure (S7-F7): `del` effects for the deleted node's descendants (the root already has one). */
 async function softDeleteEffects(name: CommandName, p: Record<string, unknown>, store: OverlayStore): Promise<EffectSpec[]> {
   if (name !== 'node.soft_delete') return [];
@@ -281,7 +297,8 @@ export function createExecuteCommand(store: OverlayStore, ctx: ExecuteContext, d
     const commandId = mintId();
     const hlc = nextHlc();
 
-    const specs = opts.effects ?? buildOptimisticEffects(name, parsed.data, { userId: ctx.userId, deviceId: ctx.deviceId, now: createdAt });
+    const stamp = name === 'node.create' ? await optimisticCreatedAt(store, createdAt) : createdAt;
+    const specs = opts.effects ?? buildOptimisticEffects(name, parsed.data, { userId: ctx.userId, deviceId: ctx.deviceId, now: stamp });
     // §I10 soft-delete closure (S7-F7) + §10.1 offline automation spawning (S7-F1),
     // appended to THIS command's effects (same command_id/hlc) — one enqueue txn.
     const closure = await softDeleteEffects(name, data, store);
