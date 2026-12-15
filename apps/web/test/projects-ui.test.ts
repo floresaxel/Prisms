@@ -129,19 +129,13 @@ describe('ProjectDetailPanel', () => {
       }),
     );
 
-    // Rename
+    // It opens on About: name, where it stands, done when, roadmap, outcome, size
+    expect(screen.getByTestId('pj-sec-about').getAttribute('aria-current')).toBe('page');
     const titleInput = screen.getByTestId('pj-detail-title');
     fireEvent.focus(titleInput);
     fireEvent.change(titleInput, { target: { value: 'Draft act two (revised)' } });
     fireEvent.blur(titleInput);
     expect(commands.rename).toHaveBeenCalledWith(project.id, 'Draft act two (revised)');
-
-    // Description
-    const descInput = screen.getByTestId('pj-detail-desc');
-    fireEvent.focus(descInput);
-    fireEvent.change(descInput, { target: { value: 'Focus on pacing and character arc.' } });
-    fireEvent.blur(descInput);
-    expect(commands.setDescription).toHaveBeenCalledWith(project.id, 'Focus on pacing and character arc.');
 
     // Done when & size (attributes)
     const doneWhen = screen.getByTestId('pj-detail-done-when');
@@ -159,13 +153,30 @@ describe('ProjectDetailPanel', () => {
       expect.objectContaining({ done_when: 'All 12 chapters drafted.', size: 'L' }),
     );
 
-    // Dates
-    fireEvent.change(screen.getByTestId('pj-detail-start'), { target: { value: '2026-06-01' } });
+    // Brief: its own section, the whole page
+    fireEvent.click(screen.getByTestId('pj-sec-brief'));
+    expect(screen.queryByTestId('pj-detail-title')).toBeNull();
+    const descInput = screen.getByTestId('pj-detail-desc');
+    fireEvent.focus(descInput);
+    fireEvent.change(descInput, { target: { value: 'Focus on pacing and character arc.' } });
+    fireEvent.blur(descInput);
+    expect(commands.setDescription).toHaveBeenCalledWith(project.id, 'Focus on pacing and character arc.');
+
+    // Dates: typed in words or as ISO days, read when the field is left
+    fireEvent.click(screen.getByTestId('pj-sec-dates'));
+    const startIn = screen.getByTestId('pj-detail-start');
+    fireEvent.focus(startIn);
+    fireEvent.change(startIn, { target: { value: '2026-06-01' } });
+    fireEvent.blur(startIn);
     expect(commands.setDates).toHaveBeenCalledWith(project.id, { startDate: '2026-06-01' });
-    fireEvent.change(screen.getByTestId('pj-detail-due'), { target: { value: '2026-08-15' } });
+    const dueIn = screen.getByTestId('pj-detail-due');
+    fireEvent.focus(dueIn);
+    fireEvent.change(dueIn, { target: { value: '15 aug' } });
+    fireEvent.blur(dueIn);
     expect(commands.setDates).toHaveBeenCalledWith(project.id, { dueDate: '2026-08-15' });
 
     // Budget (hours -> minutes)
+    fireEvent.click(screen.getByTestId('pj-sec-hours'));
     const budget = screen.getByTestId('pj-detail-budget');
     fireEvent.focus(budget);
     fireEvent.change(budget, { target: { value: '12.5' } });
@@ -173,6 +184,7 @@ describe('ProjectDetailPanel', () => {
     expect(commands.setEstimate).toHaveBeenCalledWith(project.id, 750);
 
     // Tag
+    fireEvent.click(screen.getByTestId('pj-sec-links'));
     const tagIn = screen.getByTestId('pj-detail-tag-input');
     fireEvent.change(tagIn, { target: { value: 'Writing' } });
     fireEvent.keyDown(tagIn, { key: 'Enter' });
@@ -194,6 +206,7 @@ describe('ProjectDetailPanel', () => {
     );
 
     // Milestone
+    fireEvent.click(screen.getByTestId('pj-sec-ms'));
     const msIn = screen.getByTestId('pj-ms-new-title');
     fireEvent.change(msIn, { target: { value: 'Midpoint turn' } });
     fireEvent.click(screen.getByTestId('pj-ms-new-submit'));
@@ -205,6 +218,85 @@ describe('ProjectDetailPanel', () => {
     expect(screen.queryByTestId('pj-detail-complete')).toBeNull();
     expect(screen.queryByTestId('pj-detail-reopen')).toBeNull();
     expect(commands.checkOff).not.toHaveBeenCalled();
+  });
+
+  it('says on the left where each section stands, and flags trouble in red', () => {
+    const { fx, portfolio } = buildFixturePortfolio();
+    // Beta readers waits on Draft act two and Revise act one, neither finished
+    const project = portfolio.byId.get(fx.ids.p4.id)!;
+    expect(project.standing).toBe('blocked');
+    render(
+      createElement(ProjectDetailPanel, {
+        project,
+        portfolio,
+        tree: fx.tree,
+        todayDate: '2026-06-15',
+        commands: mockCommands(),
+        onSelectProject: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(screen.getByTestId('pj-detail-standing').textContent).toBe('Blocked');
+    const deps = screen.getByTestId('pj-sec-deps');
+    expect(deps.textContent).toContain('2 in the way');
+    expect(deps.querySelector('em')!.className).toContain('px-pjf-bad');
+    expect(screen.getByTestId('pj-sec-brief').querySelector('em')!.textContent).toBe('');
+  });
+
+  it('refuses a start after the target, and a date it cannot read, with a word why', () => {
+    const { fx, portfolio } = buildFixturePortfolio();
+    const project = portfolio.byId.get(fx.ids.p2.id)!; // target 20 Dec 2026
+    const commands = mockCommands();
+    render(
+      createElement(ProjectDetailPanel, {
+        project,
+        portfolio,
+        tree: fx.tree,
+        todayDate: '2026-06-15',
+        commands,
+        onSelectProject: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    fireEvent.click(screen.getByTestId('pj-sec-dates'));
+    const startIn = screen.getByTestId('pj-detail-start');
+    fireEvent.focus(startIn);
+    fireEvent.change(startIn, { target: { value: '2027-01-10' } });
+    fireEvent.blur(startIn);
+    expect(commands.setDates).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pj-detail-error').textContent).toContain('after the target');
+
+    fireEvent.focus(startIn);
+    fireEvent.change(startIn, { target: { value: 'someday' } });
+    fireEvent.blur(startIn);
+    expect(commands.setDates).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pj-detail-error').textContent).toContain('not a date I can read');
+    expect((startIn as HTMLInputElement).value).toBe('');
+
+    // a day picked on the calendar sets the start, then moves on to the target
+    fireEvent.click(screen.getByTestId('pj-detail-calendar').querySelector('[data-day="2026-06-22"]')!);
+    expect(commands.setDates).toHaveBeenCalledWith(project.id, { startDate: '2026-06-22' });
+  });
+
+  it('links another project through the search under Waits for', () => {
+    const { fx, portfolio } = buildFixturePortfolio();
+    const project = portfolio.byId.get(fx.ids.p6.id)!; // Writing habit: nothing links it
+    const commands = mockCommands();
+    render(
+      createElement(ProjectDetailPanel, {
+        project,
+        portfolio,
+        tree: fx.tree,
+        todayDate: '2026-06-15',
+        commands,
+        onSelectProject: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    fireEvent.click(screen.getByTestId('pj-sec-deps'));
+    fireEvent.focus(screen.getByTestId('pj-dep-add-before'));
+    fireEvent.click(screen.getByTestId(`pj-dep-add-before-opt-${fx.ids.p1.id}`));
+    expect(commands.createEdge).toHaveBeenCalledWith({ predecessorId: fx.ids.p1.id, successorId: project.id, edgeType: 'FS' });
   });
 
   it('a project whose tasks are all done is complete, and Reopen stamps reopened_at', () => {
@@ -286,19 +378,26 @@ describe('Strict hours budget', () => {
     expect(project).toMatchObject({ taskEstimateMinutes: 300, budgetMinutes: 240, budgetStrict: true, overBudgetMinutes: 60 });
   });
 
-  it('shows the task estimate as a share of the budget, and no warning while the budget is loose', () => {
+  it('draws the task estimate against the budget, and no warning while the budget is loose', () => {
     renderDetail(budgetedPortfolio(240, false));
-    expect(screen.getByTestId('pj-detail-budget-estimate').textContent).toBe('5h 0m in task estimates · 125% of budget');
+    expect(screen.getByTestId('pj-sec-hours').querySelector('em')!.className).not.toContain('px-pjf-bad');
+    fireEvent.click(screen.getByTestId('pj-sec-hours'));
+    const estimate = screen.getByTestId('pj-detail-budget-estimate');
+    expect(estimate.textContent).toBe('In task estimates5h 0m');
+    // the scale is the largest of the four: the estimate fills it, the 4h budget takes 80%
+    expect((estimate.querySelector('b') as HTMLElement).style.width).toBe('100%');
     expect(screen.queryByTestId('pj-detail-budget-warn')).toBeNull();
-    expect((screen.getByTestId('pj-detail-budget-strict') as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByTestId('pj-detail-budget-strict').getAttribute('aria-checked')).toBe('false');
   });
 
   it('turns strict on and off through the project attributes', () => {
     const commands = renderDetail(budgetedPortfolio(240, false));
+    fireEvent.click(screen.getByTestId('pj-sec-hours'));
     fireEvent.click(screen.getByTestId('pj-detail-budget-strict'));
     expect(commands.setNodeAttributes).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ budget_strict: true }));
     cleanup();
     const again = renderDetail(budgetedPortfolio(240, true));
+    fireEvent.click(screen.getByTestId('pj-sec-hours'));
     fireEvent.click(screen.getByTestId('pj-detail-budget-strict'));
     expect(again.setNodeAttributes).toHaveBeenLastCalledWith(expect.any(String), expect.not.objectContaining({ budget_strict: true }));
   });
@@ -306,6 +405,8 @@ describe('Strict hours budget', () => {
   it('warns when a strict budget is outgrown and matches it to the estimate in one click', () => {
     const b = budgetedPortfolio(240, true);
     const commands = renderDetail(b);
+    expect(screen.getByTestId('pj-sec-hours').querySelector('em')!.className).toContain('px-pjf-bad');
+    fireEvent.click(screen.getByTestId('pj-sec-hours'));
     const warn = screen.getByTestId('pj-detail-budget-warn');
     expect(warn.textContent).toContain('1h 0m over the 4h 0m budget');
     fireEvent.click(screen.getByTestId('pj-detail-budget-match'));

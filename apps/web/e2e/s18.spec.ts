@@ -135,8 +135,10 @@ test('projects: editing project dates in the details panel moves it onto Timelin
   await card.click();
 
   await expect(page.getByTestId('pj-detail-panel')).toBeVisible();
+  await page.getByTestId('pj-sec-dates').click();
   await page.getByTestId('pj-detail-start').fill('2026-06-01');
   await page.getByTestId('pj-detail-due').fill('2026-07-15');
+  await page.getByTestId('pj-detail-due').press('Enter');
   // the details card sits over the page: close it (Ok) before using the tabs
   await page.getByTestId('pj-detail-done').click();
   await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);

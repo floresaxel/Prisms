@@ -64,18 +64,24 @@ test('projects: create a project, edit details & dependencies, and persist acros
   await page.getByTestId('pj-detail-done-when').fill('Rolled out to 100% of users');
   await page.getByTestId('pj-detail-done-when').blur();
   await page.getByTestId('pj-detail-size-L').click();
-  await page.getByTestId('pj-dep-add-before').selectOption(ids.p);
+  await page.getByTestId('pj-sec-deps').click();
+  await page.getByTestId('pj-dep-add-before').click();
+  await page.getByTestId(`pj-dep-add-before-opt-${ids.p}`).click();
 
   // Beta Rollout now shows as Blocked because Alpha has an open task
   await expect(page.getByTestId('pj-detail-standing')).toContainText('Blocked');
 
-  // The details card sits over the page: close it (Escape) before picking another project
-  await page.keyboard.press('Escape');
+  // The details card sits over the page: close it before picking another project
+  // (Ok: the focus is still in the search, where Escape first shuts its list)
+  await page.getByTestId('pj-detail-done').click();
   await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
   // Cycle prevention: opening Alpha should NOT offer Beta Rollout under "Waits on"
   await page.getByTestId(`pj-card-${ids.p}`).click();
-  await expect(page.getByTestId('pj-dep-add-before').locator(`option[value="${ids.p2}"]`)).toHaveCount(0);
+  await page.getByTestId('pj-sec-deps').click();
+  await page.getByTestId('pj-dep-add-before').click();
+  await expect(page.getByTestId('pj-dep-add-before-list')).toBeVisible();
+  await expect(page.getByTestId(`pj-dep-add-before-opt-${ids.p2}`)).toHaveCount(0);
   await page.getByTestId('pj-detail-done').click();
   await expect(page.getByTestId('pj-detail-panel')).toHaveCount(0);
 
