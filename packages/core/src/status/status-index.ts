@@ -710,6 +710,11 @@ export class StatusIndex {
     }
     if ('attributes' in f) out['attributes'] = f['attributes'] == null ? {} : looseJson(f['attributes']);
     if ('estimate_minutes' in f) out['estimate_minutes'] = f['estimate_minutes'] == null ? null : Number(f['estimate_minutes']);
+    // The server's created_at replaces the optimistic one when a new row syncs
+    // down: the browser stamps a pending create with its own clock, which can
+    // trail the server's, so until then a just-made task could sort as older
+    // than ones made a moment before it (newest-first lists put it last).
+    if (f['created_at'] != null && f['created_at'] !== '') out['created_at'] = String(f['created_at']);
     // §7.8: propagate provenance/convergence columns present in the update
     // (e.g. a server re-stamp syncing down) — status ignores them, but
     // `freshView()` consumers (the "why?" affordance) read them off the node.
