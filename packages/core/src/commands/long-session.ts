@@ -227,7 +227,8 @@ export function resolveAdjustFields(
  * timestamps (`restore: true`). A running session may move its start, but its
  * end comes from clocking out (`timer.clock_out` takes any end time). The start
  * must come before the end (I6) — before now, for a running one — and neither
- * can be in the future.
+ * can be in the future. The end alone may be moved back ONTO the start: a session
+ * trimmed to nothing, which counts 0 minutes.
  */
 export function checkAdjustEntry(
   entry: CheckedEntry | undefined,
@@ -252,7 +253,8 @@ export function checkAdjustEntry(
   if (start > nowMs + CLOCK_SKEW_MS) return err(domainError('E_INVALID_INTERVAL', 'a session cannot start in the future'));
   if (endIso === null) return ok(undefined);
   const end = isoToEpochMillis(endIso);
-  if (!(end > start)) return err(domainError('E_INVALID_INTERVAL', 'ends_at must be after starts_at (I6)'));
+  const trimmedToNothing = end === start && payload.ended_at !== undefined;
+  if (!(end > start) && !trimmedToNothing) return err(domainError('E_INVALID_INTERVAL', 'ends_at must be after starts_at (I6)'));
   if (end > nowMs + CLOCK_SKEW_MS) return err(domainError('E_INVALID_INTERVAL', 'a session cannot end in the future'));
   return ok(undefined);
 }

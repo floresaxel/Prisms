@@ -11,11 +11,11 @@
  * The clock-out is edited as a wall time in the user's timezone, written the
  * way the Settings › Clock choice says (9:10 PM or 21:10) — a text field rather
  * than `<input type="time">`, which only ever follows the browser's language. It
- * reads either style back; ↑/↓ move it a minute, and the ▲/▼ beside it by 5% of
- * the session. A time at or before the clock-in means the next day (the session
- * ran past midnight) — unless that is still to come, when it reads as an end
- * before the start. A problem with it shows right under the field, which goes
- * light yellow.
+ * reads either style back; ↑/↓ move it a minute, and the ▲/▼ beside it by about
+ * 5% of the session. It only ever trims: the range runs from the exact clock-in
+ * (0 minutes logged) to the exact recorded clock-out, both to the second though
+ * only minutes are shown. A time outside it can't be saved; the reason shows
+ * right under the field, which goes light yellow.
  *
  * Testids: session-review-<entryId>, sr-end-<entryId>, sr-end-up-<entryId>,
  * sr-end-down-<entryId>, sr-logged-<entryId>,
@@ -23,15 +23,15 @@
  * sr-clear-<entryId>, sr-error-<entryId>, sr-open-<entryId> (the task's name:
  * opens its details card), sr-when-<entryId> (when it started).
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { isoToEpochMillis } from '@prisms/core';
 import { Ic, useCommands, type CommandContext, type LoggedSession } from '@prisms/ui';
 
-import { formatClock, hourOptions, parseClockText, shiftClock, useClockFormatPref, type ClockFormat } from '../clock-format';
+import { formatClock, hourOptions, parseClockText, useClockFormatPref, type ClockFormat } from '../clock-format';
 import { focusText, parseFocus, stepFocus } from '../focus-factor';
 import { formatMinutes } from '../format';
-import { clockEndError, endFromClockTime, endStepMinutes, stepEnd, toLocalInput } from '../long-session-edit';
+import { endStepMinutes, reviewEnd, stepEnd, toLocalInput } from '../long-session-edit';
 import { FocusStepper } from './FocusStepper';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
 import { TaskOpenLink } from './TaskDetail';
@@ -59,45 +59,56 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
   const startMs = isoToEpochMillis(s.entry.started_at);
   const storedEndMs = s.entry.ended_at ? isoToEpochMillis(s.entry.ended_at) : startMs + s.minutes * 60_000;
   const storedEnd = clockTime(storedEndMs, timezone);
-  const [endText, setEndText] = useState(() => formatClock(storedEnd, clock));
+  // the latest it can go: when the session was really clocked out, also after an earlier edit
+  const recordedEndIso = s.entry.original_ended_at ?? s.entry.ended_at;
+  const recordedEndMs = recordedEndIso ? isoToEpochMillis(recordedEndIso) : storedEndMs;
+  const maxEndMs = recordedEndMs > startMs ? recordedEndMs : storedEndMs;
+  // `picked` is an exact instant (arrows, or a typed time once it is left); `typed` is text still being written
+  const [picked, setPicked] = useState<number | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  const settledMs = picked ?? storedEndMs;
+  const endText = typed ?? formatClock(clockTime(settledMs, timezone), clock);
   // a bare "9:10" in a 12-hour field keeps the half of the day the recorded time is in
-  const parsedEnd = parseClockText(endText, clock === '12h' ? Number(storedEnd.slice(0, 2)) >= 12 : undefined);
-  const endDraft = parsedEnd ?? storedEnd;
-  const endMs = endFromClockTime(startMs, endDraft, timezone);
-  const endProblem =
-    parsedEnd === null
-      ? `“${endText.trim()}” isn’t a time — type it like ${formatClock('21:10', clock)}.`
-      : endDraft === storedEnd
-        ? null
-        : clockEndError(endMs, startMs, Date.now(), timezone);
-  const endChanged = endDraft !== storedEnd && endProblem === null && endMs !== null;
+  const parsedEnd = typed === null ? null : parseClockText(typed, clock === '12h' ? Number(storedEnd.slice(0, 2)) >= 12 : undefined);
+  const typedEnd =
+    typed === null
+      ? { endMs: settledMs }
+      : parsedEnd === null
+        ? { error: `“${typed.trim()}” isn’t a time — type it like ${formatClock('21:10', clock)}.` }
+        : parsedEnd === storedEnd
+          ? { endMs: storedEndMs }
+          : reviewEnd(parsedEnd, startMs, maxEndMs, timezone);
+  const endProblem = 'error' in typedEnd ? typedEnd.error : null;
+  const endMs = 'error' in typedEnd ? storedEndMs : typedEnd.endMs;
+  const endChanged = endMs !== storedEndMs;
+  // the recorded instants go back as they were written, not re-made from milliseconds
+  const endIso = endMs === startMs ? s.entry.started_at : endMs === maxEndMs && recordedEndIso ? recordedEndIso : new Date(endMs).toISOString();
   // what the row counts with: the edited end once it is a valid one (re-splitting against concurrent tasks)
   const edited = endChanged
-    ? (s.splitAtEnd ? s.splitAtEnd(new Date(endMs!).toISOString()) : { minutes: Math.round((endMs! - startMs) / 60_000), split: s.split })
+    ? (s.splitAtEnd ? s.splitAtEnd(endIso) : { minutes: Math.round((endMs - startMs) / 60_000), split: s.split })
     : { minutes: s.minutes, split: s.split };
   const minutes = edited.minutes;
   const isSplit = edited.split;
-  const nextDay = endChanged && toLocalInput(endMs!, timezone).slice(0, 10) !== toLocalInput(startMs, timezone).slice(0, 10);
+  const nextDay = endChanged && toLocalInput(endMs, timezone).slice(0, 10) !== toLocalInput(startMs, timezone).slice(0, 10);
 
-  // the ▲/▼ beside the clock-out move it by 5% of the session as recorded (a fixed step);
-  // from the edited end while it is a valid one, else from the recorded end
-  const stepMin = endStepMinutes(storedEndMs - startMs);
-  const stepFrom = endChanged ? endMs! : storedEndMs;
-  const nowMs = Date.now();
-  const canEndLater = stepEnd(stepFrom, startMs, nowMs, stepMin, 1) !== null;
-  const canEndEarlier = stepEnd(stepFrom, startMs, nowMs, stepMin, -1) !== null;
-  function stepClockOut(dir: 1 | -1) {
-    const next = stepEnd(stepFrom, startMs, Date.now(), stepMin, dir);
-    if (next !== null) setEndText(formatClock(clockTime(next, timezone), clock));
+  // the ▲/▼ beside the clock-out move it by about 5% of the session as recorded (a fixed step)
+  const stepMin = endStepMinutes(maxEndMs - startMs);
+  const canEndLater = stepEnd(endMs, startMs, maxEndMs, stepMin, 1) !== null;
+  const canEndEarlier = stepEnd(endMs, startMs, maxEndMs, stepMin, -1) !== null;
+  function stepClockOut(dir: 1 | -1, byMin: number) {
+    setPicked(stepEnd(endMs, startMs, maxEndMs, byMin, dir) ?? endMs);
+    setTyped(null);
   }
-
-  // the Clock setting changed: rewrite the field in the new style (what it says stays the same time)
-  useEffect(() => {
-    setEndText((t) => {
-      const p = parseClockText(t);
-      return p === null ? t : formatClock(p, clock);
-    });
-  }, [clock]);
+  /** Leaving the field: a good time becomes the picked instant, a bad one stays written (and flagged). */
+  function settleClockOut() {
+    if (typed === null || parsedEnd === null) return;
+    if (endProblem !== null) {
+      setTyped(formatClock(parsedEnd, clock));
+      return;
+    }
+    setPicked(endMs);
+    setTyped(null);
+  }
 
   function commit() {
     const v = parseFocus(draft);
@@ -121,7 +132,7 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
     setBusy(true);
     setError(null);
     try {
-      if (endChanged) await commands.adjustEntryEnd(s.entry.id, new Date(endMs!).toISOString());
+      if (endChanged) await commands.adjustEntryEnd(s.entry.id, endIso);
       // saving ANY multiple (1.0 included) marks the session reviewed; the task's own
       // "finished" state is left as it is (a review here does not complete anything)
       await commands.review({ entryId: s.entry.id, focusFactor: shown, completedSession: s.entry.completed_session === true && s.taskDone });
@@ -194,35 +205,34 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
             inputMode="numeric"
             autoComplete="off"
             spellCheck={false}
-            className={`px-sr-end px-sr-end--${clock}${endDraft !== storedEnd || parsedEnd === null ? ' px-sr-end--changed' : ''}${endProblem !== null ? ' px-sr-end--error' : ''}`}
+            className={`px-sr-end px-sr-end--${clock}${endChanged ? ' px-sr-end--changed' : ''}${endProblem !== null ? ' px-sr-end--error' : ''}`}
             aria-label={`Clock-out time for ${s.taskTitle}`}
             aria-invalid={endProblem !== null}
             aria-describedby={shownError ? `sr-error-${s.entry.id}` : undefined}
-            title="When you clocked out — change it if you stopped earlier or later (↑/↓ move it a minute)"
+            title="When you clocked out — change it if you stopped earlier (↑/↓ move it a minute)"
             data-testid={`sr-end-${s.entry.id}`}
             value={endText}
-            onChange={(e) => setEndText(e.target.value)}
-            onBlur={() => {
-              if (parsedEnd !== null) setEndText(formatClock(parsedEnd, clock));
-            }}
+            onChange={(e) => setTyped(e.target.value)}
+            onBlur={settleClockOut}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && endText !== formatClock(storedEnd, clock)) {
+              if (e.key === 'Escape' && (typed !== null || endChanged)) {
                 e.preventDefault();
                 e.stopPropagation();
-                setEndText(formatClock(storedEnd, clock));
-              } else if (e.key === 'Enter' && parsedEnd !== null) {
-                setEndText(formatClock(parsedEnd, clock));
+                setPicked(null);
+                setTyped(null);
+              } else if (e.key === 'Enter') {
+                settleClockOut();
               } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault();
-                setEndText(formatClock(shiftClock(endDraft, e.key === 'ArrowUp' ? 1 : -1), clock));
+                stepClockOut(e.key === 'ArrowUp' ? 1 : -1, 1);
               }
             }}
           />
           <span className="px-td-spin">
-            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min later (5% of the session)`} title={`${stepMin} min later`} data-testid={`sr-end-up-${s.entry.id}`} disabled={!canEndLater} onClick={() => stepClockOut(1)}>
+            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min later (5% of the session)`} title={`${stepMin} min later`} data-testid={`sr-end-up-${s.entry.id}`} disabled={!canEndLater} onClick={() => stepClockOut(1, stepMin)}>
               <Ic name="chevd" />
             </button>
-            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min earlier (5% of the session)`} title={`${stepMin} min earlier`} data-testid={`sr-end-down-${s.entry.id}`} disabled={!canEndEarlier} onClick={() => stepClockOut(-1)}>
+            <button type="button" tabIndex={-1} aria-label={`Clock out ${stepMin} min earlier (5% of the session)`} title={`${stepMin} min earlier`} data-testid={`sr-end-down-${s.entry.id}`} disabled={!canEndEarlier} onClick={() => stepClockOut(-1, stepMin)}>
               <Ic name="chevd" />
             </button>
           </span>

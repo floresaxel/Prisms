@@ -65,17 +65,27 @@ export function endError(endMs: number | null, startMs: number, nowMs: number): 
   return null;
 }
 
+export const END_AFTER_CLOCK_OUT = "The session can't end after you clocked out.";
+
+/** "HH:MM" (24 h) of an instant in `tz`. */
+const clockOf = (ms: number, tz: string): string => toLocalInput(ms, tz).slice(11, 16);
+
 /**
- * `endError` for a clock-out typed as a wall time (`endFromClockTime`): a time at or
- * before the clock-in rolls over to the next day, and when that next-day instant
- * hasn't happened yet the time was meant as an end before the start — say so,
- * rather than "in the future".
+ * A clock-out typed on a session under review, held to what was recorded: from
+ * the exact clock-in (nothing counted) to the exact clock-out. The field shows
+ * minutes only, so the clock-in's own minute means the clock-in and the
+ * clock-out's own minute the clock-out, seconds included. Outside the range it
+ * says which side was passed — the nearer one, as a wall time has no date.
  */
-export function clockEndError(endMs: number | null, startMs: number, nowMs: number, tz: string): string | null {
-  if (endMs !== null && endMs > nowMs + 60_000 && toLocalInput(endMs, tz).slice(0, 10) !== toLocalInput(startMs, tz).slice(0, 10)) {
-    return END_BEFORE_START;
-  }
-  return endError(endMs, startMs, nowMs);
+export function reviewEnd(hhmm: string, startMs: number, maxMs: number, tz: string): { endMs: number } | { error: string } {
+  if (hhmm === clockOf(maxMs, tz)) return { endMs: maxMs };
+  if (hhmm === clockOf(startMs, tz)) return { endMs: startMs };
+  const endMs = endFromClockTime(startMs, hhmm, tz);
+  if (endMs === null) return { error: 'Enter a valid time.' };
+  if (endMs <= maxMs) return { endMs };
+  const pastEnd = endMs - maxMs;
+  const beforeStart = startMs - (endMs - 86_400_000);
+  return { error: beforeStart > 0 && beforeStart < pastEnd ? END_BEFORE_START : END_AFTER_CLOCK_OUT };
 }
 
 /** The step the clock-out arrows move by: 5% of the session, in whole minutes (at least one). */
@@ -84,12 +94,16 @@ export function endStepMinutes(sessionMs: number): number {
 }
 
 /**
- * The clock-out moved one step (`endStepMinutes`) from `endMs`, kept between a
- * minute after the start and now. null when it can't move that way.
+ * The clock-out moved `stepMin` from `endMs`, landing on whole minutes in between
+ * and exactly on `startMs` / `maxMs` at the two ends. null when already there.
  */
-export function stepEnd(endMs: number, startMs: number, nowMs: number, stepMin: number, dir: 1 | -1): number | null {
-  const min = startMs + 60_000;
-  const max = Math.floor(nowMs / 60_000) * 60_000;
-  const next = Math.min(max, Math.max(min, endMs + dir * stepMin * 60_000));
-  return (dir < 0 ? next < endMs : next > endMs) ? next : null;
+export function stepEnd(endMs: number, startMs: number, maxMs: number, stepMin: number, dir: 1 | -1): number | null {
+  const minuteOf = (ms: number) => Math.floor(ms / 60_000);
+  const minute = minuteOf(endMs) + dir * stepMin;
+  if (dir < 0) {
+    if (endMs <= startMs) return null;
+    return minute <= minuteOf(startMs) ? startMs : Math.min(maxMs, minute * 60_000);
+  }
+  if (endMs >= maxMs) return null;
+  return minute >= minuteOf(maxMs) ? maxMs : Math.max(startMs, minute * 60_000);
 }

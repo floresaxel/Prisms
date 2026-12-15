@@ -178,9 +178,10 @@ test('a session closed with "Review later" shows up as a review item, and cleari
 });
 
 test('the clock-out time of a session under review can be changed; Save saves it', async ({ page }) => {
-  // a whole-minute session of 60 minutes that ended 5 minutes ago
-  const end = Math.floor((Date.now() - 5 * 60_000) / 60_000) * 60_000;
-  const start = end - 60 * 60_000;
+  // a session of about 60 minutes that ended 5 minutes ago, with odd seconds at both ends
+  const minute = Math.floor((Date.now() - 5 * 60_000) / 60_000) * 60_000;
+  const end = minute + 20_250;
+  const start = minute - 60 * 60_000 + 10_125;
   // A clock time is typed on the session's own day, so every time this test
   // types — from 10 minutes before the start to 30 minutes from now — has to
   // fall on one New York day. Near midnight there it cannot: "half an hour
@@ -209,9 +210,12 @@ test('the clock-out time of a session under review can be changed; Save saves it
   await expect(endField).toHaveValue(nyClock12(end));
   await expect(page.getByTestId(`sr-when-${entry}`)).toContainText(/AM|PM/);
   await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 0m logged');
-  // ↑ moves it a minute (a bare hour typed into a 12-hour field keeps its half of the day)
+  // the recorded clock-out is the latest it goes; ↓ moves it a minute
+  await expect(page.getByTestId(`sr-end-up-${entry}`)).toBeDisabled();
   await endField.press('ArrowUp');
-  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 1m logged');
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('1h 0m logged');
+  await endField.press('ArrowDown');
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('59m logged');
   await endField.press('Escape');
   await expect(endField).toHaveValue(nyClock12(end));
   // something that is not a time can't be saved
@@ -234,9 +238,9 @@ test('the clock-out time of a session under review can be changed; Save saves it
   await page.getByTestId(`sr-focus-${entry}`).fill('0.5');
   await page.getByTestId(`sr-focus-${entry}`).press('Enter');
   await expect(page.getByTestId(`sr-counted-${entry}`)).toHaveText('20m counted');
-  // a time in the future can't be saved
-  await endField.fill(nyClock(Date.now() + 30 * 60_000));
-  await expect(page.getByTestId(`sr-error-${entry}`)).toContainText('future');
+  // a time past the recorded clock-out can't be saved
+  await endField.fill(nyClock(end + 2 * 60_000));
+  await expect(page.getByTestId(`sr-error-${entry}`)).toHaveText("The session can't end after you clocked out.");
   await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
   // Escape puts the recorded time back
   await endField.press('Escape');
@@ -248,16 +252,21 @@ test('the clock-out time of a session under review can be changed; Save saves it
   await expect(endField).toHaveClass(/px-sr-end--error/);
   await expect(page.getByTestId(`sr-clear-${entry}`)).toBeDisabled();
   await endField.press('Escape');
-  // ▼ moves the clock-out back by 5% of the session (3 of 60 minutes); ▲ can't pass now
+  // ▼ moves the clock-out back by 5% of the session (3 of 60 minutes)
   await page.getByTestId(`sr-end-down-${entry}`).click();
   await page.getByTestId(`sr-end-down-${entry}`).click();
   await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('54m logged');
   await page.getByTestId(`sr-end-up-${entry}`).click();
   await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('57m logged');
-  await endField.press('Escape');
+  // ▲ stops on the recorded clock-out; ▼ all the way stops on the clock-in, with nothing logged
+  await page.getByTestId(`sr-end-up-${entry}`).click();
   await expect(endField).toHaveValue(nyClock(end));
-
-  await endField.fill(nyClock(end - 20 * 60_000));
+  await expect(page.getByTestId(`sr-end-up-${entry}`)).toBeDisabled();
+  const down = page.getByTestId(`sr-end-down-${entry}`);
+  for (let i = 0; i < 25 && (await down.isEnabled()); i += 1) await down.click();
+  await expect(down).toBeDisabled();
+  await expect(endField).toHaveValue(nyClock(start));
+  await expect(page.getByTestId(`sr-logged-${entry}`)).toHaveText('0m logged');
   await page.waitForTimeout(500);
   await expect(item).toBeVisible(); // still an item until Clear
   await page.getByTestId(`sr-clear-${entry}`).click();
@@ -271,7 +280,7 @@ test('the clock-out time of a session under review can be changed; Save saves it
         const [row] = await sql`select ended_at, focus_factor from time_entries where id = ${entry}`;
         return row ? `${new Date(row.ended_at as string).getTime()}|${Number(row.focus_factor)}` : null;
       }, { timeout: 30_000 })
-      .toBe(`${end - 20 * 60_000}|0.5`);
+      .toBe(`${start}|0.5`);
   } finally {
     await sql.end();
   }

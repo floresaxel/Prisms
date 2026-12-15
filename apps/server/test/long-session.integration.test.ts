@@ -161,6 +161,11 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
     const [future] = await apply(user, [cmd('timer.adjust', { entry_id: closed, ended_at: new Date(Date.now() + 3 * H).toISOString() })]);
     expect(future).toMatchObject({ result: 'rejected', reject_code: 'E_INVALID_INTERVAL' });
 
+    // back onto the start: a session trimmed to nothing
+    const [nothing] = await apply(user, [cmd('timer.adjust', { entry_id: closed, ended_at: ago(30) })]);
+    expect(nothing).toMatchObject({ result: 'applied' });
+    expect(await endOf(closed)).toBe(ago(30));
+
     // someone else's entry
     const [foreign] = await apply(randomUUID(), [cmd('timer.adjust', { entry_id: closed, ended_at: ago(20) })]);
     expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });

@@ -115,7 +115,7 @@ describe('checkAdjustEntry (timer.adjust)', () => {
     expect(code(checkAdjustEntry(undefined, 'e', { ended_at: at(8) }, NOW))).toBe('E_NOT_FOUND');
     expect(code(checkAdjustEntry({ started_at: at(10), ended_at: null }, 'e', { ended_at: at(8) }, NOW))).toBe('E_TIMER_ALREADY_RUNNING');
     expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(11) }, NOW))).toBe('E_INVALID_INTERVAL');
-    expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(10) }, NOW))).toBe('E_INVALID_INTERVAL');
+    expect(checkAdjustEntry(closed, 'e', { ended_at: at(10) }, NOW).ok).toBe(true); // = the start: trimmed to nothing
     expect(code(checkAdjustEntry(closed, 'e', { ended_at: at(-1) }, NOW))).toBe('E_INVALID_INTERVAL');
     expect(code(checkAdjustEntry({ ...closed, deleted_at: at(0) }, 'e', { ended_at: at(8) }, NOW))).toBe('E_NOT_FOUND');
   });

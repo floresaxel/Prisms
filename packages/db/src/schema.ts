@@ -253,10 +253,10 @@ export const time_entries = pgTable(
       // 0 = the session does not count … 1.0 = all of it (migration 0020)
       sql`${t.focus_factor} BETWEEN 0 AND 1.0`,
     ),
-    // §6.7 I6
+    // §6.7 I6; an end may equal its start: a session trimmed to nothing (0028)
     check(
       'entries_interval_check',
-      sql`${t.ended_at} IS NULL OR ${t.ended_at} > ${t.started_at}`,
+      sql`${t.ended_at} IS NULL OR ${t.ended_at} >= ${t.started_at}`,
     ),
     // §6.7 I5 DB backstop: at most one open entry per (user, task). The
     // five-per-user cap (split focus, migration 0015) is checked by the dispatcher.
