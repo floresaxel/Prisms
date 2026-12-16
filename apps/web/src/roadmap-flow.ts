@@ -20,7 +20,7 @@
  * Status, steps and "waits on" come from roadmap-model, so they agree with the
  * Order / Mind map / Outline / List views and with Plan › Vision.
  */
-import type { DecisionBranch } from '@prisms/core';
+import { MAX_MILESTONE_GROW, type DecisionBranch, type MilestoneGrow } from '@prisms/core';
 
 import type { RoadmapDecisionModel, RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
 import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
@@ -373,6 +373,31 @@ export function msBoxOf(spots: readonly Point[]): Box | null {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/**
+ * A milestone's glass in free flow: round its members' spots (projects and decision diamonds,
+ * both F.W × F.H), stretched past them by `grow` where an edge was dragged out.
+ */
+export function msGlass(spots: readonly Point[], grow?: MilestoneGrow | null): Box | null {
+  const b = msBoxOf(spots);
+  if (!b || !grow) return b;
+  return { x: b.x - grow.l, y: b.y - grow.t, w: b.w + grow.l + grow.r, h: b.h + grow.t + grow.b };
+}
+/** The side (or corner) of a milestone's glass taken hold of to stretch it. */
+export type GlassEdge = 'l' | 'r' | 't' | 'b' | 'tl' | 'tr' | 'bl' | 'br';
+/**
+ * A milestone's stretch once edge `edge` has been pulled by (`dx`, `dy`) from `base`, on the grid;
+ * never pulled in past its members (no side below 0).
+ */
+export function growBy(base: MilestoneGrow | null | undefined, edge: GlassEdge, dx: number, dy: number): MilestoneGrow {
+  const g = base ?? { l: 0, t: 0, r: 0, b: 0 };
+  const side = (v: number) => Math.min(MAX_MILESTONE_GROW, Math.max(0, snap(v)));
+  return {
+    l: edge.includes('l') ? side(g.l - dx) : g.l,
+    r: edge.includes('r') ? side(g.r + dx) : g.r,
+    t: edge.includes('t') ? side(g.t - dy) : g.t,
+    b: edge.includes('b') ? side(g.b + dy) : g.b,
+  };
+}
 /** A free-flow group's box around its cards' spots. */
 export function boxOf(spots: readonly Point[]): Box | null {
   if (spots.length === 0) return null;
@@ -447,7 +472,46 @@ export function slotNear(want: Point, taken: readonly Sized[], around: readonly 
   const steps = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => ({ x: i * F.COLP, y: j * F.ROW }))).filter((s) => s.x || s.y);
   const spots = around.flatMap((a) => steps.map((s) => ({ x: a.x + s.x, y: a.y + s.y }))).filter(free);
   spots.sort((u, v) => Math.hypot(u.x - want.x, u.y - want.y) - Math.hypot(v.x - want.x, v.y - want.y));
-  return spots[0] ?? at;
+  return spots[0] ?? clearNear(at, taken);
+}
+/** Everything standing on the free-flow board as sized boxes (cards, diamonds, outcome pentagons), those in `except` left out. */
+export function boardObstacles(free: Pick<FreeLayout, 'proj' | 'dec' | 'out'>, except: readonly string[] = []): Sized[] {
+  const out: Sized[] = [];
+  for (const [id, q] of free.proj) if (!except.includes(id)) out.push(q);
+  for (const [id, q] of free.dec) if (!except.includes(id)) out.push(q);
+  for (const [id, q] of free.out) if (!except.includes(id)) out.push({ ...q, w: O.W, h: O.H });
+  return out;
+}
+/**
+ * The free grid spot nearest `want` (board px, on the grid) for something `self` big (a card
+ * unless it says otherwise): rings of grid steps outward until one clear of everything in
+ * `taken` turns up; `want` itself if none does within `rings`. What is dropped in free flow
+ * lands here, so nothing ever settles on top of anything else.
+ */
+export function clearNear(want: Point, taken: readonly Sized[], self: { w: number; h: number } = { w: F.W, h: F.H }, rings = 24): Point {
+  const at = { x: Math.max(8, snap(want.x)), y: Math.max(8, snap(want.y)) };
+  const gap = 8;
+  const meets = (p: Point, b: Sized) => p.x < b.x + (b.w ?? F.W) + gap && p.x + self.w + gap > b.x && p.y < b.y + (b.h ?? F.H) + gap && p.y + self.h + gap > b.y;
+  const free = (p: Point) => p.x >= 8 && p.y >= 8 && !taken.some((t) => meets(p, t));
+  if (free(at)) return at;
+  const STEP = 16;
+  for (let r = 1; r <= rings; r++) {
+    let best: Point | null = null;
+    let bestD = Infinity;
+    for (let i = -r; i <= r; i++)
+      for (let j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        const p = { x: at.x + i * STEP * 2, y: at.y + j * STEP };
+        if (!free(p)) continue;
+        const dd = Math.hypot(p.x - want.x, p.y - want.y);
+        if (dd < bestD) {
+          best = p;
+          bestD = dd;
+        }
+      }
+    if (best) return best;
+  }
+  return at;
 }
 export const inBox = (b: Box | null, p: Point, margin = 0): boolean =>
   !!b && p.x >= b.x - margin && p.x <= b.x + b.w + margin && p.y >= b.y - margin && p.y <= b.y + b.h + margin;

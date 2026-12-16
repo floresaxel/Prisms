@@ -4245,6 +4245,8 @@ button.px-rf-row { cursor: pointer; }
 /* a project's dot dragged onto it: let go and the project leads into it (or points back) */
 .px-rf-dec--target { --dec-stroke: var(--px-rf-sel); --dec-w: 1.5px; --dec-fill: var(--px-rf-sel-bg); }
 .px-rf-dec--drag { z-index: 5; opacity: .85; }
+/* Free flow, just dropped: the diamond glides from where it was let go to its spot on the grid. */
+.px-rf-dec--settle { transition: opacity 150ms, left .42s var(--px-cv-ease), top .42s var(--px-cv-ease); }
 .px-rf-dec-port { --dec-port: var(--px-rf-dec-a); position: absolute; z-index: 3; width: 18px; height: 18px; margin: -9px 0 0 -9px; display: grid; place-items: center; padding: 0; border: 1.5px solid var(--dec-port); border-radius: 50%; background: var(--px-surface); color: var(--dec-port); font: inherit; font-size: 10px; font-weight: 700; line-height: 1; cursor: crosshair; transition: transform 120ms, background 120ms, color 120ms; }
 .px-rf-dec-port--b { --dec-port: var(--px-rf-dec-b); }
 .px-rf-dec-port:hover, .px-rf-dec-port:focus-visible { outline: none; transform: scale(1.2); background: var(--dec-port); color: #fff; }
@@ -4357,6 +4359,23 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-msrect--block .px-rf-msrect-head { background: color-mix(in srgb, var(--px-rf-amber-bg) 80%, transparent); color: var(--px-rf-amber-ink); }
 .px-rf-msrect--block .px-rf-msrect-head .px-ic { color: var(--px-rf-amber-ink); }
 .px-rf-msrect--done .px-rf-msrect-head .px-ic { color: var(--px-ok); }
+/* Its edges and corners stretch it: an invisible strip along each side, a little pill showing on hover. */
+.px-rf-msgrip { position: absolute; z-index: 1; touch-action: none; }
+.px-rf-msgrip--l, .px-rf-msgrip--r { top: 14px; bottom: 14px; width: 12px; cursor: ew-resize; }
+.px-rf-msgrip--t, .px-rf-msgrip--b { left: 14px; right: 14px; height: 12px; cursor: ns-resize; }
+.px-rf-msgrip--l { left: -6px; } .px-rf-msgrip--r { right: -6px; }
+.px-rf-msgrip--t { top: -6px; } .px-rf-msgrip--b { bottom: -6px; }
+.px-rf-msgrip--tl, .px-rf-msgrip--tr, .px-rf-msgrip--bl, .px-rf-msgrip--br { width: 16px; height: 16px; }
+.px-rf-msgrip--tl { left: -6px; top: -6px; cursor: nwse-resize; } .px-rf-msgrip--br { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.px-rf-msgrip--tr { right: -6px; top: -6px; cursor: nesw-resize; } .px-rf-msgrip--bl { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.px-rf-msgrip--l::after, .px-rf-msgrip--r::after, .px-rf-msgrip--t::after, .px-rf-msgrip--b::after { content: ''; position: absolute; left: 50%; top: 50%; border-radius: 3px; background: var(--px-rf-sel); opacity: 0; transform: translate(-50%, -50%); transition: opacity 120ms; }
+.px-rf-msgrip--l::after, .px-rf-msgrip--r::after { width: 4px; height: 28px; }
+.px-rf-msgrip--t::after, .px-rf-msgrip--b::after { width: 28px; height: 4px; }
+.px-rf-msrect:hover > .px-rf-msgrip::after, .px-rf-msrect--sizing > .px-rf-msgrip::after { opacity: .55; }
+.px-rf-msgrip:hover::after { opacity: 1 !important; }
+.px-rf-msrect--sizing.px-glass { border-color: var(--px-rf-sel); }
+.px-rf-board--drag .px-rf-msrect:not(.px-rf-msrect--sizing) > .px-rf-msgrip { pointer-events: none; }
+.px-rf-board--drag .px-rf-msrect:not(.px-rf-msrect--sizing) > .px-rf-msgrip::after { opacity: 0; }
 .px-rf-msrect--drop.px-glass { border-color: var(--px-rf-sel); background: color-mix(in srgb, var(--px-rf-sel-bg) 45%, transparent); }
 .px-rf-msrect--sel.px-glass { border-color: var(--px-rf-sel); box-shadow: 0 0 0 1px var(--px-rf-sel), inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); }
 
@@ -4419,7 +4438,7 @@ button.px-rf-row { cursor: pointer; }
   to { box-shadow: 0 0 0 16px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .px-rf-msrect--settle, .px-rf-fcard--settle, .px-rf-opent--settle { transition: none; }
+  .px-rf-msrect--settle, .px-rf-fcard--settle, .px-rf-opent--settle, .px-rf-dec--settle { transition: none; }
   .px-rf-msrect--ripple, .px-rf-fcard--absorb, .px-rf-fcard--absorb .px-rf-body { animation: none; }
 }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }

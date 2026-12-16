@@ -58,6 +58,7 @@ import {
   type Edge,
   type Node,
   type RoadmapDecision,
+  type MilestoneGrow,
   type RoadmapMilestone,
 } from '@prisms/core';
 import { Ic, type IconName } from '@prisms/ui';
@@ -66,9 +67,14 @@ import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
   ABSORB_SHARE,
+  boardObstacles,
+  clearNear,
   clearOf,
   coverShare,
+  growBy,
+  msGlass,
   slotNear,
+  type GlassEdge,
   buildFlow,
   CAP_INSET,
   CAP_SHAPE,
@@ -82,7 +88,6 @@ import {
   F,
   freeLayout,
   inBox,
-  msBoxOf,
   O,
   OUT_IN,
   OUT_OUT,
@@ -200,14 +205,19 @@ type Drag =
   | { kind: 'slink' | 'flink'; id: string; side: 'l' | 'r'; start: Point; moved: boolean; x: number; y: number; over: string | null; outcome: string | null; dec: string | null }
   /** Path `branch` of decision `id` being dragged out of its diamond, `over` the project it would start. */
   | { kind: 'dlink'; id: string; branch: DecisionBranch; start: Point; moved: boolean; x: number; y: number; over: string | null }
-  /** A decision's diamond being moved (Free flow). */
-  | { kind: 'fdec'; id: string; start: Point; dx: number; dy: number; moved: boolean }
+  /** A decision's diamond being moved (Free flow), `over` the milestone whose glass it would join. */
+  | { kind: 'fdec'; id: string; start: Point; dx: number; dy: number; moved: boolean; over: string | null }
   | { kind: 'fcards'; ids: string[]; start: Point; dx: number; dy: number; moved: boolean; clickId: string; over: string | null }
-  | { kind: 'fms'; mid: string; ids: string[]; start: Point; dx: number; dy: number; moved: boolean }
+  /** A milestone being moved with its projects (`ids`) and decisions (`decs`). */
+  | { kind: 'fms'; mid: string; ids: string[]; decs: string[]; start: Point; dx: number; dy: number; moved: boolean }
+  /** A milestone's glass being stretched by edge `edge`, from stretch `base`. */
+  | { kind: 'fmsz'; mid: string; edge: GlassEdge; base: MilestoneGrow | null; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'fout'; id: string; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
 
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
+/** The grips round a milestone's glass, sides first so the corners sit over them. */
+const GLASS_EDGES: readonly GlassEdge[] = ['l', 'r', 't', 'b', 'tl', 'tr', 'bl', 'br'];
 /** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
 const OUTCOME_TRACE = 'outcome:';
 const plural = (n: number, w: string) => tr(`${n} ${w}${n === 1 ? '' : 's'}`);
@@ -559,13 +569,26 @@ export function RoadmapFlow({
     }
     if (next.size !== pendingOut.size) setPendingOut(next);
   }, [outcomes, pendingOut]);
+  /** Decision diamonds just dropped in free flow: held here until the synced decision agrees, so none flashes back to where it was. */
+  const [pendingDec, setPendingDec] = useState<ReadonlyMap<string, Point>>(new Map());
+  useEffect(() => {
+    if (pendingDec.size === 0) return;
+    const next = new Map(pendingDec);
+    for (const [id, p] of pendingDec) {
+      const d = wideFlow.decisions.find((x) => x.id === id)?.model.decision;
+      if (!d || (d.x === p.x && d.y === p.y)) next.delete(id);
+    }
+    if (next.size !== pendingDec.size) setPendingDec(next);
+  }, [wideFlow, pendingDec]);
   const free = useMemo(() => {
     const f = freeLayout(wideFlow, saved);
-    if (pendingOut.size === 0) return f;
+    if (pendingOut.size === 0 && pendingDec.size === 0) return f;
     const out = new Map(f.out);
     for (const [id, p] of pendingOut) if (out.has(id)) out.set(id, p);
-    return { ...f, out };
-  }, [wideFlow, saved, pendingOut]);
+    const dec = new Map(f.dec);
+    for (const [id, p] of pendingDec) if (dec.has(id)) dec.set(id, p);
+    return { ...f, out, dec };
+  }, [wideFlow, saved, pendingOut, pendingDec]);
 
   /**
    * `node.set_attributes` replaces the whole bag, so two quick edits (a name, then
@@ -811,6 +834,12 @@ export function RoadmapFlow({
     safe(tr('save the milestones'), () => writeAttrs(roadmap.id, withRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes), next)));
   /** A milestone as it stands: the one being made, or as last written. */
   const msNow = (id: string) => (msDraft?.m.id === id ? msDraft.m : milestonesNow().find((m) => m.id === id));
+  /** Free flow: the projects in milestone `id` that stand on the board, as last written. */
+  const msCards = (id: string) => (msNow(id)?.projectIds ?? model.milestoneById.get(id)?.projectIds ?? []).filter((x) => free.proj.has(x));
+  /** Free flow: the decisions drawn inside milestone `id`'s glass, as last written. */
+  const msDecs = (id: string) => (msNow(id)?.decisionIds ?? []).filter((x) => free.dec.has(x));
+  /** Free flow: how far milestone `id`'s glass is stretched past its members. */
+  const msGrow = (id: string) => msNow(id)?.grow ?? null;
   /**
    * A new milestone opens its details with "Add" pressed, so a click on a project puts it in.
    * It is written to the roadmap only once it holds a project: grouping projects writes it at
@@ -840,9 +869,9 @@ export function RoadmapFlow({
   const patchMilestone = async (id: string, patch: Partial<RoadmapMilestone>) => {
     const written = milestonesNow().find((m) => m.id === id);
     if (msDraft?.m.id === id) {
-      // The one being made is in the roadmap exactly while it holds a project.
+      // The one being made is in the roadmap exactly while it holds a project (or a decision).
       const next = { ...(written ?? msDraft.m), ...patch };
-      const keep = next.projectIds.length > 0;
+      const keep = next.projectIds.length > 0 || (next.decisionIds?.length ?? 0) > 0;
       setMsDraft({ m: next, saved: keep });
       if (keep) return saveMilestones(written ? milestonesNow().map((m) => (m.id === id ? next : m)) : [...milestonesNow(), next]);
       return written ? saveMilestones(withoutMilestone(id)) : undefined;
@@ -863,6 +892,13 @@ export function RoadmapFlow({
       const has = cur.afterIds.includes(pid);
       void patchMilestone(id, { afterIds: has ? cur.afterIds.filter((x) => x !== pid) : [...cur.afterIds, pid] });
     }
+  };
+  /** A click on decision `did`'s diamond while milestone `id` is picking what is in it: in (or out of) its glass. */
+  const msPickDecision = (id: string, did: string) => {
+    const cur = msNow(id);
+    if (!cur) return;
+    const has = (cur.decisionIds ?? []).includes(did);
+    void patchMilestone(id, { decisionIds: has ? (cur.decisionIds ?? []).filter((x) => x !== did) : [...(cur.decisionIds ?? []), did] });
   };
   /** A click on a project on the board (or in a view): picks it — or, while a milestone or decision is picking, adds it there. */
   const boardPick = (id: string) => {
@@ -1380,8 +1416,16 @@ export function RoadmapFlow({
     gliding ? <svg ref={glideSvg} className="px-rf-edges px-rf-glide" style={{ top }} width={w} height={h} aria-hidden="true" /> : null;
 
   // --- pointer plumbing -------------------------------------------------------------------
+  /** Free flow: each stretched milestone's glass (as it is being stretched, too), for the board to make room for. */
+  const stretchedGlass = (): Box[] =>
+    model.milestones.flatMap((m) => {
+      const grow = drag && drag.kind === 'fmsz' && drag.moved && drag.mid === m.id ? growBy(drag.base, drag.edge, drag.dx, drag.dy) : msGrow(m.id);
+      if (!grow) return [];
+      const b = msGlass([...msCards(m.id).map((id) => free.proj.get(id)!), ...msDecs(m.id).map((id) => free.dec.get(id)!)], grow);
+      return b ? [b] : [];
+    });
   /** What the roadmap itself takes (Fit and the minimap go by this)… */
-  const contentSize = layout === 'free' ? freeBoardSize(free, drag) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  const contentSize = layout === 'free' ? freeBoardSize(free, drag, stretchedGlass()) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
   /** …and the board, which never ends short of the canvas at any zoom: its lanes (or its dots)
    *  run to the window's edges and the vision runs down to its foot. */
   const boardSize = (() => {
@@ -1410,7 +1454,7 @@ export function RoadmapFlow({
   const onBoardDown = (e: ReactPointerEvent) => {
     endGlide();
     const t = e.target as Element;
-    emptyDown.current = t.closest?.('button, a, input, textarea, select, .px-rf-card, .px-rf-fcard, .px-rf-chip, .px-rf-group, .px-rf-dec') ? null : { x: e.clientX, y: e.clientY };
+    emptyDown.current = t.closest?.('button, a, input, textarea, select, .px-rf-card, .px-rf-fcard, .px-rf-chip, .px-rf-group, .px-rf-msrect, .px-rf-opent, .px-rf-dec') ? null : { x: e.clientX, y: e.clientY };
   };
   const onBoardClick = (e: { clientX: number; clientY: number }) => {
     const d = emptyDown.current;
@@ -1470,17 +1514,19 @@ export function RoadmapFlow({
     e.stopPropagation();
     commitEdit();
     capture(e);
-    begin({ kind: 'fdec', id, start: pt(e), dx: 0, dy: 0, moved: false });
+    begin({ kind: 'fdec', id, start: pt(e), dx: 0, dy: 0, moved: false, over: null });
   };
   const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX + sPinDx(viewRight.get()) - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
-  /** Free flow: each milestone's box around its projects, leaving out those being dragged (`whole`: all of them are). */
+  /** Free flow: each milestone's glass round its projects and decisions (stretched as it was), leaving out what is being dragged. */
   const msBoxes = (dragIds: readonly string[]) =>
     model.milestones.map((m) => {
-      const members = m.projectIds.filter((id) => free.proj.has(id));
-      const still = members.filter((id) => !dragIds.includes(id)).map((id) => free.proj.get(id)!);
-      return { id: m.id, box: msBoxOf(still), whole: members.length > 0 && still.length === 0 };
+      const still = [
+        ...msCards(m.id).filter((id) => !dragIds.includes(id)).map((id) => free.proj.get(id)!),
+        ...msDecs(m.id).filter((id) => !dragIds.includes(id)).map((id) => free.dec.get(id)!),
+      ];
+      return { id: m.id, box: msGlass(still, msGrow(m.id)) };
     });
   /** Structured: the outcome whose cap (right of the rows) is under `p`. */
   const sCapAt = (p: Point) => {
@@ -1568,8 +1614,15 @@ export function RoadmapFlow({
     commitEdit();
     const p = pt(e);
     capture(e);
-    const ids = (milestoneOf(mid)?.projectIds ?? []).filter((id) => free.proj.has(id));
-    begin({ kind: 'fms', mid, ids, start: p, dx: 0, dy: 0, moved: false });
+    begin({ kind: 'fms', mid, ids: msCards(mid), decs: msDecs(mid), start: p, dx: 0, dy: 0, moved: false });
+  };
+  /** A press on one of a milestone's glass edges (or corners): dragging stretches its glass that way; a click picks it. */
+  const fMsGripDown = (e: ReactPointerEvent, mid: string, edge: GlassEdge) => {
+    if (e.button !== 0 || picking) return;
+    e.stopPropagation();
+    commitEdit();
+    capture(e);
+    begin({ kind: 'fmsz', mid, edge, base: msGrow(mid), start: pt(e), dx: 0, dy: 0, moved: false });
   };
   /** A press on an outcome's pentagon: drag to move it, click to pick it, double-click to rename it. */
   const fOutDown = (e: ReactPointerEvent, id: string) => {
@@ -1628,6 +1681,10 @@ export function RoadmapFlow({
       d.y = p.y;
       d.over = (layout === 'structured' ? sCardAt(p)?.id : fCardAt(p, '')) ?? null;
     } else if (d.kind === 'fdec') {
+      d.dx = p.x - d.start.x;
+      d.dy = p.y - d.start.y;
+      d.over = msAt(p, [d.id], 28);
+    } else if (d.kind === 'fmsz') {
       d.dx = p.x - d.start.x;
       d.dy = p.y - d.start.y;
     } else if (d.kind === 'fcards') {
@@ -1707,9 +1764,34 @@ export function RoadmapFlow({
       return;
     }
     if (d.kind === 'fdec') {
-      if (!d.moved) return pickDecision(d.id);
+      if (!d.moved) {
+        // a milestone picking what is in it: a click on a diamond puts it in (or takes it out)
+        if (selM && msMode === 'in') return msPickDecision(selM.id, d.id);
+        return pickDecision(d.id);
+      }
       const q = free.dec.get(d.id);
-      if (q) void patchDecision(d.id, { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) });
+      if (!q) return;
+      // it settles on the nearest spot clear of everything else on the board
+      const at = clearNear({ x: q.x + d.dx, y: q.y + d.dy }, boardObstacles(free, [d.id]));
+      // held until it syncs, so it glides from the pointer to its spot instead of flashing back first
+      setPendingDec((m) => new Map(m).set(d.id, at));
+      settleFor({ gid: d.id, ids: [], absorbed: [] });
+      void (async () => {
+        await patchDecision(d.id, at);
+        const m = d.over ? msNow(d.over) : undefined;
+        if (!m || (m.decisionIds ?? []).includes(d.id)) return;
+        await patchMilestone(m.id, { decisionIds: [...(m.decisionIds ?? []), d.id] });
+        say(`${decName(decisionsNow().find((x) => x.id === d.id) ?? { question: '' })} now in “${m.name || tr('the milestone')}”.`);
+      })();
+      return;
+    }
+    if (d.kind === 'fmsz') {
+      if (!d.moved) {
+        setSel({ kind: 'milestone', id: d.mid });
+        setMulti([]);
+        return;
+      }
+      void patchMilestone(d.mid, { grow: growBy(d.base, d.edge, d.dx, d.dy) });
       return;
     }
     if (d.kind === 'slink') {
@@ -1753,7 +1835,8 @@ export function RoadmapFlow({
       }
       const q = free.out.get(d.id);
       if (!q) return;
-      const at = { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) };
+      // on the nearest spot clear of everything else on the board
+      const at = clearNear({ x: q.x + d.dx, y: q.y + d.dy }, boardObstacles(free, [d.id]), { w: O.W, h: O.H });
       // held until it syncs, so it glides from the pointer to its spot instead of jumping back first
       setPendingOut((m) => new Map(m).set(d.id, at));
       settleFor({ gid: d.id, ids: [], absorbed: [] });
@@ -1837,9 +1920,16 @@ export function RoadmapFlow({
     const sdy = snap(a.y + d.dy) - a.y;
     const pinned = pinAll(d.ids);
     settleFor({ gid: null, ids: d.ids, absorbed: [] });
+    // Nothing settles on top of anything else (a card, a diamond, a pentagon, in a milestone or
+    // not): a card let go over one takes the nearest clear spot. The rest of a selection keep
+    // their places around the grabbed one wherever they are clear.
+    const others = boardObstacles(free, d.ids);
+    const settled: Point[] = [];
     const placed = d.ids.map((id) => {
       const q = free.proj.get(id)!;
-      return place(id, { x: q.x + sdx, y: q.y + sdy }, true);
+      const s = clearNear({ x: Math.max(8, q.x + sdx), y: Math.max(8, q.y + sdy) }, [...others, ...settled]);
+      settled.push(s);
+      return place(id, s, true);
     });
     await pinned;
     await Promise.all(placed);
@@ -1860,26 +1950,35 @@ export function RoadmapFlow({
    */
   const dropMilestone = (d: Extract<Drag, { kind: 'fms' }>) => {
     const at = (id: string) => free.proj.get(id)!;
-    const from = msBoxOf(d.ids.map(at));
+    const atDec = (id: string) => free.dec.get(id)!;
+    const grow = msGrow(d.mid);
+    const from = msGlass([...d.ids.map(at), ...d.decs.map(atDec)], grow);
     if (!from) return;
     const sdx = snap(from.x + d.dx) - from.x;
     const sdy = snap(from.y + d.dy) - from.y;
     const moved = d.ids.map((id) => ({ id, x: at(id).x + sdx, y: at(id).y + sdy }));
-    const dropped = msBoxOf(moved)!;
+    const movedDecs = d.decs.map((id) => ({ id, x: atDec(id).x + sdx, y: atDec(id).y + sdy }));
+    const dropped = msGlass([...moved, ...movedDecs], grow)!;
     const others = flow.cards.filter((c) => !d.ids.includes(c.id) && free.proj.has(c.id));
     const absorbed = others.filter((c) => coverShare(dropped, at(c.id)) >= ABSORB_SHARE).map((c) => c.id);
     // each one taken in slides to the nearest spot clear of the milestone's cards (and the rest), as it melts in
-    // the outcome pentagons stand in the way too: nothing settles on one, and the glass moves off them
+    // the outcome pentagons and the diamonds outside it stand in the way too: nothing settles on one, and the glass moves off them
     const pents = [...free.out.values()].map((q) => ({ ...q, w: O.W, h: O.H }));
-    const rest = [...others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id)), ...pents];
+    const loose = [...free.dec].filter(([id]) => !d.decs.includes(id)).map(([, q]) => q);
+    const rest = [...others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id)), ...pents, ...loose];
     const held: { id: string; x: number; y: number }[] = [...moved];
-    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved) });
-    const push = clearOf(msBoxOf(held)!, rest);
+    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...movedDecs, ...rest], moved) });
+    const push = clearOf(msGlass([...held, ...movedDecs], grow)!, rest);
 
     const pinned = pinAll(d.ids);
-    settleFor({ gid: d.mid, ids: held.map((h) => h.id), absorbed });
+    settleFor({ gid: d.mid, ids: [...held.map((h) => h.id), ...d.decs], absorbed });
     const writes: Promise<unknown>[] = [pinned];
     for (const h of held) writes.push(place(h.id, { x: h.x + push.x, y: h.y + push.y }, true));
+    if (movedDecs.length) {
+      const spots = new Map(movedDecs.map((h) => [h.id, { x: Math.max(8, h.x + push.x), y: Math.max(8, h.y + push.y) }]));
+      setPendingDec((m) => new Map([...m, ...spots]));
+      writes.push(saveDecisions(decisionsNow().map((x) => (spots.has(x.id) ? { ...x, ...spots.get(x.id)! } : x))));
+    }
     if (!absorbed.length) return;
     void (async () => {
       await Promise.all(writes);
@@ -2079,7 +2178,7 @@ export function RoadmapFlow({
     return (
       <div
         key={`dec-${dec.id}`}
-        className={['px-rf-dec', isSel && 'px-rf-dec--sel', dec.chosen && 'px-rf-dec--decided', target && 'px-rf-dec--target', !related && 'px-rf-card--dim', d?.kind === 'fdec' && d.id === dec.id && d.moved && 'px-rf-dec--drag'].filter(Boolean).join(' ')}
+        className={['px-rf-dec', isSel && 'px-rf-dec--sel', dec.chosen && 'px-rf-dec--decided', target && 'px-rf-dec--target', !related && 'px-rf-card--dim', d?.kind === 'fdec' && d.id === dec.id && d.moved && 'px-rf-dec--drag', (settle?.gid === dec.id || settle?.ids.includes(dec.id)) && 'px-rf-dec--settle', d?.kind === 'fms' && d.moved && d.decs.includes(dec.id) && 'px-rf-dec--drag'].filter(Boolean).join(' ')}
         data-testid={`rf-dec-${dec.id}`}
         data-chosen={dec.chosen ?? undefined}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
@@ -2503,11 +2602,28 @@ export function RoadmapFlow({
     // a milestone being moved, or just let go, floats over every other project; its own float over it
     const liftG = d && d.kind === 'fms' && d.moved ? d.mid : settle?.gid ?? null;
     const liftIds = d && d.kind === 'fms' && d.moved ? d.ids : settle?.gid ? settle.ids.filter((id) => !settle.absorbed.includes(id)) : [];
+    // decisions: each diamond where it was put (moving with its drag, or with its milestone's)
+    const liveDec = new Map(free.dec);
+    if (d && d.kind === 'fdec' && d.moved) {
+      const q = free.dec.get(d.id);
+      if (q) liveDec.set(d.id, { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) });
+    } else if (d && d.kind === 'fms' && d.moved) {
+      for (const id of d.decs) {
+        const q = free.dec.get(id);
+        if (q) liveDec.set(id, { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) });
+      }
+    }
+    /** The diamond being carried (it doesn't stretch a glass it is in along with it). */
+    const carriedDec = d && d.kind === 'fdec' && d.moved ? d.id : null;
     const msRects = model.milestones.flatMap((m) => {
-      const members = (milestoneOf(m.id)?.projectIds ?? m.projectIds).filter((id) => live.has(id));
-      // a card being dragged out of it doesn't stretch it along; the box stays round the rest
+      const members = msCards(m.id);
+      const decs = msDecs(m.id);
+      // a card or diamond being dragged out of it doesn't stretch it along; the box stays round the rest
       const still = frozen ? members.filter((id) => !frozen.ids.includes(id)) : members;
-      const box = msBoxOf((still.length ? still : members).map((id) => live.get(id)!));
+      const stillDecs = decs.filter((id) => id !== carriedDec);
+      const spots = still.length + stillDecs.length ? [...still.map((id) => live.get(id)!), ...stillDecs.map((id) => liveDec.get(id)!)] : [...members.map((id) => live.get(id)!), ...decs.map((id) => liveDec.get(id)!)];
+      const grow = d && d.kind === 'fmsz' && d.mid === m.id && d.moved ? growBy(d.base, d.edge, d.dx, d.dy) : msGrow(m.id);
+      const box = msGlass(spots, grow);
       return box ? [{ m, box }] : [];
     });
     const outs = outcomes.flatMap((o) => {
@@ -2565,12 +2681,7 @@ export function RoadmapFlow({
           ? curve(a.x + F.W, a.y + F.H / 2, tx, ty)
           : curve(tx, ty, a.x, a.y + F.H / 2);
     }
-    // decisions: each diamond where it was put (moving with its drag), its lines drawn from the live spots
-    const liveDec = new Map(free.dec);
-    if (d && d.kind === 'fdec' && d.moved) {
-      const q = free.dec.get(d.id);
-      if (q) liveDec.set(d.id, { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) });
-    }
+    // decisions: their lines drawn from the live spots
     const fDecBox = (id: string): Box | undefined => {
       const q = liveDec.get(id);
       return q && { x: q.x, y: q.y, w: F.W, h: F.H };
@@ -2644,7 +2755,7 @@ export function RoadmapFlow({
                   <div
                     key={m.id}
                     ref={glassRef}
-                    className={['px-rf-msrect', 'px-glass', isSel && 'px-rf-msrect--sel', m.satisfied && 'px-rf-msrect--done', m.currentlyBlocking && 'px-rf-msrect--block', frozen?.over === m.id && 'px-rf-msrect--drop', liftG === m.id && 'px-rf-msrect--lift', settling && 'px-rf-msrect--settle', settling && settle.absorbed.length > 0 && 'px-rf-msrect--ripple'].filter(Boolean).join(' ')}
+                    className={['px-rf-msrect', 'px-glass', isSel && 'px-rf-msrect--sel', m.satisfied && 'px-rf-msrect--done', m.currentlyBlocking && 'px-rf-msrect--block', (frozen?.over === m.id || (d?.kind === 'fdec' && d.moved && d.over === m.id && !msDecs(m.id).includes(d.id))) && 'px-rf-msrect--drop', d?.kind === 'fmsz' && d.moved && d.mid === m.id && 'px-rf-msrect--sizing', liftG === m.id && 'px-rf-msrect--lift', settling && 'px-rf-msrect--settle', settling && settle.absorbed.length > 0 && 'px-rf-msrect--ripple'].filter(Boolean).join(' ')}
                     data-testid={`rf-msrect-${m.id}`}
                     style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
                     onPointerDown={(e) => fMsDown(e, m.id)}
@@ -2654,6 +2765,10 @@ export function RoadmapFlow({
                       <span className="px-rf-msrect-name">{m.name || tr('Untitled milestone')}</span>
                       <span className="px-rf-msrect-n">{m.totalCount ? `${m.completedCount}/${m.totalCount}` : ''}</span>
                     </span>
+                    {/* its edges and corners: drag one out to give the glass more room (never in past what is in it) */}
+                    {GLASS_EDGES.map((edge) => (
+                      <span key={edge} className={`px-rf-msgrip px-rf-msgrip--${edge}`} data-testid={`rf-msgrip-${edge}-${m.id}`} aria-hidden="true" onPointerDown={(e) => fMsGripDown(e, m.id, edge)} />
+                    ))}
                   </div>
                 );
               })}              {glideLayer(size.w, size.h)}
@@ -2976,7 +3091,7 @@ export function RoadmapFlow({
     const rects: ReactNode[] = [];
     if (layout === 'free') {
       model.milestones.forEach((m) => {
-        const b = msBoxOf(m.projectIds.map((id) => free.proj.get(id)).filter((q): q is Point => !!q));
+        const b = msGlass([...msCards(m.id).map((id) => free.proj.get(id)!), ...msDecs(m.id).map((id) => free.dec.get(id)!)], msGrow(m.id));
         if (b) rects.push(<rect key={`m${m.id}`} x={b.x * sc} y={b.y * sc} width={b.w * sc} height={b.h * sc} rx={3} fill="#e9ecf1" />);
       });
       for (const [id, q] of free.out) rects.push(<path key={`o${id}`} d={OUT_SHAPE} transform={`translate(${q.x * sc} ${q.y * sc}) scale(${sc})`} fill="#dfe4ec" />);
@@ -3482,8 +3597,10 @@ export function RoadmapFlow({
         ) : pM ? (
           <MilestonePanel
             key={pM.id}
-            m={pM}
+            m={{ ...pM, milestone: msNow(pM.id) ?? pM.milestone }}
             saved={pMSaved}
+            decisions={model.decisions}
+            onPickDecision={pickDecision}
             mode={msPick?.id === pM.id ? msPick.mode : null}
             flow={flow}
             milestones={model.milestones}
@@ -3560,9 +3677,14 @@ function stableJson(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
-function freeBoardSize(free: FreeLayout, drag: Drag | null) {
+/** Free flow's board, big enough for every card, pentagon and diamond, and for milestone glass stretched past them (`glass`). */
+function freeBoardSize(free: FreeLayout, drag: Drag | null, glass: readonly Box[] = []) {
   let right = 0;
   let bottom = 0;
+  for (const b of glass) {
+    right = Math.max(right, b.x + b.w + 16);
+    bottom = Math.max(bottom, b.y + b.h + 14);
+  }
   const ids = drag && (drag.kind === 'fcards' || drag.kind === 'fms') && drag.moved ? drag.ids : [];
   const dx = drag && 'dx' in drag ? drag.dx : 0;
   const dy = drag && 'dy' in drag ? drag.dy : 0;
@@ -4315,8 +4437,13 @@ function MilestonePanel({
   onDelete,
   saved,
   mode,
+  decisions,
+  onPickDecision,
 }: {
   m: RoadmapMilestoneModel;
+  /** The roadmap's decisions: any can be drawn inside the milestone's glass (and move with it). */
+  decisions: readonly RoadmapDecisionModel[];
+  onPickDecision: (id: string) => void;
   /** In the roadmap yet: a new milestone is once it holds a project. Till then there is nothing to delete. */
   saved: boolean;
   /** What a click on a project on the board does: put it in this milestone, or after it. */
@@ -4333,6 +4460,7 @@ function MilestonePanel({
 }) {
   const memberSet = new Set(m.projectIds);
   const afterSet = new Set(m.afterIds);
+  const decIds = (m.milestone.decisionIds ?? []).filter((id) => decisions.some((x) => x.id === id));
   const projectOption = (c: FlowCard): SearchPickOption => ({ id: c.id, label: c.title, lead: <Door state={c.state} pct={c.pct} /> });
   const addableMembers = flow.cards.filter((c) => !memberSet.has(c.id) && !afterSet.has(c.id)).map(projectOption);
   const addableAfter = [
@@ -4431,6 +4559,38 @@ function MilestonePanel({
           onPick={(id) => onPatch({ projectIds: [...m.projectIds, id] })}
         />
       </div>
+      {decisions.length > 0 && (
+        <div className="px-rf-sec" data-testid="rf-m-decisions">
+          <div className="px-rf-sec-head">
+            <span>{tr('Decisions in this milestone')}</span>
+            <span className="px-rf-n">{decIds.length || ''}</span>
+          </div>
+          {decIds.map((did) => {
+            const q = decisions.find((x) => x.id === did);
+            if (!q) return null;
+            return (
+              <div key={did} className="px-rf-dep">
+                <button type="button" className="px-rf-dep-name" onClick={() => onPickDecision(did)}>
+                  <span className="px-rf-ms-diamond" aria-hidden="true">◆</span>
+                  <span>{q.question || tr('Untitled decision')}</span>
+                </button>
+                <button type="button" className="px-rf-dep-x" aria-label={`Remove ${q.question || tr('the decision')}${tr(' from milestone')}`} onClick={() => onPatch({ decisionIds: decIds.filter((id) => id !== did) })}>
+                  <Ic name="x" />
+                </button>
+              </div>
+            );
+          })}
+          {decIds.length === 0 && <p className="px-rf-empty">{tr('Drag a decision onto this milestone’s glass, or add one here: it moves with the milestone.')}</p>}
+          <SearchPick
+            testId="rf-m-add-decision"
+            label={tr('Add decision to milestone')}
+            placeholder={tr('Add decision to milestone…')}
+            nothing={tr('Every decision is already in it')}
+            options={decisions.filter((x) => !decIds.includes(x.id)).map((x) => ({ id: x.id, label: x.question || tr('Untitled decision'), lead: <span className="px-rf-ms-diamond" aria-hidden="true">◆</span> }))}
+            onPick={(id) => onPatch({ decisionIds: [...decIds, id] })}
+          />
+        </div>
+      )}
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
           <span>{tr('Comes after this milestone')}</span>
