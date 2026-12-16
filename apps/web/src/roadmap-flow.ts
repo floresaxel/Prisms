@@ -393,31 +393,45 @@ export function coverShare(b: Box, q: Point): number {
 /** A group dropped over at least this much of a card takes the card in; any less, it moves aside. */
 export const ABSORB_SHARE = 0.5;
 /**
- * The shift that moves a dropped group's `box` clear of the cards at `spots` (with `gap` between),
- * each step the shortest way out of the card in the way, on the grid; never off the board's top or
- * left. Gives up after `tries` steps (a crowd it can't leave), keeping what it got.
+ * The shortest shift, on the grid, that leaves a dropped group's `box` clear of everything at
+ * `spots` (cards, or what their size says) with `gap` between; never off the board's top or left.
+ * A best-first search over the ways out of whatever is in the way, so stepping off one card
+ * never lands it on another. Past `budget` candidates (a crowd it can't leave) it keeps the
+ * one that overlapped least.
  */
-export function clearOf(box: Box, spots: readonly Sized[], gap = 12, tries = 8): Point {
-  const push = { x: 0, y: 0 };
+export function clearOf(box: Box, spots: readonly Sized[], gap = 12, budget = 400): Point {
   const away = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0) * Math.ceil(Math.abs(v) / 8) * 8 + 0;
-  for (let i = 0; i < tries; i++) {
-    const b = { ...box, x: box.x + push.x, y: box.y + push.y };
-    const q = spots.find((s) => s.x < b.x + b.w + gap && s.x + (s.w ?? F.W) > b.x - gap && s.y < b.y + b.h + gap && s.y + (s.h ?? F.H) > b.y - gap);
-    if (!q) break;
-    const ways = [
-      { x: away(q.x - gap - (b.x + b.w)), y: 0 },
-      { x: away(q.x + (q.w ?? F.W) + gap - b.x), y: 0 },
-      { x: 0, y: away(q.y - gap - (b.y + b.h)) },
-      { x: 0, y: away(q.y + (q.h ?? F.H) + gap - b.y) },
-    ].filter((w) => b.x + w.x >= 0 && b.y + w.y >= 0);
-    const best = ways.sort((u, v) => Math.abs(u.x) + Math.abs(u.y) - (Math.abs(v.x) + Math.abs(v.y)))[0];
-    if (!best) break;
-    push.x += best.x;
-    push.y += best.y;
+  const hits = (p: Point) => {
+    const b = { x: box.x + p.x, y: box.y + p.y };
+    return spots.filter((s) => s.x < b.x + box.w + gap && s.x + (s.w ?? F.W) > b.x - gap && s.y < b.y + box.h + gap && s.y + (s.h ?? F.H) > b.y - gap);
+  };
+  const cost = (p: Point) => Math.abs(p.x) + Math.abs(p.y);
+  const open: Point[] = [{ x: 0, y: 0 }];
+  const seen = new Set<string>(['0,0']);
+  let least = { p: { x: 0, y: 0 }, n: Infinity };
+  for (let i = 0; i < budget && open.length; i++) {
+    open.sort((u, v) => cost(u) - cost(v));
+    const p = open.shift()!;
+    const inWay = hits(p);
+    if (inWay.length === 0) return p;
+    if (inWay.length < least.n) least = { p, n: inWay.length };
+    const b = { x: box.x + p.x, y: box.y + p.y };
+    for (const q of inWay)
+      for (const w of [
+        { x: away(q.x - gap - (b.x + box.w)), y: 0 },
+        { x: away(q.x + (q.w ?? F.W) + gap - b.x), y: 0 },
+        { x: 0, y: away(q.y - gap - (b.y + box.h)) },
+        { x: 0, y: away(q.y + (q.h ?? F.H) + gap - b.y) },
+      ]) {
+        const n = { x: p.x + w.x, y: p.y + w.y };
+        const k = `${n.x},${n.y}`;
+        if (seen.has(k) || box.x + n.x < 0 || box.y + n.y < 0) continue;
+        seen.add(k);
+        open.push(n);
+      }
   }
-  return push;
-}
-/** A spot with a size: a card (F.W × F.H) unless it says otherwise (an outcome's pentagon). */
+  return least.p;
+}/** A spot with a size: a card (F.W × F.H) unless it says otherwise (an outcome's pentagon). */
 export type Sized = Point & { readonly w?: number; readonly h?: number };
 /** Does a free-flow card at `a` touch `b` (a card, or what its size says), with `gap` between? */
 const cardsMeet = (a: Point, b: Sized, gap = 8) => a.x < b.x + (b.w ?? F.W) + gap && a.x + F.W + gap > b.x && a.y < b.y + (b.h ?? F.H) + gap && a.y + F.H + gap > b.y;
