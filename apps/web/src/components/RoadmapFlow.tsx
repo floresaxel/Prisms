@@ -110,6 +110,8 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { Pinned, useViewRight } from './pinRight';
+import { glassRef } from './glass';
+import { GlassToast } from './GlassToast';
 import { pentagonPath } from './ProjectDot';
 import { RoadmapMinimap } from './RoadmapMinimap';
 import { SearchPick, type SearchPickOption } from './SearchPick';
@@ -2876,7 +2878,7 @@ export function RoadmapFlow({
       )}
 
       {/* top left: which roadmap, and how far along */}
-      <div className="px-cv-isl px-cv-id">
+      <div ref={glassRef} className="px-cv-isl px-cv-id px-glass">
         {popWrap(
           'switch',
           <button
@@ -2925,7 +2927,7 @@ export function RoadmapFlow({
       )}
 
       {/* top right: whether it reaches its vision */}
-      <div className="px-cv-isl px-cv-status">
+      <div ref={glassRef} className="px-cv-isl px-cv-status px-glass">
         <button type="button" className="px-cv-truth" data-testid="rf-outcomes" title={tr('This roadmap is done when every outcome is true')} onClick={toggleRoadmap}>
           {flow.caps.length > 0 && (
             <span className="px-cv-pents">
@@ -3332,11 +3334,7 @@ export function RoadmapFlow({
         )}
        </div>
       </aside>
-      {toast && (
-        <div className="px-rf-toast" role="status" data-testid="rf-toast">
-          {toast}
-        </div>
-      )}
+      <GlassToast message={toast} className="px-rf-toast" role="status" data-testid="rf-toast" />
     </div>
   );
 }

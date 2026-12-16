@@ -4349,7 +4349,24 @@ button.px-rf-dep-kind:hover { border-color: var(--px-border-2); color: var(--px-
 .px-rf-orow .px-rf-n { margin-left: auto; color: var(--px-text-dim); }
 .px-rf-orow--warn { border-style: dashed; border-color: var(--px-rf-amber-line); background: var(--px-rf-amber-bg); }
 .px-rf-vision-title { font: 600 16px/1.3 var(--px-font-display, var(--px-font)); }
-.px-rf-toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; pointer-events: none; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 10px; background: var(--px-rf-ink); box-shadow: 0 6px 20px rgba(16,24,40,.25); font-size: 13px; line-height: 19px; color: #fff; text-align: center; }
+/* The roadmap's toast: clear glass (.px-glass, GlassToast.tsx) floating at the
+   board's foot. It rises into place with a little overshoot and sinks away;
+   centred with `translate` so the animations own `transform`. */
+.px-rf-toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; pointer-events: none; translate: -50% 0; max-width: min(560px, calc(100vw - 32px)); padding: 11px 20px; border-radius: 20px; font-size: 13px; font-weight: 500; line-height: 19px; color: var(--px-rf-ink); text-shadow: 0 0 6px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); text-align: center; overflow: hidden; }
+.px-rf-toast[data-state='in'] { animation: px-glass-toast-in .44s cubic-bezier(.2,.8,.3,1) both; }
+.px-rf-toast[data-state='out'] { animation: px-glass-toast-out .22s cubic-bezier(.4,0,1,1) both; }
+@keyframes px-glass-toast-in {
+  0% { opacity: 0; transform: translateY(16px) scale(.9); }
+  55% { opacity: 1; transform: translateY(-3px) scale(1.02); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes px-glass-toast-out { to { opacity: 0; transform: translateY(12px) scale(.94); } }
+@keyframes px-glass-fade-in { from { opacity: 0; } }
+@keyframes px-glass-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .px-rf-toast[data-state='in'] { animation: px-glass-fade-in .16s ease-out both; }
+  .px-rf-toast[data-state='out'] { animation: px-glass-fade-out .16s ease-in both; }
+}
 @media (prefers-reduced-motion: reduce) {
   .px-rf-body, .px-rf-port, .px-rf-handle, .px-rf-sw, .px-rf-sw::after, .px-rf-group { transition: none; }
 }
@@ -6013,6 +6030,17 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 .px-spick-opt--lit { background: var(--px-surface-2); color: var(--px-ink); }
 .px-spick-none { margin: 0; padding: 7px 8px; font-size: 12.5px; color: var(--px-text-dim); }
 
+/* Clear glass (glass.ts glassRef): the board shows through, bent round the rounded
+   rim by an SVG backdrop filter where the engine draws one (Chromium); elsewhere a
+   faint blur stands in. Light catches the top-left edge, a softer glint the
+   bottom-right, a faint glow pools inside the lower rim and a glare sweeps across
+   the upper corner; a hairline dark edge and a low shadow lift it off the page. A
+   white halo keeps the words readable over whatever is behind. Worn by the
+   roadmap's toast and its two top islands; after .px-cv-isl so it wins there.
+   Unprefixed backdrop-filter only (see .px-scrim). */
+.px-glass { background: rgba(255,255,255,.08); backdrop-filter: blur(1px) saturate(150%) brightness(1.04); border-color: transparent; box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 0 0 .5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 0 0 .5px rgba(16,24,40,.14), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); text-shadow: 0 0 5px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); isolation: isolate; }
+.px-glass::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(125deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.1) 22%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 78%, rgba(255,255,255,.14) 100%); pointer-events: none; }
+@media (prefers-reduced-transparency: reduce) { .px-glass { background: rgba(255,255,255,.9); } }
 @media (prefers-reduced-motion: reduce) {
   .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
   .px-cv-pop, .px-cv-pick, .px-rf-mstick, .px-spick-pop { animation: none; }
