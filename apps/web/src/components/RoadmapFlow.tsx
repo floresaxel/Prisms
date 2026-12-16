@@ -3028,8 +3028,6 @@ export function RoadmapFlow({
                       <span className="px-rf-eyebrow">{tr('Vision')}</span>
                       <span className="px-rf-vdoor-text">{vision?.title ?? tr('No vision')}</span>
                       <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
-                      <span style={{ flex: '1 1 auto' }} />
-                      <span className="px-rf-vdoor-meta">{tr('Every outcome feeds the vision')}</span>
                     </div>
                     <div className="px-rf-vdoor-floor" />
                     <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
