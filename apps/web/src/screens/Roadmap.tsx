@@ -75,6 +75,7 @@ import { ensureDirectRoadmap } from '../components/useNewProject';
 import { VisionMark } from '../components/VisionMark';
 import { usePersistedText } from '../drafts';
 import { buildRoadmapModel } from '../roadmap-model';
+import { visionDrivers, wouldLoop } from '../vision-achieved';
 import { restoreLabel, termLeft, weekdayLabel } from '../roadmap-term';
 import { useProjectsPortfolio } from '../use-projects-portfolio';
 import { useTodayDate } from '../use-today-date';
@@ -519,6 +520,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           onNavigate={onNavigate}
           switcher={switcher}
           onAskSwitch={() => setAsking({ id: active.id, viewing: true })}
+          onSelectRoadmap={select}
         />
       )}
       <SwitchDialog
@@ -591,6 +593,7 @@ function RoadmapDetail({
   onNavigate,
   switcher,
   onAskSwitch,
+  onSelectRoadmap,
 }: {
   roadmap: Node;
   tree: TreeIndex;
@@ -600,9 +603,19 @@ function RoadmapDetail({
   switcher: (close: () => void) => ReactNode;
   /** Ask to make this roadmap its vision's current one. */
   onAskSwitch: () => void;
+  /** Show another roadmap here. */
+  onSelectRoadmap: (id: string) => void;
 }) {
   const edges = useDependencyEdges();
   const vision = roadmap.parent_id ? tree.byId.get(roadmap.parent_id) : undefined;
+  // Vision-driven outcomes: every vision one can wait on, and those that would close a loop.
+  const drivers = useMemo(() => visionDrivers(tree), [tree]);
+  const loopIds = useMemo(() => new Set([...drivers.keys()].filter((id) => wouldLoop(tree, vision?.id ?? null, id))), [tree, drivers, vision?.id]);
+  const openVision = (visionId: string) => {
+    const r = currentRoadmapOf(tree, visionId);
+    if (r) onSelectRoadmap(r.id);
+    else onNavigate('/vision');
+  };
   const color = visionColorOf(vision);
   const steps = useStepsByTask();
   const model = useMemo(() => buildRoadmapModel(tree, edges, roadmap.id, steps), [tree, edges, roadmap.id, steps]);
@@ -825,6 +838,9 @@ function RoadmapDetail({
         visionColor={{ name: color, hex: solid(color) }}
         logged={logged}
         notice={notice}
+        drivers={drivers}
+        loopIds={loopIds}
+        onOpenVision={openVision}
         titleSlot={
           implicit ? (
             <div className="px-rb-title-direct" data-testid="rm-direct-title">

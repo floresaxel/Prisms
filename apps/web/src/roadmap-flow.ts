@@ -49,6 +49,18 @@ export interface FlowOutcome {
   readonly y?: number;
   /** Flagged as critical: it, everything that delivers it and all they wait on glow (`criticalPath`). */
   readonly critical?: boolean;
+  /**
+   * Vision-driven: it comes true once this OTHER vision is achieved (vision-achieved.ts),
+   * and any project delivering it is done too. Absent: its projects alone make it true.
+   */
+  readonly visionId?: string;
+}
+
+/** The vision a vision-driven outcome waits on, as the board shows it. */
+export interface OutcomeDriver {
+  readonly visionId: string;
+  readonly title: string;
+  readonly achieved: boolean;
 }
 
 export interface ProjectExtras {
@@ -78,6 +90,7 @@ export function readOutcomes(attributes: unknown): FlowOutcome[] {
     seen.add(id);
     const x = num(o['x']);
     const y = num(o['y']);
+    const visionId = str(o['vision_id'], 64);
     out.push({
       id,
       name: str(o['name'], 80),
@@ -85,6 +98,7 @@ export function readOutcomes(attributes: unknown): FlowOutcome[] {
       measure: str(o['measure']),
       ...(x !== undefined && y !== undefined ? { x, y } : {}),
       ...(o['critical'] === true ? { critical: true } : {}),
+      ...(visionId ? { visionId } : {}),
     });
   }
   return out;
@@ -101,6 +115,7 @@ export function withOutcomes(attributes: Attrs, outcomes: readonly FlowOutcome[]
       measure: o.measure,
       ...(o.x !== undefined && o.y !== undefined ? { x: Math.round(o.x), y: Math.round(o.y) } : {}),
       ...(o.critical ? { critical: true } : {}),
+      ...(o.visionId ? { vision_id: o.visionId } : {}),
     })),
   };
 }
@@ -498,7 +513,22 @@ export interface FlowCap {
   readonly cy: number;
   readonly count: number;
   readonly done: number;
+  /** The other vision it waits on (a vision-driven outcome whose vision still exists), else null. */
+  readonly driver: OutcomeDriver | null;
+  /** True: its driving vision is achieved (if it has one) and every project delivering it is done. */
+  readonly met: boolean;
 }
+
+/** Is an outcome true: its vision (if it waits on one) achieved, and every project delivering it done — at least one, without a vision. */
+export const outcomeMet = (count: number, done: number, driver: OutcomeDriver | null): boolean =>
+  driver ? driver.achieved && done === count : count > 0 && done === count;
+
+/** How far an outcome's ring is filled, 0–1: its waiting vision counts as one more thing to deliver it. */
+export const capFrac = (c: Pick<FlowCap, 'count' | 'done' | 'driver'>): number =>
+  c.driver ? (c.done + (c.driver.achieved ? 1 : 0)) / (c.count + 1) : c.count ? c.done / c.count : 0;
+
+/** A gap: nothing delivers it — no project, and no vision it waits on. */
+export const outcomeGap = (c: Pick<FlowCap, 'count' | 'driver'>): boolean => c.count === 0 && !c.driver;
 
 export interface RoutedLink {
   readonly key: string;
@@ -642,6 +672,8 @@ export function buildFlow(
   /** The canvas's width at 100%. On a wider canvas the steps spread out (up to twice as far
    *  apart) and the outcomes and the vision move right, so the vision stands at its right edge. */
   minW = 0,
+  /** Every vision a vision-driven outcome might wait on, by id (vision-achieved: `visionDrivers`). */
+  drivers: ReadonlyMap<string, OutcomeDriver> = new Map(),
 ): FlowModel {
   const known = new Set(outcomes.map((o) => o.id));
   const projects = model.projects;
@@ -792,14 +824,12 @@ export function buildFlow(
 
   const caps: FlowCap[] = lanes
     .filter((l) => l.outcome)
-    .map((l) => ({
-      outcome: l.outcome!,
-      x: capX,
-      y: l.top + 24,
-      cy: l.top + 24 + S.H / 2,
-      count: l.members.length,
-      done: l.members.filter((c) => c.state === 'done').length,
-    }));
+    .map((l) => {
+      const count = l.members.length;
+      const done = l.members.filter((c) => c.state === 'done').length;
+      const driver = (l.outcome!.visionId && drivers.get(l.outcome!.visionId)) || null;
+      return { outcome: l.outcome!, x: capX, y: l.top + 24, cy: l.top + 24 + S.H / 2, count, done, driver, met: outcomeMet(count, done, driver) };
+    });
   const decor: FlowDecor[] = [];
   for (const cap of caps) {
     const lane = lanes.find((l) => l.id === cap.outcome.id)!;
@@ -827,7 +857,7 @@ export function buildFlow(
   const gaps: FlowGap[] = [];
   if (outcomes.length > 0) {
     for (const cap of caps)
-      if (cap.count === 0)
+      if (outcomeGap(cap))
         gaps.push({ key: `o:${cap.outcome.id}`, kind: 'outcome', id: cap.outcome.id, text: `“${cap.outcome.statement || cap.outcome.name}” has nothing delivering it` });
     for (const c of cards)
       if (c.outcomeId === null) gaps.push({ key: `p:${c.id}`, kind: 'project', id: c.id, text: `“${c.title}${tr('” doesn’t deliver an outcome')}` });

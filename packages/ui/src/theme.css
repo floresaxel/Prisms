@@ -4185,6 +4185,11 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-cap-title { display: block; max-width: 100%; height: 30px; overflow: hidden; font-size: 12px; line-height: 15px; font-weight: 600; }
 .px-rf-cap-meta { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: auto; font-size: 10.5px; color: var(--px-text-dim); white-space: nowrap; }
 .px-rf-cap--warn .px-rf-cap-meta { color: var(--px-rf-amber-ink); }
+.px-rf-cap-metat { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* vision-driven (vision-achieved.ts): it waits on another vision, whose door leads its meta */
+.px-rf-cap-meta .px-rf-mark { flex: none; }
+.px-rf-cap--driven .px-rf-cap-meta { max-width: calc(100% - 8px); color: var(--px-text); }
+.px-rf-cap[data-met] .px-rf-cap-meta { color: var(--px-ok); }
 /* a project's dot dragged onto it: let go and the project delivers this outcome */
 .px-rf-cap--target { --cap-stroke: var(--px-rf-sel); --cap-w: 1.5px; --cap-dash: 5 4; --cap-fill: var(--px-rf-sel-bg); opacity: 1; }
 
@@ -4290,6 +4295,9 @@ button.px-rf-row { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .px-rf-threshold::after { animation: none; opacity: .85; } }
 .px-rf-ghost { position: absolute; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--px-rf-amber-line); border-radius: 10px; background: #fffdf8; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--px-rf-amber-ink); cursor: pointer; }
 .px-rf-ghost:hover { background: #fff6e6; }
+/* a vision-driven outcome needs no project: the row's invitation is quiet, not a warning */
+.px-rf-ghost--quiet { border-color: var(--px-border); background: transparent; color: var(--px-text-dim); }
+.px-rf-ghost--quiet:hover { background: color-mix(in srgb, var(--px-text) 4%, transparent); }
 
 .px-rf-group { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 14px; background: color-mix(in srgb, var(--px-surface-2) 70%, transparent); transition: background 120ms, border-color 120ms; cursor: grab; }
 /* held anywhere, the whole group is being carried */
@@ -4303,6 +4311,9 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-grip circle { fill: var(--px-faint); }
 .px-rf-group-t { overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--px-text-dim); }
 .px-rf-group-n { font: 500 10.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-group-v { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 160px; height: 18px; padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--px-text) 6%, transparent); font-size: 10.5px; font-weight: 500; color: var(--px-text-dim); overflow: hidden; text-overflow: ellipsis; }
+.px-rf-group-v .px-rf-mark { flex: none; }
+.px-rf-group-v[data-met] { color: var(--px-ok); }
 .px-rf-group-input { position: absolute; left: 8px; top: 5px; width: calc(100% - 16px); max-width: 300px; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--px-focus); border-radius: 6px; box-shadow: none; background: var(--px-surface); font: inherit; font-size: 12.5px; font-weight: 600; outline: none; }
 .px-rf-group-empty { position: absolute; left: 16px; right: 16px; top: 40px; bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12.5px; color: var(--px-rf-amber-ink); text-align: center; pointer-events: none; }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }
