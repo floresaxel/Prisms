@@ -69,6 +69,7 @@ import {
   boxOf,
   clearOf,
   coverShare,
+  slotNear,
   buildFlow,
   CAP_INSET,
   CAP_SHAPE,
@@ -1807,8 +1808,8 @@ export function RoadmapFlow({
   /**
    * A group let go. It moves as one: a single shift on the grid, taken from its box's corner,
    * so its projects keep their places inside it. Any other project it now covers (at least
-   * ABSORB_SHARE of the card) it takes in where it lies, melting up through its glass; any it
-   * only clips, it glides aside from (clearOf). Every spot is set before a write is awaited.
+   * ABSORB_SHARE of the card) it takes in, each sliding to the nearest spot clear of its cards
+   * (slotNear) as it melts up through the glass; any it only clips, it glides aside from (clearOf). Every spot is set before a write is awaited.
    */
   const dropGroup = (d: Extract<Drag, { kind: 'fgroup' }>) => {
     const at = (id: string) => free.proj.get(id)!;
@@ -1822,16 +1823,18 @@ export function RoadmapFlow({
     const dropped = emptyAt ? emptyBox(emptyAt) : boxOf(moved)!;
     const others = flow.cards.filter((c) => !d.ids.includes(c.id) && free.proj.has(c.id));
     const absorbed = others.filter((c) => coverShare(dropped, at(c.id)) >= ABSORB_SHARE).map((c) => c.id);
-    const held = [...moved, ...absorbed.map((id) => ({ id, ...at(id) }))];
-    const box = absorbed.length || moved.length ? boxOf(held)! : dropped;
-    const push = clearOf(box, others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id)));
-    const shifted = push.x !== 0 || push.y !== 0;
+    // each one taken in slides to the nearest spot clear of the group's cards (and the rest), as it melts in
+    const rest = others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id));
+    const held: { id: string; x: number; y: number }[] = [...moved];
+    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved.length ? moved : [at(id)]) });
+    const box = held.length ? boxOf(held)! : dropped;
+    const push = clearOf(box, rest);
 
     const pinned = pinAll(d.ids);
     // an empty group's spot only lands once the outcome syncs: it isn't glided (it would go back first)
     if (!emptyAt || absorbed.length) settleFor({ oid: d.oid, ids: held.map((h) => h.id), absorbed });
     const writes: Promise<unknown>[] = [pinned];
-    for (const h of held) if (!absorbed.includes(h.id) || shifted) writes.push(place(h.id, { x: h.x + push.x, y: h.y + push.y }, true));
+    for (const h of held) writes.push(place(h.id, { x: h.x + push.x, y: h.y + push.y }, true));
     if (emptyAt && !absorbed.length) writes.push(patchOutcome(d.oid, { x: Math.max(24, emptyAt.x + push.x), y: Math.max(40, emptyAt.y + push.y) }));
     void (async () => {
       await Promise.all(writes);

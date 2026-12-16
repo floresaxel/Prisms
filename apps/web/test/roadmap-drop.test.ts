@@ -1,7 +1,7 @@
 /** Free flow drops (roadmap-flow): how much of a card a dropped group covers, and how it moves clear of the rest. */
 import { describe, expect, it } from 'vitest';
 
-import { ABSORB_SHARE, clearOf, coverShare, F } from '../src/roadmap-flow';
+import { ABSORB_SHARE, clearOf, coverShare, F, slotNear } from '../src/roadmap-flow';
 
 const box = { x: 100, y: 100, w: 300, h: 200 };
 
@@ -45,5 +45,18 @@ describe('clearOf', () => {
     const push = clearOf(box, [{ x: 380, y: 150 }, { x: 150, y: 290 }]);
     const b = { x: box.x + push.x, y: box.y + push.y };
     for (const c of [{ x: 380, y: 150 }, { x: 150, y: 290 }]) expect(coverShare({ ...box, ...b }, c)).toBe(0);
+  });
+});
+
+describe('slotNear', () => {
+  const card = { x: 200, y: 200 };
+  it('keeps a card where it lies, on the grid, when nothing is there', () => {
+    expect(slotNear({ x: 603, y: 405 }, [card], [card])).toEqual({ x: 600, y: 408 });
+  });
+  it('moves a card off one of the group’s to the nearest clear spot beside it', () => {
+    const s = slotNear({ x: 230, y: 210 }, [card], [card]);
+    expect(Math.abs(s.x - card.x) >= F.W + 8 || Math.abs(s.y - card.y) >= F.H + 8).toBe(true);
+    // a row below (nearest to where it was dropped), not a far column
+    expect(s).toEqual({ x: 200, y: 200 + F.ROW });
   });
 });

@@ -324,6 +324,22 @@ export function clearOf(box: Box, spots: readonly Point[], gap = 12, tries = 8):
   }
   return push;
 }
+/** Do free-flow cards at `a` and `b` touch (with `gap` between)? */
+const cardsMeet = (a: Point, b: Point, gap = 8) => Math.abs(a.x - b.x) < F.W + gap && Math.abs(a.y - b.y) < F.H + gap;
+/**
+ * Where a card a group just took in settles: where it lies (on the grid) if that is clear of
+ * every card in `taken`, else the free spot nearest it a column or a row from one of the
+ * group's cards (`around`); where it lies if there is none.
+ */
+export function slotNear(want: Point, taken: readonly Point[], around: readonly Point[]): Point {
+  const at = { x: Math.max(8, snap(want.x)), y: Math.max(8, snap(want.y)) };
+  const free = (p: Point) => p.x >= 8 && p.y >= 8 && !taken.some((t) => cardsMeet(p, t));
+  if (free(at)) return at;
+  const steps = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => ({ x: i * F.COLP, y: j * F.ROW }))).filter((s) => s.x || s.y);
+  const spots = around.flatMap((a) => steps.map((s) => ({ x: a.x + s.x, y: a.y + s.y }))).filter(free);
+  spots.sort((u, v) => Math.hypot(u.x - want.x, u.y - want.y) - Math.hypot(v.x - want.x, v.y - want.y));
+  return spots[0] ?? at;
+}
 export const inBox = (b: Box | null, p: Point, margin = 0): boolean =>
   !!b && p.x >= b.x - margin && p.x <= b.x + b.w + margin && p.y >= b.y - margin && p.y <= b.y + b.h + margin;
 
