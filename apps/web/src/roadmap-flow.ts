@@ -20,7 +20,7 @@
  * Status, steps and "waits on" come from roadmap-model, so they agree with the
  * Order / Mind map / Outline / List views and with Plan › Vision.
  */
-import { MAX_MILESTONE_GROW, type DecisionBranch, type MilestoneGrow } from '@prisms/core';
+import { MAX_MILESTONE_GROW, type DecisionBranch, type MilestoneGrow, type RoadmapDecision, type RoadmapMilestone } from '@prisms/core';
 
 import type { RoadmapDecisionModel, RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
 import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
@@ -760,6 +760,16 @@ export const outcomeMet = (count: number, done: number, driver: OutcomeDriver | 
 export const capFrac = (c: Pick<FlowCap, 'count' | 'done' | 'driver'>): number =>
   c.driver ? (c.done + (c.driver.achieved ? 1 : 0)) / (c.count + 1) : c.count ? c.done / c.count : 0;
 
+/**
+ * Blank: added and left as it came, with no name and nothing else given. A new outcome, milestone
+ * or decision is written only once it isn't (and a new project only once it has a title).
+ */
+export const blankOutcome = (o: Pick<FlowOutcome, 'name' | 'statement' | 'measure' | 'visionId' | 'critical'>): boolean =>
+  !o.name.trim() && !o.statement.trim() && !o.measure.trim() && !o.visionId && !o.critical;
+export const blankMilestone = (m: Pick<RoadmapMilestone, 'name' | 'projectIds' | 'afterIds' | 'decisionIds'>): boolean =>
+  !m.name.trim() && m.projectIds.length === 0 && m.afterIds.length === 0 && (m.decisionIds?.length ?? 0) === 0;
+export const blankDecision = (d: Pick<RoadmapDecision, 'question' | 'fromIds' | 'a' | 'b' | 'backIds'>): boolean =>
+  !d.question.trim() && !d.a.label.trim() && !d.b.label.trim() && [d.fromIds, d.a.ids, d.b.ids, d.backIds].every((xs) => xs.length === 0);
 /** A gap: nothing delivers it — no project, and no vision it waits on. */
 export const outcomeGap = (c: Pick<FlowCap, 'count' | 'driver'>): boolean => c.count === 0 && !c.driver;
 

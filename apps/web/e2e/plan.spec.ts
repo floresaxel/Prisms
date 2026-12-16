@@ -206,9 +206,9 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Work');
   await expect(page.getByTestId('rm-no-projects')).toBeVisible();
 
-  // --- "+ Project" adds one under the roadmap and hands its name to the details column ---
+  // --- "+ Project" asks for a title, then adds it under the roadmap (never blank) ---
   await page.getByTestId('rf-add-project').click();
-  const projectName = page.getByTestId('rf-p-title');
+  const projectName = page.getByTestId('rf-np-title');
   await expect(projectName).toBeFocused();
   await projectName.fill('Landing page');
   await projectName.press('Enter');
