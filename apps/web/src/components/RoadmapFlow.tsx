@@ -65,7 +65,11 @@ import { Ic, type IconName } from '@prisms/ui';
 import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
+  ABSORB_SHARE,
   boxOf,
+  clearOf,
+  coverShare,
+  slotNear,
   buildFlow,
   CAP_INSET,
   CAP_SHAPE,
@@ -143,6 +147,8 @@ const GATE_BAND = 34;
 const GATE_STACK = 24;
 /** Structured <-> Free flow: how long the cards glide, as the canvas mockup has it. */
 const GLIDE_MS = 340;
+/** How long a drop glides to its spot, and a project taken in melts up through its group (theme.css px-rf-*--settle, px-rf-fcard--absorb). */
+const SETTLE_MS = 720;
 type Pop = 'switch' | 'menu' | 'gaps' | 'display';
 
 export interface SavedSpot {
@@ -401,6 +407,21 @@ export function RoadmapFlow({
   const [editing, setEditing] = useState<Editing | null>(null);
   /** First placements have no optimistic row: hold them here until they sync back. */
   const [pending, setPending] = useState<ReadonlyMap<string, Point>>(new Map());
+  /**
+   * Free flow, just dropped: what glides from where it was let go to its spot on the grid
+   * (theme.css px-rf-*--settle), the group that is still lifted over the rest while it does,
+   * and the projects it took in, which melt up through its glass (px-rf-fcard--absorb).
+   */
+  const [settle, setSettle] = useState<{ oid: string | null; ids: readonly string[]; absorbed: readonly string[] } | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleFor = (s: { oid: string | null; ids: readonly string[]; absorbed: readonly string[] }) => {
+    setSettle(s);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => setSettle(null), SETTLE_MS);
+  };
+  useEffect(() => () => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+  }, []);
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -999,8 +1020,9 @@ export function RoadmapFlow({
     if (!c) return Promise.resolve(undefined);
     return safe(tr('flag the project'), () => writeAttrs(id, withCritical(attrsOf(id, c.project.node.attributes), on)));
   };
-  const place = (id: string, spot: Point) => {
-    const p = { x: Math.max(8, snap(spot.x)), y: Math.max(8, snap(spot.y)) };
+  /** A card to `spot`, on the grid — or `exact`, for what moves as one by a shift already on the grid. */
+  const place = (id: string, spot: Point, exact = false) => {
+    const p = exact ? { x: Math.max(8, spot.x), y: Math.max(8, spot.y) } : { x: Math.max(8, snap(spot.x)), y: Math.max(8, snap(spot.y)) };
     setPending((m) => new Map(m).set(id, p));
     return safe('move the card', () => actions.setPosition(id, p, layouts.get(id)?.id));
   };
@@ -1397,6 +1419,7 @@ export function RoadmapFlow({
   };
   const begin = (d: Drag) => {
     dragRef.current = d;
+    if (settle) setSettle(null);
   };
   const isDouble = (id: string, p: Point) => {
     const now = Date.now();
@@ -1693,16 +1716,7 @@ export function RoadmapFlow({
         setMulti([]);
         return;
       }
-      void (async () => {
-        await pinAll(d.ids);
-        if (d.empty) {
-          const q = free.empty.get(d.oid)!;
-          await patchOutcome(d.oid, { x: Math.max(24, snap(q.x + d.dx)), y: Math.max(40, snap(q.y + d.dy)) });
-        } else for (const id of d.ids) {
-          const q = free.proj.get(id)!;
-          await place(id, { x: q.x + d.dx, y: q.y + d.dy });
-        }
-      })();
+      dropGroup(d);
       return;
     }
     // flink
@@ -1771,7 +1785,20 @@ export function RoadmapFlow({
 
   const dropCards = async (d: Extract<Drag, { kind: 'fcards' }>) => {
     const boxes = frozenBoxes(d.ids);
-    await pinAll(d.ids);
+    // Free while it was dragged; let go, it lands on the grid. A selection moves as one: the card
+    // that was grabbed snaps, the rest keep their places around it. The spots are set before any
+    // write is awaited, so the cards glide straight from the pointer to them.
+    const a = free.proj.get(d.clickId) ?? free.proj.get(d.ids[0]!)!;
+    const sdx = snap(a.x + d.dx) - a.x;
+    const sdy = snap(a.y + d.dy) - a.y;
+    const pinned = pinAll(d.ids);
+    settleFor({ oid: null, ids: d.ids, absorbed: [] });
+    const placed = d.ids.map((id) => {
+      const q = free.proj.get(id)!;
+      return place(id, { x: q.x + sdx, y: q.y + sdy }, true);
+    });
+    await pinned;
+    await Promise.all(placed);
     // An outcome that loses every card keeps its spot as an empty group.
     const emptied = outcomes.filter((o) => {
       const members = flow.cards.filter((c) => c.outcomeId === o.id);
@@ -1789,8 +1816,6 @@ export function RoadmapFlow({
     }
     let note: string | null = null;
     for (const id of d.ids) {
-      const q = free.proj.get(id)!;
-      await place(id, { x: q.x + d.dx, y: q.y + d.dy });
       const c = card(id)!;
       const own = boxes.find((f) => f.id === c.outcomeId);
       const target = d.over ?? (own?.whole ? c.outcomeId : null);
@@ -1800,6 +1825,44 @@ export function RoadmapFlow({
       }
     }
     if (note) say(`${d.ids.length === 1 ? `“${title(d.ids[0]!)}”` : `${d.ids.length}${tr(' projects:')}`} ${note}.`);
+  };
+  /**
+   * A group let go. It moves as one: a single shift on the grid, taken from its box's corner,
+   * so its projects keep their places inside it. Any other project it now covers (at least
+   * ABSORB_SHARE of the card) it takes in, each sliding to the nearest spot clear of its cards
+   * (slotNear) as it melts up through the glass; any it only clips, it glides aside from (clearOf). Every spot is set before a write is awaited.
+   */
+  const dropGroup = (d: Extract<Drag, { kind: 'fgroup' }>) => {
+    const at = (id: string) => free.proj.get(id)!;
+    const spot0 = d.empty ? free.empty.get(d.oid) : undefined;
+    const from = spot0 ? emptyBox(spot0) : boxOf(d.ids.map(at));
+    if (!from) return;
+    const sdx = snap(from.x + d.dx) - from.x;
+    const sdy = snap(from.y + d.dy) - from.y;
+    const moved = d.ids.map((id) => ({ id, x: at(id).x + sdx, y: at(id).y + sdy }));
+    const emptyAt = spot0 && { x: spot0.x + sdx, y: spot0.y + sdy };
+    const dropped = emptyAt ? emptyBox(emptyAt) : boxOf(moved)!;
+    const others = flow.cards.filter((c) => !d.ids.includes(c.id) && free.proj.has(c.id));
+    const absorbed = others.filter((c) => coverShare(dropped, at(c.id)) >= ABSORB_SHARE).map((c) => c.id);
+    // each one taken in slides to the nearest spot clear of the group's cards (and the rest), as it melts in
+    const rest = others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id));
+    const held: { id: string; x: number; y: number }[] = [...moved];
+    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved.length ? moved : [at(id)]) });
+    const box = held.length ? boxOf(held)! : dropped;
+    const push = clearOf(box, rest);
+
+    const pinned = pinAll(d.ids);
+    // an empty group's spot only lands once the outcome syncs: it isn't glided (it would go back first)
+    if (!emptyAt || absorbed.length) settleFor({ oid: d.oid, ids: held.map((h) => h.id), absorbed });
+    const writes: Promise<unknown>[] = [pinned];
+    for (const h of held) writes.push(place(h.id, { x: h.x + push.x, y: h.y + push.y }, true));
+    if (emptyAt && !absorbed.length) writes.push(patchOutcome(d.oid, { x: Math.max(24, emptyAt.x + push.x), y: Math.max(40, emptyAt.y + push.y) }));
+    void (async () => {
+      await Promise.all(writes);
+      for (const id of absorbed) await setExtras(id, { outcomeId: d.oid });
+      const name = outcomeById(d.oid)?.name || tr('that outcome');
+      if (absorbed.length) say(`${absorbed.length === 1 ? `“${title(absorbed[0]!)}”` : `${absorbed.length}${tr(' projects:')}`} now ${absorbed.length === 1 ? 'delivers' : 'deliver'} “${name}”.`);
+    })();
   };
 
   // keyboard
@@ -2403,14 +2466,17 @@ export function RoadmapFlow({
     const dragIds = d && (d.kind === 'fcards' || d.kind === 'fgroup') && d.moved ? d.ids : [];
     const live = new Map<string, Point>();
     for (const [id, q] of free.proj)
-      live.set(id, dragIds.includes(id) && d && 'dx' in d ? { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) } : q);
+      live.set(id, dragIds.includes(id) && d && 'dx' in d ? { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) } : q);
     const liveEmpty = new Map(free.empty);
     if (d && d.kind === 'fgroup' && d.moved && d.empty) {
       const q = free.empty.get(d.oid)!;
-      liveEmpty.set(d.oid, { x: Math.max(24, snap(q.x + d.dx)), y: Math.max(40, snap(q.y + d.dy)) });
+      liveEmpty.set(d.oid, { x: Math.max(24, q.x + d.dx), y: Math.max(40, q.y + d.dy) });
     }
     const size = boardSize;
     const frozen = d && d.kind === 'fcards' && d.moved ? d : null;
+    // a group being moved, or just let go, floats over every other project; its own float over it
+    const liftG = d && d.kind === 'fgroup' && d.moved ? d.oid : settle?.oid ?? null;
+    const liftIds = d && d.kind === 'fgroup' && d.moved ? d.ids : settle?.oid ? settle.ids.filter((id) => !settle.absorbed.includes(id)) : [];
     const groups = outcomes.map((o) => {
       const members = flow.cards.filter((c) => c.outcomeId === o.id);
       const still = frozen ? members.filter((c) => !frozen.ids.includes(c.id)) : members;
@@ -2463,7 +2529,7 @@ export function RoadmapFlow({
     const liveDec = new Map(free.dec);
     if (d && d.kind === 'fdec' && d.moved) {
       const q = free.dec.get(d.id);
-      if (q) liveDec.set(d.id, { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) });
+      if (q) liveDec.set(d.id, { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) });
     }
     const fDecBox = (id: string): Box | undefined => {
       const q = liveDec.get(id);
@@ -2535,7 +2601,8 @@ export function RoadmapFlow({
                   <div
                     key={g.o.id}
                     data-crit={flow.crit.outcomes.has(g.o.id) || undefined}
-                    className={['px-rf-group', outcomeGap(g) && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim'].filter(Boolean).join(' ')}
+                    className={['px-rf-group', outcomeGap(g) && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim', liftG === g.o.id && 'px-rf-group--lift', settle?.oid === g.o.id && 'px-rf-group--settle', settle?.oid === g.o.id && settle.absorbed.length > 0 && 'px-rf-group--ripple', 'px-glass'].filter(Boolean).join(' ')}
+                    ref={glassRef}
                     data-testid={`rf-group-${g.o.id}`}
                     style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
                     onPointerDown={(e) => fGroupDown(e, g.o.id, true)}
@@ -2657,6 +2724,9 @@ export function RoadmapFlow({
                       'px-rf-fcard',
                       (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                       dragging && 'px-rf-fcard--drag',
+                      liftIds.includes(c.id) && 'px-rf-fcard--lift',
+                      settle?.ids.includes(c.id) && 'px-rf-fcard--settle',
+                      settle?.absorbed.includes(c.id) && 'px-rf-fcard--absorb',
                       dimCard(c) && !dragging && 'px-rf-card--dim',
                       chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
                       c.critical && 'px-rf-card--crit-flag',

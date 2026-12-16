@@ -306,6 +306,55 @@ export function boxOf(spots: readonly Point[]): Box | null {
 }
 /** The box of an outcome nothing delivers yet, from its (virtual) card spot. */
 export const emptyBox = (p: Point): Box => ({ x: p.x - 16, y: p.y - 34, w: F.COLP + F.W + 32, h: 34 + F.H + 14 });
+/** How much of a free-flow card at `q` lies under box `b`, 0..1 of its area. */
+export function coverShare(b: Box, q: Point): number {
+  const w = Math.min(b.x + b.w, q.x + F.W) - Math.max(b.x, q.x);
+  const h = Math.min(b.y + b.h, q.y + F.H) - Math.max(b.y, q.y);
+  return w > 0 && h > 0 ? (w * h) / (F.W * F.H) : 0;
+}
+/** A group dropped over at least this much of a card takes the card in; any less, it moves aside. */
+export const ABSORB_SHARE = 0.5;
+/**
+ * The shift that moves a dropped group's `box` clear of the cards at `spots` (with `gap` between),
+ * each step the shortest way out of the card in the way, on the grid; never off the board's top or
+ * left. Gives up after `tries` steps (a crowd it can't leave), keeping what it got.
+ */
+export function clearOf(box: Box, spots: readonly Point[], gap = 12, tries = 8): Point {
+  const push = { x: 0, y: 0 };
+  const away = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0) * Math.ceil(Math.abs(v) / 8) * 8 + 0;
+  for (let i = 0; i < tries; i++) {
+    const b = { ...box, x: box.x + push.x, y: box.y + push.y };
+    const q = spots.find((s) => s.x < b.x + b.w + gap && s.x + F.W > b.x - gap && s.y < b.y + b.h + gap && s.y + F.H > b.y - gap);
+    if (!q) break;
+    const ways = [
+      { x: away(q.x - gap - (b.x + b.w)), y: 0 },
+      { x: away(q.x + F.W + gap - b.x), y: 0 },
+      { x: 0, y: away(q.y - gap - (b.y + b.h)) },
+      { x: 0, y: away(q.y + F.H + gap - b.y) },
+    ].filter((w) => b.x + w.x >= 0 && b.y + w.y >= 0);
+    const best = ways.sort((u, v) => Math.abs(u.x) + Math.abs(u.y) - (Math.abs(v.x) + Math.abs(v.y)))[0];
+    if (!best) break;
+    push.x += best.x;
+    push.y += best.y;
+  }
+  return push;
+}
+/** Do free-flow cards at `a` and `b` touch (with `gap` between)? */
+const cardsMeet = (a: Point, b: Point, gap = 8) => Math.abs(a.x - b.x) < F.W + gap && Math.abs(a.y - b.y) < F.H + gap;
+/**
+ * Where a card a group just took in settles: where it lies (on the grid) if that is clear of
+ * every card in `taken`, else the free spot nearest it a column or a row from one of the
+ * group's cards (`around`); where it lies if there is none.
+ */
+export function slotNear(want: Point, taken: readonly Point[], around: readonly Point[]): Point {
+  const at = { x: Math.max(8, snap(want.x)), y: Math.max(8, snap(want.y)) };
+  const free = (p: Point) => p.x >= 8 && p.y >= 8 && !taken.some((t) => cardsMeet(p, t));
+  if (free(at)) return at;
+  const steps = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => ({ x: i * F.COLP, y: j * F.ROW }))).filter((s) => s.x || s.y);
+  const spots = around.flatMap((a) => steps.map((s) => ({ x: a.x + s.x, y: a.y + s.y }))).filter(free);
+  spots.sort((u, v) => Math.hypot(u.x - want.x, u.y - want.y) - Math.hypot(v.x - want.x, v.y - want.y));
+  return spots[0] ?? at;
+}
 export const inBox = (b: Box | null, p: Point, margin = 0): boolean =>
   !!b && p.x >= b.x - margin && p.x <= b.x + b.w + margin && p.y >= b.y - margin && p.y <= b.y + b.h + margin;
 
