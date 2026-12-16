@@ -3070,7 +3070,7 @@ export function RoadmapFlow({
       </div>
 
       {/* the dock: how you look at it, and what you add */}
-      <div className="px-cv-isl px-cv-dock">
+      <div ref={glassRef} className="px-cv-isl px-cv-dock px-glass">
         {renderView && (
           <div className="px-cv-seg px-cv-views" role="radiogroup" aria-label={tr('Roadmap view')}>
             {VIEW_TABS.map((v) => (
@@ -3129,7 +3129,7 @@ export function RoadmapFlow({
 
       {/* bottom right: where you are (the minimap shows while you move around, or always with its switch) */}
       {view === 'flow' && minimap()}
-      <div className="px-cv-isl px-cv-zoom" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
+      <div ref={glassRef} className="px-cv-isl px-cv-zoom px-glass" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
         <button type="button" className="px-cv-ib" aria-label="Zoom out" title="Zoom out (−)" data-testid="rm-zoom-out" onClick={() => zp.zoomBy(-1)}>
           <Ic name="zout" />
         </button>
