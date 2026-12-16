@@ -1095,6 +1095,41 @@ describe('free flow', () => {
     fireEvent.pointerUp(board, c2);
     expect(panel().dataset.kind).toBe('project');
   });
+  it('puts away a sheet that was already open once something is carried', async () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const board = screen.getByTestId('rf-board');
+    const body = (id: string) => screen.getByTestId(`rf-fcard-${id}`).querySelector('.px-rf-body')!;
+    const at = (id: string) => {
+      const el = screen.getByTestId(`rf-fcard-${id}`);
+      return { clientX: parseFloat(el.style.left) + 20, clientY: parseFloat(el.style.top) + 20 };
+    };
+    // one card's details are open…
+    fireEvent.pointerDown(body(ids.p1.id), { button: 0, ...at(ids.p1.id) });
+    fireEvent.pointerUp(board, at(ids.p1.id));
+    expect(panel().dataset.kind).toBe('project');
+    // …pressing another card leaves them be until it lifts, then they go
+    const c = at(ids.p2.id);
+    fireEvent.pointerDown(body(ids.p2.id), { button: 0, ...c });
+    expect(panel().dataset.kind).toBe('project');
+    fireEvent.pointerMove(board, { clientX: c.clientX + 60, clientY: c.clientY + 120 });
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.pointerUp(board, { clientX: c.clientX + 60, clientY: c.clientY + 120 });
+    await flush();
+    expect(panel().dataset.kind).toBe('none');
+    // a group carried with an outcome's sheet open: the same
+    const group = screen.getByTestId('rf-group-o-draft');
+    const g = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
+    fireEvent.pointerDown(group, { button: 0, ...g });
+    fireEvent.pointerUp(board, g);
+    expect(panel().dataset.kind).toBe('outcome');
+    const g2 = { clientX: g.clientX - 30, clientY: g.clientY }; // not a double press
+    fireEvent.pointerDown(screen.getByTestId('rf-group-o-draft'), { button: 0, ...g2 });
+    fireEvent.pointerMove(board, { clientX: g2.clientX + 40, clientY: g2.clientY + 30 });
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.pointerUp(board, { clientX: g2.clientX + 40, clientY: g2.clientY + 30 });
+    await flush();
+  });
 });
 
 describe('roadmap milestones & per-milestone blocking toggle', () => {
