@@ -1,7 +1,7 @@
 /** Free flow drops (roadmap-flow): how much of a card a dropped group covers, and how it moves clear of the rest. */
 import { describe, expect, it } from 'vitest';
 
-import { ABSORB_SHARE, clearOf, coverShare, F, slotNear } from '../src/roadmap-flow';
+import { ABSORB_SHARE, clearOf, coverShare, F, O, slotNear } from '../src/roadmap-flow';
 
 const box = { x: 100, y: 100, w: 300, h: 200 };
 
@@ -58,5 +58,40 @@ describe('slotNear', () => {
     expect(Math.abs(s.x - card.x) >= F.W + 8 || Math.abs(s.y - card.y) >= F.H + 8).toBe(true);
     // a row below (nearest to where it was dropped), not a far column
     expect(s).toEqual({ x: 200, y: 200 + F.ROW });
+  });
+});
+describe('outcome pentagons in the way', () => {
+  it('a milestone glides off a pentagon it lands on, by its full size', () => {
+    const pent = { x: 380, y: 120, w: O.W, h: O.H };
+    const push = clearOf(box, [pent]);
+    const b = { x: box.x + push.x, y: box.y + push.y };
+    const apart = b.x + box.w + 12 <= pent.x || pent.x + pent.w + 12 <= b.x || b.y + box.h + 12 <= pent.y || pent.y + pent.h + 12 <= b.y;
+    expect(apart).toBe(true);
+  });
+  it('a card taken in never settles on a pentagon', () => {
+    const card = { x: 200, y: 200 };
+    const pent = { x: 200, y: 200 + F.ROW, w: O.W, h: O.H };
+    const s = slotNear({ x: 230, y: 210 }, [card, pent], [card]);
+    expect(s.y === 200 + F.ROW && s.x === 200).toBe(false);
+  });
+});
+
+describe('clearOf never trades one overlap for another', () => {
+  it('wedged between a pentagon and cards, it finds the nearest spot clear of all of them', () => {
+    const box = { x: 240, y: 600, w: 440, h: 280 };
+    const spots = [
+      { x: 480, y: 470, w: O.W, h: O.H }, // a pentagon over its top edge
+      { x: 250, y: 720 }, // a card inside its left side
+      { x: 40, y: 720 }, // and another beside that one
+      { x: 700, y: 640 }, // and one just past its right edge
+    ];
+    const push = clearOf(box, spots);
+    const b = { x: box.x + push.x, y: box.y + push.y };
+    for (const s of spots) {
+      const w = s.w ?? F.W, h = s.h ?? F.H;
+      const apart = b.x + box.w + 12 <= s.x || s.x + w + 12 <= b.x || b.y + box.h + 12 <= s.y || s.y + h + 12 <= b.y;
+      expect(apart).toBe(true);
+    }
+    expect(push.x % 8 === 0 && push.y % 8 === 0).toBe(true);
   });
 });

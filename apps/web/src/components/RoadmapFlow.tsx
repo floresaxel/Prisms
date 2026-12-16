@@ -66,7 +66,6 @@ import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
   ABSORB_SHARE,
-  boxOf,
   clearOf,
   coverShare,
   slotNear,
@@ -80,10 +79,15 @@ import {
   decisionLines,
   decisionPorts,
   diamondPath,
-  emptyBox,
   F,
   freeLayout,
   inBox,
+  msBoxOf,
+  O,
+  OUT_IN,
+  OUT_OUT,
+  OUT_SHAPE,
+  outcomeSdf,
   linkKey,
   NONE_LANE,
   PIN_CLEAR,
@@ -118,7 +122,7 @@ import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf
 
 import { ORing } from './OutcomeRing';
 import { Pinned, useViewRight } from './pinRight';
-import { glassRef } from './glass';
+import { glassRef, glassShapeRef } from './glass';
 import { GlassToast } from './GlassToast';
 import { pentagonPath } from './ProjectDot';
 import { RoadmapMinimap } from './RoadmapMinimap';
@@ -149,6 +153,8 @@ const GATE_STACK = 24;
 const GLIDE_MS = 340;
 /** How long a drop glides to its spot, and a project taken in melts up through its group (theme.css px-rf-*--settle, px-rf-fcard--absorb). */
 const SETTLE_MS = 720;
+/** The outcome pentagons' glass, bent along their own outline (roadmap-flow outcomeSdf). */
+const outGlassRef = glassShapeRef(outcomeSdf);
 type Pop = 'switch' | 'menu' | 'gaps' | 'display';
 
 export interface SavedSpot {
@@ -197,7 +203,8 @@ type Drag =
   /** A decision's diamond being moved (Free flow). */
   | { kind: 'fdec'; id: string; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'fcards'; ids: string[]; start: Point; dx: number; dy: number; moved: boolean; clickId: string; over: string | null }
-  | { kind: 'fgroup'; oid: string; ids: string[]; empty: boolean; start: Point; dx: number; dy: number; moved: boolean }
+  | { kind: 'fms'; mid: string; ids: string[]; start: Point; dx: number; dy: number; moved: boolean }
+  | { kind: 'fout'; id: string; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
 
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
@@ -412,9 +419,9 @@ export function RoadmapFlow({
    * (theme.css px-rf-*--settle), the group that is still lifted over the rest while it does,
    * and the projects it took in, which melt up through its glass (px-rf-fcard--absorb).
    */
-  const [settle, setSettle] = useState<{ oid: string | null; ids: readonly string[]; absorbed: readonly string[] } | null>(null);
+  const [settle, setSettle] = useState<{ gid: string | null; ids: readonly string[]; absorbed: readonly string[] } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const settleFor = (s: { oid: string | null; ids: readonly string[]; absorbed: readonly string[] }) => {
+  const settleFor = (s: { gid: string | null; ids: readonly string[]; absorbed: readonly string[] }) => {
     setSettle(s);
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => setSettle(null), SETTLE_MS);
@@ -541,7 +548,24 @@ export function RoadmapFlow({
   // Free flow's untouched cards sit near where Structured shows them, so its columns spread
   // with the canvas the same way; every card closed, as free flow draws them.
   const wideFlow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, fullW, driverMap), [model, outcomes, fullW, driverMap]);
-  const free = useMemo(() => freeLayout(wideFlow, saved), [wideFlow, saved]);
+  /** Outcome pentagons just dropped in free flow: held here until the roadmap's synced attributes agree. */
+  const [pendingOut, setPendingOut] = useState<ReadonlyMap<string, Point>>(new Map());
+  useEffect(() => {
+    if (pendingOut.size === 0) return;
+    const next = new Map(pendingOut);
+    for (const [id, p] of pendingOut) {
+      const o = outcomes.find((x) => x.id === id);
+      if (!o || (o.x === p.x && o.y === p.y)) next.delete(id);
+    }
+    if (next.size !== pendingOut.size) setPendingOut(next);
+  }, [outcomes, pendingOut]);
+  const free = useMemo(() => {
+    const f = freeLayout(wideFlow, saved);
+    if (pendingOut.size === 0) return f;
+    const out = new Map(f.out);
+    for (const [id, p] of pendingOut) if (out.has(id)) out.set(id, p);
+    return { ...f, out };
+  }, [wideFlow, saved, pendingOut]);
 
   /**
    * `node.set_attributes` replaces the whole bag, so two quick edits (a name, then
@@ -1032,17 +1056,13 @@ export function RoadmapFlow({
     const writes: Promise<unknown>[] = [];
     for (const c of flow.cards) if (!except.includes(c.id) && !saved.has(c.id)) writes.push(place(c.id, free.proj.get(c.id)!));
     const current = outcomesNow();
-    if (current.some((o) => free.empty.has(o.id) && o.x === undefined))
-      writes.push(saveOutcomes(current.map((o) => (free.empty.has(o.id) && o.x === undefined ? { ...o, ...free.empty.get(o.id)! } : o))));
+    if (current.some((o) => free.out.has(o.id) && o.x === undefined))
+      writes.push(saveOutcomes(current.map((o) => (free.out.has(o.id) && o.x === undefined ? { ...o, ...free.out.get(o.id)! } : o))));
     await Promise.all(writes);
   };
   const setOutcome = async (id: string, outcomeId: string | null) => {
+    // In free flow the card stays where it is: its line simply points at the new outcome's pentagon.
     await setExtras(id, { outcomeId });
-    // In free flow the card moves under its new group, so the group's box doesn't stretch to reach it.
-    if (!free.pristine || layout === 'free') {
-      await pinAll([id]);
-      await place(id, spotIn(flow, free, outcomeId, id));
-    }
   };
   /** A project's dot dropped on an outcome: the project now delivers it. */
   const deliverByLink = async (id: string, outcomeId: string) => {
@@ -1169,7 +1189,7 @@ export function RoadmapFlow({
     writes.push(
       saveOutcomes(
         outcomesNow().map((o) => {
-          const t = free.tidy.empty.get(o.id);
+          const t = free.tidy.out.get(o.id);
           const bare: FlowOutcome = { id: o.id, name: o.name, statement: o.statement, measure: o.measure };
           return t ? { ...bare, x: t.x, y: t.y } : bare;
         }),
@@ -1231,7 +1251,7 @@ export function RoadmapFlow({
       });
     writeFlowLayout(l);
     dragRef.current = null;
-    say(l === 'free' ? tr('Free flow: groups are your outcomes. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
+    say(l === 'free' ? tr('Free flow: milestones are the glass groups, outcomes the pentagons. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
   };
 
   // --- milestones as gates (Structured) ------------------------------------------------------
@@ -1455,33 +1475,29 @@ export function RoadmapFlow({
   const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX + sPinDx(viewRight.get()) - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
-  const frozenBoxes = (dragIds: readonly string[]) =>
-    outcomes.map((o) => {
-      const members = flow.cards.filter((c) => c.outcomeId === o.id);
-      const still = members.filter((c) => !dragIds.includes(c.id)).map((c) => free.proj.get(c.id)!);
-      const box = still.length ? boxOf(still) : members.length === 0 && free.empty.has(o.id) ? emptyBox(free.empty.get(o.id)!) : null;
-      return { id: o.id, box, whole: members.length > 0 && still.length === 0 };
+  /** Free flow: each milestone's box around its projects, leaving out those being dragged (`whole`: all of them are). */
+  const msBoxes = (dragIds: readonly string[]) =>
+    model.milestones.map((m) => {
+      const members = m.projectIds.filter((id) => free.proj.has(id));
+      const still = members.filter((id) => !dragIds.includes(id)).map((id) => free.proj.get(id)!);
+      return { id: m.id, box: msBoxOf(still), whole: members.length > 0 && still.length === 0 };
     });
   /** Structured: the outcome whose cap (right of the rows) is under `p`. */
   const sCapAt = (p: Point) => {
     const dx = sPinDx(viewRight.get());
     return sflow.caps.find((c) => p.x >= c.x + dx && p.x <= c.x + dx + S.CAPW && p.y >= c.y && p.y <= c.y + S.H)?.outcome.id ?? null;
   };
-  /** Free flow: the outcome group whose name strip is under `p` — or, for an empty group, anywhere in it. */
-  const fGroupHeadAt = (p: Point) => {
-    for (const f of frozenBoxes([])) {
-      if (!f.box || !inBox(f.box, p)) continue;
-      const empty = !flow.cards.some((c) => c.outcomeId === f.id);
-      if (empty || p.y <= f.box.y + 34) return f.id;
-    }
+  /** Free flow: the outcome whose pentagon is under `p`. */
+  const fOutAt = (p: Point) => {
+    for (const [id, q] of free.out) if (outcomeSdf(p.x - q.x, p.y - q.y) <= 6) return id;
     return null;
   };
-  const groupAt = (p: Point, dragIds: readonly string[], margin = 0) => {
+  /** Free flow: the smallest milestone box under `p` (with `margin`), its dragged projects left out. */
+  const msAt = (p: Point, dragIds: readonly string[], margin = 0) => {
     let best: { id: string; box: Box } | null = null;
-    for (const f of frozenBoxes(dragIds)) if (f.box && inBox(f.box, p, margin) && (!best || f.box.w * f.box.h < best.box.w * best.box.h)) best = { id: f.id, box: f.box };
+    for (const f of msBoxes(dragIds)) if (f.box && inBox(f.box, p, margin) && (!best || f.box.w * f.box.h < best.box.w * best.box.h)) best = { id: f.id, box: f.box };
     return best?.id ?? null;
   };
-
   // structured
   const sCardDown = (e: ReactPointerEvent, id: string) => {
     if (e.button !== 0) return;
@@ -1509,7 +1525,7 @@ export function RoadmapFlow({
     commitEdit();
     const p = pt(e);
     if (isDouble('bg', p)) {
-      void addProject({ outcomeId: groupAt(p, []), at: { x: p.x - F.W / 2, y: p.y - F.H / 2 }, inline: true });
+      void addProject({ outcomeId: null, at: { x: p.x - F.W / 2, y: p.y - F.H / 2 }, inline: true });
       return;
     }
     capture(e);
@@ -1542,28 +1558,33 @@ export function RoadmapFlow({
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
   /**
-   * A press anywhere on a group takes hold of it, header or body: dragging moves the group
-   * with its cards. A double press on the header renames it; on the body it adds a project
-   * there, as a double press on open canvas does.
+   * A press anywhere on a milestone's glass takes hold of it: dragging moves it with all its
+   * projects. A press that never moves picks it on release (its details slide in then, not
+   * while it is being moved).
    */
-  const fGroupDown = (e: ReactPointerEvent, oid: string, body = false) => {
-    if (e.button !== 0 || (body && picking)) return;
+  const fMsDown = (e: ReactPointerEvent, mid: string) => {
+    if (e.button !== 0 || picking) return;
     e.stopPropagation();
     commitEdit();
     const p = pt(e);
-    if (isDouble(`g${oid}${body ? 'b' : ''}`, p)) {
+    capture(e);
+    const ids = (milestoneOf(mid)?.projectIds ?? []).filter((id) => free.proj.has(id));
+    begin({ kind: 'fms', mid, ids, start: p, dx: 0, dy: 0, moved: false });
+  };
+  /** A press on an outcome's pentagon: drag to move it, click to pick it, double-click to rename it. */
+  const fOutDown = (e: ReactPointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    commitEdit();
+    const p = pt(e);
+    if (isDouble(`o${id}`, p)) {
       dragRef.current = null;
-      if (body) void addProject({ outcomeId: oid, at: { x: p.x - F.W / 2, y: p.y - F.H / 2 }, inline: true });
-      else startEdit({ id: oid, kind: 'outcome', draft: outcomeById(oid)?.name ?? '' });
+      startEdit({ id, kind: 'outcome', draft: outcomeById(id)?.name ?? '' });
       return;
     }
-    // Nothing is picked yet: grabbing a group to move it must not slide its details sheet in.
-    // A press that never moves picks it on release.
     capture(e);
-    const ids = flow.cards.filter((c) => c.outcomeId === oid).map((c) => c.id);
-    begin({ kind: 'fgroup', oid, ids, empty: ids.length === 0, start: p, dx: 0, dy: 0, moved: false });
-  };
-  const fEdgeDown = (e: ReactPointerEvent, key: string) => {
+    begin({ kind: 'fout', id, start: p, dx: 0, dy: 0, moved: false });
+  };  const fEdgeDown = (e: ReactPointerEvent, key: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     commitEdit();
@@ -1585,10 +1606,10 @@ export function RoadmapFlow({
     // the move that lifts it shows at once; later ones are drawn once per frame
     const lifting = !d.moved;
     d.moved = true;
-    // Lifting a card, a group or a diamond puts away whatever details sheet was open: no
+    // Lifting a card, a milestone, an outcome or a diamond puts away whatever details sheet was open: no
     // menu stands over the board while something is carried. (A multi-selection carried as
     // one keeps its selection; picking for a milestone or a decision keeps its panel.)
-    const carries = d.kind === 'fgroup' || d.kind === 'fdec' || d.kind === 'scard' || (d.kind === 'fcards' && d.ids.length === 1);
+    const carries = d.kind === 'fms' || d.kind === 'fout' || d.kind === 'fdec' || d.kind === 'scard' || (d.kind === 'fcards' && d.ids.length === 1);
     if (lifting && carries && !picking && !linkMode && (sel.kind !== 'none' || multi.length > 0)) clearSel();
     if (d.kind === 'scard') {
       const l = sLaneAt(p);
@@ -1601,7 +1622,7 @@ export function RoadmapFlow({
       d.over = (d.kind === 'slink' ? sCardAt(p)?.id : fCardAt(p, d.id)) ?? null;
       if (d.over === d.id) d.over = null;
       d.dec = d.over ? null : d.kind === 'slink' ? sDecAt(p) : fDecAt(p);
-      d.outcome = d.over || d.dec ? null : d.kind === 'slink' ? sCapAt(p) : fGroupHeadAt(p);
+      d.outcome = d.over || d.dec ? null : d.kind === 'slink' ? sCapAt(p) : fOutAt(p);
     } else if (d.kind === 'dlink') {
       d.x = p.x;
       d.y = p.y;
@@ -1612,8 +1633,8 @@ export function RoadmapFlow({
     } else if (d.kind === 'fcards') {
       d.dx = p.x - d.start.x;
       d.dy = p.y - d.start.y;
-      d.over = groupAt(p, d.ids, 28);
-    } else if (d.kind === 'fgroup') {
+      d.over = msAt(p, d.ids, 28);
+    } else if (d.kind === 'fms' || d.kind === 'fout') {
       d.dx = p.x - d.start.x;
       d.dy = p.y - d.start.y;
     } else if (d.kind === 'marquee') {
@@ -1715,15 +1736,34 @@ export function RoadmapFlow({
       void dropCards(d);
       return;
     }
-    if (d.kind === 'fgroup') {
+    if (d.kind === 'fms') {
       if (!d.moved) {
-        setSel({ kind: 'outcome', id: d.oid });
+        setSel({ kind: 'milestone', id: d.mid });
         setMulti([]);
         return;
       }
-      dropGroup(d);
+      dropMilestone(d);
       return;
     }
+    if (d.kind === 'fout') {
+      if (!d.moved) {
+        setSel({ kind: 'outcome', id: d.id });
+        setMulti([]);
+        return;
+      }
+      const q = free.out.get(d.id);
+      if (!q) return;
+      const at = { x: Math.max(8, snap(q.x + d.dx)), y: Math.max(8, snap(q.y + d.dy)) };
+      // held until it syncs, so it glides from the pointer to its spot instead of jumping back first
+      setPendingOut((m) => new Map(m).set(d.id, at));
+      settleFor({ gid: d.id, ids: [], absorbed: [] });
+      void (async () => {
+        await pinAll();
+        await patchOutcome(d.id, at);
+      })();
+      return;
+    }
+
     // flink
     const src = card(d.id);
     const at = free.proj.get(d.id);
@@ -1741,7 +1781,7 @@ export function RoadmapFlow({
       return;
     }
     void addProject({
-      outcomeId: groupAt(p, []),
+      outcomeId: src.outcomeId,
       at: { x: d.side === 'r' ? p.x - 12 : p.x - F.W + 12, y: p.y - F.H / 2 },
       ...(d.side === 'r' ? { after: d.id } : { before: d.id }),
       inline: true,
@@ -1789,7 +1829,6 @@ export function RoadmapFlow({
   }, [dragging]);
 
   const dropCards = async (d: Extract<Drag, { kind: 'fcards' }>) => {
-    const boxes = frozenBoxes(d.ids);
     // Free while it was dragged; let go, it lands on the grid. A selection moves as one: the card
     // that was grabbed snaps, the rest keep their places around it. The spots are set before any
     // write is awaited, so the cards glide straight from the pointer to them.
@@ -1797,76 +1836,57 @@ export function RoadmapFlow({
     const sdx = snap(a.x + d.dx) - a.x;
     const sdy = snap(a.y + d.dy) - a.y;
     const pinned = pinAll(d.ids);
-    settleFor({ oid: null, ids: d.ids, absorbed: [] });
+    settleFor({ gid: null, ids: d.ids, absorbed: [] });
     const placed = d.ids.map((id) => {
       const q = free.proj.get(id)!;
       return place(id, { x: q.x + sdx, y: q.y + sdy }, true);
     });
     await pinned;
     await Promise.all(placed);
-    // An outcome that loses every card keeps its spot as an empty group.
-    const emptied = outcomes.filter((o) => {
-      const members = flow.cards.filter((c) => c.outcomeId === o.id);
-      return members.length > 0 && members.every((c) => d.ids.includes(c.id)) && d.over && d.over !== o.id;
-    });
-    if (emptied.length) {
-      const emptiedIds = new Set(emptied.map((o) => o.id));
-      await saveOutcomes(
-        outcomesNow().map((o) => {
-          if (!emptiedIds.has(o.id)) return o;
-          const b = boxOf(flow.cards.filter((c) => c.outcomeId === o.id).map((c) => free.proj.get(c.id)!))!;
-          return { ...o, x: b.x + 16, y: b.y + 34 };
-        }),
-      );
-    }
-    let note: string | null = null;
-    for (const id of d.ids) {
-      const c = card(id)!;
-      const own = boxes.find((f) => f.id === c.outcomeId);
-      const target = d.over ?? (own?.whole ? c.outcomeId : null);
-      if (target !== c.outcomeId) {
-        await setExtras(id, { outcomeId: target });
-        note = target ? `now delivers “${outcomeById(target)?.name || tr('that outcome')}”` : `no longer delivers “${outcomeById(c.outcomeId)?.name || tr('its outcome')}”`;
-      }
-    }
-    if (note) say(`${d.ids.length === 1 ? `“${title(d.ids[0]!)}”` : `${d.ids.length}${tr(' projects:')}`} ${note}.`);
+    // Let go on a milestone's glass: they join it (taken out of one only from its details).
+    const m = d.over ? milestonesNow().find((x) => x.id === d.over) : undefined;
+    if (!m) return;
+    const joining = d.ids.filter((id) => !m.projectIds.includes(id));
+    if (!joining.length) return;
+    await patchMilestone(m.id, { projectIds: [...m.projectIds, ...joining] });
+    say(`${joining.length === 1 ? `“${title(joining[0]!)}”` : `${joining.length}${tr(' projects:')}`} now in “${m.name || tr('the milestone')}”.`);
   };
   /**
-   * A group let go. It moves as one: a single shift on the grid, taken from its box's corner,
+   * A milestone let go. It moves as one: a single shift on the grid, taken from its box's corner,
    * so its projects keep their places inside it. Any other project it now covers (at least
    * ABSORB_SHARE of the card) it takes in, each sliding to the nearest spot clear of its cards
-   * (slotNear) as it melts up through the glass; any it only clips, it glides aside from (clearOf). Every spot is set before a write is awaited.
+   * (slotNear) as it melts up through the glass; any it only clips, it glides aside from
+   * (clearOf). Every spot is set before a write is awaited.
    */
-  const dropGroup = (d: Extract<Drag, { kind: 'fgroup' }>) => {
+  const dropMilestone = (d: Extract<Drag, { kind: 'fms' }>) => {
     const at = (id: string) => free.proj.get(id)!;
-    const spot0 = d.empty ? free.empty.get(d.oid) : undefined;
-    const from = spot0 ? emptyBox(spot0) : boxOf(d.ids.map(at));
+    const from = msBoxOf(d.ids.map(at));
     if (!from) return;
     const sdx = snap(from.x + d.dx) - from.x;
     const sdy = snap(from.y + d.dy) - from.y;
     const moved = d.ids.map((id) => ({ id, x: at(id).x + sdx, y: at(id).y + sdy }));
-    const emptyAt = spot0 && { x: spot0.x + sdx, y: spot0.y + sdy };
-    const dropped = emptyAt ? emptyBox(emptyAt) : boxOf(moved)!;
+    const dropped = msBoxOf(moved)!;
     const others = flow.cards.filter((c) => !d.ids.includes(c.id) && free.proj.has(c.id));
     const absorbed = others.filter((c) => coverShare(dropped, at(c.id)) >= ABSORB_SHARE).map((c) => c.id);
-    // each one taken in slides to the nearest spot clear of the group's cards (and the rest), as it melts in
-    const rest = others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id));
+    // each one taken in slides to the nearest spot clear of the milestone's cards (and the rest), as it melts in
+    // the outcome pentagons stand in the way too: nothing settles on one, and the glass moves off them
+    const pents = [...free.out.values()].map((q) => ({ ...q, w: O.W, h: O.H }));
+    const rest = [...others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id)), ...pents];
     const held: { id: string; x: number; y: number }[] = [...moved];
-    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved.length ? moved : [at(id)]) });
-    const box = held.length ? boxOf(held)! : dropped;
-    const push = clearOf(box, rest);
+    for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved) });
+    const push = clearOf(msBoxOf(held)!, rest);
 
     const pinned = pinAll(d.ids);
-    // an empty group's spot only lands once the outcome syncs: it isn't glided (it would go back first)
-    if (!emptyAt || absorbed.length) settleFor({ oid: d.oid, ids: held.map((h) => h.id), absorbed });
+    settleFor({ gid: d.mid, ids: held.map((h) => h.id), absorbed });
     const writes: Promise<unknown>[] = [pinned];
     for (const h of held) writes.push(place(h.id, { x: h.x + push.x, y: h.y + push.y }, true));
-    if (emptyAt && !absorbed.length) writes.push(patchOutcome(d.oid, { x: Math.max(24, emptyAt.x + push.x), y: Math.max(40, emptyAt.y + push.y) }));
+    if (!absorbed.length) return;
     void (async () => {
       await Promise.all(writes);
-      for (const id of absorbed) await setExtras(id, { outcomeId: d.oid });
-      const name = outcomeById(d.oid)?.name || tr('that outcome');
-      if (absorbed.length) say(`${absorbed.length === 1 ? `“${title(absorbed[0]!)}”` : `${absorbed.length}${tr(' projects:')}`} now ${absorbed.length === 1 ? 'delivers' : 'deliver'} “${name}”.`);
+      const m = milestonesNow().find((x) => x.id === d.mid);
+      if (!m) return;
+      await patchMilestone(d.mid, { projectIds: [...m.projectIds, ...absorbed.filter((id) => !m.projectIds.includes(id))] });
+      say(`${absorbed.length === 1 ? `“${title(absorbed[0]!)}”` : `${absorbed.length}${tr(' projects:')}`} now in “${m.name || tr('the milestone')}”.`);
     })();
   };
 
@@ -2468,28 +2488,43 @@ export function RoadmapFlow({
   // --- render: free flow ------------------------------------------------------------------------
   const freeBoard = () => {
     const d = drag;
-    const dragIds = d && (d.kind === 'fcards' || d.kind === 'fgroup') && d.moved ? d.ids : [];
+    const dragIds = d && (d.kind === 'fcards' || d.kind === 'fms') && d.moved ? d.ids : [];
     const live = new Map<string, Point>();
     for (const [id, q] of free.proj)
       live.set(id, dragIds.includes(id) && d && 'dx' in d ? { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) } : q);
-    const liveEmpty = new Map(free.empty);
-    if (d && d.kind === 'fgroup' && d.moved && d.empty) {
-      const q = free.empty.get(d.oid)!;
-      liveEmpty.set(d.oid, { x: Math.max(24, q.x + d.dx), y: Math.max(40, q.y + d.dy) });
+    // every outcome's pentagon, the one being moved under the pointer
+    const liveOut = new Map(free.out);
+    if (d && d.kind === 'fout' && d.moved) {
+      const q = free.out.get(d.id);
+      if (q) liveOut.set(d.id, { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) });
     }
     const size = boardSize;
     const frozen = d && d.kind === 'fcards' && d.moved ? d : null;
-    // a group being moved, or just let go, floats over every other project; its own float over it
-    const liftG = d && d.kind === 'fgroup' && d.moved ? d.oid : settle?.oid ?? null;
-    const liftIds = d && d.kind === 'fgroup' && d.moved ? d.ids : settle?.oid ? settle.ids.filter((id) => !settle.absorbed.includes(id)) : [];
-    const groups = outcomes.map((o) => {
-      const members = flow.cards.filter((c) => c.outcomeId === o.id);
-      const still = frozen ? members.filter((c) => !frozen.ids.includes(c.id)) : members;
-      const box = members.length === 0 ? emptyBox(liveEmpty.get(o.id) ?? { x: F.X0, y: 40 }) : boxOf((still.length ? still : members).map((c) => live.get(c.id)!))!;
-      const driver = flow.caps.find((c) => c.outcome.id === o.id)?.driver ?? null;
-      return { o, box, empty: members.length === 0, count: members.length, done: members.filter((c) => c.state === 'done').length, driver };
+    // a milestone being moved, or just let go, floats over every other project; its own float over it
+    const liftG = d && d.kind === 'fms' && d.moved ? d.mid : settle?.gid ?? null;
+    const liftIds = d && d.kind === 'fms' && d.moved ? d.ids : settle?.gid ? settle.ids.filter((id) => !settle.absorbed.includes(id)) : [];
+    const msRects = model.milestones.flatMap((m) => {
+      const members = (milestoneOf(m.id)?.projectIds ?? m.projectIds).filter((id) => live.has(id));
+      // a card being dragged out of it doesn't stretch it along; the box stays round the rest
+      const still = frozen ? members.filter((id) => !frozen.ids.includes(id)) : members;
+      const box = msBoxOf((still.length ? still : members).map((id) => live.get(id)!));
+      return box ? [{ m, box }] : [];
     });
-    let chip: { x: number; y: number; link: RoadmapLink } | null = null;
+    const outs = outcomes.flatMap((o) => {
+      const q = liveOut.get(o.id);
+      if (!q) return [];
+      const members = flow.cards.filter((c) => c.outcomeId === o.id);
+      const driver = flow.caps.find((c) => c.outcome.id === o.id)?.driver ?? null;
+      return [{ o, q, count: members.length, done: members.filter((c) => c.state === 'done').length, driver }];
+    });
+    /** Each project's line into the pentagon of the outcome it delivers. */
+    const delivers = flow.cards.flatMap((c) => {
+      const a = live.get(c.id);
+      const q = c.outcomeId ? liveOut.get(c.outcomeId) : undefined;
+      if (!a || !q) return [];
+      const k = curve(a.x + F.W, a.y + F.H / 2, q.x + OUT_IN.x, q.y + OUT_IN.y);
+      return [{ key: `o-${c.id}`, d: k.d, head: k.head, crit: flow.crit.cards.has(c.id) && flow.crit.outcomes.has(c.outcomeId!) }];
+    });    let chip: { x: number; y: number; link: RoadmapLink } | null = null;
     const links = flow.links
       .map((l) => {
         const a = live.get(l.from);
@@ -2502,19 +2537,19 @@ export function RoadmapFlow({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.z - b.z);
-    /** Each group's line into the vision door, standing at `vx`; none from a group the door stands over. */
+    /** Each outcome's line from its pentagon into the vision door, standing at `vx`; none from one the door stands over. */
     const toVision = (vx: number) =>
-      groups.flatMap((g) => {
-        const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, g.box.y + 17));
-        const sx = g.box.x + g.box.w;
-        const sy = g.box.y + 17;
+      outs.flatMap((g) => {
+        const sx = g.q.x + OUT_OUT.x;
+        const sy = g.q.y + OUT_OUT.y;
+        const y = Math.max(F.VY + 90, Math.min(F.VY + size.vh - 20, sy));
         if (sx > vx - 56) return [];
         // one continuous line with chevrons riding it, as Structured draws a project into its outcome
         const chev = chevronsAlong([sx, sy, sx + 40, sy, vx - 48, y, vx - 8, y]);
         return [{ key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${vx - 48} ${y}, ${vx - 8} ${y}`, head: `M ${vx - 1} ${y} L ${vx - 8} ${y - 4.5} L ${vx - 8} ${y + 4.5} Z`, warn: outcomeGap(g), crit: flow.crit.outcomes.has(g.o.id) }];
       });
     let preview: { d: string; head: string } | null = null;
-    const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
+    const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? outs.find((g) => g.o.id === d.outcome) : undefined;
     if (d && d.kind === 'flink' && d.moved) {
       const a = live.get(d.id)!;
       let tx = d.x, ty = d.y;
@@ -2523,9 +2558,9 @@ export function RoadmapFlow({
         tx = d.side === 'r' ? b.x : b.x + F.W;
         ty = b.y + F.H / 2;
       }
-      // into an outcome group: from the card's right edge to the group's name
+      // onto an outcome: from the card's right edge into its pentagon's left point
       preview = toGroup
-        ? curve(a.x + F.W, a.y + F.H / 2, toGroup.box.x + 8, toGroup.box.y + 18)
+        ? curve(a.x + F.W, a.y + F.H / 2, toGroup.q.x + OUT_IN.x, toGroup.q.y + OUT_IN.y)
         : d.side === 'r'
           ? curve(a.x + F.W, a.y + F.H / 2, tx, ty)
           : curve(tx, ty, a.x, a.y + F.H / 2);
@@ -2547,9 +2582,11 @@ export function RoadmapFlow({
     // What is being dragged pushes the vision door aside: once its right edge comes within
     // VPUSH of the door, the door slides right by the overlap (at most off the canvas's edge).
     let dragRight = -Infinity;
-    if (d && d.moved && d.kind === 'fgroup') {
-      const g = groups.find((x) => x.o.id === d.oid);
+    if (d && d.moved && d.kind === 'fms') {
+      const g = msRects.find((x) => x.m.id === d.mid);
       if (g) dragRight = g.box.x + g.box.w;
+    } else if (d && d.moved && d.kind === 'fout') {
+      dragRight = (liveOut.get(d.id)?.x ?? -Infinity) + O.W;
     } else if (d && d.moved && d.kind === 'fcards') {
       for (const id of d.ids) dragRight = Math.max(dragRight, (live.get(id)?.x ?? -Infinity) + F.W);
     } else if (d && d.moved && d.kind === 'fdec') {
@@ -2599,55 +2636,27 @@ export function RoadmapFlow({
               onPointerUp={onUp}
               onPointerCancel={onCancel}
             >
-              {groups.map((g) => {
-                const isSel = sel.kind === 'outcome' && sel.id === g.o.id;
-                const dim = (selP && !chain && !multiOn && selP.outcomeId !== g.o.id) || (selO && !isSel);
+              {/* milestones: glass round their projects, under every card; moved as one by any press on the glass */}
+              {msRects.map(({ m, box }) => {
+                const isSel = sel.kind === 'milestone' && sel.id === m.id;
+                const settling = settle?.gid === m.id;
                 return (
                   <div
-                    key={g.o.id}
-                    data-crit={flow.crit.outcomes.has(g.o.id) || undefined}
-                    className={['px-rf-group', outcomeGap(g) && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim', liftG === g.o.id && 'px-rf-group--lift', settle?.oid === g.o.id && 'px-rf-group--settle', settle?.oid === g.o.id && settle.absorbed.length > 0 && 'px-rf-group--ripple', 'px-glass'].filter(Boolean).join(' ')}
+                    key={m.id}
                     ref={glassRef}
-                    data-testid={`rf-group-${g.o.id}`}
-                    style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
-                    onPointerDown={(e) => fGroupDown(e, g.o.id, true)}
+                    className={['px-rf-msrect', 'px-glass', isSel && 'px-rf-msrect--sel', m.satisfied && 'px-rf-msrect--done', m.currentlyBlocking && 'px-rf-msrect--block', frozen?.over === m.id && 'px-rf-msrect--drop', liftG === m.id && 'px-rf-msrect--lift', settling && 'px-rf-msrect--settle', settling && settle.absorbed.length > 0 && 'px-rf-msrect--ripple'].filter(Boolean).join(' ')}
+                    data-testid={`rf-msrect-${m.id}`}
+                    style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+                    onPointerDown={(e) => fMsDown(e, m.id)}
                   >
-                    {editing?.kind === 'outcome' && editing.id === g.o.id ? (
-                      editInput(g.o.id, 'outcome', 'px-rf-group-input', tr('Outcome name'), tr('Name this outcome'))
-                    ) : (
-                      <button
-                        type="button"
-                        className="px-rf-group-head"
-                        aria-pressed={isSel}
-                        aria-label={`${tr('Outcome ')}${g.o.name}. Drag to move, double-click to rename.`}
-                        onPointerDown={(e) => fGroupDown(e, g.o.id)}
-                        onClick={(e) => {
-                          if (e.detail === 0) setSel({ kind: 'outcome', id: g.o.id });
-                        }}
-                      >
-                        <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true" className="px-rf-grip">
-                          <circle cx="2.5" cy="2" r="1.2" /><circle cx="7.5" cy="2" r="1.2" /><circle cx="2.5" cy="6" r="1.2" /><circle cx="7.5" cy="6" r="1.2" /><circle cx="2.5" cy="10" r="1.2" /><circle cx="7.5" cy="10" r="1.2" />
-                        </svg>
-                        <span>{g.o.name || tr('Outcome')}</span>
-                        {g.o.statement && <span className="px-rf-group-t">· {g.o.statement}</span>}
-                        {g.driver && (
-                          <span className="px-rf-group-v" data-testid={`rf-group-driver-${g.o.id}`} data-met={g.driver.achieved || undefined} title={capMeta(g)}>
-                            <VisionDoor size={10} />
-                            {g.driver.title}
-                          </span>
-                        )}
-                        <span className="px-rf-group-n">{g.count ? `${g.done}/${g.count}` : ''}</span>
-                      </button>
-                    )}
-                    {outcomeGap(g) && (
-                      <span className="px-rf-group-empty">
-                        <Warn /> {tr('Nothing delivers this yet. Drop projects here.')}
-                      </span>
-                    )}
+                    <span className="px-rf-msrect-head" title={m.blocking ? tr('Blocks what comes after until every project in it is done') : tr('A checkpoint: what comes after can start anyway')}>
+                      <Ic name="flag" />
+                      <span className="px-rf-msrect-name">{m.name || tr('Untitled milestone')}</span>
+                      <span className="px-rf-msrect-n">{m.totalCount ? `${m.completedCount}/${m.totalCount}` : ''}</span>
+                    </span>
                   </div>
                 );
-              })}
-              {glideLayer(size.w, size.h)}
+              })}              {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
                 <Pinned at={viewRight}>
                   {(right) =>
@@ -2666,6 +2675,13 @@ export function RoadmapFlow({
                   }
                 </Pinned>
                 {!gliding && decLineEls(decLines)}
+                {!gliding && delivers.map((v) => (
+                  <g key={v.key} className="px-rf-deliver" data-testid={`rf-deliver-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
+                    {v.crit && <path className="px-rf-crit-glow" d={v.d} />}
+                    <path d={v.d} fill="none" stroke={v.crit ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)'} strokeWidth={v.crit ? 2 : 1.5} strokeLinecap="round" />
+                    <path d={v.head} fill={v.crit ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)'} />
+                  </g>
+                ))}
                 {!gliding && links.map((v) => (
                   <g key={v.key} data-testid={`rf-link-${v.key}`} data-kind={v.l.kind} data-crit={flow.crit.links.has(v.key) || undefined}>
                     {flow.crit.links.has(v.key) && <path className="px-rf-crit-glow" d={v.d} />}
@@ -2681,7 +2697,59 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
-              {/* the vision door, pinned to the canvas's right edge: what it stands over passes under it */}
+              {/* outcomes: glass pentagons the projects that deliver them point at */}
+              {outs.map((g) => {
+                const { o, q, count, done, driver } = g;
+                const gap = outcomeGap(g);
+                const isSel = sel.kind === 'outcome' && sel.id === o.id;
+                const crit = flow.crit.outcomes.has(o.id);
+                return (
+                  <div
+                    key={o.id}
+                    className={['px-rf-opent', isSel && 'px-rf-opent--sel', crit && 'px-rf-opent--crit', gap && 'px-rf-opent--empty', toGroup?.o.id === o.id && 'px-rf-opent--drop', d?.kind === 'fout' && d.moved && d.id === o.id && 'px-rf-opent--lift', settle?.gid === o.id && 'px-rf-opent--settle'].filter(Boolean).join(' ')}
+                    data-testid={`rf-opent-${o.id}`}
+                    data-crit={crit || undefined}
+                    style={{ left: q.x, top: q.y, width: O.W, height: O.H }}
+                    title={[o.statement || o.name, driver && capMeta(g)].filter(Boolean).join(' · ')}
+                    onPointerDown={(e) => fOutDown(e, o.id)}
+                  >
+                    {/* its shadow, only round it: masked off where the glass is, or it would show through as grey */}
+                    <svg className="px-rf-opent-shadow" width={O.W + 60} height={O.H + 70} viewBox={`-30 -30 ${O.W + 60} ${O.H + 70}`} aria-hidden="true">
+                      <defs>
+                        <filter id={`pxo-b-${o.id}`} x="-50%" y="-50%" width="200%" height="200%">
+                          <feGaussianBlur stdDeviation="9" />
+                        </filter>
+                        <mask id={`pxo-m-${o.id}`} maskUnits="userSpaceOnUse" x="-30" y="-30" width={O.W + 60} height={O.H + 70}>
+                          <rect x="-30" y="-30" width={O.W + 60} height={O.H + 70} fill="#fff" />
+                          <path d={OUT_SHAPE} fill="#000" />
+                        </mask>
+                      </defs>
+                      <g mask={`url(#pxo-m-${o.id})`}>
+                        <path d={OUT_SHAPE} transform="translate(0 9)" filter={`url(#pxo-b-${o.id})`} />
+                      </g>
+                    </svg>
+                    <div ref={outGlassRef} className="px-rf-opent-glass" style={{ clipPath: `path('${OUT_SHAPE}')` }} />
+                    <svg className="px-rf-opent-rim" width={O.W} height={O.H} viewBox={`0 0 ${O.W} ${O.H}`} aria-hidden="true">
+                      <path d={OUT_SHAPE} />
+                    </svg>
+                    {editing?.kind === 'outcome' && editing.id === o.id ? (
+                      editInput(o.id, 'outcome', 'px-rf-opent-input', tr('Outcome name'), tr('Name this outcome'))
+                    ) : (
+                      <span className="px-rf-opent-t">
+                        {gap && <Warn size={11} />}
+                        <b>{o.name || tr('Outcome')}</b>
+                        {driver && (
+                          <span className="px-rf-opent-v" data-testid={`rf-opent-driver-${o.id}`} data-met={driver.achieved || undefined}>
+                            <VisionDoor size={9} />
+                            {driver.title}
+                          </span>
+                        )}
+                        <small>{count ? `${done}/${count}` : driver ? '' : tr('nothing delivers it')}</small>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}              {/* the vision door, pinned to the canvas's right edge: what it stands over passes under it */}
               <Pinned at={viewRight}>
                 {(right) => {
                   const vx = fPinVx(right);
@@ -2709,7 +2777,7 @@ export function RoadmapFlow({
                       <span className="px-rf-vdoor-text">{vision?.title ?? tr('No vision')}</span>
                       <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
                       <span style={{ flex: '1 1 auto' }} />
-                      <span className="px-rf-vdoor-meta">{tr('Every outcome group feeds the vision')}</span>
+                      <span className="px-rf-vdoor-meta">{tr('Every outcome feeds the vision')}</span>
                     </div>
                     <div className="px-rf-vdoor-floor" />
                     <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
@@ -2907,11 +2975,11 @@ export function RoadmapFlow({
     const fill = (s: DoorState) => (s === 'now' ? 'var(--px-door)' : s === 'done' ? 'var(--px-ok)' : '#c3cad6');
     const rects: ReactNode[] = [];
     if (layout === 'free') {
-      outcomes.forEach((o) => {
-        const members = flow.cards.filter((c) => c.outcomeId === o.id).map((c) => free.proj.get(c.id)).filter((q): q is Point => !!q);
-        const b = members.length ? boxOf(members) : free.empty.has(o.id) ? emptyBox(free.empty.get(o.id)!) : null;
-        if (b) rects.push(<rect key={`g${o.id}`} x={b.x * sc} y={b.y * sc} width={b.w * sc} height={b.h * sc} rx={3} fill="#e9ecf1" />);
+      model.milestones.forEach((m) => {
+        const b = msBoxOf(m.projectIds.map((id) => free.proj.get(id)).filter((q): q is Point => !!q));
+        if (b) rects.push(<rect key={`m${m.id}`} x={b.x * sc} y={b.y * sc} width={b.w * sc} height={b.h * sc} rx={3} fill="#e9ecf1" />);
       });
+      for (const [id, q] of free.out) rects.push(<path key={`o${id}`} d={OUT_SHAPE} transform={`translate(${q.x * sc} ${q.y * sc}) scale(${sc})`} fill="#dfe4ec" />);
       for (const c of flow.cards) {
         const q = free.proj.get(c.id);
         if (q) rects.push(<rect key={c.id} x={q.x * sc} y={q.y * sc} width={F.W * sc} height={F.H * sc} rx={1.5} fill={fill(c.state)} />);
@@ -3495,7 +3563,7 @@ function stableJson(v: unknown): string {
 function freeBoardSize(free: FreeLayout, drag: Drag | null) {
   let right = 0;
   let bottom = 0;
-  const ids = drag && (drag.kind === 'fcards' || drag.kind === 'fgroup') && drag.moved ? drag.ids : [];
+  const ids = drag && (drag.kind === 'fcards' || drag.kind === 'fms') && drag.moved ? drag.ids : [];
   const dx = drag && 'dx' in drag ? drag.dx : 0;
   const dy = drag && 'dy' in drag ? drag.dy : 0;
   for (const [id, q] of free.proj) {
@@ -3504,10 +3572,9 @@ function freeBoardSize(free: FreeLayout, drag: Drag | null) {
     right = Math.max(right, x + F.W + 16);
     bottom = Math.max(bottom, y + F.H + 14);
   }
-  for (const q of free.empty.values()) {
-    const b = emptyBox(q);
-    right = Math.max(right, b.x + b.w);
-    bottom = Math.max(bottom, b.y + b.h);
+  for (const q of free.out.values()) {
+    right = Math.max(right, q.x + O.W + 16);
+    bottom = Math.max(bottom, q.y + O.H + 14);
   }
   for (const q of free.dec.values()) {
     right = Math.max(right, q.x + F.W + 16);

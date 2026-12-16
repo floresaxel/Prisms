@@ -4346,24 +4346,57 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-group-v[data-met] { color: var(--px-ok); }
 .px-rf-group-input { position: absolute; left: 8px; top: 5px; width: calc(100% - 16px); max-width: 300px; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--px-focus); border-radius: 6px; box-shadow: none; background: var(--px-surface); font: inherit; font-size: 12.5px; font-weight: 600; outline: none; }
 .px-rf-group-empty { position: absolute; left: 16px; right: 16px; top: 40px; bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12.5px; color: var(--px-rf-amber-ink); text-align: center; pointer-events: none; }
-/* Free flow's outcome groups are glass too (.px-glass, below; two classes, so these win): what passes under a lifted group shows through
-   it, bent at its rim. They keep their own edges: selected, critical, a drop target, empty. */
-.px-rf-group.px-glass { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.55); }
-.px-rf-group--crit.px-glass { border-color: var(--px-rf-crit); }
-.px-rf-group--empty.px-glass { border-color: var(--px-rf-amber-line); background: color-mix(in srgb, var(--px-rf-amber-bg) 55%, transparent); }
-.px-rf-group--drop.px-glass { border-color: var(--px-rf-sel); background: color-mix(in srgb, var(--px-rf-sel-bg) 55%, transparent); }
-.px-rf-group--sel.px-glass { border-color: var(--px-rf-sel); box-shadow: 0 0 0 1px var(--px-rf-sel), inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); }
-/* A group being moved floats over every other project, its own cards over it; let go, it
+/* Free flow's milestones: glass round their projects, under every card. The flag tab names it and
+   counts what is done; amber while it blocks what comes after, a tick's green once it is met. */
+.px-rf-msrect { position: absolute; box-sizing: border-box; border: 1px solid transparent; border-radius: 18px; cursor: grab; }
+.px-rf-msrect.px-glass { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.55); }
+.px-rf-msrect-head { position: absolute; left: 10px; top: 8px; max-width: calc(100% - 20px); height: 24px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 0 9px 0 7px; border-radius: 12px; background: rgba(255,255,255,.6); box-shadow: 0 0 0 .5px rgba(16,24,40,.1), inset 1px 1px 0 rgba(255,255,255,.9); font-size: 12px; font-weight: 600; color: var(--px-ink); white-space: nowrap; overflow: hidden; }
+.px-rf-msrect-head .px-ic { flex: none; width: 12px; height: 12px; color: var(--px-text-dim); }
+.px-rf-msrect-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.px-rf-msrect-n { flex: none; font: 500 10.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-msrect--block .px-rf-msrect-head { background: color-mix(in srgb, var(--px-rf-amber-bg) 80%, transparent); color: var(--px-rf-amber-ink); }
+.px-rf-msrect--block .px-rf-msrect-head .px-ic { color: var(--px-rf-amber-ink); }
+.px-rf-msrect--done .px-rf-msrect-head .px-ic { color: var(--px-ok); }
+.px-rf-msrect--drop.px-glass { border-color: var(--px-rf-sel); background: color-mix(in srgb, var(--px-rf-sel-bg) 45%, transparent); }
+.px-rf-msrect--sel.px-glass { border-color: var(--px-rf-sel); box-shadow: 0 0 0 1px var(--px-rf-sel), inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); }
+
+/* Free flow's outcomes: rounded pentagons of clear glass (glass.ts glassShapeRef bends what is
+   behind along the outline). The glass is clipped to the shape; its shadow and its rim are their
+   own layers beside it, never around it (a filter or opacity on an ancestor would blind the glass). */
+.px-rf-opent { position: absolute; cursor: grab; }
+.px-rf-opent-shadow { position: absolute; left: -30px; top: -30px; overflow: visible; opacity: .24; pointer-events: none; }
+.px-rf-opent-shadow path { fill: #101828; }
+.px-rf-opent-glass { position: absolute; inset: 0; background: rgba(255,255,255,.12); backdrop-filter: blur(1px) saturate(150%) brightness(1.04); }
+.px-rf-opent-glass::before { content: ''; position: absolute; inset: 0; background: linear-gradient(150deg, rgba(255,255,255,.5) 0%, rgba(255,255,255,.12) 26%, rgba(255,255,255,0) 44%, rgba(255,255,255,0) 78%, rgba(255,255,255,.2) 100%); }
+.px-rf-opent-rim { position: absolute; inset: 0; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 .6px rgba(16,24,40,.4)); }
+.px-rf-opent-rim path { fill: none; stroke: rgba(255,255,255,.95); stroke-width: 1.5; transition: stroke 120ms, stroke-width 120ms; }
+.px-rf-opent:hover .px-rf-opent-rim path { stroke-width: 2; }
+.px-rf-opent--empty .px-rf-opent-rim path { stroke: var(--px-rf-amber-line); stroke-dasharray: 5 4; }
+.px-rf-opent--crit .px-rf-opent-rim { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--px-rf-crit) 70%, transparent)); }
+.px-rf-opent--crit .px-rf-opent-rim path { stroke: var(--px-rf-crit); stroke-width: 2; }
+.px-rf-opent--drop .px-rf-opent-glass { background: color-mix(in srgb, var(--px-rf-sel-bg) 60%, transparent); }
+.px-rf-opent--drop .px-rf-opent-rim path, .px-rf-opent--sel .px-rf-opent-rim path { stroke: var(--px-rf-sel); stroke-width: 2; }
+.px-rf-opent-t { position: absolute; left: 16px; right: 16px; top: 36%; bottom: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; text-shadow: 0 0 5px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); pointer-events: none; }
+.px-rf-opent-v { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-size: 9.5px; font-weight: 500; line-height: 1.2; color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-rf-opent-v .px-rf-mark { flex: none; }
+.px-rf-opent-v[data-met] { color: var(--px-ok); }
+.px-rf-opent-t b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--px-ink); }
+.px-rf-opent-t small { font: 500 10.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
+.px-rf-opent-t svg { color: var(--px-rf-amber-ink); }
+.px-rf-opent-input { position: absolute; left: 10px; right: 10px; top: 54%; translate: 0 -50%; height: 26px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--px-focus); border-radius: 6px; background: var(--px-surface); font: inherit; font-size: 12px; font-weight: 600; text-align: center; outline: none; }
+.px-rf-opent--lift { z-index: 6; cursor: grabbing; }
+.px-rf-opent--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease); }
+/* A milestone being moved floats over every other project, its own cards over it; let go, it
    glides (with whatever it carries) from the pointer to its spot on the grid, or aside from
    a project it only clipped. A single card or a selection glides onto the grid the same way. */
-.px-rf-group--lift { z-index: 6; cursor: grabbing; }
+.px-rf-msrect--lift { z-index: 6; cursor: grabbing; }
 .px-rf-fcard--lift { z-index: 7; }
-.px-rf-group--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease), width .42s var(--px-cv-ease), height .42s var(--px-cv-ease), background 120ms, border-color 120ms; }
+.px-rf-msrect--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease), width .42s var(--px-cv-ease), height .42s var(--px-cv-ease), background 120ms, border-color 120ms; }
 .px-rf-fcard--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease); }
-/* A project the group was dropped on melts up through it: blurred and drawn in under the glass,
+/* A project the milestone was dropped on melts up through it: blurred and drawn in under the glass,
    it rises through at the middle and swells into place, while the glass wobbles like a drop
    that took something in and a ripple spreads from the card. */
-.px-rf-group--ripple { animation: px-rf-ripple .72s cubic-bezier(.3,.7,.3,1); }
+.px-rf-msrect--ripple { animation: px-rf-ripple .72s cubic-bezier(.3,.7,.3,1); }
 @keyframes px-rf-ripple {
   0% { transform: none; }
   22% { transform: scale(1.014, .988); }
@@ -4386,8 +4419,8 @@ button.px-rf-row { cursor: pointer; }
   to { box-shadow: 0 0 0 16px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .px-rf-group--settle, .px-rf-fcard--settle { transition: none; }
-  .px-rf-group--ripple, .px-rf-fcard--absorb, .px-rf-fcard--absorb .px-rf-body { animation: none; }
+  .px-rf-msrect--settle, .px-rf-fcard--settle, .px-rf-opent--settle { transition: none; }
+  .px-rf-msrect--ripple, .px-rf-fcard--absorb, .px-rf-fcard--absorb .px-rf-body { animation: none; }
 }
 .px-rf-vdoor { position: absolute; filter: drop-shadow(0 1px 2px rgba(16,24,40,.06)); }
 .px-rf-vdoor-frame, .px-rf-vdoor-fill { clip-path: polygon(50% 0, 100% 7%, 100% 100%, 0 100%, 0 7%); }

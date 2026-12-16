@@ -145,24 +145,26 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await flow.getByTestId('rf-p-size-L').click();
   await expect(card(id.p3)).toContainText('L');
 
-  // --- free flow: same roadmap, outcomes as groups; Tidy up writes every spot ---
+  // --- free flow: same roadmap, outcomes as glass pentagons the projects point at; Tidy up writes every spot ---
   await flow.getByTestId('rf-layout-free').click();
   await expect(flow).toHaveAttribute('data-layout', 'free');
-  await expect(flow.getByTestId(`rf-group-${space}`)).toBeVisible();
+  await expect(flow.getByTestId(`rf-opent-${space}`)).toBeVisible();
+  await expect(flow.getByTestId(`rf-deliver-${id.p4}`)).toBeAttached();
   await expect(flow.getByTestId(`rf-fcard-${id.p4}`)).toHaveAttribute('data-outcome', craft);
   await flow.getByTestId('rf-display').click();
   await flow.getByTestId('rf-tidy').click();
   await expect(page.getByTestId('rf-toast')).toContainText('Lined up');
 
-  // drag Course curriculum out of Craft and into the Space group. hover() scrolls
-  // the card into view first (a bare boundingBox() can be off-screen).
+  // Course curriculum's dot dropped on the Space pentagon: it delivers Space now. hover()
+  // scrolls the card into view first (a bare boundingBox() can be off-screen).
   const target = flow.getByTestId(`rf-fcard-${id.p4}`);
   await target.hover({ position: { x: 40, y: 30 } });
+  await flow.getByTestId(`rf-handle-r-${id.p4}`).hover();
   await page.mouse.down();
   const from = (await target.boundingBox())!;
-  await page.mouse.move(from.x + 70, from.y + 10, { steps: 4 });
-  const spaceBox = (await flow.getByTestId(`rf-group-${space}`).boundingBox())!;
-  await page.mouse.move(spaceBox.x + spaceBox.width - 40, spaceBox.y + spaceBox.height / 2, { steps: 8 });
+  await page.mouse.move(from.x + from.width + 40, from.y + 10, { steps: 4 });
+  const spaceBox = (await flow.getByTestId(`rf-opent-${space}`).boundingBox())!;
+  await page.mouse.move(spaceBox.x + spaceBox.width / 2, spaceBox.y + spaceBox.height / 2, { steps: 8 });
   await page.mouse.up();
   await expect(target).toHaveAttribute('data-outcome', space, { timeout: 15_000 });
 
@@ -175,7 +177,7 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   const flow2 = page.getByTestId('rf');
   await expect(flow2).toHaveAttribute('data-layout', 'free'); // remembered on this device
   await expect(flow2.getByTestId(`rf-fcard-${id.p4}`)).toHaveAttribute('data-outcome', space, { timeout: 30_000 });
-  await expect(flow2.getByTestId(`rf-group-${craft}`)).toContainText('Nothing delivers this yet');
+  await expect(flow2.getByTestId(`rf-opent-${craft}`)).toContainText('nothing delivers it');
   await flow2.getByTestId('rf-layout-structured').click();
   await expect(flow2.getByTestId(`rf-card-${id.p3}`)).toHaveAttribute('data-step', '2');
   await expect(flow2.getByTestId(`rf-card-${id.p3}`)).toHaveAttribute('data-lane', space);

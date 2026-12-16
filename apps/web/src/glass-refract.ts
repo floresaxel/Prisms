@@ -32,38 +32,46 @@ export function refractionMap(w: number, h: number, radius: number, bevel: numbe
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
   const r = Math.max(0, Math.min(radius, W / 2, H / 2));
-  const out = new Uint8ClampedArray(W * H * 4);
   // past the bevel from every edge (and its corner's curve) the glass is flat: no shift
   const flat = bevel + r;
+  return shapeRefractionMap(W, H, (px, py) => roundedRectSdf(px, py, W, H, r), bevel, (px, py) => px > flat && px < W - flat && py > flat && py < H - flat);
+}
+
+/**
+ * The same bend for any shape (a pentagon): `sdf` is the signed distance to its edge, negative
+ * inside, in the map's pixels; `flat` may say where the glass is flat for sure (skipped).
+ * Outside the shape the map pulls fully inwards, so a soft clip edge never shows the page doubled.
+ */
+export function shapeRefractionMap(w: number, h: number, sdf: (x: number, y: number) => number, bevel: number, flat?: (x: number, y: number) => boolean): Uint8ClampedArray<ArrayBuffer> {
+  const W = Math.max(1, Math.round(w));
+  const H = Math.max(1, Math.round(h));
+  const out = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const px = x + 0.5;
       const py = y + 0.5;
-      if (px > flat && px < W - flat && py > flat && py < H - flat) {
-        const i = (y * W + x) * 4;
+      const i = (y * W + x) * 4;
+      out[i + 2] = 128;
+      out[i + 3] = 255;
+      if (flat?.(px, py)) {
         out[i] = 128;
         out[i + 1] = 128;
-        out[i + 2] = 128;
-        out[i + 3] = 255;
         continue;
       }
-      const d = roundedRectSdf(px, py, W, H, r);
+      const d = sdf(px, py);
       let dx = 0;
       let dy = 0;
       const pull = d < 0 ? bevelPull(-d / bevel) : 1;
       if (pull > 0) {
         // the outward normal: the distance's slope
-        const gx = roundedRectSdf(px + 0.5, py, W, H, r) - roundedRectSdf(px - 0.5, py, W, H, r);
-        const gy = roundedRectSdf(px, py + 0.5, W, H, r) - roundedRectSdf(px, py - 0.5, W, H, r);
+        const gx = sdf(px + 0.5, py) - sdf(px - 0.5, py);
+        const gy = sdf(px, py + 0.5) - sdf(px, py - 0.5);
         const len = Math.hypot(gx, gy) || 1;
         dx = (-gx / len) * pull;
         dy = (-gy / len) * pull;
       }
-      const i = (y * W + x) * 4;
       out[i] = Math.round(128 + dx * 127);
       out[i + 1] = Math.round(128 + dy * 127);
-      out[i + 2] = 128;
-      out[i + 3] = 255;
     }
   }
   return out;

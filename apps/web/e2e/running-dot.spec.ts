@@ -151,13 +151,16 @@ test('the Agenda grid shows the session being logged, and the live dot on its ta
   await expect(live).toContainText('Write the note');
   await expect(live.locator(dot)).toHaveCount(1);
 
-  // it ends on the now line, and the block it overlaps sits beside it rather than over it
+  // it ends on the now line, and the block it overlaps sits beside it rather than over it. Just
+  // after midnight only a sliver of it is in today, and the grid holds every item to 16px
+  // (MIN_ITEM_PX in Agenda.tsx): then it ends 16px below its top instead.
   const [s, line, o] = await Promise.all([
     live.boundingBox(),
     page.getByTestId('now-line').boundingBox(),
     page.getByTestId(`block-${ids.other}`).boundingBox(),
   ]);
-  expect(Math.abs(s!.y + s!.height - (line!.y + line!.height / 2))).toBeLessThanOrEqual(2);
+  const lineMid = line!.y + line!.height / 2;
+  expect(Math.abs(s!.y + s!.height - Math.max(lineMid, s!.y + 16))).toBeLessThanOrEqual(2);
   expect(s!.x + s!.width <= o!.x + 1 || o!.x + o!.width <= s!.x + 1).toBe(true);
 
   // the dot: on its task's block today; not on tomorrow's, nor on another task's

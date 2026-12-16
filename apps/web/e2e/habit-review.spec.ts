@@ -44,9 +44,14 @@ const ZONE = 'America/New_York';
 const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 /** An instant's YYYY-MM-DD in the browser's zone. */
 const localDate = (d: Date) => ymd.format(d);
+// And the app's day starts at the account's reset hour (4 a.m. by default), not at midnight:
+// from 00:00 to 04:00 there it is still yesterday, so "today" is read the app's way.
+const DAY_RESET_HOUR = 4;
+/** The app's today: the browser zone's date, four hours ago. */
+const appToday = () => localDate(new Date(Date.now() - DAY_RESET_HOUR * 3_600_000));
 /** Midday, `daysAgo` days back, in the browser's zone (17:00 UTC is 12:00 or 13:00 there — safely inside that day's bucket). */
 function noon(daysAgo: number): Date {
-  const [y, m, d] = localDate(new Date()).split('-').map(Number);
+  const [y, m, d] = appToday().split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! - daysAgo, 17));
 }
 /** A closed session of `minutes` starting at noon `daysAgo` days back. */
@@ -170,7 +175,7 @@ test('Habits & Skills: consistency map, metrics by range, a one-click fix, undo 
   await expect(page.getByTestId(`habit-stats-${ids.deep}`)).toHaveText('15m a day on Thesis');
 
   // check off today, then take it back: the server keeps the undo
-  const today = localDate(new Date());
+  const today = appToday();
   const mark = page.getByTestId(`habit-check-${ids.read}`);
   await mark.click();
   await expect(mark).toHaveText('Done');
