@@ -63,6 +63,9 @@ const SYNTHETIC_BASE: Node = {
   completed_in_block_id: null,
   habit_id: null,
   attributes: {},
+  ref_number: null,
+  template_id: null,
+  template_number: null,
 };
 
 interface RuleNode {

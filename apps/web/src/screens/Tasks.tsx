@@ -1157,7 +1157,7 @@ const TaskRow = memo(function TaskRow({ task, status, blockedBy, steps, running,
           <div className="px-t-meta">
             {task.estimate_minutes != null && <span>est {formatMinutes(task.estimate_minutes)}</span>}
             {task.due_date && <DueDate date={task.due_date} todayDate={todayDate} />}
-            {location !== '' && <span className="px-t-loc" title={location}><Ic name="pin" />{location}</span>}
+            {location !== '' && <span className="px-t-loc" title={location}><Ic name="needle" />{location}</span>}
           </div>
         </div>
         {isBlocked ? (

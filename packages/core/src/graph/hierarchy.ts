@@ -2,7 +2,7 @@
  * Hierarchy typing — invariants I1 and I2 (ARCHITECTURE.md §6.7).
  *
  * I1: parent of roadmap=vision, project=roadmap, milestone=project,
- *     task=milestone or project; `activity` has no parent. Tasks may also be
+ *     task=milestone or project; `activity` and `template` have no parent. Tasks may also be
  *     parentless (habit-spawned) — whether that is *justified* is I3's job
  *     (see justify.ts), not a typing concern.
  *
@@ -25,6 +25,7 @@ export const ALLOWED_PARENT_TYPES: Record<NodeType, readonly NodeType[]> = {
   milestone: ['project'],
   task: ['milestone', 'project'],
   activity: [],
+  template: [],
 };
 
 /** I1 matrix: which child types may have parent_id = NULL. */
@@ -35,6 +36,7 @@ export const PARENTLESS_ALLOWED: Record<NodeType, boolean> = {
   milestone: false,
   task: true, // habit-spawned tasks; I3 enforces the habit_id xor
   activity: true,
+  template: true,
 };
 
 /** I2: max non-deleted vision nodes per user, besides the Personal one. */

@@ -106,6 +106,9 @@ function toNode(id: Uuid, f: Readonly<Record<string, unknown>>): Node {
     completion_disposition: (f['completed_at'] == null ? null : (f['completion_disposition'] ?? 'completed')) as Node['completion_disposition'],
     completed_in_block_id: str(f['completed_in_block_id']),
     habit_id: str(f['habit_id']),
+    ref_number: f['ref_number'] == null ? null : Number(f['ref_number']),
+    template_id: str(f['template_id']),
+    template_number: f['template_number'] == null ? null : Number(f['template_number']),
     attributes: (f['attributes'] == null ? {} : looseJson(f['attributes'])) as Node['attributes'],
     created_at: String(f['created_at'] ?? ''),
     updated_at: String(f['updated_at'] ?? ''),
@@ -705,7 +708,7 @@ export class StatusIndex {
   /** Coerce only the node columns present in an update's fields. */
   private coerceNode(f: Readonly<Record<string, unknown>>): Partial<Node> {
     const out: Record<string, unknown> = {};
-    for (const key of ['parent_id', 'node_type', 'title', 'description', 'sort_order', 'start_date', 'due_date', 'completed_at', 'completion_disposition', 'completed_in_block_id', 'habit_id', 'deleted_at'] as const) {
+    for (const key of ['parent_id', 'node_type', 'title', 'description', 'sort_order', 'start_date', 'due_date', 'completed_at', 'completion_disposition', 'completed_in_block_id', 'habit_id', 'deleted_at', 'ref_number', 'template_id', 'template_number'] as const) {
       if (key in f) out[key] = f[key];
     }
     if ('attributes' in f) out['attributes'] = f['attributes'] == null ? {} : looseJson(f['attributes']);

@@ -211,6 +211,13 @@
       "when": 1797500000000,
       "tag": "0029_personal_vision",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0030_task_refs_templates",
+      "breakpoints": true
     }
   ]
 }

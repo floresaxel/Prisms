@@ -12,7 +12,7 @@ export type IconName =
   | 'chart' | 'zap' | 'sliders' | 'search' | 'plus' | 'clock' | 'lock' | 'check'
   | 'x' | 'chevd' | 'chevl' | 'chevr' | 'play' | 'stop' | 'down' | 'up' | 'info'
   | 'alert' | 'flame' | 'trash' | 'cols' | 'gantt' | 'net' | 'scale' | 'list' | 'pen'
-  | 'dots' | 'route' | 'note' | 'tasklist' | 'eye' | 'lockbody' | 'lockshackle' | 'pin'
+  | 'dots' | 'route' | 'note' | 'tasklist' | 'eye' | 'lockbody' | 'lockshackle' | 'pin' | 'needle'
   | 'pentagon' | 'pinned'
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
@@ -84,6 +84,9 @@ export function IconSprite() {
       {/* a pushpin seen head-on: cap, tapering body, needle. Drawn upright so it
           reads the same pressed or not — the sidebar's "keep this open". */}
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6" /><path d="M10 3v6l-3 4h10l-3-4V3" /><path d="M12 13v8" /></symbol>
+      {/* a map needle: a round head on a thin needle. A place (a task's location);
+          the pushpin above is for pinning things. */}
+      <symbol id="i-needle" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4.5" /><path d="M12 12v9.5" /></symbol>
       {/* rounded regular pentagon (Threshold brand geometry): outline by default, solid with .px-ic--solid.
           The Vision nav item's icon. */}
       <symbol id="i-pentagon" viewBox="0 0 24 24"><path d="M 13.41 4.12 L 19.62 8.64 A 2.4 2.4 0 0 1 20.50 11.32 L 18.12 18.63 A 2.4 2.4 0 0 1 15.84 20.29 L 8.16 20.29 A 2.4 2.4 0 0 1 5.88 18.63 L 3.50 11.32 A 2.4 2.4 0 0 1 4.38 8.64 L 10.59 4.12 A 2.4 2.4 0 0 1 13.41 4.12 Z" /></symbol>

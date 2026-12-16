@@ -32,6 +32,7 @@ const parentOf: Record<NodeType, ReturnType<typeof makeNode>> = {
   milestone: makeNode({ id: idOf(4), node_type: 'milestone', parent_id: idOf(3) }),
   task: makeNode({ id: idOf(5), node_type: 'task', parent_id: idOf(4) }),
   activity: makeNode({ id: idOf(6), node_type: 'activity' }),
+  template: makeNode({ id: idOf(8), node_type: 'template' }),
 };
 const index = buildTreeIndex(Object.values(parentOf));
 
@@ -43,6 +44,7 @@ const SPEC_ALLOWED: Record<NodeType, readonly NodeType[]> = {
   milestone: ['project'],
   task: ['milestone', 'project'],
   activity: [],
+  template: [],
 };
 const SPEC_PARENTLESS: Record<NodeType, boolean> = {
   vision: true,
@@ -51,6 +53,7 @@ const SPEC_PARENTLESS: Record<NodeType, boolean> = {
   milestone: false,
   task: true, // habit-spawned; I3 enforces the xor
   activity: true,
+  template: true,
 };
 
 describe('I1 matrix — every (child, parent) type pair', () => {
@@ -73,6 +76,16 @@ describe('I1 matrix — every (child, parent) type pair', () => {
   it('missing parent id is E_NOT_FOUND', () => {
     const verdict = validateNodeParent(index, 'task', idOf(999));
     expect(!verdict.ok && verdict.error.code).toBe('E_NOT_FOUND');
+  });
+});
+
+describe('templates', () => {
+  it('nothing turns into a template, and a template into nothing else', () => {
+    const { template, task, activity } = parentOf;
+    for (const [node, to] of [[template, 'task'], [template, 'vision'], [task, 'template'], [activity, 'template']] as const) {
+      const verdict = checkNodeRetype(index, { id: node.id, node_type: to });
+      expect(!verdict.ok && verdict.error.code).toBe('E_HIERARCHY');
+    }
   });
 });
 

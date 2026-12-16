@@ -204,6 +204,9 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
             habit_id:
               parentMode === 'same_as_trigger' ? trigger.node.habit_id : null,
             attributes: {},
+            ref_number: null, // the database numbers it on insert
+            template_id: null,
+            template_number: null,
           };
           spawnedProvenance.push({ id, rule_id: rule.id, slot: action.slot, rule_version: rule.rule_version, template_version: TEMPLATE_VERSION });
 

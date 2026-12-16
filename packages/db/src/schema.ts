@@ -112,11 +112,17 @@ export const nodes = pgTable(
     habit_id: uuid('habit_id'),
     // type-specific extras only; never queried fields
     attributes: jsonb('attributes').$type<JsonObject>().notNull().default({}),
+    // the number in a task's or a template's ID, given by a trigger (migration 0030)
+    ref_number: integer('ref_number'),
+    // the template a task was made from. Plain uuid (no FK), like habit_id.
+    template_id: uuid('template_id'),
+    // that template's ref_number, kept here so the task's ID outlives it (same trigger)
+    template_number: integer('template_number'),
   },
   (t) => [
     check(
       'nodes_node_type_check',
-      sql`${t.node_type} IN ('vision','roadmap','project','milestone','task','activity')`,
+      sql`${t.node_type} IN ('vision','roadmap','project','milestone','task','activity','template')`,
     ),
     check(
       'nodes_completion_disposition_check',
@@ -135,6 +141,13 @@ export const nodes = pgTable(
     uniqueIndex('nodes_one_personal_vision')
       .on(t.user_id)
       .where(sql`${t.attributes} @> '{"personal": true}'::jsonb AND ${t.node_type} = 'vision' AND ${t.deleted_at} IS NULL`),
+    // deleted rows count too: a number is never given out twice (migration 0030)
+    uniqueIndex('nodes_task_ref')
+      .on(t.user_id, t.ref_number)
+      .where(sql`${t.node_type} IN ('task','activity')`),
+    uniqueIndex('nodes_template_ref')
+      .on(t.user_id, t.ref_number)
+      .where(sql`${t.node_type} = 'template'`),
   ],
 );
 
@@ -818,6 +831,19 @@ export const command_field_versions = pgTable(
     hlc: text('hlc').notNull(),
   },
   (t) => [primaryKey({ columns: [t.table_name, t.row_id, t.field] })],
+);
+
+// --- REF COUNTERS (server-internal; never synced) -------------------------------------
+// The last number given out per account: one count for tasks (and inbox captures),
+// one for templates. Only the nodes_ref_number trigger (migration 0030) writes it.
+export const ref_counters = pgTable(
+  'ref_counters',
+  {
+    user_id: uuid('user_id').notNull(),
+    kind: text('kind').notNull(),
+    last: integer('last').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.user_id, t.kind] })],
 );
 
 // --- PUSH SUBSCRIPTIONS (server-internal; never synced) -------------------------------

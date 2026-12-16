@@ -21,6 +21,7 @@ import {
 
 import {
   childrenOf,
+  descendantsOf,
   initialSortOrder,
   sortOrderBetween,
   PROJECT_REOPENED_AT,
@@ -60,6 +61,8 @@ import {
 import { PROJECT_SIZES, reaches, readOutcomes, type ProjectSize } from '../roadmap-flow';
 import { AnchorPop } from './AnchorPop';
 import { ProjectEmblem } from './ProjectEmblem';
+import { CommitField, Field, hoursText, HoursInput, readHours, StepsField } from './ProjectFields';
+import { TemplateRef, templateSummary, type TemplateTools } from './TaskTemplates';
 import { dayText, monthCells, monthTitle, parseDay, shiftMonth } from './project-detail-dates';
 import { RunMark } from './RunMark';
 import { article, lower, useTerms, type Noun, type Terms, tr } from '../terms';
@@ -67,8 +70,8 @@ import { SearchPick, type SearchPickOption } from './SearchPick';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
 
-type SectionKey = 'about' | 'brief' | 'dates' | 'hours' | 'ms' | 'deps' | 'defs' | 'links';
-const SECTION_KEYS: readonly SectionKey[] = ['about', 'brief', 'dates', 'hours', 'ms', 'deps', 'defs', 'links'];
+type SectionKey = 'about' | 'brief' | 'dates' | 'hours' | 'ms' | 'deps' | 'defs' | 'tpl' | 'links';
+const SECTION_KEYS: readonly SectionKey[] = ['about', 'brief', 'dates', 'hours', 'ms', 'deps', 'defs', 'tpl', 'links'];
 /** Each section's name in the words of the language profile. */
 function sectionName(key: SectionKey, t: Terms): string {
   switch (key) {
@@ -86,172 +89,17 @@ function sectionName(key: SectionKey, t: Terms): string {
       return t.pd.deps;
     case 'defs':
       return t.pd.taskDefaults;
+    case 'tpl':
+      return 'Templates';
     case 'links':
       return t.pd.linksTags;
   }
 }
 const SIZE_NAME: Record<ProjectSize, string> = { S: 'Small', M: 'Medium', L: 'Large' };
 
-/** Does this browser grow a textarea to its text by itself (`field-sizing: content`)? */
-const sizesItself = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
-function fit(el: HTMLTextAreaElement | null) {
-  if (!el || sizesItself || typeof CSS === 'undefined') return;
-  el.style.height = 'auto';
-  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-}
-
 const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 /** "3 stories": a count in the profile's own word for the thing. */
 const count = (n: number, noun: Noun) => `${n} ${lower(n === 1 ? noun.one : noun.many)}`;
-
-/** Minutes → the hours text an hours field shows (one decimal at most). */
-function hoursText(minutes: number | null): string {
-  return minutes === null ? '' : String(Math.round((minutes / 60) * 10) / 10);
-}
-/** What was typed into an hours field, as minutes: null for blank, undefined for nonsense. */
-function readHours(text: string): number | null | undefined {
-  const t = text.trim().replace(',', '.').replace(/\s*h(ours?)?$/i, '');
-  if (t === '') return null;
-  const h = Number(t);
-  return Number.isFinite(h) && h > 0 ? Math.max(1, Math.round(h * 60)) : undefined;
-}
-
-/**
- * A text field that saves when it is left. It follows the stored value while it is
- * not being edited (a change from another device shows up) and never overwrites
- * what is being typed. Escape with unsaved text puts the stored value back and
- * keeps the card open; Escape on a clean field closes the card, as anywhere else.
- */
-function CommitField({
-  id,
-  value,
-  placeholder,
-  label,
-  multiline,
-  rows = 2,
-  className,
-  onCommit,
-}: {
-  id: string;
-  value: string;
-  placeholder?: string;
-  label: string;
-  multiline?: boolean;
-  rows?: number;
-  className: string;
-  onCommit: (next: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const editing = useRef(false);
-  const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!editing.current) setDraft(value);
-  }, [value]);
-  useLayoutEffect(() => fit(area.current), [draft]);
-
-  const commit = () => {
-    editing.current = false;
-    if (draft !== value) onCommit(draft);
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !multiline) {
-      e.preventDefault();
-      e.currentTarget.blur();
-    } else if (e.key === 'Escape' && draft !== value) {
-      e.stopPropagation();
-      setDraft(value);
-    }
-  };
-  const common = {
-    id,
-    'data-testid': id,
-    'aria-label': label,
-    className,
-    placeholder,
-    value: draft,
-    onFocus: () => {
-      editing.current = true;
-    },
-    onBlur: commit,
-    onKeyDown,
-  };
-  return multiline ? (
-    <textarea ref={area} {...common} rows={rows} onChange={(e) => setDraft(e.target.value)} />
-  ) : (
-    <input {...common} onChange={(e) => setDraft(e.target.value)} />
-  );
-}
-
-/** A field with its label over it. */
-function Field({ label, htmlFor, className, children }: { label: string; htmlFor?: string; className?: string; children: ReactNode }) {
-  return (
-    <div className={`px-pjf-fld${className ? ` ${className}` : ''}`}>
-      {htmlFor ? (
-        <label className="px-pjf-lab" htmlFor={htmlFor}>
-          {label}
-        </label>
-      ) : (
-        <span className="px-pjf-lab">{label}</span>
-      )}
-      {children}
-    </div>
-  );
-}
-
-/** An hours field ("12.5 hours") that saves when it is left; blank clears it. */
-function HoursInput({
-  id,
-  minutes,
-  label,
-  placeholder = '–',
-  onCommit,
-}: {
-  id: string;
-  minutes: number | null;
-  label: string;
-  placeholder?: string;
-  onCommit: (minutes: number | null) => void;
-}) {
-  const [text, setText] = useState(hoursText(minutes));
-  const editing = useRef(false);
-  useEffect(() => {
-    if (!editing.current) setText(hoursText(minutes));
-  }, [minutes]);
-  const save = () => {
-    editing.current = false;
-    const m = readHours(text);
-    if (m === undefined) {
-      setText(hoursText(minutes));
-      return;
-    }
-    if (m !== minutes) onCommit(m);
-  };
-  return (
-    <div className="px-pjf-inp px-pjf-inp--num">
-      <input
-        id={id}
-        data-testid={id}
-        aria-label={label}
-        inputMode="decimal"
-        placeholder={placeholder}
-        value={text}
-        onFocus={() => (editing.current = true)}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape' && text !== hoursText(minutes)) {
-            e.stopPropagation();
-            setText(hoursText(minutes));
-          }
-        }}
-      />
-      <span>hours</span>
-    </div>
-  );
-}
 
 /**
  * A date you can type ("22 Jan", "fri", "+2w") or pick. It shows the stored date
@@ -437,6 +285,8 @@ export interface ProjectDetailPanelProps {
   onSelectProject: (id: string) => void;
   onClose: () => void;
   onNavigate?: (href: string) => void;
+  /** Plan › Projects only: task templates, in a section of their own. */
+  templating?: TemplateTools;
 }
 
 export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
@@ -466,6 +316,7 @@ function ProjectDetailBody({
   onSelectProject,
   onClose,
   onNavigate,
+  templating,
 }: ProjectDetailPanelProps & { project: ProjectOverview }) {
   const [sec, setSec] = useState<SectionKey>('about');
   const [error, setError] = useState<string | null>(null);
@@ -473,7 +324,7 @@ function ProjectDetailBody({
   const hex = project.visionHex;
   const t = useTerms();
   const pd = t.pd;
-  const sections = SECTION_KEYS.map((key) => ({ key, name: sectionName(key, t) }));
+  const sections = SECTION_KEYS.filter((key) => key !== 'tpl' || templating).map((key) => ({ key, name: sectionName(key, t) }));
   const projectWord = lower(t.project.one);
   const taskWord = lower(t.task.one);
   const tasksWord = lower(t.task.many);
@@ -758,6 +609,7 @@ function ProjectDetailBody({
     ms: { text: project.milestones.length ? `${msReached} of ${project.milestones.length}` : '', bad: msLate },
     deps: { text: blockers ? pd.blocking(blockers) : links ? String(links) : '', bad: blockers > 0 },
     defs: { text: defaultsSet ? `${defaultsSet} set` : '' },
+    tpl: { text: templating?.templates.length ? String(templating.templates.length) : '' },
     links: {
       text: project.details.links.length + project.details.tags.length ? String(project.details.links.length + project.details.tags.length) : '',
     },
@@ -1253,14 +1105,6 @@ function ProjectDetailBody({
     </>
   );
 
-  const [stepDraft, setStepDraft] = useState('');
-  function addStep(e: FormEvent) {
-    e.preventDefault();
-    const t = stepDraft.trim();
-    if (!t) return;
-    patchTaskDefaults((cur) => ({ steps: [...cur.steps, t] }));
-    setStepDraft('');
-  }
   const defaults = (
     <div className="px-pjf-defs" data-testid="pj-task-defaults">
       <p className="px-pjf-hint px-pjf-hint--top">
@@ -1298,60 +1142,94 @@ function ProjectDetailBody({
           onCommit={(v) => patchTaskDefaults({ description: v.trimEnd() })}
         />
       </Field>
-      <Field label={pd.steps}>
-        {d.steps.length > 0 && (
-          <ol className="px-pjf-lis" data-testid="pj-default-steps">
-            {d.steps.map((s, i) => (
-              <li key={`${i}:${s}`} className="px-pjf-li">
-                <span className="px-pjf-num">{i + 1}</span>
-                <CommitField
-                  id={`pj-default-step-${i}`}
-                  label={`Default step ${i + 1}`}
-                  className="px-pjf-bare"
-                  value={s}
-                  onCommit={(t) => {
-                    const clean = t.trim();
-                    patchTaskDefaults((cur) => ({
-                      steps: clean ? cur.steps.map((x, j) => (j === i ? clean : x)) : cur.steps.filter((_, j) => j !== i),
-                    }));
-                  }}
-                />
-                <button
-                  type="button"
-                  className="px-pjf-ib px-pjf-rv"
-                  aria-label={`Remove default step ${s}`}
-                  onClick={() => patchTaskDefaults((cur) => ({ steps: cur.steps.filter((_, j) => j !== i) }))}
-                >
-                  <Ic name="x" />
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-        <form className="px-pjf-li px-pjf-li--add" onSubmit={addStep}>
-          <Ic name="plus" />
-          <input
-            id="pj-default-step-new"
-            className="px-pjf-bare"
-            data-testid="pj-default-step-new"
-            aria-label="Add a default step"
-            placeholder={d.steps.length ? `Add to ${lower(pd.steps)}` : `${pd.steps}: set per ${taskWord}`}
-            value={stepDraft}
-            onChange={(e) => setStepDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && stepDraft !== '') {
-                e.stopPropagation();
-                setStepDraft('');
-              }
-            }}
+      <StepsField
+        idPrefix="pj-default-step"
+        label={pd.steps}
+        itemLabel="Default step"
+        blank={`${pd.steps}: set per ${taskWord}`}
+        steps={d.steps}
+        onChange={(change) => patchTaskDefaults((cur) => ({ steps: change(cur.steps) }))}
+      />
+    </div>
+  );
+
+  // ── task templates: add one of them here, or keep one of this project's tasks as one ──
+  const [tplNote, setTplNote] = useState<string | null>(null);
+  const ownTasks = useMemo(
+    () =>
+      templating
+        ? descendantsOf(tree, project.id)
+            .filter((n) => n.node_type === 'task')
+            .map((n) => ({ id: n.id, label: n.title || tr('Untitled task') }))
+        : [],
+    [templating, tree, project.id],
+  );
+  const templates = templating && (
+    <div className="px-pjf-defs" data-testid="pj-templates">
+      <p className="px-pjf-hint px-pjf-hint--top">
+        {tr('A template is a task kept to be made again, in any project. Tasks made from the same one share the first part of their ID.')}
+      </p>
+      {done ? (
+        <p className="px-pjf-hint">{tr('This project is finished. Reopen it to add tasks.')}</p>
+      ) : (
+        templating.templates.length > 0 && (
+          <Field label={`Add ${article(taskWord)} from`}>
+            <ul className="px-pjf-lis">
+              {templating.templates.map((x) => (
+                <li key={x.id} className="px-pjf-li px-tpl-li">
+                  <TemplateRef template={x} />
+                  <button type="button" className="px-pjf-dep" title="Edit this template" onClick={() => templating.manage(x.id)}>
+                    {x.title}
+                  </button>
+                  <span className="px-pjf-dim">{templateSummary(x)}</span>
+                  <button
+                    type="button"
+                    className="px-btn px-btn--sm"
+                    data-testid={`pj-tpl-add-${x.id}`}
+                    onClick={() =>
+                      run(async () => {
+                        setTplNote(null);
+                        await templating.add(x.id, project.id);
+                        setTplNote(`Added “${x.title}”`);
+                      })
+                    }
+                  >
+                    <Ic name="plus" /> Add
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Field>
+        )
+      )}
+      <Field label={`Keep one of its ${tasksWord}`}>
+        <div className="px-pjf-pick">
+          <SearchPick
+            options={ownTasks}
+            placeholder={tr('Save a task as a template')}
+            label={tr('Save a task as a template')}
+            testId="pj-tpl-save"
+            nothing={tr('No tasks yet')}
+            onPick={(id) =>
+              run(async () => {
+                setTplNote(null);
+                await templating.save(id);
+                setTplNote(`Saved “${ownTasks.find((o) => o.id === id)?.label ?? ''}” as a template`);
+              })
+            }
           />
-          {stepDraft.trim() !== '' && (
-            <button type="submit" className="px-btn px-btn--sm px-btn--primary" data-testid="pj-default-step-add">
-              Add
-            </button>
-          )}
-        </form>
+        </div>
       </Field>
+      <div className="px-tpl-foot">
+        <button type="button" className="px-pjf-lnk" data-testid="pj-tpl-manage" onClick={() => templating.manage()}>
+          {templating.templates.length ? 'Manage templates' : 'Make a template'}
+        </button>
+        {tplNote && (
+          <p className="px-tpl-added" role="status" data-testid="pj-tpl-note">
+            <Ic name="check" /> {tplNote}
+          </p>
+        )}
+      </div>
     </div>
   );
 
@@ -1431,6 +1309,7 @@ function ProjectDetailBody({
     ms: milestones,
     deps,
     defs: defaults,
+    tpl: templates,
     links: linksAndTags,
   };
 

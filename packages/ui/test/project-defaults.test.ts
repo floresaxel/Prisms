@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { defaultCommandMeta, type OverlayEffect } from '@prisms/core';
+import { buildTreeIndex, defaultCommandMeta, type OverlayEffect } from '@prisms/core';
 
 import { createCommands, type CommandContext } from '../src/powersync/commands';
+import { readTaskTemplate, taskTemplatesOf } from '../src/task-templates';
 import type { OverlayStore, PendingCommand } from '../src/powersync/overlay-store';
 import {
   applyTaskDefaults,
@@ -105,7 +106,7 @@ const node = (id: string, parent: string | null, type: string, attributes: Recor
   ...extra,
 });
 
-function storeWith(nodes: Record<string, unknown>[]) {
+function storeWith(nodes: Record<string, unknown>[], steps: Record<string, unknown>[] = []) {
   const commands: PendingCommand[] = [];
   const effects: OverlayEffect[] = [];
   const store: OverlayStore = {
@@ -121,7 +122,7 @@ function storeWith(nodes: Record<string, unknown>[]) {
       return effects.filter((e) => e.table === table);
     },
     async replicaRows(table) {
-      return table === 'nodes' ? nodes : [];
+      return table === 'nodes' ? nodes : table === 'task_steps' ? steps : [];
     },
     async markApplied() {},
     async reconcileConfirmed() {
@@ -214,5 +215,79 @@ describe('createTask takes its project’s defaults', () => {
     const { store, commands } = storeWith(nodes);
     await createCommands(store, ctx, deps()).promoteActivity(CAPTURE, { parentId: PROJECT });
     expect(commands.map((c) => c.name)).toEqual(['activity.promote', 'node.set_attributes', 'step.add', 'step.add']);
+  });
+});
+
+describe('task templates', () => {
+  const TEMPLATE = '77777777-7777-7777-8777-777777777777';
+  const template = (attributes: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    node(TEMPLATE, null, 'template', attributes, { title: 'Weekly report', sort_order: 'a5', ref_number: 3, ...extra });
+  const step = (id: string, title: string, sort_order: string, extra: Record<string, unknown> = {}) => ({ id, task_id: TASK, title, done: 1, sort_order, ...extra });
+
+  it('saving a task keeps its name, duration, details, location and steps, and nothing else', async () => {
+    const task = node(TASK, PROJECT, 'task', { location: 'Desk', color: 'teal' }, { title: 'Report', description: 'Numbers first', estimate_minutes: 45, due_date: '2026-12-20', ref_number: 12 });
+    const { store, commands } = storeWith([...tree(), template(), task], [step('s2', 'Send', 'a2'), step('s1', 'Draft', 'a1'), step('s0', 'Gone', 'a0', { deleted_at: 'x' }), step('sx', 'Not its', 'a0', { task_id: PLAIN })]);
+    const id = await createCommands(store, ctx, deps()).saveTaskAsTemplate(TASK);
+    expect(commands.map((c) => c.name)).toEqual(['node.create']);
+    const payload = commands[0]!.payload as Record<string, unknown>;
+    expect(payload).toEqual({
+      id,
+      node_type: 'template',
+      title: 'Report',
+      sort_order: payload['sort_order'],
+      estimate_minutes: 45,
+      description: 'Numbers first',
+      attributes: { task_defaults: { location: 'Desk', steps: ['Draft', 'Send'] } },
+    });
+    expect((payload['sort_order'] as string) > 'a5').toBe(true); // after the ones already there
+  });
+
+  it('a task from a template takes what it holds, goes last, and says where it is from', async () => {
+    const last = node(TASK, PLAIN, 'task', {}, { sort_order: 'a7' });
+    const { store, commands } = storeWith([...tree(), last, template({ task_defaults: { location: 'Desk', steps: ['Draft', 'Send'] } }, { estimate_minutes: 30, description: 'How' })]);
+    await createCommands(store, ctx, deps()).addFromTemplate(TEMPLATE, PLAIN);
+    expect(commands.map((c) => c.name)).toEqual(['node.create', 'step.add', 'step.add']);
+    expect(commands[0]!.payload).toMatchObject({
+      node_type: 'task',
+      parent_id: PLAIN,
+      title: 'Weekly report',
+      estimate_minutes: 30,
+      description: 'How',
+      attributes: { location: 'Desk' },
+      template_id: TEMPLATE,
+    });
+    expect((commands[0]!.payload as { sort_order: string }).sort_order > 'a7').toBe(true);
+    expect(commands.slice(1).map((c) => (c.payload as { title: string }).title)).toEqual(['Draft', 'Send']);
+  });
+
+  it('what the template leaves blank, the project’s defaults fill', async () => {
+    const { store, commands } = storeWith([...tree(), template({ task_defaults: { location: 'Desk' } })]);
+    await createCommands(store, ctx, deps()).addFromTemplate(TEMPLATE, PROJECT);
+    expect(commands[0]!.payload).toMatchObject({ estimate_minutes: 90, description: 'Checklist below', attributes: { location: 'Desk' } });
+    expect(commands.slice(1).map((c) => (c.payload as { title: string }).title)).toEqual(['Draft', 'Review']);
+  });
+
+  it('two quick edits build on each other', async () => {
+    const { store, commands } = storeWith([...tree(), template({ task_defaults: { steps: ['Draft'] } })]);
+    const c = createCommands(store, ctx, deps());
+    await Promise.all([
+      c.patchTemplate(TEMPLATE, (cur) => ({ steps: [...cur.steps, 'Send'] })),
+      c.patchTemplate(TEMPLATE, (cur) => ({ steps: [...cur.steps, 'File'] })),
+      c.patchTemplate(TEMPLATE, () => ({ location: 'Desk' })),
+    ]);
+    expect(commands.at(-1)!.payload).toEqual({ id: TEMPLATE, attributes: { task_defaults: { location: 'Desk', steps: ['Draft', 'Send', 'File'] } } });
+  });
+
+  it('a template that is gone makes nothing', async () => {
+    const { store, commands } = storeWith([...tree(), template({}, { deleted_at: '2026-12-01T00:00:00.000Z' })]);
+    await expect(createCommands(store, ctx, deps()).addFromTemplate(TEMPLATE, PROJECT)).rejects.toThrow(/no longer/);
+    expect(commands).toEqual([]);
+  });
+
+  it('lists live templates in the order they were made, with their number', () => {
+    const rows = [template({}, { id: 'b', sort_order: 'a2', ref_number: null }), template({}, { id: 'a', sort_order: 'a1' }), node(TASK, PROJECT, 'task')];
+    const list = taskTemplatesOf(buildTreeIndex(rows as never));
+    expect(list.map((x) => [x.id, x.ref])).toEqual([['a', 'T3'], ['b', null]]);
+    expect(readTaskTemplate(rows[0] as never)).toMatchObject({ estimateMinutes: null, location: '', steps: [] });
   });
 });

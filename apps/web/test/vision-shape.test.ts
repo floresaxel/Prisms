@@ -226,7 +226,7 @@ const mkNode = (id: number, node_type: Node['node_type'], title: string, parent_
   estimate_minutes: null,
   completed_at: null,
   completion_disposition: null,
-  completed_in_block_id: null,
+  completed_in_block_id: null, ref_number: null, template_id: null, template_number: null,
   habit_id: null,
   attributes: {},
   ...extra,

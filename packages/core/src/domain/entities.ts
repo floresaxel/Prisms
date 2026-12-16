@@ -85,6 +85,8 @@ export const NODE_TYPES = [
   'milestone',
   'task',
   'activity',
+  /** A reusable task blueprint (Plan › Projects). Parentless, and never a task itself. */
+  'template',
 ] as const;
 export const nodeTypeSchema = z.enum(NODE_TYPES);
 export type NodeType = z.infer<typeof nodeTypeSchema>;
@@ -114,6 +116,17 @@ export const nodeSchema = z.strictObject({
   /** Task spawned by a habit occurrence; XOR parent rule is invariant I3. */
   habit_id: uuidSchema.nullable(),
   attributes: jsonObjectSchema,
+  /**
+   * The number people see (domain/task-ref.ts): tasks and inbox captures count up
+   * together per account, templates on their own. Given by the database on insert
+   * (migration 0030) and never changed or reused; NULL on other types, and on a
+   * row this device made that has not synced yet.
+   */
+  ref_number: z.number().int().nullable(),
+  /** The template a task was made from; it may since have been deleted. */
+  template_id: uuidSchema.nullable(),
+  /** That template's own `ref_number`, kept on the task so its ID outlives the template. */
+  template_number: z.number().int().nullable(),
 });
 export type Node = z.infer<typeof nodeSchema>;
 

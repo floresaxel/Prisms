@@ -187,7 +187,7 @@ describe('the Shape card', () => {
       id: u(id), user_id: u(0), created_at: T0, updated_at: T0, deleted_at: null, ...SYNC_ROW_DEFAULTS,
       parent_id, node_type, title, description: '', sort_order: `a${id}`,
       start_date: null, due_date: null, estimate_minutes: node_type === 'task' ? 60 : null,
-      completed_at: null, completion_disposition: null, completed_in_block_id: null, habit_id: null, attributes: {},
+      completed_at: null, completion_disposition: null, completed_in_block_id: null, ref_number: null, template_id: null, template_number: null, habit_id: null, attributes: {},
     });
     const v = mk(1, 'vision', 'V', null);
     const r = mk(2, 'roadmap', 'R1', v.id);
@@ -223,7 +223,7 @@ describe('the Shape card', () => {
       id: u(id), user_id: u(0), created_at: T0, updated_at: T0, deleted_at: null, ...SYNC_ROW_DEFAULTS,
       parent_id, node_type, title, description: '', sort_order: `a${id}`,
       start_date: null, due_date: null, estimate_minutes: node_type === 'task' ? 60 : null,
-      completed_at: null, completion_disposition: null, completed_in_block_id: null, habit_id: null, attributes: {}, ...extra,
+      completed_at: null, completion_disposition: null, completed_in_block_id: null, ref_number: null, template_id: null, template_number: null, habit_id: null, attributes: {}, ...extra,
     });
     const v = mk(1, 'vision', 'Ship book', null);
     const r1 = mk(2, 'roadmap', 'Traditional', v.id, { attributes: { or_group_id: 'g1' } });

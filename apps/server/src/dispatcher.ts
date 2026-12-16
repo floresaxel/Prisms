@@ -636,6 +636,9 @@ export function createDispatcher(
           habit_id: p.habit_id ?? null,
           // only the account itself makes the Personal vision (migration 0029)
           attributes: withPersonalMark(p.attributes ?? {}, false),
+          // ref_number and template_number are the database's to give (migration 0030),
+          // which also drops a template_id that is not a template of this account
+          template_id: p.node_type === 'task' ? (p.template_id ?? null) : null,
           ...born,
         });
         rec('nodes', p.id, 'insert');

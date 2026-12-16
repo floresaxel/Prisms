@@ -22,6 +22,10 @@ const nodes = new Table({
   completed_in_block_id: column.text,
   habit_id: column.text,
   attributes: column.text,
+  // the numbers in a task's ID, and the template it came from (core domain/task-ref.ts)
+  ref_number: column.integer,
+  template_id: column.text,
+  template_number: column.integer,
   // §7.8 provenance (server-assigned, streamed via SELECT *) — surfaced so the
   // UI can answer "why does this exist?" for tasks (M9). Absent on legacy rows
   // → the mapper defaults source_kind='legacy' ("origin unknown").

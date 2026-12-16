@@ -104,7 +104,7 @@ describe('offline-instant: the footer updates with no write code', () => {
     canonicalTask('t1', 'Ship the thing');
     expect(await dayLog(DAY)).toBeNull(); // nothing done yet, nothing scheduled
 
-    await offline('node.check_off', { id: 't1', completed_at: `${DAY}T18:00:00.000Z`, completed_in_block_id: null }, 'hlc1');
+    await offline('node.check_off', { id: 't1', completed_at: `${DAY}T18:00:00.000Z`, completed_in_block_id: null, ref_number: null, template_id: null, template_number: null }, 'hlc1');
     const done = await dayLog(DAY);
     expect(done!.completed.map((c) => c.title)).toEqual(['Ship the thing']);
     expect(done!.completed[0]!.planned).toBe(false);

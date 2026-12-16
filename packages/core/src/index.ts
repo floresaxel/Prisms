@@ -30,6 +30,7 @@ export * from './domain/result';
 export * from './domain/primitives';
 export * from './domain/entities';
 export * from './domain/ids';
+export * from './domain/task-ref';
 export * from './time/instant';
 export * from './time/dates';
 export * from './time/clock';

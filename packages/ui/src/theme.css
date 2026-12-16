@@ -5101,6 +5101,9 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 /* --- TaskDetail universal pin + row pinned badge ------------------------------ */
 .px-td-kicker-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .px-td-kicker-acts > .px-td-x { margin-left: 0; }
+/* a task's ID ("#143", "#T3-144") and a template's ("T3"): there to be read off, never in the way */
+.px-ref { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: .01em; color: var(--px-faint); white-space: nowrap; user-select: all; }
+.px-td-kicker-acts > .px-ref { margin-right: 4px; }
 .px-td-pin {
   width: 26px; height: 26px; border-radius: 6px;
   display: grid; place-items: center;
@@ -5763,6 +5766,34 @@ button.px-pjf-kind:hover { background: #e5e9ef; color: var(--px-text); }
 .px-pjf-tag-in:focus { width: 130px; background: var(--px-surface-2); }
 .px-pjf-tag-in::placeholder { color: var(--px-faint); }
 
+/* task templates (TaskTemplates.tsx): the project card's two columns, a template to a row on the left */
+.px-tpl .px-tpl-navw { flex: 0 1 auto; min-height: 0; }
+.px-tpl .px-pjf-side nav { gap: 1px; }
+.px-tpl .px-tpl-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.px-tpl .px-pjf-side nav .px-ref { flex: none; user-select: none; }
+.px-tpl .px-pjf-side nav button { flex: none; width: 100%; }
+.px-tpl-new { display: flex; align-items: center; gap: 8px; flex: none; height: 36px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 14px; color: var(--px-text-dim); text-align: left; cursor: pointer; }
+.px-tpl-new .px-ic { width: 14px; height: 14px; }
+.px-tpl-new:hover { background: #eaedf2; color: var(--px-text); }
+.px-tpl-new[aria-pressed='true'] { background: var(--px-surface); color: var(--px-text); font-weight: 550; box-shadow: 0 1px 2px rgba(14, 23, 38, .08), 0 0 0 1px rgba(14, 23, 38, .04); }
+.px-tpl .px-pjf-k .px-ref { margin-left: 8px; padding-top: 4px; font-size: 13px; }
+.px-tpl-added { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13px; color: var(--px-green); }
+.px-tpl-added > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-pjf-k .px-tpl-added { max-width: 220px; margin-right: 10px; }
+.px-tpl-added .px-ic { flex: none; width: 13px; height: 13px; }
+.px-tpl-ask { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--px-text-dim); }
+.px-tpl-foot { display: flex; align-items: center; gap: 16px; min-height: 20px; font-size: 13.5px; }
+.px-pjf .px-pjf-lnk .px-ic { width: 13px; height: 13px; }
+.px-pjf-foot > .px-pjf-lnk { font-size: 13px; }
+.px-pjf .px-tpl-li { margin-right: -8px; padding-right: 6px; }
+.px-pjf .px-tpl-li .px-btn { display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--px-text-dim); }
+.px-pjf .px-tpl-li .px-btn:hover, .px-pjf .px-tpl-li .px-btn:focus-visible { background: #e5e9ef; color: var(--px-text); }
+.px-pjf .px-tpl-li .px-btn .px-ic { width: 12px; height: 12px; }
+.px-tpl-opts { max-height: 272px; }
+.px-tpl-pop .px-pjf-opt > span:first-child { flex: 1 1 auto; min-width: 0; }
+.px-tpl-pop .px-pjf-opt > .px-ref { flex: none; user-select: none; }
+.px-tpl-none { margin: 0; padding: 6px 8px; font-size: 13px; line-height: 1.5; color: var(--px-text-dim); }
+
 /* hours, as four bars on one scale */
 .px-pjf-bars { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
 .px-pjf-bar { display: grid; grid-template-columns: 124px 1fr 64px; align-items: center; gap: 14px; font-size: 13.5px; color: var(--px-text-dim); }
@@ -6338,6 +6369,17 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-pj-task .px-pj-pill { height: 20px; padding: 0 8px; font-size: 11.5px; }
 .px-pj-task-links { gap: 10px; font-size: 11.5px; color: var(--px-faint); }
 .px-pj-tasks-empty { margin: 0; padding: 4px 0 8px 44px; font-size: 12.5px; color: var(--px-faint); }
+/* templates: "save as template" at the end of a task's row (quiet until the row is pointed at), "add from template" under them */
+.px-pj-tasks--tpl { grid-template-columns: 13px minmax(0, 1fr) repeat(5, auto); }
+.px-pj-task-tpl { opacity: 0; transition: opacity .12s; }
+.px-pj-task:hover .px-pj-task-tpl, .px-pj-task-tpl:focus-visible, .px-pj-task-tpl--saved, .px-pj-task-tpl--bad { opacity: 1; }
+.px-pj-task-tpl--saved { color: var(--px-green); }
+.px-pj-task-tpl--bad { color: var(--px-red); }
+@media (hover: none) { .px-pj-task-tpl { opacity: 1; } }
+.px-pj-tasks-foot { display: flex; align-items: center; gap: 10px; padding: 0 12px 10px 60px; }
+.px-pj-ol .px-pj-tasks-foot { padding: 0 0 8px 51px; }
+.px-pj-tasks-foot .px-btn { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; font-size: 12.5px; color: var(--px-text-dim); }
+.px-pj-tasks-foot .px-btn .px-ic { width: 13px; height: 13px; }
 .px-pj-ol .px-pj-tasks-empty { padding-left: 35px; }
 .px-pj-td-rm { display: inline-flex; align-items: center; gap: 7px; }
 .px-pj-td-wait { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
