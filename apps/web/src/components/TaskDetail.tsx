@@ -625,7 +625,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const trail = ancestorsOf(facts.tree, node.id).reverse();
   const project = trail.find((n) => n.node_type === 'project') ?? null;
   const status = isTask ? taskStatus(node, facts, asEpochMillis(Date.now())) : null;
-  const kind = isCapture ? 'Unassigned capture' : node.habit_id !== null ? tr('Habit task') : tr('Task');
+  const kind = isCapture ? 'Unassigned' : node.habit_id !== null ? tr('Habit task') : tr('Task');
 
   // ── title ──
   const title = useDraft(node.title);
@@ -1163,7 +1163,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
         value={current}
         onChange={choose}
         labelOf={label}
-        placeholder={tr('Unassigned — not in a project yet')}
+        placeholder={tr('Assign to project')}
         newProject={newProjectFor(facts.tree, commands)}
       />
     </Token>
