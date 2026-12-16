@@ -73,6 +73,8 @@ import {
   buildFlow,
   CAP_INSET,
   CAP_SHAPE,
+  capFrac,
+  outcomeGap,
   chevronsAlong,
   curve,
   decisionLines,
@@ -104,8 +106,10 @@ import {
   type FlowDecor,
   type FlowLayout,
   type FlowModel,
+  type FlowCap,
   type FlowOutcome,
   type FreeLayout,
+  type OutcomeDriver,
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
@@ -200,6 +204,13 @@ const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
 /** What an outcome on the board traces as, under the pointer (`data-trace`): never a node id. */
 const OUTCOME_TRACE = 'outcome:';
 const plural = (n: number, w: string) => tr(`${n} ${w}${n === 1 ? '' : 's'}`);
+/** An outcome cap's second line: what delivers it, and how far along that is. */
+function capMeta(c: Pick<FlowCap, 'count' | 'done' | 'driver'>): string {
+  const projects = c.count ? `${c.done} of ${c.count} done` : '';
+  if (!c.driver) return projects || 'Nothing delivers this';
+  const head = c.driver.achieved ? `${c.driver.title} achieved` : `Waits on ${c.driver.title}`;
+  return projects ? `${head} · ${projects}` : head;
+}
 const kindLabel = (k: LinkKind, side: 'after' | 'unlocks') => (k === 'SS' ? 'start together' : side === 'after' ? 'finish → start' : 'then starts');
 
 /** Where `pentagonPath` (circumradius 1, centred) lands in the door's viewBox: over
@@ -291,6 +302,9 @@ export function RoadmapFlow({
   renderView,
   logged,
   notice,
+  drivers,
+  loopIds,
+  onOpenVision,
 }: {
   model: RoadmapModel;
   roadmap: Node;
@@ -320,9 +334,16 @@ export function RoadmapFlow({
   logged?: ReadonlyMap<string, number>;
   /** An island under the top-left one: where this roadmap stands (an alternate, archived), with what to do about it. */
   notice?: ReactNode;
+  /** Every vision an outcome can wait on (vision-achieved: `visionDrivers`): its title and whether it is achieved. */
+  drivers?: ReadonlyMap<string, OutcomeDriver>;
+  /** Visions an outcome here can't wait on: this one, and those already waiting on it. */
+  loopIds?: ReadonlySet<string>;
+  /** Opens another vision's roadmap (the one a vision-driven outcome waits on). */
+  onOpenVision?: (visionId: string) => void;
 }) {
   const outcomes = useMemo(() => readOutcomes(roadmap.attributes), [roadmap.attributes]);
-  const flow = useMemo(() => buildFlow(model, outcomes), [model, outcomes]);
+  const driverMap = useMemo(() => drivers ?? new Map<string, OutcomeDriver>(), [drivers]);
+  const flow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, 0, driverMap), [model, outcomes, driverMap]);
 
   // Structured's cards open in place: which ones is remembered per roadmap on this device.
   const openable = useMemo(() => openableIds(model), [model]);
@@ -343,7 +364,7 @@ export function RoadmapFlow({
   // Its width at 100% without the details sheet: Structured spreads to it, so the vision stands at
   // the right edge on a regular view and nothing re-lays out when the sheet opens or you zoom.
   const fullW = room.w + room.pr - Math.min(room.pr, 24);
-  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness, fullW), [model, outcomes, openModel, openness, fullW]);
+  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness, fullW, driverMap), [model, outcomes, openModel, openness, fullW, driverMap]);
 
   const [storedView, setViewState] = useState<RoadmapView>(() => readRoadmapView(true));
   const view: RoadmapView = renderView ? storedView : 'flow';
@@ -519,7 +540,7 @@ export function RoadmapFlow({
   }, [layouts, pending, flow]);
   // Free flow's untouched cards sit near where Structured shows them, so its columns spread
   // with the canvas the same way; every card closed, as free flow draws them.
-  const wideFlow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, fullW), [model, outcomes, fullW]);
+  const wideFlow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, fullW, driverMap), [model, outcomes, fullW, driverMap]);
   const free = useMemo(() => freeLayout(wideFlow, saved), [wideFlow, saved]);
 
   /**
@@ -2199,7 +2220,7 @@ export function RoadmapFlow({
             <div className="px-rf-step-h" style={{ left: capX, top: 14 - offY }}>
               {tr('Outcomes')}
               <span>
-                {flow.caps.filter((c) => c.count > 0 && c.done === c.count).length} of {flow.caps.length} true
+                {flow.caps.filter((c) => c.met).length} of {flow.caps.length} true
               </span>
             </div>
           )}
@@ -2210,7 +2231,8 @@ export function RoadmapFlow({
               className={[
                 'px-rf-cap',
                 sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
-                c.count === 0 && 'px-rf-cap--warn',
+                outcomeGap(c) && 'px-rf-cap--warn',
+                c.driver && 'px-rf-cap--driven',
                 sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
                 toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
                 ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id) || (trace && !trace.outcomes.has(c.outcome.id))) && 'px-rf-cap--dim',
@@ -2220,6 +2242,8 @@ export function RoadmapFlow({
                 .join(' ')}
               data-testid={`rf-cap-${c.outcome.id}`}
               data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
+              data-met={c.met || undefined}
+              data-driven={c.driver?.visionId}
               data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
               style={{ left: c.x + dx, top: c.y }}
               onClick={() => {
@@ -2233,8 +2257,11 @@ export function RoadmapFlow({
               </svg>
               <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || tr('Untitled outcome')}</span>
               <span className="px-rf-cap-meta">
-                {c.count === 0 && <Warn size={11} />}
-                {c.count ? `${c.done} of ${c.count} done` : 'Nothing delivers this'}
+                {outcomeGap(c) && <Warn size={11} />}
+                {c.driver && <VisionDoor size={11} />}
+                <span className="px-rf-cap-metat" title={c.driver ? capMeta(c) : undefined}>
+                  {capMeta(c)}
+                </span>
               </span>
             </button>
           ))}
@@ -2348,12 +2375,12 @@ export function RoadmapFlow({
                   <button
                     key={`ghost-${c.outcome.id}`}
                     type="button"
-                    className="px-rf-ghost"
+                    className={`px-rf-ghost${c.driver ? ' px-rf-ghost--quiet' : ''}`}
                     data-testid={`rf-ghost-${c.outcome.id}`}
                     style={{ left: S.X0, top: c.y, width: sflow.pitch + S.W }}
                     onClick={() => void addProject({ outcomeId: c.outcome.id })}
                   >
-                    <Ic name="plus" /> {tr('Add the first project for this outcome')}
+                    <Ic name="plus" /> {c.driver ? tr('Add a project for this outcome too (optional)') : tr('Add the first project for this outcome')}
                   </button>
                 ))}
               {sflow.cards.map((c) => (
@@ -2459,7 +2486,8 @@ export function RoadmapFlow({
       const members = flow.cards.filter((c) => c.outcomeId === o.id);
       const still = frozen ? members.filter((c) => !frozen.ids.includes(c.id)) : members;
       const box = members.length === 0 ? emptyBox(liveEmpty.get(o.id) ?? { x: F.X0, y: 40 }) : boxOf((still.length ? still : members).map((c) => live.get(c.id)!))!;
-      return { o, box, empty: members.length === 0, count: members.length, done: members.filter((c) => c.state === 'done').length };
+      const driver = flow.caps.find((c) => c.outcome.id === o.id)?.driver ?? null;
+      return { o, box, empty: members.length === 0, count: members.length, done: members.filter((c) => c.state === 'done').length, driver };
     });
     let chip: { x: number; y: number; link: RoadmapLink } | null = null;
     const links = flow.links
@@ -2483,7 +2511,7 @@ export function RoadmapFlow({
         if (sx > vx - 56) return [];
         // one continuous line with chevrons riding it, as Structured draws a project into its outcome
         const chev = chevronsAlong([sx, sy, sx + 40, sy, vx - 48, y, vx - 8, y]);
-        return [{ key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${vx - 48} ${y}, ${vx - 8} ${y}`, head: `M ${vx - 1} ${y} L ${vx - 8} ${y - 4.5} L ${vx - 8} ${y + 4.5} Z`, warn: g.empty, crit: flow.crit.outcomes.has(g.o.id) }];
+        return [{ key: `v-${g.o.id}`, chev, d: `M ${sx} ${sy} C ${sx + 40} ${sy}, ${vx - 48} ${y}, ${vx - 8} ${y}`, head: `M ${vx - 1} ${y} L ${vx - 8} ${y - 4.5} L ${vx - 8} ${y + 4.5} Z`, warn: outcomeGap(g), crit: flow.crit.outcomes.has(g.o.id) }];
       });
     let preview: { d: string; head: string } | null = null;
     const toGroup = d && d.kind === 'flink' && d.moved && d.outcome ? groups.find((g) => g.o.id === d.outcome) : undefined;
@@ -2578,7 +2606,7 @@ export function RoadmapFlow({
                   <div
                     key={g.o.id}
                     data-crit={flow.crit.outcomes.has(g.o.id) || undefined}
-                    className={['px-rf-group', g.empty && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim', liftG === g.o.id && 'px-rf-group--lift', settle?.oid === g.o.id && 'px-rf-group--settle', settle?.oid === g.o.id && settle.absorbed.length > 0 && 'px-rf-group--ripple', 'px-glass'].filter(Boolean).join(' ')}
+                    className={['px-rf-group', outcomeGap(g) && 'px-rf-group--empty', flow.crit.outcomes.has(g.o.id) && 'px-rf-group--crit', isSel && 'px-rf-group--sel', (frozen?.over === g.o.id || toGroup?.o.id === g.o.id) && 'px-rf-group--drop', dim && 'px-rf-group--dim', liftG === g.o.id && 'px-rf-group--lift', settle?.oid === g.o.id && 'px-rf-group--settle', settle?.oid === g.o.id && settle.absorbed.length > 0 && 'px-rf-group--ripple', 'px-glass'].filter(Boolean).join(' ')}
                     ref={glassRef}
                     data-testid={`rf-group-${g.o.id}`}
                     style={{ left: g.box.x, top: g.box.y, width: g.box.w, height: g.box.h }}
@@ -2602,10 +2630,16 @@ export function RoadmapFlow({
                         </svg>
                         <span>{g.o.name || tr('Outcome')}</span>
                         {g.o.statement && <span className="px-rf-group-t">· {g.o.statement}</span>}
+                        {g.driver && (
+                          <span className="px-rf-group-v" data-testid={`rf-group-driver-${g.o.id}`} data-met={g.driver.achieved || undefined} title={capMeta(g)}>
+                            <VisionDoor size={10} />
+                            {g.driver.title}
+                          </span>
+                        )}
                         <span className="px-rf-group-n">{g.count ? `${g.done}/${g.count}` : ''}</span>
                       </button>
                     )}
-                    {g.empty && (
+                    {outcomeGap(g) && (
                       <span className="px-rf-group-empty">
                         <Warn /> {tr('Nothing delivers this yet. Drop projects here.')}
                       </span>
@@ -2793,7 +2827,7 @@ export function RoadmapFlow({
     { s: 'ready', n: flow.cards.filter((c) => c.state === 'ready').length, label: 'ready' },
     { s: 'wait', n: flow.cards.filter((c) => c.state === 'wait').length, label: 'waiting' },
   ];
-  const truth = flow.caps.filter((c) => c.count > 0 && c.done === c.count).length;
+  const truth = flow.caps.filter((c) => c.met).length;
   const sheetOpen = multiOn || sel.kind !== 'none';
   // While the sheet slides shut it keeps showing what it showed, rather than going blank first.
   const lastSheet = useRef<{ sel: Sel; multi: string[] }>({ sel: { kind: 'roadmap' }, multi: [] });
@@ -3037,7 +3071,7 @@ export function RoadmapFlow({
             <span className="px-cv-pents">
               {flow.caps.map((c) => (
                 <span key={c.outcome.id} data-testid={`rf-ochip-${c.outcome.id}`} title={c.outcome.statement || c.outcome.name || tr('Untitled outcome')}>
-                  <ORing frac={c.count ? c.done / c.count : 0} warn={c.count === 0} />
+                  <ORing frac={capFrac(c)} warn={outcomeGap(c)} />
                 </span>
               ))}
             </span>
@@ -3365,6 +3399,10 @@ export function RoadmapFlow({
             index={outcomes.findIndex((o) => o.id === pO.id)}
             count={outcomes.length}
             cards={flow.cards.filter((c) => c.outcomeId === pO.id)}
+            driver={flow.caps.find((c) => c.outcome.id === pO.id)?.driver ?? null}
+            choices={[...driverMap.values()].filter((v) => v.visionId !== vision?.id)}
+            loopIds={loopIds}
+            onOpenVision={onOpenVision}
             free={layout === 'free'}
             onPick={pick}
             onClose={clearSel}
@@ -3859,6 +3897,10 @@ function OutcomePanel({
   index,
   count,
   cards,
+  driver,
+  choices,
+  loopIds,
+  onOpenVision,
   free,
   onPick,
   onClose,
@@ -3871,6 +3913,13 @@ function OutcomePanel({
   index: number;
   count: number;
   cards: readonly FlowCard[];
+  /** The vision it waits on, while that vision exists. */
+  driver: OutcomeDriver | null;
+  /** The visions it could wait on (never this roadmap's own). */
+  choices: readonly OutcomeDriver[];
+  /** Of those, the ones that would close a loop. */
+  loopIds?: ReadonlySet<string>;
+  onOpenVision?: (visionId: string) => void;
   free: boolean;
   onPick: (id: string) => void;
   onClose: () => void;
@@ -3880,6 +3929,9 @@ function OutcomePanel({
   onDelete: () => void;
 }) {
   const sorted = [...cards].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
+  const driven = !!o.visionId;
+  const open = choices.filter((v) => !loopIds?.has(v.visionId));
+  const doneN = cards.filter((c) => c.state === 'done').length;
   return (
     <>
       <PanelHead eyebrow={tr('Outcome')} chip={free ? 'a group in free flow' : 'a row in the flow'} onClose={onClose} />
@@ -3901,7 +3953,64 @@ function OutcomePanel({
         </label>
         <CommitText id="rf-o-statement" multiline rows={2} className="px-rf-textarea" value={o.statement} label="What has to be true" placeholder="For example: the studio runs without me three days a week" onCommit={(v) => onPatch({ statement: v })} />
       </div>
-      {cards.length === 0 && (
+      <div className="px-rf-field">
+        <span className="px-rf-label" id="rf-o-by-l">
+          {tr('Comes true when')}
+        </span>
+        <div className="px-rf-seg" role="group" aria-labelledby="rf-o-by-l">
+          <button type="button" aria-pressed={!driven} data-testid="rf-o-by-projects" onClick={() => driven && onPatch({ visionId: undefined })}>
+            {tr('Its projects are done')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={driven}
+            data-testid="rf-o-by-vision"
+            disabled={!driven && open.length === 0}
+            title={!driven && open.length === 0 ? tr('There’s no other vision for it to wait on') : undefined}
+            onClick={() => !driven && open[0] && onPatch({ visionId: open[0].visionId })}
+          >
+            {tr('Another vision is achieved')}
+          </button>
+        </div>
+        {driven && (
+          <>
+            <select
+              id="rf-o-vision"
+              data-testid="rf-o-vision"
+              aria-label={tr('The vision it waits on')}
+              className={`px-rf-select${driver ? '' : ' px-rf-select--warn'}`}
+              value={o.visionId}
+              onChange={(e) => e.target.value && onPatch({ visionId: e.target.value })}
+            >
+              {!driver && <option value={o.visionId}>{tr('A vision that’s gone — pick another')}</option>}
+              {choices.map((v) => {
+                const loops = !!loopIds?.has(v.visionId) && v.visionId !== o.visionId;
+                return (
+                  <option key={v.visionId} value={v.visionId} disabled={loops}>
+                    {v.title || tr('Untitled vision')}
+                    {loops ? tr(' (it waits on this vision)') : v.achieved ? tr(' · achieved') : ''}
+                  </option>
+                );
+              })}
+            </select>
+            {driver && (
+              <p className="px-rf-hint" data-testid="rf-o-vision-state">
+                {driver.achieved
+                  ? cards.length && doneN < cards.length
+                    ? `${driver.title}${tr(' is achieved. It comes true once the projects below are done.')}`
+                    : `${driver.title}${tr(' is achieved, so this is true.')}`
+                  : `${tr('Comes true once ')}${driver.title}${tr(' is achieved — every outcome of its current roadmap true')}${cards.length ? tr(' — and the projects below are done.') : '.'}`}{' '}
+                {onOpenVision && (
+                  <button type="button" className="px-cv-link" data-testid="rf-o-open-vision" onClick={() => onOpenVision(driver.visionId)}>
+                    {tr('Open its roadmap')}
+                  </button>
+                )}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {cards.length === 0 && !driven && (
         <div className="px-rf-warnnote">
           <Warn size={14} />
           <span>{tr('Nothing on this roadmap delivers this yet. Until something does, the roadmap can’t reach its vision.')}</span>
@@ -3915,9 +4024,9 @@ function OutcomePanel({
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
-          <span>{tr('Projects that deliver it')}</span>
+          <span>{driven ? tr('Projects that also deliver it') : tr('Projects that deliver it')}</span>
           <span className="px-rf-n">
-            {cards.filter((c) => c.state === 'done').length} of {cards.length} done
+            {doneN} of {cards.length} done
           </span>
         </div>
         {sorted.map((c) => (
@@ -4557,10 +4666,10 @@ function RoadmapPanel({
         </div>
         <div className="px-cv-ocards">
           {caps.map((c) => (
-            <button key={c.outcome.id} type="button" className={`px-cv-ocard${c.count ? '' : ' px-cv-ocard--gap'}`} data-testid={`rf-panel-outcome-${c.outcome.id}`} onClick={() => onOutcome(c.outcome.id)}>
-              <ORing frac={c.count ? c.done / c.count : 0} warn={!c.count} />
+            <button key={c.outcome.id} type="button" className={`px-cv-ocard${outcomeGap(c) ? ' px-cv-ocard--gap' : ''}`} data-testid={`rf-panel-outcome-${c.outcome.id}`} onClick={() => onOutcome(c.outcome.id)}>
+              <ORing frac={capFrac(c)} warn={outcomeGap(c)} />
               <b>{c.outcome.statement || c.outcome.name || tr('Untitled outcome')}</b>
-              <small>{c.count ? `${c.done}/${c.count}` : 'gap'}</small>
+              <small>{c.driver ? (c.met ? tr('true') : c.driver.achieved ? `${c.done}/${c.count}` : tr('waits')) : c.count ? `${c.done}/${c.count}` : 'gap'}</small>
             </button>
           ))}
         </div>
