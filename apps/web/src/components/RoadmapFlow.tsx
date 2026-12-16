@@ -2878,7 +2878,8 @@ export function RoadmapFlow({
       )}
 
       {/* top left: which roadmap, and how far along */}
-      <div ref={glassRef} className="px-cv-isl px-cv-id px-glass">
+      <div className="px-cv-isl px-cv-id px-glass px-glass--layered">
+        <span ref={glassRef} className="px-glass-pane" aria-hidden="true" />
         {popWrap(
           'switch',
           <button
@@ -2927,7 +2928,8 @@ export function RoadmapFlow({
       )}
 
       {/* top right: whether it reaches its vision */}
-      <div ref={glassRef} className="px-cv-isl px-cv-status px-glass">
+      <div className="px-cv-isl px-cv-status px-glass px-glass--layered">
+        <span ref={glassRef} className="px-glass-pane" aria-hidden="true" />
         <button type="button" className="px-cv-truth" data-testid="rf-outcomes" title={tr('This roadmap is done when every outcome is true')} onClick={toggleRoadmap}>
           {flow.caps.length > 0 && (
             <span className="px-cv-pents">
@@ -3070,7 +3072,8 @@ export function RoadmapFlow({
       </div>
 
       {/* the dock: how you look at it, and what you add */}
-      <div ref={glassRef} className="px-cv-isl px-cv-dock px-glass">
+      <div className="px-cv-isl px-cv-dock px-glass px-glass--layered">
+        <span ref={glassRef} className="px-glass-pane" aria-hidden="true" />
         {renderView && (
           <div className="px-cv-seg px-cv-views" role="radiogroup" aria-label={tr('Roadmap view')}>
             {VIEW_TABS.map((v) => (
@@ -3129,7 +3132,8 @@ export function RoadmapFlow({
 
       {/* bottom right: where you are (the minimap shows while you move around, or always with its switch) */}
       {view === 'flow' && minimap()}
-      <div ref={glassRef} className="px-cv-isl px-cv-zoom px-glass" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
+      <div className="px-cv-isl px-cv-zoom px-glass px-glass--layered" data-testid="rm-zoom" title="Ctrl + scroll or pinch to zoom · drag empty space, or hold Space and drag, to move around">
+        <span ref={glassRef} className="px-glass-pane" aria-hidden="true" />
         <button type="button" className="px-cv-ib" aria-label="Zoom out" title="Zoom out (−)" data-testid="rm-zoom-out" onClick={() => zp.zoomBy(-1)}>
           <Ic name="zout" />
         </button>

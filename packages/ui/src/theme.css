@@ -6053,7 +6053,20 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
 .px-glass .px-cv-seg { background: rgba(14,23,38,.05); }
 .px-glass .px-cv-seg button[aria-checked='true'] { background: rgba(255,255,255,.7); }
 .px-glass .px-cv-btn--ink, .px-glass .px-cv-ib[aria-pressed='true'], .px-glass .px-cv-ib[aria-expanded='true'] { text-shadow: none; }
-@media (prefers-reduced-motion: reduce) {
+/* The roadmap's islands carry their bend on a pane behind their contents
+   (.px-glass-pane, glass.ts), not on themselves: an element with a backdrop
+   filter is a backdrop root, so its children could only ever blur it, never the
+   board. With the island itself free of one, every clickable bubble in it is
+   frosted over the board — the island stays clear glass, its bubbles blur. */
+.px-glass--layered { backdrop-filter: none; }
+.px-glass-pane { position: absolute; inset: 0; z-index: -2; border-radius: inherit; backdrop-filter: blur(1px) saturate(150%) brightness(1.04); pointer-events: none; }
+.px-glass--layered :is(.px-cv-btn, .px-cv-seg, .px-cv-ib, .px-cv-rm, .px-cv-truth, .px-cv-stats, .px-cv-warn) { backdrop-filter: blur(10px) saturate(1.5) brightness(1.05); }
+/* the bare ones (an icon, the roadmap's name, the counts) become faint frosted bubbles too */
+.px-glass--layered :is(.px-cv-ib, .px-cv-rm, .px-cv-truth, .px-cv-stats):not([aria-pressed='true']):not([aria-expanded='true']) { background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.7), 0 0 0 .5px rgba(16,24,40,.06); }
+.px-glass--layered :is(.px-cv-ib, .px-cv-rm, .px-cv-truth, .px-cv-stats):not([aria-pressed='true']):not([aria-expanded='true']):hover:not(:disabled) { background: rgba(255,255,255,.5); }
+.px-glass--layered .px-cv-stats { align-items: center; height: 36px; border: 0; border-radius: 10px; }
+.px-glass--layered .px-cv-warn { background: color-mix(in srgb, var(--px-rf-amber-bg) 72%, transparent); }
+@media (prefers-reduced-transparency: reduce) { .px-glass--layered :is(.px-cv-btn, .px-cv-seg, .px-cv-ib, .px-cv-rm, .px-cv-truth, .px-cv-stats, .px-cv-warn) { backdrop-filter: none; } }@media (prefers-reduced-motion: reduce) {
   .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
   .px-cv-pop, .px-cv-pick, .px-rf-mstick, .px-spick-pop { animation: none; }
   .px-cv-mmisl, .px-cv-mmisl[data-shown='true'] { transform: none; }
