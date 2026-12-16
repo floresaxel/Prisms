@@ -3,11 +3,19 @@
  * chunk is made ready meanwhile, the new screen commits behind the blur while
  * its local reads and layout settle, and then it blurs in already drawn.
  *
- * Plain CSS classes on the page wrapper (`.px-page--out` / `.px-page--hold` /
- * `.px-page--in` in theme.css), not a View Transition: the out phase has to
- * WAIT for the next screen (its chunk, on a first visit), and the hold phase
- * lets post-commit effects, screen-local reads and layout settle before
- * blurring in so elements never appear top-to-bottom mid-fade.
+ * When the next screen's chunk is already loaded (nearly always, once the idle
+ * preload has run) and the browser has View Transitions, the swap is one: the
+ * old page is snapshotted, the new screen commits and settles behind it, and
+ * the same out and in play on the two snapshots (`.px-vt-page`). That lets the
+ * two screens be compared first, so whatever is exactly the same on both, in
+ * the same place, stays on screen instead of going out and back
+ * (steadySwap.ts).
+ *
+ * Otherwise plain CSS classes on the page wrapper (`.px-page--out` /
+ * `.px-page--hold` / `.px-page--in` in theme.css): the out phase has to WAIT
+ * for the next screen (its chunk, on a first visit), and the hold phase lets
+ * post-commit effects, screen-local reads and layout settle before blurring in
+ * so elements never appear top-to-bottom mid-fade.
  *
  * The very first screen — after a reload, or signing in — blurs in the same
  * way: `holdPage` keeps the page hidden and blurred from its first paint, and
@@ -19,6 +27,20 @@
 import { flushSync } from 'react-dom';
 
 import type { ReadinessGate } from '@prisms/ui';
+
+import { keepSteady, releaseSteady, scanSteady, visibleBounds, visibleClip, type SteadyKeep } from './steadySwap';
+
+type DocWithVT = Document & {
+  startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void>; ready?: Promise<void> };
+};
+
+/** The View Transition swap's names (theme.css `.px-vt-page`). */
+const PAGE_VT_NAME = 'px-page';
+const PAGE_VT_CLASS = 'px-vt-page';
+const PAGE_CLIP_VAR = '--px-page-clip';
+const PAGE_DY_VAR = '--px-page-dy';
+const PAGE_HOLES_VAR = '--px-page-holes';
+const PAGE_KEEP_CLASS = 'px-vt-page-keep';
 
 /** Matches `px-page-out` in theme.css. */
 export const PAGE_OUT_MS = 112;
@@ -116,6 +138,10 @@ export async function swapPage(
   }
   // a swap started before the first reveal also ends the boot state
   page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold', 'px-page--out');
+  if (options?.instant && typeof (document as DocWithVT).startViewTransition === 'function') {
+    swapPageInTransition(page, isCurrent, commit, options);
+    return;
+  }
   if (options?.instant) {
     // The chunk is already here, so nothing is waited on but the out phase
     // itself — the motion, kept. Then the new screen commits behind the hold and
@@ -148,6 +174,54 @@ export async function swapPage(
 
   page.classList.remove('px-page--hold');
   playIn(page, isCurrent);
+}
+
+/**
+ * The same swap as a View Transition, for a screen whose chunk is already here
+ * (nothing to wait for while the old one goes out): the browser snapshots the
+ * old page, the new screen commits and settles behind it, and `.px-vt-page`
+ * (theme.css) plays the same out and in on the two snapshots. Done this way the
+ * two screens can be compared before anything moves, so what is exactly the
+ * same on both, in the same place, stays put instead of going out and coming
+ * back (steadySwap.ts). Only the page is captured: the sidebar, the top bar and
+ * the rest stay live.
+ */
+function swapPageInTransition(page: HTMLElement, isCurrent: () => boolean, commit: () => void, options: PageSwapOptions): void {
+  const html = document.documentElement;
+  const scan = scanSteady([{ el: page, holesVar: PAGE_HOLES_VAR, keepClass: PAGE_KEEP_CLASS, bounds: () => visibleBounds(page) }]);
+  let keep: SteadyKeep | null = null;
+  page.style.setProperty('view-transition-name', PAGE_VT_NAME);
+  html.classList.add(PAGE_VT_CLASS);
+  const done = () => {
+    releaseSteady(keep);
+    if (!isCurrent()) return;
+    page.style.removeProperty('view-transition-name');
+    html.classList.remove(PAGE_VT_CLASS);
+    html.style.removeProperty(PAGE_CLIP_VAR);
+    html.style.removeProperty(PAGE_DY_VAR);
+  };
+  try {
+    const transition = (document as DocWithVT).startViewTransition!(async () => {
+        const topBefore = page.getBoundingClientRect().top;
+        flushSync(commit);
+        if (!isCurrent()) return;
+        if (options.gate && options.gate.pending() > 0) {
+          await settleForSwap(options.gate, options.settleMaxMs ?? PAGE_SETTLE_MAX_MS, isCurrent, true);
+          if (!isCurrent()) return;
+        }
+        // as in a tab swap (tabSwap.ts): the snapshots stay inside the scroll box,
+        // and the old one stays where it was if the new screen moved the scroll
+        html.style.setProperty(PAGE_DY_VAR, `${topBefore - page.getBoundingClientRect().top}px`);
+        html.style.setProperty(PAGE_CLIP_VAR, visibleClip(page));
+        keep = keepSteady(scan);
+      });
+    // a newer swap skips this one: `ready` rejects then, and that is no error
+    transition.ready?.catch(() => undefined);
+    transition.finished.then(done, done);
+  } catch {
+    done();
+    commit();
+  }
 }
 
 /** Blur the page in, then drop the class — unless `owns()` says someone else has it now. */

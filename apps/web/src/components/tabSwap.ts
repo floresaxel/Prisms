@@ -17,7 +17,9 @@
  * snapshots are drawn over the whole page, free of the scroll box and the frozen
  * header that normally cut it off, so on a scrolled page they are held to what
  * those leave in view (`--px-tab-clip`) and the outgoing one stays put when the
- * new tab's height moves the scroll (`--px-tab-dy`). Where reduced
+ * new tab's height moves the scroll (`--px-tab-dy`). What the new tab shows
+ * exactly as the old one did, in the same place, does not swap at all: it stays
+ * on screen through the transition (steadySwap.ts). Where reduced
  * motion is asked for, or there is no `matchMedia` (jsdom), the update runs
  * immediately.
  */
@@ -27,9 +29,11 @@ import { flushSync } from 'react-dom';
 import { useReadinessGate, type ReadinessGate } from '@prisms/ui';
 
 import { settleForSwap, skipMotion } from './pageSwap';
+import { keepSteady, releaseSteady, scanSteady, visibleBounds, visibleClip, type SteadyKeep } from './steadySwap';
 
 interface ViewTransitionLike {
   finished: Promise<void>;
+  ready?: Promise<void>;
 }
 type DocWithVT = Document & { startViewTransition?: (cb: () => void | Promise<void>) => ViewTransitionLike };
 
@@ -37,11 +41,14 @@ const NAME = 'px-tabpanel';
 /** The companion's name: something outside the panel that comes and goes with the tab. */
 const AUX_NAME = 'px-tabaux';
 const ROOT_CLASS = 'px-vt-tab';
+/** The holes kept elements leave in the outgoing snapshots, and the marks for an area that did not change (theme.css). */
+const PANEL_HOLES_VAR = '--px-tab-holes';
+const AUX_HOLES_VAR = '--px-aux-holes';
+const PANEL_KEEP_CLASS = 'px-vt-panel-keep';
+const AUX_KEEP_CLASS = 'px-vt-aux-keep';
 /** Where the panel's snapshots may be drawn, and how far the outgoing one is put back (theme.css). */
 const CLIP_VAR = '--px-tab-clip';
 const DY_VAR = '--px-tab-dy';
-/** A header frozen at the top of the scroll box, over the panel scrolling under it (Tasks). */
-const FROZEN_TOP = '.px-tasks-top';
 /** Longest a tab swap waits for incoming content to settle before blurring in anyway. */
 export const TAB_SETTLE_MAX_MS = 280;
 /** Matches `px-tab-in` in theme.css (plus slack), for the non-VT fallback. */
@@ -61,33 +68,6 @@ export interface TabSwapOptions {
    * panel instead of popping, since the rest of the page changes at once.
    */
   companion?: HTMLElement | null;
-}
-
-/**
- * The part of the page `panel` is allowed to show in, as a `clip-path` on its own
- * box: inside every box that clips or scrolls it, and under a frozen header. Sides
- * nothing cuts come out negative, leaving room for what overflows the panel (the
- * blur, a wider outgoing tab). `none` when nothing clips it.
- */
-export function panelClip(panel: HTMLElement): string {
-  let top = -Infinity;
-  let left = -Infinity;
-  let right = Infinity;
-  let bottom = Infinity;
-  for (let el = panel.parentElement; el && el !== document.body; el = el.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(el);
-    if (overflowX === 'visible' && overflowY === 'visible') continue;
-    const box = el.getBoundingClientRect();
-    top = Math.max(top, box.top);
-    left = Math.max(left, box.left);
-    right = Math.min(right, box.right);
-    bottom = Math.min(bottom, box.bottom);
-    const frozen = el.querySelector(FROZEN_TOP);
-    if (frozen && !frozen.contains(panel)) top = Math.max(top, frozen.getBoundingClientRect().bottom);
-  }
-  if (top === -Infinity) return 'none';
-  const p = panel.getBoundingClientRect();
-  return `inset(${top - p.top}px ${p.right - right}px ${p.bottom - bottom}px ${left - p.left}px)`;
 }
 
 function playTabIn(panel: HTMLElement, owns: () => boolean): void {
@@ -120,10 +100,18 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
     const seq = ++vtSeq;
     const isCurrent = () => seq === vtSeq;
     const root = document.documentElement;
+    // what the new tab shows exactly as the old one did, in the same place, stays put (steadySwap.ts)
+    const scan = scanSteady([
+      { el: panel, holesVar: PANEL_HOLES_VAR, keepClass: PANEL_KEEP_CLASS, bounds: () => visibleBounds(panel) },
+      companion && { el: companion, holesVar: AUX_HOLES_VAR, keepClass: AUX_KEEP_CLASS, bounds: () => visibleBounds(companion) },
+    ]);
+    let keep: SteadyKeep | null = null;
     panel.style.setProperty('view-transition-name', NAME);
     companion?.style.setProperty('view-transition-name', AUX_NAME);
     root.classList.add(ROOT_CLASS);
     const done = () => {
+      // kept elements are this swap's alone: a newer swap scans afresh
+      releaseSteady(keep);
       if (!isCurrent()) return;
       panel.style.removeProperty('view-transition-name');
       companion?.style.removeProperty('view-transition-name');
@@ -132,8 +120,7 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
       root.style.removeProperty(DY_VAR);
     };
     try {
-      doc
-        .startViewTransition(async () => {
+      const transition = doc.startViewTransition(async () => {
           const topBefore = panel.getBoundingClientRect().top;
           flushSync(update);
           await settleForSwap(options?.gate, settleMaxMs, isCurrent, true);
@@ -141,9 +128,12 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
           // both snapshots are drawn at the panel's new place, which a shorter tab
           // moves (the scroll has less room); put the outgoing one back where it was
           root.style.setProperty(DY_VAR, `${topBefore - panel.getBoundingClientRect().top}px`);
-          root.style.setProperty(CLIP_VAR, panelClip(panel));
-        })
-        .finished.then(done, done);
+          root.style.setProperty(CLIP_VAR, visibleClip(panel));
+          keep = keepSteady(scan);
+        });
+      // a newer swap skips this one: `ready` rejects then, and that is no error
+      transition.ready?.catch(() => undefined);
+      transition.finished.then(done, done);
     } catch {
       done();
       update();
