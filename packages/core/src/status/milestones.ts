@@ -32,7 +32,29 @@ export interface RoadmapMilestone {
   /** Optional Free flow board position. */
   readonly x?: number;
   readonly y?: number;
+  /** Decisions (roadmap decision ids) drawn inside this milestone's glass in Free flow. Grouping only: they never gate anything. */
+  readonly decisionIds?: readonly string[];
+  /** Free flow: extra room (board px) its glass reaches past its members on each side, set by dragging an edge. */
+  readonly grow?: MilestoneGrow;
 }
+
+/** How far a milestone's glass is stretched past its members, per side (board px, never negative). */
+export interface MilestoneGrow {
+  readonly l: number;
+  readonly t: number;
+  readonly r: number;
+  readonly b: number;
+}
+/** No side of a milestone's glass may be stretched past this. */
+export const MAX_MILESTONE_GROW = 4000;
+
+const readGrow = (raw: unknown): MilestoneGrow | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const o = raw as Readonly<Record<string, unknown>>;
+  const side = (k: string) => Math.min(MAX_MILESTONE_GROW, Math.max(0, Math.round(num(o[k]) ?? 0)));
+  const g = { l: side('l'), t: side('t'), r: side('r'), b: side('b') };
+  return g.l || g.t || g.r || g.b ? g : undefined;
+};
 
 export interface RoadmapMilestoneEval {
   readonly milestone: RoadmapMilestone;
@@ -87,6 +109,8 @@ export function readRoadmapMilestones(attributes: unknown): RoadmapMilestone[] {
     seen.add(id);
     const x = num(obj['x']);
     const y = num(obj['y']);
+    const decisionIds = uniqueStrings(obj['decisionIds'], MAX_ID_LEN);
+    const grow = readGrow(obj['grow']);
     out.push({
       id,
       name: str(obj['name'], MAX_NAME_LEN),
@@ -94,6 +118,8 @@ export function readRoadmapMilestones(attributes: unknown): RoadmapMilestone[] {
       projectIds: uniqueStrings(obj['projectIds'], MAX_ID_LEN),
       afterIds: uniqueStrings(obj['afterIds'], MAX_ID_LEN).filter((a) => a !== id),
       ...(x !== undefined && y !== undefined ? { x, y } : {}),
+      ...(decisionIds.length ? { decisionIds } : {}),
+      ...(grow ? { grow } : {}),
     });
   }
   return out;
@@ -116,6 +142,8 @@ export function withRoadmapMilestones(
     projectIds: [...new Set(m.projectIds)],
     afterIds: [...new Set(m.afterIds)].filter((a) => a !== m.id),
     ...(m.x !== undefined && m.y !== undefined ? { x: Math.round(m.x), y: Math.round(m.y) } : {}),
+    ...(m.decisionIds?.length ? { decisionIds: [...new Set(m.decisionIds)] } : {}),
+    ...(m.grow && readGrow(m.grow) ? { grow: readGrow(m.grow) } : {}),
   }));
   return next as JsonObject;
 }

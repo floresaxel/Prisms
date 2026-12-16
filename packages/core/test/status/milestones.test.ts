@@ -95,6 +95,20 @@ describe('Roadmap Milestones — persistence & parsing', () => {
     expect('milestones' in cleared).toBe(false);
     expect(cleared['foo']).toBe('bar');
   });
+
+  it('keeps the decisions drawn in a milestone and how far its glass is stretched', () => {
+    const [m] = readRoadmapMilestones({
+      milestones: [{ id: 'm1', name: 'G', projectIds: [], afterIds: [], decisionIds: ['d1', 'd1', 7, 'd2'], grow: { l: 24.4, t: -5, r: 'x', b: 99999 } }],
+    });
+    expect(m!.decisionIds).toEqual(['d1', 'd2']);
+    expect(m!.grow).toEqual({ l: 24, t: 0, r: 0, b: 4000 });
+    const back = readRoadmapMilestones(withRoadmapMilestones({}, [m!]));
+    expect(back).toEqual([m]);
+    // nothing stretched, nothing in it: neither key is written
+    const plain = withRoadmapMilestones({}, [{ ...m!, decisionIds: [], grow: { l: 0, t: 0, r: 0, b: 0 } }]);
+    expect((plain['milestones'] as Record<string, unknown>[])[0]).not.toHaveProperty('decisionIds');
+    expect((plain['milestones'] as Record<string, unknown>[])[0]).not.toHaveProperty('grow');
+  });
 });
 
 describe('Roadmap Milestones — completion & collective blocking', () => {

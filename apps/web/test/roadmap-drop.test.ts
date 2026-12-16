@@ -1,7 +1,7 @@
 /** Free flow drops (roadmap-flow): how much of a card a dropped group covers, and how it moves clear of the rest. */
 import { describe, expect, it } from 'vitest';
 
-import { ABSORB_SHARE, clearOf, coverShare, F, O, slotNear } from '../src/roadmap-flow';
+import { ABSORB_SHARE, boardObstacles, clearNear, clearOf, coverShare, F, growBy, msGlass, O, slotNear } from '../src/roadmap-flow';
 
 const box = { x: 100, y: 100, w: 300, h: 200 };
 
@@ -93,5 +93,49 @@ describe('clearOf never trades one overlap for another', () => {
       expect(apart).toBe(true);
     }
     expect(push.x % 8 === 0 && push.y % 8 === 0).toBe(true);
+  });
+});
+describe('clearNear (nothing lands on anything once dropped)', () => {
+  const meet = (a: { x: number; y: number }, aw: number, ah: number, b: { x: number; y: number; w?: number; h?: number }) =>
+    a.x < b.x + (b.w ?? F.W) && a.x + aw > b.x && a.y < b.y + (b.h ?? F.H) && a.y + ah > b.y;
+
+  it('keeps a clear spot, on the grid', () => {
+    expect(clearNear({ x: 101, y: 205 }, [{ x: 600, y: 600 }])).toEqual({ x: 104, y: 208 });
+  });
+
+  it('moves a card let go on another to the nearest clear spot', () => {
+    const other = { x: 200, y: 200 };
+    const at = clearNear({ x: 210, y: 210 }, [other]);
+    expect(meet(at, F.W, F.H, other)).toBe(false);
+    expect(Math.hypot(at.x - 210, at.y - 210)).toBeLessThan(F.H * 2 + 40);
+  });
+
+  it('clears a crowd and an outcome pentagon, by the size of what is dropped', () => {
+    const taken = [{ x: 200, y: 200 }, { x: 200, y: 200 + F.H + 8 }, { x: 200, y: 200 - F.H - 8 }, { x: 420, y: 200, w: O.W, h: O.H }];
+    const card = clearNear({ x: 200, y: 200 }, taken);
+    expect(taken.some((t) => meet(card, F.W, F.H, t))).toBe(false);
+    const pent = clearNear({ x: 420, y: 200 }, taken.slice(0, 3), { w: O.W, h: O.H });
+    expect(taken.slice(0, 3).some((t) => meet(pent, O.W, O.H, t))).toBe(false);
+  });
+});
+
+describe('boardObstacles', () => {
+  it('is every card, diamond and pentagon but the ones left out, each with its size', () => {
+    const free = { proj: new Map([['p1', { x: 1, y: 1 }], ['p2', { x: 2, y: 2 }]]), dec: new Map([['d1', { x: 3, y: 3 }]]), out: new Map([['o1', { x: 4, y: 4 }]]) };
+    expect(boardObstacles(free, ['p2'])).toEqual([{ x: 1, y: 1 }, { x: 3, y: 3 }, { x: 4, y: 4, w: O.W, h: O.H }]);
+  });
+});
+
+describe('milestone glass: decisions inside it, edges stretched', () => {
+  it('reaches round diamonds as round cards, and past them by its stretch', () => {
+    const plain = msGlass([{ x: 100, y: 100 }, { x: 400, y: 300 }])!;
+    expect(msGlass([{ x: 100, y: 100 }, { x: 400, y: 300 }], { l: 16, t: 0, r: 40, b: 8 })).toEqual({ x: plain.x - 16, y: plain.y, w: plain.w + 56, h: plain.h + 8 });
+  });
+
+  it('stretches by the edge pulled, on the grid, never in past its members', () => {
+    expect(growBy(null, 'r', 43, 99)).toEqual({ l: 0, t: 0, r: 40, b: 0 });
+    expect(growBy({ l: 0, t: 0, r: 40, b: 0 }, 'tl', -30, -18)).toEqual({ l: 32, t: 16, r: 40, b: 0 });
+    // pulled back in past where its members end: it stops at them
+    expect(growBy({ l: 32, t: 0, r: 0, b: 0 }, 'l', 200, 0).l).toBe(0);
   });
 });
