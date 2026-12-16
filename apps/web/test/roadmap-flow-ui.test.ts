@@ -1650,4 +1650,18 @@ describe('nothing new is saved blank', () => {
     expect(actions.createProject).not.toHaveBeenCalled();
     expect(actions.setPosition).not.toHaveBeenCalled();
   });
+
+  it('a project made for an outcome still being made writes that outcome with it', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-add-outcome'));
+    fireEvent.click(screen.getByTestId('rf-o-add-project'));
+    await flush();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: 'Pilot class' } });
+    fireEvent.click(screen.getByTestId('rf-np-create'));
+    await flush();
+    expect(vi.mocked(actions.setAttributes).mock.calls[0]?.[0]).toBe(ids.r.id);
+    expect((vi.mocked(actions.setAttributes).mock.calls[0]?.[1] as { outcomes: { id: string }[] }).outcomes.map((o) => o.id)).toContain('o-new');
+    expect(actions.createProject).toHaveBeenCalledWith({ title: 'Pilot class', attributes: { outcome_id: 'o-new' } });
+  });
 });

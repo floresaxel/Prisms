@@ -751,7 +751,9 @@ export function RoadmapFlow({
   }, [making]);
   // A draft left blank goes with its details; one written stays on show until the synced roadmap has it.
   const selOutId = sel.kind === 'outcome' ? sel.id : null;
-  useEffect(() => setODraft((o) => (o && o.id !== selOutId && blankOutcome(o) ? null : o)), [selOutId]);
+  // (one a project is being made for stays while that project's sheet is up: the project gives it something)
+  const makingFor = pDraft?.opts.outcomeId ?? null;
+  useEffect(() => setODraft((o) => (o && o.id !== selOutId && o.id !== makingFor && blankOutcome(o) ? null : o)), [selOutId, makingFor]);
   useEffect(() => setDecDraft((d) => (d && d.id !== selDecId && blankDecision(d) ? null : d)), [selDecId]);
   useEffect(() => {
     if (oDraft && readOutcomes(roadmap.attributes).some((o) => o.id === oDraft.id)) setODraft(null);
@@ -1230,6 +1232,8 @@ export function RoadmapFlow({
   const createProject = async (draft: ProjectDraft, text: string) => {
     const { opts } = draft;
     const outcomeId = opts.outcomeId ?? null;
+    // made for an outcome still being made: the project is what it was waiting for, so it is written first
+    if (outcomeId && oDraft?.id === outcomeId && !outcomesNow().some((o) => o.id === outcomeId)) await saveOutcomes([...outcomesNow(), oDraft]);
     const id = await safe(tr('add the project'), () =>
       actions.createProject({ title: text, ...(outcomeId ? { attributes: withExtras({}, { outcomeId }) } : {}) }),
     );
