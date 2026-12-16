@@ -204,14 +204,20 @@ describe('pageSwap', () => {
     expect(page.classList.contains('px-page--in')).toBe(true);
   });
 
-  it('instant swap commits immediately with zero PAGE_OUT_MS stall when warm, and still holds on a cold gate', async () => {
+  it('instant swap keeps the out motion, then blurs straight in when warm, and still holds on a cold gate', async () => {
     const page = document.createElement('div');
     document.body.appendChild(page);
     const gate = createReadinessGate();
     const commitWarm = vi.fn();
 
-    await swapPage(page, Promise.resolve(), () => true, commitWarm, { gate, instant: true });
+    // the out phase is the motion itself: it plays before the new screen commits
+    const warm = swapPage(page, Promise.resolve(), () => true, commitWarm, { gate, instant: true });
+    expect(page.classList.contains('px-page--out')).toBe(true);
+    expect(commitWarm).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(PAGE_OUT_MS);
+    await warm;
     expect(commitWarm).toHaveBeenCalledTimes(1);
+    // …and nothing to wait for after the commit: in at once, no settle frame
     expect(page.classList.contains('px-page--out')).toBe(false);
     expect(page.classList.contains('px-page--hold')).toBe(false);
     expect(page.classList.contains('px-page--in')).toBe(true);
@@ -226,6 +232,7 @@ describe('pageSwap', () => {
       },
       { gate, instant: true, settleMaxMs: 200 },
     );
+    await vi.advanceTimersByTimeAsync(PAGE_OUT_MS);
     expect(page.classList.contains('px-page--out')).toBe(false);
     expect(page.classList.contains('px-page--hold')).toBe(true);
 
@@ -271,6 +278,32 @@ describe('tabSwap', () => {
     expect(callbackDone).toBe(true);
     expect(document.documentElement.classList.contains('px-vt-tab')).toBe(false);
     expect(panel.style.getPropertyValue('view-transition-name')).toBe('');
+  });
+
+  it('settles inside the view transition without waiting for a frame — the browser draws none there', async () => {
+    // Inside a view transition's update callback rendering is suppressed, so a
+    // requestAnimationFrame never fires: waiting on one ran every swap out to its
+    // 280 ms cap. Stand in for that with a rAF that never calls back.
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (() => 0) as unknown as typeof window.requestAnimationFrame;
+    try {
+      const panel = document.createElement('div');
+      document.body.appendChild(panel);
+      const gate = createReadinessGate();
+      let callbackDone = false;
+      (document as Document & { startViewTransition?: (cb: () => Promise<void>) => { finished: Promise<void> } }).startViewTransition = (cb) => ({
+        finished: Promise.resolve(cb()).then(() => {
+          callbackDone = true;
+        }),
+      });
+      const update = vi.fn();
+      swapTab(panel, update, { gate, settleMaxMs: TAB_SETTLE_MAX_MS });
+      expect(update).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(callbackDone).toBe(true);
+    } finally {
+      window.requestAnimationFrame = raf;
+    }
   });
 
   it('on a scrolled page, keeps the snapshots under the frozen header and the outgoing one in place', async () => {

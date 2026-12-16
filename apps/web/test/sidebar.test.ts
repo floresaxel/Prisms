@@ -360,6 +360,83 @@ describe('the page beside it', () => {  it('lets the page run edge to edge when 
   });
 });
 
+/**
+ * The slot changes width at once (no per-frame re-layout of the page); the page
+ * then slides from where it was on a transform, alongside the sidebar's glide.
+ * jsdom has no layout and no Web Animations, so the slot's widths and
+ * `Element.animate` stand in for the browser's.
+ */
+describe('the page making room as the pin moves', () => {
+  type Slide = { keyframes: Keyframe[]; options: KeyframeAnimationOptions; target: Element };
+  let slides: Slide[];
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+  const realMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    slides = [];
+    proto.animate = function animate(this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      slides.push({ keyframes, options, target: this });
+      return { id: '', cancel: () => undefined };
+    };
+    proto.getAnimations = () => [];
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!this.classList.contains('px-sidebar-slot')) return 0;
+        return this.classList.contains('px-sidebar-slot--rail') ? 52 : 211;
+      },
+    });
+  });
+
+  afterEach(() => {
+    delete proto.animate;
+    delete proto.getAnimations;
+    delete (HTMLElement.prototype as unknown as { offsetWidth?: number }).offsetWidth;
+    window.matchMedia = realMatchMedia;
+  });
+
+  const shellSlides = () => slides.filter((s) => (s.target as HTMLElement).classList.contains('px-shell'));
+
+  it('does not move on first paint', () => {
+    mount();
+    expect(shellSlides()).toHaveLength(0);
+  });
+
+  it('slides the page left from where it stood when unpinned, on the sidebar’s beat', () => {
+    mount();
+    unpinAndLeave();
+    const [slide] = shellSlides();
+    expect(slide).toBeDefined();
+    expect(slide!.keyframes).toEqual([{ transform: 'translateX(159px)' }, { transform: 'translateX(0)' }]);
+    expect(slide!.options.duration).toBe(160);
+  });
+
+  it('slides it right, out from under the sidebar, when pinned open again', () => {
+    storage.setItem(PIN_KEY, '0');
+    mount();
+    fireEvent.click(markExpand()!);
+    const [slide] = shellSlides();
+    expect(slide!.keyframes).toEqual([{ transform: 'translateX(-159px)' }, { transform: 'translateX(0)' }]);
+  });
+
+  it('just changes when the window forces the rail — a resize re-lays the page out anyway', () => {
+    mount();
+    act(() => {
+      window.innerWidth = 800;
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(state()).toBe('rail');
+    expect(shellSlides()).toHaveLength(0);
+  });
+
+  it('stays still where reduced motion is asked for', () => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q })) as unknown as typeof window.matchMedia;
+    mount();
+    unpinAndLeave();
+    expect(shellSlides()).toHaveLength(0);
+  });
+});
+
 describe('the pin', () => {
   it('holds the sidebar open across a remount', () => {
     storage.setItem(PIN_KEY, '0');
