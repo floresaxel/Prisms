@@ -397,18 +397,18 @@ export const ABSORB_SHARE = 0.5;
  * each step the shortest way out of the card in the way, on the grid; never off the board's top or
  * left. Gives up after `tries` steps (a crowd it can't leave), keeping what it got.
  */
-export function clearOf(box: Box, spots: readonly Point[], gap = 12, tries = 8): Point {
+export function clearOf(box: Box, spots: readonly Sized[], gap = 12, tries = 8): Point {
   const push = { x: 0, y: 0 };
   const away = (v: number) => (v > 0 ? 1 : v < 0 ? -1 : 0) * Math.ceil(Math.abs(v) / 8) * 8 + 0;
   for (let i = 0; i < tries; i++) {
     const b = { ...box, x: box.x + push.x, y: box.y + push.y };
-    const q = spots.find((s) => s.x < b.x + b.w + gap && s.x + F.W > b.x - gap && s.y < b.y + b.h + gap && s.y + F.H > b.y - gap);
+    const q = spots.find((s) => s.x < b.x + b.w + gap && s.x + (s.w ?? F.W) > b.x - gap && s.y < b.y + b.h + gap && s.y + (s.h ?? F.H) > b.y - gap);
     if (!q) break;
     const ways = [
       { x: away(q.x - gap - (b.x + b.w)), y: 0 },
-      { x: away(q.x + F.W + gap - b.x), y: 0 },
+      { x: away(q.x + (q.w ?? F.W) + gap - b.x), y: 0 },
       { x: 0, y: away(q.y - gap - (b.y + b.h)) },
-      { x: 0, y: away(q.y + F.H + gap - b.y) },
+      { x: 0, y: away(q.y + (q.h ?? F.H) + gap - b.y) },
     ].filter((w) => b.x + w.x >= 0 && b.y + w.y >= 0);
     const best = ways.sort((u, v) => Math.abs(u.x) + Math.abs(u.y) - (Math.abs(v.x) + Math.abs(v.y)))[0];
     if (!best) break;
@@ -417,14 +417,16 @@ export function clearOf(box: Box, spots: readonly Point[], gap = 12, tries = 8):
   }
   return push;
 }
-/** Do free-flow cards at `a` and `b` touch (with `gap` between)? */
-const cardsMeet = (a: Point, b: Point, gap = 8) => Math.abs(a.x - b.x) < F.W + gap && Math.abs(a.y - b.y) < F.H + gap;
+/** A spot with a size: a card (F.W × F.H) unless it says otherwise (an outcome's pentagon). */
+export type Sized = Point & { readonly w?: number; readonly h?: number };
+/** Does a free-flow card at `a` touch `b` (a card, or what its size says), with `gap` between? */
+const cardsMeet = (a: Point, b: Sized, gap = 8) => a.x < b.x + (b.w ?? F.W) + gap && a.x + F.W + gap > b.x && a.y < b.y + (b.h ?? F.H) + gap && a.y + F.H + gap > b.y;
 /**
  * Where a card a group just took in settles: where it lies (on the grid) if that is clear of
  * every card in `taken`, else the free spot nearest it a column or a row from one of the
  * group's cards (`around`); where it lies if there is none.
  */
-export function slotNear(want: Point, taken: readonly Point[], around: readonly Point[]): Point {
+export function slotNear(want: Point, taken: readonly Sized[], around: readonly Point[]): Point {
   const at = { x: Math.max(8, snap(want.x)), y: Math.max(8, snap(want.y)) };
   const free = (p: Point) => p.x >= 8 && p.y >= 8 && !taken.some((t) => cardsMeet(p, t));
   if (free(at)) return at;

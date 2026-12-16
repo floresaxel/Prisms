@@ -1251,7 +1251,7 @@ export function RoadmapFlow({
       });
     writeFlowLayout(l);
     dragRef.current = null;
-    say(l === 'free' ? tr('Free flow: groups are your outcomes. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
+    say(l === 'free' ? tr('Free flow: milestones are the glass groups, outcomes the pentagons. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
   };
 
   // --- milestones as gates (Structured) ------------------------------------------------------
@@ -1869,7 +1869,9 @@ export function RoadmapFlow({
     const others = flow.cards.filter((c) => !d.ids.includes(c.id) && free.proj.has(c.id));
     const absorbed = others.filter((c) => coverShare(dropped, at(c.id)) >= ABSORB_SHARE).map((c) => c.id);
     // each one taken in slides to the nearest spot clear of the milestone's cards (and the rest), as it melts in
-    const rest = others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id));
+    // the outcome pentagons stand in the way too: nothing settles on one, and the glass moves off them
+    const pents = [...free.out.values()].map((q) => ({ ...q, w: O.W, h: O.H }));
+    const rest = [...others.filter((c) => !absorbed.includes(c.id)).map((c) => at(c.id)), ...pents];
     const held: { id: string; x: number; y: number }[] = [...moved];
     for (const id of absorbed) held.push({ id, ...slotNear(at(id), [...held, ...rest], moved) });
     const push = clearOf(msBoxOf(held)!, rest);
@@ -2711,8 +2713,20 @@ export function RoadmapFlow({
                     title={[o.statement || o.name, driver && capMeta(g)].filter(Boolean).join(' · ')}
                     onPointerDown={(e) => fOutDown(e, o.id)}
                   >
-                    <svg className="px-rf-opent-shadow" width={O.W} height={O.H} viewBox={`0 0 ${O.W} ${O.H}`} aria-hidden="true">
-                      <path d={OUT_SHAPE} />
+                    {/* its shadow, only round it: masked off where the glass is, or it would show through as grey */}
+                    <svg className="px-rf-opent-shadow" width={O.W + 60} height={O.H + 70} viewBox={`-30 -30 ${O.W + 60} ${O.H + 70}`} aria-hidden="true">
+                      <defs>
+                        <filter id={`pxo-b-${o.id}`} x="-50%" y="-50%" width="200%" height="200%">
+                          <feGaussianBlur stdDeviation="9" />
+                        </filter>
+                        <mask id={`pxo-m-${o.id}`} maskUnits="userSpaceOnUse" x="-30" y="-30" width={O.W + 60} height={O.H + 70}>
+                          <rect x="-30" y="-30" width={O.W + 60} height={O.H + 70} fill="#fff" />
+                          <path d={OUT_SHAPE} fill="#000" />
+                        </mask>
+                      </defs>
+                      <g mask={`url(#pxo-m-${o.id})`}>
+                        <path d={OUT_SHAPE} transform="translate(0 9)" filter={`url(#pxo-b-${o.id})`} />
+                      </g>
                     </svg>
                     <div ref={outGlassRef} className="px-rf-opent-glass" style={{ clipPath: `path('${OUT_SHAPE}')` }} />
                     <svg className="px-rf-opent-rim" width={O.W} height={O.H} viewBox={`0 0 ${O.W} ${O.H}`} aria-hidden="true">
@@ -2763,7 +2777,7 @@ export function RoadmapFlow({
                       <span className="px-rf-vdoor-text">{vision?.title ?? tr('No vision')}</span>
                       <span className="px-rf-vdoor-meta">{flow.maxStep ? `Reached after ${plural(flow.maxStep, 'phase')}` : 'Nothing leads here yet'}</span>
                       <span style={{ flex: '1 1 auto' }} />
-                      <span className="px-rf-vdoor-meta">{tr('Every outcome group feeds the vision')}</span>
+                      <span className="px-rf-vdoor-meta">{tr('Every outcome feeds the vision')}</span>
                     </div>
                     <div className="px-rf-vdoor-floor" />
                     <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />

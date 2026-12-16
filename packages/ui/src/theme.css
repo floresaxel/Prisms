@@ -4364,7 +4364,7 @@ button.px-rf-row { cursor: pointer; }
    behind along the outline). The glass is clipped to the shape; its shadow and its rim are their
    own layers beside it, never around it (a filter or opacity on an ancestor would blind the glass). */
 .px-rf-opent { position: absolute; cursor: grab; }
-.px-rf-opent-shadow { position: absolute; inset: 0; overflow: visible; transform: translateY(9px); filter: blur(10px); opacity: .2; pointer-events: none; }
+.px-rf-opent-shadow { position: absolute; left: -30px; top: -30px; overflow: visible; opacity: .24; pointer-events: none; }
 .px-rf-opent-shadow path { fill: #101828; }
 .px-rf-opent-glass { position: absolute; inset: 0; background: rgba(255,255,255,.12); backdrop-filter: blur(1px) saturate(150%) brightness(1.04); }
 .px-rf-opent-glass::before { content: ''; position: absolute; inset: 0; background: linear-gradient(150deg, rgba(255,255,255,.5) 0%, rgba(255,255,255,.12) 26%, rgba(255,255,255,0) 44%, rgba(255,255,255,0) 78%, rgba(255,255,255,.2) 100%); }
