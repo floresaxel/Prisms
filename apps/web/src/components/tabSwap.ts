@@ -136,7 +136,7 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
         .startViewTransition(async () => {
           const topBefore = panel.getBoundingClientRect().top;
           flushSync(update);
-          await settleForSwap(options?.gate, settleMaxMs, isCurrent);
+          await settleForSwap(options?.gate, settleMaxMs, isCurrent, true);
           if (!isCurrent()) return;
           // both snapshots are drawn at the panel's new place, which a shorter tab
           // moves (the scroll has less room); put the outgoing one back where it was

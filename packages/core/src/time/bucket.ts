@@ -53,18 +53,35 @@ export interface LocalParts {
  */
 export function localParts(ms: EpochMillis, timeZone: string): LocalParts {
   const parts = tzFormatter(timeZone).formatToParts(new Date(ms));
-  const read = (type: Intl.DateTimeFormatPartTypes): number => {
-    const part = parts.find((p) => p.type === type);
-    if (!part) throw new TypeError(`bucketDate: missing "${type}" part`);
-    return Number(part.value);
-  };
-  return {
-    year: read('year'),
-    month: read('month'),
-    day: read('day'),
-    hour: read('hour'),
-    minute: read('minute'),
-  };
+  let year = -1;
+  let month = -1;
+  let day = -1;
+  let hour = -1;
+  let minute = -1;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]!;
+    switch (p.type) {
+      case 'year':
+        year = Number(p.value);
+        break;
+      case 'month':
+        month = Number(p.value);
+        break;
+      case 'day':
+        day = Number(p.value);
+        break;
+      case 'hour':
+        hour = Number(p.value);
+        break;
+      case 'minute':
+        minute = Number(p.value);
+        break;
+    }
+  }
+  if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0) {
+    throw new TypeError('bucketDate: missing date/time part');
+  }
+  return { year, month, day, hour, minute };
 }
 
 function formatDate(year: number, month: number, day: number): IsoDate {
@@ -73,6 +90,11 @@ function formatDate(year: number, month: number, day: number): IsoDate {
   const d = String(day).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+/** Bounded memoization caches for pure timezone conversions (cleared on cap). */
+const CACHE_CAP = 2048;
+const localInstantCache = new Map<string, EpochMillis>();
+const bucketDateCache = new Map<string, IsoDate>();
 
 /**
  * The instant at which `date` reads `hour:minute` on the wall clock of
@@ -90,6 +112,26 @@ export function localInstant(
   timeZone: string,
   minute = 0,
 ): EpochMillis {
+  // Fast path: cache exact on-the-hour boundaries (minute === 0), which are
+  // queried repeatedly across Agenda columns, day logs, and scheduler windows.
+  if (minute === 0) {
+    const key = `${date}|${hour}|${timeZone}`;
+    const hit = localInstantCache.get(key);
+    if (hit !== undefined) return hit;
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    const day = Number(date.slice(8, 10));
+    const guess = Date.UTC(year, month - 1, day, hour, 0);
+    const correct = (candidate: number): number => {
+      const wall = localParts(candidate as EpochMillis, timeZone);
+      const wallAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
+      return candidate - (wallAsUtc - guess);
+    };
+    const res = correct(correct(guess)) as EpochMillis;
+    if (localInstantCache.size >= CACHE_CAP) localInstantCache.clear();
+    localInstantCache.set(key, res);
+    return res;
+  }
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   const day = Number(date.slice(8, 10));
@@ -113,16 +155,24 @@ export function bucketDate(
       `bucketDate: dayResetHour must be an integer in [0, 23], got ${dayResetHour}`,
     );
   }
+  const cacheKey = `${ts}|${dayResetHour}|${timeZone}`;
+  const hit = bucketDateCache.get(cacheKey);
+  if (hit !== undefined) return hit;
   const { year, month, day, hour } = localParts(toEpochMillis(ts), timeZone);
+  let out: IsoDate;
   if (hour >= dayResetHour) {
-    return formatDate(year, month, day);
+    out = formatDate(year, month, day);
+  } else {
+    // Before the reset hour: the instant still belongs to the previous local
+    // calendar date. Pure date arithmetic via Date.UTC (no zone involved).
+    const previous = new Date(Date.UTC(year, month - 1, day) - MS_PER_DAY);
+    out = formatDate(
+      previous.getUTCFullYear(),
+      previous.getUTCMonth() + 1,
+      previous.getUTCDate(),
+    );
   }
-  // Before the reset hour: the instant still belongs to the previous local
-  // calendar date. Pure date arithmetic via Date.UTC (no zone involved).
-  const previous = new Date(Date.UTC(year, month - 1, day) - MS_PER_DAY);
-  return formatDate(
-    previous.getUTCFullYear(),
-    previous.getUTCMonth() + 1,
-    previous.getUTCDate(),
-  );
+  if (bucketDateCache.size >= CACHE_CAP) bucketDateCache.clear();
+  bucketDateCache.set(cacheKey, out);
+  return out;
 }

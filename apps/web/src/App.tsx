@@ -52,6 +52,7 @@ import { ScreenBoundary } from './components/ScreenBoundary';
 import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
+import { warmGlassEdges } from './glass-edges';
 import { watchRowExits } from './row-exit';
 import { useTerms, type Terms, tr } from './terms';
 import {
@@ -59,6 +60,7 @@ import {
   Analytics,
   Automations,
   Habits,
+  isScreenLoaded,
   Journal,
   MyDay,
   preloadAllScreens,
@@ -247,6 +249,38 @@ function RoadmapExpiry({ ctx }: { ctx: CommandContext }) {
   return null;
 }
 
+/** Instantiate ONLY the active screen element instead of allocating all 12 per Shell render. */
+function renderScreen(route: Route, ctx: CommandContext, navigate: (href: string) => void): ReactNode {
+  switch (route) {
+    case '/':
+      return <MyDay ctx={ctx} onNavigate={navigate} />;
+    case '/tasks':
+      return <Tasks ctx={ctx} />;
+    case '/agenda':
+      return <Agenda ctx={ctx} />;
+    case '/habits':
+      return <Habits ctx={ctx} />;
+    case '/journal':
+      return <Journal ctx={ctx} />;
+    case '/vision':
+      return <Vision ctx={ctx} onNavigate={navigate} />;
+    case '/roadmap':
+      return <Roadmap ctx={ctx} onNavigate={navigate} />;
+    case '/projects':
+      return <Projects ctx={ctx} onNavigate={navigate} />;
+    case '/analytics':
+      return <Analytics />;
+    case '/automations':
+      return <Automations ctx={ctx} />;
+    case '/review':
+      return <Review ctx={ctx} />;
+    case '/settings':
+      return <Settings ctx={ctx} />;
+    default:
+      return <MyDay ctx={ctx} onNavigate={navigate} />;
+  }
+}
+
 /** Shell composition — mounted inside PrismsDataProvider so it can read the
  *  inbox/review counts for the nav badges. Layout itself stays presentational. */
 function Shell({
@@ -322,24 +356,9 @@ function Shell({
     [inboxCount, reviewCount, terms],
   );
   const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
+  const openReview = useCallback(() => navigate('/review'), [navigate]);
 
-  const screen: ReactNode =
-    (
-      {
-        '/': <MyDay ctx={ctx} onNavigate={navigate} />,
-        '/tasks': <Tasks ctx={ctx} />,
-        '/agenda': <Agenda ctx={ctx} />,
-        '/habits': <Habits ctx={ctx} />,
-        '/journal': <Journal ctx={ctx} />,
-        '/vision': <Vision ctx={ctx} onNavigate={navigate} />,
-        '/roadmap': <Roadmap ctx={ctx} onNavigate={navigate} />,
-        '/projects': <Projects ctx={ctx} onNavigate={navigate} />,
-        '/analytics': <Analytics />,
-        '/automations': <Automations ctx={ctx} />,
-        '/review': <Review ctx={ctx} />,
-        '/settings': <Settings ctx={ctx} />,
-      } satisfies Record<Route, ReactNode>
-    )[route] ?? <MyDay ctx={ctx} onNavigate={navigate} />;
+  const screen = renderScreen(route, ctx, navigate);
 
   return (
     <TaskStepsProvider>
@@ -377,7 +396,7 @@ function Shell({
         </>
       }
     >
-      <ReviewBanner onOpen={() => navigate('/review')} />
+      <ReviewBanner onOpen={openReview} />
       {rejections.length > 0 && (
         <div className="px-error" data-testid="rejection-toast" onClick={onClearRejections}>
           {rejections.map((r) => rejectionMessage(r.reject_code)).join(' ')}
@@ -497,13 +516,16 @@ function AuthedApp({
       loadScreen(next),
       () => seq === swapSeq.current,
       () => setRoute(next),
-      { gate: pageGate },
+      { gate: pageGate, instant: isScreenLoaded(next) },
     );
   }, [pageGate]);
 
   // Once the first screen is up and the browser has a quiet moment, fetch the
-  // others, so moving between screens never waits on a chunk.
-  useEffect(() => whenIdle(preloadAllScreens), []);
+  // others and pre-compile the shared edge-glass shader so switches never hitch.
+  useEffect(() => whenIdle(() => {
+    preloadAllScreens();
+    warmGlassEdges();
+  }), []);
 
   const ctx: CommandContext = useMemo(() => ({ userId: user.id, deviceId: getDeviceId() }), [user.id]);
 
@@ -512,7 +534,7 @@ function AuthedApp({
       {/* §7.14 (Fix A): the shared read layer is mounted ABOVE the router, so its
           9 base subscriptions + FactContext/TreeIndex are created once per session
           and survive navigation (navigate() only swaps the screen below). */}
-      <PrismsDataProvider>
+      <PrismsDataProvider db={db}>
         <HabitAutoCompleter ctx={ctx} />
         <RoadmapExpiry ctx={ctx} />
         <Shell

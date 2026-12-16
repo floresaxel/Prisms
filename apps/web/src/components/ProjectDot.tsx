@@ -7,31 +7,64 @@
  * It is an OUTLINE whose line thickens with the project's completion: a thin line
  * at 0 %, a solid pentagon at 100 % (core's `canonicalCompletion`: each task 1, split by its steps).
  */
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 
-import { ancestorsOf, canonicalCompletion, type TreeIndex } from '@prisms/core';
+import { ancestorsOf, canonicalCompletion, type StepsByTask, type TreeIndex } from '@prisms/core';
 import { projectTone, useNodeTree, visionColorOf, visionHex } from '@prisms/ui';
 
 import { useStepsByTask } from '../task-steps';
 import { PENTAGON_HEIGHT, PENTAGON_INRADIUS, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 
-/** The vision's hex for `projectId`, or null when no vision sits above it. */
+const VISION_HEX_CACHE = new WeakMap<TreeIndex, Map<string, string | null>>();
+
+/** The vision's hex for `projectId`, or null when no vision sits above it. Cached per tree snapshot. */
 export function projectVisionHex(tree: TreeIndex, projectId: string): string | null {
+  let byProj = VISION_HEX_CACHE.get(tree);
+  if (byProj) {
+    const hit = byProj.get(projectId);
+    if (hit !== undefined) return hit;
+  } else {
+    byProj = new Map();
+    VISION_HEX_CACHE.set(tree, byProj);
+  }
   const vision = ancestorsOf(tree, projectId).find((a) => a.node_type === 'vision');
-  return vision ? visionHex(visionColorOf(vision)) : null;
+  const hex = vision ? visionHex(visionColorOf(vision)) : null;
+  byProj.set(projectId, hex);
+  return hex;
+}
+
+const COMPLETION_CACHE = new WeakMap<TreeIndex, WeakMap<StepsByTask, Map<string, number>>>();
+
+function cachedCompletion(tree: TreeIndex, steps: StepsByTask, projectId: string): number {
+  let bySteps = COMPLETION_CACHE.get(tree);
+  if (!bySteps) {
+    bySteps = new WeakMap();
+    COMPLETION_CACHE.set(tree, bySteps);
+  }
+  let byProj = bySteps.get(steps);
+  if (byProj) {
+    const hit = byProj.get(projectId);
+    if (hit !== undefined) return hit;
+  } else {
+    byProj = new Map();
+    bySteps.set(steps, byProj);
+  }
+  const pct = canonicalCompletion(projectId, tree, steps).percent;
+  byProj.set(projectId, pct);
+  return pct;
 }
 
 /** The project's completion, 0–100 (0 for an unknown project or one with no tasks). */
 function useCompletion(tree: TreeIndex, projectId: string | null): number {
   const steps = useStepsByTask();
-  return useMemo(() => (projectId === null ? 0 : canonicalCompletion(projectId, tree, steps).percent), [tree, projectId, steps]);
+  return useMemo(() => (projectId === null ? 0 : cachedCompletion(tree, steps, projectId)), [tree, projectId, steps]);
 }
 
 /**
  * `projectId` may be null (a row whose project is unknown): that keeps the old
  * neutral tone, like every other pentagon that has no vision to take a colour from.
  */
-export function ProjectDot({
+export const ProjectDot = memo(function ProjectDot({
   tree,
   projectId,
   testId,
@@ -53,13 +86,13 @@ export function ProjectDot({
       testId={resolvedTestId}
     />
   );
-}
+});
 
 /** A pentagon in the id-derived tone, for the rows that don't take a vision colour yet. */
-export function PentagonTone({ projectId }: { projectId: string | null }) {
+export const PentagonTone = memo(function PentagonTone({ projectId }: { projectId: string | null }) {
   const percent = useCompletion(useNodeTree(), projectId);
   return <Pentagon tone={projectTone(projectId)} percent={percent} />;
-}
+});
 
 // A regular pentagon of circumradius 1; the viewBox is its exact bounding box
 // (1.902 : 1.809, the `.px-pdot` box's proportions).
@@ -71,6 +104,8 @@ const UNITS_PER_PX = PENTAGON_HEIGHT / 10;
 /** The line at 0 %. */
 const MIN_LINE = 1.25 * UNITS_PER_PX;
 
+const PATH_CACHE = new Map<number, string>();
+
 /**
  * The pentagon's path: the outline as a filled band between the outer pentagon and
  * a smaller one inside it (even-odd), so it grows INWARD only — the outer size never
@@ -78,10 +113,16 @@ const MIN_LINE = 1.25 * UNITS_PER_PX;
  * `MIN_LINE` (0 %) to the inradius (100 %).
  */
 export function pentagonPath(percent: number): string {
-  const p = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0)) / 100;
+  const clamped = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 0));
+  const key = Math.round(clamped * 10);
+  const hit = PATH_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const p = clamped / 100;
   const line = MIN_LINE + (INRADIUS - MIN_LINE) * p;
   const inner = (INRADIUS - line) / INRADIUS; // the inner pentagon's scale
-  return inner > 0.001 ? pentagonRing(1) + pentagonRing(inner) : pentagonRing(1);
+  const d = inner > 0.001 ? pentagonRing(1) + pentagonRing(inner) : pentagonRing(1);
+  if (PATH_CACHE.size < 1024) PATH_CACHE.set(key, d);
+  return d;
 }
 
 /**
@@ -90,7 +131,7 @@ export function pentagonPath(percent: number): string {
  * page (the pentagons lag behind or run ahead of their rows). An SVG is painted
  * into the same layer as the row, so it moves with the page.
  */
-function Pentagon({ tone, hex, percent, testId }: { tone?: ReturnType<typeof projectTone>; hex?: string; percent: number; testId?: string }) {
+const Pentagon = memo(function Pentagon({ tone, hex, percent, testId }: { tone?: ReturnType<typeof projectTone>; hex?: string; percent: number; testId?: string }) {
   const d = useMemo(() => pentagonPath(percent), [percent]);
   return (
     <svg
@@ -106,4 +147,4 @@ function Pentagon({ tone, hex, percent, testId }: { tone?: ReturnType<typeof pro
       <path d={d} fillRule="evenodd" />
     </svg>
   );
-}
+});

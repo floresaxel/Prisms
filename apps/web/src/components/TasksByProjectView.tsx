@@ -476,15 +476,16 @@ export function TasksByProjectView({
                     {g.project.title} <span className="px-sec-cnt">· {g.tasks.length}</span>
                     <span className="px-sec-ln" />
                   </button>
-                  <ScrollRows
-                    id={listId}
-                    testId={listId}
-                    maxRows={inboxRows}
-                    className={folded ? 'px-hide' : undefined}
-                  >
-                    {g.tasks.length === 0 && <li className="px-trow px-muted">{tr('No open tasks.')}</li>}
-                    {g.tasks.map((t) => renderTaskRow(t))}
-                  </ScrollRows>
+                  {!folded && (
+                    <ScrollRows
+                      id={listId}
+                      testId={listId}
+                      maxRows={inboxRows}
+                    >
+                      {g.tasks.length === 0 && <li className="px-trow px-muted">{tr('No open tasks.')}</li>}
+                      {g.tasks.map((t) => renderTaskRow(t))}
+                    </ScrollRows>
+                  )}
                 </div>
               );
             })}

@@ -65,9 +65,21 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver((e) => setWidth(Math.floor(e[0]?.contentRect.width ?? 0)));
+    let raf = 0;
+    let pending = 0;
+    const ro = new ResizeObserver((e) => {
+      pending = Math.floor(e[0]?.contentRect.width ?? 0);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setWidth((prev) => (prev === pending ? prev : pending));
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
   const [hover, setHover] = useState<{ cell: Cell; x: number; y: number; below: boolean } | null>(null);
   useEffect(() => {

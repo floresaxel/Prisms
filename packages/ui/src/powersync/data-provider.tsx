@@ -23,7 +23,7 @@
  * overlay rollback are unchanged. A later §7.12 `StatusIndex` would live here as a
  * single session-scoped member (status is still computed live in selectors today).
  */
-import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useQuery, useStatus } from '@powersync/react';
 import {
@@ -54,8 +54,14 @@ import {
   toTimeEntry,
   toUserSettings,
 } from './rows';
+import { isWarmPoolDb, WarmQueryPool } from './warm-query-pool';
 
 type Row = Record<string, unknown>;
+
+/** Shared watch options: suppress redundant `isFetching: true -> false` double-renders per query. */
+const WATCH_OPTS = { reportFetching: false } as const;
+const EMPTY_ROWS: Row[] = [];
+const EMPTY_OVERLAY_MAP = new Map<string, OverlayEffect[]>();
 
 /** Parse an `overlay_effects` row into the pure-core effect shape (shared with `useRows`). */
 export const toOverlayEffect = (r: Row): OverlayEffect => {
@@ -305,17 +311,23 @@ export interface PrismsData {
    * briefly for all shared tables rather than streaming them in after nodes.
    */
   isReady: boolean;
+  /** Shared warm deduplicated query pool for screen-local reads (null when db lacks customQuery). */
+  queryPool: WarmQueryPool | null;
 }
 
 const PrismsDataContext = createContext<PrismsData | null>(null);
 
-export function PrismsDataProvider({ children }: { children: ReactNode }) {
+export function PrismsDataProvider({ children, db }: { children: ReactNode; db?: unknown }) {
   const status = useStatus();
 
+  const queryPool = useMemo(() => (isWarmPoolDb(db) ? new WarmQueryPool(db) : null), [db]);
+  useEffect(() => () => queryPool?.dispose(), [queryPool]);
+
   // ONE overlay subscription for the whole store, partitioned by table in memory.
-  const overlayQ = useQuery<Row>('SELECT command_id, hlc, table_name, row_id, op, fields, seq FROM overlay_effects');
-  const overlayRows = overlayQ.data ?? [];
+  const overlayQ = useQuery<Row>('SELECT command_id, hlc, table_name, row_id, op, fields, seq FROM overlay_effects', [], WATCH_OPTS);
+  const overlayRows = overlayQ.data ?? EMPTY_ROWS;
   const overlayByTable = useMemo(() => {
+    if (overlayRows.length === 0) return EMPTY_OVERLAY_MAP;
     const m = new Map<string, OverlayEffect[]>();
     for (const r of overlayRows) {
       const e = toOverlayEffect(r);
@@ -335,27 +347,30 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
    * note sat on "Loading…" for seconds after the calendar had drawn — an empty
    * day included. Opened second, it lands with the calendar's own data.
    */
-  const journalQ = useQuery<Row>('SELECT * FROM journal_entries WHERE deleted_at IS NULL');
+  const journalQ = useQuery<Row>('SELECT * FROM journal_entries WHERE deleted_at IS NULL', [], WATCH_OPTS);
   const journal = useMemo<JournalRead>(
-    () => ({ rows: journalQ.isLoading ? [] : (journalQ.data ?? []), isLoading: journalQ.isLoading, isFetching: journalQ.isFetching }),
+    () => ({ rows: journalQ.isLoading ? EMPTY_ROWS : (journalQ.data ?? EMPTY_ROWS), isLoading: journalQ.isLoading, isFetching: journalQ.isFetching }),
     [journalQ.data, journalQ.isLoading, journalQ.isFetching],
   );
 
   // The 9 provider-shared base subscriptions. `nodes` is unfiltered (tombstones
   // included for Dashboard); the rest match the v1.0 per-hook active filters.
-  const nodesQ = useQuery<Row>('SELECT * FROM nodes');
-  const edgesQ = useQuery<Row>('SELECT * FROM edges WHERE deleted_at IS NULL');
-  const entriesQ = useQuery<Row>('SELECT * FROM time_entries WHERE deleted_at IS NULL');
-  const blocksQ = useQuery<Row>('SELECT * FROM schedule_blocks WHERE deleted_at IS NULL');
-  const sprintsQ = useQuery<Row>('SELECT * FROM sprints WHERE deleted_at IS NULL');
-  const membershipsQ = useQuery<Row>('SELECT * FROM sprint_memberships WHERE deleted_at IS NULL');
-  const blockersQ = useQuery<Row>('SELECT * FROM blocker_rules WHERE deleted_at IS NULL');
-  const factsQ = useQuery<Row>('SELECT * FROM external_facts WHERE deleted_at IS NULL');
-  const settingsQ = useQuery<Row>('SELECT * FROM user_settings LIMIT 1');
+  const nodesQ = useQuery<Row>('SELECT * FROM nodes', [], WATCH_OPTS);
+  const edgesQ = useQuery<Row>('SELECT * FROM edges WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const entriesQ = useQuery<Row>('SELECT * FROM time_entries WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const blocksQ = useQuery<Row>('SELECT * FROM schedule_blocks WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const sprintsQ = useQuery<Row>('SELECT * FROM sprints WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const membershipsQ = useQuery<Row>('SELECT * FROM sprint_memberships WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const blockersQ = useQuery<Row>('SELECT * FROM blocker_rules WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const factsQ = useQuery<Row>('SELECT * FROM external_facts WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const settingsQ = useQuery<Row>('SELECT * FROM user_settings LIMIT 1', [], WATCH_OPTS);
 
   // Merge each table's replica rows with its overlay slice (the §7.2 two-layer
   // read), in ONE memo so the whole shared row-set is a single stable object that
-  // only changes when a replica table or the overlay does.
+  // only changes when a replica table or the overlay does. Preserve the prior
+  // SharedRows reference when every shared table's merged array kept its exact
+  // identity (e.g. a screen-local overlay write to journal_entries or habits).
+  const prevRowsRef = useRef<SharedRows | null>(null);
   const rows = useMemo<SharedRows>(() => {
     /**
      * A table that has not been read yet is NOT an empty table, and nothing is
@@ -368,12 +383,12 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
      * pending command never ran: every reload hit it again.
      */
     const mergeFor = (q: { data?: Row[]; isLoading: boolean }, table: string, upsert = false): Row[] => {
-      const replica = q.data ?? [];
+      const replica = q.data ?? EMPTY_ROWS;
       if (q.isLoading) return replica;
       const eff = overlayByTable.get(table);
       return eff && eff.length ? (mergeTable(replica, eff, { upsert }) as Row[]) : replica;
     };
-    return {
+    const next: SharedRows = {
       nodes: mergeFor(nodesQ, 'nodes'),
       edges: mergeFor(edgesQ, 'edges'),
       time_entries: mergeFor(entriesQ, 'time_entries'),
@@ -386,6 +401,23 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
       // pending `settings.update` IS the settings row
       user_settings: mergeFor(settingsQ, 'user_settings', true),
     };
+    const prev = prevRowsRef.current;
+    if (
+      prev !== null &&
+      prev.nodes === next.nodes &&
+      prev.edges === next.edges &&
+      prev.time_entries === next.time_entries &&
+      prev.schedule_blocks === next.schedule_blocks &&
+      prev.sprints === next.sprints &&
+      prev.sprint_memberships === next.sprint_memberships &&
+      prev.blocker_rules === next.blocker_rules &&
+      prev.external_facts === next.external_facts &&
+      prev.user_settings === next.user_settings
+    ) {
+      return prev;
+    }
+    prevRowsRef.current = next;
+    return next;
     // Each read is named by its `data` and `isLoading`, not by the query object,
     // whose identity changes on every render.
   }, [
@@ -485,8 +517,9 @@ export function PrismsDataProvider({ children }: { children: ReactNode }) {
       isFetching,
       isHydrated,
       isReady,
+      queryPool,
     }),
-    [factContext, archived, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask, overlay, journal, isFetching, isHydrated, isReady],
+    [factContext, archived, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask, overlay, journal, isFetching, isHydrated, isReady, queryPool],
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;

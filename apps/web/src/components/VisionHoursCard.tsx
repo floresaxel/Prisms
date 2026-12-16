@@ -84,9 +84,21 @@ export function VisionHoursCard({
   useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    const ro = new ResizeObserver((entries) => setHostWidth(Math.floor(entries[0]?.contentRect.width ?? 0)));
+    let raf = 0;
+    let pending = 0;
+    const ro = new ResizeObserver((entries) => {
+      pending = Math.floor(entries[0]?.contentRect.width ?? 0);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setHostWidth((prev) => (prev === pending ? prev : pending));
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, []);
 
   // Reset filter if the picked vision was deleted

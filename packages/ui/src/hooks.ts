@@ -2,7 +2,7 @@
  * Reactive hooks (§12.2): PowerSync reactive queries → core selectors → React.
  * No view caches derived status; it recomputes on data change (microseconds).
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { usePowerSync, useQuery, useStatus } from '@powersync/react';
 import {
@@ -100,6 +100,7 @@ import {
 import { createCommands, type CommandContext } from './powersync/commands';
 import { createSqlDeletedSnapshots, listRecentlyDeleted, projectAbove, toDeletedSnapshot, type DeletedTaskItem } from './powersync/deleted-snapshots';
 import { usePrismsData } from './powersync/data-provider';
+import { clearAllWarmQueryPools, rowsEqual, type WarmQueryPool, type WarmWatchState } from './powersync/warm-query-pool';
 import { createSqlOverlayStore, type SqlExecutor } from './powersync/overlay-store';
 import { createJournalMonthSubscriptions, type JournalMonthSubscriptions, type StreamSubscriber } from './powersync/streams';
 import { type ProvenanceFields } from './provenance';
@@ -135,6 +136,7 @@ type Row = Record<string, unknown>;
 
 const EMPTY_ROWS: readonly Row[] = Object.freeze([]);
 const EMPTY_EFFECTS: readonly OverlayEffect[] = Object.freeze([]);
+const WATCH_OPTS = { reportFetching: false } as const;
 
 /** The table a simple `SELECT … FROM <table> …` reads (each hook queries one table). */
 function tableFromSql(sql: string): string | null {
@@ -194,6 +196,7 @@ const keyOf = (sql: string, params: readonly unknown[]): string =>
  * fresh test. No-op contract for production (never called by app code).
  */
 export function __resetReadCacheForTests(): void {
+  clearAllWarmQueryPools();
   ROWS_CACHE.clear();
   PRODUCED.clear();
   producedVersion += 1;
@@ -208,6 +211,7 @@ export function __resetReadCacheForTests(): void {
  * PowerSync `disconnectAndClear()` in the app's sign-out path.
  */
 export function clearReadCaches(): void {
+  clearAllWarmQueryPools();
   ROWS_CACHE.clear();
   PRODUCED.clear();
   producedVersion += 1;
@@ -248,13 +252,36 @@ export interface RowsRead {
  * only screen-local tables (decision_*, diagram_*, automation_rules,
  * habits/habit_completions, tags*, computed_aggregates, sync_review_items).
  */
+function usePooledRows(
+  pool: WarmQueryPool,
+  key: string,
+  sql: string,
+  params: readonly unknown[],
+): WarmWatchState {
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const subscribe = useCallback(
+    (onChange: () => void) => pool.subscribe(key, sql, paramsRef.current, onChange),
+    [pool, key, sql],
+  );
+  const getSnapshot = useCallback(
+    () => pool.getSnapshot(key, sql, paramsRef.current),
+    [pool, key, sql],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 function useRowsRead(sql: string, params: readonly unknown[] = EMPTY_ROWS as readonly unknown[]): RowsRead {
   const key = keyOf(sql, params);
   const table = tableFromSql(sql);
-  const replicaQ = useQuery<Row>(sql, params as unknown[]);
-  // The overlay comes from the provider's single subscription, sliced by table —
-  // not from a watch of its own per read (see `OverlayRead`).
-  const { overlay } = usePrismsData();
+  // The overlay and warm watch pool come from the provider — one shared overlay
+  // subscription and one deduplicated, tab-switch-surviving watch per (sql, params).
+  const { overlay, queryPool } = usePrismsData();
+  // `queryPool !== null` is invariant for the lifetime of a `PrismsDataProvider`
+  // mount (true with a live PowerSyncDatabase, false in mock-only unit tests).
+  const replicaQ = queryPool
+    ? usePooledRows(queryPool, key, sql, params)
+    : useQuery<Row>(sql, params as unknown[], WATCH_OPTS);
   // `undefined` while first-loading — which is not what the hook itself hands
   // back: `useQuery` returns an EMPTY ARRAY until its first result. Taken at face
   // value that placeholder read as "loaded, and empty", so a cold read merged
@@ -268,6 +295,8 @@ function useRowsRead(sql: string, params: readonly unknown[] = EMPTY_ROWS as rea
   const data = useMemo(() => {
     if (!produced || replica === undefined) return ROWS_CACHE.get(key) ?? (EMPTY_ROWS as Row[]);
     const merged = effects.length === 0 ? replica : (mergeTable(replica, effects) as Row[]);
+    const prev = ROWS_CACHE.get(key);
+    if (prev !== undefined && rowsEqual(prev, merged)) return prev;
     ROWS_CACHE.set(key, merged);
     return merged;
   }, [produced, replica, effects, key]);
@@ -921,63 +950,27 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
   const sprintRows = rows.sprints;
   const membershipRows = rows.sprint_memberships;
   const legacyBreaks = useBreaks();
+  const tree = ctx.tree;
+  const today = ctx.today(now);
 
-  return useMemo(() => {
-    const tree = ctx.tree;
-    const today = ctx.today(now);
+  const committed = useMemo<CommittedBlock[]>(
+    () =>
+      mappedScheduleBlocks
+        // an all-day item is a day's marker, not busy time
+        .filter((b) => b.status === 'committed' && !b.all_day)
+        .map((b) => ({
+          id: b.id,
+          taskId: b.task_id,
+          startsAt: isoToEpochMillis(b.starts_at),
+          endsAt: isoToEpochMillis(b.ends_at),
+          anchored: b.anchor_type !== 'none',
+          blocksOthers: b.blocks_others,
+        })),
+    [mappedScheduleBlocks],
+  );
 
-    const activeSprintIds = new Set(
-      sprintRows.map(toSprint).filter((s) => s.starts_on <= today && today <= s.ends_on).map((s) => s.id),
-    );
-    const sprintMemberNodeIds = new Set<string>();
-    for (const m of membershipRows.map(toMembership)) if (activeSprintIds.has(m.sprint_id)) sprintMemberNodeIds.add(m.node_id);
-
-    const depsBySuccessor = new Map<string, SchedulerDependency[]>();
-    for (const e of edgeRows.map(toEdge)) {
-      const list = depsBySuccessor.get(e.successor_id) ?? [];
-      list.push({ predecessorId: e.predecessor_id, edgeType: e.edge_type, lagMinutes: e.lag_minutes });
-      depsBySuccessor.set(e.successor_id, list);
-    }
-
-    const tasks: SchedulableTask[] = [];
-    const tasksById = new Map<string, SchedulableTask>();
-    for (const node of tree.byId.values()) {
-      if (node.node_type !== 'task' || node.completed_at !== null) continue;
-      if (node.estimate_minutes === null || node.estimate_minutes <= 0) continue;
-      const t: SchedulableTask = {
-        id: node.id,
-        estimateMinutes: node.estimate_minutes,
-        dueDate: node.due_date,
-        dependencies: depsBySuccessor.get(node.id),
-        sprintMember: sprintMemberNodeIds.has(node.id),
-      };
-      tasks.push(t);
-      tasksById.set(node.id, t);
-    }
-
-    const blocksRaw = mappedScheduleBlocks;
-    const committed: CommittedBlock[] = blocksRaw
-      // an all-day item is a day's marker, not busy time
-      .filter((b) => b.status === 'committed' && !b.all_day)
-      .map((b) => ({
-        id: b.id,
-        taskId: b.task_id,
-        startsAt: isoToEpochMillis(b.starts_at),
-        endsAt: isoToEpochMillis(b.ends_at),
-        anchored: b.anchor_type !== 'none',
-        blocksOthers: b.blocks_others,
-      }));
-
-    const input: SchedulerInput = {
-      tasks,
-      committed,
-      windows: DEFAULT_WINDOWS,
-      timezone: ctx.timezone,
-      horizon: { from: now, to: asEpochMillis(now + horizonDays * 86_400_000) },
-      mode: 'greedy',
-    };
-
-    const blocks: AgendaBlock[] = blocksRaw.map((b) => {
+  const blocks = useMemo<AgendaBlock[]>(() => {
+    const out: AgendaBlock[] = mappedScheduleBlocks.map((b) => {
       const kind: BlockKind = b.block_kind ?? (b.task_id ? 'task' : 'timeblock');
       const taskTitle = b.task_id ? tree.byId.get(b.task_id)?.title : undefined;
       return {
@@ -1012,39 +1005,44 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
     });
 
     // Surface pre-0024 legacy breaks on Agenda too (deduplicated against unified schedule_blocks).
-    const blockIds = new Set(blocks.map((b) => b.id));
-    for (const br of legacyBreaks) {
-      if (br.deleted_at !== null || blockIds.has(br.id)) continue;
-      const startMs = isoToEpochMillis(br.started_at);
-      const rawEndMs = isoToEpochMillis(br.ended_at);
-      blocks.push({
-        id: br.id,
-        taskId: null,
-        blockKind: 'break',
-        title: 'Break',
-        note: '',
-        blocksOthers: false,
-        plannedMinutes: br.planned_minutes,
-        allDay: false,
-        startsAt: startMs,
-        endsAt: rawEndMs > startMs ? rawEndMs : asEpochMillis(startMs + 1000),
-        status: 'committed',
-        anchored: false,
-        justified: true,
-        suggestionReason: null,
-        superseded: false,
-        provenance: {
-          source_kind: 'user',
-          source_id: null,
-          source_detail: {},
-          created_by_command_id: null,
-          last_modified_by_command_id: null,
-        },
-      });
+    if (legacyBreaks.length > 0) {
+      const blockIds = new Set(out.map((b) => b.id));
+      for (const br of legacyBreaks) {
+        if (br.deleted_at !== null || blockIds.has(br.id)) continue;
+        const startMs = isoToEpochMillis(br.started_at);
+        const rawEndMs = isoToEpochMillis(br.ended_at);
+        out.push({
+          id: br.id,
+          taskId: null,
+          blockKind: 'break',
+          title: 'Break',
+          note: '',
+          blocksOthers: false,
+          plannedMinutes: br.planned_minutes,
+          allDay: false,
+          startsAt: startMs,
+          endsAt: rawEndMs > startMs ? rawEndMs : asEpochMillis(startMs + 1000),
+          status: 'committed',
+          anchored: false,
+          justified: true,
+          suggestionReason: null,
+          superseded: false,
+          provenance: {
+            source_kind: 'user',
+            source_id: null,
+            source_detail: {},
+            created_by_command_id: null,
+            last_modified_by_command_id: null,
+          },
+        });
+      }
     }
+    return out;
+  }, [tree, mappedScheduleBlocks, legacyBreaks]);
 
+  const entries = useMemo<AgendaEntry[]>(() => {
     const splitStats = splitEntrySummaries(mappedTimeEntries);
-    const entries: AgendaEntry[] = mappedTimeEntries
+    return mappedTimeEntries
       .filter((e) => e.ended_at !== null)
       .map((e) => ({
         id: e.id,
@@ -1056,10 +1054,41 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         ...(splitStats.get(e.id)?.split ? { split: true } : {}),
         ...(isTimeEntryEdited(e) ? { edited: true } : {}),
       }));
+  }, [tree, mappedTimeEntries]);
+
+  const { tasks, tasksById, allTasks, todo } = useMemo(() => {
+    const activeSprintIds = new Set(
+      sprintRows.map(toSprint).filter((s) => s.starts_on <= today && today <= s.ends_on).map((s) => s.id),
+    );
+    const sprintMemberNodeIds = new Set<string>();
+    for (const m of membershipRows.map(toMembership)) if (activeSprintIds.has(m.sprint_id)) sprintMemberNodeIds.add(m.node_id);
+
+    const depsBySuccessor = new Map<string, SchedulerDependency[]>();
+    for (const e of edgeRows.map(toEdge)) {
+      const list = depsBySuccessor.get(e.successor_id) ?? [];
+      list.push({ predecessorId: e.predecessor_id, edgeType: e.edge_type, lagMinutes: e.lag_minutes });
+      depsBySuccessor.set(e.successor_id, list);
+    }
+
+    const schedulable: SchedulableTask[] = [];
+    const byId = new Map<string, SchedulableTask>();
+    for (const node of tree.byId.values()) {
+      if (node.node_type !== 'task' || node.completed_at !== null) continue;
+      if (node.estimate_minutes === null || node.estimate_minutes <= 0) continue;
+      const t: SchedulableTask = {
+        id: node.id,
+        estimateMinutes: node.estimate_minutes,
+        dueDate: node.due_date,
+        dependencies: depsBySuccessor.get(node.id),
+        sprintMember: sprintMemberNodeIds.has(node.id),
+      };
+      schedulable.push(t);
+      byId.set(node.id, t);
+    }
 
     // an all-day item schedules its task too, though it is no busy time (not in `committed`)
     const scheduledTaskIds = new Set(
-      blocksRaw.filter((b) => b.status === 'committed' && b.task_id !== null).map((b) => b.task_id as string),
+      mappedScheduleBlocks.filter((b) => b.status === 'committed' && b.task_id !== null).map((b) => b.task_id as string),
     );
 
     // The full list. Two things `tasks` above deliberately excludes have to come
@@ -1070,13 +1099,13 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
     //    of what they had just typed in.
     // `tasks`/`input` stay tasks-only: that is the SCHEDULER's view, and an
     // unpromoted activity has no justification to schedule against.
-    const allTasks: AgendaTask[] = [];
+    const all: AgendaTask[] = [];
     for (const node of tree.byId.values()) {
       const kind = node.node_type === 'task' ? 'task' : node.node_type === 'activity' ? 'activity' : null;
       if (kind === null || node.completed_at !== null) continue;
-      const existing = tasksById.get(node.id);
+      const existing = byId.get(node.id);
       const own = node.estimate_minutes !== null && node.estimate_minutes > 0 ? node.estimate_minutes : null;
-      allTasks.push({
+      all.push({
         task: node,
         schedulable: existing ?? {
           id: node.id,
@@ -1090,17 +1119,28 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         kind,
       });
     }
-    allTasks.sort((a, b) => (a.task.title < b.task.title ? -1 : a.task.title > b.task.title ? 1 : 0));
+    all.sort((a, b) => (a.task.title < b.task.title ? -1 : a.task.title > b.task.title ? 1 : 0));
 
     // The to-schedule panel: every task not already placed. An estimate is NOT
     // required to appear here. It used to be, and that silently emptied the panel
     // the whole Agenda is built around: the app's own capture path
     // (`activity.create` → `activity.promote`) never sets one, so every task a
     // user made in the web UI was missing from it. Those get DEFAULT_DRAG_MINUTES.
-    const todo: AgendaTask[] = allTasks.filter((t) => !t.scheduled);
+    const unplaced: AgendaTask[] = all.filter((t) => !t.scheduled);
+    return { tasks: schedulable, tasksById: byId, allTasks: all, todo: unplaced };
+  }, [tree, edgeRows, sprintRows, membershipRows, mappedScheduleBlocks, today]);
 
+  return useMemo(() => {
+    const input: SchedulerInput = {
+      tasks,
+      committed,
+      windows: DEFAULT_WINDOWS,
+      timezone: ctx.timezone,
+      horizon: { from: now, to: asEpochMillis(now + horizonDays * 86_400_000) },
+      mode: 'greedy',
+    };
     return { input, tasksById, blocks, entries, todo, allTasks };
-  }, [ctx, edgeRows, mappedScheduleBlocks, mappedTimeEntries, sprintRows, membershipRows, legacyBreaks, now, horizonDays]);
+  }, [tasks, committed, ctx.timezone, now, horizonDays, tasksById, blocks, entries, todo, allTasks]);
 }
 
 export interface HabitView {
@@ -2154,7 +2194,7 @@ export interface SyncQueueState {
  * sync state: a connected client with a queue behind it is mid-sync, not synced.
  */
 export function useSyncQueue(): SyncQueueState {
-  const queued = useQuery<{ n: number }>("SELECT count(*) AS n FROM client_commands WHERE status = 'pending'");
+  const queued = useQuery<{ n: number }>("SELECT count(*) AS n FROM client_commands WHERE status = 'pending'", [], WATCH_OPTS);
   const dispatching = useSyncExternalStore(
     subscribeInFlight,
     () => inFlight,

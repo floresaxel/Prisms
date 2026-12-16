@@ -32,7 +32,7 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import {
   addDays,
@@ -63,13 +63,15 @@ import {
   useRunningTimers,
   useTagCatalog,
   type AgendaBlock,
+  type AgendaEntry,
   type AgendaTask,
   type BlockTagView,
   type CommandContext,
+  type PrismsCommands,
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
-import { blockedInDay, conflictMessage, fitProblems, laneLayout, regionsInDay, type FitProblem } from '../agenda-fit';
+import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
 import { EASE as CAL_EASE, planSize, planSlide, SIZE_MS, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
@@ -86,13 +88,20 @@ import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '
 import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
-import { useMeasuredWidth } from '../use-measured-width';
+import { useMeasuredLayout } from '../use-measured-width';
 import { tr } from '../terms';
 
 // The whole day: the grid scrolls (CalScroll) rather than leaving hours out.
 const GRID_START_HOUR = 0;
 const GRID_END_HOUR = 24;
 const HOURS = GRID_END_HOUR - GRID_START_HOUR;
+const HOUR_INDICES = Array.from({ length: HOURS }, (_, i) => i);
+const GUTTER_HOURS = Array.from({ length: HOURS - 1 }, (_, i) => i);
+const EMPTY_ENTRIES: readonly AgendaEntry[] = [];
+const EMPTY_BLOCKS: readonly AgendaBlock[] = [];
+const EMPTY_PROBLEMS: readonly FitProblem[] = [];
+const EMPTY_REGIONS: readonly DayRegion[] = [];
+const DEFAULT_LANE: Lane = { lane: 0, lanes: 1 };
 const MS_PER_MIN = 60_000;
 const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -205,10 +214,12 @@ interface DraftSlot {
  * borders, the gap between rows). Remeasured when the window or the layout
  * changes; outside the app shell (unit tests) it shows the whole day.
  */
-function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, width: number, full: number, allDayPx: number): number {
+function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, layoutKey: string, full: number, allDayPx: number): number {
   const [viewport, setViewport] = useState(full);
   useLayoutEffect(() => {
+    let raf = 0;
     const fit = () => {
+      raf = 0;
       const cal = calRef.current;
       const content = cal?.closest<HTMLElement>('.px-content');
       const grid = cal?.querySelector<HTMLElement>('.px-cal-grid');
@@ -220,10 +231,16 @@ function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, 
       const avail = content.clientHeight - top - (parseFloat(getComputedStyle(content).paddingBottom) || 0);
       setViewport(fitViewportPx(avail, rows, rows * perRow + (rows - 1) * gap, full));
     };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(fit);
+    };
     fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, [calRef, rows, width, full, allDayPx]); // the all-day lane's height is part of each row's header
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [calRef, rows, layoutKey, full, allDayPx]); // the all-day lane's height is part of each row's header
   return viewport;
 }
 
@@ -564,6 +581,422 @@ function BlockTagsPanel({ blockId, ctx }: { blockId: string; ctx: CommandContext
   );
 }
 
+interface LiveSessionItem {
+  id: string;
+  taskId: string;
+  title: string;
+  startsAt: Instant;
+  endsAt: Instant;
+}
+
+interface HeldPreview {
+  problems: FitProblem[];
+  clash: string | null;
+  label: string;
+}
+
+interface DayColActions {
+  startDraft: (e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) => void;
+  settleDraft: () => void;
+  canCarry: (block: AgendaBlock) => boolean;
+  armPress: (e: ReactMouseEvent, lift: (x: number, y: number) => void) => void;
+  startBlockDrag: (block: AgendaBlock, x: number, y: number, blockW: number) => void;
+  selectBlock: (blockId: string) => void;
+  openTask: (taskId: string) => void;
+  commands: PrismsCommands;
+  startResize: (block: AgendaBlock, date: string, bodyTop: number, originY: number) => void;
+  patchDraftFields: (patch: Partial<CreateDraftFields>) => void;
+  updateDraftTimes: (draft: DraftSlot, nextStart: number, nextEnd: number) => void;
+  commitDraft: () => void;
+  cancelDraft: () => void;
+  onDropMove: (col: number, clientY: number, rectTop: number) => void;
+  onDropLeave: (col: number) => void;
+  onDropUp: (date: string, clientX: number, clientY: number, rectTop: number) => void;
+  carried: RefObject<boolean>;
+}
+
+function placeInDay(
+  start: Instant,
+  end: Instant,
+  date: string,
+  tz: string,
+  hourPx: number,
+  bodyHeight: number,
+  minPx = MIN_ITEM_PX,
+): { top: number; height: number; clipPx: number } | null {
+  if (bucketDate(start, 0, tz) !== date) return null;
+  const base = localInstant(date, GRID_START_HOUR, tz);
+  const rawTop = ((start - base) / MS_PER_MIN / 60) * hourPx;
+  const rawBottom = rawTop + Math.max(minPx, ((end - start) / MS_PER_MIN / 60) * hourPx);
+  if (rawBottom <= 0 || rawTop >= bodyHeight) return null;
+  const top = Math.min(Math.max(0, rawTop), bodyHeight - minPx);
+  const height = Math.max(minPx, Math.min(bodyHeight, rawBottom) - top);
+  return { top, height, clipPx: top - rawTop };
+}
+
+function placeLiveInDay(
+  start: Instant,
+  end: Instant,
+  date: string,
+  tz: string,
+  hourPx: number,
+  bodyHeight: number,
+) {
+  const dayStart = localInstant(date, GRID_START_HOUR, tz);
+  if (end < dayStart) return null;
+  return placeInDay(asEpochMillis(Math.max(start, dayStart)), end, date, tz, hourPx, bodyHeight);
+}
+
+const AgendaDayBody = memo(function AgendaDayBody({
+  date,
+  col,
+  live,
+  selected,
+  isToday,
+  nowMin,
+  tz,
+  hourPx,
+  bodyHeight,
+  daysCount,
+  entries,
+  blocks,
+  liveSessions,
+  problemsByBlock,
+  lanes,
+  running,
+  selectedBlockId,
+  resizingBlockId,
+  resizeEnd,
+  draft,
+  draftFields,
+  todo,
+  createCardRef,
+  dragActive,
+  dragDurationMs,
+  blockedRegions,
+  previewMin,
+  held,
+  busyTitle,
+  actionsRef,
+}: {
+  date: string;
+  col: number;
+  live: boolean;
+  selected: boolean;
+  isToday: boolean;
+  nowMin: number | null;
+  tz: string;
+  hourPx: number;
+  bodyHeight: number;
+  daysCount: number;
+  entries: readonly AgendaEntry[];
+  blocks: readonly AgendaBlock[];
+  liveSessions: readonly LiveSessionItem[];
+  problemsByBlock: ReadonlyMap<string, readonly FitProblem[]>;
+  lanes: ReadonlyMap<string, Lane>;
+  running: ReadonlySet<string>;
+  selectedBlockId: string | null;
+  resizingBlockId: string | null;
+  resizeEnd: Instant | null;
+  draft: DraftSlot | null;
+  draftFields: CreateDraftFields | null;
+  todo: readonly AgendaTask[];
+  createCardRef: RefObject<HTMLDivElement | null>;
+  dragActive: boolean;
+  dragDurationMs: number;
+  blockedRegions: readonly DayRegion[];
+  previewMin: number | null;
+  held: HeldPreview | null;
+  busyTitle: boolean;
+  actionsRef: RefObject<DayColActions>;
+}) {
+  const tid = (id: string) => (live ? id : undefined);
+  const colCls = `px-cal-col${selected ? ' px-cal-col--sel' : ''}${isToday ? ' px-cal-col--today' : ''}`;
+  const entrySides = (id: string): CSSProperties => {
+    const { lane, lanes: laneCount } = lanes.get(id) ?? DEFAULT_LANE;
+    return {
+      left: `calc(${(lane / laneCount) * 100}% + 3px)`,
+      right: `calc(${((laneCount - lane - 1) / laneCount) * 100}% + 3px)`,
+    };
+  };
+  return (
+    <div
+      className={colCls}
+      data-testid={tid(`day-${col}`)}
+      data-selected={selected ? 'true' : undefined}
+      data-today={isToday ? 'true' : undefined}
+    >
+      <div
+        className="px-cal-col-body"
+        data-testid={tid(`day-body-${col}`)}
+        style={{ height: bodyHeight }}
+        title={busyTitle ? undefined : tr('Click or drag to add a task here')}
+        onMouseDown={live ? (e) => actionsRef.current.startDraft(e, col, date) : undefined}
+      >
+        {/* hour grid lines */}
+        {HOUR_INDICES.map((i) => (
+          <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
+        ))}
+
+        {/* the current time, calendar-style */}
+        {isToday && nowMin !== null && (
+          <div
+            className="px-cal-now"
+            data-testid={tid('now-line')}
+            data-now-min={Math.floor(nowMin)}
+            role="img"
+            aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
+            style={{ top: (nowMin / 60) * hourPx }}
+          >
+            <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
+              <path d={NOW_MARK_PATH} strokeWidth={2 * NOW_MARK_ROUND} strokeLinejoin="round" />
+            </svg>
+          </div>
+        )}
+
+        {/* history layer: past time entries (pre-bucketed to this day) */}
+        {entries.map((e) => {
+          const p = placeInDay(e.startsAt, e.endsAt, date, tz, hourPx, bodyHeight);
+          if (p === null) return null;
+          return (
+            <div
+              key={e.id}
+              className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
+              style={{ top: p.top, height: p.height, ...entrySides(e.id) }}
+              title={`${e.title} (logged${e.split ? ', split' : ''}${e.edited ? ', edited' : ''})`}
+            >
+              {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
+            </div>
+          );
+        })}
+
+        {/* the sessions being logged now: clocked in, growing to the now line */}
+        {liveSessions.map((s) => {
+          const p = placeLiveInDay(s.startsAt, s.endsAt, date, tz, hourPx, bodyHeight);
+          if (p === null) return null;
+          return (
+            <div
+              key={s.id}
+              className={`px-cal-entry px-cal-entry--live${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
+              data-testid={tid(`live-session-${s.id}`)}
+              role="button"
+              tabIndex={0}
+              title={`${s.title} (clocked in)`}
+              style={{ top: p.top, height: p.height, ...entrySides(s.id) }}
+              onMouseDown={(e) => {
+                if (e.button === 0) actionsRef.current.settleDraft();
+              }}
+              onClick={() => actionsRef.current.openTask(s.taskId)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  actionsRef.current.openTask(s.taskId);
+                }
+              }}
+            >
+              <span className="px-cal-entry-title">
+                <RunningDot running />
+                {s.title}
+              </span>
+            </div>
+          );
+        })}
+
+        {/* blocks (pre-bucketed to this day) */}
+        {blocks.map((b) => {
+          const resizing = resizingBlockId === b.id && resizeEnd !== null;
+          const endForDisplay = resizing ? (resizeEnd as Instant) : b.endsAt;
+          const isBreak = b.blockKind === 'break';
+          const movable = b.status === 'committed' && !b.anchored && !isBreak;
+          const p = placeInDay(b.startsAt, endForDisplay, date, tz, hourPx, bodyHeight, isBreak ? MIN_BREAK_PX : MIN_ITEM_PX);
+          if (p === null) return null;
+          const problems = problemsByBlock.get(b.id) ?? EMPTY_PROBLEMS;
+          const clash = conflictMessage(problems);
+          const { lane, lanes: laneCount } = lanes.get(b.id) ?? DEFAULT_LANE;
+          const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
+          const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+          const cls = [
+            'px-cal-block',
+            b.status === 'suggested' ? 'px-cal-block--suggested' : '',
+            b.superseded ? 'px-cal-block--superseded' : '',
+            !b.justified ? 'px-cal-block--unjustified' : '',
+            b.blockKind === 'task' && b.blocksOthers ? 'px-cal-block--blocking' : '',
+            b.blockKind === 'timeblock' && !b.blocksOthers ? 'px-cal-block--timeblock' : '',
+            b.blockKind === 'timeblock' && b.blocksOthers ? 'px-cal-block--blocked-off' : '',
+            b.blockKind === 'break' ? 'px-cal-block--break' : '',
+            b.anchored ? 'px-cal-block--anchored' : '',
+            clash ? 'px-cal-block--clash' : '',
+            fit !== 'full' ? 'px-cal-block--compact' : '',
+          ].filter(Boolean).join(' ');
+          return (
+            <div
+              key={b.id}
+              className={cls}
+              data-testid={tid(`block-${b.id}`)}
+              data-block-kind={b.blockKind}
+              data-blocking={b.blocksOthers ? 'true' : 'false'}
+              data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
+              data-conflict={clash ? 'true' : 'false'}
+              data-text-fit={fit}
+              data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
+              title={isBreak ? `${b.title} · ${breakTakenText(b.endsAt - b.startsAt)} taken` : undefined}
+              style={{
+                top: p.top,
+                height: p.height,
+                left: `${(lane / laneCount) * 100}%`,
+                right: `${((laneCount - lane - 1) / laneCount) * 100}%`,
+                cursor: isBreak ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
+                outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
+              }}
+              onMouseDown={(e) => {
+                if (e.button !== 0) return;
+                const a = actionsRef.current;
+                a.settleDraft();
+                if (b.status !== 'committed' || isBreak || !a.canCarry(b)) return;
+                e.preventDefault();
+                const w = e.currentTarget.getBoundingClientRect().width;
+                a.armPress(e, (x, y) => a.startBlockDrag(b, x, y, w));
+              }}
+              onClick={() => {
+                const a = actionsRef.current;
+                if (a.carried.current) return;
+                a.selectBlock(b.id);
+              }}
+            >
+              {movable && (
+                <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
+              )}
+              {resizing && fit !== 'none' && (
+                <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
+                  {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
+                  {' – '}
+                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
+                </span>
+              )}
+              {clash && (
+                <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
+                  <Ic name="alert" title={clash} />
+                </span>
+              )}
+              {fit !== 'none' && (
+                <span className="px-cal-block-title">
+                  {b.blockKind === 'break' && (
+                    <span className="px-cal-block-kind-ic" aria-hidden="true">
+                      <Ic name="coffee" />
+                    </span>
+                  )}
+                  {b.anchored && <span aria-label="anchored">🔒 </span>}
+                  <RunningDot running={blockLive} />
+                  {b.title}
+                </span>
+              )}
+              {b.superseded && fit !== 'none' && (
+                <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
+              )}
+              {b.status === 'suggested' && (
+                <span className="px-cal-block-actions">
+                  <button className="px-btn px-btn--primary" data-testid={tid(`accept-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void actionsRef.current.commands.acceptSuggestion(b.id)}>✓</button>
+                  <button className="px-btn px-btn--danger" data-testid={tid(`reject-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void actionsRef.current.commands.rejectSuggestion(b.id)}>✕</button>
+                </span>
+              )}
+              {movable && (
+                <div
+                  className="px-cal-resize"
+                  data-testid={tid(`resize-${b.id}`)}
+                  title="Drag to change how long"
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const body = e.currentTarget.closest('.px-cal-col-body');
+                    const bodyTop = body ? body.getBoundingClientRect().top : 0;
+                    actionsRef.current.startResize(b, date, bodyTop, e.clientY);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              )}
+            </div>
+          );
+        })}
+
+        {/* a new timeblock being drawn here */}
+        {draft && draftFields && (
+          <div
+            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
+            data-testid="slot-draft"
+            data-start-min={draft.startMin}
+            data-end-min={draft.endMin}
+            style={{
+              top: (draft.startMin / 60) * hourPx,
+              height: Math.max(draft.phase === 'naming' ? 32 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
+            }}
+          >
+            <span className="px-cal-draft-time">
+              {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
+            </span>
+            {draft.phase === 'naming' && (
+              <TimeblockCreateCard
+                startMinOfDay={GRID_START_HOUR * 60 + draft.startMin}
+                endMinOfDay={GRID_START_HOUR * 60 + draft.endMin}
+                fields={draftFields}
+                availableTasks={todo}
+                cardRef={createCardRef}
+                placement={col >= daysCount - 1 && daysCount > 1 ? 'left' : 'right'}
+                onChangeFields={(patch) => actionsRef.current.patchDraftFields(patch)}
+                onChangeTimes={(nextStart, nextEnd) => actionsRef.current.updateDraftTimes(draft, nextStart, nextEnd)}
+                onCommit={() => actionsRef.current.commitDraft()}
+                onCancel={() => actionsRef.current.cancelDraft()}
+              />
+            )}
+          </div>
+        )}
+
+        {/* drop overlay — only live during a drag */}
+        {dragActive && live && (
+          <div
+            className="px-cal-drop"
+            data-testid={`drop-col-${col}`}
+            onMouseMove={(e) => actionsRef.current.onDropMove(col, e.clientY, e.currentTarget.getBoundingClientRect().top)}
+            onMouseLeave={() => actionsRef.current.onDropLeave(col)}
+            onMouseUp={(e) => actionsRef.current.onDropUp(date, e.clientX, e.clientY, e.currentTarget.getBoundingClientRect().top)}
+          >
+            {blockedRegions.map((r) => (
+              <div
+                key={r.startMin}
+                className="px-cal-blocked"
+                data-testid={`blocked-${col}-${r.startMin}`}
+                data-span-min={r.endMin - r.startMin}
+                aria-hidden="true"
+                style={{ top: (r.startMin / 60) * hourPx, height: ((r.endMin - r.startMin) / 60) * hourPx }}
+              />
+            ))}
+
+            {previewMin !== null && held && (
+              <div
+                className={`px-cal-preview${held.clash ? ' px-cal-preview--clash' : ''}`}
+                data-testid={`drop-preview-${col}`}
+                data-start-min={previewMin}
+                data-conflict={held.clash ? 'true' : 'false'}
+                data-problems={held.problems.join(' ')}
+                aria-hidden="true"
+                style={{ top: (previewMin / 60) * hourPx, height: blockPx(dragDurationMs, hourPx) }}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const AgendaJournal = memo(function AgendaJournal({ date, ctx }: { date: string; ctx: CommandContext }) {
+  return (
+    <NoteSwap swapKey={date}>
+      <DayJournalPanel key={date} date={date} ctx={ctx} actions="lock" showDayLog={false} />
+    </NoteSwap>
+  );
+});
+
 export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
   // Ticks ON the minute (first tick at the next :00 seconds, then every 60 s),
@@ -599,8 +1032,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [motion, startMotion] = useCalMotion(calRef);
   const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
 
-  const [viewRef, width] = useMeasuredWidth();
-  const { stacked, narrow, perRow, rowCount, shownDays, side } = agendaLayout(width, span);
+  const [viewRef, layout] = useMeasuredLayout((w) => agendaLayout(w, span));
+  const { stacked, narrow, perRow, rowCount, shownDays, side } = layout;
+  const layoutKey = `${stacked ? 1 : 0}|${narrow ? 1 : 0}|${perRow}|${side ? 1 : 0}`;
   const hourPx = HOUR_PX;
   const bodyHeight = HOURS * hourPx;
   const agenda = useAgenda(now);
@@ -720,12 +1154,34 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, [agenda.blocks, tz]);
   /** The timed blocks: everything the hour grid draws, clashes and lanes. */
   const timedBlocks = useMemo(() => agenda.blocks.filter((b) => !b.allDay), [agenda.blocks]);
+  /** Past logged entries pre-bucketed by calendar date — O(E) once instead of O(days * E). */
+  const entriesByDate = useMemo(() => {
+    const map = new Map<string, AgendaEntry[]>();
+    for (const e of agenda.entries) {
+      const date = bucketDate(e.startsAt, 0, tz);
+      const list = map.get(date);
+      if (list) list.push(e);
+      else map.set(date, [e]);
+    }
+    return map;
+  }, [agenda.entries, tz]);
+  /** Timed blocks pre-bucketed by calendar date — O(B) once instead of O(days * B). */
+  const blocksByDate = useMemo(() => {
+    const map = new Map<string, AgendaBlock[]>();
+    for (const b of timedBlocks) {
+      const date = bucketDate(b.startsAt, 0, tz);
+      const list = map.get(date);
+      if (list) list.push(b);
+      else map.set(date, [b]);
+    }
+    return map;
+  }, [timedBlocks, tz]);
   /** Every day's all-day items shown, not just the first three: opened by a day's "n+". */
   const [allDayOpen, setAllDayOpen] = useState(false);
   /** The all-day lane's height: as many thin rows as the fullest shown day needs (none at all, three at most until opened). */
   const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)), allDayOpen);
   /** How tall each row's scrolling window onto the day is: what fits the screen. */
-  const viewportPx = useFitViewport(calRef, rowCount, width, bodyHeight, allDayPx);
+  const viewportPx = useFitViewport(calRef, rowCount, layoutKey, bodyHeight, allDayPx);
   /** The whole calendar's height: what the panels beside it are held to. */
   const calHeight = rowCount * (viewportPx + COL_CHROME_PX + allDayPx) + (rowCount - 1) * ROW_GAP_PX;
 
@@ -808,7 +1264,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    */
   const chooseSpan = (value: number, toPage = 0) => {
     if (value === span) return;
-    const next = agendaLayout(width, value);
+    const curW = viewRef.current?.clientWidth ?? 0;
+    const next = agendaLayout(curW, value);
     // only when the cards change places — 7 days ↔ 2 weeks keeps them where they are
     const moves = next.side !== side || next.stacked !== stacked || next.narrow !== narrow;
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -828,8 +1285,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   };
 
   /** What each row renders right now: its resting days, or a motion's strip. */
-  const shownRows: string[][] =
-    motion?.kind === 'slide' ? motion.rows : motion?.kind === 'size' ? motion.rows.map((r) => r.cols.map((c) => c.date)) : dayRows;
+  const shownRows: string[][] = useMemo(
+    () => (motion?.kind === 'slide' ? motion.rows : motion?.kind === 'size' ? motion.rows.map((r) => r.cols.map((c) => c.date)) : dayRows),
+    [motion, dayRows],
+  );
+  const dayIndex = useMemo(() => new Map(days.map((d, i) => [d, i])), [days]);
+  const [visFrom, visTo] = useMemo(() => {
+    let lo = days[0]!;
+    let hi = days.at(-1)!;
+    for (const row of shownRows) {
+      for (const d of row) {
+        if (d < lo) lo = d;
+        if (d > hi) hi = d;
+      }
+    }
+    return [lo, hi] as const;
+  }, [days, shownRows]);
 
   // The journal panel shows today's note by default; a day-header click swaps it
   // to that day and a block click swaps it to the block's tags. todayDate is
@@ -887,38 +1358,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [journal.entries],
   );
 
-  /**
-   * Where an item sits in the column for `date`, CLIPPED to the visible hours —
-   * null when it is not on that day. Unclipped, anything that starts before
-   * GRID_START_HOUR (a timer running since the night before) got a negative `top`
-   * and drew up over the day header. `clipPx` is how much was cut off the top, so
-   * a drag can still grab the item where it really is.
-   */
-  function place(start: Instant, end: Instant, date: string, minPx = MIN_ITEM_PX): { top: number; height: number; clipPx: number } | null {
-    if (bucketDate(start, 0, tz) !== date) return null;
-    const base = localInstant(date, GRID_START_HOUR, tz);
-    const rawTop = ((start - base) / MS_PER_MIN / 60) * hourPx;
-    const rawBottom = rawTop + Math.max(minPx, ((end - start) / MS_PER_MIN / 60) * hourPx);
-    if (rawBottom <= 0 || rawTop >= bodyHeight) return null; // wholly outside the shown hours
-    const top = Math.min(Math.max(0, rawTop), bodyHeight - minPx);
-    const height = Math.max(minPx, Math.min(bodyHeight, rawBottom) - top);
-    return { top, height, clipPx: top - rawTop };
-  }
-
   /** Today's block of a task whose timer is running wears the live dot; its blocks on other days do not. */
   const isLive = (b: AgendaBlock, date: string) =>
     date === todayDate && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
-
-  /**
-   * Where a running session sits on `date`. Unlike a finished entry (drawn on the
-   * day it began) it also shows on every day it has run into, from that day's top,
-   * so a timer left on past midnight is still there under today's now line.
-   */
-  function placeLive(start: Instant, end: Instant, date: string) {
-    const dayStart = localInstant(date, GRID_START_HOUR, tz);
-    if (end < dayStart) return null; // a day it has not reached
-    return place(asEpochMillis(Math.max(start, dayStart)), end, date);
-  }
 
   /** A day column's width right now, less the block's side margins. */
   function dayColumnWidth(): number {
@@ -1067,47 +1509,54 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, [drag, hourPx]);
 
   /**
-   * The hours work may land in, over the DISPLAYED days rather than the
-   * scheduler's horizon — otherwise paging back a week would leave every block
-   * on it with no window to be inside of, and the whole page would wear a
-   * caution.
+   * The hours work may land in, over the DISPLAYED days (pre-merged once so
+   * `fitProblems` skips re-sorting/re-merging per block).
    */
   const dayHours = useMemo(
     () =>
-      expandWindows(agenda.input.windows, tz, {
-        from: localInstant(days[0]!, 0, tz),
-        to: localInstant(days.at(-1)!, 24, tz),
-      }),
-    [agenda.input.windows, tz, days],
+      mergeIntervals(
+        expandWindows(agenda.input.windows, tz, {
+          from: localInstant(visFrom, 0, tz),
+          to: localInstant(visTo, 24, tz),
+        }),
+      ),
+    [agenda.input.windows, tz, visFrom, visTo],
   );
+
+  /** Only timed blocks overlapping the currently displayed date range need clash + lane layout. */
+  const visibleTimedBlocks = useMemo(() => {
+    const rangeStart = localInstant(visFrom, 0, tz);
+    const rangeEnd = localInstant(visTo, 24, tz);
+    return timedBlocks.filter((b) => b.endsAt > rangeStart && b.startsAt < rangeEnd);
+  }, [timedBlocks, visFrom, visTo, tz]);
 
   /** Only committed timeblocks marked as blocking (`blocksOthers`) count as busy/occupied. */
   const blockingSpans = useMemo(
     () =>
-      timedBlocks
+      visibleTimedBlocks
         .filter((b) => b.status === 'committed' && b.blocksOthers)
         .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })),
-    [timedBlocks],
+    [visibleTimedBlocks],
   );
 
   /**
    * §I7-adjacent: a drop is no longer refused, so what used to be an invalid
-   * region is now merely a clash — computed once per block and worn as a
+   * region is now merely a clash — computed once per visible block and worn as a
    * caution glyph. Only timeblocks with `blocksOthers` create overlap clashes;
    * non-task timeblocks and breaks are not restricted to task scheduling hours.
    */
   const problemsByBlock = useMemo(() => {
     const map = new Map<string, FitProblem[]>();
-    const committedSpans = timedBlocks
+    const committedSpans = visibleTimedBlocks
       .filter((b) => b.status === 'committed')
       .map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt }));
-    for (const b of timedBlocks) {
+    for (const b of visibleTimedBlocks) {
       const others = (b.blocksOthers ? committedSpans : blockingSpans).filter((s) => s.id !== b.id);
       const hours = b.blockKind === 'task' ? dayHours : [];
-      map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, hours));
+      map.set(b.id, fitProblems({ start: b.startsAt, end: b.endsAt }, others, hours, true));
     }
     return map;
-  }, [timedBlocks, blockingSpans, dayHours]);
+  }, [visibleTimedBlocks, blockingSpans, dayHours]);
 
   /**
    * Overlapping blocks share the column instead of hiding one another. So do the
@@ -1115,18 +1564,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * which the session would otherwise cover.
    */
   const lanes = useMemo(() => {
-    const beside = agenda.entries.filter((e) => liveSessions.some((s) => e.startsAt < s.endsAt && s.startsAt < e.endsAt));
-    return laneLayout([...timedBlocks, ...liveSessions, ...beside].map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })));
-  }, [timedBlocks, liveSessions, agenda.entries]);
-
-  /** A logged item's sides: its lane, inside the column's 3px margins. */
-  const entrySides = (id: string): CSSProperties => {
-    const { lane, lanes: laneCount } = lanes.get(id) ?? { lane: 0, lanes: 1 };
-    return {
-      left: `calc(${(lane / laneCount) * 100}% + 3px)`,
-      right: `calc(${((laneCount - lane - 1) / laneCount) * 100}% + 3px)`,
-    };
-  };
+    const beside = liveSessions.length > 0
+      ? agenda.entries.filter((e) => liveSessions.some((s) => e.startsAt < s.endsAt && s.startsAt < e.endsAt))
+      : EMPTY_ENTRIES;
+    return laneLayout([...visibleTimedBlocks, ...liveSessions, ...beside].map((b) => ({ id: b.id, start: b.startsAt, end: b.endsAt })));
+  }, [visibleTimedBlocks, liveSessions, agenda.entries]);
 
   /**
    * Where the dragged item actually fits, per day column, as one merged shape
@@ -1163,6 +1605,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       { start, end: start + d.durationMs },
       blockingSpans.filter((s) => s.id !== d.blockId),
       d.blockKind === 'task' ? dayHours : [],
+      true,
     );
 
   /** A drop is never refused (§12.2): anywhere is allowed, a clash is flagged. */
@@ -1392,7 +1835,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * off the week): its times and any clash, shown on the floating block and the
    * outline alike, so the two always agree.
    */
-  const held = (() => {
+  const held = useMemo<HeldPreview | null>(() => {
     const date = previewCol === null ? undefined : days[previewCol];
     if (!drag || date === undefined || previewMin === null) return null;
     const problems = problemsAt(instantAt(date, previewMin), drag);
@@ -1402,7 +1845,48 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       clash: conflictMessage(problems),
       label: `${fmtGridClock(GRID_START_HOUR, previewMin)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin)}`,
     };
-  })();
+  }, [drag, previewCol, previewMin, days, blockingSpans, dayHours, tz]);
+
+  const colActionsRef = useRef<DayColActions>(null as unknown as DayColActions);
+  colActionsRef.current = {
+    startDraft,
+    settleDraft,
+    canCarry,
+    armPress,
+    startBlockDrag,
+    selectBlock,
+    openTask: (taskId: string) => detail?.open(taskId),
+    commands,
+    startResize: (b, date, bodyTop, originY) => {
+      setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop, originY });
+      setResizeEnd(b.endsAt);
+    },
+    patchDraftFields,
+    updateDraftTimes: (d, nextStart, nextEnd) => {
+      setDraft({
+        ...d,
+        startMin: Math.max(0, nextStart - GRID_START_HOUR * 60),
+        endMin: Math.min(DAY_END_MINUTES, nextEnd - GRID_START_HOUR * 60),
+      });
+    },
+    commitDraft: () => void commitDraft(),
+    cancelDraft,
+    onDropMove: (col, clientY, rectTop) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const min = minutesAt(clientY, rectTop, d);
+      setPreviewCol(col);
+      setPreviewMin(min);
+    },
+    onDropLeave: (col) => setPreviewCol((c) => (c === col ? null : c)),
+    onDropUp: (date, clientX, clientY, rectTop) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const min = minutesAt(clientY, rectTop, d);
+      void dropAt(instantAt(date, min), clientX, clientY);
+    },
+    carried,
+  };
 
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
@@ -1515,7 +1999,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <div className="px-cal-corner px-cal-corner--head" />
           <div className={`${stripClass} px-cal-days--head${drag ? ' px-cal-days--dropping' : ''}`} data-row={r} style={stripStyle}>
           {rowDays.map((date) => {
-            const col = days.indexOf(date);
+            const col = dayIndex.get(date) ?? -1;
             const tid = (id: string) => (col >= 0 ? id : undefined);
             const allDay = allDayByDate.get(date) ?? [];
             // three thin items at most, then how many more there are; opened, all of them
@@ -1617,327 +2101,55 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <div className="px-cal-body-row">
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {/* from 1am: midnight's label would sit on the very top edge */}
-            {Array.from({ length: HOURS - 1 }, (_, i) => (
+            {GUTTER_HOURS.map((i) => (
               <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1)}</div>
             ))}
           </div>
 
           <div className={stripClass} data-row={r} style={stripStyle}>
           {rowDays.map((date) => {
-            const col = days.indexOf(date);
+            const col = dayIndex.get(date) ?? -1;
             const live = col >= 0;
-            const tid = (id: string) => (live ? id : undefined);
-            // The drop preview belongs to whichever column the pointer is over:
-            // minutes from the top of the grid, and the hour that contains them.
-            const preview = drag && previewCol === col && previewMin !== null ? previewMin : null;
+            const colBlocks = blocksByDate.get(date) ?? EMPTY_BLOCKS;
+            const colEntries = entriesByDate.get(date) ?? EMPTY_ENTRIES;
+            const hasPreview = drag !== null && previewCol === col && previewMin !== null;
+            const colSelectedBlock = selectedBlockId !== null && colBlocks.some((b) => b.id === selectedBlockId) ? selectedBlockId : null;
+            const colResizingBlock = resize !== null && resize.date === date ? resize.blockId : null;
+            const colDraft = draft !== null && draft.col === col ? draft : null;
             return (
-            <div
-              key={date}
-              className={colClass(date)}
-              data-testid={tid(`day-${col}`)}
-              data-selected={selectedDay === date ? 'true' : undefined}
-              data-today={date === todayDate ? 'true' : undefined}
-            >
-              <div
-                className="px-cal-col-body"
-                data-testid={tid(`day-body-${col}`)}
-                style={{ height: bodyHeight }}
-                title={!live || drag || resize || draft ? undefined : tr('Click or drag to add a task here')}
-                onMouseDown={live ? (e) => startDraft(e, col, date) : undefined}
-              >
-                {/* hour grid lines */}
-                {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) => (
-                  <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
-                ))}
-
-                {/* the current time, calendar-style: a red rule over today's
-                    column, led by a softly pulsing pentagon centred on the
-                    column's left edge. It sits above the blocks but takes no
-                    pointer, so it never blocks a click. */}
-                {date === todayDate && nowMin !== null && (
-                  <div
-                    className="px-cal-now"
-                    data-testid={tid('now-line')}
-                    data-now-min={Math.floor(nowMin)}
-                    role="img"
-                    aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
-                    style={{ top: (nowMin / 60) * hourPx }}
-                  >
-                    <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
-                      <path d={NOW_MARK_PATH} strokeWidth={2 * NOW_MARK_ROUND} strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                )}
-
-                {/* history layer: past time entries */}
-                {agenda.entries.map((e) => {
-                  const p = place(e.startsAt, e.endsAt, date);
-                  if (p === null) return null;
-                  return (
-                    <div
-                      key={e.id}
-                      className={`px-cal-entry${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
-                      style={{ top: p.top, height: p.height, ...entrySides(e.id) }}
-                      title={`${e.title} (logged${e.split ? ', split' : ''}${e.edited ? ', edited' : ''})`}
-                    >
-                      {itemTextFit(p.height, 1, false) !== 'none' && <span className="px-cal-entry-title">{e.title}</span>}
-                    </div>
-                  );
-                })}
-
-                {/* the sessions being logged now: clocked in, growing to the now line */}
-                {liveSessions.map((s) => {
-                  const p = placeLive(s.startsAt, s.endsAt, date);
-                  if (p === null) return null;
-                  return (
-
-                    <div
-                      key={s.id}
-                      className={`px-cal-entry px-cal-entry--live${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
-                      data-testid={tid(`live-session-${s.id}`)}
-                      role="button"
-                      tabIndex={0}
-                      title={`${s.title} (clocked in)`}
-                      style={{ top: p.top, height: p.height, ...entrySides(s.id) }}
-                      onMouseDown={(e) => {
-                        if (e.button === 0) settleDraft();
-                      }}
-                      onClick={() => detail?.open(s.taskId)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          detail?.open(s.taskId);
-                        }
-                      }}
-                    >
-                      <span className="px-cal-entry-title">
-                        <RunningDot running />
-                        {s.title}
-                      </span>
-                    </div>
-                  );
-                })}
-
-                {/* blocks (the all-day ones sit in the header lane instead) */}
-                {timedBlocks.map((b) => {
-                  const resizing = resize?.blockId === b.id && resizeEnd !== null;
-                  const endForDisplay = resizing ? (resizeEnd as Instant) : b.endsAt;
-                  // A break records the time actually taken: drawn at that length,
-                  // and neither moved nor stretched on the grid (a click selects it).
-                  const isBreak = b.blockKind === 'break';
-                  const movable = b.status === 'committed' && !b.anchored && !isBreak;
-                  const p = place(b.startsAt, endForDisplay, date, isBreak ? MIN_BREAK_PX : MIN_ITEM_PX);
-                  if (p === null) return null;
-                  const problems = problemsByBlock.get(b.id) ?? [];
-                  const clash = conflictMessage(problems);
-                  const { lane, lanes: laneCount } = lanes.get(b.id) ?? { lane: 0, lanes: 1 };
-                  // Text that does not fit is made small or left out, never cut
-                  // through: stacked rows when they all fit, else one small line.
-                  const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
-                  const cls = [
-                    'px-cal-block',
-                    b.status === 'suggested' ? 'px-cal-block--suggested' : '',
-                    b.superseded ? 'px-cal-block--superseded' : '',
-                    !b.justified ? 'px-cal-block--unjustified' : '',
-                    b.blockKind === 'task' && b.blocksOthers ? 'px-cal-block--blocking' : '',
-                    b.blockKind === 'timeblock' && !b.blocksOthers ? 'px-cal-block--timeblock' : '',
-                    b.blockKind === 'timeblock' && b.blocksOthers ? 'px-cal-block--blocked-off' : '',
-                    b.blockKind === 'break' ? 'px-cal-block--break' : '',
-                    b.anchored ? 'px-cal-block--anchored' : '',
-                    clash ? 'px-cal-block--clash' : '',
-                    fit !== 'full' ? 'px-cal-block--compact' : '',
-                  ].filter(Boolean).join(' ');
-                  return (
-                    <div
-                      key={b.id}
-                      className={cls}
-                      data-testid={tid(`block-${b.id}`)}
-                      data-block-kind={b.blockKind}
-                      data-blocking={b.blocksOthers ? 'true' : 'false'}
-                      data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
-                      data-conflict={clash ? 'true' : 'false'}
-                      data-text-fit={fit}
-                      data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
-                      title={isBreak ? `${b.title} · ${breakTakenText(b.endsAt - b.startsAt)} taken` : undefined}
-                      style={{
-                        top: p.top,
-                        height: p.height,
-                        // lanes, so a clashing block sits BESIDE what it clashes
-                        // with rather than under it — hiding its own caution.
-                        left: `${(lane / laneCount) * 100}%`,
-                        right: `${((laneCount - lane - 1) / laneCount) * 100}%`,
-                        cursor: isBreak ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
-                        outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
-                      }}
-                      onMouseDown={(e) => {
-                        if (e.button !== 0) return;
-                        // a press on a placed block (to pick or to move it) closes a draft being named
-                        settleDraft();
-                        // a break is a record: a press picks it (its click), never carries it
-                        if (b.status !== 'committed' || isBreak || !canCarry(b)) return;
-                        e.preventDefault();
-                        // picked up only once held (or clearly dragged): a click just opens it
-                        const w = e.currentTarget.getBoundingClientRect().width;
-                        armPress(e, (x, y) => startBlockDrag(b, x, y, w));
-                      }}
-                      onClick={() => {
-                        if (carried.current) return; // the release of a drag, not a click
-                        selectBlock(b.id);
-                      }}
-                    >
-                      {/* the move grip: grab the top to carry it elsewhere (the
-                          body drags too — the grip says where to hold it) */}
-                      {movable && (
-                        <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
-                      )}
-                      {resizing && fit !== 'none' && (
-                        <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
-                          {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                          {' – '}
-                          {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                        </span>
-                      )}
-                      {clash && (
-                        <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
-                          {/* `title` is both the hover text and the icon's accessible name */}
-                          <Ic name="alert" title={clash} />
-                        </span>
-                      )}
-                      {fit !== 'none' && (
-                        <span className="px-cal-block-title">
-                          {b.blockKind === 'break' && (
-                            <span className="px-cal-block-kind-ic" aria-hidden="true">
-                              <Ic name="coffee" />
-                            </span>
-                          )}
-                          {b.anchored && <span aria-label="anchored">🔒 </span>}
-                          <RunningDot running={isLive(b, date)} />
-                          {b.title}
-                        </span>
-                      )}
-                      {b.superseded && fit !== 'none' && (
-                        <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
-                      )}
-                      {b.status === 'suggested' && (
-                        <span className="px-cal-block-actions">
-                          <button className="px-btn px-btn--primary" data-testid={tid(`accept-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.acceptSuggestion(b.id)}>✓</button>
-                          <button className="px-btn px-btn--danger" data-testid={tid(`reject-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void commands.rejectSuggestion(b.id)}>✕</button>
-                        </span>
-                      )}
-                      {movable && (
-                        <div
-                          className="px-cal-resize"
-                          data-testid={tid(`resize-${b.id}`)}
-                          title="Drag to change how long"
-                          onMouseDown={(e) => {
-                            if (e.button !== 0) return;
-                            e.stopPropagation();
-                            e.preventDefault();
-                            const body = e.currentTarget.closest('.px-cal-col-body');
-                            const bodyTop = body ? body.getBoundingClientRect().top : 0;
-                            setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop, originY: e.clientY });
-                            setResizeEnd(b.endsAt);
-                          }}
-                          // a release on the edge must not also count as a click on the block
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-
-                {/* a new timeblock being drawn here: its time while sized,
-                    then the TimeblockCreateCard popover beside the slot */}
-                {draft && draft.col === col && (
-                  <div
-                    className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
-                    data-testid="slot-draft"
-                    data-start-min={draft.startMin}
-                    data-end-min={draft.endMin}
-                    style={{
-                      top: (draft.startMin / 60) * hourPx,
-                      height: Math.max(draft.phase === 'naming' ? 32 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
-                    }}
-                  >
-                    <span className="px-cal-draft-time">
-                      {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
-                    </span>
-                    {draft.phase === 'naming' && (
-                      <TimeblockCreateCard
-                        startMinOfDay={GRID_START_HOUR * 60 + draft.startMin}
-                        endMinOfDay={GRID_START_HOUR * 60 + draft.endMin}
-                        fields={draftFields}
-                        availableTasks={agenda.todo}
-                        cardRef={createCardRef}
-                        placement={col >= days.length - 1 && days.length > 1 ? 'left' : 'right'}
-                        onChangeFields={patchDraftFields}
-                        onChangeTimes={(nextStart, nextEnd) => {
-                          setDraft({
-                            ...draft,
-                            startMin: Math.max(0, nextStart - GRID_START_HOUR * 60),
-                            endMin: Math.min(DAY_END_MINUTES, nextEnd - GRID_START_HOUR * 60),
-                          });
-                        }}
-                        onCommit={() => void commitDraft()}
-                        onCancel={cancelDraft}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {/* drop overlay — only live during a drag. The pointer is read
-                    on the overlay rather than per cell, because a snapped drop
-                    can start anywhere inside an hour (or, once grabbed
-                    mid-block, inside the one above it). */}
-                {drag && live && (
-                  <div
-                    className="px-cal-drop"
-                    data-testid={`drop-col-${col}`}
-                    onMouseMove={(e) => {
-                      const min = minutesAt(e.clientY, e.currentTarget.getBoundingClientRect().top, drag);
-                      setPreviewCol(col);
-                      setPreviewMin(min);
-                    }}
-                    // guarded: the pointer enters the next column before this
-                    // fires, so an unguarded clear would blank that fresh preview
-                    onMouseLeave={() => setPreviewCol((c) => (c === col ? null : c))}
-                    onMouseUp={(e) => {
-                      const min = minutesAt(e.clientY, e.currentTarget.getBoundingClientRect().top, drag);
-                      void dropAt(instantAt(date, min), e.clientX, e.clientY);
-                    }}
-                  >
-                    {/* where it does NOT fit — out of hours or already taken —
-                        as faint grey stripes drifting diagonally; where it does
-                        fit is left plain, so the week stays quiet. ONE shape per
-                        continuous stretch, not a stack of hour rectangles. */}
-                    {(blockedRegions?.[col] ?? []).map((r) => (
-                      <div
-                        key={r.startMin}
-                        className="px-cal-blocked"
-                        data-testid={`blocked-${col}-${r.startMin}`}
-                        data-span-min={r.endMin - r.startMin}
-                        aria-hidden="true"
-                        style={{ top: (r.startMin / 60) * hourPx, height: ((r.endMin - r.startMin) / 60) * hourPx }}
-                      />
-                    ))}
-
-                    {/* the slot it would snap onto: a rounded outline, nothing
-                        else — the floating block above says what and when */}
-                    {preview !== null && held && (
-                      <div
-                        className={`px-cal-preview${held.clash ? ' px-cal-preview--clash' : ''}`}
-                        data-testid={`drop-preview-${col}`}
-                        data-start-min={preview}
-                        data-conflict={held.clash ? 'true' : 'false'}
-                        data-problems={held.problems.join(' ')}
-                        aria-hidden="true"
-                        style={{ top: (preview / 60) * hourPx, height: blockPx(drag.durationMs, hourPx) }}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
+              <AgendaDayBody
+                key={date}
+                date={date}
+                col={col}
+                live={live}
+                selected={selectedDay === date}
+                isToday={date === todayDate}
+                nowMin={date === todayDate ? nowMin : null}
+                tz={tz}
+                hourPx={hourPx}
+                bodyHeight={bodyHeight}
+                daysCount={days.length}
+                entries={colEntries}
+                blocks={colBlocks}
+                liveSessions={liveSessions}
+                problemsByBlock={problemsByBlock}
+                lanes={lanes}
+                running={running}
+                selectedBlockId={colSelectedBlock}
+                resizingBlockId={colResizingBlock}
+                resizeEnd={colResizingBlock ? resizeEnd : null}
+                draft={colDraft}
+                draftFields={colDraft ? draftFields : null}
+                todo={agenda.todo}
+                createCardRef={createCardRef}
+                dragActive={drag !== null}
+                dragDurationMs={drag?.durationMs ?? 0}
+                blockedRegions={(live && blockedRegions?.[col]) || EMPTY_REGIONS}
+                previewMin={hasPreview ? previewMin : null}
+                held={hasPreview ? held : null}
+                busyTitle={!live || drag !== null || resize !== null || draft !== null}
+                actionsRef={colActionsRef}
+              />
             );
           })}
           </div>
@@ -1958,9 +2170,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               `lock`: just the lock/pencil toggle here — managing the note
               (export, delete) belongs to the Journal screen. NoteSwap holds the
               outgoing day on screen long enough to fade it out. */}
-          <NoteSwap swapKey={journalDay}>
-            <DayJournalPanel key={journalDay} date={journalDay} ctx={ctx} actions="lock" showDayLog={false} />
-          </NoteSwap>
+          <AgendaJournal date={journalDay} ctx={ctx} />
         </div>
       </div>
 

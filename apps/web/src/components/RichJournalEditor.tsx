@@ -17,7 +17,7 @@
  * Rendered in a browser only; the jsdom component tests mock this module (TipTap
  * needs a real DOM), and Playwright e2e exercises the live editor.
  */
-import { useEffect, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { EditorContent, Extension, InputRule, useEditor, type Editor } from '@tiptap/react';
@@ -152,7 +152,7 @@ export const editorMarkdown = (editor: Editor): string => getMd(editor);
  * while the editor is UNFOCUSED, so a same-day update from another device can't
  * yank the caret mid-typing (parity with the textarea's `dirty` guard).
  */
-export function RichJournalEditor({
+export const RichJournalEditor = memo(function RichJournalEditor({
   value,
   onChange,
   onBlur,
@@ -184,10 +184,16 @@ export function RichJournalEditor({
 }) {
   // the note's box grows down as lines are added (editor-grow.ts)
   const grow = useGrow();
+  const extensions = useMemo(() => richMarkdownExtensions(), []);
+  const onChangeRef = useRef(onChange);
+  const onBlurRef = useRef(onBlur);
+  const lastEmittedRef = useRef(value);
+  onChangeRef.current = onChange;
+  onBlurRef.current = onBlur;
 
   const editor = useEditor({
     immediatelyRender: false, // client-only SPA; avoids any SSR-detection warning
-    extensions: richMarkdownExtensions(),
+    extensions,
     content: value, // tiptap-markdown parses a string as markdown
     editorProps: {
       attributes: {
@@ -205,14 +211,22 @@ export function RichJournalEditor({
     onFocus: ({ editor }) => track(grow, editor.view.dom),
     onUpdate: ({ editor }) => {
       growDown(grow);
-      onChange(getMd(editor));
+      const md = getMd(editor);
+      lastEmittedRef.current = md;
+      onChangeRef.current(md);
     },
-    onBlur: onBlur ? ({ editor }) => onBlur(getMd(editor)) : undefined,
+    onBlur: ({ editor }) => {
+      const fn = onBlurRef.current;
+      if (fn) fn(getMd(editor));
+    },
   });
 
   useEffect(() => {
-    if (!editor || editor.isFocused) return;
-    if (getMd(editor) !== value) editor.commands.setContent(value, { emitUpdate: false });
+    if (!editor || editor.isFocused || value === lastEmittedRef.current) return;
+    if (getMd(editor) !== value) {
+      lastEmittedRef.current = value;
+      editor.commands.setContent(value, { emitUpdate: false });
+    }
   }, [editor, value]);
 
   /**
@@ -275,4 +289,4 @@ export function RichJournalEditor({
       </div>
     </div>
   );
-}
+});

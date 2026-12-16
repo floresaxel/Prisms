@@ -565,6 +565,67 @@ function useTabPlacement(
   }, [barRef, midRef, rightRef, headSlot]);
 }
 
+/** The slide's id, so a second toggle mid-slide can pick up from where the page is. */
+const RAIL_SLIDE_ID = 'px-rail-slide';
+
+/**
+ * A CSS time in milliseconds. A custom property hands back what the stylesheet
+ * says, and the production build's minifier rewrites `160ms` as `.16s`.
+ */
+function cssTimeMs(value: string, fallback: number): number {
+  const m = /^\s*(\d*\.?\d+)\s*(ms|s)\s*$/i.exec(value);
+  if (!m) return fallback;
+  const n = parseFloat(m[1]!);
+  return m[2]!.toLowerCase() === 's' ? n * 1000 : n;
+}
+
+/**
+ * The page making room for the sidebar, without re-laying it out on every frame.
+ *
+ * Pinning or unpinning changes the slot's width at once, so the page beside it
+ * reflows ONCE, at its new width. It is then put back where it was (a transform)
+ * and slides into place on the sidebar's own beat and curve (`--px-rail-ms`,
+ * `--px-rail-ease`) while `.px-sidebar` glides its width over the same time: its
+ * edge and the page's move together, as when the slot's width itself was eased.
+ * A transform is drawn by the compositor, so the slide costs no layout; easing the
+ * width re-wrapped every row and grid on the page on every frame of it.
+ *
+ * Only the pin moves it. A rail the window forces (or lets go of) is a resize,
+ * which re-lays the page out anyway, so it just changes.
+ */
+function useRailSlide(slotRef: RefObject<HTMLDivElement | null>, shellRef: RefObject<HTMLDivElement | null>, railSlot: boolean, forced: boolean): void {
+  const lastWidth = useRef<number | null>(null);
+  const lastForced = useRef(forced);
+  useLayoutEffect(() => {
+    const slot = slotRef.current;
+    const shell = shellRef.current;
+    if (!slot || !shell) return;
+    // the slot's new width; the page is laid out at its new size once, here
+    const width = slot.offsetWidth;
+    const before = lastWidth.current;
+    const byPin = lastForced.current === forced;
+    lastWidth.current = width;
+    lastForced.current = forced;
+    if (before === null || before === width || !byPin) return;
+    if (typeof shell.animate !== 'function') return; // jsdom
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Toggled again mid-slide: start from where the page is drawn now (its old
+    // place plus how far the last slide still had to go), so it turns around
+    // instead of jumping.
+    let from = before - width;
+    const running = shell.getAnimations().find((a) => a.id === RAIL_SLIDE_ID);
+    if (running) {
+      from += new DOMMatrixReadOnly(getComputedStyle(shell).transform).m41;
+      running.cancel();
+    }
+    const style = getComputedStyle(shell);
+    const duration = cssTimeMs(style.getPropertyValue('--px-rail-ms'), 160);
+    const easing = style.getPropertyValue('--px-rail-ease').trim() || 'cubic-bezier(0.4, 0, 0.2, 1)';
+    const slide = shell.animate([{ transform: `translateX(${from}px)` }, { transform: 'translateX(0)' }], { duration, easing });
+    slide.id = RAIL_SLIDE_ID;
+  }, [slotRef, shellRef, railSlot, forced]);
+}
+
 export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, bleed = false, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
   const { rail, railSlot, forced, pinned, peeking, pointerPeek, hoverable, togglePin, setHovering, setFocused, asideRef } = useSidebar();
@@ -575,6 +636,9 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
   const midRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   useTabPlacement(barRef, midRef, rightRef, headSlot);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  useRailSlide(slotRef, shellRef, railSlot, forced);
   /**
    * Can the mark still OPEN something? Only while the sidebar is shut by choice.
    * A rail the window forced cannot be opened at all, so offering to would be a
@@ -594,7 +658,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
       {/* The slot is what the page sees: a rail's width whenever the sidebar is
           shut, so opening it from there (a peek) floats it over the page instead
           of shoving the page aside. Pinned, the slot is the whole sidebar. */}
-      <div className={`px-sidebar-slot${railSlot ? ' px-sidebar-slot--rail' : ''}`}>
+      <div ref={slotRef} className={`px-sidebar-slot${railSlot ? ' px-sidebar-slot--rail' : ''}`}>
       <aside
         ref={asideRef}
         // `--hover` and `--ptr` let CSS open and shut the rail's LOOK on `:hover`, in the
@@ -715,7 +779,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         </div>
       </aside>
       </div>
-      <div className="px-shell">
+      <div ref={shellRef} className="px-shell">
         <header className="px-topbar" ref={barRef}>
           {/* the collapse control used to live here; it belongs to the thing it
               collapses, so it now sits in the sidebar's own brand row. */}

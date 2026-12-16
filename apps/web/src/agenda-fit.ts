@@ -42,10 +42,11 @@ export function fitProblems(
   span: Interval,
   occupied: readonly Interval[],
   hours: readonly Interval[],
+  hoursMerged = false,
 ): FitProblem[] {
   const problems: FitProblem[] = [];
   if (occupied.some((o) => overlapping(span, o))) problems.push('overlap');
-  const merged = mergeIntervals(hours);
+  const merged = hoursMerged ? hours : mergeIntervals(hours);
   if (merged.length > 0 && !merged.some((h) => h.start <= span.start && span.end <= h.end)) {
     problems.push('outside-hours');
   }

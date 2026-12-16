@@ -47,27 +47,39 @@ const nextFrame = () =>
  *      syncs) has released; and
  *   3. one final paint frame has run on the settled DOM.
  * Always bounded by `maxWaitMs` so slow or offline screens never hang.
+ *
+ * `inViewTransition`: the wait runs inside a View Transition's update callback.
+ * The browser draws no frames until that callback settles (rendering is
+ * suppressed so the old snapshot stays up), so a requestAnimationFrame there
+ * never fires and every wait ran out to `maxWaitMs`: each tab switch stalled a
+ * flat 280 ms. There a task is yielded instead. Nothing is lost: `flushSync`
+ * has already run the new tab's effects (a sync commit flushes them before it
+ * returns), so its reads are started and their holds registered.
  */
 export async function settleForSwap(
   gate: ReadinessGate | null | undefined,
   maxWaitMs: number,
   isCurrent: () => boolean = () => true,
+  inViewTransition = false,
 ): Promise<void> {
   const deadline = Date.now() + maxWaitMs;
   const firstBudget = Math.max(0, deadline - Date.now());
   if (firstBudget <= 0) return;
-  await Promise.race([nextFrame(), wait(firstBudget)]);
+  const tick = inViewTransition ? () => wait(0) : nextFrame;
+  await Promise.race([tick(), wait(firstBudget)]);
+  if (!isCurrent()) return;
+  if (!gate || gate.pending() === 0) return;
   while (isCurrent()) {
     const left = deadline - Date.now();
     if (left <= 0) break;
-    if (gate && gate.pending() > 0) {
+    if (gate.pending() > 0) {
       await gate.whenReady(left);
       if (!isCurrent()) return;
     }
     const rem = deadline - Date.now();
     if (rem <= 0) break;
-    await Promise.race([nextFrame(), wait(rem)]);
-    if (!gate || gate.pending() === 0) break;
+    await Promise.race([tick(), wait(rem)]);
+    if (gate.pending() === 0) break;
   }
 }
 
@@ -76,6 +88,12 @@ export interface PageSwapOptions {
   gate?: ReadinessGate | null;
   /** Safety timeout (ms) for the post-commit settle wait. Defaults to `PAGE_SETTLE_MAX_MS`. */
   settleMaxMs?: number;
+  /**
+   * When true (the next screen's chunk is already loaded in memory), the out
+   * phase waits on nothing but its own motion, and the new screen blurs in
+   * right after its commit unless it registers a cold readiness hold.
+   */
+  instant?: boolean;
 }
 
 /**
@@ -97,7 +115,27 @@ export async function swapPage(
     return;
   }
   // a swap started before the first reveal also ends the boot state
-  page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold');
+  page.classList.remove('px-page--in', 'px-page--boot', 'px-page--hold', 'px-page--out');
+  if (options?.instant) {
+    // The chunk is already here, so nothing is waited on but the out phase
+    // itself — the motion, kept. Then the new screen commits behind the hold and
+    // blurs in straight away unless it registers a cold read, skipping the
+    // settle frame a swap that waits for nothing does not need.
+    page.classList.add('px-page--out');
+    await wait(PAGE_OUT_MS);
+    if (!isCurrent()) return;
+    page.classList.remove('px-page--out');
+    page.classList.add('px-page--hold');
+    flushSync(commit);
+    if (!isCurrent()) return;
+    if (options.gate && options.gate.pending() > 0) {
+      await settleForSwap(options.gate, options.settleMaxMs ?? PAGE_SETTLE_MAX_MS, isCurrent);
+      if (!isCurrent()) return;
+    }
+    page.classList.remove('px-page--hold');
+    playIn(page, isCurrent);
+    return;
+  }
   page.classList.add('px-page--out');
   await Promise.all([ready.catch(() => undefined), wait(PAGE_OUT_MS)]);
   if (!isCurrent()) return;

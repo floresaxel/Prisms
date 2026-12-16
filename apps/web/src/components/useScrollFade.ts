@@ -100,7 +100,7 @@ export function useScrollFade<T extends HTMLElement>(
 
     // The element's size, and each row's: a row that grows once the element is at its
     // height limit (a title wrapping, the typeface arriving) changes only the scroll height.
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(runNow);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     const watchRows = () => {
       for (const row of Array.from(el.children)) ro?.observe(row);
     };
