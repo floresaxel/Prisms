@@ -20,11 +20,14 @@
 import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { TaskItem, TaskList } from '@tiptap/extension-list';
+import { Selection } from '@tiptap/pm/state';
 import { EditorContent, Extension, InputRule, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 
 import { Ic } from '@prisms/ui';
+
+import { useStrayTyping } from '../type-to-capture';
 
 import { followCaret, growDown, track, useGrow } from './editor-grow';
 import { tr } from '../terms';
@@ -158,6 +161,7 @@ export const RichJournalEditor = memo(function RichJournalEditor({
   onBlur,
   locked = false,
   animate = false,
+  typeAnywhere = false,
   renderLocked,
 }: {
   value: string;
@@ -175,6 +179,11 @@ export const RichJournalEditor = memo(function RichJournalEditor({
    * in front of the reader — the same reasoning as the padlock's own gate.
    */
   animate?: boolean;
+  /**
+   * Typing on the screen with no field focused goes to the end of the note (the
+   * Agenda). A locked note takes none.
+   */
+  typeAnywhere?: boolean;
   /**
    * The read-only body. Injected rather than imported so the SANITIZED renderer
    * (D2 — no raw HTML, href allowlist) stays in DayJournal and this module keeps
@@ -248,6 +257,18 @@ export const RichJournalEditor = memo(function RichJournalEditor({
     if (!editor || editor.isEditable === !locked) return;
     editor.setEditable(!locked, false);
   }, [editor, locked]);
+
+  useStrayTyping((e) => {
+    // Space scrolls the page; nobody starts a note with one
+    if (!typeAnywhere || locked || !editor || editor.isDestroyed || e.key === ' ') return;
+    const { view } = editor;
+    // not into a day still loading, nor the day fading out (NoteSwap)
+    if (view.dom.closest('[inert], [data-note-ghost]')) return;
+    view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
+    // the view's own focus, not TipTap's `focus()` command: that one waits a
+    // frame, and the key being typed would be lost
+    view.focus();
+  });
 
   const wrap =
     'px-journal-rich-wrap' +

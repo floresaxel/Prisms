@@ -33,7 +33,7 @@ import {
 } from '@prisms/ui';
 
 import { readJournalLocked, writeJournalLocked } from '../journal-lock-cache';
-import { formatNoteDate, isDefaultNoteHeading, noteHeadingOf, useNoteDateFormatPref, useNoteTitleFormatPref } from '../note-date-format';
+import { formatNoteDate, UNTITLED_NOTE, useNoteDateFormatPref } from '../note-date-format';
 
 import { DayLogSection } from './DayLogSection';
 import { NoteTags } from './NoteTags';
@@ -95,6 +95,7 @@ export function DayJournalPanel({
   ctx,
   actions = 'menu',
   showDayLog = true,
+  typeAnywhere = false,
 }: {
   date: string;
   ctx: CommandContext;
@@ -103,6 +104,8 @@ export function DayJournalPanel({
    * column (week and two-week views) drops it — there the panel is just the note.
    */
   showDayLog?: boolean;
+  /** Typing on the screen with no field focused goes into this note (the Agenda). */
+  typeAnywhere?: boolean;
   /**
    * Which chrome the panel carries.
    * - `menu` (default, the Journal screen): the "⋯" menu — lock/edit, Export .md,
@@ -168,7 +171,7 @@ export function DayJournalPanel({
   const today = useMemo(() => bucketDate(asEpochMillis(Date.now()), dayResetHour, timezone), [dayResetHour, timezone]);
   const titleable = hasNote || dayActive || storedTitle !== '' || date === today;
   /**
-   * The heading: the stored title, else "Note · <date>" — but the two are NOT
+   * The heading: the stored title, else "Untitled" — but the two are NOT
    * equally safe to render early, so they are gated differently.
    *
    * A stored title is shown the instant it arrives: it is the note's own value,
@@ -181,16 +184,15 @@ export function DayJournalPanel({
    * with rows this mount has not re-produced), so the default would paint for a
    * frame and then be overwritten by the real title. It waits for `isSettled`.
    *
-   * A day with NO note yet gets the default too — it names the day the note WILL
-   * be filed under. The panel used to blank there on the reasoning that a title
+   * A day with NO note yet gets the default too (the date under it says which day
+   * the note WILL be filed under). The panel used to blank there on the reasoning that a title
    * belongs to a note that exists, but both screens open on TODAY, which usually
    * has nothing written yet: the common view of the Agenda's note panel was a
    * headerless box. The input stays disabled, so this reads as a heading rather
    * than an editable value that has been filled in for you.
    */
   const dateFormat = useNoteDateFormatPref();
-  const titleFormat = useNoteTitleFormatPref();
-  const heading = storedTitle || (isSettled ? noteHeadingOf(date, titleFormat) : '');
+  const ghostTitle = isSettled ? UNTITLED_NOTE : '';
   /**
    * The LOCKED (read-only) state of THIS day, surfaced as "Lock edit" ⇄ "Edit".
    * It is a SYNCED field on the day's row (`journal_entries.locked`), not local
@@ -280,10 +282,9 @@ export function DayJournalPanel({
 
   function commitTitle() {
     if (titleDraft === null) return; // nothing typed
-    // typing the default back is the same as clearing it — stay untitled so the
-    // heading keeps tracking the date.
+    // typing the default back is the same as clearing it
     const typed = titleDraft.trim();
-    const next = isDefaultNoteHeading(typed, date) ? '' : typed;
+    const next = typed === UNTITLED_NOTE ? '' : typed;
     setTitleDraft(null);
     if (next === (entry?.title ?? '')) return;
     const known = knownRowId();
@@ -498,8 +499,8 @@ export function DayJournalPanel({
           top-aligning against it left the button floating above the title. */}
       <div className="px-jn-head">
         <div className="px-jn-titlerow">
-          {/* Blank until we KNOW what to put here (see `heading`): an untitled
-              note — or a day with nothing written yet — reads "Note · <date>",
+          {/* Blank until we KNOW what to put here (see `ghostTitle`): an untitled
+              note — or a day with nothing written yet — reads "Untitled",
               but only once the row has been read. An unsettled read carries an
               empty title too, and painting the default from that would flash it
               for a frame before the real title lands. */}
@@ -507,13 +508,13 @@ export function DayJournalPanel({
             className="px-jn-title"
             data-testid="journal-title"
             aria-label="note title"
-            // The generated heading is GHOST TEXT, never the field's value: it
+            // "Untitled" is GHOST TEXT, never the field's value: it
             // vanishes at the first keystroke and only what the user types is
             // recorded. Emptying the field brings it back.
             value={titleDraft ?? storedTitle}
-            placeholder={isSettled ? noteHeadingOf(date, titleFormat) : ''}
+            placeholder={ghostTitle}
             disabled={!titleable || preview}
-            title={titleable ? heading || undefined : 'Write something first — an empty day is not saved'}
+            title={titleable ? storedTitle || undefined : 'Write something first — an empty day is not saved'}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={commitTitle}
             onKeyDown={(e) => {
@@ -654,6 +655,7 @@ export function DayJournalPanel({
         onBlur={flush}
         locked={preview}
         animate={lockWorked}
+        typeAnywhere={typeAnywhere}
         renderLocked={renderLocked}
       />
 

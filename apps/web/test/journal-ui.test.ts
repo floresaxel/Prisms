@@ -640,12 +640,12 @@ describe('DayJournalPanel — editor', () => {
 
   // --- the editable title ---------------------------------------------------
 
-  it('shows "Note · <date>" as ghost text on an untitled note once it has loaded — never as the value', () => {
+  it('shows "Untitled" as ghost text on an untitled note once it has loaded — never as the value', () => {
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
     const input = screen.getByTestId('journal-title') as HTMLInputElement;
     expect(input.value).toBe('');
-    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
+    expect(input.placeholder).toBe('Untitled');
     expect(screen.getByTestId('journal-date').textContent).toBe('Wed 5 Aug 2026');
   });
 
@@ -678,7 +678,7 @@ describe('DayJournalPanel — editor', () => {
   it('is BLANK for an unsettled read — the default must not be assumed from stale rows', () => {
     // The gap `isLoading` cannot express: rows ARE on screen (ROWS_CACHE standing
     // in for a mount that has not re-produced), so nothing reads as "loading", yet
-    // their `title` has not been confirmed. Painting "Note · <date>" here is the
+    // their `title` has not been confirmed. Painting "Untitled" here is the
     // flash — it is overwritten the moment the live row lands.
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
     state.loading = false;
@@ -709,14 +709,13 @@ describe('DayJournalPanel — editor', () => {
 
   it('names a day that has no note yet, but leaves it uneditable', () => {
     // Both screens open on TODAY, which usually holds nothing — blanking here
-    // left the Agenda's note panel headerless in its most common state. The
-    // default names the day the note WILL be filed under; `disabled` keeps it a
-    // heading rather than a value that has been filled in for you.
+    // left the Agenda's note panel headerless in its most common state.
+    // `disabled` keeps it a heading rather than a value that has been filled in for you.
     state.entry = null;
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
     const input = screen.getByTestId('journal-title') as HTMLInputElement;
     expect(input.value).toBe('');
-    expect(input.placeholder).toBe('Note · Wed 5 Aug 2026');
+    expect(input.placeholder).toBe('Untitled');
     expect(input.disabled).toBe(true);
   });
 
@@ -727,14 +726,13 @@ describe('DayJournalPanel — editor', () => {
     expect(screen.getByTestId('journal-date').textContent).toBe('Wed 5 Aug 2026');
   });
 
-  it('the caption and the default title have their own per-device formats (Settings)', () => {
-    const prefs: Record<string, string> = { 'prisms.noteDate.format': 'dd-mmm-yyyy', 'prisms.noteTitle.format': 'iso' };
+  it('the caption has its own per-device format (Settings)', () => {
+    const prefs: Record<string, string> = { 'prisms.noteDate.format': 'dd-mmm-yyyy' };
     vi.stubGlobal('localStorage', { getItem: (k: string) => prefs[k] ?? null, setItem() {}, removeItem() {} });
     try {
       state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false };
       render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
       expect(screen.getByTestId('journal-date').textContent).toBe('05/Aug/2026');
-      expect((screen.getByTestId('journal-title') as HTMLInputElement).placeholder).toBe('Note · 2026-08-05');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -749,11 +747,11 @@ describe('DayJournalPanel — editor', () => {
     expect(command('setJournalTitle')).toHaveBeenCalledWith('j1', 'Trip planning');
   });
 
-  it('typing the default back clears the title, so it keeps tracking the date', () => {
+  it('typing the default back clears the title', () => {
     state.entry = { id: 'j1', content: 'x', deleted_at: null, locked: false, title: 'Trip planning' };
     render(createElement(DayJournalPanel, { date: '2026-08-05', ctx: CTX, actions: 'lock' }));
     const input = screen.getByTestId('journal-title');
-    fireEvent.change(input, { target: { value: 'Note · Wed 5 Aug 2026' } });
+    fireEvent.change(input, { target: { value: 'Untitled' } });
     fireEvent.blur(input);
     expect(command('setJournalTitle')).toHaveBeenCalledWith('j1', '');
   });

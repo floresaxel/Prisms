@@ -24,7 +24,6 @@ import { asEpochMillis, dayLogRefs, filterDayLog, type DayLogRef, type Instant, 
 import {
   Ic,
   isJournalContentEmpty,
-  truncatePlain,
   useDayLogsByDate,
   useFactContext,
   useJournalMonths,
@@ -37,7 +36,6 @@ import { DayJournalPanel } from '../components/DayJournal';
 import { NoteSwap } from '../components/NoteSwap';
 import { useTabSwap } from '../components/tabSwap';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
-import { noteHeadingOf, useNoteTitleFormatPref } from '../note-date-format';
 import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 import { tr } from '../terms';
 
@@ -83,16 +81,6 @@ function dayLabel(date: string): string {
   return `${DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`;
 }
 
-/** First non-empty line, stripped of leading markdown markers, for the day preview. */
-function noteTitle(content: string): string {
-  const line = content.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? '';
-  const clean = line
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
-    .replace(/^>\s+/, '');
-  return truncatePlain(clean, 42);
-}
-
 /** A stored row counts as a note on its own when it has text or a title. */
 const isNoteRow = (e: JournalEntry): boolean => !isJournalContentEmpty(e.content) || e.title.trim() !== '';
 
@@ -109,16 +97,14 @@ interface JournalItem {
   entry: JournalEntry | null;
 }
 
-/** What the user wrote that can head a row — the title, else the first line; '' = neither. */
-const ownTitleOf = (entry: JournalEntry | null): string =>
-  entry ? entry.title.trim() || noteTitle(entry.content) : '';
+/** The note's own title; '' = untitled, and the row then shows its date alone. */
+const titleOf = (entry: JournalEntry | null): string => entry?.title.trim() ?? '';
 
 /** A day's row in either list: date, title, and the note's tags as quiet chips. */
 function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boolean; onSelect: () => void }) {
-  const titleFormat = useNoteTitleFormatPref();
   const { date, entry } = item;
   const tags = entry?.tags ?? [];
-  const own = ownTitleOf(entry);
+  const title = titleOf(entry);
   return (
     <button
       className={`px-jn-d${selected ? ' px-jn-d--sel' : ''}`}
@@ -127,11 +113,7 @@ function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boo
       onClick={onSelect}
     >
       <span className="px-jn-d-date">{dayLabel(date)}</span>
-      {/* a named note shows its NAME; an untitled one still shows its first line,
-          which is more use than "Note · <date>". */}
-      <span className={`px-jn-d-title${own ? '' : ' px-jn-d-title--auto'}`}>
-        {own || noteHeadingOf(date, titleFormat)}
-      </span>
+      {title && <span className="px-jn-d-title">{title}</span>}
       {tags.length > 0 && (
         <span className="px-jn-d-tags" data-testid={`journal-day-tags-${date}`}>
           {tags.map((t) => (
@@ -162,9 +144,7 @@ function TodayRow({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const titleFormat = useNoteTitleFormatPref();
-  const own = ownTitleOf(entry);
-  const preview = own || (entry || active ? noteHeadingOf(date, titleFormat) : null);
+  const title = titleOf(entry);
   return (
     <div className="px-jn-today-wrap">
       <button
@@ -175,9 +155,8 @@ function TodayRow({
         onClick={onSelect}
       >
         <span className="px-jn-d-date">Today · {dayLabel(date)}</span>
-        {preview !== null ? (
-          <span className={`px-jn-d-title${own ? '' : ' px-jn-d-title--auto'}`}>{preview}</span>
-        ) : (
+        {title && <span className="px-jn-d-title">{title}</span>}
+        {!entry && !active && (
           <span className="px-jn-d-title px-jn-today-empty" data-testid="journal-today-empty">No note yet</span>
         )}
         {entry && entry.tags.length > 0 && (

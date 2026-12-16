@@ -330,10 +330,10 @@ test('standalone Journal screen: lists the current month, opens a note, lazily l
 
   await goto(page, 'journal');
 
-  // the current month opens expanded → today's note syncs down and lists (markdown
-  // heading stripped to a plain title).
+  // the current month opens expanded → today's note syncs down and lists. It has no
+  // title, so its row is the date alone.
   await expect(page.getByTestId(`journal-day-${journalToday}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`journal-day-${journalToday}`)).toContainText('Today');
+  await expect(page.getByTestId(`journal-day-${journalToday}`)).toHaveText(/^\w{3} \d{1,2}$/);
 
   // the past month renders as a header but COLLAPSED — its day is not listed yet.
   await expect(page.getByTestId(`journal-month-${monthA}`)).toBeVisible();
@@ -402,11 +402,17 @@ test('Journal: a pinned Today row opens an empty today and brings you back from 
   await expect(page.getByTestId(`journal-${journalToday}`)).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'true');
 
-  // write something today: the row now shows it
+  // write something today: the row stops saying there is no note, and once the
+  // note is titled it shows the title
   await page.getByTestId(`journal-${journalToday}`).getByTestId('journal-rich').click();
   await page.keyboard.type('shipped the Today row');
-  await expect(row).toContainText('shipped the Today row', { timeout: 30_000 });
-  await expect(page.getByTestId('journal-today-empty')).toHaveCount(0);
+  await expect(page.getByTestId('journal-today-empty')).toHaveCount(0, { timeout: 30_000 });
+  await expect(row).not.toContainText('shipped the Today row');
+  const title = page.getByTestId(`journal-${journalToday}`).getByTestId('journal-title');
+  await expect(title).toHaveAttribute('placeholder', 'Untitled');
+  await title.fill('Shipping day');
+  await title.press('Enter');
+  await expect(row).toContainText('Shipping day', { timeout: 30_000 });
 });
 test('J7 WYSIWYG: toolbar task list + an interactive checkbox round-trip to markdown', async ({ page }) => {
   await register(page, 'journal-wysiwyg');

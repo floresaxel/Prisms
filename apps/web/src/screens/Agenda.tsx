@@ -992,7 +992,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
 const AgendaJournal = memo(function AgendaJournal({ date, ctx }: { date: string; ctx: CommandContext }) {
   return (
     <NoteSwap swapKey={date}>
-      <DayJournalPanel key={date} date={date} ctx={ctx} actions="lock" showDayLog={false} />
+      <DayJournalPanel key={date} date={date} ctx={ctx} actions="lock" showDayLog={false} typeAnywhere />
     </NoteSwap>
   );
 });
@@ -2169,7 +2169,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           {/* key by day so the editor re-initializes per day (J4/D3); defaults to today.
               `lock`: just the lock/pencil toggle here — managing the note
               (export, delete) belongs to the Journal screen. NoteSwap holds the
-              outgoing day on screen long enough to fade it out. */}
+              outgoing day on screen long enough to fade it out.
+              The formatting buttons and the lock show only while the card is
+              hovered or written in (theme.css, "the Agenda's note at rest"). */}
           <AgendaJournal date={journalDay} ctx={ctx} />
         </div>
       </div>

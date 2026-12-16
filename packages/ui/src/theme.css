@@ -1470,10 +1470,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-jn-title { font: inherit; font-size: 15px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
 .px-jn-title:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
 .px-jn-title:disabled { color: var(--px-text); opacity: 1; cursor: default; }
-/* The generated heading is ghost text in the empty field: light grey, a cue that
+/* "Untitled" is ghost text in the empty field: light grey, a cue that
    the user is expected to write their own. */
 .px-jn-title::placeholder { color: var(--px-faint); opacity: 1; }
-.px-jn-d .px-jn-d-title--auto { color: var(--px-faint); }
 .px-jn-date { font-size: 11.5px; color: var(--px-faint); font-variant-numeric: tabular-nums; padding-left: 0; }
 
 /* ── the note's lock ──
@@ -1646,6 +1645,41 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   .px-journal-rich-wrap--anim .px-md-toolbar-clip,
   .px-journal-rich-wrap--anim .px-md-toolbar,
   .px-journal-rich-wrap--anim .px-jn-field { transition: none; }
+}
+
+/* ── the Agenda's note at rest ──
+   Beside the week the note is mostly READ, so its editing chrome (the formatting
+   buttons and the lock) stays away until the card is hovered or written in. The
+   toolbar folds exactly as it does when the note locks, and the field takes its
+   room: the writing area's height is held here, on the wrap, so hovering moves
+   the field's top edge and never resizes the card.
+   `:has(:focus-visible)` rather than `:focus-within`: a text field matches it
+   however it was focused, but a button only from the keyboard, so clicking the
+   lock does not leave the tools out after the pointer has gone.
+   Only where there is a hover to bring them back: a touch screen keeps them.
+   The waits keep a pointer merely crossing the card, or slipping off its edge,
+   from flapping the toolbar; working the lock (`--anim`) skips the first one. */
+/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (265 -> 177), so the hidden toolbar still costs the field nothing. */
+.px-agenda-journal .px-note-layer { padding-top: 4px; }
+.px-agenda-journal .px-jn-title { font-size: 17px; }
+.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 177px; }
+.px-agenda:not(.px-agenda--side) .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 139px; }
+.px-agenda-journal .px-journal-rich-wrap--locked { min-height: 0; }
+.px-agenda-journal .px-jn-field { flex: 1 0 auto; }
+/* (the title block would otherwise split the freed room with the field) */
+.px-agenda-journal .px-jn-head { flex: none; }
+.px-agenda--side .px-agenda-journal .px-journal-rich-wrap { min-height: 0; }
+.px-agenda-journal .px-journal-rich-wrap--anim { transition: min-height 194ms cubic-bezier(0.4, 0, 0.2, 1); }
+@media (hover: hover) {
+  .px-agenda-journal .px-md-toolbar-clip { transition: grid-template-rows 194ms cubic-bezier(0.4, 0, 0.2, 1) 80ms; }
+  .px-agenda-journal .px-md-toolbar { transition: transform 194ms cubic-bezier(0.4, 0, 0.2, 1) 80ms, opacity 123ms ease-out 80ms; }
+  .px-agenda-journal .px-journal-rich-wrap--anim :is(.px-md-toolbar-clip, .px-md-toolbar) { transition-delay: 0ms; }
+  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar-clip { grid-template-rows: 0fr; pointer-events: none; transition-delay: 200ms; }
+  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar { transform: translateY(-10px); opacity: 0; transition-delay: 200ms; }
+  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-jn-lock { opacity: 0; transition-delay: 200ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-agenda-journal :is(.px-journal-rich-wrap, .px-md-toolbar-clip, .px-md-toolbar) { transition: none; }
 }
 
 /* line-height is `.px-md`'s job (same element, later rule would win otherwise) */

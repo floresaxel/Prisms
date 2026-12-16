@@ -27,7 +27,19 @@ const setEditable = vi.fn((editable: boolean, emitUpdate = true) => {
   if (emitUpdate) captured.onUpdate?.({ editor: fakeEditor });
 });
 
+/** The view's element, put in the page by the tests that type. */
+const dom = document.createElement('div');
+dom.tabIndex = 0;
+const dispatch = vi.fn();
+
 const fakeEditor = {
+  isDestroyed: false,
+  view: {
+    dom,
+    dispatch,
+    focus: () => dom.focus(),
+    state: { doc: 'doc', tr: { setSelection: (s: unknown) => s } },
+  },
   get isEditable() { return state.editable; },
   isFocused: false,
   setEditable,
@@ -49,6 +61,7 @@ vi.mock('@tiptap/react', async () => {
     InputRule: class {},
   };
 });
+vi.mock('@tiptap/pm/state', () => ({ Selection: { atEnd: (doc: unknown) => `end of ${doc}` } }));
 vi.mock('@tiptap/starter-kit', () => ({ default: { configure: () => ({}) } }));
 vi.mock('@tiptap/extension-list', () => ({ TaskList: { extend: () => ({}) }, TaskItem: { configure: () => ({}) } }));
 vi.mock('tiptap-markdown', () => ({ Markdown: { configure: () => ({}) } }));
@@ -60,6 +73,8 @@ afterEach(() => {
   cleanup();
   setEditable.mockClear();
   setContent.mockClear();
+  dispatch.mockClear();
+  document.body.innerHTML = '';
   state.content = '';
   state.editable = true;
 });
@@ -136,5 +151,50 @@ describe('RichJournalEditor — the toolbar survives locking, inert', () => {
     view({ locked: false });
     expect(screen.getByTestId('journal-rich')).toBeTruthy();
     expect(screen.queryByTestId('journal-preview')).toBeNull();
+  });
+});
+
+describe('RichJournalEditor — typing on the screen goes into the note (`typeAnywhere`)', () => {
+  /** Put the editor's element in `html`'s `#host`, then press `key` on the page. */
+  const press = (key: string, html = '<div id="host"></div>'): boolean => {
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('host')!.append(dom);
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    return document.activeElement === dom;
+  };
+
+  it('takes a stray letter, the caret at the end of the note', () => {
+    view({ typeAnywhere: true });
+    expect(press('k')).toBe(true);
+    expect(dispatch).toHaveBeenCalledWith('end of doc');
+  });
+
+  it('is off unless asked for (the Journal screen)', () => {
+    view({});
+    expect(press('k')).toBe(false);
+  });
+
+  it('leaves another field its typing', () => {
+    view({ typeAnywhere: true });
+    document.body.insertAdjacentHTML('beforeend', '<input id="other">');
+    document.getElementById('other')!.focus();
+    expect(press('k')).toBe(false);
+    expect(document.activeElement!.id).toBe('other');
+  });
+
+  it('leaves Space to the page, and a locked note alone', () => {
+    view({ typeAnywhere: true });
+    expect(press(' ')).toBe(false);
+    cleanup();
+    document.body.innerHTML = '';
+    view({ typeAnywhere: true, locked: true });
+    expect(press('k')).toBe(false);
+  });
+
+  it('never types into a day still loading, nor the one fading out', () => {
+    view({ typeAnywhere: true });
+    expect(press('k', '<div inert><div id="host"></div></div>')).toBe(false);
+    document.getElementById('host')!.remove();
+    expect(press('k', '<div data-note-ghost="true"><div id="host"></div></div>')).toBe(false);
   });
 });
