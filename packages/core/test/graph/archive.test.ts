@@ -5,6 +5,7 @@ import {
   archivedSubtreeIds,
   currentRoadmapOf,
   defaultRoadmapExpiry,
+  defaultRoadmapTerm,
   expiredRoadmapIds,
   isArchivedRoadmap,
   isExpiredRoadmap,
@@ -101,6 +102,12 @@ describe('temporary roadmaps', () => {
     expect(TEMPORARY_ROADMAP_DAYS).toBe(7);
     expect(defaultRoadmapExpiry(TODAY)).toBe('2026-12-20');
     expect(defaultRoadmapExpiry('2026-12-28')).toBe('2027-01-04');
+  });
+
+  it('is what a new roadmap is by default under the Personal vision, and nowhere else', () => {
+    expect(defaultRoadmapTerm(vision({ personal: true }), TODAY)).toBe('2026-12-20');
+    expect(defaultRoadmapTerm(vision(), TODAY)).toBeNull();
+    expect(defaultRoadmapTerm(undefined, TODAY)).toBeNull();
   });
 
   it('is live through its last day, and expired the day after', () => {

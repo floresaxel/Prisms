@@ -26,6 +26,7 @@ import {
   childrenOf,
   currentRoadmapOf,
   defaultRoadmapExpiry,
+  defaultRoadmapTerm,
   descendantsOf,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
   initialSortOrder,
@@ -239,23 +240,28 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   /** The vision a new roadmap is being made under; null = the form is closed. */
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
   const [rmTitle, setRmTitle] = usePersistedText('roadmap.new-title');
-  /** The new roadmap's last day when it is to be temporary; null = a permanent one. */
-  const [tempUntil, setTempUntil] = useState<IsoDate | null>(null);
+  /**
+   * What was picked for the new roadmap: its last day, or null for a permanent one.
+   * Nothing picked yet (undefined) = its vision's default: temporary under Personal.
+   */
+  const [tempPick, setTempPick] = useState<IsoDate | null | undefined>(undefined);
+  const termFor = (visionId: string) => (tempPick !== undefined ? tempPick : defaultRoadmapTerm(tree.byId.get(visionId), today));
 
   async function addRoadmap(visionId: string): Promise<boolean> {
     const t = rmTitle.trim();
     if (!t || !visionId || busy) return false;
     setBusy(true);
+    const until = termFor(visionId);
     try {
       const id = await commands.createRoadmap({
         visionId,
         title: t,
         sortOrder: nextSortOrder(tree, visionId),
-        ...(tempUntil !== null ? { attributes: withRoadmapExpiry({}, notBefore(tempUntil, today)) } : {}),
+        ...(until !== null ? { attributes: withRoadmapExpiry({}, notBefore(until, today)) } : {}),
       });
       select(id);
       setRmTitle('');
-      setTempUntil(null);
+      setTempPick(undefined);
       setCreatingIn(null);
       return true;
     } finally {
@@ -328,7 +334,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   {tr('Create roadmap')}
                 </button>
               </div>
-              <TemporaryPick until={tempUntil} today={today} onChange={setTempUntil} testId="rm-new-temp" />
+              <TemporaryPick until={termFor(formVision)} today={today} onChange={setTempPick} testId="rm-new-temp" />
               <div className="px-rm-empty-alt">
                 <button
                   type="button"
@@ -387,7 +393,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                   aria-expanded={creatingIn === vid}
                   onClick={() => {
                     setRmTitle('');
-                    setTempUntil(null);
+                    setTempPick(undefined);
                     setCreatingIn(creatingIn === vid ? null : vid!);
                   }}
                 >
@@ -475,7 +481,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                     Create
                   </button>
                 </div>
-                <TemporaryPick until={tempUntil} today={today} onChange={setTempUntil} testId="rm-new-temp" />
+                <TemporaryPick until={termFor(vid!)} today={today} onChange={setTempPick} testId="rm-new-temp" />
               </div>
             )}
           </div>

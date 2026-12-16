@@ -29,6 +29,7 @@
 import type { Node } from '../domain/entities';
 import type { IsoDate, JsonObject, Uuid } from '../domain/primitives';
 import { addDays, daysBetween } from '../time/dates';
+import { isPersonalVision } from './hierarchy';
 import { childrenOf, type TreeIndex } from './tree';
 
 /** Roadmap attribute: when it was archived (an ISO instant). Absent = not archived. */
@@ -82,6 +83,18 @@ export function isTemporaryRoadmap(node: ArchiveFields | undefined | null): bool
 /** The expiry a temporary roadmap gets by default when made on `today`. */
 export function defaultRoadmapExpiry(today: IsoDate): IsoDate {
   return addDays(today, TEMPORARY_ROADMAP_DAYS);
+}
+
+/**
+ * The last day a roadmap made under `vision` on `today` gets unless the user says
+ * otherwise: the default term in the Personal vision, whose roadmaps are temporary
+ * by default, and null (permanent) in any other.
+ */
+export function defaultRoadmapTerm(
+  vision: Pick<Node, 'node_type' | 'attributes'> | undefined | null,
+  today: IsoDate,
+): IsoDate | null {
+  return isPersonalVision(vision) ? defaultRoadmapExpiry(today) : null;
 }
 
 /**

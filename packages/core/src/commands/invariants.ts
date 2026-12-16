@@ -21,6 +21,7 @@ import {
   ALLOWED_PARENT_TYPES,
   validateNodeMove,
   validateNodeParent,
+  validatePersonalKept,
   validateVisionLimit,
 } from '../graph/hierarchy';
 import { validateTaskJustification } from '../graph/justify';
@@ -100,6 +101,14 @@ export function checkNodeRestore(tree: TreeIndex, id: Uuid, node: Node | undefin
   return ok(undefined);
 }
 
+/**
+ * Deleting a node. Everything can go but the account's Personal vision; a node
+ * that is unknown or already deleted is the caller's to answer, not an error here.
+ */
+export function checkNodeDelete(tree: TreeIndex, id: Uuid): Result<void> {
+  return validatePersonalKept(getNode(tree, id));
+}
+
 export function checkNodeRetype(
   tree: TreeIndex,
   payload: { id: Uuid; node_type: NodeType },
@@ -107,6 +116,8 @@ export function checkNodeRetype(
   const node = getNode(tree, payload.id);
   if (!node) return notFound('node', payload.id);
   if (node.node_type === payload.node_type) return ok(undefined);
+  const kept = validatePersonalKept(node);
+  if (!kept.ok) return kept;
   // I2 when promoting into a vision (the node is not yet counted as one).
   if (payload.node_type === 'vision') {
     const limit = validateVisionLimit(tree);

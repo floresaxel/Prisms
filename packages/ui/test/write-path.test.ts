@@ -111,6 +111,16 @@ describe('R5 §7.2d write-path guards', () => {
     expect(deleted).toEqual([MILE, PROJ, TASK].sort()); // root + descendants
   });
 
+  it('refuses to delete the Personal vision on the spot, and still deletes any other', async () => {
+    const { store, commands, effects } = makeStore({ nodes: [node(VIS, 'vision', null, { attributes: '{"personal":true}' }), node(ROAD, 'roadmap', VIS), node(SUCC, 'vision')] });
+    const cmds = createCommands(store, ctx, deps());
+    await expect(cmds.softDelete(VIS)).rejects.toMatchObject({ code: 'E_PERSONAL_VISION' });
+    expect(commands).toHaveLength(0);
+    expect(effects).toHaveLength(0);
+    await cmds.softDelete(SUCC);
+    expect(commands.map((c) => c.name)).toEqual(['node.soft_delete']);
+  });
+
   it('S7-F5: a command referencing a still-pending create derives depends_on', async () => {
     const { store, commands } = makeStore({ nodes: [node(SUCC, 'task', MILE)] });
     const cmds = createCommands(store, ctx, deps());

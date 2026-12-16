@@ -29,6 +29,7 @@ export const ERROR_CODES = [
   // invariants (§6.7)
   'E_HIERARCHY',
   'E_MAX_VISIONS',
+  'E_PERSONAL_VISION', // the account's built-in Personal vision cannot be deleted or retyped
   'E_JUSTIFICATION',
   'E_CYCLE',
   'E_EDGE_TYPE_MISMATCH',

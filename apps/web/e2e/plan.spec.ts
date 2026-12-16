@@ -140,13 +140,23 @@ test('Plan › Vision manages one vision at a time: create, rename, edit, reorde
   // --- the menu moves a vision: the new one (last) up above the first ---
   const list = page.getByTestId('vis-list');
   const newId = await page.getByTestId('vis-detail').getAttribute('data-vision');
-  const order = () => list.locator('[data-testid^="vis-item-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  // the user's own visions: the account's Personal one sits below them
+  const order = () => list.locator('[data-testid^="vis-item-"]:not([data-personal])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   await expect.poll(order).toEqual([`vis-item-${ids.v}`, `vis-item-${newId}`]);
   // Let the new vision's synced row land before working its menu: the handoff
   // from the local copy is where the row once re-mounted under the click.
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
-  await page.getByTestId(`vis-menu-${newId}`).click();
+  // --- the Personal vision every account has: last, gray, one pentagon, no Delete ---
+  const personal = list.locator('[data-personal]');
+  await expect(personal).toHaveCount(1);
+  await expect(personal.locator('.px-mgr-item-main')).toHaveText('Personal'); // no roadmap count, no timeframe
+  await expect(personal).toHaveAttribute('data-color', 'gray');
+  await expect(personal.locator('.px-vmark')).toHaveAttribute('data-pentagons', '1');
+  await personal.locator('.px-menu-btn').click();
   await expect(page.getByTestId('vis-menu-down')).toBeDisabled(); // already last
+  await expect(page.getByTestId('vis-menu-delete')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId(`vis-menu-${newId}`).click();
   await page.getByTestId('vis-menu-up').click();
   await expect.poll(order).toEqual([`vis-item-${newId}`, `vis-item-${ids.v}`]);
 
@@ -245,7 +255,7 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Work');
   await page.getByTestId('rm-switch').click();
-  await expect(page.getByTestId('rm-count')).toHaveText('2 roadmaps across 2 visions');
+  await expect(page.getByTestId('rm-count')).toHaveText('2 roadmaps across 3 visions'); // Work, Side and the account's Personal
   await page.getByTestId('rm-list').getByText('Ship v1.0').click();
 
   // --- the old deep link follows the tab to its new route. A COLD load (a
@@ -273,6 +283,6 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await page.getByTestId('rm-delete').click();
   await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
   await page.getByTestId('rm-switch').click();
-  await expect(page.getByTestId('rm-count')).toHaveText('1 roadmap across 2 visions');
+  await expect(page.getByTestId('rm-count')).toHaveText('1 roadmap across 3 visions');
   await expectNoRejection(page);
 });

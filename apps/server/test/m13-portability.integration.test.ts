@@ -185,6 +185,31 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     expect(await nodeCount(b)).toBe(0);
   });
 
+  it('an export from another account brings its Personal vision into this account’s own', async () => {
+    const a = randomUUID();
+    await sql`SELECT create_personal_vision(${a})`;
+    const aPersonal = (await sql`SELECT id FROM nodes WHERE user_id = ${a}`)[0]!['id'] as string;
+    const r = randomUUID();
+    const h = randomUUID();
+    await apply(a, [
+      cmd('node.create', { id: r, node_type: 'roadmap', title: 'Trip', sort_order: 'a0', parent_id: aPersonal }),
+      cmd('habit.create', { id: h, vision_id: aPersonal, title: 'Read', rrule: 'FREQ=DAILY', streak_mode: 'daily' }),
+    ]);
+    const manifest = await runBackupSnapshot(db, a, clock);
+    await wipe(a); // the export comes from another server: none of its ids are here
+
+    const b = randomUUID();
+    await sql`SELECT create_personal_vision(${b})`;
+    const bPersonal = (await sql`SELECT id FROM nodes WHERE user_id = ${b}`)[0]!['id'] as string;
+    const result = await runImportRestore(db, b, manifest, clock);
+    expect(result.ok).toBe(true);
+
+    const visions = await sql`SELECT id FROM nodes WHERE user_id = ${b} AND node_type = 'vision'`;
+    expect(visions.map((v) => v['id'])).toEqual([bPersonal]);
+    expect((await sql`SELECT parent_id FROM nodes WHERE id = ${r}`)[0]!['parent_id']).toBe(bPersonal);
+    expect((await sql`SELECT vision_id FROM habits WHERE id = ${h}`)[0]!['vision_id']).toBe(bPersonal);
+  });
+
   it('an unsupported version and a malformed manifest each yield an import_warning', async () => {
     const u = randomUUID();
     const bad = await runImportRestore(db, u, { format: 'prisms-export', format_version: 99, schema_version: 1, exported_at: '2026-06-30T00:00:00.000Z', device_id: 'x', hlc_high_water: '000000000000-0000-x', tables: {} }, clock);

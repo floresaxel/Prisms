@@ -204,6 +204,13 @@
       "when": 1797400000000,
       "tag": "0028_zero_length_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0029_personal_vision",
+      "breakpoints": true
     }
   ]
 }

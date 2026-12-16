@@ -134,6 +134,41 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     expect(overflow).toMatchObject({ result: 'rejected', reject_code: 'E_MAX_VISIONS' });
   });
 
+  it('the Personal vision cannot be deleted, retyped, unmarked or made twice', async () => {
+    const u = randomUUID();
+    await sql`SELECT create_personal_vision(${u})`;
+    const read = async () => (await sql`SELECT id, title, attributes, deleted_at FROM nodes WHERE user_id = ${u} AND attributes @> '{"personal": true}'`)[0]!;
+    const id = (await read())['id'] as string;
+
+    const refused = await results(
+      [cmd('node.soft_delete', { id }), cmd('node.retype', { id, node_type: 'activity' })],
+      u,
+    );
+    expect(refused.map((r) => r.result === 'rejected' && r.reject_code)).toEqual(['E_PERSONAL_VISION', 'E_PERSONAL_VISION']);
+
+    // renaming and describing it is fine; a bag without the mark does not unmark it
+    const edits = await results(
+      [cmd('node.rename', { id, title: 'Me' }), cmd('node.set_attributes', { id, attributes: { horizon: { unit: 'years', amount: 1 } } })],
+      u,
+    );
+    expect(edits.every((r) => r.result === 'applied')).toBe(true);
+    expect(await read()).toMatchObject({ id, title: 'Me', deleted_at: null, attributes: { personal: true, horizon: { unit: 'years', amount: 1 } } });
+
+    // a client cannot mark a vision of its own: it is an ordinary one, and deletes like one
+    const own = randomUUID();
+    const made = await results(
+      [
+        cmd('node.create', { id: own, node_type: 'vision', title: 'Mine', sort_order: 'a0', attributes: { personal: true, color: 'red' } }),
+        cmd('node.set_attributes', { id: own, attributes: { personal: true, color: 'blue' } }),
+      ],
+      u,
+    );
+    expect(made.every((r) => r.result === 'applied')).toBe(true);
+    expect((await sql`SELECT attributes FROM nodes WHERE id = ${own}`)[0]!['attributes']).toEqual({ color: 'blue' });
+    const [gone] = await results([cmd('node.soft_delete', { id: own })], u);
+    expect(gone).toMatchObject({ result: 'applied' });
+  });
+
   it('I4 DAG: type mismatch and cycle edges are rejected', async () => {
     const ids = await seedTree();
     const t2 = randomUUID();
