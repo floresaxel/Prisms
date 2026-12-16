@@ -1,4 +1,4 @@
-import { refractionMap } from '../glass-refract';
+import { refractionMap, shapeRefractionMap } from '../glass-refract';
 import { svgBackdrop } from './useLegendLens';
 
 /** How wide the rim's bend is (px), and the most it shifts what is behind (px, green; red a little more, blue a little less). */
@@ -19,6 +19,19 @@ let seq = 0;
  * opening), rebuilt at most once a frame.
  */
 export function glassRef(el: HTMLElement | null): (() => void) | undefined {
+  return attachGlass(el);
+}
+
+/**
+ * Glass for an element of another shape (clipped to it in CSS): `sdf(x, y, w, h)` is the signed
+ * distance to its edge in a w × h box, negative inside (roadmap-flow `outcomeSdf`).
+ */
+export const glassShapeRef =
+  (sdf: (x: number, y: number, w: number, h: number) => number) =>
+  (el: HTMLElement | null): (() => void) | undefined =>
+    attachGlass(el, sdf);
+
+function attachGlass(el: HTMLElement | null, sdf?: (x: number, y: number, w: number, h: number) => number): (() => void) | undefined {
   if (!el || !svgBackdrop()) return undefined;
   const id = `px-glass-${++seq}`;
   const host = document.createElementNS(SVG_NS, 'svg');
@@ -58,7 +71,7 @@ export function glassRef(el: HTMLElement | null): (() => void) | undefined {
     const key = `${w}x${h}x${r}`;
     if (!w || !h || key === size) return;
     size = key;
-    // a big pane (an outcome group) gets its map at half size, stretched back by feImage: the bend is smooth
+    // a big pane (a milestone) gets its map at half size, stretched back by feImage: the bend is smooth
     const k = w * h > 90_000 ? 0.5 : 1;
     const mw = Math.max(1, Math.round(w * k));
     const mh = Math.max(1, Math.round(h * k));
@@ -66,7 +79,8 @@ export function glassRef(el: HTMLElement | null): (() => void) | undefined {
     canvas.height = mh;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.putImageData(new ImageData(refractionMap(mw, mh, r * k, BEVEL * k), mw, mh), 0, 0);
+    const pixels = sdf ? shapeRefractionMap(mw, mh, (x, y) => sdf(x / k, y / k, w, h) * k, BEVEL * k) : refractionMap(mw, mh, r * k, BEVEL * k);
+    ctx.putImageData(new ImageData(pixels, mw, mh), 0, 0);
     map.setAttribute('href', canvas.toDataURL());
     for (const n of [f, map]) {
       n.setAttribute('width', String(w));

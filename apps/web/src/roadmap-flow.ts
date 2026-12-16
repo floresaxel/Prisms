@@ -44,7 +44,7 @@ export interface FlowOutcome {
   readonly statement: string;
   /** How you'll know it is. */
   readonly measure: string;
-  /** Free-flow spot of its empty group (only used while nothing delivers it). */
+  /** Free-flow spot of its pentagon, once it has been put somewhere. */
   readonly x?: number;
   readonly y?: number;
   /** Flagged as critical: it, everything that delivers it and all they wait on glow (`criticalPath`). */
@@ -293,6 +293,84 @@ export function chevronsAlong(c: Cubic, gap: number = CHEVRON.GAP): string {
     d += `M ${r1(bx - uy * CHEVRON.ARM)} ${r1(by + ux * CHEVRON.ARM)} L ${r1(tx)} ${r1(ty)} L ${r1(bx + uy * CHEVRON.ARM)} ${r1(by - ux * CHEVRON.ARM)} `;
   }
   return d.trim();
+}
+
+/**
+ * An outcome in free flow: a rounded pentagon, point up, standing on its own. The projects that
+ * deliver it point at its left point; from its right point a line runs on into the vision.
+ */
+export const O = { W: 124, H: 116, R: 16 } as const;
+const OUT_PTS: readonly (readonly [number, number])[] = [
+  [O.W / 2, 0],
+  [O.W, O.H * 0.4],
+  [O.W * 0.81, O.H],
+  [O.W * 0.19, O.H],
+  [0, O.H * 0.4],
+];
+export const OUT_SHAPE = roundedPolygon(OUT_PTS, O.R);
+/** Where lines meet an outcome's pentagon, from its spot: in at the left point, out at the right. */
+export const OUT_IN: Point = { x: 4, y: O.H * 0.4 };
+export const OUT_OUT: Point = { x: O.W - 4, y: O.H * 0.4 };
+/** Signed distance from (x, y) to the outcome pentagon's edge (negative inside), scaled to a w × h box: its glass bends along it. */
+export function outcomeSdf(x: number, y: number, w: number = O.W, h: number = O.H): number {
+  const k = Math.min(w / O.W, h / O.H);
+  const px = x / k;
+  const py = y / k;
+  const v = OUT_PTS;
+  let d = (px - v[0]![0]) ** 2 + (py - v[0]![1]) ** 2;
+  let s = 1;
+  for (let i = 0, j = v.length - 1; i < v.length; j = i, i++) {
+    const [ix, iy] = v[i]!;
+    const [jx, jy] = v[j]!;
+    const ex = jx - ix, ey = jy - iy, wx = px - ix, wy = py - iy;
+    const t = Math.min(1, Math.max(0, (wx * ex + wy * ey) / (ex * ex + ey * ey)));
+    d = Math.min(d, (wx - ex * t) ** 2 + (wy - ey * t) ** 2);
+    const a = py >= iy, b = py < jy, c = ex * wy > ey * wx;
+    if ((a && b && c) || (!a && !b && !c)) s = -s;
+  }
+  return s * Math.sqrt(d) * k;
+}
+
+/**
+ * Every outcome's pentagon: where it was put (`given`), else in a column a little right of all
+ * the cards, level with the cards that deliver it (stacked below the others when none do),
+ * never on top of another.
+ */
+function outcomeSpots(flow: FlowModel, proj: ReadonlyMap<string, Point>, given: (o: FlowOutcome) => Point | undefined): Map<string, Point> {
+  let right: number = F.X0;
+  for (const q of proj.values()) right = Math.max(right, q.x + F.W);
+  const x = snap(right + 72);
+  const out = new Map<string, Point>();
+  const taken: Point[] = [];
+  for (const o of flow.outcomes) {
+    const g = given(o);
+    if (!g) continue;
+    out.set(o.id, g);
+    taken.push(g);
+  }
+  let next: number = F.VY + 40;
+  for (const o of flow.outcomes) {
+    if (out.has(o.id)) continue;
+    const members = flow.cards.filter((c) => c.outcomeId === o.id && proj.has(c.id)).map((c) => proj.get(c.id)!);
+    let y = members.length ? snap(members.reduce((s, q) => s + q.y + F.H / 2, 0) / members.length - O.H / 2) : next;
+    y = Math.max(8, y);
+    for (let i = 0; i < 40 && taken.some((t) => Math.abs(t.x - x) < O.W + 16 && Math.abs(t.y - y) < O.H + 16); i++) y += O.H + 16;
+    const spot = { x, y };
+    out.set(o.id, spot);
+    taken.push(spot);
+    next = Math.max(next, y + O.H + 16);
+  }
+  return out;
+}
+
+/** A milestone's glass box in free flow, around its projects' spots, with room for its flag on top. */
+export function msBoxOf(spots: readonly Point[]): Box | null {
+  if (spots.length === 0) return null;
+  const x0 = Math.min(...spots.map((c) => c.x)) - 20;
+  const y0 = Math.min(...spots.map((c) => c.y)) - 44;
+  const x1 = Math.max(...spots.map((c) => c.x)) + F.W + 20;
+  const y1 = Math.max(...spots.map((c) => c.y)) + F.H + 18;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 /** A free-flow group's box around its cards' spots. */
@@ -961,17 +1039,15 @@ export const BAND_DROP = 34;
  * outcome's band BAND_DROP lower than the one above, so its group's header has room. Switching
  * layouts then moves a card only a little.
  */
-export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; empty: Map<string, Point>; dec: Map<string, Point> } {
+export function tidyPositions(flow: FlowModel): { proj: Map<string, Point>; out: Map<string, Point>; dec: Map<string, Point> } {
   const proj = new Map<string, Point>();
-  const empty = new Map<string, Point>();
   const dec = new Map<string, Point>();
   const pitch = Math.max(flow.pitch, F.W + 36);
   flow.lanes.forEach((l, li) => {
     for (const c of l.members) proj.set(c.id, { x: S.X0 + 10 + c.col * pitch, y: c.y + li * BAND_DROP });
     for (const d of flow.decisions) if (d.lane === l.id) dec.set(d.id, { x: S.X0 + 10 + d.col * pitch, y: d.y + li * BAND_DROP });
-    if (l.outcome && l.members.length === 0) empty.set(l.id, { x: S.X0 + 10, y: l.top + 24 + li * BAND_DROP });
   });
-  return { proj, empty, dec };
+  return { proj, out: outcomeSpots(flow, proj, () => undefined), dec };
 }
 
 /** A small, steady offset for each card (-2…2 steps): set down by hand rather than on a grid, as the mockup has it. */
@@ -986,12 +1062,12 @@ const loosely = (id: string, p: Point): Point => ({ x: Math.round(p.x + jit(id, 
 export interface FreeLayout {
   /** Every card's spot: where it was dropped, else near its Structured spot (clear of dropped ones). */
   readonly proj: ReadonlyMap<string, Point>;
-  /** Spots of outcomes nothing delivers yet. */
-  readonly empty: ReadonlyMap<string, Point>;
+  /** Every outcome's pentagon spot. */
+  readonly out: ReadonlyMap<string, Point>;
   /** Every decision's spot: where it was dropped, else near its Structured spot. */
   readonly dec: ReadonlyMap<string, Point>;
   /** The Structured arrangement, for "Tidy up". */
-  readonly tidy: { proj: ReadonlyMap<string, Point>; empty: ReadonlyMap<string, Point>; dec: ReadonlyMap<string, Point> };
+  readonly tidy: { proj: ReadonlyMap<string, Point>; out: ReadonlyMap<string, Point>; dec: ReadonlyMap<string, Point> };
   /** True when nothing has been placed by hand yet. */
   readonly pristine: boolean;
 }
@@ -1021,27 +1097,17 @@ export function freeLayout(flow: FlowModel, saved: ReadonlyMap<string, Point>): 
   }
   let bottom = 0;
   for (const p of proj.values()) bottom = Math.max(bottom, p.y + F.H);
-  const empty = new Map<string, Point>();
-  for (const o of flow.outcomes) {
-    if (flow.cards.some((c) => c.outcomeId === o.id)) continue;
-    if (o.x !== undefined && o.y !== undefined) empty.set(o.id, { x: o.x, y: o.y });
-    else if (pristine && tidy.empty.has(o.id)) empty.set(o.id, tidy.empty.get(o.id)!);
-    else {
-      const spot = { x: F.X0, y: bottom + 14 + 34 + 18 };
-      empty.set(o.id, spot);
-      bottom = spot.y + F.H;
-    }
-  }
+  const out = outcomeSpots(flow, proj, (o) => (o.x !== undefined && o.y !== undefined ? { x: o.x, y: o.y } : pristine ? tidy.out.get(o.id) : undefined));
   const dec = new Map<string, Point>();
   for (const d of flow.decisions) {
     const own = d.model.decision;
     if (own.x !== undefined && own.y !== undefined) dec.set(d.id, { x: own.x, y: own.y });
     else dec.set(d.id, loosely(d.id, tidy.dec.get(d.id) ?? { x: F.X0, y: bottom + 40 }));
   }
-  return { proj, empty, dec, tidy, pristine };
+  return { proj, out, dec, tidy, pristine };
 }
 
-/** A free spot for a card joining `outcomeId`: under that group's cards (or in its empty box). */
+/** A free spot for a card that delivers `outcomeId`: under the cards that already do (or left of its pentagon). */
 export function spotIn(flow: FlowModel, free: FreeLayout, outcomeId: string | null, exceptId: string | null): Point {
   const others = [...free.proj].filter(([k]) => k !== exceptId).map(([, v]) => v);
   const members = flow.cards.filter((c) => c.outcomeId === outcomeId && c.id !== exceptId && free.proj.has(c.id)).map((c) => free.proj.get(c.id)!);
@@ -1049,8 +1115,10 @@ export function spotIn(flow: FlowModel, free: FreeLayout, outcomeId: string | nu
   if (outcomeId && members.length) {
     x = Math.min(...members.map((q) => q.x));
     y = Math.max(...members.map((q) => q.y)) + F.ROW;
-  } else if (outcomeId && free.empty.has(outcomeId)) {
-    ({ x, y } = free.empty.get(outcomeId)!);
+  } else if (outcomeId && free.out.has(outcomeId)) {
+    const o = free.out.get(outcomeId)!;
+    x = Math.max(F.X0, o.x - F.COLP);
+    y = o.y + (O.H - F.H) / 2;
   } else {
     x = F.X0;
     y = Math.max(F.VY, ...others.map((q) => q.y + F.H)) + 40;

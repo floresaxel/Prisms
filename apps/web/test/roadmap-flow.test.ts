@@ -8,16 +8,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BAND_DROP,
-  boxOf,
   buildFlow,
   CHEVRON,
   chevronsAlong,
   criticalPath,
   curve,
-  emptyBox,
   F,
   freeLayout,
   NONE_LANE,
+  O,
   pinnedDecor,
   reaches,
   readCritical,
@@ -478,7 +477,7 @@ describe('a card opened in place', () => {
 });
 
 describe('free flow', () => {
-  it('tidies onto Structured’s own spots: a band per outcome, an empty group where nothing delivers', () => {
+  it('tidies onto Structured’s own spots, every outcome a pentagon in a column right of the cards', () => {
     const { flow, ids } = setup();
     const t = tidyPositions(flow);
     const pitch = Math.max(flow.pitch, F.W + 36);
@@ -489,11 +488,15 @@ describe('free flow', () => {
     expect(t.proj.get(ids.p1.id)!.y).toBe(t.proj.get(ids.p2.id)!.y); // one band, one row
     const beta = t.proj.get(ids.p4.id)!;
     expect(beta.y).toBeGreaterThan(t.proj.get(ids.p1.id)!.y);
-    expect(t.empty.get('o-cover')!.y).toBeGreaterThan(beta.y);
-    expect(t.proj.get(ids.p6.id)!.y).toBeGreaterThan(t.empty.get('o-cover')!.y); // the loose band comes last
+    expect(t.proj.get(ids.p6.id)!.y).toBeGreaterThan(beta.y); // the loose band comes last
+    // every outcome stands as a pentagon, one column past the rightmost card — even one nothing delivers
+    const right = Math.max(...[...t.proj.values()].map((q) => q.x + F.W));
+    for (const o of flow.outcomes) expect(t.out.get(o.id)!.x).toBeGreaterThan(right);
+    expect(new Set([...t.out.values()].map((q) => q.x)).size).toBe(1);
+    expect(t.out.has('o-cover')).toBe(true);
   });
 
-  it('sets every card nobody has moved down near its Structured spot, the groups clear of each other', () => {
+  it('sets every card nobody has moved down near its Structured spot, the pentagons clear of them and of each other', () => {
     const { flow } = setup();
     const t = tidyPositions(flow);
     const free = freeLayout(flow, new Map());
@@ -502,10 +505,8 @@ describe('free flow', () => {
       expect(Math.abs(p.x - q.x)).toBeLessThanOrEqual(16);
       expect(Math.abs(p.y - q.y)).toBeLessThanOrEqual(16);
     }
-    const boxes = flow.outcomes.map((o) => {
-      const spots = flow.cards.filter((c) => c.outcomeId === o.id).map((c) => free.proj.get(c.id)!);
-      return spots.length ? boxOf(spots)! : emptyBox(free.empty.get(o.id)!);
-    });
+    const card = (q: { x: number; y: number }) => ({ ...q, w: F.W, h: F.H });
+    const boxes = [...[...free.out.values()].map((q) => ({ ...q, w: O.W, h: O.H })), ...[...free.proj.values()].map(card)];
     for (let i = 0; i < boxes.length; i++)
       for (let j = i + 1; j < boxes.length; j++) {
         const a = boxes[i]!, b = boxes[j]!;
@@ -534,7 +535,9 @@ describe('free flow', () => {
     const free = freeLayout(flow, new Map());
     const spot = spotIn(flow, free, 'o-draft', ids.p6.id);
     expect(spot.y).toBe(Math.max(free.proj.get(ids.p1.id)!.y, free.proj.get(ids.p2.id)!.y) + F.ROW);
-    expect(spotIn(flow, free, 'o-cover', null)).toEqual(free.empty.get('o-cover'));
+    // nothing delivers it yet: a column left of its pentagon, level with it
+    const o = free.out.get('o-cover')!;
+    expect(spotIn(flow, free, 'o-cover', null)).toEqual({ x: Math.max(F.X0, o.x - F.COLP), y: o.y + (O.H - F.H) / 2 });
   });
 
   it('tells a loop before it is made', () => {

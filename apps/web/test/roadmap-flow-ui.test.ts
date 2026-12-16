@@ -29,12 +29,12 @@ const OUTCOMES = [
 type Fixture = ReturnType<typeof roadmapFixture>;
 
 /** `grow` adds rows to the fixture before it is rendered, and returns any edges to add with them. */
-function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx: Fixture) => Edge[] = () => []) {
+function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx: Fixture) => Edge[] = () => [], roadmapAttrs: (fx: Fixture) => Record<string, unknown> = () => ({})) {
   const fx = roadmapFixture();
   const { ids } = fx;
   const edges = [...fx.edges, ...grow(fx)];
   const rows: Node[] = fx.rows.map((r) => {
-    if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES } };
+    if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES, ...roadmapAttrs(fx) } };
     if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
     return r;
   });
@@ -890,7 +890,7 @@ describe('the details panel', () => {
       expect(lit(ids.p1, ids.p3)).toBe(true);
       expect(lit(ids.p4, ids.p5)).toBe(false);
       if (layout === 'free') {
-        expect(screen.getByTestId('rf-group-o-draft').dataset['crit']).toBe('true');
+        expect(screen.getByTestId('rf-opent-o-draft').dataset['crit']).toBe('true');
         expect(screen.getByTestId('rf-tovision-o-draft').dataset['crit']).toBe('true');
         expect(screen.getByTestId('rf-tovision-o-cover').dataset['crit']).toBeUndefined();
         // every outcome's line into the vision is a continuous chevron line, as in Structured
@@ -1019,13 +1019,17 @@ describe('the details panel', () => {
 });
 
 describe('free flow', () => {
-  it('switches in place, shows outcomes as groups, and remembers the choice', () => {
+  it('switches in place, shows outcomes as pentagons the projects point at, and remembers the choice', () => {
     const { ids } = setup();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
     expect(screen.getByTestId('rf').dataset.layout).toBe('free');
-    expect(screen.getByTestId('rf-group-o-draft')).toBeTruthy();
-    expect(screen.getByTestId('rf-group-o-cover').textContent).toContain('Nothing delivers this yet');
+    expect(screen.getByTestId('rf-opent-o-draft').textContent).toContain('1/2');
+    expect(screen.getByTestId('rf-opent-o-cover').textContent).toContain('nothing delivers it');
     expect(screen.getByTestId(`rf-fcard-${ids.p1.id}`).dataset.outcome).toBe('o-draft');
+    // each project that delivers an outcome points at its pentagon; no outcome boxes any more
+    expect(screen.getByTestId(`rf-deliver-${ids.p1.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`rf-deliver-${ids.p3.id}`)).toBeNull();
+    expect(document.querySelector('.px-rf-group')).toBeNull();
     expect(localStorage.getItem(FLOW_LAYOUT_KEY)).toBe('free');
     // the details panel and the selection carry across
     fireEvent.click(within(screen.getByTestId(`rf-fcard-${ids.p4.id}`)).getAllByRole('button')[0]!);
@@ -1037,46 +1041,72 @@ describe('free flow', () => {
   it('moving a card in free flow writes down every spot first, so nothing else shifts', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
-    fireEvent.click(within(screen.getByTestId(`rf-fcard-${ids.p6.id}`)).getAllByRole('button')[0]!);
-    fireEvent.change(screen.getByTestId('rf-p-outcome'), { target: { value: 'o-cover' } });
+    const el = screen.getByTestId(`rf-fcard-${ids.p6.id}`);
+    const at = { clientX: parseFloat(el.style.left) + 20, clientY: parseFloat(el.style.top) + 20 };
+    fireEvent.pointerDown(el.querySelector('.px-rf-body')!, { button: 0, ...at });
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: at.clientX + 37, clientY: at.clientY + 300 });
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: at.clientX + 37, clientY: at.clientY + 300 });
     await flush();
     const placed = (actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
     expect(new Set(placed)).toEqual(new Set([ids.p1.id, ids.p2.id, ids.p3.id, ids.p4.id, ids.p5.id, ids.p6.id, ids.p7.id]));
   });
-  it('carries a whole group when it is held anywhere on it, not just by its name', async () => {
+
+  it('changing what a project delivers in free flow leaves the card where it is: only its line moves', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
-    const group = screen.getByTestId('rf-group-o-draft');
+    fireEvent.click(within(screen.getByTestId(`rf-fcard-${ids.p6.id}`)).getAllByRole('button')[0]!);
+    fireEvent.change(screen.getByTestId('rf-p-outcome'), { target: { value: 'o-cover' } });
+    await flush();
+    expect(actions.setAttributes).toHaveBeenCalledWith(ids.p6.id, expect.objectContaining({ outcome_id: 'o-cover' }));
+    expect(actions.setPosition).not.toHaveBeenCalled();
+  });
+
+  it('draws each milestone as glass round its projects, and carries them all when it is held anywhere', async () => {
+    const { ids, actions } = setup({}, () => [], ({ ids }) => ({ milestones: [{ id: 'm-1', name: 'First draft', blocking: true, projectIds: [ids.p1.id, ids.p2.id], afterIds: [] }] }));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const ms = screen.getByTestId('rf-msrect-m-1');
+    expect(ms.textContent).toContain('First draft');
+    expect(ms.className).toContain('px-glass');
     const spot = (id: string) => {
       const el = screen.getByTestId(`rf-fcard-${id}`);
       return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
     };
     const before = [ids.p1.id, ids.p2.id].map(spot);
-    // the group's lower right, well clear of its name and of its cards
-    const at = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
-    fireEvent.pointerDown(group, { button: 0, ...at });
+    // its lower right, well clear of its flag and of its cards
+    const at = { clientX: parseFloat(ms.style.left) + parseFloat(ms.style.width) - 6, clientY: parseFloat(ms.style.top) + parseFloat(ms.style.height) - 4 };
+    fireEvent.pointerDown(ms, { button: 0, ...at });
     expect(panel().dataset.kind).toBe('none'); // grabbing it is not picking it: no sheet slides in
-    fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
-    fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
+    // dragged, it floats over everything else
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 900 });
+    expect(screen.getByTestId('rf-msrect-m-1').className).toContain('px-rf-msrect--lift');
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 900 });
     await flush();
     expect(panel().dataset.kind).toBe('none'); // nor is moving it
     const moved = new Map((actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[0], c[1]]));
-    [ids.p1.id, ids.p2.id].forEach((id, i) => {
-      const p = moved.get(id) as { x: number; y: number }; // set down on the board's 8px grid
-      expect(Math.abs(p.x - (before[i]!.x + 60))).toBeLessThanOrEqual(4);
-      expect(Math.abs(p.y - (before[i]!.y + 40))).toBeLessThanOrEqual(4);
-    });
+    const after = [ids.p1.id, ids.p2.id].map((id) => moved.get(id) as { x: number; y: number });
+    // moved as one: one shift on the grid, so the two keep their places to each other
+    expect(after[1]!.x - after[0]!.x).toBe(before[1]!.x - before[0]!.x);
+    expect(after[1]!.y - after[0]!.y).toBe(before[1]!.y - before[0]!.y);
+    expect(Math.abs(after[0]!.x - (before[0]!.x + 60))).toBeLessThanOrEqual(4);
     expect(document.querySelector('.px-rf-marquee')).toBeNull(); // not a selection box
   });
-  it('opens a group’s or a card’s details on a press that never moved, never on a drag', async () => {
-    const { ids } = setup();
+
+  it('opens a milestone’s, an outcome’s or a card’s details on a press that never moved, never on a drag', async () => {
+    const { ids } = setup({}, () => [], ({ ids }) => ({ milestones: [{ id: 'm-1', name: 'First draft', blocking: true, projectIds: [ids.p1.id, ids.p2.id], afterIds: [] }] }));
     fireEvent.click(screen.getByTestId('rf-layout-free'));
     const board = screen.getByTestId('rf-board');
-    // a group: a still press picks it on release
-    const group = screen.getByTestId('rf-group-o-draft');
-    const g = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
-    fireEvent.pointerDown(group, { button: 0, ...g });
+    // a milestone: a still press picks it on release
+    const ms = screen.getByTestId('rf-msrect-m-1');
+    const g = { clientX: parseFloat(ms.style.left) + parseFloat(ms.style.width) - 6, clientY: parseFloat(ms.style.top) + parseFloat(ms.style.height) - 4 };
+    fireEvent.pointerDown(ms, { button: 0, ...g });
     fireEvent.pointerUp(board, g);
+    expect(panel().dataset.kind).toBe('milestone');
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    // an outcome's pentagon, the same
+    const pent = screen.getByTestId('rf-opent-o-draft');
+    const o = { clientX: parseFloat(pent.style.left) + 60, clientY: parseFloat(pent.style.top) + 60 };
+    fireEvent.pointerDown(pent, { button: 0, ...o });
+    fireEvent.pointerUp(board, o);
     expect(panel().dataset.kind).toBe('outcome');
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
     expect(panel().dataset.kind).toBe('none');
@@ -1096,7 +1126,7 @@ describe('free flow', () => {
     expect(panel().dataset.kind).toBe('project');
   });
   it('puts away a sheet that was already open once something is carried', async () => {
-    const { ids } = setup();
+    const { ids } = setup({}, () => [], ({ ids }) => ({ milestones: [{ id: 'm-1', name: 'First draft', blocking: true, projectIds: [ids.p1.id, ids.p2.id], afterIds: [] }] }));
     fireEvent.click(screen.getByTestId('rf-layout-free'));
     const board = screen.getByTestId('rf-board');
     const body = (id: string) => screen.getByTestId(`rf-fcard-${id}`).querySelector('.px-rf-body')!;
@@ -1117,18 +1147,42 @@ describe('free flow', () => {
     fireEvent.pointerUp(board, { clientX: c.clientX + 60, clientY: c.clientY + 120 });
     await flush();
     expect(panel().dataset.kind).toBe('none');
-    // a group carried with an outcome's sheet open: the same
-    const group = screen.getByTestId('rf-group-o-draft');
+    // a milestone carried with its sheet open: the same
+    const group = screen.getByTestId('rf-msrect-m-1');
     const g = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
     fireEvent.pointerDown(group, { button: 0, ...g });
     fireEvent.pointerUp(board, g);
-    expect(panel().dataset.kind).toBe('outcome');
+    expect(panel().dataset.kind).toBe('milestone');
     const g2 = { clientX: g.clientX - 30, clientY: g.clientY }; // not a double press
-    fireEvent.pointerDown(screen.getByTestId('rf-group-o-draft'), { button: 0, ...g2 });
+    fireEvent.pointerDown(screen.getByTestId('rf-msrect-m-1'), { button: 0, ...g2 });
     fireEvent.pointerMove(board, { clientX: g2.clientX + 40, clientY: g2.clientY + 30 });
     expect(panel().dataset.kind).toBe('none');
     fireEvent.pointerUp(board, { clientX: g2.clientX + 40, clientY: g2.clientY + 30 });
     await flush();
+    expect(panel().dataset.kind).toBe('none');
+  });
+
+  it('a milestone dropped over a project takes it in; one it only clips, it moves aside from', async () => {
+    const { ids, actions } = setup({}, () => [], ({ ids }) => ({ milestones: [{ id: 'm-1', name: 'First draft', blocking: true, projectIds: [ids.p1.id], afterIds: [] }] }));
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const board = screen.getByTestId('rf-board');
+    const spot = (id: string) => {
+      const el = screen.getByTestId(`rf-fcard-${id}`);
+      return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
+    };
+    // carry it so its card lands right on Final draft
+    const ms = screen.getByTestId('rf-msrect-m-1');
+    const p1 = spot(ids.p1.id), p6 = spot(ids.p6.id);
+    const at = { clientX: parseFloat(ms.style.left) + 6, clientY: parseFloat(ms.style.top) + parseFloat(ms.style.height) - 4 };
+    fireEvent.pointerDown(ms, { button: 0, ...at });
+    const to = { clientX: at.clientX + (p6.x - p1.x), clientY: at.clientY + (p6.y - p1.y) };
+    fireEvent.pointerMove(board, to);
+    fireEvent.pointerUp(board, to);
+    await flush();
+    const saved = (actions.setAttributes as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === ids.r.id).map((c) => c[1] as { milestones?: { id: string; projectIds: string[] }[] });
+    expect(saved.at(-1)?.milestones?.find((m) => m.id === 'm-1')?.projectIds).toEqual([ids.p1.id, ids.p6.id]);
+    // and it melts in through the glass while it settles
+    expect(screen.getByTestId(`rf-fcard-${ids.p6.id}`).className).toContain('px-rf-fcard--absorb');
   });
 });
 
@@ -1339,16 +1393,16 @@ describe('dragging a project’s dot', () => {
     expect(panel().dataset.kind).toBe('project');
   });
 
-  it('in free flow, onto an outcome group’s name moves the project into it', async () => {
+  it('in free flow, onto an outcome’s pentagon the project now delivers it', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
-    const group = screen.getByTestId('rf-group-o-draft');
-    const head = { clientX: parseFloat(group.style.left) + 30, clientY: parseFloat(group.style.top) + 12 };
+    const pent = screen.getByTestId('rf-opent-o-draft');
+    const mid = { clientX: parseFloat(pent.style.left) + 62, clientY: parseFloat(pent.style.top) + 62 };
     fireEvent.pointerDown(screen.getByTestId(`rf-handle-r-${ids.p3.id}`), { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.pointerMove(screen.getByTestId('rf-board'), head);
-    expect(group.className).toContain('px-rf-group--drop');
+    fireEvent.pointerMove(screen.getByTestId('rf-board'), mid);
+    expect(pent.className).toContain('px-rf-opent--drop');
     expect(panel().dataset.kind).toBe('none');
-    fireEvent.pointerUp(screen.getByTestId('rf-board'), head);
+    fireEvent.pointerUp(screen.getByTestId('rf-board'), mid);
     await flush();
     expect(actions.setAttributes).toHaveBeenCalledWith(ids.p3.id, expect.objectContaining({ outcome_id: 'o-draft' }));
     expect(actions.createProject).not.toHaveBeenCalled();
