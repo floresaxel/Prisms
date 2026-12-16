@@ -1946,6 +1946,8 @@ export function RoadmapFlow({
       settleFor({ gid: d.id, ids: [], absorbed: [] });
       void (async () => {
         await patchDecision(d.id, at);
+        // one still blank was never written, so no milestone can hold it
+        if (!decisionsNow().some((x) => x.id === d.id)) return;
         const m = d.over ? msNow(d.over) : undefined;
         if (!m || (m.decisionIds ?? []).includes(d.id)) return;
         await patchMilestone(m.id, { decisionIds: [...(m.decisionIds ?? []), d.id] });

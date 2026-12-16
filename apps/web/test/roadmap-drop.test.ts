@@ -1,7 +1,7 @@
 /** Free flow drops (roadmap-flow): how much of a card a dropped group covers, and how it moves clear of the rest. */
 import { describe, expect, it } from 'vitest';
 
-import { ABSORB_SHARE, boardObstacles, clearNear, clearOf, closeRoom, coverShare, DOOR_GAP, doorPush, F, growBy, msGlass, O, slotNear } from '../src/roadmap-flow';
+import { ABSORB_SHARE, blankMilestone, boardObstacles, clearNear, clearOf, closeRoom, coverShare, DOOR_GAP, doorPush, F, growBy, msGlass, O, slotNear } from '../src/roadmap-flow';
 
 const box = { x: 100, y: 100, w: 300, h: 200 };
 
@@ -179,5 +179,14 @@ describe('closeRoom', () => {
 
   it('grows at once when more is needed', () => {
     expect(closeRoom(1200, 1500, 0.1, 16)).toBe(1500);
+  });
+});
+
+describe('blankMilestone', () => {
+  it('is not blank once it holds a decision, even unnamed and with no project', () => {
+    const m = { name: '', projectIds: [], afterIds: [] };
+    expect(blankMilestone(m)).toBe(true);
+    expect(blankMilestone({ ...m, decisionIds: [] })).toBe(true);
+    expect(blankMilestone({ ...m, decisionIds: ['d'] })).toBe(false);
   });
 });
