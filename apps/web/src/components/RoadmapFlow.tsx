@@ -1606,10 +1606,10 @@ export function RoadmapFlow({
     // the move that lifts it shows at once; later ones are drawn once per frame
     const lifting = !d.moved;
     d.moved = true;
-    // Lifting a card, a group or a diamond puts away whatever details sheet was open: no
+    // Lifting a card, a milestone, an outcome or a diamond puts away whatever details sheet was open: no
     // menu stands over the board while something is carried. (A multi-selection carried as
     // one keeps its selection; picking for a milestone or a decision keeps its panel.)
-    const carries = d.kind === 'fgroup' || d.kind === 'fdec' || d.kind === 'scard' || (d.kind === 'fcards' && d.ids.length === 1);
+    const carries = d.kind === 'fms' || d.kind === 'fout' || d.kind === 'fdec' || d.kind === 'scard' || (d.kind === 'fcards' && d.ids.length === 1);
     if (lifting && carries && !picking && !linkMode && (sel.kind !== 'none' || multi.length > 0)) clearSel();
     if (d.kind === 'scard') {
       const l = sLaneAt(p);

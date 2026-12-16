@@ -4377,6 +4377,9 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-opent--drop .px-rf-opent-glass { background: color-mix(in srgb, var(--px-rf-sel-bg) 60%, transparent); }
 .px-rf-opent--drop .px-rf-opent-rim path, .px-rf-opent--sel .px-rf-opent-rim path { stroke: var(--px-rf-sel); stroke-width: 2; }
 .px-rf-opent-t { position: absolute; left: 16px; right: 16px; top: 36%; bottom: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; text-shadow: 0 0 5px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); pointer-events: none; }
+.px-rf-opent-v { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-size: 9.5px; font-weight: 500; line-height: 1.2; color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-rf-opent-v .px-rf-mark { flex: none; }
+.px-rf-opent-v[data-met] { color: var(--px-ok); }
 .px-rf-opent-t b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--px-ink); }
 .px-rf-opent-t small { font: 500 10.5px var(--px-font-mono, ui-monospace, monospace); color: var(--px-text-dim); }
 .px-rf-opent-t svg { color: var(--px-rf-amber-ink); }
