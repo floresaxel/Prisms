@@ -96,10 +96,10 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await expect(card(id.p1)).toHaveAttribute('data-state', 'done');
   await expect(card(id.p4)).toHaveAttribute('data-step', 'any');
 
-  // --- two outcomes: each becomes a row; the second is named in its panel ---
+  // --- two outcomes: each becomes a row once it is named in its panel (never blank) ---
   await flow.getByTestId('rf-add-outcome').click();
   const nameField = flow.getByTestId('rf-o-name');
-  await expect(nameField).toHaveValue('New outcome');
+  await expect(nameField).toHaveValue('');
   await nameField.fill('Space');
   await nameField.press('Enter');
   await flow.getByTestId('rf-o-statement').fill('Studio open, safe and equipped');
@@ -108,7 +108,7 @@ test('Plan › Roadmap › Flow builds outcomes, order and a free layout that su
   await expect(flow.getByTestId('rf-outcomes')).toContainText('0 of 1 outcome true');
   await expect(flow.locator('[data-testid^="rf-ochip-"]').first()).toHaveAttribute('title', 'Studio open, safe and equipped');
   await flow.getByTestId('rf-add-outcome').click();
-  await expect(nameField).toHaveValue('New outcome');
+  await expect(nameField).toHaveValue('');
   await nameField.fill('Craft');
   await nameField.press('Enter');
   await expect(flow.getByTestId('rf-outcomes')).toContainText('0 of 2 outcomes true');

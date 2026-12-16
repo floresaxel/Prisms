@@ -160,11 +160,28 @@ describe('the screen layout', () => {
     expect(rect.style.borderRadius).toBe('9px 9px 9px 9px');
   });
 
-  it('adds a project from the toolbar and hands its name to the details column', async () => {
+  it('makes a project from the toolbar only once it is given a title', async () => {
     const { actions } = setup();
     fireEvent.click(screen.getByTestId('rf-add-project'));
     await flush();
-    expect(actions.createProject).toHaveBeenCalledWith({ title: 'New project', attributes: { outcome_id: 'o-draft' } });
+    // a sheet asks for its title; nothing exists yet
+    expect(panel().dataset.kind).toBe('newproject');
+    expect(actions.createProject).not.toHaveBeenCalled();
+    expect((screen.getByTestId('rf-np-create') as HTMLButtonElement).disabled).toBe(true);
+    // blank (or only spaces) and closed: nothing was made
+    fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: '   ' } });
+    fireEvent.keyDown(screen.getByTestId('rf-np-title'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    await flush();
+    expect(panel().dataset.kind).toBe('none');
+    expect(actions.createProject).not.toHaveBeenCalled();
+    // titled: made, into the outcome it was added to, and its details open
+    fireEvent.click(screen.getByTestId('rf-add-project'));
+    fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: ' Act three ' } });
+    fireEvent.keyDown(screen.getByTestId('rf-np-title'), { key: 'Enter' });
+    await flush();
+    expect(actions.createProject).toHaveBeenCalledTimes(1);
+    expect(actions.createProject).toHaveBeenCalledWith({ title: 'Act three', attributes: { outcome_id: 'o-draft' } });
   });
 
   it('offers the other views, which pick into the same details column', () => {
@@ -339,12 +356,13 @@ describe('Structured (the default)', () => {
     expect(screen.getByTestId('rm-zoom-level').textContent).toBe('100%');
     fireEvent.keyDown(document.body, { key: 'p' });
     await flush();
-    expect(actions.createProject).toHaveBeenCalled();
+    expect(panel().dataset.kind).toBe('newproject');
+    expect(actions.createProject).not.toHaveBeenCalled(); // made once it has a title
     // not while typing, and not with a modifier
-    vi.mocked(actions.createProject).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
     fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true });
     await flush();
-    expect(actions.createProject).not.toHaveBeenCalled();
+    expect(panel().dataset.kind).toBe('none');
   });
 });
 
@@ -968,13 +986,29 @@ describe('the details panel', () => {
     expect(screen.queryByTestId(`rf-dep-remove-${ids.p1.id}-${ids.p2.id}`)).toBeNull();
   });
 
-  it('adds an outcome to the roadmap’s attributes and opens it', async () => {
+  it('adds an outcome to the roadmap’s attributes once it is named, and none left blank', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-add-outcome'));
     await flush();
+    // it opens to be named, and is not written yet
+    expect(panel().dataset.kind).toBe('outcome');
+    expect((screen.getByTestId('rf-o-name') as HTMLInputElement).value).toBe('');
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    // closed blank: gone, nothing written
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    await flush();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('rf-lane-o-new')).toBeNull();
+    // named: written
+    fireEvent.click(screen.getByTestId('rf-add-outcome'));
+    const name = screen.getByTestId('rf-o-name');
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'Launch' } });
+    fireEvent.blur(name);
+    await flush();
     expect(actions.setAttributes).toHaveBeenCalledWith(ids.r.id, {
       keep: 'me',
-      outcomes: [...OUTCOMES, { id: 'o-new', name: 'New outcome', statement: '', measure: '' }],
+      outcomes: [...OUTCOMES, { id: 'o-new', name: 'Launch', statement: '', measure: '' }],
     });
   });
 
@@ -1014,7 +1048,11 @@ describe('the details panel', () => {
     expect((screen.getByTestId('rf-o-name') as HTMLInputElement).value).toBe('Cover');
     fireEvent.click(screen.getByTestId('rf-o-add-project'));
     await flush();
-    expect(actions.createProject).toHaveBeenCalledWith({ title: 'New project', attributes: { outcome_id: 'o-cover' } });
+    expect(panel().textContent).toContain('Delivers Cover');
+    fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: 'Commission art' } });
+    fireEvent.click(screen.getByTestId('rf-np-create'));
+    await flush();
+    expect(actions.createProject).toHaveBeenCalledWith({ title: 'Commission art', attributes: { outcome_id: 'o-cover' } });
   });
 });
 
@@ -1261,7 +1299,7 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     expect(screen.getByTestId(`rf-card-${ids.p6.id}`).dataset.ms).toBe('on');
 
     // on the board it is a gate with its flag; the flag opens it
-    expect(screen.getByTestId('rf-gate-ms-1').textContent).toContain('New milestone');
+    expect(screen.getByTestId('rf-gate-ms-1').textContent).toContain('Untitled milestone'); // grouped, not named: it holds projects, so it is kept
     fireEvent.click(screen.getByTestId('rf-details'));
     fireEvent.click(screen.getByTestId('rf-gate-ms-1'));
     expect(panel().dataset.kind).toBe('milestone');
@@ -1284,12 +1322,12 @@ describe('roadmap milestones & per-milestone blocking toggle', () => {
     expect(screen.getByTestId(`rf-card-${ids.p6.id}`).textContent).toContain('Waits on 1');
   });
 
-  it('keeps a new milestone unsaved until it holds a project, and drops it if closed empty', async () => {
+  it('keeps a new milestone unsaved until it has a name or a project, and drops it if closed blank', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-add-milestone'));
     await flush();
-    expect(screen.getByTestId('rf-ms-banner').textContent).toContain('New milestone');
-    expect(screen.getByTestId('rf-m-empty').textContent).toContain('saved once it holds one');
+    expect(screen.getByTestId('rf-ms-banner').textContent).toContain('the milestone');
+    expect(screen.getByTestId('rf-m-empty').textContent).toContain('saved once it has a name or a project');
 
     // in, then out again: back to unsaved, nothing left behind
     fireEvent.click(body(ids.p2.id));
@@ -1559,5 +1597,57 @@ describe('roadmap decisions', () => {
     await flush();
     expect(readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes)).toHaveLength(1);
     expect(screen.getByTestId('rf-toast').textContent).toContain('Couldn’t reopen the decision');
+  });
+});
+
+describe('nothing new is saved blank', () => {
+  const lastAttrs = (actions: FlowActions) => vi.mocked(actions.setAttributes).mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+  it('a decision from nothing is written only once it asks something, and is gone if closed blank', async () => {
+    const { ids, actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    await flush();
+    expect(panel().dataset.kind).toBe('decision');
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    await flush();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid^="rf-dec-"]')).toBeNull();
+    // asked: written
+    fireEvent.click(screen.getByTestId('rf-add-decision'));
+    const q = document.getElementById('rf-d-question') as HTMLInputElement;
+    fireEvent.focus(q);
+    fireEvent.change(q, { target: { value: 'Self-publish or agent?' } });
+    fireEvent.blur(q);
+    await flush();
+    expect(vi.mocked(actions.setAttributes).mock.calls.at(-1)?.[0]).toBe(ids.r.id);
+    expect(readRoadmapDecisions(lastAttrs(actions)).map((d) => d.question)).toEqual(['Self-publish or agent?']);
+  });
+
+  it('a milestone given only a name is kept', async () => {
+    const { actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-add-milestone'));
+    await flush();
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+    const name = document.getElementById('rf-m-name') as HTMLInputElement;
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'Manuscript out' } });
+    fireEvent.blur(name);
+    await flush();
+    expect(readRoadmapMilestones(lastAttrs(actions)).map((m) => m.name)).toEqual(['Manuscript out']);
+  });
+
+  it('in free flow, a project being made shows where it will land, and leaves nothing when let go', async () => {
+    const { actions } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    fireEvent.click(screen.getByTestId('rf-add-project'));
+    await flush();
+    expect(screen.getByTestId('rf-ghost').textContent).toBe('New project');
+    fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: 'Book tour' } });
+    expect(screen.getByTestId('rf-ghost').textContent).toBe('Book tour');
+    fireEvent.keyDown(screen.getByTestId('rf-np-title'), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByTestId('rf-ghost')).toBeNull();
+    expect(actions.createProject).not.toHaveBeenCalled();
+    expect(actions.setPosition).not.toHaveBeenCalled();
   });
 });

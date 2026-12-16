@@ -68,6 +68,9 @@ import { prefersReducedMotion } from '../agenda-motion';
 import { loggedText } from '../format';
 import {
   ABSORB_SHARE,
+  blankDecision,
+  blankMilestone,
+  blankOutcome,
   boardObstacles,
   clearNear,
   clearOf,
@@ -200,7 +203,14 @@ type Sel =
   | { kind: 'outcome'; id: string }
   | { kind: 'milestone'; id: string }
   | { kind: 'decision'; id: string }
-  | { kind: 'link'; key: string };
+  | { kind: 'link'; key: string }
+  /** A project being made (`ProjectDraft`): its sheet asks for the title that creates it. */
+  | { kind: 'newproject' };
+/** A project not made yet: where it will go, and the title typed so far. */
+type ProjectDraft = {
+  opts: { outcomeId?: string | null; after?: string; before?: string; at?: Point; then?: (id: string) => Promise<void> };
+  title: string;
+};
 type Editing = { id: string; kind: 'project' | 'outcome'; draft: string };
 type Drag =
   | { kind: 'scard'; id: string; start: Point; off: Point; moved: boolean; shift: boolean; x?: number; y?: number; lane?: string | null }
@@ -308,7 +318,7 @@ function VisionDoor({ size }: { size: number }) {
 }
 
 export function RoadmapFlow({
-  model,
+  model: synced,
   roadmap,
   vision,
   layouts,
@@ -364,7 +374,31 @@ export function RoadmapFlow({
   /** Opens another vision's roadmap (the one a vision-driven outcome waits on). */
   onOpenVision?: (visionId: string) => void;
 }) {
-  const outcomes = useMemo(() => readOutcomes(roadmap.attributes), [roadmap.attributes]);
+  // New outcomes and decisions are drafts, shown here only, until they are given a name or a
+  // detail: one left blank is never written (see `blankOutcome` / `blankDecision`). A draft stays
+  // on show after it is written, until the synced roadmap has it, so nothing flickers.
+  const [oDraft, setODraft] = useState<FlowOutcome | null>(null);
+  const [decDraft, setDecDraft] = useState<RoadmapDecision | null>(null);
+  const outcomes = useMemo(() => {
+    const base = readOutcomes(roadmap.attributes);
+    return oDraft && !base.some((o) => o.id === oDraft.id) ? [...base, oDraft] : base;
+  }, [roadmap.attributes, oDraft]);
+  const model = useMemo((): RoadmapModel => {
+    if (!decDraft || synced.decisionById.has(decDraft.id)) return synced;
+    const live = (xs: readonly string[]) => xs.filter((x) => synced.byId.has(x));
+    const d: RoadmapDecisionModel = {
+      id: decDraft.id,
+      decision: decDraft,
+      question: decDraft.question,
+      fromIds: live(decDraft.fromIds),
+      a: { label: decDraft.a.label, ids: live(decDraft.a.ids) },
+      b: { label: decDraft.b.label, ids: live(decDraft.b.ids) },
+      backIds: live(decDraft.backIds),
+      chosen: decDraft.chosen,
+      step: 0,
+    };
+    return { ...synced, decisions: [...synced.decisions, d], decisionById: new Map([...synced.decisionById, [d.id, d]]) };
+  }, [synced, decDraft]);
   const driverMap = useMemo(() => drivers ?? new Map<string, OutcomeDriver>(), [drivers]);
   const flow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, 0, driverMap), [model, outcomes, driverMap]);
 
@@ -402,9 +436,11 @@ export function RoadmapFlow({
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   /**
    * A milestone being made, while its details are open (they show it from here). It is in the
-   * roadmap exactly while it holds a project (`saved`): closed before it has one, it is gone.
+   * roadmap exactly while it isn't blank (`saved`): closed with no name and no project, it is gone.
    */
   const [msDraft, setMsDraft] = useState<{ m: RoadmapMilestone; saved: boolean } | null>(null);
+  /** The project being made, while its sheet is up (see `addProject`). */
+  const [pDraft, setPDraft] = useState<ProjectDraft | null>(null);
   /**
    * While milestone `id`'s details are open: what a click on a project does. `in` puts it in
    * the milestone (or takes it out), `after` makes it wait on the milestone (or not). Every
@@ -688,7 +724,7 @@ export function RoadmapFlow({
   /** A decision as the details show it: as synced, or — written a moment ago and not back yet — as written. */
   const decisionOf = (id: string): RoadmapDecisionModel | undefined => {
     const synced = model.decisionById.get(id);
-    const own = written.current.has(roadmap.id) ? decisionsNow().find((d) => d.id === id) : undefined;
+    const own = written.current.has(roadmap.id) ? decisionsNow().find((d) => d.id === id) : decDraft?.id === id ? decDraft : undefined;
     if (!own) return synced;
     const live = (xs: readonly string[]) => xs.filter((x) => flow.byId.has(x));
     return {
@@ -708,6 +744,21 @@ export function RoadmapFlow({
   const decMode = selD && decPick?.id === selD.id ? decPick.mode : null;
   const selDecId = sel.kind === 'decision' ? sel.id : null;
   useEffect(() => setDecPick((p) => (p && p.id !== selDecId ? null : p)), [selDecId]);
+  // the project being made goes with its sheet: shut without a title, nothing is made
+  const making = sel.kind === 'newproject';
+  useEffect(() => {
+    if (!making) setPDraft(null);
+  }, [making]);
+  // A draft left blank goes with its details; one written stays on show until the synced roadmap has it.
+  const selOutId = sel.kind === 'outcome' ? sel.id : null;
+  useEffect(() => setODraft((o) => (o && o.id !== selOutId && blankOutcome(o) ? null : o)), [selOutId]);
+  useEffect(() => setDecDraft((d) => (d && d.id !== selDecId && blankDecision(d) ? null : d)), [selDecId]);
+  useEffect(() => {
+    if (oDraft && readOutcomes(roadmap.attributes).some((o) => o.id === oDraft.id)) setODraft(null);
+  }, [roadmap.attributes, oDraft]);
+  useEffect(() => {
+    if (decDraft && synced.decisionById.has(decDraft.id)) setDecDraft(null);
+  }, [synced, decDraft]);
   /** Picking for a milestone or a decision: a click on a project adds it there. */
   const picking = !!msMode || !!decMode;
   const selL = sel.kind === 'link' ? flow.links.find((l) => linkKey(l) === sel.key) : undefined;
@@ -855,18 +906,18 @@ export function RoadmapFlow({
   const msGrow = (id: string) => msNow(id)?.grow ?? null;
   /**
    * A new milestone opens its details with "Add" pressed, so a click on a project puts it in.
-   * It is written to the roadmap only once it holds a project: grouping projects writes it at
-   * once, an empty one waits (and is dropped if its details close first).
+   * It is written to the roadmap only once it isn't blank — named, or holding a project: grouping
+   * projects writes it at once, a blank one waits (and is dropped if its details close first).
    */
   const addMilestone = async (members: readonly string[] = []) => {
     const m: RoadmapMilestone = {
       id: actions.newId(),
-      name: tr('New milestone'),
+      name: '',
       blocking: true,
       projectIds: [...members],
       afterIds: [],
     };
-    const saved = m.projectIds.length > 0;
+    const saved = !blankMilestone(m);
     setMsDraft({ m, saved });
     setMulti([]);
     setSel({ kind: 'milestone', id: m.id });
@@ -882,9 +933,9 @@ export function RoadmapFlow({
   const patchMilestone = async (id: string, patch: Partial<RoadmapMilestone>) => {
     const written = milestonesNow().find((m) => m.id === id);
     if (msDraft?.m.id === id) {
-      // The one being made is in the roadmap exactly while it holds a project (or a decision).
+      // The one being made is in the roadmap exactly while it isn't blank: named, or holding a project (or a decision).
       const next = { ...(written ?? msDraft.m), ...patch };
-      const keep = next.projectIds.length > 0 || (next.decisionIds?.length ?? 0) > 0;
+      const keep = !blankMilestone(next);
       setMsDraft({ m: next, saved: keep });
       if (keep) return saveMilestones(written ? milestonesNow().map((m) => (m.id === id ? next : m)) : [...milestonesNow(), next]);
       return written ? saveMilestones(withoutMilestone(id)) : undefined;
@@ -927,18 +978,35 @@ export function RoadmapFlow({
       await writeAttrs(roadmap.id, withRoadmapDecisions(attrsOf(roadmap.id, roadmap.attributes), next));
       return true;
     })) ?? false;
-  const patchDecision = (id: string, patch: Partial<RoadmapDecision>) => saveDecisions(decisionsNow().map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  /** A decision as this view last wrote it, or the draft being made. */
+  const decNow = (id: string) => decisionsNow().find((d) => d.id === id) ?? (decDraft?.id === id ? decDraft : undefined);
+  const patchDecision = async (id: string, patch: Partial<RoadmapDecision>): Promise<boolean> => {
+    const now = decisionsNow();
+    if (decDraft?.id === id) {
+      const next = { ...decDraft, ...patch };
+      setDecDraft(next);
+      // a draft is written the moment it isn't blank; until then it lives only here
+      if (!now.some((d) => d.id === id)) return blankDecision(next) ? true : saveDecisions([...now, next]);
+    }
+    return saveDecisions(now.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
   const decName = (d: Pick<RoadmapDecision, 'question'> | undefined) => `“${d?.question || 'this decision'}”`;
   /** A new decision after `from` (what is selected): its details open picking what comes next. */
   const addDecision = async (from: readonly string[] = []) => {
     const d = newDecision(actions.newId(), from);
-    await saveDecisions([...decisionsNow(), d]);
+    // made from a selection it leads in from there and is written at once; from nothing it waits for a question or a project
+    if (blankDecision(d)) setDecDraft(d);
+    else await saveDecisions([...decisionsNow(), d]);
     setMulti([]);
     setSel({ kind: 'decision', id: d.id });
     setDecPick({ id: d.id, mode: from.length ? 'a' : 'from' });
     setFocusReq({ id: d.id, el: 'rf-d-question' });
   };
   const deleteDecision = async (id: string) => {
+    if (decDraft?.id === id && !decisionsNow().some((d) => d.id === id)) {
+      setDecDraft(null);
+      return clearSel();
+    }
     const cur = decisionsNow().find((d) => d.id === id);
     if (!cur) return;
     const back = cur.chosen ? cur.archivedIds.length : 0;
@@ -965,7 +1033,7 @@ export function RoadmapFlow({
    * a short path returns to the question), not with leading in. False, having said why, when it can't.
    */
   const setDecisionRole = async (id: string, pid: string, role: DecRole, on = true): Promise<boolean> => {
-    const cur = decisionsNow().find((d) => d.id === id);
+    const cur = decNow(id);
     if (!cur) return false;
     const without = (xs: readonly string[]) => xs.filter((x) => x !== pid);
     if (!on) {
@@ -985,13 +1053,13 @@ export function RoadmapFlow({
   };
   /** A click on project `pid` while decision `id` is picking `mode`: on, or (if it is already) off. */
   const decPickProject = (id: string, mode: DecRole, pid: string) => {
-    const cur = decisionsNow().find((d) => d.id === id);
+    const cur = decNow(id);
     if (!cur) return;
     return setDecisionRole(id, pid, mode, !hasRole(cur, pid, mode));
   };
   /** A project's dot dropped on a diamond: from its right it leads in (or, from further on, points back); from its left it starts a path. */
   const joinDecision = async (id: string, pid: string, side: 'l' | 'r') => {
-    const cur = decisionsNow().find((d) => d.id === id);
+    const cur = decNow(id);
     if (!cur) return;
     const t = `“${title(pid)}”`;
     if (side === 'r') {
@@ -1005,25 +1073,22 @@ export function RoadmapFlow({
   };
   /** A path's dot let go: on a project it starts the path; a click adds a new project there. */
   const startPath = async (id: string, b: DecisionBranch, pid: string | null, at?: Point) => {
-    const cur = decisionsNow().find((d) => d.id === id);
+    const cur = decNow(id);
     if (!cur) return;
     if (pid) {
       if (!(await setDecisionRole(id, pid, b))) return;
       return say(`“${title(pid)}” now starts “${branchName(cur, b)}”.`);
     }
+    // a new project on the path: made once it is given a title, and only then put on the path
     const from = cur.fromIds.map((f) => card(f)).find((c) => c !== undefined);
-    const nid = await safe(tr('add the project'), () =>
-      actions.createProject({ title: tr('New project'), ...(from?.outcomeId ? { attributes: withExtras({}, { outcomeId: from.outcomeId }) } : {}) }),
-    );
-    if (!nid) return;
-    const fresh = decisionsNow().find((d) => d.id === id) ?? cur;
-    await patchDecision(id, { [b]: { ...fresh[b], ids: [...fresh[b].ids, nid] } });
-    if (at || layout === 'free' || !free.pristine) {
-      await pinAll([nid]);
-      await place(nid, at ?? spotIn(flow, free, from?.outcomeId ?? null, null));
-    }
-    pick(nid);
-    setFocusReq({ id: nid, el: 'rf-p-title' });
+    addProject({
+      outcomeId: from?.outcomeId ?? null,
+      ...(at ? { at } : {}),
+      then: async (nid) => {
+        const fresh = decNow(id) ?? cur;
+        await patchDecision(id, { [b]: { ...fresh[b], ids: [...fresh[b].ids, nid] } });
+      },
+    });
   };
   /** Go with path `b`: what only the other path reaches is archived and leaves the roadmap. */
   const decide = async (id: string, b: DecisionBranch) => {
@@ -1152,27 +1217,38 @@ export function RoadmapFlow({
     });
     setSel({ kind: 'link', key: `${l.to}>${l.from}` });
   };
-  const addProject = async (opts: { outcomeId?: string | null; after?: string; before?: string; at?: Point; inline?: boolean } = {}) => {
+  /**
+   * A new project starts as a draft: its sheet asks for a title, and only a title makes it. Closed
+   * (or left) with none, nothing was created. `then` runs once it exists (a decision path it starts).
+   */
+  const addProject = (opts: ProjectDraft['opts'] = {}) => {
+    commitEdit();
+    setPDraft({ opts, title: '' });
+    setMulti([]);
+    setSel({ kind: 'newproject' });
+  };
+  const createProject = async (draft: ProjectDraft, text: string) => {
+    const { opts } = draft;
     const outcomeId = opts.outcomeId ?? null;
     const id = await safe(tr('add the project'), () =>
-      actions.createProject({ title: tr('New project'), ...(outcomeId ? { attributes: withExtras({}, { outcomeId }) } : {}) }),
+      actions.createProject({ title: text, ...(outcomeId ? { attributes: withExtras({}, { outcomeId }) } : {}) }),
     );
     if (!id) return;
     if (opts.after) await safe('link it', () => actions.createLink(opts.after!, id, 'FS'));
     if (opts.before) await safe('link it', () => actions.createLink(id, opts.before!, 'FS'));
+    if (opts.then) await opts.then(id);
     if (opts.at || layout === 'free' || !free.pristine) {
       await pinAll([id]);
       await place(id, opts.at ?? spotIn(flow, free, outcomeId, null));
     }
+    setPDraft(null);
     pick(id);
-    if (opts.inline && layout === 'free' && view === 'flow') startEdit({ id, kind: 'project', draft: '' });
-    else setFocusReq({ id, el: 'rf-p-title' });
   };
   /** The dock's + Project (P): into what is selected, else the first outcome; in Free flow, the next one after the selected card. */
   const addProjectFromDock = () =>
     void addProject({
       outcomeId: selP ? selP.outcomeId : selO ? selO.id : (outcomes[0]?.id ?? null),
-      ...(selP && layout === 'free' && view === 'flow' ? { after: selP.id, inline: true } : {}),
+      ...(selP && layout === 'free' && view === 'flow' ? { after: selP.id } : {}),
     });
   const deleteProjects = async (ids: readonly string[]) => {
     if (ids.length === 0) return;
@@ -1181,16 +1257,28 @@ export function RoadmapFlow({
     for (const id of ids) await safe(tr('delete the project'), () => actions.deleteProject(id));
     clearSel();
   };
+  /** A new outcome: grouping projects writes it at once; one from nothing stays a draft until it is given a name or a detail. */
   const addOutcome = async (members: readonly string[] = []) => {
-    const o: FlowOutcome = { id: actions.newId(), name: tr('New outcome'), statement: '', measure: '' };
-    await saveOutcomes([...outcomesNow(), o]);
-    for (const id of members) await setExtras(id, { outcomeId: o.id });
+    const o: FlowOutcome = { id: actions.newId(), name: '', statement: '', measure: '' };
+    if (members.length > 0) {
+      await saveOutcomes([...outcomesNow(), o]);
+      for (const id of members) await setExtras(id, { outcomeId: o.id });
+    } else setODraft(o);
     setMulti([]);
     setSel({ kind: 'outcome', id: o.id });
     if (layout === 'free' && view === 'flow' && members.length > 0) startEdit({ id: o.id, kind: 'outcome', draft: '' });
     else setFocusReq({ id: o.id, el: 'rf-o-name' });
   };
-  const patchOutcome = (id: string, patch: Partial<FlowOutcome>) => saveOutcomes(outcomesNow().map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  const patchOutcome = async (id: string, patch: Partial<FlowOutcome>) => {
+    const now = outcomesNow();
+    if (oDraft?.id === id) {
+      const next = { ...oDraft, ...patch };
+      setODraft(next);
+      // a draft is written the moment it isn't blank; until then it lives only here
+      if (!now.some((o) => o.id === id)) return blankOutcome(next) ? undefined : saveOutcomes([...now, next]);
+    }
+    return saveOutcomes(now.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+  };
   const moveOutcome = (id: string, dir: -1 | 1) => {
     const current = outcomesNow();
     const i = current.findIndex((o) => o.id === id);
@@ -1201,6 +1289,10 @@ export function RoadmapFlow({
     void saveOutcomes(next);
   };
   const deleteOutcome = async (id: string) => {
+    if (oDraft?.id === id && !outcomesNow().some((x) => x.id === id)) {
+      setODraft(null);
+      return clearSel();
+    }
     const o = outcomeById(id);
     const n = flow.cards.filter((c) => c.outcomeId === id).length;
     if (n > 0 && !actions.confirm(`${tr('Remove the outcome “')}${o?.name || tr('Outcome')}”? Its ${plural(n, 'project')}${tr(' stay, delivering no outcome.')}`)) return;
@@ -1635,7 +1727,7 @@ export function RoadmapFlow({
     commitEdit();
     const p = pt(e);
     if (isDouble('bg', p)) {
-      void addProject({ outcomeId: null, at: { x: p.x - F.W / 2, y: p.y - F.H / 2 }, inline: true });
+      void addProject({ outcomeId: null, at: { x: p.x - F.W / 2, y: p.y - F.H / 2 } });
       return;
     }
     capture(e);
@@ -1928,7 +2020,7 @@ export function RoadmapFlow({
       let y = at.y;
       const all = [...free.proj.values()];
       for (let i = 0; i < 12 && all.some((q) => Math.abs(q.x - x) < F.W + 8 && Math.abs(q.y - y) < F.H + 8); i++) y += F.ROW;
-      void addProject({ outcomeId: src.outcomeId, at: { x, y }, ...(d.side === 'r' ? { after: d.id } : { before: d.id }), inline: true });
+      void addProject({ outcomeId: src.outcomeId, at: { x, y }, ...(d.side === 'r' ? { after: d.id } : { before: d.id }) });
       return;
     }
     if (d.over) {
@@ -1939,7 +2031,6 @@ export function RoadmapFlow({
       outcomeId: src.outcomeId,
       at: { x: d.side === 'r' ? p.x - 12 : p.x - F.W + 12, y: p.y - F.H / 2 },
       ...(d.side === 'r' ? { after: d.id } : { before: d.id }),
-      inline: true,
     });
   };
   const onCancel = () => {
@@ -2949,6 +3040,16 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
+              {/* the project being made: where it will land, nothing yet (see `addProject`) */}
+              {pDraft &&
+                (() => {
+                  const at = pDraft.opts.at ?? spotIn(flow, free, pDraft.opts.outcomeId ?? null, null);
+                  return (
+                    <div className="px-rf-ghost" data-testid="rf-ghost" style={{ left: at.x, top: at.y, width: F.W, height: F.H }} aria-hidden="true">
+                      <span className={pDraft.title.trim() ? undefined : 'px-rf-ghost-ph'}>{pDraft.title.trim() || tr('New project')}</span>
+                    </div>
+                  );
+                })()}
               {/* outcomes: glass pentagons the projects that deliver them point at */}
               {outs.map((g) => {
                 const { o, q, count, done, driver } = g;
@@ -3163,6 +3264,10 @@ export function RoadmapFlow({
   const pMSaved = !!pM && (msDraft?.m.id === pM.id ? msDraft.saved : model.milestoneById.has(pM.id));
   const pL = shownSel.kind === 'link' ? flow.links.find((l) => linkKey(l) === shownSel.key) : undefined;
   const pD = shownSel.kind === 'decision' ? decisionOf(shownSel.id) : undefined;
+  // (a project draft let go as its sheet shuts still shows while the sheet slides away)
+  const lastPDraft = useRef<ProjectDraft | null>(null);
+  if (pDraft) lastPDraft.current = pDraft;
+  const pNew = shownSel.kind === 'newproject' ? (pDraft ?? lastPDraft.current) : null;
   const pickMilestone = (id: string) => {
     setSel({ kind: 'milestone', id });
     setMulti([]);
@@ -3672,6 +3777,15 @@ export function RoadmapFlow({
             onChain={() => void chainProjects(multi)}
             onDelete={() => void deleteProjects(multi)}
           />
+        ) : pNew ? (
+          <NewProjectPanel
+            outcome={pNew.opts.outcomeId ? (outcomeById(pNew.opts.outcomeId)?.name || tr('Outcome')) : null}
+            after={pNew.opts.after ? title(pNew.opts.after) : null}
+            before={pNew.opts.before ? title(pNew.opts.before) : null}
+            onTitle={(t) => setPDraft((d) => (d ? { ...d, title: t } : d))}
+            onCreate={(t) => pDraft && void createProject(pDraft, t)}
+            onClose={clearSel}
+          />
         ) : pP ? (
           <ProjectPanel
             key={pP.id}
@@ -3931,6 +4045,75 @@ function CritToggle({ on, testId, hint, onToggle }: { on: boolean; testId: strin
       </span>
       <Ic name="pinned" />
     </button>
+  );
+}
+
+/**
+ * The sheet of a project being made: just its title. Nothing exists until "Create project"
+ * (or Enter) with a title; closing it, or picking anything else, leaves nothing behind.
+ */
+function NewProjectPanel({
+  outcome,
+  after,
+  before,
+  onTitle,
+  onCreate,
+  onClose,
+}: {
+  outcome: string | null;
+  after: string | null;
+  before: string | null;
+  onTitle: (t: string) => void;
+  onCreate: (t: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState('');
+  const ready = text.trim().length > 0;
+  const go = () => ready && onCreate(text.trim());
+  return (
+    <>
+      <PanelHead eyebrow={tr('New project')} chip={tr('made once it has a title')} onClose={onClose} />
+      <div className="px-rf-stack">
+        <input
+          id="rf-np-title"
+          data-testid="rf-np-title"
+          className="px-rf-title-input"
+          aria-label={tr('Project title')}
+          placeholder={tr('Project title…')}
+          autoFocus
+          autoComplete="off"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            onTitle(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              go();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              onClose();
+            }
+          }}
+        />
+        {(outcome || after || before) && (
+          <p className="px-rf-np-where">
+            {after && <span>{tr('After ')}<b>{after}</b></span>}
+            {before && <span>{tr('Before ')}<b>{before}</b></span>}
+            {outcome && <span>{tr('Delivers ')}<b>{outcome}</b></span>}
+          </p>
+        )}
+        <div className="px-rf-np-actions">
+          <button type="button" className="px-cv-btn px-cv-btn--ink" data-testid="rf-np-create" disabled={!ready} onClick={go}>
+            {tr('Create project')}
+          </button>
+          <button type="button" className="px-cv-btn" data-testid="rf-np-cancel" onClick={onClose}>
+            {tr('Cancel')}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -4257,12 +4440,12 @@ function OutcomePanel({
   const doneN = cards.filter((c) => c.state === 'done').length;
   return (
     <>
-      <PanelHead eyebrow={tr('Outcome')} chip={free ? 'a group in free flow' : 'a row in the flow'} onClose={onClose} />
+      <PanelHead eyebrow={tr('Outcome')} chip={free ? 'a pentagon in free flow' : 'a row in the flow'} onClose={onClose} />
       <div className="px-rf-field">
         <label className="px-rf-label" htmlFor="rf-o-name">
           Short name
         </label>
-        <CommitText id="rf-o-name" className="px-rf-input" value={o.name} label="Short name" onCommit={(v) => onPatch({ name: v.trim() || tr('Outcome') })} />
+        <CommitText id="rf-o-name" className="px-rf-input" value={o.name} label="Short name" placeholder={tr('Name this outcome')} onCommit={(v) => onPatch({ name: v.trim() })} />
       </div>
       <CritToggle
         on={!!o.critical}
@@ -4680,8 +4863,8 @@ function MilestonePanel({
             {saved
               ? tr('Add the projects that must finish for this milestone to be complete.')
               : mode === 'in'
-                ? tr('Click the projects on the board that must finish for this milestone, or search for them below. It’s saved once it holds one.')
-                : tr('Add the projects that must finish for this milestone. It’s saved once it holds one.')}
+                ? tr('Click the projects on the board that must finish for this milestone, or search for them below. It’s saved once it has a name or a project.')
+                : tr('Add the projects that must finish for this milestone. It’s saved once it has a name or a project.')}
           </p>
         )}
         <SearchPick
