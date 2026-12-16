@@ -1492,7 +1492,8 @@ export function RoadmapFlow({
       return;
     }
     const ids = !picking && multiOn && multi.includes(id) ? multi : [id];
-    if (ids.length === 1 && !picking) pick(id);
+    // Nothing is picked yet: dragging a card must not slide its details sheet in.
+    // A press that never moves picks it on release.
     capture(e);
     begin({ kind: 'fcards', ids, start: p, dx: 0, dy: 0, moved: false, clickId: id, over: null });
   };
@@ -1512,8 +1513,8 @@ export function RoadmapFlow({
       else startEdit({ id: oid, kind: 'outcome', draft: outcomeById(oid)?.name ?? '' });
       return;
     }
-    setSel({ kind: 'outcome', id: oid });
-    setMulti([]);
+    // Nothing is picked yet: grabbing a group to move it must not slide its details sheet in.
+    // A press that never moves picks it on release.
     capture(e);
     const ids = flow.cards.filter((c) => c.outcomeId === oid).map((c) => c.id);
     begin({ kind: 'fgroup', oid, ids, empty: ids.length === 0, start: p, dx: 0, dy: 0, moved: false });
@@ -1614,7 +1615,6 @@ export function RoadmapFlow({
         say('Phases come from the links. Drag a card’s blue dot onto another card to change the order.');
         return;
       }
-      if (!picking) pick(d.id);
       void setOutcome(d.id, target).then(() =>
         say(target ? `“${title(d.id)}” now delivers “${outcomeById(target)?.name || tr('that outcome')}”.` : `“${title(d.id)}${tr('” no longer delivers an outcome.')}`),
       );
@@ -1667,7 +1667,11 @@ export function RoadmapFlow({
       return;
     }
     if (d.kind === 'fgroup') {
-      if (!d.moved) return;
+      if (!d.moved) {
+        setSel({ kind: 'outcome', id: d.oid });
+        setMulti([]);
+        return;
+      }
       void (async () => {
         await pinAll(d.ids);
         if (d.empty) {
@@ -2441,6 +2445,21 @@ export function RoadmapFlow({
       const q = live.get(id);
       return q && { x: q.x, y: q.y, w: F.W, h: F.H };
     };
+    // What is being dragged pushes the vision door aside: once its right edge comes within
+    // VPUSH of the door, the door slides right by the overlap (at most off the canvas's edge).
+    let dragRight = -Infinity;
+    if (d && d.moved && d.kind === 'fgroup') {
+      const g = groups.find((x) => x.o.id === d.oid);
+      if (g) dragRight = g.box.x + g.box.w;
+    } else if (d && d.moved && d.kind === 'fcards') {
+      for (const id of d.ids) dragRight = Math.max(dragRight, (live.get(id)?.x ?? -Infinity) + F.W);
+    } else if (d && d.moved && d.kind === 'fdec') {
+      dragRight = (liveDec.get(d.id)?.x ?? -Infinity) + F.W;
+    }
+    const VPUSH = 40;
+    const vPush = (vx: number) => Math.min(F.VW + 24, Math.max(0, dragRight + VPUSH - vx));
+    /** Where the door stands once pushed. */
+    const doorX = (right: number) => fPinVx(right) + vPush(fPinVx(right));
     const decLines = decisionLines(model.decisions, fCardBox, fDecBox);
     preview = decPreview(fDecBox, fCardBox) ?? preview;
     const marquee = d && d.kind === 'marquee' && d.moved ? { left: Math.min(d.x0, d.x1), top: Math.min(d.y0, d.y1), width: Math.abs(d.x1 - d.x0), height: Math.abs(d.y1 - d.y0) } : null;
@@ -2526,7 +2545,7 @@ export function RoadmapFlow({
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
                 <Pinned at={viewRight}>
                   {(right) =>
-                    toVision(fPinVx(right)).map((v) => {
+                    toVision(doorX(right)).map((v) => {
                       // a critical outcome's line into the vision glows
                       const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
                       return (
@@ -2558,16 +2577,25 @@ export function RoadmapFlow({
               </svg>
               {/* the vision door, pinned to the canvas's right edge: what it stands over passes under it */}
               <Pinned at={viewRight}>
-                {(right) => (
+                {(right) => {
+                  const vx = fPinVx(right);
+                  const push = vPush(vx);
+                  return (
                   <>
                   {/* standing over the groups, the door sits on glass that runs on to the window's edge, so nothing peeks out beside it */}
-                  {fPinVx(right) < size.vx && (
+                  {vx < size.vx && push < F.VW && (
                     <div
                       className="px-rf-pin-glass"
-                      style={{ left: fPinVx(right) + F.VW / 2, top: 0, width: size.w + bleed.r - fPinVx(right) - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (size.vx - fPinVx(right)) / 32) }}
+                      style={{ left: vx + push + F.VW / 2, top: 0, width: size.w + bleed.r - vx - push - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (size.vx - vx) / 32) }}
                     />
                   )}
-                  <div className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}`} data-glide="vision" style={{ left: fPinVx(right), top: F.VY, width: F.VW, height: size.vh }}>
+                  <div
+                    className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}${push > 0 ? ' px-rf-vdoor--pushed' : ''}`}
+                    data-glide="vision"
+                    data-testid="rf-vdoor"
+                    data-push={Math.round(push)}
+                    style={{ left: vx, top: F.VY, width: F.VW, height: size.vh, translate: push ? `${push}px 0` : undefined }}
+                  >
                     <div className="px-rf-vdoor-frame" />
                     <div className="px-rf-vdoor-fill">
                       <VisionDoor size={22} />
@@ -2581,7 +2609,8 @@ export function RoadmapFlow({
                     <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
                   </div>
                   </>
-                )}
+                  );
+                }}
               </Pinned>
               {flow.cards.map((c) => {
                 const q = live.get(c.id);
