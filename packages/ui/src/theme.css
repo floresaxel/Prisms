@@ -568,6 +568,36 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-tab::view-transition-new(px-tabpanel),
 .px-vt-tab::view-transition-old(px-tabaux),
 .px-vt-tab::view-transition-new(px-tabaux) { inline-size: auto; }
+/* Page switch as a View Transition (pageSwap.ts swapPageInTransition, used when
+   the next screen is already loaded): the same out and in as .px-page--out /
+   .px-page--in, played on the page's two snapshots, one after the other. Only
+   the page is captured; it is held inside the scroll box like a tab panel. */
+:root.px-vt-page { view-transition-name: none; }
+.px-vt-page::view-transition-group(px-page) { animation: none; clip-path: var(--px-page-clip, none); }
+.px-vt-page::view-transition-old(px-page) { animation: px-page-out 112ms ease-in both; translate: 0 var(--px-page-dy, 0px); }
+.px-vt-page::view-transition-new(px-page) { animation: px-page-in 165ms ease-out 112ms both; }
+.px-vt-page::view-transition-old(px-page),
+.px-vt-page::view-transition-new(px-page) { inline-size: auto; }
+/* What is exactly the same before and after a page or tab switch, in the same
+   place, stays put (apps/web/src/components/steadySwap.ts). Each kept element is
+   named on its own with the class px-keep: only its new, live self is drawn,
+   unanimated, and the outgoing snapshot has a hole where it stood (the
+   --px-*-holes paths), so it is not drawn twice. An area that did not change at
+   all (px-vt-*-keep on <html>) does not swap. Kept to their own rules: a
+   browser that can't parse a class here drops only these (steadySwap.ts then
+   keeps nothing anyway). */
+::view-transition-group(.px-keep) { animation: none; }
+::view-transition-new(.px-keep) { animation: none; }
+::view-transition-old(.px-keep) { display: none; }
+.px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
+.px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
+.px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
+.px-vt-panel-keep::view-transition-old(px-tabpanel),
+.px-vt-aux-keep::view-transition-old(px-tabaux),
+.px-vt-page-keep::view-transition-old(px-page) { display: none; }
+.px-vt-panel-keep::view-transition-new(px-tabpanel),
+.px-vt-aux-keep::view-transition-new(px-tabaux),
+.px-vt-page-keep::view-transition-new(px-page) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .px-page--out, .px-page--in, .px-tab--in { animation: none; }
   .px-page--boot, .px-page--hold, .px-tab--hold { opacity: 1; filter: none; pointer-events: auto; }
