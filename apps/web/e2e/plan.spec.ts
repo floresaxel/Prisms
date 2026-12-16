@@ -149,7 +149,7 @@ test('Plan › Vision manages one vision at a time: create, rename, edit, reorde
   // --- the Personal vision every account has: last, gray, one pentagon, no Delete ---
   const personal = list.locator('[data-personal]');
   await expect(personal).toHaveCount(1);
-  await expect(personal).toContainText('Personal');
+  await expect(personal.locator('.px-mgr-item-main')).toHaveText('Personal'); // no roadmap count, no timeframe
   await expect(personal).toHaveAttribute('data-color', 'gray');
   await expect(personal.locator('.px-vmark')).toHaveAttribute('data-pentagons', '1');
   await personal.locator('.px-menu-btn').click();
@@ -255,7 +255,7 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
   await expect(page.getByTestId('rm-vision-name')).toHaveText('Work');
   await page.getByTestId('rm-switch').click();
-  await expect(page.getByTestId('rm-count')).toHaveText('2 roadmaps across 2 visions');
+  await expect(page.getByTestId('rm-count')).toHaveText('2 roadmaps across 3 visions'); // Work, Side and the account's Personal
   await page.getByTestId('rm-list').getByText('Ship v1.0').click();
 
   // --- the old deep link follows the tab to its new route. A COLD load (a
@@ -283,6 +283,6 @@ test('Plan › Roadmap manages one roadmap at a time: create, fill, re-home unde
   await page.getByTestId('rm-delete').click();
   await expect(page.getByTestId('rm-name')).toHaveText('Hire a designer');
   await page.getByTestId('rm-switch').click();
-  await expect(page.getByTestId('rm-count')).toHaveText('1 roadmap across 2 visions');
+  await expect(page.getByTestId('rm-count')).toHaveText('1 roadmap across 3 visions');
   await expectNoRejection(page);
 });

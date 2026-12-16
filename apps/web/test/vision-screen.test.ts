@@ -218,6 +218,25 @@ describe('Vision screen — the Personal vision', () => {
     expect(screen.getByTestId('vis-menu-delete')).not.toBeNull();
   });
 
+  it('shows no roadmap count and no timeframe, in the list or its details', () => {
+    const timed = { ...personal, attributes: { personal: true, horizon: { unit: 'years', amount: 3 } } };
+    const trip = mkNode(3, 'roadmap', 'Trip', personal.id);
+    mockTree = buildTreeIndex([timed, mine, trip]);
+    render(createElement(Vision, { ctx, onNavigate: vi.fn() }));
+
+    const row = screen.getByTestId(`vis-item-${personal.id}`);
+    expect(row.querySelector('.px-mgr-item-main')?.textContent).toBe('Personal');
+    fireEvent.click(row.querySelector('.px-mgr-pick')!);
+    expect(screen.getByTestId('vis-stats').textContent).not.toMatch(/roadmap|horizon|years/);
+    expect(screen.getByTestId('vis-stats').textContent).toMatch(/projects.*tasks.*complete/);
+
+    // every other vision still shows both
+    const other = screen.getByTestId(`vis-item-${mine.id}`);
+    expect(other.querySelector('.px-mgr-item-sub')?.textContent).toContain('0 roadmaps');
+    fireEvent.click(other.querySelector('.px-mgr-pick')!);
+    expect(screen.getByTestId('vis-stats').textContent).toMatch(/roadmaps.*horizon/);
+  });
+
   it('makes its roadmaps temporary, and other visions’ permanent', async () => {
     mockTree = buildTreeIndex([personal, mine]);
     render(createElement(Vision, { ctx, onNavigate: vi.fn() }));

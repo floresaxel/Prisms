@@ -311,12 +311,15 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                   </span>
                   <span className="px-mgr-item-main">
                     <span className="px-mgr-item-title">{v.title}</span>
-                    <span className="px-mgr-item-sub">
-                      {counts.roadmaps.length > 0 || counts.projects === 0
-                        ? `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`
-                        : `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`}
-                      {horizon && ` · ${horizon}`}
-                    </span>
+                    {/* Personal is just its name: no roadmap count, no timeframe */}
+                    {!isPersonalVision(v) && (
+                      <span className="px-mgr-item-sub">
+                        {counts.roadmaps.length > 0 || counts.projects === 0
+                          ? `${counts.roadmaps.length}${tr(' roadmap' + (counts.roadmaps.length === 1 ? '' : 's'))}`
+                          : `${counts.projects}${tr(' project' + (counts.projects === 1 ? '' : 's'))}`}
+                        {horizon && ` · ${horizon}`}
+                      </span>
+                    )}
                   </span>
                 </button>
                 <VisionMenu
@@ -379,6 +382,7 @@ function VisionDetail({
 }) {
   const color = visionColorOf(vision);
   const horizon = readVisionHorizon(vision.attributes);
+  const personal = isPersonalVision(vision);
   const today = useTodayDate();
   const detail = useTaskDetail();
   const steps = useStepsByTask();
@@ -581,9 +585,11 @@ function VisionDetail({
         )}
 
         <div className="px-mgr-stats" data-testid="vis-stats">
-          <span className="px-mgr-stat">
-            <b>{counts.roadmaps.length}</b> {tr('roadmaps')}
-          </span>
+          {!personal && (
+            <span className="px-mgr-stat">
+              <b>{counts.roadmaps.length}</b> {tr('roadmaps')}
+            </span>
+          )}
           <span className="px-mgr-stat">
             <b>{counts.projects}</b> {tr('projects')}
           </span>
@@ -593,9 +599,11 @@ function VisionDetail({
           <span className="px-mgr-stat" data-testid="vis-completion">
             <b>{completionPct}%</b> complete
           </span>
-          <span className="px-mgr-stat">
-            <b>{formatHorizon(horizon) || '—'}</b> horizon
-          </span>
+          {!personal && (
+            <span className="px-mgr-stat">
+              <b>{formatHorizon(horizon) || '—'}</b> horizon
+            </span>
+          )}
         </div>
       </div>
 
