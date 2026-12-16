@@ -34,6 +34,8 @@ export default defineConfig({
     retireDevServiceWorker(),
     VitePWA({
       registerType: 'autoUpdate',
+      // globPatterns below already precaches the icons; this would list each twice
+      includeManifestIcons: false,
       // Enable the service worker in dev too so the airplane-mode reload path
       // (app shell from cache + data from OPFS) is exercisable by the e2e.
       devOptions: { enabled: true, type: 'module' },
