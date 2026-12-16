@@ -280,6 +280,55 @@ $Engine = {
     } catch { 'another program' }
   }
 
+  # Ports Windows has set aside: Hyper-V/WinNAT reserve blocks of 100 at boot,
+  # anywhere in the dynamic range (all of 1024+ on some machines). Nothing can
+  # listen inside one, not even WSL's relay for a container that is up and
+  # healthy, so a stack port in one never answers. Empty when netsh can't say.
+  function Get-ReservedRanges {
+    $ranges = [Collections.Generic.List[object]]::new()
+    foreach ($family in 'ipv4', 'ipv6') {
+      $out = ''
+      try { $out = (& netsh.exe interface $family show excludedportrange protocol=tcp 2>$null) -join "`n" } catch { }
+      foreach ($m in [regex]::Matches($out, '(?m)^\s*(\d+)\s+(\d+)')) {
+        $ranges.Add(@{ Start = [int]$m.Groups[1].Value; End = [int]$m.Groups[2].Value })
+      }
+    }
+    , $ranges
+  }
+
+  function Get-ReservedRange([int]$Port, $Ranges = (Get-ReservedRanges)) {
+    foreach ($r in $Ranges) { if ($Port -ge $r.Start -and $Port -le $r.End) { return $r } }
+  }
+
+  function Get-ReservedText([string]$Key, [int]$Port, $Range) {
+    $span = $Range.Start -eq $Range.End ? "port $Port" : "ports $($Range.Start)–$($Range.End)"
+    Write-StackLog ("ports    Windows reserves $span (netsh interface ipv4 show excludedportrange protocol=tcp). " +
+      'Fix, as admin: netsh int ipv4 set dynamicport tcp start=49152 num=16384; ' +
+      'netsh int ipv6 set dynamicport tcp start=49152 num=16384; wsl --shutdown; net stop winnat; net start winnat')
+    "Windows has reserved $span, so $($sync.Labels[$Key]) can't use :$Port. " +
+    'In an admin terminal: netsh int ipv4 set dynamicport tcp start=49152 num=16384, then net stop winnat and net start winnat.'
+  }
+
+  # Before anything starts, a stack port inside a reserved range fails its own
+  # row by name, instead of minutes later as a service that "didn't come up".
+  # A port that already answers is left alone: whatever holds it got in first.
+  function Assert-PortsUnreserved {
+    $ranges = Get-ReservedRanges
+    if (-not $ranges.Count) { return }
+    $ports = [ordered]@{ db = $sync.DbPort; sync = $sync.SyncPort; api = $sync.ApiPort; web = $sync.WebPort }
+    foreach ($key in $ports.Keys) {
+      $range = Get-ReservedRange $ports[$key] $ranges
+      if ($range -and -not (Test-Port $ports[$key])) { Stop-Step $key (Get-ReservedText $key $ports[$key] $range) }
+    }
+  }
+
+  # A service that never answered: a port reserved since the pre-flight is
+  # the likelier story than the service itself, so that is checked first.
+  function Stop-NoAnswer([string]$Key, [int]$Port, [string]$Message) {
+    $range = Get-ReservedRange $Port
+    Stop-Step $Key ($range ? (Get-ReservedText $Key $Port $range) : $Message)
+  }
+
   function Get-LastLine([string]$Text) {
     $lines = @($Text -split "`r?`n" | ForEach-Object { ($_ -replace '\x1b\[[0-9;?]*[A-Za-z]', '').Trim() } | Where-Object { $_ })
     if (-not $lines.Count) { return '' }
@@ -703,7 +752,7 @@ $Engine = {
     $r = Invoke-Logged (Get-WslCommand 'docker compose up -d postgres') 180
     if ($r.Code -ne 0) { Stop-Step db "Docker couldn't start Postgres: $(Get-LastLine $r.Out)" }
     $ready = Wait-Until { (Test-Port $sync.DbPort) -and (Get-Health 'postgres') -eq 'healthy' } 120 1500
-    if (-not $ready) { Stop-Step db "Postgres didn't become ready on :$($sync.DbPort)." }
+    if (-not $ready) { Stop-NoAnswer db $sync.DbPort "Postgres didn't become ready on :$($sync.DbPort)." }
     Set-Row db ok "up on :$($sync.DbPort)"
   }
 
@@ -735,7 +784,7 @@ $Engine = {
       $null = Invoke-Logged (Get-WslCommand 'docker compose restart powersync') 120
     }
     $probe = "http://127.0.0.1:$($sync.SyncPort)/probes/liveness"
-    if (-not (Wait-Until { (Get-HttpStatus $probe 3) -eq 200 } 150 1500)) { Stop-Step sync "PowerSync didn't come up on :$($sync.SyncPort)." }
+    if (-not (Wait-Until { (Get-HttpStatus $probe 3) -eq 200 } 150 1500)) { Stop-NoAnswer sync $sync.SyncPort "PowerSync didn't come up on :$($sync.SyncPort)." }
     Set-Row sync ok "up on :$($sync.SyncPort)"
   }
 
@@ -1061,6 +1110,7 @@ $Engine = {
     foreach ($k in $sync.Order) { Set-Row $k pending }
     Set-Phase $Phase $Message
     try {
+      Assert-PortsUnreserved
       Step-Files
       Step-Code
       Step-Docker
