@@ -43,6 +43,8 @@ vi.mock('@prisms/ui', async (importOriginal) => {
   };
 });
 
+vi.mock('../src/use-today-date', () => ({ useTodayDate: () => '2026-12-16' }));
+
 vi.mock('../src/components/TaskDetail', () => ({
   useTaskDetail: () => ({ open: vi.fn() }),
 }));
@@ -188,5 +190,59 @@ describe('Vision screen — progressive Shape and OR alternate roadmaps', () => 
     expect(screen.getByTestId('vis-or-group-g1')).not.toBeNull();
     expect(screen.getByTestId(`vis-roadmap-leading-${r1.id}`).textContent).toBe('Leading');
     expect(screen.queryByTestId(`vis-roadmap-leading-${r2.id}`)).toBeNull();
+  });
+});
+
+describe('Vision screen — the Personal vision', () => {
+  const personal = mkNode(1, 'vision', 'Personal', null, { sort_order: 'e00000', attributes: { personal: true, color: 'red' } });
+  const mine = mkNode(2, 'vision', 'Build a boat', null, { sort_order: 'a0', attributes: { color: 'blue' } });
+
+  it('is gray with a single pentagon, is not counted, and has no Delete', () => {
+    mockTree = buildTreeIndex([personal, mine]);
+    render(createElement(Vision, { ctx, onNavigate: vi.fn() }));
+
+    const row = screen.getByTestId(`vis-item-${personal.id}`);
+    expect(row.dataset.color).toBe('gray');
+    expect(row.querySelector('.px-vmark')?.getAttribute('data-pentagons')).toBe('1');
+    expect(screen.getByTestId('vis-count').textContent).toBe('1 of 10');
+
+    fireEvent.click(screen.getByTestId(`vis-menu-${personal.id}`));
+    expect(screen.getByTestId('vis-menu-refine')).not.toBeNull();
+    expect(screen.queryByTestId('vis-menu-delete')).toBeNull();
+    fireEvent.click(screen.getByTestId('vis-menu-refine'));
+    expect(screen.getByTestId('vision-dialog-title')).not.toBeNull();
+    expect(screen.queryByTestId('vision-dialog-color')).toBeNull(); // its gray is not a choice
+    fireEvent.click(screen.getByTestId('vision-dialog-cancel'));
+
+    fireEvent.click(screen.getByTestId(`vis-menu-${mine.id}`));
+    expect(screen.getByTestId('vis-menu-delete')).not.toBeNull();
+  });
+
+  it('makes its roadmaps temporary, and other visions’ permanent', async () => {
+    mockTree = buildTreeIndex([personal, mine]);
+    render(createElement(Vision, { ctx, onNavigate: vi.fn() }));
+    const add = async (visionId: string, title: string) => {
+      fireEvent.click(screen.getByTestId(`vis-item-${visionId}`).querySelector('.px-mgr-pick')!);
+      fireEvent.click(screen.getByTestId('shape-add-prism'));
+      fireEvent.change(screen.getByTestId('shape-add-prism-input'), { target: { value: title } });
+      fireEvent.click(screen.getByTestId('shape-add-prism-submit'));
+      await waitFor(() => expect(mockCommands.createRoadmap).toHaveBeenLastCalledWith(expect.objectContaining({ visionId, title })));
+      return (mockCommands.createRoadmap.mock.lastCall![0] as Record<string, unknown>)['attributes'];
+    };
+    expect(await add(personal.id, 'Trip')).toEqual({ expires_on: '2026-12-23' });
+    expect(await add(mine.id, 'Hull')).toBeUndefined();
+  });
+
+  it('keeps a new vision above it', async () => {
+    mockCommands.createVision.mockResolvedValue(uuid(9));
+    mockTree = buildTreeIndex([personal, mine]);
+    render(createElement(Vision, { ctx, onNavigate: vi.fn() }));
+    fireEvent.click(screen.getByTestId('vis-new'));
+    fireEvent.change(screen.getByTestId('vision-dialog-title'), { target: { value: 'Stay healthy' } });
+    fireEvent.change(screen.getByTestId('vision-dialog-description'), { target: { value: 'Move every day' } });
+    fireEvent.click(screen.getByTestId('vision-dialog-create'));
+    await waitFor(() => expect(mockCommands.createVision).toHaveBeenCalled());
+    const { sortOrder } = mockCommands.createVision.mock.lastCall![1] as { sortOrder: string };
+    expect(sortOrder > mine.sort_order && sortOrder < personal.sort_order).toBe(true);
   });
 });

@@ -131,6 +131,10 @@ export const nodes = pgTable(
     index('nodes_due')
       .on(t.user_id, t.due_date)
       .where(sql`${t.deleted_at} IS NULL`),
+    // the built-in Personal vision, made with the account (migration 0029): one each
+    uniqueIndex('nodes_one_personal_vision')
+      .on(t.user_id)
+      .where(sql`${t.attributes} @> '{"personal": true}'::jsonb AND ${t.node_type} = 'vision' AND ${t.deleted_at} IS NULL`),
   ],
 );
 

@@ -11,7 +11,7 @@
  * tasks as they are checked off, and goes back if one is reopened. Visions that wait on
  * each other in a loop are never achieved.
  */
-import { childrenOf, currentRoadmapOf, isArchivedProject, isProjectComplete, type Node, type TreeIndex } from '@prisms/core';
+import { childrenOf, currentRoadmapOf, isArchivedProject, isPersonalVision, isProjectComplete, type Node, type TreeIndex } from '@prisms/core';
 
 import type { PentagonCount } from './components/VisionMark';
 import { outcomeMet, readExtras, readOutcomes, type OutcomeDriver } from './roadmap-flow';
@@ -54,7 +54,8 @@ export function visionDrivers(tree: TreeIndex): Map<string, OutcomeDriver> {
  * How many pentagons each vision's mark nests in the Vision tab, from the CURRENT roadmaps only:
  *   - one vision-driven outcome makes it a triple, two or more a quadruple (the most a small mark can show);
  *   - with none of its own, a vision another one waits on is a single;
- *   - every other vision keeps the double.
+ *   - every other vision keeps the double;
+ *   - the Personal vision is a single, whatever waits on what.
  * An outcome whose vision is gone is a plain one, and does not count.
  */
 export function visionPentagons(tree: TreeIndex): Map<string, PentagonCount> {
@@ -66,7 +67,9 @@ export function visionPentagons(tree: TreeIndex): Map<string, PentagonCount> {
     driven.set(n.id, outcomes.length);
     for (const o of outcomes) waitedOn.add(o.visionId!);
   }
-  return new Map([...driven].map(([id, count]) => [id, count >= 2 ? 4 : count === 1 ? 3 : waitedOn.has(id) ? 1 : 2]));
+  return new Map(
+    [...driven].map(([id, count]) => [id, isPersonalVision(tree.byId.get(id)) ? 1 : count >= 2 ? 4 : count === 1 ? 3 : waitedOn.has(id) ? 1 : 2]),
+  );
 }
 
 /** Every vision `visionId` waits on through its current roadmap's outcomes, and what those wait on, and so on. */

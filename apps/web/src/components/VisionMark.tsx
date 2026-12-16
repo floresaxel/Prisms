@@ -3,11 +3,14 @@
  * middle with thin outline pentagons around it, each offset evenly from every side.
  *
  * It is a double pentagon everywhere but the Vision tab, where the count says how the
- * vision stands among the others (vision-achieved: `visionPentagons`).
+ * vision stands among the others (vision-achieved: `visionPentagons`). The Personal
+ * vision is the exception: always a single one, in the gray only it wears.
  *
  * An inline SVG, not a CSS clip-path: a non-rectangular clip-path gets its own
  * compositor mask layer, which scrolls out of step with the page.
  */
+import { PERSONAL_VISION_HEX } from '@prisms/ui';
+
 import { offsetRadius, PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 
 /** How many pentagons a mark nests, the solid one included. */
@@ -57,7 +60,8 @@ const MARKS: Record<PentagonCount, ReturnType<typeof drawMark>> = { 1: drawMark(
 /** A mark's width, px: what a column of marks leaves for its widest. */
 export const visionMarkWidth = (count: PentagonCount): number => MARKS[count].width;
 
-export function VisionMark({ hex, color, testId, pentagons = 2 }: { hex: string; color?: string; testId?: string; pentagons?: PentagonCount }) {
+export function VisionMark({ hex, color, testId, pentagons: count = 2 }: { hex: string; color?: string; testId?: string; pentagons?: PentagonCount }) {
+  const pentagons = hex === PERSONAL_VISION_HEX ? 1 : count;
   const mark = MARKS[pentagons];
   return (
     <svg

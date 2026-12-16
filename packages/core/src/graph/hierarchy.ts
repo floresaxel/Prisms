@@ -37,7 +37,7 @@ export const PARENTLESS_ALLOWED: Record<NodeType, boolean> = {
   activity: true,
 };
 
-/** I2: max non-deleted vision nodes per user. */
+/** I2: max non-deleted vision nodes per user, besides the Personal one. */
 export const MAX_VISIONS = 10;
 
 /**
@@ -104,11 +104,59 @@ export function validateNodeMove(
   return validateNodeParent(index, node.node_type, newParentId);
 }
 
-/** Live vision count (the index only holds live rows). */
+/**
+ * Attribute key marking the PERSONAL vision: the one every account has from the
+ * start (migration 0029 makes it with the account). It cannot be deleted, it is
+ * always gray with a single pentagon, its roadmaps are temporary unless made
+ * otherwise, and it does not use up one of the MAX_VISIONS.
+ *
+ * Only the server sets the mark (`withPersonalMark`): a client can neither make a
+ * second Personal vision nor unmark its own.
+ */
+export const PERSONAL_VISION_KEY = 'personal' as const;
+
+/** Its name until the user changes it. */
+export const PERSONAL_VISION_TITLE = 'Personal';
+
+/**
+ * Where it starts: after every vision made the usual way ('a0', 'a1', …), so
+ * lists and pickers that open on the first vision still open on the user's own.
+ */
+export const PERSONAL_VISION_SORT_ORDER = 'e00000';
+
+/** Whether `node` is the account's Personal vision. */
+export function isPersonalVision(
+  node: { node_type?: NodeType; attributes?: Readonly<Record<string, unknown>> } | undefined | null,
+): boolean {
+  return (
+    !!node &&
+    (node.node_type === undefined || node.node_type === 'vision') &&
+    node.attributes?.[PERSONAL_VISION_KEY] === true
+  );
+}
+
+/** A copy of `attributes` with the Personal mark set (`personal` true) or removed, whatever it said. */
+export function withPersonalMark(
+  attributes: Readonly<Record<string, unknown>>,
+  personal: boolean,
+): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  if (personal) next[PERSONAL_VISION_KEY] = true;
+  else delete next[PERSONAL_VISION_KEY];
+  return next as JsonObject;
+}
+
+/** The Personal vision can be neither deleted nor turned into something else. */
+export function validatePersonalKept(node: Node | undefined): Result<void> {
+  if (!isPersonalVision(node)) return ok(undefined);
+  return err(domainError('E_PERSONAL_VISION', 'the Personal vision is part of every account and cannot be removed'));
+}
+
+/** Live visions that count against MAX_VISIONS: all but the Personal one every account has. */
 export function countVisions(index: TreeIndex): number {
   let count = 0;
   for (const node of index.byId.values()) {
-    if (node.node_type === 'vision') count += 1;
+    if (node.node_type === 'vision' && !isPersonalVision(node)) count += 1;
   }
   return count;
 }

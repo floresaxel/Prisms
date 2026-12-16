@@ -9,13 +9,18 @@ import {
   countVisions,
   findImplicitDefaultRoadmap,
   isImplicitDefaultRoadmap,
+  isPersonalVision,
   MAX_VISIONS,
+  PERSONAL_VISION_SORT_ORDER,
   validateNodeMove,
   validateNodeParent,
   validateVisionLimit,
   withImplicitDefault,
   withoutImplicitDefault,
+  withPersonalMark,
 } from '../../src/graph/hierarchy';
+import { checkNodeDelete, checkNodeRetype } from '../../src/commands/invariants';
+import { sortOrderBetween } from '../../src/graph/order';
 import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeNode } from '../helpers/fixtures';
 
@@ -129,6 +134,48 @@ describe('I2 — max visions', () => {
     const idx = buildTreeIndex(atLimit);
     expect(countVisions(idx)).toBe(MAX_VISIONS - 1);
     expect(validateVisionLimit(idx).ok).toBe(true);
+  });
+});
+
+describe('the Personal vision', () => {
+  const personal = makeNode({ id: idOf(90), node_type: 'vision', attributes: { personal: true } });
+  const plain = makeNode({ id: idOf(91), node_type: 'vision' });
+  const roadmap = makeNode({ id: idOf(92), node_type: 'roadmap', parent_id: personal.id });
+  const idx = buildTreeIndex([personal, plain, roadmap]);
+
+  it('is a vision with the mark, and nothing else is', () => {
+    expect(isPersonalVision(personal)).toBe(true);
+    expect(isPersonalVision(plain)).toBe(false);
+    expect(isPersonalVision({ ...roadmap, attributes: { personal: true } })).toBe(false);
+    expect(isPersonalVision({ ...plain, attributes: { personal: 'true' } })).toBe(false);
+    expect(isPersonalVision(undefined)).toBe(false);
+  });
+
+  it('cannot be deleted or retyped; what is under it, and other visions, can', () => {
+    const del = checkNodeDelete(idx, personal.id);
+    expect(!del.ok && del.error.code).toBe('E_PERSONAL_VISION');
+    const retype = checkNodeRetype(idx, { id: personal.id, node_type: 'activity' });
+    expect(!retype.ok && retype.error.code).toBe('E_PERSONAL_VISION');
+    expect(checkNodeDelete(idx, plain.id).ok).toBe(true);
+    expect(checkNodeDelete(idx, roadmap.id).ok).toBe(true);
+    expect(checkNodeDelete(idx, idOf(999)).ok).toBe(true);
+  });
+
+  it('does not use up one of the MAX_VISIONS', () => {
+    const others = Array.from({ length: MAX_VISIONS - 1 }, (_, i) => makeNode({ id: idOf(100 + i), node_type: 'vision' }));
+    const under = buildTreeIndex([personal, ...others]);
+    expect(countVisions(under)).toBe(MAX_VISIONS - 1);
+    expect(validateVisionLimit(under).ok).toBe(true);
+  });
+
+  it('keeps the mark or drops it, whatever the bag says', () => {
+    expect(withPersonalMark({ horizon: 1 }, true)).toEqual({ horizon: 1, personal: true });
+    expect(withPersonalMark({ horizon: 1, personal: true }, false)).toEqual({ horizon: 1 });
+  });
+
+  it('starts at a legal sort key, after the usual ones', () => {
+    expect(sortOrderBetween('a9', PERSONAL_VISION_SORT_ORDER) < PERSONAL_VISION_SORT_ORDER).toBe(true);
+    expect(sortOrderBetween(PERSONAL_VISION_SORT_ORDER, null) > PERSONAL_VISION_SORT_ORDER).toBe(true);
   });
 });
 

@@ -9,6 +9,9 @@
  * so the repo gate stays green without the stack; CI sets it against the
  * compose postgres.
  */
+import { randomUUID } from 'node:crypto';
+
+import { PERSONAL_VISION_KEY, PERSONAL_VISION_SORT_ORDER, PERSONAL_VISION_TITLE } from '@prisms/core';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -185,4 +188,37 @@ describe.skipIf(!adminUrl)('migrations + seed against fresh postgres', () => {
           VALUES (gen_random_uuid(), ${DEMO_USER_ID}, ${task!['id']},
                   '2026-06-13T08:00:00Z', '2026-06-13T09:00:00Z', ${ok}, 'test-device', now())`;
     }
-  });});
+  });
+
+  it('every account gets one Personal vision, made with it (0029)', async () => {
+    const id = randomUUID();
+    const signUp = (userId: string) =>
+      sql`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
+          VALUES (${userId}, 'New', ${`${userId}@prisms.test`}, false, now(), now())`;
+    await signUp(id);
+    const mine = () => sql`SELECT node_type, title, sort_order, attributes, source_kind FROM nodes WHERE user_id = ${id}`;
+    expect([...(await mine())]).toEqual([
+      {
+        node_type: 'vision',
+        title: PERSONAL_VISION_TITLE,
+        sort_order: PERSONAL_VISION_SORT_ORDER,
+        attributes: { [PERSONAL_VISION_KEY]: true },
+        source_kind: 'system',
+      },
+    ]);
+
+    // what the migration runs for the accounts already there: never a second one
+    await sql`SELECT create_personal_vision(${id})`;
+    expect(await mine()).toHaveLength(1);
+    await sql`DELETE FROM nodes WHERE user_id = ${id}`;
+    await sql`SELECT create_personal_vision(id) FROM "user"`;
+    expect(await mine()).toHaveLength(1);
+    await expect(
+      sql`INSERT INTO nodes (id, user_id, node_type, title, sort_order, attributes, updated_at)
+          VALUES (gen_random_uuid(), ${id}, 'vision', 'Another', 'a0', '{"personal": true}', now())`,
+    ).rejects.toThrow(/nodes_one_personal_vision/);
+
+    // an id that is not a uuid can own no nodes, and must not break the sign-up
+    await signUp('not-a-uuid');
+  });
+});

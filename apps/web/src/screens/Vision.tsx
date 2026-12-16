@@ -16,6 +16,10 @@
  * Deleting a vision cascades (I10) to its roadmaps, projects and tasks, so the
  * confirm names what goes with it. I2 caps the workspace at MAX_VISIONS.
  *
+ * Every account has a Personal vision from the start: gray, a single pentagon, not
+ * counted in that cap, and with no Delete in its menu. A roadmap added to it here is
+ * temporary.
+ *
  * Under its name and counts sits the Shape card (components/VisionShape): an
  * icicle (or sunburst) chart of where the work under the vision is, and how
  * much is done.
@@ -24,14 +28,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   childrenOf,
+  defaultRoadmapTerm,
   descendantsOf,
   findImplicitDefaultRoadmap,
   initialSortOrder,
   isImplicitDefaultRoadmap,
+  isPersonalVision,
   MAX_VISIONS,
   readRoadmapOrGroupId,
   sortOrderBetween,
   visionCompletion,
+  withRoadmapExpiry,
   type Edge,
   type Node,
   type TreeIndex,
@@ -62,6 +69,7 @@ import { useTaskDetail } from '../components/TaskDetail';
 import { VisionMark, visionMarkWidth, type PentagonCount } from '../components/VisionMark';
 import { VisionShape } from '../components/VisionShape';
 import { useStepsByTask } from '../task-steps';
+import { useTodayDate } from '../use-today-date';
 import { visionPentagons } from '../vision-achieved';
 import { buildShape, donePercentLabel, nextAlternateTitle, planRoadmapClone } from '../vision-shape';
 
@@ -86,6 +94,19 @@ function sortOrderAfter(siblings: readonly Node[], afterId: string): string {
   }
   const last = siblings.at(-1)!;
   return sortOrderBetween(last.sort_order, null);
+}
+
+/**
+ * Where a new vision goes: at the end, but above the Personal one while that is
+ * last — so the list still opens on a vision of the user's own.
+ */
+function newVisionOrder(visions: readonly Node[]): string {
+  const at = isPersonalVision(visions.at(-1)) ? visions.length - 1 : visions.length;
+  const before = visions[at - 1]?.sort_order ?? null;
+  const after = visions[at]?.sort_order ?? null;
+  const next = before === null ? initialSortOrder() : sortOrderBetween(before, null);
+  if (after === null || next < after || (before !== null && before >= after)) return next;
+  return sortOrderBetween(before, after);
 }
 
 /** What a vision owns, for the list line, the stats and the delete warning. */
@@ -123,6 +144,9 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
     [tree],
   );
 
+  // The Personal vision comes with the account, so it takes none of the MAX_VISIONS.
+  const counted = visions.filter((v) => !isPersonalVision(v)).length;
+
   // Each mark's pentagons count the other visions its current roadmap waits on.
   const pentagons = useMemo(() => visionPentagons(tree), [tree]);
   const markWidth = Math.max(...visions.map((v) => visionMarkWidth(pentagons.get(v.id) ?? 2)));
@@ -141,15 +165,14 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
   const editing = editingId ? tree.byId.get(editingId) : undefined;
 
   async function addVision(values: NewVisionValues) {
-    if (busy || visions.length >= MAX_VISIONS) return;
+    if (busy || counted >= MAX_VISIONS) return;
     setBusy(true);
     try {
-      const last = visions.at(-1)?.sort_order ?? null;
       const id = await commands.createVision(values.title, {
         color: values.color,
         horizon: values.horizon,
         description: values.description,
-        sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null),
+        sortOrder: newVisionOrder(visions),
       });
       setSelected(id); // land on the vision that was just made
       setDialogOpen(false);
@@ -227,8 +250,8 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
     <button
       className="px-btn px-btn--primary"
       data-testid="vis-new"
-      disabled={busy || visions.length >= MAX_VISIONS}
-      title={visions.length >= MAX_VISIONS ? `At most ${MAX_VISIONS}${tr(' visions (I2)')}` : undefined}
+      disabled={busy || counted >= MAX_VISIONS}
+      title={counted >= MAX_VISIONS ? `At most ${MAX_VISIONS}${tr(' visions (I2)')}` : undefined}
       onClick={() => setDialogOpen(true)}
     >
       <Ic name="plus" /> New <Term of={(t) => lower(t.vision.one)} />
@@ -262,7 +285,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
           <Term of={(t) => t.vision.one} />
         </h1>
         <span className="px-page-sub" data-testid="vis-count">
-          {visions.length} of {MAX_VISIONS}
+          {counted} of {MAX_VISIONS}
         </span>
         <PageActions>{newVisionBtn}</PageActions>
       </PageHead>
@@ -279,6 +302,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                 className={`px-mgr-item${v.id === activeId ? ' px-mgr-item--on' : ''}`}
                 data-testid={`vis-item-${v.id}`}
                 data-color={color}
+                data-personal={isPersonalVision(v) || undefined}
               >
                 <button className="px-mgr-pick" onClick={() => setSelected(v.id)} aria-current={v.id === activeId}>
                   {/* as wide as the list's widest mark, so the titles line up */}
@@ -355,6 +379,7 @@ function VisionDetail({
 }) {
   const color = visionColorOf(vision);
   const horizon = readVisionHorizon(vision.attributes);
+  const today = useTodayDate();
   const detail = useTaskDetail();
   const steps = useStepsByTask();
   const shape = useMemo(() => buildShape(tree, vision.id, steps), [tree, vision.id, steps]);
@@ -370,10 +395,12 @@ function VisionDetail({
     if (!trimmed || addingPrism) return;
     setAddingPrism(true);
     try {
+      const until = defaultRoadmapTerm(vision, today);
       await commands.createRoadmap({
         visionId: vision.id,
         title: trimmed,
         sortOrder: nextSortOrder(tree, vision.id),
+        ...(until !== null ? { attributes: withRoadmapExpiry({}, until) } : {}),
       });
     } finally {
       setAddingPrism(false);
@@ -872,15 +899,20 @@ function VisionMenu({
           >
             <Ic name="chevd" /> Move down
           </button>
-          <div className="px-menu-sep" />
-          <button
-            className="px-menu-item px-menu-item--danger"
-            role="menuitem"
-            data-testid="vis-menu-delete"
-            onClick={pick(onDelete)}
-          >
-            <Ic name="trash" /> Delete
-          </button>
+          {/* the Personal vision is part of the account: there is no deleting it */}
+          {!isPersonalVision(vision) && (
+            <>
+              <div className="px-menu-sep" />
+              <button
+                className="px-menu-item px-menu-item--danger"
+                role="menuitem"
+                data-testid="vis-menu-delete"
+                onClick={pick(onDelete)}
+              >
+                <Ic name="trash" /> Delete
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

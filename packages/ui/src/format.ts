@@ -9,6 +9,8 @@
  * mobile).
  */
 
+import { isPersonalVision } from '@prisms/core';
+
 /** Stable per-project accent (the mock tints each project) derived from its id. */
 const DOT_TONES = ['teal', 'blue', 'amber', 'green'] as const;
 export type DotTone = (typeof DOT_TONES)[number];
@@ -86,7 +88,13 @@ export const VISION_PALETTE = [
   { id: 'stone', label: 'Stone', hex: '#78716c' },
 ] as const;
 
-export type VisionColor = (typeof VISION_PALETTE)[number]['id'];
+/**
+ * The Personal vision's colour. Fixed, and kept out of the palette: no other vision
+ * can wear it, so this gray always means Personal (`VisionMark` relies on that).
+ */
+export const PERSONAL_VISION_HEX = '#737373';
+
+export type VisionColor = (typeof VISION_PALETTE)[number]['id'] | 'gray';
 
 export const VISION_COLORS = VISION_PALETTE.map((c) => c.id) as readonly VisionColor[];
 
@@ -95,6 +103,7 @@ const isVisionColor = (v: unknown): v is VisionColor =>
 
 /** The hex for a colour id (unknown ids fall back to the first swatch). */
 export function visionHex(color: VisionColor): string {
+  if (color === 'gray') return PERSONAL_VISION_HEX;
   return (VISION_PALETTE.find((c) => c.id === color) ?? VISION_PALETTE[0]).hex;
 }
 
@@ -107,6 +116,7 @@ export function visionColorOf(
   vision: { id: string; attributes?: Record<string, unknown> } | null | undefined,
 ): VisionColor {
   if (!vision) return 'blue';
+  if (isPersonalVision(vision)) return 'gray';
   const chosen = vision.attributes?.['color'];
   if (isVisionColor(chosen)) return chosen;
   let h = 0;

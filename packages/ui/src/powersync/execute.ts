@@ -20,6 +20,7 @@ import {
   buildTreeIndex,
   checkClockIn,
   checkNodeCreate,
+  checkNodeDelete,
   checkNodeMove,
   COMMAND_SCHEMAS,
   domainError,
@@ -112,6 +113,10 @@ async function preflightError(name: CommandName, p: Record<string, unknown>, sto
       if (newParent !== null && !getNode(tree, newParent)) return null;
       const r = checkNodeMove(tree, { id, new_parent_id: newParent });
       return r.ok ? null : r.error; // both present ⇒ any violation (I1/cycle) is real
+    }
+    case 'node.soft_delete': {
+      const r = checkNodeDelete(buildTreeIndex(await mergedNodes(store)), String(p['id'] ?? ''));
+      return r.ok ? null : r.error; // only a Personal vision we can see is refused
     }
     case 'timer.clock_in': {
       const [nodes, edges, entries, blockers, facts] = await Promise.all([

@@ -125,6 +125,12 @@ describe('visionPentagons', () => {
     expect(counts([waits('a', v2)], (v) => [waits('b', v)])).toEqual([3, 3]);
   });
 
+  it('is always a single for the Personal vision', () => {
+    const s = setup({ novelOutcomes: [waits('a', v2), waits('b', v2)] });
+    const personal = buildTreeIndex([...s.tree.byId.values()].map((n) => (n.id === v1 ? ({ ...n, attributes: { ...n.attributes, personal: true } } as Node) : n)));
+    expect(visionPentagons(personal).get(v1)).toBe(1);
+  });
+
   it('reads the current roadmap only', () => {
     const s = setup({ novelOutcomes: [waits('a', v2)] });
     const other = s.fx.node('roadmap', 'Self-publish', s.fx.ids.v);

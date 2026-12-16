@@ -23,12 +23,13 @@ import {
   exportManifestSchema,
   hlcCompareEncoded,
   importSourceDetail,
+  isPersonalVision,
   isSupportedExportVersion,
   ROW_SCHEMA_VERSION,
   type ImportConflict,
 } from '@prisms/core';
-import { command_log, sync_review_items, tables, user_settings } from '@prisms/db';
-import { eq, getTableColumns, inArray } from 'drizzle-orm';
+import { command_log, nodes, sync_review_items, tables, user_settings } from '@prisms/db';
+import { and, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
@@ -122,6 +123,25 @@ const setExceptId = (v: Row): Row => {
   return rest;
 };
 
+/**
+ * An account has exactly one Personal vision, made with it. An export from ANOTHER
+ * account carries that account's own, so restoring it as it is would make a second.
+ * It becomes this account's instead: its id is rewritten to ours wherever it
+ * appears (roadmaps' parent, habits' vision, outcomes waiting on it), so what it
+ * held lands under our Personal vision. An export of this same account is untouched.
+ */
+async function adoptPersonalVision<T extends Record<string, Row[] | undefined>>(tx: Tx, userId: string, exported: T): Promise<T> {
+  const foreign = (exported['nodes'] ?? []).filter((r) => isPersonalVision(r as Parameters<typeof isPersonalVision>[0]));
+  if (foreign.length === 0) return exported;
+  const mine = (await tx.select().from(nodes).where(and(eq(nodes.user_id, userId), eq(nodes.node_type, 'vision'), isNull(nodes.deleted_at)))).find((n) =>
+    isPersonalVision(n),
+  );
+  if (!mine) return exported;
+  let text = JSON.stringify(exported);
+  for (const r of foreign) if (typeof r['id'] === 'string' && r['id'] !== mine.id) text = text.replaceAll(r['id'], mine.id);
+  return JSON.parse(text) as T;
+}
+
 async function emitImportWarning(tx: Tx, userId: string, at: string, title: string, detail: Row): Promise<string> {
   const id = randomUUID();
   await tx.insert(sync_review_items).values({
@@ -177,9 +197,10 @@ export async function runImportRestore(
   }
 
   await db.transaction(async (tx) => {
+    const exported = await adoptPersonalVision(tx, userId, m.tables);
     // id + hlc fact tables, in FK order
     for (const name of RESTORE_ORDER) {
-      const rows = m.tables[name];
+      const rows = exported[name];
       if (!rows || rows.length === 0) continue;
       const table = (tables as Record<string, PgTable>)[name]!;
       const cols = getTableColumns(table) as Record<string, PgColumn>;

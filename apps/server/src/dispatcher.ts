@@ -35,6 +35,7 @@ import {
   checkHabitQuotaNode,
   checkHabitVision,
   checkNodeCreate,
+  checkNodeDelete,
   checkNodeMove,
   checkNodeRestore,
   checkNodeRetype,
@@ -45,6 +46,7 @@ import {
   isBlockedForAcceptance,
   isClientTooOld,
   isCommandName,
+  isPersonalVision,
   MAX_OPEN_TIMERS,
   renormalizedOrders,
   resolveOpenTimeEntries,
@@ -55,6 +57,7 @@ import {
   normalizeJournalTags,
   restoreClosure,
   stripTrustFields,
+  withPersonalMark,
   uploadRequestSchema,
   ROW_SCHEMA_VERSION,
   MAX_JOURNAL_CONTENT_LENGTH,
@@ -631,7 +634,8 @@ export function createDispatcher(
           due_date: p.due_date ?? null,
           estimate_minutes: p.estimate_minutes ?? null,
           habit_id: p.habit_id ?? null,
-          attributes: p.attributes ?? {},
+          // only the account itself makes the Personal vision (migration 0029)
+          attributes: withPersonalMark(p.attributes ?? {}, false),
           ...born,
         });
         rec('nodes', p.id, 'insert');
@@ -650,7 +654,9 @@ export function createDispatcher(
         // One LWW field for the whole bag (the verb replaces, never merges), so
         // two devices editing a vision's colour and horizon converge on one of
         // the two bags rather than a half-and-half node neither device wrote.
-        return updateNode(p.id, { attributes: p.attributes });
+        // The Personal mark is the server's: whatever the bag says, it stays as stored.
+        const personal = isPersonalVision((await loadNodeRow(tx, p.id)) as CoreNode | undefined);
+        return updateNode(p.id, { attributes: withPersonalMark(p.attributes, personal) });
       }
       case 'node.move': {
         const p = payload as Payload<'node.move'>;
@@ -741,7 +747,10 @@ export function createDispatcher(
         const p = payload as Payload<'node.soft_delete'>;
         const own = ownershipReject('node', p.id, await loadNodeRow(tx, p.id), userId);
         if (own) return own;
-        const ids = softDeleteClosure(await batchCtx.tree(tx, userId), p.id); // I10
+        const tree = await batchCtx.tree(tx, userId);
+        const bad = fromCheck(checkNodeDelete(tree, p.id));
+        if (bad) return bad;
+        const ids = softDeleteClosure(tree, p.id); // I10
         if (ids.length > 0) {
           await tx.update(nodes).set({ deleted_at: now, ...sys }).where(and(eq(nodes.user_id, userId), inArray(nodes.id, ids)));
           for (const id of ids) rec('nodes', id, 'delete');
