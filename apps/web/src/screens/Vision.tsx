@@ -59,9 +59,10 @@ import { lower, tr } from '../terms';
 
 import { NewVisionDialog, type NewVisionValues } from '../components/NewVisionDialog';
 import { useTaskDetail } from '../components/TaskDetail';
-import { VisionMark } from '../components/VisionMark';
+import { VisionMark, visionMarkWidth, type PentagonCount } from '../components/VisionMark';
 import { VisionShape } from '../components/VisionShape';
 import { useStepsByTask } from '../task-steps';
+import { visionPentagons } from '../vision-achieved';
 import { buildShape, donePercentLabel, nextAlternateTitle, planRoadmapClone } from '../vision-shape';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -121,6 +122,10 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
         .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id)),
     [tree],
   );
+
+  // Each mark's pentagons count the other visions its current roadmap waits on.
+  const pentagons = useMemo(() => visionPentagons(tree), [tree]);
+  const markWidth = Math.max(...visions.map((v) => visionMarkWidth(pentagons.get(v.id) ?? 2)));
 
   const [selected, setSelected] = useState('');
   // Follow the tree when the chosen vision is deleted (or none is chosen yet).
@@ -276,7 +281,10 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
                 data-color={color}
               >
                 <button className="px-mgr-pick" onClick={() => setSelected(v.id)} aria-current={v.id === activeId}>
-                  <VisionMark hex={solid(color)} />
+                  {/* as wide as the list's widest mark, so the titles line up */}
+                  <span className="px-mgr-mark" style={{ width: markWidth }}>
+                    <VisionMark hex={solid(color)} pentagons={pentagons.get(v.id)} />
+                  </span>
                   <span className="px-mgr-item-main">
                     <span className="px-mgr-item-title">{v.title}</span>
                     <span className="px-mgr-item-sub">
@@ -314,6 +322,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
             tree={tree}
             edges={edges}
             vision={active}
+            pentagons={pentagons.get(active.id)}
             counts={countsFor(tree, active.id)}
             commands={commands}
             onNavigate={onNavigate}
@@ -331,6 +340,7 @@ function VisionDetail({
   tree,
   edges,
   vision,
+  pentagons,
   counts,
   commands,
   onNavigate,
@@ -338,6 +348,7 @@ function VisionDetail({
   tree: TreeIndex;
   edges: readonly Edge[];
   vision: Node;
+  pentagons: PentagonCount | undefined;
   counts: VisionCounts;
   commands: PrismsCommands;
   onNavigate: (href: string) => void;
@@ -528,7 +539,7 @@ function VisionDetail({
     <div className="px-mgr-detail" data-testid="vis-detail" data-vision={vision.id}>
       <div className="px-mgr-card" style={{ borderTopColor: solid(color), borderTopWidth: 3 }}>
         <div className="px-mgr-head">
-          <VisionMark hex={solid(color)} color={color} testId="vis-swatch" />
+          <VisionMark hex={solid(color)} color={color} pentagons={pentagons} testId="vis-swatch" />
           {/* Read-only: the name is changed from the vision's ⋯ menu → Refine…. */}
           <h2 className="px-mgr-title" data-testid="vis-title">
             {vision.title}
