@@ -1055,10 +1055,11 @@ describe('free flow', () => {
     // the group's lower right, well clear of its name and of its cards
     const at = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
     fireEvent.pointerDown(group, { button: 0, ...at });
-    expect(panel().dataset.kind).toBe('outcome');
+    expect(panel().dataset.kind).toBe('none'); // grabbing it is not picking it: no sheet slides in
     fireEvent.pointerMove(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
     fireEvent.pointerUp(screen.getByTestId('rf-board'), { clientX: at.clientX + 60, clientY: at.clientY + 40 });
     await flush();
+    expect(panel().dataset.kind).toBe('none'); // nor is moving it
     const moved = new Map((actions.setPosition as ReturnType<typeof vi.fn>).mock.calls.map((c) => [c[0], c[1]]));
     [ids.p1.id, ids.p2.id].forEach((id, i) => {
       const p = moved.get(id) as { x: number; y: number }; // set down on the board's 8px grid
@@ -1066,6 +1067,33 @@ describe('free flow', () => {
       expect(Math.abs(p.y - (before[i]!.y + 40))).toBeLessThanOrEqual(4);
     });
     expect(document.querySelector('.px-rf-marquee')).toBeNull(); // not a selection box
+  });
+  it('opens a group’s or a card’s details on a press that never moved, never on a drag', async () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    const board = screen.getByTestId('rf-board');
+    // a group: a still press picks it on release
+    const group = screen.getByTestId('rf-group-o-draft');
+    const g = { clientX: parseFloat(group.style.left) + parseFloat(group.style.width) - 6, clientY: parseFloat(group.style.top) + parseFloat(group.style.height) - 4 };
+    fireEvent.pointerDown(group, { button: 0, ...g });
+    fireEvent.pointerUp(board, g);
+    expect(panel().dataset.kind).toBe('outcome');
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    expect(panel().dataset.kind).toBe('none');
+    // a card: dragged, nothing opens…
+    const cardEl = screen.getByTestId(`rf-fcard-${ids.p1.id}`);
+    const c = { clientX: parseFloat(cardEl.style.left) + 20, clientY: parseFloat(cardEl.style.top) + 20 };
+    fireEvent.pointerDown(cardEl.querySelector('.px-rf-body')!, { button: 0, ...c });
+    expect(panel().dataset.kind).toBe('none');
+    fireEvent.pointerMove(board, { clientX: c.clientX + 80, clientY: c.clientY + 200 });
+    fireEvent.pointerUp(board, { clientX: c.clientX + 80, clientY: c.clientY + 200 });
+    await flush();
+    expect(panel().dataset.kind).toBe('none');
+    // …a still press opens it
+    const c2 = { clientX: parseFloat(cardEl.style.left) + 20, clientY: parseFloat(cardEl.style.top) + 20 };
+    fireEvent.pointerDown(screen.getByTestId(`rf-fcard-${ids.p1.id}`).querySelector('.px-rf-body')!, { button: 0, ...c2 });
+    fireEvent.pointerUp(board, c2);
+    expect(panel().dataset.kind).toBe('project');
   });
 });
 
