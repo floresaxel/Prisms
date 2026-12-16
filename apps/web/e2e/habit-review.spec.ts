@@ -70,10 +70,16 @@ test('a met daily target or quota checks the habit off by itself', async ({ page
   const tenAgo = new Date(Date.now() - 10 * 60_000);
   const e1 = randomUUID();
   const e2 = randomUUID();
+  // The sessions start ten minutes ago, which just after the default 4 a.m. reset is still
+  // yesterday. So move the reset away from now, to an hour that leaves today's date as it was
+  // (another date would have the app check the habits off twice, before and after the change).
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  const resetHour = hourNow < DAY_RESET_HOUR ? 16 : 0;
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
+        cmd('settings.update', { day_reset_hour: resetHour }),
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Body', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.p, node_type: 'project', title: 'Mobility', sort_order: 'a0', parent_id: ids.r }),

@@ -2,12 +2,12 @@
  * Vision-driven outcomes: an outcome that comes true once another vision is achieved
  * (vision-achieved.ts), and how the flow counts it (roadmap-flow: FlowCap.driver / met).
  */
-import { buildTreeIndex, type Node } from '@prisms/core';
+import { buildTreeIndex, VISION_CURRENT_ROADMAP_KEY, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildFlow, capFrac, outcomeGap, readOutcomes, withOutcomes, type FlowOutcome } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
-import { isVisionAchieved, visionDrivers, visionsWaitedOn, wouldLoop } from '../src/vision-achieved';
+import { isVisionAchieved, visionDrivers, visionPentagons, visionsWaitedOn, wouldLoop } from '../src/vision-achieved';
 
 import { roadmapFixture } from './util/roadmap-fixture';
 
@@ -95,6 +95,42 @@ describe('isVisionAchieved', () => {
     const d = visionDrivers(tree);
     expect(d.get(v2)).toEqual({ visionId: v2, title: 'Get published', achieved: true });
     expect(d.get(v1)?.achieved).toBe(false);
+  });
+});
+
+describe('visionPentagons', () => {
+  const waits = (id: string, visionId?: string): FlowOutcome => ({ id, name: id, statement: '', measure: '', visionId });
+  const { v1, v2 } = setup();
+  const counts = (novelOutcomes: FlowOutcome[], publishOutcomes?: (v1: string) => FlowOutcome[]) => {
+    const m = visionPentagons(setup({ novelOutcomes, publishOutcomes }).tree);
+    return [m.get(v1), m.get(v2)];
+  };
+
+  it('is a double for a vision that waits on none and none waits on', () => {
+    expect(counts([])).toEqual([2, 2]);
+    expect(counts([waits('plain')])).toEqual([2, 2]);
+    expect(counts([waits('gone', 'not-a-vision')])).toEqual([2, 2]);
+  });
+
+  it('is a triple with one vision-driven outcome, and a single for the vision it waits on', () => {
+    expect(counts([waits('a', v2), waits('plain')])).toEqual([3, 1]);
+  });
+
+  it('is a quadruple with two, and stays there with more', () => {
+    expect(counts([waits('a', v2), waits('b', v2)])).toEqual([4, 1]);
+    expect(counts([waits('a', v2), waits('b', v2), waits('c', v2)])).toEqual([4, 1]);
+  });
+
+  it('goes by its own outcomes when it both waits and is waited on', () => {
+    expect(counts([waits('a', v2)], (v) => [waits('b', v)])).toEqual([3, 3]);
+  });
+
+  it('reads the current roadmap only', () => {
+    const s = setup({ novelOutcomes: [waits('a', v2)] });
+    const other = s.fx.node('roadmap', 'Self-publish', s.fx.ids.v);
+    const rows = [...s.tree.byId.values(), other].map((n) => (n.id === v1 ? ({ ...n, attributes: { ...n.attributes, [VISION_CURRENT_ROADMAP_KEY]: other.id } } as Node) : n));
+    const m = visionPentagons(buildTreeIndex(rows));
+    expect([m.get(v1), m.get(v2)]).toEqual([2, 2]);
   });
 });
 
