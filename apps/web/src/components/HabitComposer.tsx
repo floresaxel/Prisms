@@ -3,13 +3,14 @@
  * answer only the questions that kind needs; the sentence under the form says
  * in plain words what it will do before it is created.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Ic, Modal, useNodeTree, visionColorOf, visionHex, type IconName } from '@prisms/ui';
 
 import { CADENCE_SHORT, CADENCES, evenLadder, hm, modeOf, quotaTargetsOf, type Cadence, type HabitKind } from '../habit-board';
 import { Chip, Row, Seg, Stepper } from './HabitControls';
 import { HabitPent, KIND_LABEL, LevelMark } from './HabitMarks';
+import { captureSwap } from './swapMotion';
 import { VisionMark } from './VisionMark';
 import { tr } from '../terms';
 
@@ -21,6 +22,7 @@ const KIND_BLURB: Record<HabitKind, string> = {
   },
   skill: 'Practice hours that climb through levels toward mastery.',
 };
+const KINDS = ['habit', 'time', 'skill'] as const;
 const PER: Record<Cadence, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
 const EVERY: Record<Cadence, string> = { day: 'every day', week: 'every week', month: 'every month', quarter: 'every quarter', year: 'every year' };
 
@@ -89,6 +91,21 @@ export function HabitComposer({ open, onClose, onCreate }: {
   const [visionId, setVisionId] = useState('');
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const sumRef = useRef<HTMLDivElement>(null);
+
+  // Another kind (or a template) asks other questions: read the form as it stands,
+  // then play the change once the new rows are in.
+  const swap = useRef<(() => void)[]>([]);
+  const swapTo = (next: (x: HabitDraft) => HabitDraft) => {
+    swap.current = [captureSwap(rowsRef.current), captureSwap(sumRef.current)];
+    setM(next);
+  };
+  useLayoutEffect(() => {
+    const play = swap.current;
+    swap.current = [];
+    for (const p of play) p();
+  }, [m]);
 
   // each opening starts fresh, from its kind or template
   useEffect(() => {
@@ -167,13 +184,13 @@ export function HabitComposer({ open, onClose, onCreate }: {
         <div className="px-hb-cmp-tpl">
           <span className="px-hb-eyebrow">Start from</span>
           {TEMPLATES.map((t, i) => (
-            <Chip key={t.label} testId={`habit-tpl-${i}`} onClick={() => { setM({ ...blank(t.draft.kind), ...t.draft }); nameRef.current?.focus(); }}>
+            <Chip key={t.label} testId={`habit-tpl-${i}`} onClick={() => { swapTo(() => ({ ...blank(t.draft.kind), ...t.draft })); nameRef.current?.focus(); }}>
               {t.label}
             </Chip>
           ))}
         </div>
         <div className="px-hb-kinds" role="radiogroup" aria-label="Kind">
-          {(['habit', 'time', 'skill'] as const).map((k) => (
+          {KINDS.map((k) => (
             <button
               key={k}
               type="button"
@@ -181,12 +198,13 @@ export function HabitComposer({ open, onClose, onCreate }: {
               aria-checked={m.kind === k}
               className="px-hb-kind"
               data-testid={`habit-kind-${k}`}
-              onClick={() => set({ kind: k, cadence: k === 'time' && m.cadence !== 'day' && m.cadence !== 'week' && m.cadence !== 'month' ? 'week' : m.cadence })}
+              onClick={() => swapTo((x) => ({ ...x, kind: k, cadence: k === 'time' && x.cadence !== 'day' && x.cadence !== 'week' && x.cadence !== 'month' ? 'week' : x.cadence }))}
             >
               <b><Ic name={KIND_ICON[k]} />{KIND_LABEL[k]}</b>
               <span>{KIND_BLURB[k]}</span>
             </button>
           ))}
+          <span className="px-hb-kind-ring" data-at={KINDS.indexOf(m.kind)} aria-hidden />
         </div>
         <input
           ref={nameRef}
@@ -204,7 +222,7 @@ export function HabitComposer({ open, onClose, onCreate }: {
             }
           }}
         />
-        <div className="px-hb-rows">
+        <div className="px-hb-rows" ref={rowsRef}>
           <Row label="For">
             {visions.length === 0 ? (
               <span className="px-hb-note" data-testid="habit-no-vision">{tr('Habits belong to a vision. Create one on the Vision tab first.')}</span>
@@ -217,8 +235,9 @@ export function HabitComposer({ open, onClose, onCreate }: {
               ))
             )}
           </Row>
+          {/* keyed: a time goal's rows are never the others' rows with new words in them */}
           {m.kind === 'time' ? (
-            <>
+            <Fragment key="time">
               <Row label="Goal">
                 <Stepper value={m.hours} step={0.5} min={0.5} decimals={2} unit="hours" label="hours" testId="habit-quota-hours" onChange={(hours) => set({ hours })} />
                 <Seg label="Every" value={m.cadence} testId="habit-quota-cad" options={[['day', 'a day'], ['week', 'a week'], ['month', 'a month']] as const} onChange={(cadence) => set({ cadence })} />
@@ -232,9 +251,9 @@ export function HabitComposer({ open, onClose, onCreate }: {
                   </Chip>
                 ))}
               </Row>
-            </>
+            </Fragment>
           ) : (
-            <>
+            <Fragment key="practice">
               <Row label="How often">
                 <Seg label="How often" value={m.cadence} testId="habit-mode" options={CADENCES.map((c) => [c, CADENCE_SHORT[c]] as const)} onChange={(cadence) => set({ cadence })} />
               </Row>
@@ -266,10 +285,10 @@ export function HabitComposer({ open, onClose, onCreate }: {
                   </button>
                 </Row>
               )}
-            </>
+            </Fragment>
           )}
         </div>
-        <div className="px-hb-sum">
+        <div className="px-hb-sum" ref={sumRef}>
           <span className="px-hb-sum-mark" aria-hidden>
             {m.kind === 'skill' ? <LevelMark level={0} frac={0.05} size={28} /> : <HabitPent state={m.kind === 'time' ? 0.35 : 0} size={26} />}
           </span>
