@@ -6076,9 +6076,52 @@ input.px-cv-rmtitle:focus { outline: none; border-color: var(--px-focus); backgr
    white halo keeps the words readable over whatever is behind. Worn by the
    roadmap's toast and its two top islands; after .px-cv-isl so it wins there.
    Unprefixed backdrop-filter only (see .px-scrim). */
-.px-glass { background: rgba(255,255,255,.08); backdrop-filter: blur(1px) saturate(150%) brightness(1.04); border-color: transparent; box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 0 0 .5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 0 0 .5px rgba(16,24,40,.14), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); text-shadow: 0 0 5px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); isolation: isolate; }
+.px-glass { background: rgba(255,255,255,.08); backdrop-filter: blur(1px) saturate(150%) brightness(1.04); border-color: transparent; box-shadow: var(--px-glass-ring, 0 0 0 0 transparent), inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.95), inset -1.5px -1.5px 0 -.5px rgba(255,255,255,.55), inset 0 0 0 .5px rgba(255,255,255,.55), inset 0 -12px 18px -14px rgba(255,255,255,.7), 0 0 0 .5px rgba(16,24,40,.14), 0 12px 32px -8px rgba(16,24,40,.2), 0 2px 6px rgba(16,24,40,.06); text-shadow: 0 0 5px rgba(255,255,255,.95), 0 0 2px rgba(255,255,255,.9); isolation: isolate; }
 .px-glass::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(125deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.1) 22%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 78%, rgba(255,255,255,.14) 100%); pointer-events: none; }
 @media (prefers-reduced-transparency: reduce) { .px-glass { background: rgba(255,255,255,.9); } }
+/* Free flow's outcome groups are glass too: what passes under a lifted group shows through
+   it, bent at its rim. They keep their own edges: selected, critical, a drop target, empty. */
+.px-rf-group.px-glass { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.55); }
+.px-rf-group--crit.px-glass { border-color: var(--px-rf-crit); }
+.px-rf-group--empty.px-glass { border-color: var(--px-rf-amber-line); background: color-mix(in srgb, var(--px-rf-amber-bg) 55%, transparent); }
+.px-rf-group--drop.px-glass { border-color: var(--px-rf-sel); background: color-mix(in srgb, var(--px-rf-sel-bg) 55%, transparent); }
+.px-rf-group--sel.px-glass { border-color: var(--px-rf-sel); --px-glass-ring: 0 0 0 1px var(--px-rf-sel); }
+/* A group being moved floats over every other project, its own cards over it; let go, it
+   glides (with whatever it carries) from the pointer to its spot on the grid, or aside from
+   a project it only clipped. A single card or a selection glides onto the grid the same way. */
+.px-rf-group--lift { z-index: 6; cursor: grabbing; }
+.px-rf-fcard--lift { z-index: 7; }
+.px-rf-group--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease), width .42s var(--px-cv-ease), height .42s var(--px-cv-ease), background 120ms, border-color 120ms; }
+.px-rf-fcard--settle { transition: left .42s var(--px-cv-ease), top .42s var(--px-cv-ease); }
+/* A project the group was dropped on melts up through it: blurred and drawn in under the glass,
+   it rises through at the middle and swells into place, while the glass wobbles like a drop
+   that took something in and a ripple spreads from the card. */
+.px-rf-group--ripple { animation: px-rf-ripple .72s cubic-bezier(.3,.7,.3,1); }
+@keyframes px-rf-ripple {
+  0% { transform: none; }
+  22% { transform: scale(1.014, .988); }
+  44% { transform: scale(.993, 1.009); }
+  66% { transform: scale(1.004, .997); }
+  100% { transform: none; }
+}
+.px-rf-fcard--absorb { animation: px-rf-absorb .72s cubic-bezier(.3,.7,.3,1) both; }
+@keyframes px-rf-absorb {
+  0% { z-index: 5; filter: none; transform: none; }
+  30% { z-index: 5; filter: blur(2.5px) saturate(1.4); transform: scale(.93); }
+  49% { z-index: 5; filter: blur(1.5px) saturate(1.2); transform: scale(.97); }
+  50% { z-index: 8; filter: blur(1.2px) saturate(1.15); transform: scale(.98); }
+  74% { z-index: 8; filter: none; transform: scale(1.035); }
+  100% { z-index: 8; filter: none; transform: none; }
+}
+.px-rf-fcard--absorb .px-rf-body { animation: px-rf-absorb-ring .4s ease-out .32s; }
+@keyframes px-rf-absorb-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--px-rf-sel) 45%, transparent); }
+  to { box-shadow: 0 0 0 16px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-rf-group--settle, .px-rf-fcard--settle { transition: none; }
+  .px-rf-group--ripple, .px-rf-fcard--absorb, .px-rf-fcard--absorb .px-rf-body { animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .px-cv-isl, .px-cv-sheet, .px-cv--sheet .px-cv-sheet, .px-cv-trace, .px-cv-sw, .px-cv-sw::after, .px-rf-mspick { transition: none; }
   .px-cv-pop, .px-cv-pick, .px-rf-mstick, .px-spick-pop { animation: none; }

@@ -58,11 +58,15 @@ export function glassRef(el: HTMLElement | null): (() => void) | undefined {
     const key = `${w}x${h}x${r}`;
     if (!w || !h || key === size) return;
     size = key;
-    canvas.width = w;
-    canvas.height = h;
+    // a big pane (an outcome group) gets its map at half size, stretched back by feImage: the bend is smooth
+    const k = w * h > 90_000 ? 0.5 : 1;
+    const mw = Math.max(1, Math.round(w * k));
+    const mh = Math.max(1, Math.round(h * k));
+    canvas.width = mw;
+    canvas.height = mh;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.putImageData(new ImageData(refractionMap(w, h, r, BEVEL), w, h), 0, 0);
+    ctx.putImageData(new ImageData(refractionMap(mw, mh, r * k, BEVEL * k), mw, mh), 0, 0);
     map.setAttribute('href', canvas.toDataURL());
     for (const n of [f, map]) {
       n.setAttribute('width', String(w));

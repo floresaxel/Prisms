@@ -33,10 +33,20 @@ export function refractionMap(w: number, h: number, radius: number, bevel: numbe
   const H = Math.max(1, Math.round(h));
   const r = Math.max(0, Math.min(radius, W / 2, H / 2));
   const out = new Uint8ClampedArray(W * H * 4);
+  // past the bevel from every edge (and its corner's curve) the glass is flat: no shift
+  const flat = bevel + r;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const px = x + 0.5;
       const py = y + 0.5;
+      if (px > flat && px < W - flat && py > flat && py < H - flat) {
+        const i = (y * W + x) * 4;
+        out[i] = 128;
+        out[i + 1] = 128;
+        out[i + 2] = 128;
+        out[i + 3] = 255;
+        continue;
+      }
       const d = roundedRectSdf(px, py, W, H, r);
       let dx = 0;
       let dy = 0;
