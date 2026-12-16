@@ -1,7 +1,7 @@
 /** Free flow drops (roadmap-flow): how much of a card a dropped group covers, and how it moves clear of the rest. */
 import { describe, expect, it } from 'vitest';
 
-import { ABSORB_SHARE, boardObstacles, clearNear, clearOf, coverShare, F, growBy, msGlass, O, slotNear } from '../src/roadmap-flow';
+import { ABSORB_SHARE, boardObstacles, clearNear, clearOf, closeRoom, coverShare, DOOR_GAP, doorPush, F, growBy, msGlass, O, slotNear } from '../src/roadmap-flow';
 
 const box = { x: 100, y: 100, w: 300, h: 200 };
 
@@ -137,5 +137,47 @@ describe('milestone glass: decisions inside it, edges stretched', () => {
     expect(growBy({ l: 0, t: 0, r: 40, b: 0 }, 'tl', -30, -18)).toEqual({ l: 32, t: 16, r: 40, b: 0 });
     // pulled back in past where its members end: it stops at them
     expect(growBy({ l: 32, t: 0, r: 0, b: 0 }, 'l', 200, 0).l).toBe(0);
+  });
+});
+
+describe('doorPush', () => {
+  it('leaves the door where it is while the outline is well short of it', () => {
+    expect(doorPush(1000, 600)).toBe(0);
+    expect(doorPush(1000, 1000 - DOOR_GAP)).toBe(0);
+  });
+
+  it('keeps the same gap however far right the outline goes', () => {
+    for (const right of [980, 1100, 1500, 9000]) expect(1000 + doorPush(1000, right) - right).toBe(DOOR_GAP);
+  });
+});
+
+describe('closeRoom', () => {
+  it('keeps the room anywhere in the right half, and at the middle', () => {
+    for (const at of [1.2, 1, 0.75, 0.5]) expect(closeRoom(3000, 1200, at, 16)).toBe(3000);
+  });
+
+  it('gives it back in the left half, faster further left, in steps of a few px', () => {
+    const near = 3000 - closeRoom(3000, 1200, 0.45, 16);
+    const far = 3000 - closeRoom(3000, 1200, 0.1, 16);
+    expect(near).toBeGreaterThan(0);
+    expect(far).toBeGreaterThan(near);
+    expect(far).toBeLessThan(20);
+  });
+
+  it('eases to what is needed and stops there', () => {
+    let kept = 1600;
+    let last = Infinity;
+    for (let i = 0; i < 400 && kept > 1200; i++) {
+      const next = closeRoom(kept, 1200, 0.1, 16);
+      expect(next).toBeLessThan(kept);
+      expect(kept - next).toBeLessThanOrEqual(last + 0.5) // the last half px goes in one;
+      last = kept - next;
+      kept = next;
+    }
+    expect(kept).toBe(1200);
+  });
+
+  it('grows at once when more is needed', () => {
+    expect(closeRoom(1200, 1500, 0.1, 16)).toBe(1500);
   });
 });

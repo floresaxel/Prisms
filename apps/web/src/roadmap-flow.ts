@@ -168,6 +168,32 @@ export const S = { W: 136, H: 76, PITCH: 164, X0: 14, TOP: 40, ROW: 88, CAPW: 12
 /** Free flow: card, column pitch, row pitch, the vision door. */
 export const F = { W: 164, H: 60, COLP: 224, X0: 40, ROW: 76, VW: 120, VY: 24, MIN_VX: 1196 } as const;
 
+/** Free flow: the clear air kept between whatever is being carried and the vision door. */
+export const DOOR_GAP = 40;
+
+/** How far right of `vx` the vision door has to stand to keep DOOR_GAP clear of a carried outline ending at `right`. */
+export const doorPush = (vx: number, right: number): number => Math.max(0, right + DOOR_GAP - vx);
+
+/** The fastest the room a drag added closes up again (screen px a second), and how it eases out at the end (ms). */
+const CLOSE = { SPEED: 1100, EASE: 160 } as const;
+
+/**
+ * The board keeps the width a drag gave it. It gives the spare room back only while the drag is
+ * held over the left half of the canvas: not at all at the middle, then faster the further left
+ * (full speed from a quarter of the way in), slowing down as it reaches `need`.
+ *
+ * `kept` and `need` are in board units; `at` is where the pointer is across the canvas
+ * (0 its left edge, 1 its right), `dt` the ms since the last frame.
+ */
+export function closeRoom(kept: number, need: number, at: number, dt: number, zoom = 1): number {
+  if (kept <= need) return need;
+  const t = Math.min(1, Math.max(0, (0.5 - at) / 0.25));
+  if (t === 0) return kept;
+  const left = (kept - need) * zoom;
+  const step = Math.min((CLOSE.SPEED * t * t * (3 - 2 * t) * dt) / 1000, left * (1 - Math.exp(-dt / CLOSE.EASE)));
+  return left - step < 0.5 ? need : kept - step / zoom;
+}
+
 export interface Point {
   readonly x: number;
   readonly y: number;

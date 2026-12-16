@@ -43,6 +43,7 @@
  * tests without a sync runtime (Roadmap.tsx wires the real commands).
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 import {
   decisionLosers,
@@ -86,6 +87,8 @@ import {
   decisionPorts,
   diamondPath,
   F,
+  closeRoom,
+  doorPush,
   freeLayout,
   inBox,
   O,
@@ -214,6 +217,9 @@ type Drag =
   | { kind: 'fmsz'; mid: string; edge: GlassEdge; base: MilestoneGrow | null; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'fout'; id: string; start: Point; dx: number; dy: number; moved: boolean }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: string[]; start: Point; moved: boolean };
+/** Free flow: the drags that carry something across the board (or stretch a glass over it), as opposed to drawing a line or a box. */
+const isCarry = (d: Drag): d is Extract<Drag, { kind: 'fcards' | 'fdec' | 'fout' | 'fms' | 'fmsz' }> =>
+  d.kind === 'fcards' || d.kind === 'fdec' || d.kind === 'fout' || d.kind === 'fms' || d.kind === 'fmsz';
 
 const DOOR = '100,18 179.9,76 149.4,170 50.6,170 20.1,76';
 /** The grips round a milestone's glass, sides first so the corners sit over them. */
@@ -431,6 +437,13 @@ export function RoadmapFlow({
    */
   const [settle, setSettle] = useState<{ gid: string | null; ids: readonly string[]; absorbed: readonly string[] } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** What was just let go in Free flow, and the right edge the vision door still keeps clear of for it. */
+  const [landed, setLandedState] = useState<{ d: Drag; right: number } | null>(null);
+  const landedHold = useRef(-Infinity);
+  const setLanded = useCallback((next: { d: Drag; right: number } | null | ((l: { d: Drag; right: number } | null) => { d: Drag; right: number } | null)) => {
+    if (next && typeof next !== 'function') landedHold.current = next.right;
+    setLandedState(next);
+  }, []);
   const settleFor = (s: { gid: string | null; ids: readonly string[]; absorbed: readonly string[] }) => {
     setSettle(s);
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -1424,8 +1437,57 @@ export function RoadmapFlow({
       const b = msGlass([...msCards(m.id).map((id) => free.proj.get(id)!), ...msDecs(m.id).map((id) => free.dec.get(id)!)], grow);
       return b ? [b] : [];
     });
-  /** What the roadmap itself takes (Fit and the minimap go by this)… */
-  const contentSize = layout === 'free' ? freeBoardSize(free, drag, stretchedGlass()) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /**
+   * Free flow: the outlines of what `d` carries: each card, diamond or pentagon, and the glass
+   * of a milestone that moves, stretches or follows its last project along. With `landed`,
+   * where they came to rest after it was let go (any glass they are now in included).
+   */
+  const carriedBoxes = (d: Drag | null, landed = false): Box[] => {
+    if (!d || !d.moved || !isCarry(d)) return [];
+    const ids = d.kind === 'fcards' || d.kind === 'fms' ? d.ids : [];
+    const decs = d.kind === 'fms' ? d.decs : d.kind === 'fdec' ? [d.id] : [];
+    const by = (q: Point, on: boolean): Point => (on && !landed && d.kind !== 'fmsz' ? { x: Math.max(8, q.x + d.dx), y: Math.max(8, q.y + d.dy) } : q);
+    const boxes: Box[] = [];
+    const add = (q: Point | undefined, w: number, h: number) => {
+      if (q) boxes.push({ ...by(q, true), w, h });
+    };
+    for (const id of ids) add(free.proj.get(id), F.W, F.H);
+    for (const id of decs) add(free.dec.get(id), F.W, F.H);
+    if (d.kind === 'fout') add(free.out.get(d.id), O.W, O.H);
+    for (const m of model.milestones) {
+      const own = (d.kind === 'fms' || d.kind === 'fmsz') && d.mid === m.id;
+      const cards = msCards(m.id);
+      const mdecs = msDecs(m.id);
+      const inIt = [...cards.map((id) => ids.includes(id)), ...mdecs.map((id) => decs.includes(id))];
+      // while it is carried, a glass goes along only when nothing is left in it to stay round
+      if (!own && !(landed ? inIt.some(Boolean) : inIt.length > 0 && inIt.every(Boolean))) continue;
+      const grow = d.kind === 'fmsz' && !landed ? growBy(d.base, d.edge, d.dx, d.dy) : msGrow(m.id);
+      const glass = msGlass([...cards.map((id) => by(free.proj.get(id)!, ids.includes(id))), ...mdecs.map((id) => by(free.dec.get(id)!, decs.includes(id)))], grow);
+      if (glass) boxes.push(glass);
+    }
+    return boxes;
+  };
+  const rightOf = (boxes: readonly Box[]) => boxes.reduce((r, b) => Math.max(r, b.x + b.w), -Infinity);
+  const carried = carriedBoxes(drag);
+  /** What the roadmap itself takes (Fit goes by this)… */
+  const needSize = layout === 'free' ? freeBoardSize(free, drag, [...stretchedGlass(), ...carried]) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  /**
+   * …with the room a drag to the right has added. That room stays, through the rest of the drag
+   * and after it, until something is pulled over to the left half of the canvas (closeRoom, in
+   * the drag's frame loop below): the board never shrinks under a card on its way back.
+   */
+  const keptRoom = useRef({ id: roadmap.id, vx: 0 });
+  if (keptRoom.current.id !== roadmap.id) keptRoom.current = { id: roadmap.id, vx: 0 };
+  const needVx = useRef(0);
+  needVx.current = needSize.vx;
+  useLayoutEffect(() => {
+    if (layout === 'free' && drag?.moved) keptRoom.current.vx = Math.max(keptRoom.current.vx, needSize.vx);
+  });
+  const contentSize = (() => {
+    if (layout !== 'free') return needSize;
+    const vx = Math.max(needSize.vx, keptRoom.current.vx);
+    return { ...needSize, vx, w: vx + F.VW + 24 };
+  })();
   /** …and the board, which never ends short of the canvas at any zoom: its lanes (or its dots)
    *  run to the window's edges and the vision runs down to its foot. */
   const boardSize = (() => {
@@ -1483,6 +1545,8 @@ export function RoadmapFlow({
   };
   const begin = (d: Drag) => {
     dragRef.current = d;
+    // the board holds its width from the moment something is picked up
+    if (layout === 'free') keptRoom.current.vx = Math.max(keptRoom.current.vx, needVx.current);
     if (settle) setSettle(null);
   };
   const isDouble = (id: string, p: Point) => {
@@ -1650,8 +1714,9 @@ export function RoadmapFlow({
     lastPtr.current = { x: e.clientX, y: e.clientY };
     moveTo(e);
   };
-  /** Moves the drag to the pointer at client point `c` (also after the board has auto-panned under a still pointer). */
-  const moveTo = (c: { clientX: number; clientY: number }) => {
+  /** Moves the drag to the pointer at client point `c` (also after the board has auto-panned under
+   *  a still pointer: `now`, so what is carried and the board move in the same frame). */
+  const moveTo = (c: { clientX: number; clientY: number }, now = false) => {
     const d = dragRef.current;
     if (!d) return;
     const p = pt(c);
@@ -1698,12 +1763,13 @@ export function RoadmapFlow({
       d.x1 = p.x;
       d.y1 = p.y;
     }
-    if (lifting || typeof requestAnimationFrame !== 'function') {
+    if (lifting || now || typeof requestAnimationFrame !== 'function') {
       if (dragRafRef.current) {
         cancelAnimationFrame(dragRafRef.current);
         dragRafRef.current = 0;
       }
-      setDrag({ ...d } as Drag);
+      if (now) flushSync(() => setDrag({ ...d } as Drag));
+      else setDrag({ ...d } as Drag);
     } else if (!dragRafRef.current) {
       dragRafRef.current = requestAnimationFrame(() => {
         dragRafRef.current = 0;
@@ -1721,6 +1787,12 @@ export function RoadmapFlow({
     dragRef.current = null;
     setDrag(null);
     if (!d) return;
+    if (layout === 'free' && isCarry(d) && d.moved) {
+      const right = rightOf(carriedBoxes(d));
+      if (Number.isFinite(viewRight.get()) && Number.isFinite(right)) setLanded({ d, right });
+      // let go in the left half with room still to give back: what is out of sight goes, nothing on screen moves
+      if (acrossCanvas(e.clientX) < 0.5) keptRoom.current.vx = Math.max(needVx.current, Math.min(keptRoom.current.vx, fPinVx(viewRight.get())));
+    }
     const p = pt(e);
     if (d.kind === 'scard') {
       if (!d.moved) {
@@ -1884,11 +1956,34 @@ export function RoadmapFlow({
   const panEdges = useRef({ sheet: false });
   panEdges.current = { sheet: multi.length > 1 || sel.kind !== 'none' };
   const dragging = !!drag?.moved && view === 'flow';
+  /** How far across the visible canvas client x is: 0 its left edge, 1 its right (the details sheet's left while open). */
+  const acrossCanvas = (x: number) => {
+    const r = scrollRef.current?.getBoundingClientRect();
+    const w = r ? r.width - (panEdges.current.sheet ? INSET.SHEET : 0) : 0;
+    return r && w > 0 ? (x - r.left) / w : 1;
+  };
+  /** The frame loop's share of closeRoom: gives back room while a carry is held in the left half. Returns the furthest the board can then scroll, or null when nothing changed. */
+  const giveRoomBack = (x: number, dt: number): number | null => {
+    const d = dragRef.current;
+    const vp = scrollRef.current;
+    if (layout !== 'free' || !d || !isCarry(d) || !vp) return null;
+    const kept = keptRoom.current.vx;
+    const next = closeRoom(kept, needVx.current, acrossCanvas(x), dt, zoom);
+    if (next >= kept) return null;
+    keptRoom.current.vx = next;
+    const w = Math.max(next + F.VW + 24, room.w / zoom) * zoom;
+    return Math.max(0, w + room.pl + room.pr - vp.clientWidth);
+  };
+  const giveRef = useRef(giveRoomBack);
+  giveRef.current = giveRoomBack;
   useEffect(() => {
     if (!dragging) return;
     let raf = 0;
-    const step = () => {
+    let last = performance.now();
+    const step = (t: number) => {
       raf = requestAnimationFrame(step);
+      const dt = Math.min(50, Math.max(0, t - last));
+      last = t;
       const vp = scrollRef.current;
       const at = lastPtr.current;
       if (!vp || !at || !dragRef.current) return;
@@ -1899,17 +1994,69 @@ export function RoadmapFlow({
         top: r.top + INSET.T,
         bottom: Math.min(r.bottom, window.innerHeight) - INSET.B,
       });
-      if (v.x === 0 && v.y === 0) return;
+      const max = giveRef.current(at.x, dt);
+      if (v.x === 0 && v.y === 0 && max === null) return;
       const l0 = vp.scrollLeft;
       const t0 = vp.scrollTop;
-      vp.scrollLeft = l0 + v.x;
+      vp.scrollLeft = Math.min(l0 + v.x, max ?? Infinity);
       vp.scrollTop = t0 + v.y;
-      // the board slid under a still pointer: what it is over has changed
-      if (vp.scrollLeft !== l0 || vp.scrollTop !== t0) moveRef.current({ clientX: at.x, clientY: at.y });
+      // the board slid (or narrowed) under a still pointer: what it is over has changed
+      if (vp.scrollLeft !== l0 || vp.scrollTop !== t0 || max !== null) moveRef.current({ clientX: at.x, clientY: at.y }, true);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [dragging]);
+
+  // Let go near the vision, or past where it stood: the door doesn't come back down on it. It
+  // waits clear of it while the board scrolls on to the right, until its own place at the
+  // canvas's edge is clear of it too. A press or a wheel ends that at once.
+  const landedRight = useRef(() => -Infinity);
+  landedRight.current = () => rightOf(carriedBoxes(landed?.d ?? null, true));
+  const landedDrag = landed?.d ?? null;
+  useEffect(() => {
+    const vp = scrollRef.current;
+    if (!landedDrag || !vp || typeof requestAnimationFrame !== 'function') return;
+    const still = prefersReducedMotion();
+    const t0 = performance.now();
+    let last = t0;
+    let raf = 0;
+    const end = () => {
+      cancelAnimationFrame(raf);
+      setLanded(null);
+    };
+    const step = (t: number) => {
+      raf = requestAnimationFrame(step);
+      const dt = Math.min(50, Math.max(0, t - last));
+      last = t;
+      const goal = landedRight.current();
+      const vx = viewRight.get() - F.VW - 24;
+      if (!Number.isFinite(goal) || !Number.isFinite(vx)) return end();
+      // it may still be gliding to its spot: the door holds for the further right of the two until it is there
+      const gliding = !still && t - t0 < 440;
+      const held = landedHold.current;
+      const next = gliding ? Math.max(held, goal) : still || Math.abs(held - goal) < 0.5 ? goal : held + (goal - held) * (1 - Math.exp(-dt / 110));
+      const over = doorPush(vx, goal) * zoomRef.current;
+      if (doorPush(vx, next) < 0.5 && over < 0.5) return end();
+      let stuck = false;
+      if (over >= 0.5) {
+        const l0 = vp.scrollLeft;
+        vp.scrollLeft = l0 + (still ? over : Math.min(over, Math.max(1, over * (1 - Math.exp(-dt / 140)))));
+        stuck = vp.scrollLeft === l0;
+      }
+      if (next !== held) {
+        landedHold.current = next;
+        setLanded((l) => l && { ...l, right: next });
+      } else if (stuck && !gliding) end();
+    };
+    raf = requestAnimationFrame(step);
+    vp.addEventListener('wheel', end, { passive: true });
+    vp.addEventListener('pointerdown', end, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      vp.removeEventListener('wheel', end);
+      vp.removeEventListener('pointerdown', end, true);
+    };
+  }, [landedDrag, viewRight]);
 
   const dropCards = async (d: Extract<Drag, { kind: 'fcards' }>) => {
     // Free while it was dragged; let go, it lands on the grid. A selection moves as one: the card
@@ -2690,21 +2837,11 @@ export function RoadmapFlow({
       const q = live.get(id);
       return q && { x: q.x, y: q.y, w: F.W, h: F.H };
     };
-    // What is being dragged pushes the vision door aside: once its right edge comes within
-    // VPUSH of the door, the door slides right by the overlap (at most off the canvas's edge).
-    let dragRight = -Infinity;
-    if (d && d.moved && d.kind === 'fms') {
-      const g = msRects.find((x) => x.m.id === d.mid);
-      if (g) dragRight = g.box.x + g.box.w;
-    } else if (d && d.moved && d.kind === 'fout') {
-      dragRight = (liveOut.get(d.id)?.x ?? -Infinity) + O.W;
-    } else if (d && d.moved && d.kind === 'fcards') {
-      for (const id of d.ids) dragRight = Math.max(dragRight, (live.get(id)?.x ?? -Infinity) + F.W);
-    } else if (d && d.moved && d.kind === 'fdec') {
-      dragRight = (liveDec.get(d.id)?.x ?? -Infinity) + F.W;
-    }
-    const VPUSH = 40;
-    const vPush = (vx: number) => Math.min(F.VW + 24, Math.max(0, dragRight + VPUSH - vx));
+    // What is carried pushes the vision door aside: the door always stands DOOR_GAP clear of its
+    // outline, however far right that goes (the board makes the room), and stays clear of it once
+    // it is let go until the board has scrolled it into view (see `landed`).
+    const dragRight = carried.length ? rightOf(carried) : landed ? landed.right : -Infinity;
+    const vPush = (vx: number) => doorPush(vx, dragRight);
     /** Where the door stands once pushed. */
     const doorX = (right: number) => fPinVx(right) + vPush(fPinVx(right));
     const decLines = decisionLines(model.decisions, fCardBox, fDecBox);
@@ -2739,8 +2876,8 @@ export function RoadmapFlow({
               ref={boardRef}
               className={`px-rf-board px-rf-board--free${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'flink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
               data-testid="rf-board"
-              data-fit-w={contentSize.w}
-              data-fit-h={contentSize.h}
+              data-fit-w={needSize.w}
+              data-fit-h={needSize.h}
               style={{ width: size.w, height: size.h, transform: `scale(${zoom})` }}
               onPointerDown={fBoardDown}
               onPointerMove={onMove}
@@ -2872,14 +3009,14 @@ export function RoadmapFlow({
                   return (
                   <>
                   {/* standing over the groups, the door sits on glass that runs on to the window's edge, so nothing peeks out beside it */}
-                  {vx < size.vx && push < F.VW && (
+                  {vx < needSize.vx && push < F.VW && (
                     <div
                       className="px-rf-pin-glass"
-                      style={{ left: vx + push + F.VW / 2, top: 0, width: size.w + bleed.r - vx - push - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (size.vx - vx) / 32) }}
+                      style={{ left: vx + push + F.VW / 2, top: 0, width: size.w + bleed.r - vx - push - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (needSize.vx - vx) / 32) }}
                     />
                   )}
                   <div
-                    className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}${push > 0 ? ' px-rf-vdoor--pushed' : ''}`}
+                    className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}${push > 0 ? ' px-rf-vdoor--pushed' : ''}${landed ? ' px-rf-vdoor--held' : ''}`}
                     data-glide="vision"
                     data-testid="rf-vdoor"
                     data-push={Math.round(push)}
@@ -3099,8 +3236,7 @@ export function RoadmapFlow({
         const q = free.proj.get(c.id);
         if (q) rects.push(<rect key={c.id} x={q.x * sc} y={q.y * sc} width={F.W * sc} height={F.H * sc} rx={1.5} fill={fill(c.state)} />);
       }
-      const fb = freeBoardSize(free, null);
-      rects.push(<rect key="door" x={fb.vx * sc} y={F.VY * sc} width={F.VW * sc} height={fb.vh * sc} rx={2} fill="var(--px-rf-ink)" />);
+      rects.push(<rect key="door" x={contentSize.vx * sc} y={F.VY * sc} width={F.VW * sc} height={contentSize.vh * sc} rx={2} fill="var(--px-rf-ink)" />);
     } else {
       sflow.lanes.forEach((l, i) => rects.push(<rect key={`l${l.id}`} x={0} y={(l.top + offY) * sc} width={W * sc} height={l.h * sc} fill={i % 2 ? '#eef0f4' : '#f7f8fa'} />));
       for (const c of sflow.cards) rects.push(<rect key={c.id} x={c.x * sc} y={(c.y + offY) * sc} width={S.W * sc} height={c.h * sc} rx={1.5} fill={fill(c.state)} />);
