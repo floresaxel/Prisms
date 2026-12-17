@@ -109,6 +109,8 @@ export {
   type DurationEstimate,
 } from './project-defaults';
 
+export { readTaskTemplate, taskTemplatesOf, type TaskTemplate } from './task-templates';
+
 // two-layer client store (1.3 §7.2, R15) — M0 spike
 export {
   createSqlOverlayStore,

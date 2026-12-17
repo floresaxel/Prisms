@@ -42,7 +42,7 @@ function node(type: NodeType, title: string, parent: Node | null, extra: Partial
     estimate_minutes: null,
     completed_at: null,
     completion_disposition: null,
-    completed_in_block_id: null,
+    completed_in_block_id: null, ref_number: null, template_id: null, template_number: null,
     habit_id: null,
     attributes: {},
     ...extra,
@@ -997,5 +997,21 @@ describe('hours ↔ minutes', () => {
     expect(stepMinutes(10, -1, 15)).toBeNull();
     expect(stepMinutes(null, -1, 15)).toBeNull();
     expect(stepMinutes(60, 1, 60)).toBe(120);
+  });
+});
+
+describe('the task ID', () => {
+  const idOf = (extra: Partial<Node>) => {
+    world(extra);
+    mount();
+    openCard();
+    const text = screen.getByTestId('td-ref').textContent;
+    cleanup();
+    return text;
+  };
+  it('shows on the card, with its template’s number when it is from one', () => {
+    expect(idOf({ ref_number: 143 })).toBe('#143');
+    expect(idOf({ ref_number: 144, template_number: 3 })).toBe('#T3-144');
+    expect(idOf({ ref_number: null })).toBe('#–'); // not synced yet
   });
 });

@@ -118,6 +118,10 @@ export function checkNodeRetype(
   if (node.node_type === payload.node_type) return ok(undefined);
   const kept = validatePersonalKept(node);
   if (!kept.ok) return kept;
+  // templates number on their own (T1, T2, …): nothing turns into one, or out of one
+  if (node.node_type === 'template' || payload.node_type === 'template') {
+    return err(domainError('E_HIERARCHY', `a ${node.node_type} cannot become a ${payload.node_type}`));
+  }
   // I2 when promoting into a vision (the node is not yet counted as one).
   if (payload.node_type === 'vision') {
     const limit = validateVisionLimit(tree);

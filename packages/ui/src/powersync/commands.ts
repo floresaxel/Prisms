@@ -40,7 +40,8 @@ import {
 } from '@prisms/core';
 
 import type { VisionColor, VisionHorizon } from '../format';
-import { applyTaskDefaults, EMPTY_TASK_DEFAULTS, readTaskDefaults, type TaskDefaults } from '../project-defaults';
+import { applyTaskDefaults, EMPTY_TASK_DEFAULTS, readTaskDefaults, withTaskDefaults, type TaskDefaults } from '../project-defaults';
+import { readTaskTemplate } from '../task-templates';
 import { newId } from './client-runtime';
 import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './deleted-snapshots';
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
@@ -135,6 +136,37 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       if (n.node_type === 'roadmap' || n.node_type === 'vision') break;
     }
     return { defaults: EMPTY_TASK_DEFAULTS, nodes };
+  };
+
+  /** Every node on this device, live and deleted, pending edits included. */
+  const allNodes = async (): Promise<Node[]> => (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+  /** The sort order that puts a node after every live one `among` picks. */
+  const lastOrder = (nodes: readonly Node[], among: (n: Node) => boolean): string => {
+    let last: string | null = null;
+    for (const n of nodes) if (n.deleted_at === null && among(n) && (last === null || n.sort_order > last)) last = n.sort_order;
+    return last === null ? initialSortOrder() : sortOrderBetween(last, null);
+  };
+
+  let templateEdits: Promise<void> = Promise.resolve();
+  /** A new task template, after the ones already there. */
+  const createTemplate = async (input: {
+    title: string;
+    estimateMinutes?: number | null;
+    description?: string;
+    location?: string;
+    steps?: readonly string[];
+  }): Promise<string> => {
+    const id = newId();
+    const attributes = withTaskDefaults({}, { location: input.location ?? '', steps: input.steps ?? [] });
+    await run('node.create', {
+      id,
+      node_type: 'template',
+      title: input.title,
+      sort_order: lastOrder(await allNodes(), (n) => n.node_type === 'template'),
+      ...(input.estimateMinutes != null && input.estimateMinutes > 0 ? { estimate_minutes: input.estimateMinutes } : {}),
+      ...nodeExtras({ description: input.description, attributes }),
+    });
+    return id;
   };
 
   /** Give a task that has no steps yet its project's default checklist, in order. */
@@ -488,6 +520,10 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       startDate?: string | null;
       dueDate?: string | null;
       attributes?: Record<string, unknown>;
+      /** Its checklist; given (and not empty), the project's default one is left out. */
+      steps?: readonly string[];
+      /** The template it is made from: part of its ID. */
+      templateId?: string;
       projectDefaults?: boolean;
     }): Promise<string> {
       const id = input.id ?? newId();
@@ -501,9 +537,66 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         sort_order: input.sortOrder,
         ...(filled.estimateMinutes !== undefined && filled.estimateMinutes > 0 ? { estimate_minutes: filled.estimateMinutes } : {}),
         ...nodeExtras({ ...input, description: filled.description, attributes: filled.attributes }),
+        ...(input.templateId ? { template_id: input.templateId } : {}),
       });
-      await addDefaultSteps(id, filled.steps);
+      await addDefaultSteps(id, input.steps?.length ? input.steps : filled.steps);
       return id;
+    },
+
+    // --- task templates (Plan › Projects) -----------------------------------
+    createTemplate,
+    /**
+     * Keep a task as a template: its name, duration, details, location and
+     * checklist (unticked) — not its dates, links, time or whether it is done.
+     * The task itself is left as it is.
+     */
+    async saveTaskAsTemplate(taskId: string): Promise<string> {
+      const task = (await allNodes()).find((n) => n.id === taskId && n.deleted_at === null);
+      if (!task) throw new Error('That task is no longer here.');
+      const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const steps = (await readMergedRows(store, 'task_steps'))
+        .map(toTaskStep)
+        .filter((s) => s.task_id === taskId && s.deleted_at === null)
+        .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id));
+      const location = task.attributes['location'];
+      return createTemplate({
+        title: task.title,
+        estimateMinutes: task.estimate_minutes,
+        description: task.description,
+        location: typeof location === 'string' ? location : '',
+        steps: steps.map((s) => s.title),
+      });
+    },
+    /** Change a template's location or checklist, building on its latest edit here. Its other fields have the usual node verbs. */
+    patchTemplate(id: string, patch: (current: TaskDefaults) => Partial<Pick<TaskDefaults, 'location' | 'steps'>>): Promise<void> {
+      // one after the other: the bag is replaced whole, so each edit has to start from the last one's
+      const done = templateEdits.then(async () => {
+        const node = (await allNodes()).find((n) => n.id === id && n.deleted_at === null);
+        if (!node) return;
+        await run('node.set_attributes', { id, attributes: withTaskDefaults(node.attributes, patch(readTaskDefaults(node.attributes))) });
+      });
+      templateEdits = done.catch(() => undefined);
+      return done;
+    },
+    /**
+     * Make a task from a template, last in the project (or milestone). What the
+     * template leaves blank the project's own task defaults fill, as for any new task.
+     */
+    async addFromTemplate(templateId: string, parentId: string): Promise<string> {
+      const nodes = await allNodes();
+      const node = nodes.find((n) => n.id === templateId && n.node_type === 'template' && n.deleted_at === null);
+      if (!node) throw new Error('That template is no longer here.');
+      const t = readTaskTemplate(node);
+      return this.createTask({
+        parentId,
+        title: t.title,
+        sortOrder: lastOrder(nodes, (n) => n.parent_id === parentId),
+        ...(t.estimateMinutes !== null ? { estimateMinutes: t.estimateMinutes } : {}),
+        description: t.description,
+        attributes: t.location ? { location: t.location } : {},
+        steps: t.steps,
+        templateId,
+      });
     },
     /**
      * Copy checklist steps and saved free-flow positions when duplicating a roadmap

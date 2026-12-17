@@ -112,6 +112,39 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     expect(backstops).toContainEqual({ userId: ids.user, trigger: 'task_created', nodeId: ids.task });
   });
 
+  it('numbers tasks and templates, and gives a template’s tasks its number', async () => {
+    const ids = await seedTree(); // its one task is #1
+    const template = randomUUID();
+    const [made, plain, unknown] = [randomUUID(), randomUUID(), randomUUID()];
+    const res = await results(
+      [
+        cmd('node.create', { id: template, node_type: 'template', title: 'Weekly report', sort_order: 'a0', attributes: { task_defaults: { steps: ['Draft'] } } }),
+        cmd('node.create', { id: made, node_type: 'task', title: 'Weekly report', sort_order: 'a1', parent_id: ids.project, template_id: template }),
+        cmd('node.create', { id: plain, node_type: 'task', title: 'Other', sort_order: 'a2', parent_id: ids.project }),
+        cmd('node.create', { id: unknown, node_type: 'task', title: 'Lost', sort_order: 'a3', parent_id: ids.project, template_id: randomUUID() }),
+      ],
+      ids.user,
+    );
+    expect(res.map((r) => r.result)).toEqual(['applied', 'applied', 'applied', 'applied']);
+    const rows = await sql<{ id: string; ref_number: number; template_id: string | null; template_number: number | null }[]>`
+      SELECT id, ref_number, template_id, template_number FROM nodes WHERE user_id = ${ids.user} AND node_type IN ('task', 'template')`;
+    const of = (id: string) => rows.find((r) => r.id === id);
+    expect(of(ids.task)).toMatchObject({ ref_number: 1, template_number: null });
+    expect(of(template)).toMatchObject({ ref_number: 1 });
+    expect(of(made)).toMatchObject({ ref_number: 2, template_id: template, template_number: 1 });
+    expect(of(plain)).toMatchObject({ ref_number: 3, template_number: null });
+    expect(of(unknown)).toMatchObject({ ref_number: 4, template_id: null, template_number: null });
+    // the numbers are the database's: a client cannot name one, nor make a task a template
+    const refused = await results(
+      [
+        cmd('node.create', { id: randomUUID(), node_type: 'task', title: 'x', sort_order: 'a4', parent_id: ids.project, ref_number: 99 }),
+        cmd('node.retype', { id: plain, node_type: 'template' }),
+      ],
+      ids.user,
+    );
+    expect(refused.map((r) => r.result)).toEqual(['rejected', 'rejected']);
+  });
+
   it('I1 hierarchy: a task created under a vision is rejected E_HIERARCHY', async () => {
     const ids = await seedTree();
     const [r] = await results(

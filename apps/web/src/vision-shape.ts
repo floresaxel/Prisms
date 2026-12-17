@@ -323,6 +323,7 @@ const PLURAL: Record<NodeType, string> = {
     return tr('Tasks');
   },
   activity: 'Activities',
+  template: 'Templates',
 };
 const SINGULAR: Record<NodeType, string> = {
   get vision() {
@@ -341,6 +342,7 @@ const SINGULAR: Record<NodeType, string> = {
     return tr('Task');
   },
   activity: 'Activity',
+  template: 'Template',
 };
 const TYPE_ORDER: readonly NodeType[] = ['vision', 'roadmap', 'project', 'milestone', 'task', 'activity'];
 

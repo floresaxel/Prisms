@@ -73,6 +73,8 @@ export const nodeCreateSchema = z.strictObject({
   due_date: isoDateSchema.nullable().optional(),
   estimate_minutes: z.number().int().positive().nullable().optional(),
   attributes: boundedJsonObjectSchema.optional(),
+  /** The template a task is made from: its number becomes part of the task's ID. */
+  template_id: uuidSchema.optional(),
 });
 
 export const nodeRenameSchema = z.strictObject({ id: uuidSchema, title: titleSchema });

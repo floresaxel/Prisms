@@ -92,6 +92,8 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           estimate_minutes: p['estimate_minutes'] ?? null,
           habit_id: p['habit_id'] ?? null,
           attributes: j(p['attributes'] ?? {}),
+          // its number comes from the server; which template it is from is known now
+          ...(p['template_id'] !== undefined ? { template_id: p['template_id'] } : {}),
         }),
       ];
     case 'node.rename':

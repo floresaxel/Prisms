@@ -26,7 +26,7 @@ export const TASK_DEFAULT_LIMITS = {
   description: 20_000,
   location: 200,
   stepTitle: 500,
-  steps: 30,
+  steps: 100,
   /** 1000 hours — a default, not a project budget. */
   estimateMinutes: 60_000,
 } as const;

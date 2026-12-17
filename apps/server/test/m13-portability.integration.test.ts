@@ -159,6 +159,45 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     expect(await nodeCount(ids.user)).toBe(4);
   });
 
+  it('task IDs come back as they were, and a number taken meanwhile never stops an import', async () => {
+    const ids = await seedUser(); // its one task is #1
+    const [template, made] = [randomUUID(), randomUUID()];
+    await apply(ids.user, [
+      cmd('node.create', { id: template, node_type: 'template', title: 'Weekly', sort_order: 'a0' }),
+      cmd('node.create', { id: made, node_type: 'task', title: 'Weekly', sort_order: 'a1', parent_id: ids.p, template_id: template }),
+    ]);
+    const manifest = await runBackupSnapshot(db, ids.user, clock);
+    // the task is listed before its template: the template still has to land first
+    manifest.tables['nodes'] = [...manifest.tables['nodes']!].sort((a, b) => Number(a['node_type'] === 'template') - Number(b['node_type'] === 'template'));
+    const refs = async () =>
+      Object.fromEntries((await sql<{ id: string; ref_number: number | null; template_number: number | null }[]>`SELECT id, ref_number, template_number FROM nodes WHERE user_id = ${ids.user}`).map((r) => [r.id, [r.ref_number, r.template_number]]));
+    const before = await refs();
+    expect(before[made]).toEqual([2, 1]);
+    await wipe(ids.user);
+    expect((await runImportRestore(db, ids.user, manifest, clock)).ok).toBe(true);
+    expect(await refs()).toEqual(before);
+
+    // brought into an account that already has a T1 and a #1: both are numbered anew, together
+    await wipe(ids.user);
+    await sql`DELETE FROM ref_counters WHERE user_id = ${ids.user}`;
+    const other = randomUUID();
+    await apply(ids.user, [
+      cmd('node.create', { id: other, node_type: 'template', title: 'Mine', sort_order: 'a0' }),
+      cmd('node.create', { id: randomUUID(), node_type: 'activity', title: 'Mine', sort_order: 'a0' }),
+      cmd('node.create', { id: randomUUID(), node_type: 'activity', title: 'Mine too', sort_order: 'a0' }),
+    ]);
+    expect((await runImportRestore(db, ids.user, manifest, clock)).ok).toBe(true);
+    const after = await refs();
+    expect(after[template]).toEqual([2, null]);
+    expect(after[made]![1]).toBe(2); // its template's new number, not the old one
+    expect(new Set([after[ids.t]![0], after[made]![0]])).toEqual(new Set([3, 4]));
+
+    // the same rows again, newer: they overwrite the rows here but not the numbers, which would clash
+    const newer = { ...manifest, tables: { ...manifest.tables, nodes: manifest.tables['nodes']!.map((r) => ({ ...r, hlc: 'ffffffffffff-0000-later' })) } };
+    expect((await runImportRestore(db, ids.user, newer, clock)).ok).toBe(true);
+    expect(await refs()).toEqual(after);
+  });
+
   it('a newer local row is kept over an older imported one (LWW, deterministic)', async () => {
     const ids = await seedUser();
     const manifest = await runBackupSnapshot(db, ids.user, clock);

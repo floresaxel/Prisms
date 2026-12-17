@@ -81,7 +81,10 @@ const RESTORE_ORDER = [
   'tag_answers',
 ] as const;
 
-/** Order `nodes` so a parent always precedes its children (self-FK parent_id). */
+/**
+ * Order `nodes` so a parent always precedes its children (self-FK parent_id).
+ * Templates come first: a task's template number is read off its template.
+ */
 function nodesParentFirst(rows: Row[]): Row[] {
   const byId = new Map<string, Row>();
   for (const r of rows) if (typeof r['id'] === 'string') byId.set(r['id'] as string, r);
@@ -98,6 +101,7 @@ function nodesParentFirst(rows: Row[]): Row[] {
     done.add(id);
     out.push(r);
   };
+  for (const r of rows) if (r['node_type'] === 'template') visit(r);
   for (const r of rows) visit(r);
   return out;
 }
@@ -117,9 +121,10 @@ function toValues(row: Row, cols: Record<string, PgColumn>, userId: string, impo
   return v;
 }
 
+/** What an import may overwrite: not the id, nor the numbers in a task's ID (given once, migration 0030). */
 const setExceptId = (v: Row): Row => {
-  const { id: _id, ...rest } = v;
-  void _id;
+  const { id: _id, ref_number: _ref, template_number: _template, ...rest } = v;
+  void [_id, _ref, _template];
   return rest;
 };
 

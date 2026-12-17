@@ -90,7 +90,7 @@ function sampleLog(): DayLogEntries {
     ...base, id, parent_id: null, node_type: 'task' as const, title, description: '', sort_order: 'a0',
     start_date: null, due_date: null, estimate_minutes: null, completed_at,
     completion_disposition: completed_at ? (disposition ?? 'completed') : null,
-    completed_in_block_id: null, habit_id: null, attributes: {},
+    completed_in_block_id: null, ref_number: null, template_id: null, template_number: null, habit_id: null, attributes: {},
   });
   const block = (id: string, task_id: string, starts_at: string, ends_at: string) => ({
     ...base, id, task_id, starts_at, ends_at, anchor_type: 'none' as const, rrule: null,

@@ -73,6 +73,7 @@ import {
   MAX_TITLE_LENGTH,
   outgoingEdges,
   sortOrderBetween,
+  taskRef,
   taskStatus,
   wouldCreateCycle,
   type Edge,
@@ -762,6 +763,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   }
 
   const isHabitTask = isTask && node.habit_id !== null;
+  const ref = taskRef(node);
   return (
     <div ref={pinned} className={`px-td-body${done ? ' px-td-body--done' : ''}`} data-testid="td-dialog" data-task={node.id}>
       <div className="px-td-kicker">
@@ -790,6 +792,9 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
         {done && <span className="px-tag px-tag--green" data-testid="td-status"><Ic name="check" />{node.completion_disposition === 'obsolete' ? 'obsolete' : 'done'}</span>}
         {status === 'blocked' && <span className="px-tag px-tag--red" data-testid="td-status"><Ic name="alert" />blocked</span>}
         <span className="px-td-kicker-acts">
+          <span className="px-ref" data-testid="td-ref" title={ref ? tr('Task ID') : 'Numbered once it syncs'}>
+            {ref ?? '#–'}
+          </span>
           <button
             type="button"
             className={universallyPinned ? 'px-td-pin px-td-pin--on' : 'px-td-pin'}
@@ -1344,7 +1349,7 @@ function LocationField({ node, commands, run, onRemove }: FieldProps & { onRemov
     void run(() => commands.setNodeAttributes(node.id, next));
   }
   return (
-    <Token icon="pin" name="Location" variant="location" htmlFor="td-location" removeId="td-location-remove" onRemove={onRemove}>
+    <Token icon="needle" name="Location" variant="location" htmlFor="td-location" removeId="td-location-remove" onRemove={onRemove}>
       <input
         id="td-location"
         className="px-td-in"

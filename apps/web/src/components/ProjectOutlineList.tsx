@@ -13,6 +13,8 @@
  * Read-only: a click on a project's row drops its tasks open under it (and shuts
  * them again); its title text opens its details card (onSelect); a task's name
  * opens the task's card; a roadmap opens it on Plan › Roadmap (onOpenRoadmap).
+ * With `templating`, a task's row can keep it as a template, and a project can add
+ * a task from one.
  */
 import { Fragment, useState, type ReactNode } from 'react';
 
@@ -40,6 +42,7 @@ import { ProjectEmblem } from './ProjectEmblem';
 import { Term } from './Term';
 import { SlideOpen } from './SlideOpen';
 import { TaskOpenLink } from './TaskDetail';
+import { AddFromTemplate, SaveAsTemplate, type TemplateTools } from './TaskTemplates';
 import { VisionMark } from './VisionMark';
 import { tr } from '../terms';
 
@@ -105,69 +108,98 @@ const STATUS: Record<TaskStatus, { label: string; tone: string }> = {
 const liveEnds = (ctx: FactContext, ids: readonly string[]) => ids.map((id) => ctx.tree.byId.get(id)).filter((n): n is Node => n !== undefined);
 
 /** The tasks a project holds, dropped open under its row. */
-function ProjectTasks({ tree, project, todayDate, facts }: { tree: TreeIndex; project: ProjectOverview; todayDate: string; facts: TaskFacts }) {
+function ProjectTasks({
+  tree,
+  project,
+  todayDate,
+  facts,
+  templating,
+}: {
+  tree: TreeIndex;
+  project: ProjectOverview;
+  todayDate: string;
+  facts: TaskFacts;
+  templating?: TemplateTools;
+}) {
   const tasks = tasksOf(tree, project.id);
+  // a finished project takes no new tasks until it is reopened
+  const foot = templating && project.standing !== 'done' && (
+    <div className="px-pj-tasks-foot">
+      <AddFromTemplate tools={templating} projectId={project.id} testId={`pj-tpl-add-to-${project.id}`} />
+    </div>
+  );
   if (tasks.length === 0) {
     return (
-      <p className="px-pj-tasks-empty" data-testid={`pj-tasks-${project.id}`}>
-        {tr('No tasks yet.')}
-      </p>
+      <>
+        <p className="px-pj-tasks-empty" data-testid={`pj-tasks-${project.id}`}>
+          {tr('No tasks yet.')}
+        </p>
+        {foot}
+      </>
     );
   }
   const { ctx, now, loggedMinutes } = facts;
   return (
-    <ul className="px-pj-tasks" data-testid={`pj-tasks-${project.id}`}>
-      {tasks.map((t) => {
-        const done = t.completed_at !== null;
-        const status = STATUS[taskStatus(t, ctx, now)];
-        const logged = Math.round(loggedMinutes.get(t.id) ?? 0);
-        const estimate = t.estimate_minutes !== null && t.estimate_minutes > 0 ? t.estimate_minutes : null;
-        // waits on: what has to finish first and has not yet; unlocks: what waits on this
-        const waits = liveEnds(ctx, incomingEdges(ctx.edgeIndex, t.id).map((e) => e.predecessor_id)).filter((n) => n.completed_at === null);
-        const unlocks = liveEnds(ctx, outgoingEdges(ctx.edgeIndex, t.id).map((e) => e.successor_id));
-        const late = !done && t.due_date !== null && t.due_date < todayDate;
-        return (
-          <li key={t.id} className={`px-pj-task${done ? ' px-pj-task--done' : ''}`} data-testid={`pj-task-${t.id}`}>
-            <span className="px-pj-task-mark" aria-label={done ? 'Done' : 'Open'}>
-              {done && <Ic name="check" />}
-            </span>
-            <span className="px-pj-task-name" title={t.title || undefined}>
-              <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
-                {t.title || tr('Untitled task')}
-              </TaskOpenLink>
-            </span>
-            <span className="px-pj-task-c">
-              <span className={`px-pj-pill px-pj-pill--${status.tone}`} data-testid={`pj-task-state-${t.id}`}>
-                {status.label}
+    <>
+      <ul className={`px-pj-tasks${templating ? ' px-pj-tasks--tpl' : ''}`} data-testid={`pj-tasks-${project.id}`}>
+        {tasks.map((t) => {
+          const done = t.completed_at !== null;
+          const status = STATUS[taskStatus(t, ctx, now)];
+          const logged = Math.round(loggedMinutes.get(t.id) ?? 0);
+          const estimate = t.estimate_minutes !== null && t.estimate_minutes > 0 ? t.estimate_minutes : null;
+          // waits on: what has to finish first and has not yet; unlocks: what waits on this
+          const waits = liveEnds(ctx, incomingEdges(ctx.edgeIndex, t.id).map((e) => e.predecessor_id)).filter((n) => n.completed_at === null);
+          const unlocks = liveEnds(ctx, outgoingEdges(ctx.edgeIndex, t.id).map((e) => e.successor_id));
+          const late = !done && t.due_date !== null && t.due_date < todayDate;
+          return (
+            <li key={t.id} className={`px-pj-task${done ? ' px-pj-task--done' : ''}`} data-testid={`pj-task-${t.id}`}>
+              <span className="px-pj-task-mark" aria-label={done ? 'Done' : 'Open'}>
+                {done && <Ic name="check" />}
               </span>
-            </span>
-            <span className="px-pj-task-c px-pj-num" data-testid={`pj-task-logged-${t.id}`} title={estimate ? 'Logged / estimated' : 'Logged'}>
-              <span>
-                {logged > 0 ? shortMinutes(logged) : '–'}
-                {estimate !== null && <span className="px-pj-faint"> / {shortMinutes(estimate)}</span>}
+              <span className="px-pj-task-name" title={t.title || undefined}>
+                <TaskOpenLink taskId={t.id} className="px-pj-task-t" testId={`pj-task-open-${t.id}`}>
+                  {t.title || tr('Untitled task')}
+                </TaskOpenLink>
               </span>
-            </span>
-            <span className={`px-pj-task-c px-pj-num${late ? ' px-due--past' : ''}`} data-testid={`pj-task-due-${t.id}`} title="Due">
-              {t.due_date ? formatShortDate(t.due_date) : <span className="px-pj-faint">–</span>}
-            </span>
-            <span className="px-pj-task-c px-pj-task-links" data-testid={`pj-task-links-${t.id}`}>
-              {waits.length > 0 && (
-                <span className="px-pj-meta px-pj-meta--warn" title={`Waits on ${waits.map((n) => n.title).join(', ')}`}>
-                  <Ic name="lock" />
-                  <Term of={(t) => t.pd.waitsFor} /> {waits.length}
+              <span className="px-pj-task-c">
+                <span className={`px-pj-pill px-pj-pill--${status.tone}`} data-testid={`pj-task-state-${t.id}`}>
+                  {status.label}
+                </span>
+              </span>
+              <span className="px-pj-task-c px-pj-num" data-testid={`pj-task-logged-${t.id}`} title={estimate ? 'Logged / estimated' : 'Logged'}>
+                <span>
+                  {logged > 0 ? shortMinutes(logged) : '–'}
+                  {estimate !== null && <span className="px-pj-faint"> / {shortMinutes(estimate)}</span>}
+                </span>
+              </span>
+              <span className={`px-pj-task-c px-pj-num${late ? ' px-due--past' : ''}`} data-testid={`pj-task-due-${t.id}`} title="Due">
+                {t.due_date ? formatShortDate(t.due_date) : <span className="px-pj-faint">–</span>}
+              </span>
+              <span className="px-pj-task-c px-pj-task-links" data-testid={`pj-task-links-${t.id}`}>
+                {waits.length > 0 && (
+                  <span className="px-pj-meta px-pj-meta--warn" title={`Waits on ${waits.map((n) => n.title).join(', ')}`}>
+                    <Ic name="lock" />
+                    <Term of={(t) => t.pd.waitsFor} /> {waits.length}
+                  </span>
+                )}
+                {unlocks.length > 0 && (
+                  <span className="px-pj-meta" title={`Unlocks ${unlocks.map((n) => n.title).join(', ')}`}>
+                    <Ic name="net" />
+                    <Term of={(t) => t.pd.unlocks} /> {unlocks.length}
+                  </span>
+                )}
+              </span>
+              {templating && (
+                <span className="px-pj-task-c">
+                  <SaveAsTemplate tools={templating} taskId={t.id} title={t.title} />
                 </span>
               )}
-              {unlocks.length > 0 && (
-                <span className="px-pj-meta" title={`Unlocks ${unlocks.map((n) => n.title).join(', ')}`}>
-                  <Ic name="net" />
-                  <Term of={(t) => t.pd.unlocks} /> {unlocks.length}
-                </span>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {foot}
+    </>
   );
 }
 
@@ -237,6 +269,7 @@ export function ProjectOutline({
   nodes,
   todayDate,
   facts,
+  templating,
   selectedId,
   onSelect,
   onOpenRoadmap,
@@ -255,6 +288,7 @@ export function ProjectOutline({
   todayDate: string;
   /** What each task's row reads: its state, time logged and links. */
   facts: TaskFacts;
+  templating?: TemplateTools;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onOpenRoadmap?: (id: string) => void;
@@ -292,7 +326,7 @@ export function ProjectOutline({
           </small>
         </div>
         <SlideOpen open={isOpen} id={`pj-ol-tasks-${p.id}`} className="px-pj-ol-drop">
-          <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} />
+          <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} templating={templating} />
         </SlideOpen>
       </li>
     );
@@ -387,6 +421,7 @@ export function ProjectList({
   nodes,
   todayDate,
   facts,
+  templating,
   selectedId,
   onSelect,
 }: {
@@ -397,6 +432,7 @@ export function ProjectList({
   todayDate: string;
   /** What each task's row reads: its state, time logged and links. */
   facts: TaskFacts;
+  templating?: TemplateTools;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -508,7 +544,7 @@ export function ProjectList({
                   <tr className="px-pj-tr-x">
                     <td colSpan={9}>
                       <SlideOpen open={isOpen} id={`pj-tbl-tasks-${p.id}`} className="px-pj-tbl-drop">
-                        <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} />
+                        <ProjectTasks tree={nodes} project={p} todayDate={todayDate} facts={facts} templating={templating} />
                       </SlideOpen>
                     </td>
                   </tr>

@@ -14,6 +14,10 @@
  * across on a switch (the filter row rides inside the panel, so it blurs with
  * it); clicking a project anywhere opens its details card — the same centred
  * card a task opens — where every part of the project can be edited.
+ *
+ * Task templates live here and nowhere else (components/TaskTemplates.tsx): the
+ * Templates button opens them all to edit; Outline, List and a project's details
+ * keep a task as one, and add a task from one.
  */
 import { useEffect, useMemo, useState } from 'react';
 
@@ -29,6 +33,7 @@ import {
 import {
   Ic,
   Skeleton,
+  taskTemplatesOf,
   useCommands,
   useDecisionBoards,
   useDependencyEdges,
@@ -54,6 +59,7 @@ import { ProjectGallery, type GalleryGroupMode } from '../components/ProjectGall
 import { ProjectList, ProjectOutline } from '../components/ProjectOutlineList';
 import { ProjectTimeline } from '../components/ProjectTimeline';
 import { useRunningTaskIds } from '../components/RunningDot';
+import { TaskTemplatesDialog, type TemplateTools } from '../components/TaskTemplates';
 import { VisionMark } from '../components/VisionMark';
 import { buildProjectsPortfolio, filterProjects, type ProjectStanding } from '../projects-model';
 import { decisionArchiveGroups } from '../archive-lists';
@@ -191,6 +197,20 @@ export function Projects({
   const [defaultRoadmapId, setDefaultRoadmapId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Task templates: the dialog (and which one it opens on), and what the views use
+  const templates = useMemo(() => taskTemplatesOf(tree), [tree]);
+  const [managing, setManaging] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
+  const templating = useMemo<TemplateTools>(
+    () => ({
+      templates,
+      add: (templateId, projectId) => commands.addFromTemplate(templateId, projectId),
+      save: (taskId) => commands.saveTaskAsTemplate(taskId),
+      manage: (id) => setManaging({ open: true, id: id ?? null }),
+    }),
+    [templates, commands],
+  );
+  const openProjects = useMemo(() => portfolio.projects.filter((p) => p.standing !== 'done'), [portfolio.projects]);
+
   const openCreate = (roadmapId?: string | null) => {
     setDefaultRoadmapId(roadmapId ?? null);
     setCreating(true);
@@ -256,6 +276,9 @@ export function Projects({
           </span>
         )}
         <PageActions>
+          <button type="button" className="px-btn" data-testid="pj-templates-btn" aria-haspopup="dialog" onClick={() => templating.manage()}>
+            <Ic name="layers" /> {tr('Task templates')}
+          </button>
           <button
             type="button"
             className="px-btn px-btn--primary"
@@ -481,6 +504,7 @@ export function Projects({
                 roadmaps={shown.roadmaps}
                 nodes={inArchive ? fullTree : tree}
                 facts={taskFacts}
+                templating={inArchive ? undefined : templating}
                 todayDate={todayDate}
                 selectedId={selected?.id ?? null}
                 onSelect={open}
@@ -493,6 +517,7 @@ export function Projects({
                 byId={shown.byId}
                 nodes={inArchive ? fullTree : tree}
                 facts={taskFacts}
+                templating={inArchive ? undefined : templating}
                 todayDate={todayDate}
                 selectedId={selected?.id ?? null}
                 onSelect={open}
@@ -512,6 +537,16 @@ export function Projects({
         onSelectProject={open}
         onClose={() => setSelectedId(null)}
         onNavigate={onNavigate}
+        templating={inArchive ? undefined : templating}
+      />
+
+      <TaskTemplatesDialog
+        open={managing.open}
+        startId={managing.id}
+        templates={templates}
+        projects={openProjects}
+        commands={commands}
+        onClose={() => setManaging((m) => ({ ...m, open: false }))}
       />
 
       <NewProjectDialog

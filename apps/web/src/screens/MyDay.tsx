@@ -1108,7 +1108,7 @@ const TodayPlan = memo(function TodayPlan({
 });
 
 /** Prism depth per layer of the plan (one prism per layer, vision outermost). */
-const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5 };
+const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5, template: 5 };
 const LAYER_LABEL: Record<NodeType, string> = {
   get vision() {
     return tr('Vision');
@@ -1126,6 +1126,7 @@ const LAYER_LABEL: Record<NodeType, string> = {
     return tr('Task');
   },
   activity: 'Activity',
+  template: 'Template',
 };
 
 /**
