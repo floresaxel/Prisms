@@ -45,6 +45,8 @@ export interface HabitDay {
   active: boolean;
   minutes: number;
   done: boolean;
+  /** When it was checked off for this day (`completed_at` of its earliest live completion); null when not checked off. */
+  checkedAt: string | null;
   /** 0…1: 1 when done, else the share of the day's target clocked. */
   progress: number;
 }
@@ -128,9 +130,11 @@ export function habitHistory(
 
   const taskIds = habitCountedTaskIds(habit, inputs.nodes);
   const perDay = minutesByDay(taskIds, inputs.entries, settings, nowMs);
-  const completed = new Set<IsoDate>();
+  const completed = new Map<IsoDate, string>();
   for (const c of inputs.completions) {
-    if (c.deleted_at === null && c.habit_id === habit.id) completed.add(c.occurrence_date);
+    if (c.deleted_at !== null || c.habit_id !== habit.id) continue;
+    const prev = completed.get(c.occurrence_date);
+    if (prev === undefined || isoToEpochMillis(c.completed_at) < isoToEpochMillis(prev)) completed.set(c.occurrence_date, c.completed_at);
   }
 
   // Quota habits over longer periods: the day each period's running total crossed the quota.
@@ -161,7 +165,7 @@ export function habitHistory(
       active &&
       (completed.has(date) || crossedOn.has(date) || (dailyTarget !== null && dailyTarget > 0 && minutes >= dailyTarget));
     const progress = done ? 1 : active && dailyTarget ? Math.min(1, minutes / dailyTarget) : 0;
-    days.push({ date, active, minutes, done, progress });
+    days.push({ date, active, minutes, done, checkedAt: active ? (completed.get(date) ?? null) : null, progress });
   }
 
   // Completion rate, per streak period.

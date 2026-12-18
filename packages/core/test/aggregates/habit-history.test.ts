@@ -64,6 +64,19 @@ describe('habitHistory', () => {
     expect(h.days.map((d) => d.done)).toEqual([true, true, false]);
     expect(h.stats.rate).toBe(1); // Jun 3 is today and pending
   });
+
+  it('checkedAt: the earliest live check-off of the day; null for a day met only by the clock', () => {
+    const habit = makeHabit({ id: idOf(53), vision_id: V, streak_mode: 'daily', daily_target_minutes: 20 });
+    const practice = makeNode({ id: idOf(61), node_type: 'task', habit_id: habit.id });
+    const entries = [entry(practice.id, at(2, 9), at(2, 9, 25))];
+    const completions = [
+      makeHabitCompletion({ id: idOf(71), habit_id: habit.id, occurrence_date: '2026-06-01', completed_at: at(1, 21, 40) }),
+      makeHabitCompletion({ id: idOf(72), habit_id: habit.id, occurrence_date: '2026-06-01', completed_at: at(1, 8, 5) }),
+      makeHabitCompletion({ id: idOf(73), habit_id: habit.id, occurrence_date: '2026-06-03', completed_at: at(3, 7), deleted_at: at(3, 8) }),
+    ];
+    const h = habitHistory(habit, { completions, nodes: [...nodes, practice], entries, settings: SETTINGS }, '2026-06-01', '2026-06-03', ms(3, 12));
+    expect(h.days.map((d) => d.checkedAt)).toEqual([at(1, 8, 5), null, null]);
+  });
 });
 
 describe('minutesByDay', () => {

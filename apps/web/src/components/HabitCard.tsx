@@ -10,6 +10,7 @@
  * inside the vision or project it counts.
  */
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 
 import { addDays, ancestorsOf, daysBetween, weekStart, type Instant, type IsoDate } from '@prisms/core';
 import { Ic, useCommands, useNodeTree, useRunningTimers, useWorklist, type CommandContext, type RunningTimer, type WorklistItem } from '@prisms/ui';
@@ -17,6 +18,7 @@ import { Ic, useCommands, useNodeTree, useRunningTimers, useWorklist, type Comma
 import { hm, isDailyMode, PERIOD_NOUN, PERIOD_THIS, weeksToNext, minutesBetween, type PeriodMark } from '../habit-board';
 import { Bar, Flame, HabitPent, KindTag, Ladder, LevelMark, type PentState } from './HabitMarks';
 import { useTimers } from './Timers';
+import { dayLabel, useCheckedLine, type CheckedLine } from './useCheckedAt';
 import type { BoardEntry } from './useHabitBoard';
 import { VisionMark } from './VisionMark';
 import { tr } from '../terms';
@@ -24,6 +26,8 @@ import { tr } from '../terms';
 const PER: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
 const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const weekdayOf = (d: IsoDate) => new Date(`${d}T12:00:00Z`).getUTCDay();
+/** Half the day tip's widest text, kept off the viewport's edges. */
+const TIP_HALF = 90;
 
 /** "today", "yesterday", "on Tuesday", or "on 3 Nov". */
 export function dayWord(d: IsoDate, today: IsoDate): string {
@@ -202,9 +206,26 @@ interface Slot {
   /** The day a click checks off (null: nothing to click). */
   day: IsoDate | null;
   title: string;
+  /** The hover tip: which day (week, month…), then when it was checked off or the time logged. */
+  tip: { head: string; lines: string[] };
 }
 
 const shortDay = (d: IsoDate) => WEEKDAY[weekdayOf(d)]!.slice(0, 2);
+
+/** "Week of 8 Dec", "December 2026", "Q4 2026", "2026". */
+function periodHead(mode: BoardEntry['mode'], start: IsoDate): string {
+  const at = new Date(`${start}T12:00:00Z`);
+  if (mode === 'weekly') return `Week of ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
+  if (mode === 'monthly') return at.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  if (mode === 'quarterly') return `Q${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1} ${start.slice(0, 4)}`;
+  return start.slice(0, 4);
+}
+
+/** "3h 20m logged", "1h 10m of 4h logged" (a target or a time goal), or "Nothing logged" for a timed habit. */
+function loggedLine(minutes: number, goal: number | null, timed: boolean): string | null {
+  if (minutes <= 0) return timed ? 'Nothing logged' : null;
+  return goal ? `${hm(minutes)} of ${hm(goal)} logged` : `${hm(minutes)} logged`;
+}
 
 /** A day met by the clock: a target reached, or a time goal crossed. */
 export function byClock(e: BoardEntry, date: IsoDate): boolean {
@@ -214,9 +235,11 @@ export function byClock(e: BoardEntry, date: IsoDate): boolean {
 }
 
 /** The last seven periods: days for a daily habit, weeks (months…) otherwise. */
-export function slotsOf(e: BoardEntry, today: IsoDate): Slot[] {
+export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine): Slot[] {
   const out: Slot[] = [];
   const clockOnly = e.kind === 'time';
+  const timed = clockOnly || e.target !== null;
+  const hint = (day: IsoDate | null, done: boolean) => (day ? [done ? 'Click to take it back' : 'Click to mark it done'] : []);
   if (isDailyMode(e.mode)) {
     for (let i = 6; i >= 0; i--) {
       const date = addDays(today, -i);
@@ -227,23 +250,45 @@ export function slotsOf(e: BoardEntry, today: IsoDate): Slot[] {
       const mark = e.marks.find((m) => m.start === date) ?? null;
       const state: PentState = !active ? 'none' : done ? 1 : cur ? e.progress : (day?.progress ?? 0);
       const clocked = done && byClock(e, date);
+      const click = active && !clockOnly && !clocked ? date : null;
+      const lines: string[] = [];
+      if (!active) lines.push('Before it started');
+      else {
+        lines.push(day?.checkedAt ? checkedLine(day.checkedAt, date) : done ? 'Met by the clock' : cur ? 'Not done yet' : 'Not done');
+        const logged = loggedLine(day?.minutes ?? 0, e.quota ?? e.target, timed);
+        if (logged) lines.push(logged);
+        lines.push(...hint(click, done));
+      }
       out.push({
         key: date,
         label: cur ? 'Today' : shortDay(date),
         current: cur,
         state,
         mark,
-        day: active && !clockOnly && !clocked ? date : null,
+        day: click,
         title: !active ? 'Before it started' : clocked ? 'Met by the clock' : done ? 'Done. Click to take it back' : clockOnly ? 'Met by the clock' : 'Mark it done',
+        tip: { head: cur ? `Today, ${dayLabel(date).replace(/^[^,]*, /, '')}` : dayLabel(date), lines },
       });
     }
     return out;
   }
   const marks = e.marks.slice(-7);
-  for (let i = 0; i < 7 - marks.length; i++) out.push({ key: `pad-${i}`, label: '', current: false, state: 'none', mark: null, day: null, title: 'Before it started' });
+  for (let i = 0; i < 7 - marks.length; i++) {
+    out.push({ key: `pad-${i}`, label: '', current: false, state: 'none', mark: null, day: null, title: 'Before it started', tip: { head: 'Earlier', lines: ['Before it started'] } });
+  }
   for (const m of marks) {
     const state: PentState = m.met ? 1 : m.current ? e.progress : m.progress;
     const clocked = m.met && (e.quota !== null || (m.doneOn !== null && byClock(e, m.doneOn)));
+    const click = clockOnly || clocked ? null : m.met ? m.doneOn : m.current ? today : m.end;
+    // the check-off that met it: on the day it was met, else the latest one inside it
+    const days = e.history.days.filter((d) => d.active && d.date >= m.start && d.date <= m.end);
+    const checked = days.find((d) => d.date === m.doneOn)?.checkedAt ?? [...days].reverse().find((d) => d.checkedAt)?.checkedAt ?? null;
+    const lines: string[] = [
+      checked ? checkedLine(checked, null) : m.met && m.doneOn ? `Met by the clock ${dayLabel(m.doneOn)}` : m.current ? 'Not done yet' : 'Not done',
+    ];
+    const logged = loggedLine(m.minutes, e.quota, timed);
+    if (logged) lines.push(logged);
+    lines.push(...hint(click, m.met));
     const label = m.current
       ? 'This'
       : e.mode === 'weekly'
@@ -259,8 +304,9 @@ export function slotsOf(e: BoardEntry, today: IsoDate): Slot[] {
       current: m.current,
       state,
       mark: m,
-      day: clockOnly || clocked ? null : m.met ? m.doneOn : m.current ? today : m.end,
+      day: click,
       title: clocked || clockOnly ? (m.met ? 'Met by the clock' : 'Met by the clock, never by a check-off') : m.met ? 'Done. Click to take it back' : 'Mark it done',
+      tip: { head: m.current ? `This ${PERIOD_NOUN[e.mode]}` : periodHead(e.mode, m.start), lines },
     });
   }
   return out;
@@ -268,8 +314,8 @@ export function slotsOf(e: BoardEntry, today: IsoDate): Slot[] {
 
 export interface CardActions {
   open: (id: string) => void;
-  /** Check off `day`, or take back what met the period it is in. */
-  togglePeriod: (e: BoardEntry, mark: PeriodMark | null, day: IsoDate, met: boolean) => void;
+  /** Check off `day`, or take back what met the period it is in. True when it asks first (a day other than today). */
+  togglePeriod: (e: BoardEntry, mark: PeriodMark | null, day: IsoDate, met: boolean) => boolean;
 }
 
 export function HabitCard({ entry: e, today, clock, selected, actions }: { entry: BoardEntry; today: IsoDate; clock: HabitClock; selected: boolean; actions: CardActions }) {
@@ -280,6 +326,28 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
   const curMark = e.marks.at(-1) ?? null;
   const currentByClock = e.met && (e.quota !== null || byClock(e, isDailyMode(e.mode) ? today : (curMark?.doneOn ?? today)));
   const stop = (ev: MouseEvent) => ev.stopPropagation();
+  const checkedLine = useCheckedLine();
+  const slots = skill ? [] : slotsOf(e, today, checkedLine);
+  // the hovered (or focused) period: kept by key so its tip follows a click that changes it
+  const [tip, setTip] = useState<{ key: string; x: number; y: number; below: boolean } | null>(null);
+  useEffect(() => {
+    if (!tip) return;
+    const hide = () => setTip(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [tip]);
+  const showTip = (key: string) => (ev: { currentTarget: HTMLElement }) => {
+    const box = ev.currentTarget.getBoundingClientRect();
+    const below = box.top < 80;
+    const x = Math.min(window.innerWidth - TIP_HALF, Math.max(TIP_HALF, box.left + box.width / 2));
+    setTip({ key, x, y: below ? box.bottom : box.top, below });
+  };
+  const hideTip = () => setTip(null);
+  const tipSlot = tip ? slots.find((s) => s.key === tip.key) : undefined;
 
   const markPill = (
     <button
@@ -335,33 +403,49 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
         </div>
       ) : (
         <div className="px-hb-strip" role="group" aria-label={`Last ${PERIOD_NOUN[e.mode]}s`}>
-          {slotsOf(e, today).map((s) => (
-            <div key={s.key} className={s.current ? 'px-hb-strip-cur' : undefined}>
-              {s.day ? (
-                <button
-                  type="button"
-                  className="px-hb-hk"
-                  title={s.title}
-                  aria-label={`${s.label || 'Earlier'}: ${s.title}`}
-                  aria-pressed={s.state === 1}
-                  data-testid={`habit-day-${id}-${s.key}`}
-                  onClick={(ev) => {
-                    stop(ev);
-                    actions.togglePeriod(e, s.mark, s.day!, s.state === 1);
-                  }}
-                >
-                  <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
-                </button>
-              ) : (
-                <span className="px-hb-hk" title={s.title}>
-                  <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
-                </span>
-              )}
-              <span>{s.label}</span>
-            </div>
-          ))}
+          {slots.map((s) => {
+            const label = `${s.tip.head}: ${s.tip.lines.join(', ')}`;
+            const hover = { onMouseEnter: showTip(s.key), onMouseLeave: hideTip, onFocus: showTip(s.key), onBlur: hideTip };
+            return (
+              <div key={s.key} className={s.current ? 'px-hb-strip-cur' : undefined}>
+                {s.day ? (
+                  <button
+                    type="button"
+                    className="px-hb-hk"
+                    aria-label={label}
+                    aria-pressed={s.state === 1}
+                    data-testid={`habit-day-${id}-${s.key}`}
+                    {...hover}
+                    onClick={(ev) => {
+                      stop(ev);
+                      // the confirm covers the page: its tip would float over it
+                      if (actions.togglePeriod(e, s.mark, s.day!, s.state === 1)) hideTip();
+                    }}
+                  >
+                    <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
+                  </button>
+                ) : (
+                  <span className="px-hb-hk" role="img" aria-label={label} data-testid={`habit-day-${id}-${s.key}`} {...hover}>
+                    <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
+                  </span>
+                )}
+                <span>{s.label}</span>
+              </div>
+            );
+          })}
         </div>
       )}
+      {tip &&
+        tipSlot &&
+        createPortal(
+          <div className={`px-hr-tip${tip.below ? ' px-hr-tip--below' : ''}`} role="tooltip" style={{ left: tip.x, top: tip.y }} data-testid={`habit-day-tip-${id}`}>
+            <b>{tipSlot.tip.head}</b>
+            {tipSlot.tip.lines.map((l) => (
+              <span key={l}>{l}</span>
+            ))}
+          </div>,
+          document.body,
+        )}
       <div className="px-hb-foot">
         <div className="px-hb-now">
           <span data-testid={e.quota !== null ? `quota-${id}` : `habit-now-${id}`}>{e.met ? <b>{nowText(e, today)}</b> : nowText(e, today)}</span>

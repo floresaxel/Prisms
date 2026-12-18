@@ -14,6 +14,7 @@ import { addDays, periodStart, weekStart, type IsoDate } from '@prisms/core';
 
 import { formatMinutes } from '../format';
 import { isDailyMode, PERIOD_NOUN } from '../habit-board';
+import { dayLabel, useCheckedLine } from './useCheckedAt';
 import type { BoardEntry } from './useHabitBoard';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -29,10 +30,6 @@ function levelOf(progress: number): number {
   if (progress > 2 / 3) return 3;
   if (progress > 1 / 3) return 2;
   return 1;
-}
-
-export function dayLabel(date: IsoDate): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 interface Cell {
@@ -95,6 +92,7 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
 
   const first = addDays(weekStart(today), -7 * (weeks - 1));
   const editing = !!(onToggle && pick && pick.kind !== 'time');
+  const checkedLine = useCheckedLine();
 
   const cells = useMemo(() => {
     const out = new Map<IsoDate, Cell>();
@@ -112,7 +110,7 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
           lines.push('Not started yet');
         } else if (day.done) {
           level = 4;
-          lines.push(byClock ? 'Done by the clock' : 'Done');
+          lines.push(day.checkedAt ? checkedLine(day.checkedAt, day.date) : byClock ? 'Done by the clock' : 'Done');
         } else if (!isDailyMode(pick.mode) && metPeriods.has(periodStart(day.date, pick.mode))) {
           kind = 'covered';
           lines.push(`Met earlier that ${noun}`);
@@ -154,7 +152,7 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
       out.set(d, { date: d, kind: 'level', level: levelOf(c.sum / c.n), lines, editable: false, done: c.done === c.n });
     }
     return out;
-  }, [pick, entries, first, today, totalMinutesByDay, editing]);
+  }, [pick, entries, first, today, totalMinutesByDay, editing, checkedLine]);
 
   const gap = weeks <= 5 ? 4 : weeks <= 27 ? 3 : 2;
   const fit = width > 0 ? Math.floor((width - DAY_LABEL_W - 6 - gap * (weeks - 1)) / weeks) : maxCell;
