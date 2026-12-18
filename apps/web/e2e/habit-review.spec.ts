@@ -187,6 +187,7 @@ test('Habits & Skills: consistency map, metrics by range, a one-click fix, undo 
   await expect(mark).toHaveText('Done');
   await mark.click();
   await expect(mark).toHaveText('Mark done');
+  await expect(page.getByTestId('habit-undo-dialog')).toHaveCount(0); // today's take-back asks nothing
   // and fix a missed day from the card's strip
   await page.getByTestId(`habit-day-${ids.read}-${localDate(noon(4))}`).click();
   await expect(page.getByTestId(`habit-day-${ids.read}-${localDate(noon(4))}`)).toHaveAttribute('aria-pressed', 'true');
@@ -198,6 +199,20 @@ test('Habits & Skills: consistency map, metrics by range, a one-click fix, undo 
     await expect
       .poll(async () => (await db`SELECT id FROM habit_completions WHERE habit_id = ${ids.read} AND occurrence_date = ${localDate(noon(4))} AND deleted_at IS NULL`).length, { timeout: 40_000 })
       .toBe(1);
+
+    // taking back a day before today asks first: Cancel keeps it, Take it back removes it
+    const past = page.getByTestId(`habit-day-${ids.read}-${localDate(noon(4))}`);
+    await past.click();
+    await expect(page.getByTestId('habit-undo-dialog')).toBeVisible();
+    await page.getByTestId('habit-undo-cancel').click();
+    await expect(page.getByTestId('habit-undo-dialog')).toHaveCount(0);
+    await expect(past).toHaveAttribute('aria-pressed', 'true');
+    await past.click();
+    await page.getByTestId('habit-undo-confirm').click();
+    await expect(past).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(async () => (await db`SELECT id FROM habit_completions WHERE habit_id = ${ids.read} AND occurrence_date = ${localDate(noon(4))} AND deleted_at IS NULL`).length, { timeout: 40_000 })
+      .toBe(0);
   } finally {
     await db.end();
   }

@@ -314,8 +314,8 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
 
 export interface CardActions {
   open: (id: string) => void;
-  /** Check off `day`, or take back what met the period it is in. */
-  togglePeriod: (e: BoardEntry, mark: PeriodMark | null, day: IsoDate, met: boolean) => void;
+  /** Check off `day`, or take back what met the period it is in. True when it asks first (a day other than today). */
+  togglePeriod: (e: BoardEntry, mark: PeriodMark | null, day: IsoDate, met: boolean) => boolean;
 }
 
 export function HabitCard({ entry: e, today, clock, selected, actions }: { entry: BoardEntry; today: IsoDate; clock: HabitClock; selected: boolean; actions: CardActions }) {
@@ -418,7 +418,8 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
                     {...hover}
                     onClick={(ev) => {
                       stop(ev);
-                      actions.togglePeriod(e, s.mark, s.day!, s.state === 1);
+                      // the confirm covers the page: its tip would float over it
+                      if (actions.togglePeriod(e, s.mark, s.day!, s.state === 1)) hideTip();
                     }}
                   >
                     <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />

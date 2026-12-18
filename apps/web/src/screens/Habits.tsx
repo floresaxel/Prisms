@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { asEpochMillis, type Instant, type IsoDate } from '@prisms/core';
-import { Ic, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
+import { Ic, Modal, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
 
 import { HabitCard, useHabitClock, type CardActions } from '../components/HabitCard';
 import { HabitComposer, KIND_ICON, TEMPLATES, type ComposerOpen, type CreateHabitInput } from '../components/HabitComposer';
@@ -18,6 +18,7 @@ import { HabitMap } from '../components/HabitMap';
 import { Delta, Flame, HabitPent, KIND_LABEL, Sparkline } from '../components/HabitMarks';
 import { HabitSheet } from '../components/HabitSheet';
 import { PageActions, PageHead } from '../components/PageHead';
+import { dayLabel, useCheckedLine } from '../components/useCheckedAt';
 import { mapWeeksFor, useHabitBoard, type BoardEntry } from '../components/useHabitBoard';
 import { VisionMark } from '../components/VisionMark';
 import { attention, BOARD_RANGES, hm, PERIOD_NOUN, rruleFor, type Attention, type BoardRange } from '../habit-board';
@@ -108,19 +109,37 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
     return () => document.removeEventListener('pointerdown', away);
   }, [newMenu]);
 
-  /** Check off `day`; or, when the period is met, take back every check-off that met it (not what the clock met). */
+  const checkedLine = useCheckedLine();
+  /** A take-back that reaches a day other than today, waiting for a yes. */
+  const [askUndo, setAskUndo] = useState<{ entry: BoardEntry; days: IsoDate[] } | null>(null);
+  const uncheck = useCallback(
+    (e: BoardEntry, days: readonly IsoDate[]) => {
+      for (const d of days) void commands.uncheckHabit({ habitId: e.id, occurrenceDate: d });
+    },
+    [commands],
+  );
+  /**
+   * Check off `day`; or, when the period is met, take back every check-off that met it (not what
+   * the clock met). Taking back any day but today asks first; returns true when it asked.
+   */
   const togglePeriod = useCallback<CardActions['togglePeriod']>(
     (e, mark, day, met) => {
       if (!met) {
         void commands.checkOffHabit({ habitId: e.id, occurrenceDate: day });
-        return;
+        return false;
       }
-      const days: IsoDate[] = [];
+      const found: IsoDate[] = [];
       const inMark = (d: IsoDate) => (mark ? d >= mark.start && d <= mark.end : d === day);
-      for (const d of e.history.days) if (d.done && inMark(d.date)) days.push(d.date);
-      for (const d of days.length ? days : [day]) void commands.uncheckHabit({ habitId: e.id, occurrenceDate: d });
+      for (const d of e.history.days) if (d.done && inMark(d.date)) found.push(d.date);
+      const days = found.length ? found : [day];
+      if (days.some((d) => d !== today)) {
+        setAskUndo({ entry: e, days });
+        return true;
+      }
+      uncheck(e, days);
+      return false;
     },
-    [commands],
+    [commands, today, uncheck],
   );
   const actions = useMemo<CardActions>(() => ({ open, togglePeriod }), [open, togglePeriod]);
 
@@ -425,6 +444,52 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
       </div>
 
       <HabitComposer open={composer} onClose={() => setComposer(null)} onCreate={create} />
+
+      <Modal
+        open={askUndo !== null}
+        title={askUndo ? `Take back ${askUndo.entry.view.habit.title}?` : undefined}
+        onClose={() => setAskUndo(null)}
+        actions={
+          <>
+            <button type="button" className="px-btn" data-testid="habit-undo-cancel" onClick={() => setAskUndo(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="px-btn px-btn--danger"
+              data-testid="habit-undo-confirm"
+              onClick={() => {
+                if (askUndo) uncheck(askUndo.entry, askUndo.days);
+                setAskUndo(null);
+              }}
+            >
+              Take it back
+            </button>
+          </>
+        }
+      >
+        {askUndo && (
+          <div data-testid="habit-undo-dialog">
+            <p style={{ marginTop: 0 }}>
+              {askUndo.days.length === 1 ? 'This removes the check-off of a day before today:' : `This removes ${askUndo.days.length} check-offs, not just today's:`}
+            </p>
+            <ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>
+              {askUndo.days.map((d) => {
+                const at = askUndo.entry.history.days.find((x) => x.date === d)?.checkedAt;
+                return (
+                  <li key={d}>
+                    <b>{d === today ? 'Today' : dayLabel(d)}</b>
+                    {at ? ` · ${checkedLine(at, d).replace(/^C/, 'c')}` : ''}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="px-muted" style={{ marginBottom: 0 }}>
+              Its streak and completion rate are counted again without {askUndo.days.length === 1 ? 'it' : 'them'}.
+            </p>
+          </div>
+        )}
+      </Modal>
     </section>
   );
 }
