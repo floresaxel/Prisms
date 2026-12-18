@@ -99,7 +99,7 @@ import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agend
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
 import { AgendaMonth, type MonthDay } from '../components/AgendaMonth';
-import { zoomSwap } from '../components/agendaZoom';
+import { unfoldSwap } from '../components/agendaUnfold';
 import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '../components/AgendaRail';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
@@ -1239,8 +1239,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * old offset means something else: it lands on `toPage` of the new view —
    * today's page unless told otherwise (a double-clicked day opens the Day view
    * ON that day). Between the grid views the columns grow and shrink
-   * (agenda-motion.ts); into and out of the month the calendar zooms
-   * (agendaZoom.ts).
+   * (agenda-motion.ts); into and out of the month it unfolds from the
+   * days' cells and folds back into them (agendaUnfold.ts).
    */
   const chooseView = (next: AgendaView, toPage = 0) => {
     if (next === view && toPage === pageOffset) return;
@@ -1253,10 +1253,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       setView(next);
       setPageOffset(toPage);
     };
-    // into the month the calendar zooms out from the days on show; out of it, in on the days to open
+    // into the month it unfolds from the days on show; out of it, folds into the days to open
     if (isMonth !== (next === 'month')) {
       const focus = nl ? rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount).flat() : days;
-      zoomSwap(calRef.current, isMonth ? 'in' : 'out', focus, apply);
+      unfoldSwap(calRef.current, isMonth ? 'in' : 'out', focus, apply);
     } else {
       apply();
     }

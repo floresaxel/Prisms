@@ -589,38 +589,36 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 ::view-transition-group(.px-keep) { animation: none; }
 ::view-transition-new(.px-keep) { animation: none; }
 ::view-transition-old(.px-keep) { display: none; }
-/* The Agenda's zoom into and out of the month (apps/web/src/components/agendaZoom.ts).
-   Only the calendar is captured, inside its own box so nothing spills over the
-   day rail. agendaZoom sets the geometry on <html>: the fixed point
-   (`--px-zoom-o`) about which the grid maps onto its days' cells in the month
-   (`--px-zoom-sx` / `-sy`: a week onto its row, four days onto their cells, a
-   day onto its own) and the month's scale at the far end (`--px-zoom-k`).
-   Out (into the month): the grid shrinks onto those cells as the month settles
-   in from larger. In (out of the month): the month swells about them as the
-   grid grows out of them to the whole sheet. */
-@keyframes px-zoom-into-cells { to { opacity: 0; transform: scale(var(--px-zoom-sx, 0.62), var(--px-zoom-sy, 0.62)); } }
-@keyframes px-zoom-from-cells { from { opacity: 0; transform: scale(var(--px-zoom-sx, 0.62), var(--px-zoom-sy, 0.62)); } }
-@keyframes px-zoom-month-away { to { opacity: 0; transform: scale(var(--px-zoom-k, 1.32)); } }
-@keyframes px-zoom-month-in { from { opacity: 0; transform: scale(var(--px-zoom-k, 1.32)); } }
-:root.px-vt-zoom { view-transition-name: none; }
-.px-vt-zoom::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: var(--px-radius); }
-.px-vt-zoom::view-transition-old(px-ag-cal),
-.px-vt-zoom::view-transition-new(px-ag-cal) { inline-size: auto; transform-origin: var(--px-zoom-o, 50% 50%); }
-.px-vt-zoom--out::view-transition-old(px-ag-cal) { animation: px-zoom-into-cells 320ms cubic-bezier(0.4, 0, 0.6, 1) both; }
-.px-vt-zoom--out::view-transition-new(px-ag-cal) { animation: px-zoom-month-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.px-vt-zoom--in::view-transition-old(px-ag-cal) { animation: px-zoom-month-away 280ms cubic-bezier(0.4, 0, 1, 1) both; }
-.px-vt-zoom--in::view-transition-new(px-ag-cal) { animation: px-zoom-from-cells 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-/* The days' numbers fly on their own, header ↔ month cell, in step with the zoom
-   (each pair shares a name for the swap; the browser moves and resizes it). */
-.px-vt-zoom::view-transition-group(.px-ag-n) { animation-duration: 360ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-.px-vt-zoom::view-transition-old(.px-ag-n),
-.px-vt-zoom::view-transition-new(.px-ag-n) { animation-duration: 360ms; }
-/* no View Transitions: the incoming view zooms in alone */
-.px-ag-zoom--out > *, .px-ag-zoom--in > * { transform-origin: var(--px-zoom-o, 50% 50%); }
-.px-ag-zoom--out { overflow: clip; }
-.px-ag-zoom--in { overflow: clip; }
-.px-ag-zoom--out > * { animation: px-zoom-month-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.px-ag-zoom--in > * { animation: px-zoom-from-cells 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* The Agenda's switch into and out of the month (apps/web/src/components/agendaUnfold.ts):
+   an unfold, nothing scaled. Only the calendar is captured, inside its own box
+   so nothing spills over the day rail. agendaUnfold sets the band the grid's
+   days take in the month on <html> (`--px-fold-inset`, as inset() insets: a
+   week's row, four days' cells, one day's cell). The incoming view opens out of
+   that band to the whole sheet, drawn at its own size all the way; the outgoing
+   one shuts onto the same band and fades. Into the month the month opens out
+   of the week's row; out of it the grid opens out of the days' cells. */
+@keyframes px-fold-open {
+  from { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%) round 8px); opacity: 0.55; }
+  to { clip-path: inset(0% 0% 0% 0% round 10px); opacity: 1; }
+}
+@keyframes px-fold-shut {
+  from { clip-path: inset(0% 0% 0% 0% round 10px); opacity: 1; }
+  70% { opacity: 0.6; }
+  to { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%) round 8px); opacity: 0; }
+}
+:root.px-vt-unfold { view-transition-name: none; }
+.px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: var(--px-radius); }
+.px-vt-unfold::view-transition-old(px-ag-cal),
+.px-vt-unfold::view-transition-new(px-ag-cal) { inline-size: auto; mix-blend-mode: normal; }
+.px-vt-unfold::view-transition-old(px-ag-cal) { animation: px-fold-shut 380ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.px-vt-unfold::view-transition-new(px-ag-cal) { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+/* The days' numbers fly on their own, header ↔ month cell, in step with the
+   unfold (each pair shares a name for the swap; the browser moves and resizes it). */
+.px-vt-unfold::view-transition-group(.px-ag-n) { animation-duration: 440ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+.px-vt-unfold::view-transition-old(.px-ag-n),
+.px-vt-unfold::view-transition-new(.px-ag-n) { animation-duration: 440ms; }
+/* no View Transitions: the incoming view unfolds alone */
+.px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
 .px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
