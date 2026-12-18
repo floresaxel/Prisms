@@ -99,6 +99,7 @@ import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agend
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
 import { AgendaMonth, type MonthDay } from '../components/AgendaMonth';
+import { zoomSwap } from '../components/agendaZoom';
 import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '../components/AgendaRail';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
@@ -1230,23 +1231,31 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return () => document.removeEventListener('mousedown', onDown);
   }, [covering]);
   /**
-   * Switch to `next` (Day · Week · Month). Pages are view-sized, so the old
-   * offset means something else: it lands on `toPage` of the new view — today's
-   * page unless told otherwise (a double-clicked day opens the Day view ON that
-   * day). Between Day and Week the columns grow and shrink (agenda-motion.ts);
-   * the month swaps in whole.
+   * Switch to `next` (Day · 4 days · Week · Month). Pages are view-sized, so the
+   * old offset means something else: it lands on `toPage` of the new view —
+   * today's page unless told otherwise (a double-clicked day opens the Day view
+   * ON that day). Between the grid views the columns grow and shrink
+   * (agenda-motion.ts); into and out of the month the calendar zooms
+   * (agendaZoom.ts).
    */
   const chooseView = (next: AgendaView, toPage = 0) => {
     if (next === view && toPage === pageOffset) return;
     setFill(null);
-    if (next !== 'month' && !isMonth) {
-      const curW = viewRef.current?.clientWidth ?? 0;
-      const nl = agendaLayout(curW, viewDays(next));
-      startMotion(planSize(dayRows, rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount), viewportPx));
+    const curW = viewRef.current?.clientWidth ?? 0;
+    const nl = next === 'month' ? null : agendaLayout(curW, viewDays(next));
+    if (nl && !isMonth) startMotion(planSize(dayRows, rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount), viewportPx));
+    const apply = () => {
+      setRangeDir(null);
+      setView(next);
+      setPageOffset(toPage);
+    };
+    // into the month the calendar zooms out from the days on show; out of it, in on the days to open
+    if (isMonth !== (next === 'month')) {
+      const focus = nl ? rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount).flat() : days;
+      zoomSwap(calRef.current, isMonth ? 'in' : 'out', focus, apply);
+    } else {
+      apply();
     }
-    setRangeDir(null);
-    setView(next);
-    setPageOffset(toPage);
     try {
       localStorage.setItem(VIEW_KEY, next);
     } catch {

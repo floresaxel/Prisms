@@ -589,6 +589,31 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 ::view-transition-group(.px-keep) { animation: none; }
 ::view-transition-new(.px-keep) { animation: none; }
 ::view-transition-old(.px-keep) { display: none; }
+/* The Agenda's zoom into and out of the month (apps/web/src/components/agendaZoom.ts).
+   Only the calendar is captured; both snapshots scale about the focus point
+   (`--px-zoom-o`: where the week's row, or the day's cell, sits in the month),
+   inside the calendar's own box so nothing spills over the day rail.
+   Out (into the month): the grid shrinks toward its row as the month settles
+   in from larger. In (out of the month): the month swells around the days to
+   open as the grid grows from their cell to the whole sheet. */
+@keyframes px-zoom-shrink-out { to { opacity: 0; transform: scale(0.62); } }
+@keyframes px-zoom-grow-out { to { opacity: 0; transform: scale(1.32); } }
+@keyframes px-zoom-from-large { from { opacity: 0; transform: scale(1.32); } }
+@keyframes px-zoom-from-small { from { opacity: 0; transform: scale(0.62); } }
+:root.px-vt-zoom { view-transition-name: none; }
+.px-vt-zoom::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: var(--px-radius); }
+.px-vt-zoom::view-transition-old(px-ag-cal),
+.px-vt-zoom::view-transition-new(px-ag-cal) { inline-size: auto; transform-origin: var(--px-zoom-o, 50% 50%); }
+.px-vt-zoom--out::view-transition-old(px-ag-cal) { animation: px-zoom-shrink-out 240ms cubic-bezier(0.4, 0, 1, 1) both; }
+.px-vt-zoom--out::view-transition-new(px-ag-cal) { animation: px-zoom-from-large 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-vt-zoom--in::view-transition-old(px-ag-cal) { animation: px-zoom-grow-out 240ms cubic-bezier(0.4, 0, 1, 1) both; }
+.px-vt-zoom--in::view-transition-new(px-ag-cal) { animation: px-zoom-from-small 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* no View Transitions: the incoming view zooms in alone */
+.px-ag-zoom--out > *, .px-ag-zoom--in > * { transform-origin: var(--px-zoom-o, 50% 50%); }
+.px-ag-zoom--out { overflow: clip; }
+.px-ag-zoom--in { overflow: clip; }
+.px-ag-zoom--out > * { animation: px-zoom-from-large 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-ag-zoom--in > * { animation: px-zoom-from-small 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
 .px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
