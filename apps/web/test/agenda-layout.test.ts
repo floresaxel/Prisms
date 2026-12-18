@@ -1,159 +1,100 @@
 /**
  * Agenda reflow rules. These are the whole of "the page adapts to the shape of
- * the window": where the side panels sit, and how many day columns survive at a
+ * the window": where the day rail sits, and how many day columns survive at a
  * given width. Pure by construction — in the app they are fed by a
  * ResizeObserver, which is exactly what a unit test cannot drive.
  *
- * The load-bearing property is the LAST test: at every width and every span the
- * calendar's columns fit the space it was given, which is why the page never
- * scrolls sideways.
+ * The load-bearing property is the no-horizontal-scroll guarantee: at every
+ * width and every view the calendar's columns fit the space it was given.
  */
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENDA_VIEWS,
   agendaLayout,
-  DAY_SPANS,
   fitViewportPx,
   GUTTER_W,
-  isDaySpan,
-  itemTextFit,
   HOUR_PX,
+  isAgendaView,
+  itemTextFit,
   MIN_DAY_W,
   MIN_VIEW_PX,
   NARROW_W,
-  panelWidthFor,
-  rowLengthOf,
-  SIDE_FROM_SPAN,
+  RAIL_W,
   STACK_W,
+  viewDays,
+  viewFromStored,
 } from '../src/agenda-layout';
 
-const SPANS = DAY_SPANS.map((s) => s.value);
+const SPANS = [1, 7];
 
-describe('where the side panels go', () => {
-  it('flanks the calendar when there is room for all three columns', () => {
+describe('where the day rail goes', () => {
+  it('sits beside the calendar when there is room', () => {
     const l = agendaLayout(1400, 7);
-    expect(l.stacked).toBe(false);
-    expect(l.narrow).toBe(false);
+    expect(l).toMatchObject({ stacked: false, side: true, narrow: false, perRow: 7 });
   });
 
-  it('moves them under the calendar below the stack width', () => {
-    expect(agendaLayout(STACK_W - 1, 7).stacked).toBe(true);
-    expect(agendaLayout(STACK_W - 1, 7).narrow).toBe(false); // still side by side
+  it('moves under the calendar below the stack width', () => {
+    expect(agendaLayout(STACK_W - 1, 7)).toMatchObject({ stacked: true, side: false });
+    expect(agendaLayout(STACK_W - 1, 1)).toMatchObject({ stacked: true, side: false });
   });
 
-  it('also stacks when flanking would cost day columns the full width could show', () => {
-    // 1060px: beside the calendar only 4 of 5 days fit, underneath it all 5 do —
-    // a squeezed week is worse than a full-width one, so it stacks.
-    const l = agendaLayout(1060, 5);
+  it('also stacks when the rail would cost day columns the full width could show', () => {
+    // 950px: beside the rail 6 of 7 days fit, underneath it all 7 do
+    const l = agendaLayout(950, 7);
     expect(l.stacked).toBe(true);
-    expect(l.shownDays).toBe(5);
+    expect(l.shownDays).toBe(7);
   });
 
-  it('keeps the three-column layout when it can show the whole span', () => {
-    const l = agendaLayout(1299, 5);
-    expect(l.stacked).toBe(false);
-    expect(l.side).toBe(false);
-    expect(l.shownDays).toBe(5);
-  });
-
-  it('stops them sharing a row below the narrow width', () => {
+  it('marks a narrow window', () => {
     expect(agendaLayout(NARROW_W, 7).narrow).toBe(false);
     expect(agendaLayout(NARROW_W - 1, 7).narrow).toBe(true);
   });
 
   it('assumes the roomy layout before the first measurement', () => {
-    // width 0 = not measured yet; flashing the narrow layout on every mount
-    // would be worse than being briefly wrong on a genuinely narrow window.
-    const l = agendaLayout(0, 7);
-    expect(l).toMatchObject({ stacked: false, narrow: false, perRow: 7, shownDays: 7 });
-  });
-});
-
-describe('the week views keep both panels in one column on the left', () => {
-  it('uses the left column for a week and for two weeks', () => {
-    // 1199px: three columns would squeeze the week to 6 days; one column of
-    // panels on the left leaves room for all 7, so nothing has to move below.
-    for (const span of [7, 14]) {
-      const l = agendaLayout(1199, span);
-      expect(l).toMatchObject({ side: true, stacked: false, perRow: 7 });
-    }
-  });
-
-  it('never for the shorter spans, which keep note · calendar · list', () => {
-    for (const span of SPANS.filter((s) => s < SIDE_FROM_SPAN)) {
-      for (let width = 0; width <= 2000; width += 10) expect(agendaLayout(width, span).side).toBe(false);
-    }
-  });
-
-  it('gives way to stacking on a window too narrow for it', () => {
-    const l = agendaLayout(STACK_W - 1, 7);
-    expect(l).toMatchObject({ side: false, stacked: true });
-  });
-
-  it('is the roomy default before the first measurement', () => {
-    expect(agendaLayout(0, 14).side).toBe(true);
+    expect(agendaLayout(0, 7)).toMatchObject({ stacked: false, side: true, perRow: 7, shownDays: 7, rowCount: 1 });
+    expect(agendaLayout(0, 1)).toMatchObject({ stacked: false, side: true, perRow: 1, shownDays: 1 });
   });
 });
 
 describe('how many days survive', () => {
-  it('shows the full span when it fits', () => {
-    for (const span of SPANS) {
-      const l = agendaLayout(1600, span);
-      expect(l.shownDays).toBe(span);
-    }
+  it('shows the whole view when it fits', () => {
+    for (const span of SPANS) expect(agendaLayout(1600, span).shownDays).toBe(span);
   });
 
   it('prefers whichever arrangement shows more days', () => {
     for (let width = 300; width <= 2000; width += 10) {
       for (const span of SPANS) {
         const l = agendaLayout(width, span);
-        const rowLength = rowLengthOf(span);
-        const beside = Math.min(rowLength, Math.max(1, Math.floor(Math.max(0, width - panelWidthFor(span) - GUTTER_W) / MIN_DAY_W)));
-        // never flank the calendar when stacking would have shown strictly more
-        if (!l.stacked) expect(l.perRow).toBeGreaterThanOrEqual(beside);
-        if (l.stacked === false) expect(beside).toBe(l.perRow);
+        const beside = Math.min(span, Math.max(1, Math.floor(Math.max(0, width - RAIL_W - GUTTER_W) / MIN_DAY_W)));
+        if (!l.stacked) expect(l.perRow).toBe(beside);
       }
     }
   });
 
-  it('renders a two-week span as two rows of seven', () => {
-    const l = agendaLayout(1600, 14);
-    expect(l).toMatchObject({ rowCount: 2, perRow: 7, shownDays: 14 });
-  });
-
   it('sheds columns as the width shrinks, never below one', () => {
     const counts = [1400, 1000, 800, 600, 420, 300, 120].map((w) => agendaLayout(w, 7).shownDays);
-    // monotonically non-increasing, and always at least one day
     for (let i = 1; i < counts.length; i++) expect(counts[i]!).toBeLessThanOrEqual(counts[i - 1]!);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(1);
     expect(counts[0]).toBe(7);
   });
 
-  it('keeps the two-row shape while shedding, so 2 weeks degrades to 2×N', () => {
-    const l = agendaLayout(560, 14); // stacked: 560 - 48 gutter = 512 → 5 per row
-    expect(l.rowCount).toBe(2);
-    expect(l.perRow).toBe(5);
-    expect(l.shownDays).toBe(10);
-  });
-
   it('never shows more days than asked for, however wide the window', () => {
     for (const span of SPANS) {
       expect(agendaLayout(6000, span).shownDays).toBe(span);
-      expect(agendaLayout(6000, span).perRow).toBe(rowLengthOf(span));
+      expect(agendaLayout(6000, span).rowCount).toBe(1);
     }
   });
 });
 
 describe('the columns always fit — the no-horizontal-scroll guarantee', () => {
-  it('holds at every width and span', () => {
+  it('holds at every width and view', () => {
     for (let width = 200; width <= 2000; width += 10) {
       for (const span of SPANS) {
         const l = agendaLayout(width, span);
-        const calWidth = (l.stacked ? width : width - panelWidthFor(span)) - GUTTER_W;
+        const calWidth = (l.stacked ? width : width - RAIL_W) - GUTTER_W;
         expect(l.perRow).toBeGreaterThanOrEqual(1);
-        expect(l.perRow).toBeLessThanOrEqual(rowLengthOf(span));
-        // one column can be squeezed under the minimum (there is nothing left to
-        // drop); two or more are only ever laid out when they genuinely fit.
+        expect(l.perRow).toBeLessThanOrEqual(span);
         if (l.perRow > 1) expect(l.perRow * MIN_DAY_W).toBeLessThanOrEqual(calWidth);
       }
     }
@@ -167,16 +108,15 @@ describe('the scrolling window onto the day that fits the page in the window', (
     expect(fitViewportPx(5000, 1, 30, FULL)).toBe(FULL);
   });
 
-  it('shrinks so every row ends on screen', () => {
-    // a two-week view in ~750px: two rows, 72px of headers + gap
-    const px = fitViewportPx(750, 2, 72, FULL);
-    expect(px).toBe(339);
-    expect(2 * px + 72).toBeLessThanOrEqual(750);
+  it('shrinks so the sheet ends on screen', () => {
+    const px = fitViewportPx(750, 1, 72, FULL);
+    expect(px).toBe(678);
+    expect(px + 72).toBeLessThanOrEqual(750);
   });
 
   it('is whole pixels, and never below the readable minimum', () => {
     expect(Number.isInteger(fitViewportPx(613, 1, 30, FULL))).toBe(true);
-    expect(fitViewportPx(200, 2, 72, FULL)).toBe(MIN_VIEW_PX);
+    expect(fitViewportPx(200, 1, 72, FULL)).toBe(MIN_VIEW_PX);
   });
 
   it('shows the whole day when nothing was measured', () => {
@@ -206,13 +146,21 @@ describe('text on a placed item is made small or left out, never cut through', (
   });
 });
 
-describe('the span options', () => {
-  it('offers 1, 3, 5, 7 and 14 days', () => {
-    expect(SPANS).toEqual([1, 3, 5, 7, 14]);
+describe('the views', () => {
+  it('offers Day, Week and Month', () => {
+    expect(AGENDA_VIEWS.map((v) => v.value)).toEqual(['day', 'week', 'month']);
+    expect(viewDays('day')).toBe(1);
+    expect(viewDays('week')).toBe(7);
   });
 
   it('recognizes only those as valid stored preferences', () => {
-    for (const s of SPANS) expect(isDaySpan(s)).toBe(true);
-    for (const bad of [0, 2, 6, 10, 30, Number.NaN]) expect(isDaySpan(bad)).toBe(false);
+    for (const v of AGENDA_VIEWS) expect(isAgendaView(v.value)).toBe(true);
+    for (const bad of ['', 'year', '7', null, 7]) expect(isAgendaView(bad)).toBe(false);
+  });
+
+  it('reads the old day-span preference once: one day stays a day, the rest open the week', () => {
+    expect(viewFromStored(null, '1')).toBe('day');
+    for (const span of ['3', '5', '7', '14', null]) expect(viewFromStored(null, span)).toBe('week');
+    expect(viewFromStored('month', '1')).toBe('month'); // a view already picked wins
   });
 });

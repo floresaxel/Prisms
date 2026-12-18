@@ -3,94 +3,92 @@
  * so the reflow rules are testable without a browser (they are otherwise only
  * observable through a live ResizeObserver).
  *
- * Two independent decisions:
- *  - WHERE the side panels go. Above `STACK_W` they flank the calendar; below it
- *    they move underneath it, and below `NARROW_W` they stop sharing a row.
+ * The page is a day rail on the left and one calendar sheet beside it. Two
+ * independent decisions:
+ *  - WHERE the rail goes. Above `STACK_W` it sits beside the sheet; below it the
+ *    rail moves underneath, full width.
  *  - HOW MANY day columns fit. A column thinner than `MIN_DAY_W` is unreadable,
  *    so days are dropped rather than squeezed — that is what keeps the page from
  *    ever scrolling sideways.
  */
 
-/** Narrower than this and the side panels move BELOW the calendar. */
-export const STACK_W = 1040;
-/** Narrower still and those two panels stop sitting side by side. */
+/** Narrower than this and the day rail moves BELOW the calendar. */
+export const STACK_W = 900;
+/** Narrower still: the page's own paddings shrink (theme.css), nothing else moves. */
 export const NARROW_W = 720;
 /** A day column thinner than this is unreadable, so days are dropped instead. */
 export const MIN_DAY_W = 96;
 /** The hour-label gutter, present once per row. */
 export const GUTTER_W = 48;
-/** to-schedule + note + the two grid gaps, only claimed in the 3-column layout. */
-export const PANEL_W = 248 + 286 + 36;
-/** The single left column (list over note) of the week views, plus its gap. */
-export const SIDE_W = 280 + 18;
-/** From this many days up, both panels share one column on the LEFT. */
-export const SIDE_FROM_SPAN = 7;
+/** The day rail on the left, plus the gap beside it. */
+export const RAIL_W = 300 + 18;
 
-/** How many days the user asked for. 14 renders as two rows of 7. */
-export const DAY_SPANS = [
-  { value: 1, label: '1 day', short: '1' },
-  { value: 3, label: '3 days', short: '3' },
-  { value: 5, label: '5 days', short: '5' },
-  { value: 7, label: '1 week', short: '7' },
-  { value: 14, label: '2 weeks', short: '2w' },
-] as const;
+/** What the calendar shows: one day, a calendar week, or a month of weeks. */
+export type AgendaView = 'day' | 'week' | 'month';
 
-export const DEFAULT_SPAN = 7;
+export const AGENDA_VIEWS: readonly { value: AgendaView; label: string }[] = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+];
 
-export const isDaySpan = (n: number): boolean => DAY_SPANS.some((s) => s.value === n);
+export const DEFAULT_VIEW: AgendaView = 'week';
 
-/** What the panels beside the calendar take from its width at a given span. */
-export const panelWidthFor = (span: number): number => (span >= SIDE_FROM_SPAN ? SIDE_W : PANEL_W);
+export const isAgendaView = (v: unknown): v is AgendaView => AGENDA_VIEWS.some((o) => o.value === v);
 
-/** Days per row before any width pressure: a span over a week wraps at 7. */
-export const rowLengthOf = (span: number): number => (span > 7 ? 7 : span);
+/** Day columns the time grid shows for a view (the month has no time grid). */
+export const viewDays = (view: AgendaView): number => (view === 'day' ? 1 : 7);
+
+/**
+ * The view a stored preference means. The page used to offer 1, 3, 5, 7 and 14
+ * days (`prisms.agenda.span`): one day stays a day, the rest were all ways of
+ * looking at the week.
+ */
+export function viewFromStored(view: string | null, legacySpan: string | null): AgendaView {
+  if (isAgendaView(view)) return view;
+  if (legacySpan === '1') return 'day';
+  return DEFAULT_VIEW;
+}
 
 export interface AgendaLayout {
-  /** Side panels sit under the calendar rather than beside it. */
+  /** The rail sits under the calendar rather than beside it. */
   stacked: boolean;
-  /** …and no longer share a row with each other. */
+  /** A small window: the page's paddings shrink. */
   narrow: boolean;
   /** Day columns per row. */
   perRow: number;
-  /** Rows of days (2 only for the two-week span). */
+  /** Rows of days: always one (kept so the motion code reads the same). */
   rowCount: number;
-  /** Days actually rendered — below `span` when the width cannot hold them. */
+  /** Days actually rendered — below `days` when the width cannot hold them. */
   shownDays: number;
-  /**
-   * The week views (`SIDE_FROM_SPAN` and up) beside the calendar: the list and
-   * the note share ONE column on the left, list on top, so the week gets the
-   * rest of the width. Never set together with `stacked`.
-   */
+  /** The rail beside the calendar (the usual case); never set together with `stacked`. */
   side: boolean;
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/**
- * `width` is the Agenda section's own measured width; 0 means "not measured yet"
- * (first paint), which assumes the roomy layout so the common case does not
- * flash the narrow one.
- */
 /** Day columns that fit in `outer`, once the hour gutter has taken its cut. */
 const daysThatFit = (outer: number, rowLength: number) =>
   clamp(Math.floor(Math.max(0, outer - GUTTER_W) / MIN_DAY_W), 1, rowLength);
 
-export function agendaLayout(width: number, span: number): AgendaLayout {
-  const rowLength = rowLengthOf(span);
-  const rowCount = Math.ceil(span / rowLength);
-  const sideMode = span >= SIDE_FROM_SPAN;
+/**
+ * `width` is the Agenda section's own measured width; 0 means "not measured yet"
+ * (first paint), which assumes the roomy layout so the common case does not
+ * flash the narrow one. `days` is what the view asks for (1 or 7).
+ */
+export function agendaLayout(width: number, days: number): AgendaLayout {
+  const rowLength = Math.max(1, Math.min(7, days));
   if (width <= 0) {
-    return { stacked: false, narrow: false, perRow: rowLength, rowCount, shownDays: rowLength * rowCount, side: sideMode };
+    return { stacked: false, narrow: false, perRow: rowLength, rowCount: 1, shownDays: rowLength, side: true };
   }
-  const beside = daysThatFit(width - panelWidthFor(span), rowLength); // panels beside the calendar
-  const below = daysThatFit(width, rowLength); // panels underneath it
-  // Stack when the window is plainly too narrow for three columns, and ALSO when
-  // keeping the panels beside the calendar would cost days the full width could
-  // have shown — a squeezed week is worse than a week under a full-width grid.
+  const beside = daysThatFit(width - RAIL_W, rowLength); // rail beside the calendar
+  const below = daysThatFit(width, rowLength); // rail underneath it
+  // Stack when the window is plainly too narrow for the rail, and ALSO when
+  // keeping it beside the calendar would cost days the full width could show.
   const stacked = width < STACK_W || (beside < rowLength && below > beside);
   const narrow = width < NARROW_W;
   const perRow = stacked ? below : beside;
-  return { stacked, narrow, perRow, rowCount, shownDays: perRow * rowCount, side: sideMode && !stacked };
+  return { stacked, narrow, perRow, rowCount: 1, shownDays: perRow, side: !stacked };
 }
 
 /** An hour's height on the grid. The day is never squeezed to fit: it scrolls. */

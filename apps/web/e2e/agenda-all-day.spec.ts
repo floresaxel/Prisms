@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { nextWeek, openToSchedule, showNextWeek } from './util/agenda';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -60,14 +61,11 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await page.getByTestId('submit').click();
     await expect(page.getByTestId('sync-state')).toBeVisible();
 
-    // two tasks: one to drop on a header, one already placed at a time (3 days out, 2pm New York)
+    // two tasks: one to drop on a header, one already placed at a time (next Thursday, 2pm New York).
+    // Next week is shown whole, every day of it to come: its columns are week[0] (Monday) … week[6].
     const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t1: randomUUID(), t2: randomUUID(), b2: randomUUID() };
-    const at = (days: number, hourUtc: number) => {
-      const d = new Date();
-      d.setUTCDate(d.getUTCDate() + days);
-      d.setUTCHours(hourUtc, 0, 0, 0);
-      return d.toISOString();
-    };
+    const week = nextWeek(TZ);
+    const at = (col: number, hourUtc: number) => `${week[col]}T${String(hourUtc).padStart(2, '0')}:00:00.000Z`;
     const seed = await page.request.post('/sync/upload', {
       data: {
         device_id: 'e2e-seed',
@@ -84,10 +82,12 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     expect(seed.ok()).toBeTruthy();
 
     await goto(page, 'agenda');
+    await showNextWeek(page, TZ);
     await expect(page.getByTestId(`block-${ids.b2}`)).toBeVisible({ timeout: 30_000 });
     const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
 
-    // 1. hold the task row and let go over tomorrow's header: it lands in the all-day lane
+    // 1. hold the task row (the To schedule list, up over the rail) and let go over Tuesday's header: it lands in the all-day lane
+    await openToSchedule(page);
     const row = page.getByTestId(`todo-${ids.t1}`);
     await row.hover();
     await page.mouse.down();
@@ -124,7 +124,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await page.getByTestId('tb-close').click();
     await expect(card).toHaveCount(0);
 
-    // 5. carry the all-day item down into tomorrow's hours: it becomes a timed block at the drop
+    // 5. carry the all-day item down into Tuesday's hours: it becomes a timed block at the drop
     const chip = lane1.locator('.px-cal-allday-item', { hasText: 'Whole Day Task' });
     await chip.hover();
     await page.mouse.down();
@@ -172,6 +172,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
       )
       .toBe(1);
     await page.reload();
+    await showNextWeek(page, TZ); // the page opens on this week again
     await expect(page.getByTestId('allday-4').locator('.px-cal-allday-item', { hasText: 'Timed Task' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('allday-2').locator('.px-cal-allday-item', { hasText: 'Offsite' })).toBeVisible();
     await expect(page.locator('.px-cal-block', { hasText: 'Whole Day Task' })).toBeVisible();

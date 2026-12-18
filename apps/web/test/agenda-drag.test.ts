@@ -27,11 +27,11 @@ import { SNAP_KEY } from '../src/agenda-snap';
 import { installMemoryStorage } from './util/memory-storage';
 
 const TZ = 'UTC'; // the grid is wall-clock, so UTC keeps the arithmetic readable
-const NOW = '2026-05-08T12:00:00.000Z';
-/** Columns of the rendered week: [0] is today. */
-const FREE_DAY = '2026-05-11'; // col 3 — nothing on it
-const BUSY_DAY = '2026-05-12'; // col 4 — holds the block that gets moved
-const CLASH_DAY = '2026-05-13'; // col 5 — holds the placements that went wrong
+const NOW = '2026-05-04T12:00:00.000Z'; // a Monday: the week shown runs Mon 4 – Sun 10
+/** Columns of the rendered week (Monday first): [0] is today. */
+const FREE_DAY = '2026-05-07'; // col 3 — nothing on it
+const BUSY_DAY = '2026-05-08'; // col 4 — holds the block that gets moved
+const CLASH_DAY = '2026-05-09'; // col 5 — holds the placements that went wrong
 const FREE_COL = 3;
 const BUSY_COL = 4;
 const CLASH_COL = 5;
@@ -817,7 +817,7 @@ describe('the now line', () => {
   it('steps when the clock’s minute does', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
-    vi.setSystemTime(new Date('2026-05-08T12:00:30.000Z'));
+    vi.setSystemTime(new Date('2026-05-04T12:00:30.000Z'));
     mount();
     expect(screen.getByTestId('now-line').dataset.nowMin).toBe('720');
     act(() => void vi.advanceTimersByTime(30_000)); // 12:01:00 on the dot
@@ -829,7 +829,7 @@ describe('the now line', () => {
   it('is drawn late at night too, now the grid runs to midnight', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
-    vi.setSystemTime(new Date('2026-05-08T23:15:00.000Z'));
+    vi.setSystemTime(new Date('2026-05-04T23:15:00.000Z'));
     mount();
     expect(screen.getByTestId('now-line').dataset.nowMin).toBe('1395');
   });

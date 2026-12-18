@@ -30,6 +30,7 @@ import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { todayHead } from './util/agenda';
 import { goto } from './util/nav';
 
 const TZ = 'America/New_York'; // a fresh account's default day-reset timezone
@@ -119,7 +120,7 @@ const serverContent = async (page: Page, entryDate: string): Promise<string | un
 test('create → reload → edit → delete (WYSIWYG) with emoji; day Export .md downloads it', async ({ page }) => {
   await register(page, 'journal-crud');
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click(); // day-head-0 == today
+  await todayHead(page).click(); // the week runs Monday to Sunday: today's column is not always the first
 
   await expect(page.getByTestId('journal-rich')).toBeVisible();
   const editor = await setEditor(page, 'Standup notes 👨‍👩‍👧‍👦 shipped it');
@@ -185,7 +186,7 @@ test('create → reload → edit → delete (WYSIWYG) with emoji; day Export .md
   // reload → the note survives (came back from the server) and renders in the editor.
   await page.reload();
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   await expect(page.getByTestId('journal-rich')).toContainText('Standup notes', { timeout: 30_000 });
 
   // edit (append) → converges as ONE row; then delete from the Journal screen →
@@ -212,7 +213,7 @@ test('a lock the server has acked stays locked while its row has not synced down
   // has to hold on its own, from the row's stamp.
   await register(page, 'journal-lockhold');
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   const editor = await setEditor(page, 'Locked while offline-ish');
   await editor.blur();
   await expect.poll(() => serverContent(page, today), { timeout: 30_000 }).toContain('Locked while offline-ish');
@@ -292,7 +293,7 @@ test('offline write shows immediately (overlay) and syncs on reconnect — one r
   await goto(page, 'agenda');
 
   await context.setOffline(true);
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   await setEditor(page, 'written offline 🌍');
   await page.getByTestId('journal-rich').blur();
   await expect(page.getByTestId(`note-dot-${today}`)).toBeVisible(); // overlay shows it WHILE offline
@@ -302,7 +303,7 @@ test('offline write shows immediately (overlay) and syncs on reconnect — one r
 
   await page.reload();
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   await expect(page.getByTestId('journal-rich')).toContainText('written offline', { timeout: 30_000 });
   // POLLED on purpose: the text above is satisfied by the OVERLAY, which does not
   // require the canonical row to have replicated yet — a bare read here raced the
@@ -417,7 +418,7 @@ test('Journal: a pinned Today row opens an empty today and brings you back from 
 test('J7 WYSIWYG: toolbar task list + an interactive checkbox round-trip to markdown', async ({ page }) => {
   await register(page, 'journal-wysiwyg');
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   const editor = page.getByTestId('journal-rich');
   await expect(editor).toBeVisible();
 
@@ -438,6 +439,6 @@ test('J7 WYSIWYG: toolbar task list + an interactive checkbox round-trip to mark
   // reload → the checkbox comes back CHECKED (state persisted through markdown, not DOM).
   await page.reload();
   await goto(page, 'agenda');
-  await page.getByTestId('day-head-0').click();
+  await todayHead(page).click();
   await expect(page.getByTestId('journal-rich').getByRole('checkbox').first()).toBeChecked({ timeout: 30_000 });
 });

@@ -1,5 +1,6 @@
 /**
- * The Agenda's side list: a limited, scrolling list like Tasks › Unassigned (10
+ * The Agenda's To schedule list (up over the day rail, from the button at its
+ * foot): a limited, scrolling list like Tasks › Unassigned (10
  * rows maximised, no scroll bar, a fade where there is more), whose title is a
  * dropdown of which list it shows — To schedule, Available now, All tasks,
  * Unassigned, or one project's. Picking another fades the old rows out, fades the
@@ -13,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openToSchedule } from './util/agenda';
 import { goto } from './util/nav';
 
 const SCREEN_HEIGHT = 1080;
@@ -147,9 +149,8 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
-  // the five-day view keeps the list in a column of its own, as tall as the
-  // calendar; the week views share it with the note and give it fewer rows
-  await page.getByTestId('span-5').click();
+  // the list lies over the day rail, as tall as the calendar beside it
+  await openToSchedule(page);
   await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(17);
 
   // ── To schedule, by default: limited to 10 rows, no bar, a fade below ──
@@ -237,6 +238,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   await page.getByTestId(`todo-list-pick-opt-project:${ids.beta}`).click();
   await expect.poll(async () => (await listState(page)).rows).toBe(2);
   await page.reload();
+  await openToSchedule(page);
   await expect(page.getByTestId('todo-list-pick')).toHaveAttribute('data-value', `project:${ids.beta}`, { timeout: 30_000 });
   await expect.poll(async () => (await listState(page)).titles, { timeout: 30_000 }).toEqual(['Beta one', 'Beta two']);
 });
@@ -258,6 +260,7 @@ test('a row picked from a project list still drags onto the week', async ({ page
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await openToSchedule(page);
   await expect(page.getByTestId(`todo-${ids.t}`)).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('todo-list-pick').click();
   await page.getByTestId(`todo-list-pick-opt-project:${ids.p}`).click();
@@ -265,8 +268,8 @@ test('a row picked from a project list still drags onto the week', async ({ page
   const row = page.getByTestId(`todo-${ids.t}`);
   await expect(row).toBeVisible();
 
-  // drag it onto tomorrow's column (the drop columns are there only mid-drag), at
-  // about 10:30; the project list keeps it, now marked as on the week
+  // drag it onto the week's second column (the drop columns are there only mid-drag),
+  // at about 10:30; the project list keeps it, now marked as on the week
   await row.hover();
   await page.mouse.down();
   await page.getByTestId('drop-col-1').hover({ position: { x: 20, y: 200 } });

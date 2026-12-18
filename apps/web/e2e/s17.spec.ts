@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { nextWeek, openToSchedule, showNextWeek } from './util/agenda';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -29,13 +30,14 @@ const cmd = (name: string, payload: unknown) => ({
   schema_version: 1, // R6: clients emit the §7.11 version (absent = below-floor rejection)
 });
 
-/** ISO at `offset` days from today, `hourUtc` (→ a daytime hour in America/New_York). */
-const dayISO = (offset: number, hourUtc: number): string => {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + offset);
-  d.setUTCHours(hourUtc, 0, 0, 0);
-  return d.toISOString();
-};
+const TZ = 'America/New_York';
+
+/**
+ * ISO on next week's day `offset` (0 = Monday … 6 = Sunday), `hourUtc` (→ a daytime
+ * hour in New York, the same day). The Week view runs Monday to Sunday, so next
+ * week is a page every day of which is still to come: its column N is day N here.
+ */
+const dayISO = (offset: number, hourUtc: number): string => `${nextWeek(TZ)[offset]}T${String(hourUtc).padStart(2, '0')}:00:00.000Z`;
 
 /**
  * An hour's height on the grid. Not a constant: the calendar sizes its hours
@@ -127,6 +129,7 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
     expect(seed.ok()).toBeTruthy();
 
     await goto(page, 'agenda');
+    await showNextWeek(page, TZ);
     await expect(page.getByTestId(`block-${ids.anchored}`)).toBeVisible({ timeout: 30_000 });
 
     // --- server-style rows via Postgres (sync down like any server write) ---
@@ -154,14 +157,15 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
     await expect(page.getByTestId('timeblock-card')).toHaveCount(0);
 
     // --- DoD: drag a to-do task → valid windows render → drop commits ----
+    await openToSchedule(page);
     const todo = page.getByTestId(`todo-${ids.t1}`);
     await expect(todo).toBeVisible();
     await todo.hover();
     await page.mouse.down();
     // valid windows light up the moment the drag starts
     await expect(page.locator('.px-cal-drop').first()).toBeVisible({ timeout: 5000 });
-    // col 5 (5 days out) is always free & in-window regardless of the UTC↔local
-    // date offset (seeds only touch offsets 1–2 → cols ≤ 3), so the only time
+    // col 5 (next Saturday) is always free & in-window (seeds only touch next week's
+    // days 1–2 → cols ≤ 2), so the only time
     // it can't take is outside the working day: ONE striped stretch at each end
     // — and the hours it fits are left plain (no outline around them).
     const grid = page.getByTestId('drop-col-5');
@@ -251,6 +255,7 @@ test('agenda: a committed block moves to another day and resizes (block.move)', 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await showNextWeek(page, TZ);
   const block = page.getByTestId(`block-${ids.block}`);
   await expect(block).toBeVisible({ timeout: 30_000 });
   await expect(block).toHaveAttribute('data-duration-min', '60');
@@ -315,6 +320,8 @@ test('agenda: a clashing drop is accepted, flagged, and drawn beside what it cla
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await showNextWeek(page, TZ);
+  await openToSchedule(page);
   await expect(page.getByTestId(`todo-${ids.a}`)).toBeVisible({ timeout: 30_000 });
 
   /** Drop `taskId` on col 5 at a wall-clock time, and say what the outline warned. */
@@ -398,10 +405,14 @@ test('agenda: the drop preview snaps to the interval chosen in Settings', async 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await showNextWeek(page, TZ);
+  await openToSchedule(page);
   await expect(page.getByTestId(`todo-${ids.task}`)).toBeVisible({ timeout: 30_000 });
 
   /** Hold the task ten minutes into the 9am hour (9:10) and report what the outline says. */
   async function previewStartMin(): Promise<string | null> {
+    await showNextWeek(page, TZ); // a fresh visit opens on this week
+    await openToSchedule(page);
     await page.getByTestId(`todo-${ids.task}`).hover();
     await page.mouse.down();
     await readHourPx(page);
@@ -431,5 +442,6 @@ test('agenda: the drop preview snaps to the interval chosen in Settings', async 
   expect(await previewStartMin()).toBe('550');
 
   // nothing was committed by any of that — the drops all landed off-calendar
+  await openToSchedule(page);
   await expect(page.getByTestId(`todo-${ids.task}`)).toBeVisible();
 });

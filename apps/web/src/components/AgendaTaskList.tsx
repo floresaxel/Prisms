@@ -17,7 +17,7 @@
  * Every row is a drag handle onto the week (`onGrab`), as before; each keeps the
  * `todo-<id>` test id whichever list it is in.
  */
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 
 import type { Instant } from '@prisms/core';
 import { Ic, Skeleton, useMyDayAvailable, useNodeTree, type AgendaTask } from '@prisms/ui';
@@ -89,6 +89,8 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   onGrab,
   onOpen,
   rowCap,
+  fitMinutes,
+  headEnd,
 }: {
   todo: readonly AgendaTask[];
   all: readonly AgendaTask[];
@@ -103,6 +105,13 @@ export const AgendaTaskList = memo(function AgendaTaskList({
   onOpen: (t: AgendaTask) => void;
   /** At most this many rows, whatever the window's height allows (the Agenda's left column). */
   rowCap?: number;
+  /**
+   * Filling a free gap (the rail's Fill): only tasks this long or shorter fit —
+   * the rest dim, and a click on one that fits puts it in the gap (the screen).
+   */
+  fitMinutes?: number | null;
+  /** After the count, at the end of the title row (the overlay's close button). */
+  headEnd?: ReactNode;
 }) {
   const tree = useNodeTree();
   const available = useMyDayAvailable(now);
@@ -170,6 +179,7 @@ export const AgendaTaskList = memo(function AgendaTaskList({
         <span className={`px-ag-list-count${phase === 'out' ? ' px-ag-list-count--out' : ''}`} data-testid="todo-count">
           {count}
         </span>
+        {headEnd}
       </div>
       <ScrollRows
         testId="todo-list"
@@ -190,15 +200,18 @@ export const AgendaTaskList = memo(function AgendaTaskList({
         {rows.map((t, i) => {
           const project = showProject ? lists.projectOf(t.task.id) : null;
           const sub = t.kind === 'activity' ? 'Unassigned' : project?.title;
+          const filling = fitMinutes !== undefined && fitMinutes !== null;
+          const fits = fitMinutes === undefined || fitMinutes === null || t.schedulable.estimateMinutes <= fitMinutes;
           return (
             <li
               key={t.task.id}
-              className={`px-trow px-ag-row${t.scheduled ? ' px-ag-row--placed' : ''}${draggingId === t.task.id ? ' px-ag-row--dragging' : ''}`}
+              className={`px-trow px-ag-row${t.scheduled ? ' px-ag-row--placed' : ''}${draggingId === t.task.id ? ' px-ag-row--dragging' : ''}${filling ? (fits ? ' px-ag-row--fit' : ' px-ag-row--nofit') : ''}`}
               style={phase === 'in' ? ({ '--i': Math.min(i, maxRows) } as CSSProperties) : undefined}
               data-testid={`todo-${t.task.id}`}
               data-kind={t.kind}
               data-scheduled={t.scheduled ? 'true' : undefined}
-              title={rowTitle(t)}
+              data-fits={filling ? (fits ? 'true' : 'false') : undefined}
+              title={filling ? (fits ? 'Click to put it in the free time' : 'Longer than the free time') : rowTitle(t)}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
                 e.preventDefault();
