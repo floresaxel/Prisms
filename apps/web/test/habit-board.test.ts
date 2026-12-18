@@ -33,7 +33,7 @@ function hist(from: IsoDate, to: IsoDate, opts: { done?: IsoDate[]; minutes?: Re
     const minutes = opts.minutes?.[d] ?? 0;
     const done = active && ((opts.done ?? []).includes(d) || (opts.target !== undefined && minutes >= opts.target));
     const progress = done ? 1 : active && opts.target ? Math.min(1, minutes / opts.target) : 0;
-    days.push({ date: d, active, minutes, done, progress });
+    days.push({ date: d, active, minutes, done, checkedAt: null, progress });
   }
   return { habitId: 'h', days, stats: { periods: 0, satisfiedPeriods: 0, rate: null, doneDays: 0, totalMinutes: 0, avgMinutesPerDay: 0, activeDays: 0 } };
 }
