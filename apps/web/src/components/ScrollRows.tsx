@@ -83,7 +83,8 @@ function layoutScale(el: HTMLElement): number {
  * and, when it has no second line of its own (a meta line, `.px-t-meta` /
  * `.px-ag-row-sub`), one more title line added. So a list whose rows are a
  * title over a meta line budgets exactly such rows, padding, chips and gaps and
- * all, and a list of bare titles budgets them a second line each.
+ * all, and a list of bare titles budgets them a second line each. Rows drawn
+ * as separate cards (the Agenda's To schedule list) count the gap under them.
  */
 export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
   // in layout px: the card may be mid-scale (the Agenda's side cards grow in from
@@ -96,7 +97,9 @@ export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
   if (!(line > 0)) return NaN;
   const titleLines = title ? Math.max(1, Math.round(title.getBoundingClientRect().height / scale / line)) : 1;
   const hasSecond = row.querySelector('.px-t-meta, .px-ag-row-sub') !== null;
-  return rowH - (titleLines - 1) * line + (hasSecond ? 0 : line);
+  // rows drawn as separate cards keep a gap under each: it is part of a row's room
+  const gap = parseFloat(getComputedStyle(row).marginBottom) || 0;
+  return rowH - (titleLines - 1) * line + (hasSecond ? 0 : line) + gap;
 }
 
 /** How long the card takes to grow or shrink to a swapped-in list. */
@@ -214,7 +217,10 @@ export function ScrollRows({
     const sig = `${maxRows}|${ul.clientWidth}|${first ? 1 : 0}`;
     if (!force && sig === lastMeasureSig.current && first === lastFirstRow.current) return null;
     // room for maxRows two-line rows, whatever the rows there now happen to be
-    const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current)) : NaN;
+    // (plus the list's own padding, where it has some: the room around a list of cards)
+    const cs = getComputedStyle(ul);
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const h = first && card.current ? Math.round(maxRows * twoLineRow(first, card.current) + pad) : NaN;
     // only cache the signature when we got a valid measurement (or there are no rows);
     // folded lists (`px-hide`) yield NaN and must be re-measured once visible
     if (!first || h > 0) {

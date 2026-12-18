@@ -27,7 +27,7 @@ import { newestFirst } from '../myday-lists';
 import { useVisibleRows } from '../visible-rows';
 import { DetailsMark } from './DetailsMark';
 import { ListPicker, type ListPickerGroup } from './ListPicker';
-import { ProjectDot } from './ProjectDot';
+import { ProjectDot, projectVisionHex } from './ProjectDot';
 import { RunningDot } from './RunningDot';
 import { ScrollRows } from './ScrollRows';
 import { tr } from '../terms';
@@ -170,14 +170,24 @@ export const AgendaTaskList = memo(function AgendaTaskList({
     },
   ];
 
+  const totalMinutes = rows.reduce((sum, t) => sum + t.schedulable.estimateMinutes, 0);
+
   return (
     <>
+      {/* the head: an inbox tile, which list this is (its dropdown) over how many
+          tasks and how long they come to, and the close button */}
       <div className="px-ag-list-head">
-        <h2>
-          <ListPicker value={lists.resolve(chosen)} label={lists.option(chosen).label} groups={groups} onChange={choose} testId="todo-list-pick" />
-        </h2>
-        <span className={`px-ag-list-count${phase === 'out' ? ' px-ag-list-count--out' : ''}`} data-testid="todo-count">
-          {count}
+        <span className="px-ag-list-ic" aria-hidden="true">
+          <Ic name="inbox" />
+        </span>
+        <span className="px-ag-list-tx">
+          <h2>
+            <ListPicker value={lists.resolve(chosen)} label={lists.option(chosen).label} groups={groups} onChange={choose} testId="todo-list-pick" />
+          </h2>
+          <small className={`px-ag-list-sum${phase === 'out' ? ' px-ag-list-count--out' : ''}`}>
+            <span data-testid="todo-count">{count}</span> task{count === 1 ? '' : 's'}
+            {totalMinutes > 0 && <> · {fmtMinutes(totalMinutes)}</>}
+          </small>
         </span>
         {headEnd}
       </div>
@@ -202,11 +212,14 @@ export const AgendaTaskList = memo(function AgendaTaskList({
           const sub = t.kind === 'activity' ? 'Unassigned' : project?.title;
           const filling = fitMinutes !== undefined && fitMinutes !== null;
           const fits = fitMinutes === undefined || fitMinutes === null || t.schedulable.estimateMinutes <= fitMinutes;
+          // the card's edge wears its vision's colour, as its blocks do on the calendar
+          const hex = t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null;
+          const style = { ...(hex ? { '--px-vc': hex } : null), ...(phase === 'in' ? { '--i': Math.min(i, maxRows) } : null) } as CSSProperties;
           return (
             <li
               key={t.task.id}
               className={`px-trow px-ag-row${t.scheduled ? ' px-ag-row--placed' : ''}${draggingId === t.task.id ? ' px-ag-row--dragging' : ''}${filling ? (fits ? ' px-ag-row--fit' : ' px-ag-row--nofit') : ''}`}
-              style={phase === 'in' ? ({ '--i': Math.min(i, maxRows) } as CSSProperties) : undefined}
+              style={style}
               data-testid={`todo-${t.task.id}`}
               data-kind={t.kind}
               data-scheduled={t.scheduled ? 'true' : undefined}
@@ -225,7 +238,12 @@ export const AgendaTaskList = memo(function AgendaTaskList({
                   <span className="px-ag-row-title">{t.task.title}</span>
                   <DetailsMark node={t.task} />
                 </span>
-                {sub && <span className={`px-ag-row-sub${t.kind === 'activity' ? ' px-ag-row-sub--inbox' : ''}`}>{sub}</span>}
+                {sub && (
+                  <span className="px-ag-row-subline">
+                    {project && <ProjectDot tree={tree} projectId={project.id} testId={null} />}
+                    <span className={`px-ag-row-sub${t.kind === 'activity' ? ' px-ag-row-sub--inbox' : ''}`}>{sub}</span>
+                  </span>
+                )}
               </span>
               <span className="px-ag-row-meta">
                 {t.scheduled && <Ic name="cal" className="px-ag-row-placed" />}

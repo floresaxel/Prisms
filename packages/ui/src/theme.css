@@ -590,30 +590,37 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 ::view-transition-new(.px-keep) { animation: none; }
 ::view-transition-old(.px-keep) { display: none; }
 /* The Agenda's zoom into and out of the month (apps/web/src/components/agendaZoom.ts).
-   Only the calendar is captured; both snapshots scale about the focus point
-   (`--px-zoom-o`: where the week's row, or the day's cell, sits in the month),
-   inside the calendar's own box so nothing spills over the day rail.
-   Out (into the month): the grid shrinks toward its row as the month settles
-   in from larger. In (out of the month): the month swells around the days to
-   open as the grid grows from their cell to the whole sheet. */
-@keyframes px-zoom-shrink-out { to { opacity: 0; transform: scale(0.62); } }
-@keyframes px-zoom-grow-out { to { opacity: 0; transform: scale(1.32); } }
-@keyframes px-zoom-from-large { from { opacity: 0; transform: scale(1.32); } }
-@keyframes px-zoom-from-small { from { opacity: 0; transform: scale(0.62); } }
+   Only the calendar is captured, inside its own box so nothing spills over the
+   day rail. agendaZoom sets the geometry on <html>: the fixed point
+   (`--px-zoom-o`) about which the grid maps onto its days' cells in the month
+   (`--px-zoom-sx` / `-sy`: a week onto its row, four days onto their cells, a
+   day onto its own) and the month's scale at the far end (`--px-zoom-k`).
+   Out (into the month): the grid shrinks onto those cells as the month settles
+   in from larger. In (out of the month): the month swells about them as the
+   grid grows out of them to the whole sheet. */
+@keyframes px-zoom-into-cells { to { opacity: 0; transform: scale(var(--px-zoom-sx, 0.62), var(--px-zoom-sy, 0.62)); } }
+@keyframes px-zoom-from-cells { from { opacity: 0; transform: scale(var(--px-zoom-sx, 0.62), var(--px-zoom-sy, 0.62)); } }
+@keyframes px-zoom-month-away { to { opacity: 0; transform: scale(var(--px-zoom-k, 1.32)); } }
+@keyframes px-zoom-month-in { from { opacity: 0; transform: scale(var(--px-zoom-k, 1.32)); } }
 :root.px-vt-zoom { view-transition-name: none; }
 .px-vt-zoom::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: var(--px-radius); }
 .px-vt-zoom::view-transition-old(px-ag-cal),
 .px-vt-zoom::view-transition-new(px-ag-cal) { inline-size: auto; transform-origin: var(--px-zoom-o, 50% 50%); }
-.px-vt-zoom--out::view-transition-old(px-ag-cal) { animation: px-zoom-shrink-out 240ms cubic-bezier(0.4, 0, 1, 1) both; }
-.px-vt-zoom--out::view-transition-new(px-ag-cal) { animation: px-zoom-from-large 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.px-vt-zoom--in::view-transition-old(px-ag-cal) { animation: px-zoom-grow-out 240ms cubic-bezier(0.4, 0, 1, 1) both; }
-.px-vt-zoom--in::view-transition-new(px-ag-cal) { animation: px-zoom-from-small 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-vt-zoom--out::view-transition-old(px-ag-cal) { animation: px-zoom-into-cells 320ms cubic-bezier(0.4, 0, 0.6, 1) both; }
+.px-vt-zoom--out::view-transition-new(px-ag-cal) { animation: px-zoom-month-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-vt-zoom--in::view-transition-old(px-ag-cal) { animation: px-zoom-month-away 280ms cubic-bezier(0.4, 0, 1, 1) both; }
+.px-vt-zoom--in::view-transition-new(px-ag-cal) { animation: px-zoom-from-cells 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* The days' numbers fly on their own, header ↔ month cell, in step with the zoom
+   (each pair shares a name for the swap; the browser moves and resizes it). */
+.px-vt-zoom::view-transition-group(.px-ag-n) { animation-duration: 360ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+.px-vt-zoom::view-transition-old(.px-ag-n),
+.px-vt-zoom::view-transition-new(.px-ag-n) { animation-duration: 360ms; }
 /* no View Transitions: the incoming view zooms in alone */
 .px-ag-zoom--out > *, .px-ag-zoom--in > * { transform-origin: var(--px-zoom-o, 50% 50%); }
 .px-ag-zoom--out { overflow: clip; }
 .px-ag-zoom--in { overflow: clip; }
-.px-ag-zoom--out > * { animation: px-zoom-from-large 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.px-ag-zoom--in > * { animation: px-zoom-from-small 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-ag-zoom--out > * { animation: px-zoom-month-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.px-ag-zoom--in > * { animation: px-zoom-from-cells 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
 .px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
@@ -839,45 +846,80 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-sched {
   position: absolute; inset: 0; z-index: 5;
   display: flex; flex-direction: column; min-height: 0;
-  background: var(--px-surface); border: 1px solid var(--px-border-2); border-radius: 12px;
-  box-shadow: 0 18px 40px -18px rgba(16, 24, 40, 0.28), 0 2px 6px rgba(16, 24, 40, 0.06);
-  padding: 12px 14px 0;
+  background: var(--px-surface); border: 1px solid #e7eaf0; border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22);
   transform: translateY(calc(100% + 24px)); opacity: 0; visibility: hidden;
-  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease, visibility 0s linear 320ms;
+  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease, visibility 0s linear 320ms, border-color 200ms ease, box-shadow 200ms ease;
 }
-.px-ag-side--sched .px-ag-sched { transform: none; opacity: 1; visibility: visible; transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease, visibility 0s; }
+.px-ag-side--sched .px-ag-sched { transform: none; opacity: 1; visibility: visible; transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease, visibility 0s, border-color 200ms ease, box-shadow 200ms ease; }
+/* filling a gap: the list is ringed in blue while a click puts a task in it */
+.px-ag-sched.px-ag-sched--fill { border-color: var(--px-door); box-shadow: 0 0 0 3px var(--px-blue-bg), 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22); }
 @media (prefers-reduced-motion: reduce) {
   .px-ag-sched, .px-ag-side--sched .px-ag-sched, .px-ag-rail-wrap, .px-ag-dock { transition: none; }
   .px-ag-side--sched .px-ag-rail-wrap { transform: none; filter: none; }
 }
-.px-ag-sched .px-ag-list-head h2 { margin-top: 0; font-size: 14px; }
-.px-ag-sched .px-ag-list-head { order: -1; }
+/* the head: an inbox tile, the list's name (its dropdown) over "17 tasks · 9h", the close chevron */
+.px-ag-sched .px-ag-list-head { order: -1; flex: none; gap: 10px; margin: 0; padding: 12px 8px 10px 12px; }
+.px-ag-list-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--px-surface-2); display: grid; place-items: center; color: var(--px-ink); }
+.px-ag-list-ic .px-ic { width: 16px; height: 16px; }
+.px-ag-list-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.px-ag-sched .px-ag-list-head h2 { margin: 0; font: 600 15.5px/1.2 var(--px-font-display); }
+.px-ag-list-sum { font: 500 11.5px var(--px-font-mono); color: var(--px-faint); font-variant-numeric: tabular-nums; transition: opacity 120ms ease; }
+.px-ag-sched .px-ag-ib { width: 32px; height: 32px; border-radius: 9px; }
 .px-ag-ib {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
   border: none; border-radius: 7px; background: none; color: var(--px-text-dim); cursor: pointer;
 }
 .px-ag-ib:hover { background: var(--px-surface-2); color: var(--px-text); }
 .px-ag-ib .px-ic { width: 15px; height: 15px; }
-/* New task: a quiet field at the top of the list */
+/* under the head, when not filling: how the list is used */
+.px-ag-sched-hint { flex: none; margin: 0 14px 8px; font-size: 12px; line-height: 1.45; color: var(--px-faint); }
+.px-ag-sched-hint b { color: var(--px-text-dim); font-weight: 600; }
+/* New task (the top bar's button): a quiet field in the hint's place */
 .px-ag-sched-new {
-  display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px;
-  border: 1px dashed var(--px-border-2); border-radius: 8px; color: var(--px-faint);
+  flex: none; display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 7px 12px;
+  border: 1px dashed var(--px-border-2); border-radius: 11px; color: var(--px-faint);
 }
 .px-ag-sched-new:focus-within { border-style: solid; border-color: var(--px-blue-brd); background: var(--px-blue-bg); color: var(--px-blue-deep); }
 .px-ag-sched-new .px-ic { width: 13px; height: 13px; flex: none; }
-.px-ag-sched-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: 12.5px; color: var(--px-text); padding: 0; }
+.px-ag-sched-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: 13px; color: var(--px-text); padding: 0; }
 .px-ag-sched-input::placeholder { color: var(--px-faint); }
 /* Filling a gap: what is being filled, and how to stop */
 .px-ag-sched-fit {
-  display: flex; align-items: center; gap: 9px; margin: 0 0 10px; padding: 8px 6px 8px 10px; border-radius: 9px;
-  background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep); font-size: 12.5px;
+  flex: none; display: flex; align-items: flex-start; gap: 9px; margin: 0 12px 8px; padding: 9px 6px 9px 11px; border-radius: 11px;
+  background: var(--px-blue-bg); color: var(--px-blue-deep); font-size: 12.5px; line-height: 1.4;
 }
-.px-ag-sched-fit > .px-ic { width: 15px; height: 15px; flex: none; }
-.px-ag-sched-fit-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.px-ag-sched-fit small { font-size: 11px; color: var(--px-text-dim); }
+.px-ag-sched-fit > .px-ic { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.px-ag-sched-fit-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.px-ag-sched-fit small { font-size: 12.5px; opacity: 0.75; }
+.px-ag-sched-fit .px-ag-ib { width: 24px; height: 24px; border-radius: 12px; color: var(--px-blue-deep); }
+.px-ag-sched-fit .px-ag-ib:hover { background: #dbe5ff; color: var(--px-blue-deep); }
+/* The list: separate cards, each edged in its vision's colour (--px-vc), with
+   the project's dot and name under the title and its length in mono. The gap
+   under each card is part of its row (ScrollRows counts it). */
+.px-ag-sched .px-rows.px-rows--flush { margin: 0; border: 0; border-radius: 0 0 15px 15px; flex: 0 1 auto; min-height: 0; }
+.px-ag-sched .px-rows-scroll { padding: 2px 12px 6px; }
+.px-ag-sched .px-trow.px-ag-row {
+  --px-vc: var(--px-faint);
+  gap: 10px; margin: 0 0 6px; padding: 9px 12px 9px 14px;
+  border: 1px solid var(--px-border); border-radius: 11px; background: var(--px-surface);
+  box-shadow: inset 3px 0 0 var(--px-vc);
+  transition: border-color 120ms ease, box-shadow 120ms ease, opacity 200ms ease, transform 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.px-ag-sched .px-trow.px-ag-row:hover { background: var(--px-surface); border-color: var(--px-border-2); box-shadow: inset 3px 0 0 var(--px-vc), 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22); transform: translateY(-1px); }
+.px-ag-sched .px-ag-row-title { font-weight: 560; color: var(--px-ink); }
+/* (a title line + the project line, so a project's own list — no project line — is as tall) */
+.px-ag-sched .px-ag-row-main { gap: 2px; min-height: calc(13px * 1.4 + 2px + 11.5px * 1.35); }
+.px-ag-row-subline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.px-ag-row-subline .px-pdot { flex: none; }
+.px-ag-sched .px-ag-row-sub { font-size: 11.5px; color: var(--px-text-dim); }
+.px-ag-sched .px-ag-row-est { font: 500 10.5px var(--px-font-mono); color: var(--px-ink); }
+.px-ag-sched .px-todo-grip { display: none; }
+.px-ag-sched .px-trow.px-ag-empty, .px-ag-sched .px-trow.px-ag-skel { border: 0; box-shadow: none; padding: 14px 4px; }
 /* while filling, the tasks too long for the gap step back; the rest say they fit */
-.px-trow.px-ag-row--nofit { opacity: 0.38; cursor: not-allowed; }
+.px-trow.px-ag-row--nofit { opacity: 0.35; cursor: not-allowed; }
 .px-trow.px-ag-row--fit { cursor: pointer; }
+.px-ag-sched .px-trow.px-ag-row--fit { border-color: var(--px-door); }
 .px-trow.px-ag-row--fit .px-ag-row-est { color: var(--px-blue-deep); font-weight: 600; }
 
 /* the header (in the top bar): arrows, the range, what is planned, Today */
@@ -1069,6 +1111,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-lpick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-lpick svg { flex: none; width: 14px; height: 14px; color: var(--px-faint); transition: transform 160ms ease; }
 .px-lpick--open svg { transform: rotate(180deg); }
+/* in the Agenda's To schedule head it is the card's title, in the display face */
+.px-ag-sched .px-lpick { margin: -2px -6px; padding: 2px 6px; font: 600 15.5px/1.2 var(--px-font-display); color: var(--px-ink); }
 @keyframes px-lpick-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 .px-lpick-pop {
   position: fixed; z-index: 70; overflow-y: auto; padding: 4px;

@@ -411,8 +411,12 @@ const ALL_DAY_OPEN_ROWS = 8;
 const allDayLanePx = (n: number, open: boolean): number =>
   n === 0 ? 1 : ALL_DAY_PAD_PX + Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
 const ROW_GAP_PX = 12;
-/** A list row (two lines), and what the To schedule card holds besides its rows (its head, the add field, padding). */
-const LIST_ROW_PX = 52;
+/**
+ * A list card (two lines, and the gap under it), and what the To schedule
+ * overlay holds besides its cards: its head, the hint or the Fill banner, the
+ * list's padding.
+ */
+const LIST_ROW_PX = 62;
 const SCHED_CHROME_PX = 132;
 
 /** How many rows the To schedule list may show in a card `height` tall: at least three; it scrolls for the rest. */
@@ -2051,14 +2055,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return () => ro.disconnect();
   }, []);
 
-  /** New task: a title field at the top of the To schedule list; Enter makes an Unassigned task there. */
+  /**
+   * New task: a title field at the top of the To schedule list; Enter makes an
+   * Unassigned task there. It shows once New task is pressed (or while it holds
+   * a title); otherwise the list's hint has the place.
+   */
   const [newTitle, setNewTitle] = usePersistedText('agenda.new-task');
+  const [newOpen, setNewOpen] = useState(false);
   const newRef = useRef<HTMLInputElement | null>(null);
+  /** Bumped by New task: once the field is drawn (and the list no longer inert), it takes the typing. */
+  const [focusNew, setFocusNew] = useState(0);
+  useLayoutEffect(() => {
+    if (focusNew > 0) newRef.current?.focus({ preventScroll: true });
+  }, [focusNew]);
   const openNewTask = () => {
     setFill(null);
+    setNewOpen(true);
     setSchedOpen(true);
-    // once the list has started up: the field takes the typing
-    requestAnimationFrame(() => newRef.current?.focus({ preventScroll: true }));
+    setFocusNew((n) => n + 1);
   };
   const addNewTask = () => {
     const title = newTitle.trim();
@@ -2275,7 +2289,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   <Ic name="x" />
                 </button>
               </div>
-            ) : (
+            ) : newOpen || newTitle ? (
               <form
                 className="px-ag-sched-new"
                 onSubmit={(e) => {
@@ -2292,14 +2306,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   aria-label="New task"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
+                  // left empty, the field gives its place back to the hint
+                  onBlur={(e) => {
+                    if (!e.currentTarget.value.trim()) setNewOpen(false);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
                       setNewTitle('');
+                      setNewOpen(false);
                       e.currentTarget.blur();
                     }
                   }}
                 />
               </form>
+            ) : (
+              <p className="px-ag-sched-hint" data-testid="agenda-sched-hint">
+                Drag a task onto the calendar, or press <b>Fill</b> on a free gap in the day.
+              </p>
             )}
             <AgendaTaskList
               rowCap={schedRows(sideH)}
