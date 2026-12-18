@@ -19,8 +19,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** The startup chunk, raw bytes. 722 KB at phase 4; 1.76 MB before it. */
 const STARTUP_CHUNK_BUDGET = 900_000;
-/** Everything the service worker precaches. 4.6 MB at phase 4; 9.8 MB before it. */
-const PRECACHE_BUDGET = 6_000_000;
+/**
+ * Everything the service worker precaches. 4.6 MB at phase 4; 9.8 MB before it.
+ * 5.98 MB by the Agenda redesign, which brought it to 6.02 MB (its day rail,
+ * month view and their styles); the room above that is for features, while a
+ * second SQLite build (+2.3 MB) or a library bundled twice still trips it.
+ */
+const PRECACHE_BUDGET = 6_250_000;
 /** Reload → first My Day row, median of five. ~0.3–0.65 s locally at phase 4. */
 const RELOAD_TO_DATA_BUDGET_MS = 1_000;
 /**
