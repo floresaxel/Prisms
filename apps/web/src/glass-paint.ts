@@ -236,6 +236,12 @@ export interface PaintOptions {
   rootOpacity?: boolean;
   /** Only what overlaps one of these vertical bands (client px) is painted; everything if not given. */
   bands?: { top: number; bottom: number }[];
+  /**
+   * Paint `root`'s own box as well (background, borders, hard inset shadows):
+   * a list row cached on its own, drawn whole — a card with its outline and
+   * coloured edge, or a row with the rule under it.
+   */
+  withRoot?: boolean;
 }
 
 /**
@@ -415,7 +421,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (el !== root && o.skip && el.matches(o.skip)) return;
     if (el instanceof HTMLCanvasElement) return;
     // outside every band: not even its style is looked at (a long list is mostly this)
-    const b = el === root ? null : el.getBoundingClientRect();
+    const b = el === root && !o.withRoot ? null : el.getBoundingClientRect();
     if (b && !inBands(b)) return;
     const cs = styleOf(el);
     if (cs.display === 'none') return;

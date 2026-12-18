@@ -70,4 +70,25 @@ describe('paintTree', () => {
     expect(calls.slice(clip + 2, clip + 6)).toEqual(['beginPath', 'rect 11 21 198 48', 'rect 14 21 198 48', 'fill rgb(225, 29, 72) evenodd']);
     root.remove();
   });
+
+  it('a row painted whole (the glass caches each row so) draws its own card: fill, colour edge, rounded outline', () => {
+    const row = document.createElement('li');
+    row.style.cssText =
+      'border: 1px solid rgb(225, 229, 236); border-top-left-radius: 11px; background-color: rgb(255, 255, 255); box-shadow: rgb(225, 29, 72) 3px 0px 0px 0px inset;';
+    document.body.appendChild(row);
+    row.getBoundingClientRect = () => new DOMRect(100, 300, 200, 50);
+
+    const { ctx, calls } = recorder();
+    paintTree(ctx, row, { ox: 100, oy: 300, icons: { get: () => null } as unknown as Icons, rootOpacity: true, withRoot: true });
+    expect(calls).toContain('fill rgb(255, 255, 255)');
+    expect(calls).toContain('fill rgb(225, 29, 72) evenodd');
+    expect(calls).toContain('roundRect 0.5 0.5 199 49 10.5'); // the outline, rounded as the card is
+    expect(calls).toContain('stroke rgb(225, 229, 236)');
+
+    // without `withRoot` only what is inside the row is painted (the caller's own box)
+    const inside = recorder();
+    paintTree(inside.ctx, row, { ox: 100, oy: 300, icons: { get: () => null } as unknown as Icons });
+    expect(inside.calls).toEqual([]);
+    row.remove();
+  });
 });

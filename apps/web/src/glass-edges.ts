@@ -516,24 +516,11 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
       rc.setTransform(dpr, 0, 0, dpr, 0, 0);
       rc.fillStyle = bg;
       rc.fillRect(0, 0, rw, rh);
+      // the row whole, its own box included: a list row's background and the rule
+      // under it, or a card's outline, rounding and coloured edge (the Agenda's
+      // To schedule cards), drawn by the same painter as what is inside it
       const rb = row.getBoundingClientRect();
-      const rcs = getComputedStyle(row);
-      const rowOp = parseFloat(rcs.opacity);
-      const rad = Math.min(parseFloat(rcs.borderTopLeftRadius) || 0, rw / 2, rh / 2);
-      rc.globalAlpha = Number.isNaN(rowOp) ? 1 : rowOp;
-      if (rcs.backgroundColor && rcs.backgroundColor !== 'rgba(0, 0, 0, 0)' && rcs.backgroundColor !== 'transparent') {
-        rc.fillStyle = rcs.backgroundColor;
-        rc.beginPath();
-        rc.roundRect(0, 0, rw, rh, rad);
-        rc.fill();
-      }
-      const bw = rcs.borderBottomStyle === 'none' ? 0 : parseFloat(rcs.borderBottomWidth) || 0;
-      if (bw > 0 && rcs.borderBottomColor) {
-        rc.fillStyle = rcs.borderBottomColor;
-        rc.fillRect(0, rh - bw, rw, bw);
-      }
-      rc.globalAlpha = 1;
-      paintTree(rc, row, { ox: rb.left, oy: rb.top, icons: SHARED_ICONS, rootOpacity: true });
+      paintTree(rc, row, { ox: rb.left, oy: rb.top, icons: SHARED_ICONS, rootOpacity: true, withRoot: true });
       entry = { cv, w: rw, h: rh, dpr, bg, dirty: false };
       rowCache.set(row, entry);
     }
