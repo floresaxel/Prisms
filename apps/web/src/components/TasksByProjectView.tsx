@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import {
   allLiveProjects,
   buildProjectGroups,
+  centredScrollTop,
   legendSectionsForGroups,
   projectFilterLabel,
   readByProjectLayout,
@@ -72,6 +73,29 @@ function prefersReducedMotion(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Scroll By project › List so a section (heading and rows) sits in the middle of
+ * what shows under the Tasks top bar — or, too tall for that, with its heading
+ * near the top. Unassigned's heading stands apart from its rows: both count.
+ */
+function centreSection(targetId: string, behavior: ScrollBehavior): void {
+  const el = document.getElementById(`byproject-sec-${targetId}`);
+  if (!el) return;
+  const scroller = el.closest<HTMLElement>('.px-content');
+  if (!scroller || typeof scroller.scrollTo !== 'function') {
+    el.scrollIntoView?.({ behavior, block: 'center' });
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  const rows = targetId === 'unassigned' ? (el.nextElementSibling as HTMLElement | null) : null;
+  const block = { top: r.top, bottom: rows ? Math.max(r.bottom, rows.getBoundingClientRect().bottom) : r.bottom };
+  const sr = scroller.getBoundingClientRect();
+  const head = document.querySelector<HTMLElement>('.px-tasks-top');
+  const view = { top: head ? Math.max(sr.top, head.getBoundingClientRect().bottom) : sr.top, bottom: sr.bottom };
+  const top = centredScrollTop(block, view, scroller.scrollTop, scroller.scrollHeight - scroller.clientHeight);
+  scroller.scrollTo({ top, behavior });
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -214,12 +238,11 @@ export function TasksByProjectView({
     (targetId: string) => {
       const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
       if (layout === 'vertical') {
-        if (targetId !== 'unassigned' && isProjectCollapsed(targetId)) {
-          expandProjectFold(targetId);
-        }
-        const domId = targetId === 'unassigned' ? 'byproject-sec-unassigned' : `byproject-sec-${targetId}`;
-        const el = document.getElementById(domId);
-        el?.scrollIntoView?.({ behavior, block: 'start' });
+        const unfolding = targetId !== 'unassigned' && isProjectCollapsed(targetId);
+        if (unfolding) expandProjectFold(targetId);
+        // a folded project is measured once its rows are in (they size during layout)
+        if (unfolding) requestAnimationFrame(() => centreSection(targetId, behavior));
+        else centreSection(targetId, behavior);
         flashHighlight(targetId);
         return;
       }
