@@ -153,6 +153,10 @@ test('take a break from the clock-out review, get asked back, and it is logged',
         { timeout: 30_000 },
       )
       .toBe(0);
+    // going on a break accepts both sessions as accurate: reviewed at ×1.0, none left for the Review tab
+    await expect
+      .poll(async () => (await sql`SELECT focus_factor::float AS f FROM time_entries WHERE user_id = ${userId} ORDER BY task_id`).map((r) => r['f']), { timeout: 30_000 })
+      .toEqual([1, 1]);
 
     // a reload keeps the break
     await page.reload();

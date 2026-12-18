@@ -17,7 +17,9 @@
  *    a prompt (once) offers to clock back in to those tasks, its countdown runs
  *    negative for up to 10 minutes past the end, and then the break closes by
  *    itself with the tasks left clocked out. Every break is logged in the day's
- *    journal note.
+ *    journal note. Going on a break accepts the sessions it ends as accurate
+ *    (reviewed, ×1.0 unless the open review's slider says otherwise), so none
+ *    waits on the Review tab.
  *
  * Testids: clockin-dialog, clockin-keep-<taskId>, clockin-switch, clockin-split,
  * plus the review's review-focus / review-completed / review-save (from D7), and
@@ -270,20 +272,46 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
 
   /**
    * Start a break of `breakMinutes`: the reviewed timers stop at the moment Clock
-   * out was pressed (their reviews are put off, like Later), every other running
-   * timer stops now, and the break begins.
+   * out was pressed, every other running timer stops now, and the break begins.
+   *
+   * Going on a break accepts every session it ends as accurate: each is reviewed
+   * on the spot — the one on screen with its slider (and Completed pill) as set,
+   * the rest at ×1.0 — so none waits on the Review tab.
    */
   async function startBreak() {
     const held = reviews;
-    const tasks = breakTasks;
+    const head = held[0];
+    const headFocus = focus;
+    const headCompleted = completed;
+    // a task this session finished is not one to clock back in to
+    const tasks = headCompleted && head ? breakTasks.filter((t) => t.taskId !== head.taskId) : breakTasks;
     const minutes = breakMinutes;
     setReviews([]);
+    setFocus(1.0);
+    setCompleted(false);
     setBreakPicker(false);
     setFooterSwapped(false);
     const heldEntries = new Set(held.map((r) => r.entryId));
-    for (const r of held) await stopHeld(r);
-    for (const t of timers) if (!heldEntries.has(t.entry.id)) await commands.clockOut(t.entry.id).catch(() => undefined);
+    const ended: { entryId: string; taskId: string }[] = [];
+    for (const r of held) {
+      await stopHeld(r);
+      ended.push({ entryId: r.entryId, taskId: r.taskId });
+    }
+    for (const t of timers) {
+      if (heldEntries.has(t.entry.id)) continue;
+      const stopped = await commands.clockOut(t.entry.id).then(
+        () => true,
+        () => false,
+      );
+      if (stopped) ended.push({ entryId: t.entry.id, taskId: t.entry.task_id });
+    }
     saveBreak(ctx.userId, { id: crypto.randomUUID(), startedAt: Date.now(), minutes, tasks, prompted: false });
+    for (const e of ended) {
+      const isHead = e.entryId === head?.entryId;
+      await commands
+        .review({ entryId: e.entryId, focusFactor: isHead ? headFocus : 1.0, completedSession: isHead && headCompleted, taskId: e.taskId })
+        .catch(() => undefined);
+    }
   }
 
   const api = useMemo<TimersApi>(
@@ -468,7 +496,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
                 />
               </label>
               <p className="px-muted">
-                Clocks out of {breakTasks.map((t) => `“${t.title}”`).join(', ')}. With a minute left you'll be asked to clock back in.
+                Clocks out of {breakTasks.map((t) => `“${t.title}”`).join(', ')} and saves those sessions as reviewed. With a minute left you'll be asked to clock back in.
               </p>
             </div>
         </Unfold>

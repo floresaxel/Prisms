@@ -1,6 +1,7 @@
 /**
- * Sessions waiting for their review: clocked out with "Review later" (or put off
- * by a break), so they have no focus multiple yet. The Review tab lists each as a
+ * Sessions waiting for their review: clocked out with "Review later", so they
+ * have no focus multiple yet (a break reviews the sessions it ends, as accurate,
+ * so those never come here). The Review tab lists each as a
  * regular review item — set the multiple, then Clear — and the nav badge counts
  * them with the inbox.
  *
