@@ -140,6 +140,14 @@ describe('the time an outline reports', () => {
     expect(fmtGridClock(0, 30)).toBe('12:30am');
     expect(fmtGridClock(12, 0)).toBe('12pm');
   });
+
+  it('in the 24-hour clock picked in Settings: two-digit hours, no am/pm', () => {
+    expect(fmtGridClock(GRID_START_HOUR, 0, '24h')).toBe('06:00');
+    expect(fmtGridClock(GRID_START_HOUR, 195, '24h')).toBe('09:15');
+    expect(fmtGridClock(GRID_START_HOUR, 960, '24h')).toBe('22:00');
+    expect(fmtGridClock(0, 0, '24h')).toBe('00:00');
+    expect(fmtGridClock(GRID_START_HOUR, 195, '12h')).toBe('9:15am');
+  });
 });
 
 describe('the stored preference', () => {

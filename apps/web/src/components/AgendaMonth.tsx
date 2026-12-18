@@ -166,6 +166,7 @@ export const AgendaMonth = memo(function AgendaMonth({
         role="button"
         tabIndex={0}
         data-testid={`month-block-${b.id}`}
+        data-bid={b.id}
         title={b.allDay ? `${b.title} · all day` : `${b.title} · ${clockOf(b.startsAt)}–${clockOf(b.endsAt)}`}
         style={color ? ({ '--px-vc': color } as CSSProperties) : undefined}
         onMouseDown={(e) => {
@@ -248,6 +249,9 @@ export const AgendaMonth = memo(function AgendaMonth({
                   onClick={() => onSelectDay(date)}
                   onDoubleClick={() => onOpenDay(date)}
                   onMouseUp={dragActive ? () => onDropDay(date) : undefined}
+                  // the carried card reads where a drop here would land
+                  data-drop-day={date}
+                  data-drop-kind="month"
                 >
                   <div className="px-ag-mc-h">
                     <span className="px-ag-mc-n">{day}</span>

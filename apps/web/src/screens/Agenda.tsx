@@ -96,6 +96,7 @@ import { AGENDA_VIEWS, agendaLayout, fitViewportPx, HOUR_PX, itemTextFit, viewDa
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { useClockFormatPref, type ClockFormat } from '../clock-format';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
 import { AgendaMonth, type MonthDay } from '../components/AgendaMonth';
@@ -109,6 +110,7 @@ import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { useOptionalTaskDetail } from '../components/TaskDetail';
 import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
+import { GlassToast, type GlassToastAction } from '../components/GlassToast';
 import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
@@ -177,6 +179,8 @@ interface DragState {
   allDayDate?: string;
   /** Where the timed block being moved started (a drop on a month day keeps its time). */
   fromStart?: Instant;
+  /** Where the block being moved was, for the toast's Undo. */
+  was?: { startsAt: Instant; endsAt: Instant; allDay: boolean };
   valid: Interval[];
   /** Shown on the card that follows the cursor. */
   title: string;
@@ -194,10 +198,17 @@ interface DragState {
   ghostW: number;
   /** Grey like a placed block whose task reaches no vision (§12.2). */
   grey: boolean;
+  /** Its vision's colour, down the carried card's edge (null: the grey or the accent). */
+  hex: string | null;
 }
 
 /** A day column's width when none can be measured (tests, first frame). */
 const GHOST_FALLBACK_W = 140;
+/** Where the carried card rides, from the cursor (mockup B): just below and right of it. */
+const GHOST_DX = 14;
+const GHOST_DY = 12;
+/** How long a toast stays (mockup B). */
+const TOAST_MS = 4200;
 
 /** "45m", "1h", "1h 30m" — the length a floating block will take on the grid. */
 function fmtGhostLength(ms: number): string {
@@ -219,8 +230,8 @@ const CLICK_SLOP = 4;
  * task's details) and never moves it.
  */
 const HOLD_MS = 250;
-/** …or once it has clearly travelled this far (px) first: a quick, deliberate drag still carries it. */
-const LIFT_SLOP = 8;
+/** …or once it has travelled this far (px) first, as the mockup lifts it: a quick drag still carries it. */
+const LIFT_SLOP = 5;
 /** What a press outside the block card may land on and still leave the card open. */
 const KEEPS_BLOCK_CARD = '.px-tb-card, .px-cal-block, .px-scrim, [role="dialog"], [role="menu"], [role="listbox"]';
 /** Shortest an item is drawn, so it can still be seen and clicked. */
@@ -423,7 +434,12 @@ const SCHED_CHROME_PX = 132;
 function schedRows(height: number): number {
   return Math.max(3, Math.floor((height - SCHED_CHROME_PX) / LIST_ROW_PX));
 }
-function fmtHour(h: number): string {
+/** The colour a task under no vision wears on the grid (the mockup's grey). */
+const NO_VISION_HEX = '#8a94a6';
+
+/** An hour label in the gutter, in the Settings clock format: `9am` or `09:00` (the mockup's 24-hour face). */
+function fmtHour(h: number, format: ClockFormat): string {
+  if (format === '24h') return `${String(h % 24).padStart(2, '0')}:00`;
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}${ampm}`;
@@ -665,6 +681,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
   fillGap: { startMin: number; endMin: number } | null;
 }) {
   const tid = (id: string) => (live ? id : undefined);
+  // times in the Settings clock format (12- or 24-hour), as the gutter's hours are
+  const clockFormat = useClockFormatPref();
   const colCls = `px-cal-col${selected ? ' px-cal-col--sel' : ''}${isToday ? ' px-cal-col--today' : ''}`;
   const entrySides = (id: string): CSSProperties => {
     const { lane, lanes: laneCount } = lanes.get(id) ?? DEFAULT_LANE;
@@ -712,7 +730,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
             data-testid={tid('now-line')}
             data-now-min={Math.floor(nowMin)}
             role="img"
-            aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
+            aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin), clockFormat)}`}
             style={{ top: (nowMin / 60) * hourPx }}
           >
             <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
@@ -780,10 +798,12 @@ const AgendaDayBody = memo(function AgendaDayBody({
           const problems = problemsByBlock.get(b.id) ?? EMPTY_PROBLEMS;
           const clash = conflictMessage(problems);
           const { lane, lanes: laneCount } = lanes.get(b.id) ?? DEFAULT_LANE;
-          const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
+          // the title over its time (the mockup's block), and the "superseded" line when there is one
+          const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
           const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
-          // a task block wears its vision's colour (a timeblock, a break, an unjustified task keep their own look)
-          const vc = b.blockKind === 'task' && b.justified ? colorOf(b) : null;
+          // a task block wears its vision's colour, as the mockup's do — the mockup's
+          // grey for a task under no vision (a timeblock and a break keep their own look)
+          const vc = b.blockKind === 'task' ? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX : null;
           const cls = [
             'px-cal-block',
             vc ? 'px-cal-block--vc' : '',
@@ -797,12 +817,14 @@ const AgendaDayBody = memo(function AgendaDayBody({
             b.anchored ? 'px-cal-block--anchored' : '',
             clash ? 'px-cal-block--clash' : '',
             fit !== 'full' ? 'px-cal-block--compact' : '',
+            blockLive ? 'px-cal-block--live' : '',
           ].filter(Boolean).join(' ');
           return (
             <div
               key={b.id}
               className={cls}
               data-testid={tid(`block-${b.id}`)}
+              data-bid={b.id}
               data-block-kind={b.blockKind}
               data-blocking={b.blocksOthers ? 'true' : 'false'}
               data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
@@ -837,13 +859,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
               {movable && (
                 <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
               )}
-              {resizing && fit !== 'none' && (
-                <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
-                  {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                  {' – '}
-                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                </span>
-              )}
               {clash && (
                 <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
                   <Ic name="alert" title={clash} />
@@ -859,6 +874,15 @@ const AgendaDayBody = memo(function AgendaDayBody({
                   {b.anchored && <span aria-label="anchored">🔒 </span>}
                   <RunningDot running={blockLive} />
                   {b.title}
+                </span>
+              )}
+              {/* its time, under the title (before it, on one line, when the block is short);
+                  live while a resize drags its end */}
+              {fit !== 'none' && (
+                <span className="px-cal-block-time" data-testid={resizing ? tid(`resize-time-${b.id}`) : undefined}>
+                  {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
+                  {' – '}
+                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
                 </span>
               )}
               {b.superseded && fit !== 'none' && (
@@ -903,7 +927,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
             }}
           >
             <span className="px-cal-draft-time">
-              {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
+              {fmtGridClock(GRID_START_HOUR, draft.startMin, clockFormat)} – {fmtGridClock(GRID_START_HOUR, draft.endMin, clockFormat)}
             </span>
             {draft.phase === 'naming' && (
               <TimeblockCreateCard
@@ -951,7 +975,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 data-problems={held.problems.join(' ')}
                 aria-hidden="true"
                 style={{ top: (previewMin / 60) * hourPx, height: blockPx(dragDurationMs, hourPx) }}
-              />
+              >
+                <span className="px-cal-preview-t">{held.label}</span>
+              </div>
             )}
           </div>
         )}
@@ -1368,7 +1394,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [tree],
   );
   const dayStartOf = useCallback((inst: number) => localInstant(bucketDate(asEpochMillis(inst), 0, tz), 0, tz), [tz]);
-  const clockOf = useMemo(() => makeClockOf(dayStartOf), [dayStartOf]);
+  const clockFormat = useClockFormatPref();
+  const clockOf = useMemo(() => makeClockOf(dayStartOf, clockFormat), [dayStartOf, clockFormat]);
   const windows = agenda.input.windows;
   /** How full each day on the page is (and the rail's day): one pass per day, memoised on the blocks. */
   const loads = useMemo(() => {
@@ -1471,6 +1498,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   function startTaskDrag(task: SchedulableTask, title: string, x: number, y: number, grey: boolean) {
     const ghostW = dayColumnWidth();
     setDrag({
+      hex: grey ? null : projectVisionHex(tree, task.id),
       taskId: task.id,
       blockKind: 'task',
       durationMs: task.estimateMinutes * MS_PER_MIN,
@@ -1515,13 +1543,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [agenda.allTasks],
   );
 
-  /** A committed block can be picked up (anchored ones refuse — I7). */
+  /** A committed block can be pressed to carry (an anchored one then says it can't move — I7). */
   function canCarry(block: AgendaBlock): boolean {
-    if (block.anchored) return false;
     return !(block.blockKind === 'task' && block.taskId !== null && !schedulableById.has(block.taskId));
   }
 
   function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number) {
+    if (block.anchored) {
+      // the mockup's answer to lifting an anchored item: it stays, and says why
+      showToast(<><b>{block.title}</b> is anchored — it can't be moved</>);
+      return;
+    }
     const task = block.taskId ? schedulableById.get(block.taskId) : undefined;
     // the block's OWN length: a block resized to 2h stays 2h when moved,
     // rather than snapping back to the task's estimate. An all-day item has no
@@ -1532,6 +1564,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       blockKind: block.blockKind,
       blockId: block.id,
       ...(block.allDay ? { allDayDate: bucketDate(block.startsAt, 0, tz) } : { fromStart: block.startsAt }),
+      was: { startsAt: block.startsAt, endsAt: block.endsAt, allDay: block.allDay },
       durationMs,
       valid: task ? validWindowsFor(task, dragInput()) : [],
       title: block.title,
@@ -1540,12 +1573,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
       grey: !block.justified,
+      hex: block.blockKind === 'task' ? colorOf(block) : null,
     });
   }
 
-  /** Where the floating block's top-left sits for a pointer at (x, y): centred on it. */
-  const ghostAt = (d: DragState, x: number, y: number) =>
-    `translate3d(${Math.round(x - d.ghostW / 2)}px, ${Math.round(y - blockPx(d.durationMs, hourPx) / 2)}px, 0)`;
+  /** Where the carried card's top-left sits for a pointer at (x, y): just below and right of it. */
+  const ghostAt = (x: number, y: number) => `translate3d(${Math.round(x + GHOST_DX)}px, ${Math.round(y + GHOST_DY)}px, 0)`;
+
+  /**
+   * The day under the carried card that is not an hour of the grid — a day's
+   * header (its all-day lane) or a day of the month — as `kind:date`, so the
+   * card can say where a drop there lands. A string, so React skips the render
+   * while it stays the same day.
+   */
+  const [overDay, setOverDay] = useState<string | null>(null);
 
   /**
    * The card that follows the cursor. Positioned IMPERATIVELY on mousemove: the
@@ -1558,12 +1599,27 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (!drag) return;
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
-      if (!el) return;
-      el.style.transform = ghostAt(drag, e.clientX, e.clientY);
+      if (el) el.style.transform = ghostAt(e.clientX, e.clientY);
+      const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop-day]');
+      setOverDay(over ? `${over.dataset.dropKind}:${over.dataset.dropDay}` : null);
     };
+    // Escape puts it back where it was: nothing moves
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setDrag(null);
+      clearPreview();
+    };
+    // the hand stays closed while it carries
+    document.body.classList.add('px-carrying');
     window.addEventListener('mousemove', onMove);
-    return () => window.removeEventListener('mousemove', onMove);
-  }, [drag, hourPx]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.classList.remove('px-carrying');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('keydown', onKey);
+      setOverDay(null);
+    };
+  }, [drag]);
 
   /**
    * The hours work may land in, over the DISPLAYED days (pre-merged once so
@@ -1665,8 +1721,43 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       true,
     );
 
+  /** "Thu 17 at 9:15am" / "Thu 17, all day": where a drop landed, as its toast says it. */
+  const dayText = (date: string) => `${weekdayOf(date)} ${Number(date.slice(8))}`;
+  const whenText = (date: string, start: Instant | null) => `${dayText(date)}${start === null ? ', all day' : ` at ${clockOf(start)}`}`;
+
+  /**
+   * Put the held item down on `date` — at `start`, or as the day's all-day item
+   * when `start` is null — and say so in a toast with an Undo, as the mockup
+   * does: a moved block goes back where it was, a new one is taken off again.
+   * `full`: a task that found no free hour on the day and went in all-day.
+   */
+  async function place(d: DragState, date: string, start: Instant | null, full = false) {
+    const allDay = start === null;
+    const from = allDay ? localInstant(date, 0, tz) : start;
+    const to = allDay ? localInstant(addDays(date, 1), 0, tz) : asEpochMillis(start + d.durationMs);
+    const when = whenText(date, start);
+    if (d.blockId && d.was) {
+      const id = d.blockId;
+      const was = d.was;
+      const crossed = was.allDay !== allDay;
+      // `allDay` given = the move lands in (or crosses to or from) the all-day row
+      const move = (s: Instant, e: Instant, toAllDay: boolean) =>
+        toAllDay || crossed
+          ? commands.moveBlock(id, epochMillisToIso(s), epochMillisToIso(e), toAllDay)
+          : commands.moveBlock(id, epochMillisToIso(s), epochMillisToIso(e));
+      await move(from, to, allDay);
+      showToast(<>Moved <b>{d.title}</b> to {when}</>, () => void move(was.startsAt, was.endsAt, was.allDay));
+    } else if (d.taskId) {
+      const id = await commands.createBlock({ taskId: d.taskId, startsAt: epochMillisToIso(from), endsAt: epochMillisToIso(to), ...(allDay ? { allDay: true } : null) });
+      showToast(
+        full ? <>No free hour on {dayText(date)} — <b>{d.title}</b> went in as all-day</> : <>Scheduled <b>{d.title}</b> · {when}</>,
+        () => void commands.deleteBlock(id),
+      );
+    }
+  }
+
   /** A drop is never refused (§12.2): anywhere is allowed, a clash is flagged. */
-  async function dropAt(cellStart: Instant, clientX: number, clientY: number) {
+  async function dropAt(date: string, cellStart: Instant, clientX: number, clientY: number) {
     const d = dragRef.current;
     if (!d) return;
     // A placed block picked up and let go where it was lifted has not moved:
@@ -1676,12 +1767,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       clearPreview();
       return;
     }
-    const startsAt = epochMillisToIso(cellStart);
-    const endsAt = epochMillisToIso(asEpochMillis(cellStart + d.durationMs));
     // an all-day item carried into the hours becomes a timed block
-    if (d.blockId && d.allDayDate !== undefined) await commands.moveBlock(d.blockId, startsAt, endsAt, false);
-    else if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
-    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt });
+    await place(d, date, cellStart);
     setDrag(null);
     clearPreview();
   }
@@ -1690,16 +1777,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * A drop on a day's header: the task (or block) is scheduled for that whole
    * day, as a calendar's all-day item — its day's local midnight to the next.
    */
-  async function dropAllDay(date: string) {
+  async function dropAllDay(date: string, full = false) {
     const d = dragRef.current;
     if (!d) return;
     setDrag(null);
     clearPreview();
     if (d.blockId && d.allDayDate === date) return; // let go where it already was
-    const startsAt = epochMillisToIso(localInstant(date, 0, tz));
-    const endsAt = epochMillisToIso(localInstant(addDays(date, 1), 0, tz));
-    if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt, true);
-    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt, allDay: true });
+    await place(d, date, null, full);
+  }
+
+  /**
+   * Where a drop on a day of the month puts the held item: a block keeps its
+   * time of day; a task takes the day's first free slot that holds it (from now
+   * on, today); null — the day's all-day item — for an all-day item, a day
+   * gone by, or a day with no room. `full` says it was for want of room.
+   */
+  function monthDropAt(date: string, d: DragState): { start: Instant | null; full: boolean } {
+    if (d.allDayDate !== undefined) return { start: null, full: false };
+    if (d.blockId && d.fromStart !== undefined) {
+      return { start: asEpochMillis(localInstant(date, 0, tz) + (d.fromStart - dayStartOf(d.fromStart))), full: false };
+    }
+    if (date < todayDate) return { start: null, full: false }; // no free time left in the past
+    const at = firstFreeStart(date, d.durationMs / MS_PER_MIN, blocksByDate.get(date) ?? EMPTY_BLOCKS, windows, tz, {
+      from: date === todayDate ? now : undefined,
+      snapMin: snap,
+    });
+    return at === null ? { start: null, full: true } : { start: asEpochMillis(at), full: false };
   }
 
   /**
@@ -1712,28 +1815,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const d = dragRef.current;
     if (!d) return;
     if (d.blockId === undefined && d.taskId === null) return;
-    if (d.allDayDate !== undefined) return dropAllDay(date);
-    if (d.blockId && d.fromStart !== undefined) {
-      setDrag(null);
-      clearPreview();
-      const start = asEpochMillis(localInstant(date, 0, tz) + (d.fromStart - dayStartOf(d.fromStart)));
-      if (start === d.fromStart) return; // let go on the day it was on
-      await commands.moveBlock(d.blockId, epochMillisToIso(start), epochMillisToIso(asEpochMillis(start + d.durationMs)));
-      return;
-    }
-    if (date < todayDate) return dropAllDay(date); // no free time left in the past: the day's item
-    const at = firstFreeStart(date, d.durationMs / MS_PER_MIN, blocksByDate.get(date) ?? EMPTY_BLOCKS, windows, tz, {
-      from: date === todayDate ? now : undefined,
-      snapMin: snap,
-    });
-    if (at === null) return dropAllDay(date);
+    const { start, full } = monthDropAt(date, d);
+    if (start === null) return dropAllDay(date, full);
     setDrag(null);
     clearPreview();
-    if (d.taskId) {
-      await commands.createBlock({ taskId: d.taskId, startsAt: epochMillisToIso(asEpochMillis(at)), endsAt: epochMillisToIso(asEpochMillis(at + d.durationMs)) });
-    }
+    if (d.blockId && start === d.fromStart) return; // let go on the day it was on
+    await place(d, date, start);
   }
-
   // Filling a free gap: a click on a task that fits puts it at the gap's start,
   // its estimate long; the list slides away and the day is back.
   fillLatest.current = (t: AgendaTask) => {
@@ -1743,12 +1831,64 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (minutes * MS_PER_MIN > f.end - f.start) return true; // too long: nothing happens (it is dimmed)
     setFill(null);
     setSchedOpen(false);
-    void commands.createBlock({
-      taskId: t.task.id,
-      startsAt: epochMillisToIso(asEpochMillis(f.start)),
-      endsAt: epochMillisToIso(asEpochMillis(f.start + minutes * MS_PER_MIN)),
-    });
+    const title = t.task.title;
+    void commands
+      .createBlock({
+        taskId: t.task.id,
+        startsAt: epochMillisToIso(asEpochMillis(f.start)),
+        endsAt: epochMillisToIso(asEpochMillis(f.start + minutes * MS_PER_MIN)),
+      })
+      .then((id) => showToast(<>Scheduled <b>{title}</b> · {whenText(f.date, asEpochMillis(f.start))}</>, () => void commands.deleteBlock(id)));
     return true;
+  };
+
+  /**
+   * The toast at the window's foot (mockup B's, in the Roadmap's glass): what
+   * was just done, and an Undo when it can be taken back. A new one replaces the
+   * last; each stays TOAST_MS.
+   */
+  const [toast, setToast] = useState<{ message: ReactNode; action?: GlassToastAction } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  function showToast(message: ReactNode, undo?: () => void) {
+    window.clearTimeout(toastTimer.current);
+    const action = undo
+      ? {
+          label: 'Undo',
+          testId: 'agenda-toast-undo',
+          onClick: () => {
+            window.clearTimeout(toastTimer.current);
+            setToast(null);
+            undo();
+          },
+        }
+      : undefined;
+    setToast({ message, action });
+    toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  /**
+   * Unschedule / delete from a block's card, with an Undo that puts it back —
+   * a new block with everything the old one had (the scheduler's ids are its own).
+   */
+  const deleteWithUndo = (b: AgendaBlock) => {
+    setSelectedBlockId(null);
+    void commands.deleteBlock(b.id);
+    const isTask = b.blockKind === 'task' && b.taskId !== null;
+    showToast(isTask ? <><b>{b.title}</b> is back on the list</> : <>Deleted <b>{b.title}</b></>, () =>
+      void commands.createBlock({
+        taskId: b.taskId,
+        blockKind: b.blockKind,
+        startsAt: epochMillisToIso(b.startsAt),
+        endsAt: epochMillisToIso(b.endsAt),
+        ...(b.blockKind !== 'task' ? { title: b.title } : null),
+        ...(b.note ? { note: b.note } : null),
+        blocksOthers: b.blocksOthers,
+        ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
+        ...(b.allDay ? { allDay: true } : null),
+        ...(b.anchored ? { anchorType: 'both' as const } : null),
+      }),
+    );
   };
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
@@ -1949,9 +2089,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return {
       problems,
       clash: conflictMessage(problems),
-      label: `${fmtGridClock(GRID_START_HOUR, previewMin)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin)}`,
+      label: `${fmtGridClock(GRID_START_HOUR, previewMin, clockFormat)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin, clockFormat)}`,
     };
   }, [drag, previewCol, previewMin, days, blockingSpans, dayHours, tz]);
+
+  /** Where the carried card says the item would land, or null while it is over no day. */
+  let ghostWhere: string | null = null;
+  if (drag) {
+    const heldDate = previewCol === null ? undefined : days[previewCol];
+    if (held && heldDate !== undefined) ghostWhere = `${dayText(heldDate)} · ${held.label}`;
+    else if (overDay) {
+      const [kind, date] = overDay.split(':') as [string, string];
+      const start = kind === 'month' ? monthDropAt(date, drag).start : null;
+      ghostWhere = `${dayText(date)} · ${start === null ? 'all day' : clockOf(start)}`;
+    }
+  }
 
   const colActionsRef = useRef<DayColActions>(null as unknown as DayColActions);
   colActionsRef.current = {
@@ -1989,7 +2141,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const d = dragRef.current;
       if (!d) return;
       const min = minutesAt(clientY, rectTop, d);
-      void dropAt(instantAt(date, min), clientX, clientY);
+      void dropAt(date, instantAt(date, min), clientX, clientY);
     },
     carried,
   };
@@ -2057,8 +2209,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   /**
    * New task: a title field at the top of the To schedule list; Enter makes an
-   * Unassigned task there. It shows once New task is pressed (or while it holds
-   * a title); otherwise the list's hint has the place.
+   * Unassigned task there. It shows once the list's + is pressed (or while it
+   * holds a title); otherwise the list's hint has the place.
    */
   const [newTitle, setNewTitle] = usePersistedText('agenda.new-task');
   const [newOpen, setNewOpen] = useState(false);
@@ -2192,9 +2344,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             }}
           >
             <Ic name="lock" /> Block off
-          </button>
-          <button type="button" className="px-btn px-btn--primary" data-testid="agenda-new-task" title="A new task in the To schedule list" onClick={openNewTask}>
-            <Ic name="plus" /> New task
           </button>
         </PageActions>
       </PageHead>
@@ -2336,9 +2485,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               onOpen={openRow}
               fitMinutes={fill ? (fill.end - fill.start) / MS_PER_MIN : null}
               headEnd={
-                <button type="button" className="px-ag-ib" data-testid="agenda-sched-close" aria-label="Back to the day" title="Back to the day" onClick={closeSched}>
-                  <Ic name="chevd" />
-                </button>
+                <>
+                  {/* a new task: a title field at the top of this list (it was the header's New task) */}
+                  <button type="button" className="px-ag-ib" data-testid="agenda-new-task" aria-label="New task" title="New task" onClick={openNewTask}>
+                    <Ic name="plus" />
+                  </button>
+                  <button type="button" className="px-ag-ib" data-testid="agenda-sched-close" aria-label="Back to the day" title="Back to the day" onClick={closeSched}>
+                    <Ic name="chevd" />
+                  </button>
+                </>
               }
             />
           </div>
@@ -2355,6 +2510,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               dayBounds={(date) => ({ startsAt: epochMillisToIso(localInstant(date, 0, tz)), endsAt: epochMillisToIso(localInstant(addDays(date, 1), 0, tz)) })}
               onOpenTask={(taskId) => detail?.open(taskId)}
               onClose={() => setSelectedBlockId(null)}
+              onDelete={deleteWithUndo}
             >
               <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
@@ -2413,6 +2569,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               className={colClass(date)}
               // the whole header takes a drop: the task becomes the day's all-day item
               onMouseUp={drag && col >= 0 ? () => void dropAllDay(date) : undefined}
+              // the carried card reads "all day" over it
+              data-drop-day={col >= 0 ? date : undefined}
+              data-drop-kind="allday"
             >
               <div
                 className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
@@ -2456,6 +2615,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
                     ].filter(Boolean).join(' ')}
                     data-testid={tid(`allday-block-${b.id}`)}
+                    data-bid={b.id}
                     role="button"
                     tabIndex={0}
                     title={`${b.title} · all day`}
@@ -2507,7 +2667,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {/* from 1am: midnight's label would sit on the very top edge */}
             {GUTTER_HOURS.map((i) => (
-              <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1)}</div>
+              <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1, clockFormat)}</div>
             ))}
           </div>
 
@@ -2570,10 +2730,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       </div>
       </div>
 
-      {/* The grabbed item as the block it will become — a day column wide, its
-          length tall, drawn a little larger and see-through — centred on the
-          cursor until it is dropped; over the week it says when it would land.
-          `pointer-events: none` is load-bearing: without it the block sits under
+      {/* The carried item, as mockup B carries it: a small card just below and
+          right of the cursor, its title over where it would land — the day and
+          its times over the hours, "all day" over a day's header, the day's
+          slot over a day of the month — and its length while over none.
+          `pointer-events: none` is load-bearing: without it the card sits under
           the pointer and eats the mouseup the calendar needs to receive the drop. */}
       {drag && (
         <div
@@ -2582,23 +2743,30 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           data-testid="drag-ghost"
           aria-hidden="true"
           style={{
-            width: drag.ghostW,
-            height: blockPx(drag.durationMs, hourPx),
-            transform: ghostAt(drag, drag.originX, drag.originY),
-          }}
+            transform: ghostAt(drag.originX, drag.originY),
+            ...(drag.blockKind === 'task' ? { '--px-vc': drag.hex ?? NO_VISION_HEX } : null),
+          } as CSSProperties}
         >
-          <div className="px-drag-ghost-block">
-            {held && (
-              <span className="px-drag-ghost-time" data-testid="drag-ghost-time">
-                {held.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
-                {held.label}
-              </span>
-            )}
-            <span className="px-drag-ghost-title">{drag.title}</span>
-            {!held && <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>}
-          </div>
+          <b className="px-drag-ghost-title">{drag.title}</b>
+          {ghostWhere !== null ? (
+            <span className="px-drag-ghost-m" data-testid="drag-ghost-time">
+              {held?.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
+              {ghostWhere}
+            </span>
+          ) : (
+            <span className="px-drag-ghost-m">{fmtGhostLength(drag.durationMs)}</span>
+          )}
         </div>
       )}
-    </section>
+      {/* the placed item it was lifted from stays where it was, faded (mockup B) */}
+      {drag?.blockId && <style>{`[data-bid="${drag.blockId}"] { opacity: .35; }`}</style>}
+
+      <GlassToast
+        message={toast?.message ?? null}
+        action={toast?.action}
+        className="px-rf-toast px-ag-toast"
+        role="status"
+        data-testid="agenda-toast"
+      />    </section>
   );
 }

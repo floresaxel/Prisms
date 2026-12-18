@@ -596,18 +596,23 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    week's row, four days' cells, one day's cell). The incoming view opens out of
    that band to the whole sheet, drawn at its own size all the way; the outgoing
    one shuts onto the same band and fades. Into the month the month opens out
-   of the week's row; out of it the grid opens out of the days' cells. */
+   of the week's row; out of it the grid opens out of the days' cells.
+   The sheet itself holds still (`--frame`, a view drawn as one sheet): the
+   captured calendar keeps its white, its outline (drawn over the views, where
+   their own borders are) and its corners where they are, so only what is drawn
+   on it folds — it never looks as if the calendar shrank to the band. */
 @keyframes px-fold-open {
-  from { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%) round 8px); opacity: 0.55; }
-  to { clip-path: inset(0% 0% 0% 0% round 10px); opacity: 1; }
+  from { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%)); opacity: 0.55; }
+  to { clip-path: inset(0% 0% 0% 0%); opacity: 1; }
 }
 @keyframes px-fold-shut {
-  from { clip-path: inset(0% 0% 0% 0% round 10px); opacity: 1; }
+  from { clip-path: inset(0% 0% 0% 0%); opacity: 1; }
   70% { opacity: 0.6; }
-  to { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%) round 8px); opacity: 0; }
+  to { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%)); opacity: 0; }
 }
 :root.px-vt-unfold { view-transition-name: none; }
 .px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: 16px; }
+.px-vt-unfold--frame::view-transition-group(px-ag-cal) { background: var(--px-surface); outline: 1px solid #e7eaf0; outline-offset: -1px; }
 .px-vt-unfold::view-transition-old(px-ag-cal),
 .px-vt-unfold::view-transition-new(px-ag-cal) { inline-size: auto; mix-blend-mode: normal; }
 .px-vt-unfold::view-transition-old(px-ag-cal) { animation: px-fold-shut 380ms cubic-bezier(0.4, 0, 0.2, 1) both; }
@@ -619,6 +624,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-unfold::view-transition-new(.px-ag-n) { animation-duration: 440ms; }
 /* no View Transitions: the incoming view unfolds alone */
 .px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px; outline: 1px solid #e7eaf0; outline-offset: -1px; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
 .px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
@@ -1142,35 +1148,24 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-lpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-lpick-count { flex: none; font-size: 11px; color: var(--px-faint); font-variant-numeric: tabular-nums; }
 
-/* the grabbed item, riding the cursor until it is dropped on a slot.
+/* The carried item, as mockup B carries it: a small card riding just below and
+   right of the cursor — its title, and in mono where it would land (its length
+   while it is over nowhere) — with its colour down its leading edge.
    `pointer-events: none` keeps it from swallowing the drop's mouseup. */
-/* It is the block it will become — a day column wide, its length tall, the
-   committed block's colours — lifted off the page (shadow, 10% larger,
-   see-through) and centred on the cursor. The outer box only moves (transform per mousemove);
-   the inner one does the lift, so the two never fight over `transform`. */
 .px-drag-ghost {
-  position: fixed; top: 0; left: 0; z-index: 60; pointer-events: none;
+  position: fixed; top: 0; left: 0; z-index: 80; pointer-events: none;
   transform: translate3d(-9999px, -9999px, 0); /* off-screen until first placed */
+  display: flex; flex-direction: column; gap: 1px; max-width: 220px; box-sizing: border-box;
+  padding: 6px 10px 6px 11px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.94); border: 1px solid var(--px-border-2); border-left: 3px solid var(--px-vc, var(--px-door));
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22);
+  font-size: 12.5px; line-height: 16px; color: var(--px-ink);
 }
-.px-drag-ghost-block {
-  box-sizing: border-box; width: 100%; height: 100%;
-  display: flex; flex-direction: column; gap: 2px; overflow: hidden;
-  padding: 3px 6px; border-radius: 6px; font-size: 12px;
-  background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep);
-  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.10);
-  /* bigger than the slot it will fill, and see-through, so the outline of that
-     slot (and the week) reads beneath it */
-  transform: scale(1.1); transform-origin: 50% 50%; opacity: 0.68;
-  animation: px-drag-ghost-lift 140ms cubic-bezier(.2, .8, .3, 1);
-}
-.px-drag-ghost--grey .px-drag-ghost-block { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
-.px-drag-ghost--clash .px-drag-ghost-block { border-color: var(--px-amber); }
-@keyframes px-drag-ghost-lift { from { transform: scale(1); opacity: 1; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); } }
-@media (prefers-reduced-motion: reduce) { .px-drag-ghost-block { animation: none; } }
-.px-drag-ghost-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.px-drag-ghost-dur { opacity: 0.75; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.px-drag-ghost-time { font-size: 11px; font-weight: 640; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.px-drag-ghost-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.px-drag-ghost-m { font: 500 11px/15px var(--px-font-mono); color: var(--px-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-drag-ghost-warn { width: 11px; height: 11px; stroke-width: 2.4; vertical-align: -1px; margin-right: 3px; color: var(--px-amber); }
+/* while something is carried the hand stays closed, and nothing gets selected */
+body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select: none; }
 /* the row it came from stays put but reads as lifted */
 .px-ag-row--dragging { opacity: 0.4; }
 
@@ -1284,16 +1279,26 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-cal-col-head--today .px-cal-dn, .px-cal-col-head--sel .px-cal-dn { color: var(--px-blue-deep); }
 .px-cal-col-head .px-ag-pent { position: absolute; top: 6px; right: 6px; }
 
-/* A task block wears its vision's colour (`--px-vc`, set inline): tinted, with
-   a bar of the colour itself down its leading edge. A timeblock, a break, an
-   unjustified task keep their own look; a clash keeps its amber edge. */
-.px-cal-block--vc { border-left: 3px solid var(--px-vc); padding-left: 5px; }
+/* A scheduled block, as mockup B draws it: its title in ink over its time in
+   mono, 7px corners, lifted on the floating shadow under the pointer. A task
+   wears its vision's colour (`--px-vc`, set inline; the mockup's grey for a task
+   under no vision): a light tint of it, a soft border of it, and a 3px bar of the colour
+   itself down its leading edge. A timeblock and a break keep their own look; a
+   clash keeps its amber edge; the live block is ringed in its colour. */
+.px-agenda .px-cal-block { border-radius: 7px; transition: box-shadow 140ms ease; }
+.px-agenda .px-cal-block:hover { box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22); z-index: 2; }
+.px-agenda .px-cal-block-title { font-weight: 560; }
+.px-agenda .px-cal-block-time { font-family: var(--px-font-mono); font-size: 10px; font-weight: 500; color: var(--px-text-dim); }
+.px-cal-block--compact .px-cal-block-time { order: -1; }
+.px-cal-block--vc { border-left: 3px solid var(--px-vc); padding-left: 6px; }
 .px-cal-block--vc:not(.px-cal-block--suggested):not(.px-cal-block--superseded) {
-  background: color-mix(in srgb, var(--px-vc) 13%, var(--px-surface));
-  color: color-mix(in srgb, var(--px-vc) 58%, var(--px-text));
+  background: color-mix(in srgb, var(--px-vc) 9%, var(--px-surface));
+  color: var(--px-ink);
 }
-.px-cal-block--vc:not(.px-cal-block--clash):not(.px-cal-block--anchored) { border-top-color: color-mix(in srgb, var(--px-vc) 34%, var(--px-surface)); border-right-color: color-mix(in srgb, var(--px-vc) 34%, var(--px-surface)); border-bottom-color: color-mix(in srgb, var(--px-vc) 34%, var(--px-surface)); }
-.px-cal-block--vc.px-cal-block--suggested { color: color-mix(in srgb, var(--px-vc) 58%, var(--px-text)); }
+.px-cal-block--vc:not(.px-cal-block--clash):not(.px-cal-block--anchored) { border-top-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); border-right-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); border-bottom-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); }
+/* a suggestion: white, dashed, its colour bar still solid */
+.px-cal-block--vc.px-cal-block--suggested { background: var(--px-surface); border-left-style: solid; color: var(--px-ink); }
+.px-cal-block--live { box-shadow: 0 0 0 2px color-mix(in srgb, var(--px-vc, var(--px-door)) 30%, transparent); }
 
 /* the free time being filled from the To schedule list (the rail's Fill) */
 @keyframes px-cal-gap-in { from { opacity: 0; transform: scale(0.97); } }
@@ -1334,7 +1339,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-mc--over { box-shadow: inset 0 -3px 0 var(--px-amber); }
 .px-ag-mc--sel { box-shadow: inset 0 0 0 2px var(--px-blue); }
 .px-ag-mc--sel.px-ag-mc--over { box-shadow: inset 0 0 0 2px var(--px-blue), inset 0 -4px 0 var(--px-amber); }
-.px-ag-mo--dropping .px-ag-mc:hover { background: var(--px-blue-bg); box-shadow: inset 0 0 0 2px var(--px-blue-brd); }
+.px-ag-mo--dropping .px-ag-mc:hover { background: var(--px-blue-bg); box-shadow: inset 0 0 0 1.5px var(--px-door); }
 .px-ag-mc-h { flex: none; display: flex; align-items: center; gap: 5px; height: 20px; min-width: 0; }
 .px-ag-mc-n {
   flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 999px;
@@ -1680,12 +1685,23 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    `pointer-events: none` keeps it out of the way of the mouseup it describes. */
 .px-cal-preview {
   position: absolute; left: 3px; right: 3px; z-index: 6; pointer-events: none;
-  box-sizing: border-box; border-radius: 8px;
-  border: 2px solid var(--px-accent); background: color-mix(in srgb, var(--px-accent) 6%, transparent);
+  box-sizing: border-box; border-radius: 7px; min-height: 16px;
+  border: 1.5px dashed var(--px-door); background: rgba(47, 107, 255, 0.07);
 }
+/* the times it would take, in its top corner (mockup B's drop outline) */
+.px-cal-preview-t { position: absolute; left: 6px; top: 3px; font: 600 10.5px/13px var(--px-font-mono); color: var(--px-blue-deep); white-space: nowrap; }
 /* Amber, not red: the drop is going to be ACCEPTED — this is the same caution
    the block will then wear, shown a moment early. */
 .px-cal-preview--clash { border-color: var(--px-amber); background: color-mix(in srgb, var(--px-amber) 8%, transparent); }
+.px-cal-preview--clash .px-cal-preview-t { color: var(--px-amber); }
+
+/* The Agenda's toast: the Roadmap's clear glass (.px-rf-toast), at the window's
+   foot, its words then an Undo (mockup B's toast, in glass). */
+.px-rf-toast.px-ag-toast { display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 18px; pointer-events: auto; color: var(--px-ink); text-align: left; z-index: 70; }
+.px-rf-toast.px-ag-toast b { font-weight: 650; }
+.px-glass-toast-act { flex: none; border: 0; background: transparent; padding: 3px 9px; border-radius: 9px; font: inherit; font-weight: 650; color: var(--px-door); text-shadow: none; cursor: pointer; }
+.px-glass-toast-act:hover { background: rgba(47, 107, 255, 0.1); }
+.px-glass-toast-act:focus-visible { outline: 2px solid var(--px-door); outline-offset: 1px; }
 
 /* kanban (§1.2): date columns — grey columns, white cards, today highlighted (W5) */
 .px-kanban { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }

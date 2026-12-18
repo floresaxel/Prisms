@@ -18,6 +18,8 @@
  */
 import { useSyncExternalStore } from 'react';
 
+import type { ClockFormat } from './clock-format';
+
 export const SNAP_KEY = 'prisms.agenda.snap';
 
 /** The offered grids. `short` is the segmented-control face. */
@@ -55,13 +57,15 @@ export function pointerMinutes(clientY: number, rectTop: number, hourPx: number,
 
 /**
  * Minutes past the grid's first hour → a wall clock like the gutter's own
- * labels (`9am`, `9:15am`). Grid-relative arithmetic, so it says the same thing
- * the hour labels beside it do.
+ * labels, in the Settings clock format: `9am`, `9:15am` (12-hour) or `09:00`,
+ * `09:15` (24-hour). Grid-relative arithmetic, so it says the same thing the
+ * hour labels beside it do.
  */
-export function fmtGridClock(gridStartHour: number, minutes: number): string {
+export function fmtGridClock(gridStartHour: number, minutes: number, format: ClockFormat = '12h'): string {
   const total = gridStartHour * 60 + Math.round(minutes);
   const h = Math.floor(total / 60) % 24;
   const m = ((total % 60) + 60) % 60;
+  if (format === '24h') return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const ampm = h < 12 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return m === 0 ? `${h12}${ampm}` : `${h12}:${String(m).padStart(2, '0')}${ampm}`;

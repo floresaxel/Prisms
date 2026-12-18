@@ -368,8 +368,10 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         bottom: cs.borderBottomStyle === 'none' ? 0 : parseFloat(cs.borderBottomWidth) || 0,
         left: cs.borderLeftStyle === 'none' ? 0 : parseFloat(cs.borderLeftWidth) || 0,
       };
-      // hard inset shadows (a card's coloured edge): the band between the inside
-      // of the border and that inside moved by the offset, clipped to its rounding
+      // hard inset shadows (a card's coloured edge), as the browser draws them:
+      // the inside of the border, less that same rounded shape moved by the
+      // offset — so the band wraps round the corners as a thin crescent rather
+      // than stopping where the rounding cuts it
       const bands = insetBands(cs.boxShadow);
       if (bands.length > 0) {
         const px = x + w.left;
@@ -377,15 +379,16 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         const pw = b.width - w.left - w.right;
         const ph = b.height - w.top - w.bottom;
         if (pw > 0 && ph > 0) {
+          const ri = Math.max(0, r - Math.max(w.left, w.top));
           c.save();
           c.beginPath();
-          c.roundRect(px, py, pw, ph, Math.max(0, r - Math.max(w.left, w.top)));
+          c.roundRect(px, py, pw, ph, ri);
           c.clip();
           for (const s of bands) {
             c.fillStyle = s.color;
             c.beginPath();
-            c.rect(px, py, pw, ph);
-            c.rect(px + s.x, py + s.y, pw, ph);
+            c.roundRect(px, py, pw, ph, ri);
+            c.roundRect(px + s.x, py + s.y, pw, ph, ri);
             c.fill('evenodd');
           }
           c.restore();
@@ -401,17 +404,26 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
           c.stroke();
         }
       } else {
-        // some sides only (a row's line under it): each side as it is
+        // some sides only (a row's line under it), or sides of different widths
+        // (an Agenda block's colour bar): each side as it is, inside the
+        // element's rounding so a rounded box keeps its corners
         const side = (width: number, color: string, rx: number, ry: number, rw: number, rh: number) => {
           if (width > 0 && visible(color)) {
             c.fillStyle = color;
             c.fillRect(rx, ry, rw, rh);
           }
         };
+        if (r > 0) {
+          c.save();
+          c.beginPath();
+          c.roundRect(x, y, b.width, b.height, r);
+          c.clip();
+        }
         side(w.top, cs.borderTopColor, x, y, b.width, w.top);
         side(w.bottom, cs.borderBottomColor, x, y + b.height - w.bottom, b.width, w.bottom);
         side(w.left, cs.borderLeftColor, x, y, w.left, b.height);
         side(w.right, cs.borderRightColor, x + b.width - w.right, y, w.right, b.height);
+        if (r > 0) c.restore();
       }
       c.globalAlpha = 1;
     });

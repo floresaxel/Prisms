@@ -458,6 +458,8 @@ export interface TimeblockEditCardProps {
   dayBounds: (date: string) => { startsAt: string; endsAt: string };
   onOpenTask: (taskId: string) => void;
   onClose: () => void;
+  /** Unschedule / Delete, when the screen does it itself (the Agenda: with an Undo); else the card deletes and closes. */
+  onDelete?: (block: AgendaBlock) => void;
   /** More about the block, between its note and its footer (the Agenda's tags). */
   children?: ReactNode;
 }
@@ -478,6 +480,7 @@ export function TimeblockEditCard({
   dayBounds,
   onOpenTask,
   onClose,
+  onDelete,
   children,
 }: TimeblockEditCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -799,6 +802,10 @@ export function TimeblockEditCard({
           className="px-btn px-btn--danger"
           data-testid="tb-delete"
           onClick={() => {
+            if (onDelete) {
+              onDelete(block);
+              return;
+            }
             void commands.deleteBlock(block.id);
             onClose();
           }}

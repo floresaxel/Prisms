@@ -66,8 +66,9 @@ describe('paintTree', () => {
     const clip = calls.indexOf('roundRect 11 21 198 48 10');
     expect(clip).toBeGreaterThan(-1);
     expect(calls[clip + 1]).toBe('clip');
-    // the band: that inside, less itself moved 3px right
-    expect(calls.slice(clip + 2, clip + 6)).toEqual(['beginPath', 'rect 11 21 198 48', 'rect 14 21 198 48', 'fill rgb(225, 29, 72) evenodd']);
+    // the band: that rounded inside, less the same rounded shape moved 3px right —
+    // so it wraps round the corners as the browser draws it, not cut off by them
+    expect(calls.slice(clip + 2, clip + 6)).toEqual(['beginPath', 'roundRect 11 21 198 48 10', 'roundRect 14 21 198 48 10', 'fill rgb(225, 29, 72) evenodd']);
     root.remove();
   });
 

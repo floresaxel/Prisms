@@ -18,6 +18,7 @@ import { Ic, type AgendaBlock } from '@prisms/ui';
 
 import { fmtDuration, weekdayLongOf, MONTHS, type DayLoad } from '../agenda-days';
 import { fmtGridClock } from '../agenda-snap';
+import type { ClockFormat } from '../clock-format';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, roundedPentagonPath } from './pentagon';
 import { RunningDot } from './RunningDot';
 import { useScrollFade } from './useScrollFade';
@@ -339,6 +340,7 @@ const RailBlockRow = memo(function RailBlockRow({
       role="button"
       tabIndex={0}
       data-testid={`rail-block-${b.id}`}
+      data-bid={b.id}
       style={color ? ({ '--px-vc': color } as CSSProperties) : undefined}
       onMouseDown={(e) => {
         if (e.button === 0) onPress(b, e);
@@ -456,6 +458,6 @@ function NowCard({
 }
 
 /** "10:05" for an instant, read on the clock of the day it falls in (the Settings clock format). */
-export function makeClockOf(dayStartOf: (instant: number) => number): ClockOf {
-  return (instant) => fmtGridClock(0, Math.round((instant - dayStartOf(instant)) / MIN));
+export function makeClockOf(dayStartOf: (instant: number) => number, format: ClockFormat = '12h'): ClockOf {
+  return (instant) => fmtGridClock(0, Math.round((instant - dayStartOf(instant)) / MIN), format);
 }

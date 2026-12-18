@@ -16,6 +16,12 @@
  * down to the month's row (into the month) and back up into the header (out of
  * it), each number to its own cell.
  *
+ * The calendar's sheet holds still through it all: its white, its outline and
+ * its corners stay where they are (`--frame`), and only what is drawn on it
+ * folds and unfolds — so the calendar never looks as if it shrank to the band.
+ * A view drawn as two sheets (the stacked two-row grid of a narrow window) has
+ * no one frame to hold, and folds as it is.
+ *
  * Built on the View Transitions API, as the tab swap is (tabSwap.ts): only the
  * calendar (`px-ag-cal`) and those numbers are captured, the rest of the page
  * stays live, and `.px-vt-unfold` in theme.css plays them from the band set here
@@ -45,6 +51,11 @@ const UNFOLD_MS = 460;
 const DEFAULT_INSET = '40% 0% 40% 0%';
 
 let seq = 0;
+
+/** Whether the view in `cal` is drawn as one sheet (the month, or a one-row grid): one frame to hold still. */
+function oneSheet(cal: HTMLElement): boolean {
+  return cal.querySelectorAll('.px-cal-grid').length <= 1;
+}
 
 /**
  * The band `dates` take in the month drawn inside `cal` — the box their cells
@@ -141,15 +152,18 @@ export function unfoldSwap(cal: HTMLElement | null, dir: UnfoldDir, dates: reado
       unnameNew();
       if (!isCurrent()) return;
       cal.style.removeProperty('view-transition-name');
-      root.classList.remove(ROOT_CLASS, `${ROOT_CLASS}--out`, `${ROOT_CLASS}--in`);
+      root.classList.remove(ROOT_CLASS, `${ROOT_CLASS}--out`, `${ROOT_CLASS}--in`, `${ROOT_CLASS}--frame`);
       root.style.removeProperty(INSET_VAR);
     };
     cal.style.setProperty('view-transition-name', NAME);
-    root.classList.remove(`${ROOT_CLASS}--out`, `${ROOT_CLASS}--in`);
+    root.classList.remove(`${ROOT_CLASS}--out`, `${ROOT_CLASS}--in`, `${ROOT_CLASS}--frame`);
     root.classList.add(ROOT_CLASS, `${ROOT_CLASS}--${dir}`);
+    if (oneSheet(cal)) root.classList.add(`${ROOT_CLASS}--frame`);
     try {
       const transition = doc.startViewTransition(async () => {
         flushSync(update);
+        // the frame holds only if the new view is one sheet as well
+        if (!oneSheet(cal)) root.classList.remove(`${ROOT_CLASS}--frame`);
         // the old numbers are gone with the old view; the new view's take their names
         unnameOld();
         unnameOld = () => {};
@@ -170,12 +184,13 @@ export function unfoldSwap(cal: HTMLElement | null, dir: UnfoldDir, dates: reado
   // no View Transitions: the incoming view unfolds alone
   flushSync(update);
   cal.style.setProperty(INSET_VAR, (dir === 'out' ? monthBand(cal, dates) : before) ?? DEFAULT_INSET);
-  cal.classList.remove('px-ag-unfold');
+  cal.classList.remove('px-ag-unfold', 'px-ag-unfold--frame');
   void cal.offsetWidth; // restart the animation on a quick second switch
   cal.classList.add('px-ag-unfold');
+  if (oneSheet(cal)) cal.classList.add('px-ag-unfold--frame');
   window.setTimeout(() => {
     if (!isCurrent()) return;
-    cal.classList.remove('px-ag-unfold');
+    cal.classList.remove('px-ag-unfold', 'px-ag-unfold--frame');
     cal.style.removeProperty(INSET_VAR);
   }, UNFOLD_MS);
 }
