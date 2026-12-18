@@ -147,10 +147,17 @@ describe('text on a placed item is made small or left out, never cut through', (
 });
 
 describe('the views', () => {
-  it('offers Day, Week and Month', () => {
-    expect(AGENDA_VIEWS.map((v) => v.value)).toEqual(['day', 'week', 'month']);
+  it('offers Day, 4 days, Week and Month', () => {
+    expect(AGENDA_VIEWS.map((v) => v.value)).toEqual(['day', '4day', 'week', 'month']);
+    expect(AGENDA_VIEWS.map((v) => v.label)).toEqual(['Day', '4 days', 'Week', 'Month']);
     expect(viewDays('day')).toBe(1);
+    expect(viewDays('4day')).toBe(4);
     expect(viewDays('week')).toBe(7);
+  });
+
+  it('lays four days out like the week: beside the rail when wide, fewer when narrow', () => {
+    expect(agendaLayout(1300, 4)).toMatchObject({ stacked: false, shownDays: 4 });
+    expect(agendaLayout(400, 4)).toMatchObject({ stacked: true, shownDays: 3 });
   });
 
   it('recognizes only those as valid stored preferences', () => {

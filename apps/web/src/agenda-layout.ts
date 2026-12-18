@@ -23,11 +23,12 @@ export const GUTTER_W = 48;
 /** The day rail on the left, plus the gap beside it. */
 export const RAIL_W = 300 + 18;
 
-/** What the calendar shows: one day, a calendar week, or a month of weeks. */
-export type AgendaView = 'day' | 'week' | 'month';
+/** What the calendar shows: one day, four days from today, a calendar week, or a month of weeks. */
+export type AgendaView = 'day' | '4day' | 'week' | 'month';
 
 export const AGENDA_VIEWS: readonly { value: AgendaView; label: string }[] = [
   { value: 'day', label: 'Day' },
+  { value: '4day', label: '4 days' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
 ];
@@ -37,7 +38,7 @@ export const DEFAULT_VIEW: AgendaView = 'week';
 export const isAgendaView = (v: unknown): v is AgendaView => AGENDA_VIEWS.some((o) => o.value === v);
 
 /** Day columns the time grid shows for a view (the month has no time grid). */
-export const viewDays = (view: AgendaView): number => (view === 'day' ? 1 : 7);
+export const viewDays = (view: AgendaView): number => (view === 'day' ? 1 : view === '4day' ? 4 : 7);
 
 /**
  * The view a stored preference means. The page used to offer 1, 3, 5, 7 and 14
@@ -74,7 +75,7 @@ const daysThatFit = (outer: number, rowLength: number) =>
 /**
  * `width` is the Agenda section's own measured width; 0 means "not measured yet"
  * (first paint), which assumes the roomy layout so the common case does not
- * flash the narrow one. `days` is what the view asks for (1 or 7).
+ * flash the narrow one. `days` is what the view asks for (1, 4 or 7).
  */
 export function agendaLayout(width: number, days: number): AgendaLayout {
   const rowLength = Math.max(1, Math.min(7, days));

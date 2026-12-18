@@ -683,117 +683,129 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 .px-ag-rail-wrap { flex: 1 1 0; min-height: 0; display: flex; transition: opacity 220ms ease, transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 220ms ease; }
 .px-ag-side--sched .px-ag-rail-wrap { opacity: 0.4; transform: scale(0.98); filter: blur(2px); }
-.px-ag-rail-card {
-  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 12px; box-shadow: var(--px-shadow);
-  overflow: hidden;
-}
-.px-ag-rail { flex: 1; min-height: 0; padding: 14px 14px 0; display: flex; flex-direction: column; overflow-x: hidden; }
+/* The rail is no card: it lies on the page, as the mockup draws it — only the
+   now card and the note are cards. (`.px-rows-scroll` zeroes padding and comes
+   later in this file, so the rail's own padding is set with both classes.) */
+.px-ag-rail-card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.px-rows-scroll.px-ag-rail { flex: 1; min-height: 0; padding: 2px 2px 8px; display: flex; flex-direction: column; gap: 14px; overflow-x: hidden; }
 
 /* the day: its name, and its load as a pentagon filling up */
-.px-ag-rail-day { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.px-ag-rail-wd { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--px-text-dim); }
-.px-ag-rail-today { font-style: normal; font-size: 10px; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 999px; background: var(--px-blue-bg); color: var(--px-blue-deep); }
-.px-ag-rail-dn { font-family: var(--px-font-display); font-size: 24px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.15; margin-top: 2px; color: var(--px-text); }
-.px-ag-rail-load { margin-top: 6px; font-size: 12.5px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
-.px-ag-rail-load b { color: var(--px-text); font-weight: 600; }
+.px-ag-rail-day { display: flex; align-items: center; gap: 12px; }
+.px-ag-rail-name { flex: 1 1 auto; min-width: 0; }
+.px-ag-rail-wd { display: flex; align-items: center; gap: 6px; font: 600 10.5px var(--px-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--px-text-dim); }
+.px-ag-rail-today { font-style: normal; color: #fff; background: var(--px-door); border-radius: 5px; padding: 0 5px; letter-spacing: 0.06em; }
+.px-ag-rail-dn { font: 600 22px/1.15 var(--px-font-display); letter-spacing: -0.01em; color: var(--px-ink); }
+.px-ag-rail-load { margin-top: -6px; font-size: 12.5px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
+.px-ag-rail-load b { color: var(--px-ink); font-weight: 600; }
 .px-ag-over { color: var(--px-amber); font-weight: 560; }
+.px-ag-rail-load .px-ag-over { color: #8a4b00; font-weight: 600; }
 
-/* The load pentagon (AgendaRail LoadPentagon): an outline that fills from its
-   base as the day does; amber once the day runs over its hours, a dashed
-   outline alone on a day off, faint when nothing is planned. */
+/* The load pentagon (AgendaRail LoadPentagon): a white pentagon with a grey rim
+   that fills blue from its base as the day does; amber, rim and all, once the
+   day runs over its hours; a dashed rim alone on a day off. */
 .px-ag-pent { flex: none; overflow: visible; display: block; }
-.px-ag-pent-line { fill: none; stroke: var(--px-blue); stroke-width: 0.15; stroke-linejoin: round; }
-.px-ag-pent-fill { fill: color-mix(in srgb, var(--px-blue) 72%, transparent); }
+.px-ag-pent-bg { fill: var(--px-surface); }
+.px-ag-pent-line { fill: none; stroke: #c3cbd8; stroke-width: 0.19; stroke-linejoin: round; }
+.px-ag-pent-fill { fill: var(--px-door); opacity: 0.85; }
 .px-ag-pent--over .px-ag-pent-line { stroke: var(--px-amber); }
-.px-ag-pent--over .px-ag-pent-fill { fill: color-mix(in srgb, var(--px-amber) 80%, transparent); }
+.px-ag-pent--over .px-ag-pent-fill { fill: var(--px-amber); }
 .px-ag-pent--off .px-ag-pent-line { stroke: var(--px-slate); stroke-dasharray: 0.28 0.2; }
-.px-ag-pent--empty .px-ag-pent-line { stroke: var(--px-border-2); }
 
-/* now · next (today only) */
+/* now · next (today only): the ink card; the calm one when nothing is left */
 .px-ag-nowc {
-  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
-  background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd);
-  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  border-radius: 14px; padding: 12px 14px; min-width: 0;
+  background: var(--px-ink); color: #fff;
+  display: flex; flex-direction: column; gap: 8px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22);
 }
-.px-ag-nowc-k { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--px-blue-deep); }
+.px-ag-nowc-k { display: flex; align-items: center; gap: 7px; font: 600 10px var(--px-font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: #9fb0c8; }
 .px-ag-nowc-k .px-ic { width: 12px; height: 12px; }
-.px-ag-nowc-t { font-size: 13.5px; font-weight: 600; color: var(--px-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-ag-nowc-m { font-size: 11.5px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-ag-nowc-btn { align-self: flex-start; margin-top: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 12px; }
-.px-ag-nowc-btn .px-ic { width: 12px; height: 12px; }
-.px-ag-nowc--calm { background: var(--px-surface-2); border-color: var(--px-border); }
-.px-ag-nowc--calm .px-ag-nowc-t { font-weight: 500; font-size: 12.5px; color: var(--px-text-dim); }
+.px-ag-nowc-t { font: 600 15px/1.3 var(--px-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-ag-nowc-m { font-size: 12px; color: #b8c3d4; font-variant-numeric: tabular-nums; }
+.px-ag-nowc-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.px-ag-nowc-bar i { display: block; height: 100%; border-radius: 2px; background: #7fa4ff; }
+/* (.px-btn comes later in this file: both classes, so these win) */
+.px-btn.px-ag-nowc-btn {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 500; background: rgba(255, 255, 255, 0.12); border-color: transparent; color: #fff;
+}
+.px-btn.px-ag-nowc-btn:hover { background: rgba(255, 255, 255, 0.2); border-color: transparent; color: #fff; }
+.px-ag-nowc-btn .px-ic { width: 13px; height: 13px; }
+.px-ag-nowc--calm { background: var(--px-surface); color: var(--px-ink); border: 1px solid var(--px-border); box-shadow: none; }
+.px-ag-nowc--calm .px-ag-nowc-k { color: var(--px-faint); }
+.px-ag-nowc--calm .px-ag-nowc-m { color: var(--px-text-dim); }
 
 /* the day, in order: all-day items, blocks, free gaps, now */
-.px-ag-rail-list { margin-top: 14px; }
-.px-ag-rail-h { display: flex; align-items: center; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--px-faint); padding-bottom: 6px; border-bottom: 1px solid var(--px-border); }
+.px-ag-rail-list { display: flex; flex-direction: column; }
+.px-ag-rail-h { display: flex; align-items: center; font: 600 10.5px var(--px-font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--px-faint); padding: 0 2px 6px; }
 .px-ag-grow { flex: 1; }
-.px-ag-rail-empty { padding: 12px 0; font-size: 12.5px; color: var(--px-faint); }
+.px-ag-rail-empty { padding: 6px 4px; font-size: 13px; color: var(--px-faint); }
 .px-ag-rr {
-  display: grid; grid-template-columns: 46px 3px minmax(0, 1fr); align-items: center; gap: 0 9px;
-  padding: 7px 4px; border-radius: 7px; cursor: grab; user-select: none;
-  --px-vc: var(--px-blue);
+  display: grid; grid-template-columns: var(--px-ag-tw, 42px) 3px minmax(0, 1fr); align-items: start; gap: 10px;
+  padding: 6px 4px; border-radius: 9px; cursor: grab; user-select: none;
+  --px-vc: var(--px-faint);
 }
-.px-ag-rr:hover { background: var(--px-surface-2); }
+.px-ag-rr:hover { background: var(--px-surface); }
 .px-ag-rr:active { cursor: grabbing; }
 .px-ag-rr:focus-visible { outline: 2px solid var(--px-blue); outline-offset: -2px; }
 .px-ag-rr--sel { background: var(--px-blue-bg); }
-.px-ag-rr-time { font-size: 11px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.px-ag-rr-bar { align-self: stretch; width: 3px; border-radius: 2px; background: var(--px-vc); }
-.px-ag-rr-tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.px-ag-rr-tx b { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12.5px; font-weight: 560; color: var(--px-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-ag-rr-tx small { font-size: 11px; color: var(--px-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-ag-rr-time { font: 500 11px/18px var(--px-font-mono); color: var(--px-text-dim); text-align: right; white-space: nowrap; }
+.px-ag-rr-bar { align-self: stretch; border-radius: 2px; background: var(--px-vc); }
+.px-ag-rr-tx { min-width: 0; display: flex; flex-direction: column; }
+.px-ag-rr-tx b { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 560; color: var(--px-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-ag-rr-tx small { font-size: 11.5px; color: var(--px-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ag-rr-lock { width: 11px; height: 11px; flex: none; color: var(--px-text-dim); }
 .px-ag-rr--grey { --px-vc: var(--px-border-2); }
 .px-ag-rr--timeblock { --px-vc: var(--px-text-dim); }
 .px-ag-rr--blocked { --px-vc: var(--px-slate); }
 .px-ag-rr--break { --px-vc: var(--px-amber); }
 .px-ag-rr--suggested .px-ag-rr-bar { background: repeating-linear-gradient(to bottom, var(--px-vc) 0 3px, transparent 3px 6px); }
-.px-ag-rr--past .px-ag-rr-tx b, .px-ag-rr--past .px-ag-rr-time { color: var(--px-faint); }
-.px-ag-rr--gap { cursor: default; grid-template-columns: 46px minmax(0, 1fr); }
+.px-ag-rr--past { opacity: 0.5; }
+/* a free gap: its start, "Free 30m", a dashed run, and Fill */
+.px-ag-rr--gap {
+  cursor: default; grid-template-columns: var(--px-ag-tw, 42px) minmax(0, 1fr); align-items: center;
+  margin: 2px 0; padding: 4px; border: 1px dashed transparent; font-size: 12px; color: var(--px-faint);
+}
 .px-ag-rr--gap:hover { background: none; }
-.px-ag-rr-gap {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 6px 5px 10px; border: 1px dashed var(--px-border-2); border-radius: 8px;
-  font-size: 11.5px; color: var(--px-text-dim);
-}
-.px-ag-rr--filling .px-ag-rr-gap { border-color: var(--px-blue); background: var(--px-blue-bg); color: var(--px-blue-deep); }
+.px-ag-rr--gap .px-ag-rr-time { color: var(--px-faint); }
+.px-ag-rr-gap { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.px-ag-rr-gap::before { content: ''; flex: 1 1 auto; order: 2; height: 0; border-top: 1px dashed var(--px-border-2); }
 .px-ag-fill {
-  font: inherit; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--px-blue-brd); background: var(--px-surface); color: var(--px-blue-deep);
-  transition: background-color 120ms ease, color 120ms ease;
+  order: 3; flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--px-blue-deep); background: var(--px-blue-bg);
+  transition: background-color 120ms ease;
 }
-.px-ag-fill:hover, .px-ag-fill[aria-pressed='true'] { background: var(--px-blue); border-color: var(--px-blue); color: #fff; }
-/* now, between what is done and what is to come */
-.px-ag-rnow { position: relative; margin: 2px 0; padding-left: 50px; font-size: 10.5px; font-weight: 600; color: var(--px-red); font-variant-numeric: tabular-nums; }
-.px-ag-rnow::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in srgb, var(--px-red) 45%, transparent); }
-.px-ag-rnow::after { content: ''; position: absolute; left: 0; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--px-red); }
+.px-ag-fill:hover { background: #dfe8ff; }
+.px-ag-rr--filling { border-color: var(--px-door); background: var(--px-surface); color: var(--px-blue-deep); }
+.px-ag-rr--filling:hover { background: var(--px-surface); }
+/* now, between what is done and what is to come: the time, then a red rule */
+.px-ag-rnow { display: flex; align-items: center; gap: 8px; margin: 3px 0 3px 26px; font: 600 10px var(--px-font-mono); color: var(--px-red); font-variant-numeric: tabular-nums; }
+.px-ag-rnow::after { content: ''; flex: 1 1 auto; height: 2px; border-radius: 1px; background: var(--px-red); }
 
-/* the day's note, at the rail's foot: no card of its own (the rail is the card) */
-.px-ag-rail-note { margin-top: 14px; padding-bottom: 14px; border-top: 1px solid var(--px-border); }
-.px-ag-rail-note .px-agenda-journal { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+/* the day's note, at the rail's foot: a card of its own */
+.px-ag-rail-note { flex: none; }
+.px-ag-rail-note .px-agenda-journal { background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 14px; box-shadow: none; padding: 12px 14px; }
 
 /* The To schedule button, at the rail's foot: what is waiting, at a glance —
    the first few tasks' vision colours and how many there are. */
 .px-ag-dock {
-  flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
-  padding: 10px 12px; border-radius: 12px; cursor: pointer;
+  flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 48px;
+  padding: 0 12px 0 14px; border-radius: 14px; cursor: pointer;
   background: var(--px-surface); border: 1px solid var(--px-border); box-shadow: var(--px-shadow);
-  font: inherit; font-size: 13px; color: var(--px-text); text-align: left;
-  transition: opacity 200ms ease, background-color 120ms ease, border-color 120ms ease;
+  font: inherit; font-size: 13.5px; color: var(--px-ink); text-align: left;
+  transition: opacity 200ms ease, border-color 120ms ease, box-shadow 140ms ease, transform 140ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.px-ag-dock:hover { background: var(--px-surface-2); border-color: var(--px-border-2); }
+.px-ag-dock:hover { border-color: var(--px-border-2); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22); transform: translateY(-1px); }
 .px-ag-dock:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 2px; }
-.px-ag-dock > .px-ic { width: 15px; height: 15px; flex: none; color: var(--px-text-dim); }
+.px-ag-dock > .px-ic { width: 16px; height: 16px; flex: none; }
 .px-ag-dock b { font-weight: 600; }
-.px-ag-dock-dots { display: flex; gap: 3px; margin-left: 2px; min-width: 0; overflow: hidden; }
-.px-ag-dock-dots i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--px-vc, var(--px-border-2)); }
+.px-ag-dock-dots { display: flex; margin-left: auto; padding-left: 3px; min-width: 0; overflow: hidden; }
+.px-ag-dock-dots i { width: 10px; height: 10px; margin-left: -4px; border-radius: 50%; flex: none; border: 2px solid var(--px-surface); background: var(--px-vc, var(--px-faint)); }
 .px-ag-dock-c {
-  margin-left: auto; flex: none; min-width: 22px; padding: 1px 7px; border-radius: 999px;
-  background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+  flex: none; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--px-ink); color: #fff; font: 600 11px/20px var(--px-font-mono); text-align: center; font-variant-numeric: tabular-nums;
 }
-.px-ag-dock-chev { width: 14px; height: 14px; flex: none; color: var(--px-faint); transform: rotate(180deg); }
+.px-ag-dock > .px-ag-dock-chev { width: 15px; height: 15px; flex: none; color: var(--px-text-dim); transform: rotate(180deg); }
 .px-ag-side--sched .px-ag-dock { opacity: 0; pointer-events: none; }
 
 /* …and the list it brings up OVER the rail: it rises from the foot and takes
@@ -855,7 +867,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   padding: 2px; border-radius: 9px; background: var(--px-surface-2); border: 1px solid var(--px-border);
 }
 .px-ag-vseg-pill {
-  position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); border-radius: 7px;
+  position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n, 3)); border-radius: 7px;
   background: var(--px-surface); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
   transform: translateX(calc(var(--i, 1) * 100%)); transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -1976,6 +1988,19 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    fill. Colour only — the box, its padding and its border WIDTH stay, so the text
    sits exactly where it did while editable and nothing shifts when the lock flips. */
 .px-journal-rich-wrap--locked .px-md { background: transparent; border-color: transparent; }
+/* The note at the foot of the Agenda's day rail (AgendaRail): one card — the
+   title, then the writing straight on it, as mockup B draws it. No field bubble
+   inside the card, no date (the rail's head names the day), a quieter title,
+   and a field of a few lines rather than the Journal's tall one. */
+.px-ag-rail-note .px-jn-date { display: none; }
+.px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 14.5px var(--px-font-display); }
+.px-ag-rail-note .px-agenda-journal .px-jn-title::placeholder { color: var(--px-floor); }
+.px-ag-rail-note .px-agenda-journal .px-note-layer { padding-top: 0; }
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 4px; }
+/* (the field's 84px + the hidden toolbar's 38px: hovering brings the tools without growing the card) */
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 122px; }
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 84px; }
+.px-ag-rail-note .px-md { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; line-height: 1.55; }
 /* Note-body type. It used to inherit the browser defaults — 16px, 1.5, and 1em
    paragraph margins — which made the note the largest and loosest text in an app
    whose chrome sits at 12.5–13px. Applies to the editor and its read-only render

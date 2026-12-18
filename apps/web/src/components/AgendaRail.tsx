@@ -71,7 +71,8 @@ export const LoadPentagon = memo(function LoadPentagon({ load, size = 16, testId
           <rect x={-2} y={PENT_BOTTOM + PENT_PAD - h} width={4} height={h} />
         </clipPath>
       </defs>
-      {ratio > 0 && <path className="px-ag-pent-fill" d={PENT_PATH} clipPath={`url(#${clip})`} />}
+      <path className="px-ag-pent-bg" d={PENT_PATH} />
+      {ratio > 0 && !load.off && <path className="px-ag-pent-fill" d={PENT_PATH} clipPath={`url(#${clip})`} />}
       <path className="px-ag-pent-line" d={PENT_PATH} />
     </svg>
   );
@@ -246,8 +247,10 @@ export const AgendaRail = memo(function AgendaRail({
   const items = allDay.length + timed.length;
 
   const free = load.cap - load.planned;
+  // the times' column: "13:30" fits the mockup's 42px; "12:45pm" needs more
+  const timeCol = /[ap]m/i.test(clockOf(now)) ? ({ '--px-ag-tw': '50px' } as CSSProperties) : undefined;
   return (
-    <div ref={card} className="px-rows--scroll px-ag-rail-card" data-testid="agenda-rail" data-date={date}>
+    <div ref={card} className="px-rows--scroll px-ag-rail-card" data-testid="agenda-rail" data-date={date} style={timeCol}>
       <div ref={list} className="px-rows-scroll px-ag-rail">
         <div className="px-ag-rail-day">
           <div className="px-ag-rail-name">
@@ -259,7 +262,7 @@ export const AgendaRail = memo(function AgendaRail({
               {Number(date.slice(8))} {MONTHS[Number(date.slice(5, 7)) - 1]}
             </div>
           </div>
-          <LoadPentagon load={load} size={40} testId="rail-load" />
+          <LoadPentagon load={load} size={34} testId="rail-load" />
         </div>
         <div className="px-ag-rail-load" data-testid="rail-load-text">
           {load.off ? (
@@ -277,7 +280,9 @@ export const AgendaRail = memo(function AgendaRail({
           )}
         </div>
 
-        {isToday && <NowCard now={now} live={live} next={next} clockOf={clockOf} projectOf={projectOf} onClockIn={onClockIn} onClockOut={onClockOut} />}
+        {isToday && (
+          <NowCard now={now} live={live} next={next} timed={timed} clockOf={clockOf} projectOf={projectOf} onClockIn={onClockIn} onClockOut={onClockOut} />
+        )}
 
         <div className="px-ag-rail-list" data-testid="rail-list">
           <div className="px-ag-rail-h">
@@ -360,10 +365,20 @@ const RailBlockRow = memo(function RailBlockRow({
   );
 });
 
+/** What part of the day it is, for the calm card's kicker. */
+function partOfDay(clock: string): string {
+  const m = /^(\d{1,2})/.exec(clock);
+  let h = m ? Number(m[1]) : 12;
+  if (/pm/i.test(clock) && h < 12) h += 12;
+  if (/am/i.test(clock) && h === 12) h = 0;
+  return h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
+}
+
 function NowCard({
   now,
   live,
   next,
+  timed,
   clockOf,
   projectOf,
   onClockIn,
@@ -372,12 +387,19 @@ function NowCard({
   now: number;
   live: RailLive | null;
   next: AgendaBlock | null;
+  timed: readonly AgendaBlock[];
   clockOf: ClockOf;
   projectOf: (taskId: string | null) => string | null;
   onClockIn: (taskId: string) => void;
   onClockOut: () => void;
 }) {
   if (live) {
+    // the block the clock is running in, if it has one: its span, what is left, how far along
+    const block = timed.find((b) => b.taskId === live.taskId && b.startsAt <= now && now < b.endsAt) ?? null;
+    // …and what comes after it: not a break, and not this same task's own later block
+    const from = block ? block.endsAt : now;
+    const after = timed.find((b) => b.startsAt >= from && b.blockKind !== 'break' && b.taskId !== live.taskId) ?? null;
+    const done = block ? Math.min(1, Math.max(0, (now - block.startsAt) / (block.endsAt - block.startsAt))) : null;
     return (
       <div className="px-ag-nowc px-ag-nowc--live" data-testid="rail-now-card" data-state="live">
         <span className="px-ag-nowc-k">
@@ -386,9 +408,16 @@ function NowCard({
         </span>
         <span className="px-ag-nowc-t">{live.title}</span>
         <span className="px-ag-nowc-m">
-          since {clockOf(live.startsAt)} · {fmtDuration((now - live.startsAt) / MIN)} so far
-          {next ? ` · then ${next.title}` : ''}
+          {block
+            ? `${clockOf(block.startsAt)}–${clockOf(block.endsAt)} · ${fmtDuration((block.endsAt - now) / MIN)} left`
+            : `since ${clockOf(live.startsAt)} · ${fmtDuration((now - live.startsAt) / MIN)} so far`}
+          {after ? ` · then ${after.title}` : ''}
         </span>
+        {done !== null && (
+          <div className="px-ag-nowc-bar" aria-hidden="true">
+            <i style={{ width: `${done * 100}%` }} />
+          </div>
+        )}
         <button type="button" className="px-btn px-ag-nowc-btn" data-testid="rail-clock-out" onClick={onClockOut}>
           <Ic name="check" /> Done, clock out
         </button>
@@ -417,6 +446,10 @@ function NowCard({
   }
   return (
     <div className="px-ag-nowc px-ag-nowc--calm" data-testid="rail-now-card" data-state="calm">
+      <span className="px-ag-nowc-k">
+        <Ic name="sun" />
+        {partOfDay(clockOf(now))}
+      </span>
       <span className="px-ag-nowc-t">Nothing else planned today.</span>
     </div>
   );

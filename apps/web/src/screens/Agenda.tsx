@@ -1,7 +1,8 @@
 /**
  * Agenda (§12.2, §10 client mode): a day rail on the LEFT and one calendar sheet
- * beside it, running to the foot of the page. Day · Week · Month pick what the
- * sheet shows; the arrows page through them.
+ * beside it, running to the foot of the page. Day · 4 days · Week · Month pick
+ * what the sheet shows; the arrows page through them (4 days: from today, four
+ * at a time).
  *
  * The rail (components/AgendaRail.tsx) is the selected day — today unless a day
  * was picked: its load as a filling pentagon, what is on now or next, the day in
@@ -1100,8 +1101,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   const today0 = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
   /**
-   * The first day a grid page shows: the day itself (Day), or the first day of
-   * the week (Week, by the Settings week format) — paged by what is shown. A
+   * The first day a grid page shows: the day itself (Day), today and the three
+   * after it (4 days), or the first day of the week (Week, by the Settings week
+   * format) — paged by what is shown. A
    * window too narrow for the whole week shows fewer days, from today.
    */
   const pageStart = (v: AgendaView, offset: number, shown: number): string =>
@@ -2069,6 +2071,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** The page a view would show `date` on: what Day · Week · Month open at. */
   const pageFor = (v: AgendaView, date: string): number => {
     if (v === 'day') return daysBetween(todayDate, date);
+    // four days at a time from today (fewer, when the window holds fewer)
+    if (v === '4day') {
+      const per = agendaLayout(viewRef.current?.clientWidth ?? 0, 4).shownDays;
+      return Math.floor(daysBetween(todayDate, date) / per);
+    }
     if (v === 'month') {
       const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
       return months(date) - months(todayDate);
@@ -2087,6 +2094,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
       <PageHead className="px-ag-head">
         <h1>{tr('Agenda')}</h1>
+        <button className={`px-btn px-ag-today${atToday ? ' px-ag-today--here' : ''}`} data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
         <span className="px-ag-nav">
           <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
           <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
@@ -2122,12 +2130,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <b>{fmtDuration(plannedInView)}</b> planned
           {overInView > 0 && <span className="px-ag-over"> · {overInView} day{overInView === 1 ? '' : 's'} over</span>}
         </span>
-        <button className={`px-btn px-ag-today${atToday ? ' px-ag-today--here' : ''}`} data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
         {!isMonth && shownDays < span && (
           <span className="px-page-sub" data-testid="span-capped">showing {shownDays} of {span} — widen the window for more</span>
         )}
         <PageActions>
-          <div className="px-ag-vseg" role="group" aria-label="view" data-testid="view-picker" style={{ '--i': viewIndex } as CSSProperties}>
+          <div className="px-ag-vseg" role="group" aria-label="view" data-testid="view-picker" style={{ '--i': viewIndex, '--n': AGENDA_VIEWS.length } as CSSProperties}>
             <span className="px-ag-vseg-pill" aria-hidden="true" />
             {AGENDA_VIEWS.map((o) => (
               <button
