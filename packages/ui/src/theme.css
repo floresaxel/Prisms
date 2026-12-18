@@ -607,7 +607,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   to { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%) round 8px); opacity: 0; }
 }
 :root.px-vt-unfold { view-transition-name: none; }
-.px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: var(--px-radius); }
+.px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: 16px; }
 .px-vt-unfold::view-transition-old(px-ag-cal),
 .px-vt-unfold::view-transition-new(px-ag-cal) { inline-size: auto; mix-blend-mode: normal; }
 .px-vt-unfold::view-transition-old(px-ag-cal) { animation: px-fold-shut 380ms cubic-bezier(0.4, 0, 0.2, 1) both; }
@@ -701,6 +701,12 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-agenda--stack .px-agenda-cal { order: 0; }
 .px-agenda--stack .px-ag-side { order: 1; contain: layout style; height: 560px; }
 .px-agenda-cal { min-width: 0; }
+/* As the mockup: the calendar runs down to 16px above the window's foot (the
+   rail's column with it; Agenda's fit reads this padding), and it is one white
+   sheet — the grid and the month alike — with the mockup's corners and border
+   but no floating shadow. */
+.px-content:has(.px-agenda-view) { padding-bottom: 16px; }
+.px-agenda .px-cal-grid, .px-agenda .px-ag-mo { background: var(--px-surface); border-color: #e7eaf0; border-radius: 16px; }
 
 /* The rail's column: the rail, the To schedule button at its foot, and the list
    that button slides up OVER the rail. It clips (the list rises from below its
@@ -895,7 +901,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* The list: separate cards, each edged in its vision's colour (--px-vc), with
    the project's dot and name under the title and its length in mono. The gap
    under each card is part of its row (ScrollRows counts it). */
-.px-ag-sched .px-rows.px-rows--flush { margin: 0; border: 0; border-radius: 0 0 15px 15px; flex: 0 1 auto; min-height: 0; }
+/* (the list takes the rest of the panel, down to its foot: ScrollRows `fill`) */
+.px-ag-sched .px-rows.px-rows--flush { margin: 0; border: 0; border-radius: 0 0 15px 15px; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.px-rows--fill .px-rows-scroll { flex: 1 1 auto; min-height: 0; }
 .px-ag-sched .px-rows-scroll { padding: 2px 12px 6px; }
 .px-ag-sched .px-trow.px-ag-row {
   --px-vc: var(--px-faint);

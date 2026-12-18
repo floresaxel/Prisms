@@ -137,6 +137,7 @@ export function ScrollRows({
   maxRows = 10,
   maxHeightPx,
   fillHeight = false,
+  fill = false,
   resizeAnim,
   swapKey,
   flipOrder,
@@ -155,6 +156,12 @@ export function ScrollRows({
   maxHeightPx?: number | null;
   /** When true alongside `maxHeightPx`, also sets `height` so the card bottom sits at the fitted edge. */
   fillHeight?: boolean;
+  /**
+   * No limit of its own: the panel around it sizes the list (CSS makes it take
+   * the rest of the panel), and it scrolls whatever doesn't fit, the glass edge
+   * over the cut. The Agenda's To schedule list, which runs to the panel's foot.
+   */
+  fill?: boolean;
   /** Controls how `maxHeightPx` changes animate; omit to animate only on `swapKey`. */
   resizeAnim?: ScrollResizeAnim | null;
   swapKey?: string;
@@ -196,6 +203,10 @@ export function ScrollRows({
   const computeWant = (force = false): string | null => {
     const ul = ref.current;
     if (!ul) return null;
+    if (fill) {
+      lastMeasureSig.current = '';
+      return '';
+    }
     if (maxHeightPx != null && maxHeightPx > 0) {
       lastMeasureSig.current = ''; // measure again once the explicit cap goes
       return `${Math.round(maxHeightPx)}px`;
@@ -384,7 +395,7 @@ export function ScrollRows({
         card.current = el;
         if (extCardRef) extCardRef.current = el;
       }}
-      className={`px-rows px-rows--scroll${className ? ` ${className}` : ''}`}
+      className={`px-rows px-rows--scroll${fill ? ' px-rows--fill' : ''}${className ? ` ${className}` : ''}`}
     >
       <FlipRows enabled={flipOrder !== undefined} orderIds={flipOrder} swapKey={swapKey} listRef={ref}>
         <ul

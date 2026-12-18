@@ -72,6 +72,48 @@ if (typeof document !== 'undefined') document.fonts?.addEventListener?.('loading
 
 export const visible = (c: string) => (parseColor(c)?.[3] ?? 0) > 0;
 
+/** A hard inset shadow: a solid band inside an edge (offset `x` / `y`, no blur, no spread). */
+export interface InsetBand {
+  color: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * The hard inset shadows in a computed `box-shadow` — the kind that draws a
+ * solid band inside an edge, as the Agenda's task cards are edged in their
+ * vision's colour (`inset 3px 0 0 <colour>`). Soft or spread ones are left out:
+ * the painter has no blur, and they are decoration a softened edge loses anyway.
+ */
+export function insetBands(shadow: string): InsetBand[] {
+  if (!shadow || shadow === 'none' || !shadow.includes('inset')) return [];
+  // split on the commas between shadows, not those inside rgb(…)
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < shadow.length; i++) {
+    const ch = shadow[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(shadow.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(shadow.slice(from));
+  const out: InsetBand[] = [];
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!/\binset\b/.test(p)) continue;
+    const color = p.match(/(rgba?\([^)]*\)|#[0-9a-f]{3,8}\b)/i)?.[1];
+    const lens = (p.replace(/rgba?\([^)]*\)/gi, '').match(/-?[\d.]+px/g) ?? []).map((v) => parseFloat(v));
+    const [x = 0, y = 0, blur = 0, spread = 0] = lens;
+    if (!color || !visible(color) || blur !== 0 || spread !== 0 || (x === 0 && y === 0)) continue;
+    out.push({ color, x, y });
+  }
+  return out;
+}
+
 /** The colour `el` actually sits on: its own background, else the nearest one behind it. */
 export function backdrop(el: Element): string {
   for (let e: Element | null = el; e; e = e.parentElement) {
@@ -320,6 +362,29 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         bottom: cs.borderBottomStyle === 'none' ? 0 : parseFloat(cs.borderBottomWidth) || 0,
         left: cs.borderLeftStyle === 'none' ? 0 : parseFloat(cs.borderLeftWidth) || 0,
       };
+      // hard inset shadows (a card's coloured edge): the band between the inside
+      // of the border and that inside moved by the offset, clipped to its rounding
+      const bands = insetBands(cs.boxShadow);
+      if (bands.length > 0) {
+        const px = x + w.left;
+        const py = y + w.top;
+        const pw = b.width - w.left - w.right;
+        const ph = b.height - w.top - w.bottom;
+        if (pw > 0 && ph > 0) {
+          c.save();
+          c.beginPath();
+          c.roundRect(px, py, pw, ph, Math.max(0, r - Math.max(w.left, w.top)));
+          c.clip();
+          for (const s of bands) {
+            c.fillStyle = s.color;
+            c.beginPath();
+            c.rect(px, py, pw, ph);
+            c.rect(px + s.x, py + s.y, pw, ph);
+            c.fill('evenodd');
+          }
+          c.restore();
+        }
+      }
       if (w.top > 0 && w.top === w.right && w.top === w.bottom && w.top === w.left) {
         // one outline all round, rounded as the element is
         if (visible(cs.borderTopColor)) {

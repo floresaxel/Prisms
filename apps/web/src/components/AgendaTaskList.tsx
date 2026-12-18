@@ -194,6 +194,7 @@ export const AgendaTaskList = memo(function AgendaTaskList({
       <ScrollRows
         testId="todo-list"
         maxRows={maxRows}
+        fill
         swapKey={shownKey}
         className="px-rows--flush"
         listClassName={phase === 'out' ? 'px-ag-list--out' : phase === 'in' ? 'px-ag-list--in' : undefined}
