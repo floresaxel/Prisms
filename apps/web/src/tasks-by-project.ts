@@ -175,7 +175,29 @@ export function buildProjectGroups(
     }
   }
 
-  return filterProjectGroups(combined, tree, options.filter);
+  // the list reads in the Projects card's order: vision by vision, then project order
+  return legendSectionsForGroups(tree, filterProjectGroups(combined, tree, options.filter)).flatMap((s) => s.groups);
+}
+
+/**
+ * Where to scroll a list so a block lands in the middle of what can be seen,
+ * whenever it can: a block taller than the view is put at its top (plus
+ * `margin`) instead, so its heading shows. Clamped to the scroll range.
+ * All spans are in the scroller's viewport px (getBoundingClientRect).
+ */
+export function centredScrollTop(
+  block: { top: number; bottom: number },
+  view: { top: number; bottom: number },
+  scrollTop: number,
+  maxScroll: number,
+  margin = 24,
+): number {
+  const viewH = view.bottom - view.top;
+  const blockH = block.bottom - block.top;
+  const delta = blockH + 2 * margin <= viewH
+    ? (block.top + block.bottom) / 2 - (view.top + view.bottom) / 2
+    : block.top - (view.top + margin);
+  return Math.max(0, Math.min(Math.max(0, maxScroll), scrollTop + delta));
 }
 
 /**

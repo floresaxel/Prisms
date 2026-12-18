@@ -4,6 +4,7 @@ import {
   allLiveProjects,
   buildProjectGroups,
   BY_PROJECT_LAYOUT_KEY,
+  centredScrollTop,
   filterProjectGroups,
   legendSectionsForGroups,
   projectFilterLabel,
@@ -116,7 +117,8 @@ describe('tasks-by-project grouping, filtering, and legend', () => {
 
   it('includes empty live projects in horizontal mode so every project is a drop target', () => {
     const built = buildProjectGroups(tree, activeGroups, { includeEmpty: true, filter: { kind: 'all' } });
-    expect(built.map((g) => g.project.id)).toEqual([ids.p1.id, ids.p2.id, p3.id, pEmpty.id]);
+    // in the card's order: the first vision's projects, then the second's
+    expect(built.map((g) => g.project.id)).toEqual([ids.p1.id, ids.p2.id, pEmpty.id, p3.id]);
     expect(built.find((g) => g.project.id === pEmpty.id)?.tasks).toEqual([]);
   });
 
@@ -131,9 +133,34 @@ describe('tasks-by-project grouping, filtering, and legend', () => {
       includeEmpty: false,
       filter: { kind: 'projects', projectIds: [pEmpty.id, p3.id] },
     });
-    expect(byProjects.map((g) => g.project.id)).toEqual([p3.id, pEmpty.id]);
+    expect(byProjects.map((g) => g.project.id)).toEqual([pEmpty.id, p3.id]);
 
     expect(filterProjectGroups(activeGroups, tree, { kind: 'projects', projectIds: [] })).toHaveLength(2);
+  });
+
+  it('lists projects in the Projects card order, vision by vision', () => {
+    // the hook may hand them over in plain project order, a later vision's project first
+    const mixed: ProjectGroup[] = [
+      { project: p3, tasks: [{ task: tRun, status: 'available', blockedBy: [] }] },
+      { project: ids.p1, tasks: [{ task: ids.t2, status: 'available', blockedBy: [] }] },
+    ];
+    const built = buildProjectGroups(tree, mixed, { includeEmpty: false, filter: { kind: 'all' } });
+    const legend = legendSectionsForGroups(tree, built).flatMap((s) => s.groups.map((g) => g.project.id));
+    expect(built.map((g) => g.project.id)).toEqual([ids.p1.id, p3.id]);
+    expect(built.map((g) => g.project.id)).toEqual(legend);
+  });
+
+  it('centres a section in the view, or tops a tall one, within the scroll range', () => {
+    const view = { top: 100, bottom: 700 };
+    // already on screen, but low: still brought to the middle
+    expect(centredScrollTop({ top: 560, bottom: 660 }, view, 500, 5000)).toBe(500 + 210);
+    // above the view: brought down to the middle
+    expect(centredScrollTop({ top: -300, bottom: -200 }, view, 1000, 5000)).toBe(1000 - 650);
+    // taller than the view: its heading just under the top bar
+    expect(centredScrollTop({ top: 900, bottom: 1900 }, view, 0, 5000)).toBe(900 - 124);
+    // near the ends: as far as the page goes
+    expect(centredScrollTop({ top: 120, bottom: 200 }, view, 50, 5000)).toBe(0);
+    expect(centredScrollTop({ top: 900, bottom: 1000 }, view, 4900, 5000)).toBe(5000);
   });
 
   it('computes vision options, grouped legend sections, and filter labels', () => {
