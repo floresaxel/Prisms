@@ -2000,12 +2000,13 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    column. Deliberately quieter than the selected day (which owns the underline and
    side rules), so the two read apart when they land on the same column. */
 .px-cal-col-head--today { color: var(--px-text); font-weight: 620; }
-.px-cal-today-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-blue); flex: none; }
+.px-cal-today-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--px-blue); flex: none; }
 /* In the stacked header it rides in the weekday's own label: a clear 6px left of
-   the name, whatever its width (WED is wider than FRI), and centred on that line.
+   the name, whatever its width (WED is wider than FRI, a note icon widens it), and
+   centred on the gap between the name and the number under it (the label's foot).
    Out of the flow, so the name stays centred over the number. */
 .px-cal-days--head .px-cal-wd { position: relative; }
-.px-cal-days--head .px-cal-col-head .px-cal-today-dot { position: absolute; right: 100%; top: 50%; margin-right: 6px; transform: translateY(-50%); }
+.px-cal-days--head .px-cal-col-head .px-cal-today-dot { position: absolute; right: 100%; top: 100%; margin-right: 6px; transform: translateY(-50%); }
 .px-cal-col--today .px-cal-col-body { background: color-mix(in srgb, var(--px-blue) 5%, transparent); }
 /* The current time on today's column: a 2px red rule with a dot on its leading
    edge, centred on the minute. Above the blocks, below a draft or a drag, and
