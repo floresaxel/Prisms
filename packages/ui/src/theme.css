@@ -618,10 +618,18 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-unfold::view-transition-old(px-ag-cal) { animation: px-fold-shut 380ms cubic-bezier(0.4, 0, 0.2, 1) both; }
 .px-vt-unfold::view-transition-new(px-ag-cal) { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 /* The days' numbers fly on their own, header ↔ month cell, in step with the
-   unfold (each pair shares a name for the swap; the browser moves and resizes it). */
-.px-vt-unfold::view-transition-group(.px-ag-n) { animation-duration: 440ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+   unfold (each pair shares a name for the swap; the browser moves and resizes it).
+   The weekday names glide along the top, grid column head ↔ the month's weekday
+   row, so the header is never blank while the sheet folds. */
+.px-vt-unfold::view-transition-group(.px-ag-n),
+.px-vt-unfold::view-transition-group(.px-ag-w) { animation-duration: 440ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
 .px-vt-unfold::view-transition-old(.px-ag-n),
-.px-vt-unfold::view-transition-new(.px-ag-n) { animation-duration: 440ms; }
+.px-vt-unfold::view-transition-new(.px-ag-n),
+.px-vt-unfold::view-transition-old(.px-ag-w),
+.px-vt-unfold::view-transition-new(.px-ag-w) { animation-duration: 440ms; }
+/* the names keep their own size as they glide (the two are drawn alike), so no stretch */
+.px-vt-unfold::view-transition-old(.px-ag-w),
+.px-vt-unfold::view-transition-new(.px-ag-w) { block-size: 100%; inline-size: auto; }
 /* no View Transitions: the incoming view unfolds alone */
 .px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 .px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px; outline: 1px solid #e7eaf0; outline-offset: -1px; }

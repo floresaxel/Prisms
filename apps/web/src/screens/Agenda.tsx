@@ -2629,7 +2629,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               >
                 <span className="px-cal-wd">
                   {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
-                  {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}
+                  {/* its own box: the name glides to the month's weekday row and back (agendaUnfold.ts) */}
+                  <span className="px-cal-wd-t">{DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
                   {noteByDate.has(date) && (
                     <span className="px-note-ic" data-testid={tid(`note-dot-${date}`)} role="img" aria-label="has note">
