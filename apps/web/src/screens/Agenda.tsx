@@ -2478,7 +2478,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             type="button"
             className="px-btn"
             data-testid="agenda-block-time"
-            title="Block off time with a reason"
+            title="Block time with a reason"
             onClick={() => {
               if (!isMonth) {
                 openBlockOffDraft();
@@ -2488,7 +2488,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               chooseView('week', pageFor('week', railDay));
             }}
           >
-            <Ic name="lock" /> Block off
+            <Ic name="lock" /> Block time
           </button>
         </PageActions>
       </PageHead>

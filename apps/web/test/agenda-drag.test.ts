@@ -951,7 +951,7 @@ describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
     });
   });
 
-  it('toolbar Block off time button opens a blocked-off timeblock card with quick reason chips', async () => {
+  it('toolbar Block time button opens a blocked-off timeblock card with quick reason chips', async () => {
     mount();
     fireEvent.click(screen.getByTestId('agenda-block-time'));
     expect(screen.getByTestId('timeblock-create-card')).toBeTruthy();
