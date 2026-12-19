@@ -15,7 +15,7 @@ const MIN = 60_000;
 
 /** How full a day is. */
 export interface DayLoad {
-  /** Minutes of committed work on the day (tasks and timeblocks, overlaps counted once; not breaks). */
+  /** Minutes of committed work on the day (tasks and timeblocks, overlaps counted once; not breaks, not blocked time). */
   planned: number;
   /** Minutes of the day's working hours (the Settings windows). */
   cap: number;
@@ -70,7 +70,8 @@ export function dayLoad(date: string, timed: readonly AgendaBlock[], allDay: rea
   const off = allDay.some((b) => b.status === 'committed' && !b.superseded && b.blockKind === 'timeblock' && b.blocksOthers);
   const work = mergeIntervals(
     timed
-      .filter((b) => takesTime(b) && b.blockKind !== 'break')
+      // blocked time (a commute, a doctor's visit) is not work: it neither counts as planned nor fills the pentagon
+      .filter((b) => takesTime(b) && b.blockKind !== 'break' && !(b.blockKind === 'timeblock' && b.blocksOthers))
       .map((b) => ({ start: Math.max(b.startsAt, day.start), end: Math.min(b.endsAt, day.end) }))
       .filter((s) => s.end > s.start),
   );

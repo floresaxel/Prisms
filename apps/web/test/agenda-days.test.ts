@@ -51,6 +51,18 @@ describe('how full a day is', () => {
     expect(l.ratio).toBeCloseTo(180 / 480);
   });
 
+  it('leaves blocked time out of planned and the fill; a plain timeblock still counts', () => {
+    const timed = [
+      block('a', [9, 0], [10, 0]),
+      block('commute', [10, 0], [12, 0], { blockKind: 'timeblock', blocksOthers: true, taskId: null }),
+      block('focus', [13, 0], [14, 0], { blockKind: 'timeblock', taskId: null }),
+    ];
+    const l = dayLoad(DAY, timed, [], HOURS, TZ);
+    expect(l).toMatchObject({ planned: 120, cap: 480, over: false });
+    expect(l.ratio).toBeCloseTo(120 / 480);
+    expect(dayLoad(DAY, [timed[1]!], [], HOURS, TZ)).toMatchObject({ planned: 0, ratio: 0 });
+  });
+
   it('runs over when more is planned than the day has hours', () => {
     const l = dayLoad(DAY, [block('long', [7, 0], [17, 0])], [], HOURS, TZ);
     expect(l.planned).toBe(600);
