@@ -105,6 +105,8 @@ import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '.
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { projectVisionHex } from '../components/ProjectDot';
+import { AgendaTaskColor } from '../components/AgendaTaskColor';
+import { agendaHexOf } from '../agenda-color';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
@@ -675,7 +677,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
   held: HeldPreview | null;
   busyTitle: boolean;
   actionsRef: RefObject<DayColActions>;
-  /** A block's vision colour (null: none to take). */
+  /** What a task block wears: its picked colour, else its vision's when it counts toward one (null: the no-vision grey). */
   colorOf: (b: AgendaBlock) => string | null;
   /** The free gap being filled on this day, in minutes from the top of the grid. */
   fillGap: { startMin: number; endMin: number } | null;
@@ -801,9 +803,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
           // the title over its time (the mockup's block), and the "superseded" line when there is one
           const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
           const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
-          // a task block wears its vision's colour, as the mockup's do — the mockup's
-          // grey for a task under no vision (a timeblock and a break keep their own look)
-          const vc = b.blockKind === 'task' ? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX : null;
+          // a task block wears its picked colour or its vision's, as the mockup's do — the
+          // mockup's grey for a task under no vision (a timeblock and a break keep their own look)
+          const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : null;
           const cls = [
             'px-cal-block',
             vc ? 'px-cal-block--vc' : '',
@@ -1380,11 +1382,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   // --- the day rail, the loads, the colours ---------------------------------
   const tree = useNodeTree();
-  /** A block's vision colour: its task's vision (null for a timeblock, a break, or a task under no vision). */
-  const colorOf = useCallback(
-    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? projectVisionHex(tree, b.taskId) : null),
+  /** The colour picked for a task block on the Agenda (its card's Colour row), or null. */
+  const pickedHexOf = useCallback(
+    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : null),
     [tree],
   );
+  /**
+   * A block's colour: the one picked for its task on the Agenda, else its task's
+   * vision (null for a timeblock, a break, or a task under no vision).
+   */
+  const colorOf = useCallback(
+    (b: AgendaBlock): string | null =>
+      b.blockKind === 'task' && b.taskId !== null ? (pickedHexOf(b) ?? projectVisionHex(tree, b.taskId)) : null,
+    [tree, pickedHexOf],
+  );
+  /**
+   * What a task block wears on the sheet: its picked colour, else its vision's
+   * when it counts toward one, else the no-vision grey (null for anything but a task).
+   */
+  const shownHexOf = useCallback(
+    (b: AgendaBlock): string | null =>
+      b.blockKind === 'task' ? (pickedHexOf(b) ?? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX) : null,
+    [pickedHexOf, colorOf],
+  );
+  /** The task behind the clicked block, for its card's Colour row. */
+  const selectedTask =
+    selectedBlock?.blockKind === 'task' && selectedBlock.taskId !== null ? (tree.byId.get(selectedBlock.taskId) ?? null) : null;
   /** The project a task sits under, by name (null for an Unassigned item). */
   const projectOf = useCallback(
     (taskId: string | null): string | null => {
@@ -1572,7 +1595,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       originY: y,
       grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
-      grey: !block.justified,
+      grey: !block.justified && pickedHexOf(block) === null,
       hex: block.blockKind === 'task' ? colorOf(block) : null,
     });
   }
@@ -2512,6 +2535,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               onClose={() => setSelectedBlockId(null)}
               onDelete={deleteWithUndo}
             >
+              {selectedTask && (
+                <AgendaTaskColor
+                  task={selectedTask}
+                  autoHex={(selectedBlock.justified ? projectVisionHex(tree, selectedTask.id) : null) ?? NO_VISION_HEX}
+                  commands={commands}
+                />
+              )}
               <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
           )}
@@ -2523,6 +2553,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             weeks={monthGrid}
             month={(monthFirst ?? todayDate).slice(0, 7)}
             weekdays={weekdayLabels(weekFormat)}
+            weekFormat={weekFormat}
             todayDate={todayDate}
             selectedDay={selectedDay}
             selectedBlockId={selectedBlockId}
@@ -2533,7 +2564,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             dayOf={monthDayOf}
             loadOf={loadOf}
             hasNote={hasNote}
-            colorOf={colorOf}
+            colorOf={shownHexOf}
             clockOf={clockOf}
             onSelectDay={pickDay}
             onOpenDay={openDay}
@@ -2714,7 +2745,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 held={hasPreview ? held : null}
                 busyTitle={!live || drag !== null || resize !== null || draft !== null}
                 actionsRef={colActionsRef}
-                colorOf={colorOf}
+                colorOf={shownHexOf}
                 fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
               />
             );

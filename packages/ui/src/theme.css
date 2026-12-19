@@ -1316,7 +1316,7 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    amber when it runs over, hatched when it is a day off. Its items fill the cell
    — the screen counts how many fit (ITEM_PX) — then "N more". */
 .px-ag-mo { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); background: var(--px-surface); overflow: hidden; }
-.px-ag-mo-h { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--px-border); }
+.px-ag-mo-h { flex: none; display: grid; grid-template-columns: 34px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--px-border); }
 .px-ag-mo-h > div { padding: 7px 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--px-text-dim); }
 .px-ag-mo-rows { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(var(--px-rows, 5), minmax(0, 1fr)); }
 @keyframes px-ag-mo-in-next { from { opacity: 0; transform: translateX(28px); } }
@@ -1324,8 +1324,15 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-mo-rows--next { animation: px-ag-mo-in-next 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 .px-ag-mo-rows--prev { animation: px-ag-mo-in-prev 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 @media (prefers-reduced-motion: reduce) { .px-ag-mo-rows--next, .px-ag-mo-rows--prev { animation: none; } }
-.px-ag-mo-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; border-bottom: 1px solid var(--px-border); }
+.px-ag-mo-row { display: grid; grid-template-columns: 34px repeat(7, minmax(0, 1fr)); min-height: 0; border-bottom: 1px solid var(--px-border); }
 .px-ag-mo-row:last-child { border-bottom: none; }
+/* the left-most column: each row's week number (Settings › week format), the current week's in blue */
+.px-ag-mo-h > .px-ag-mo-wk { padding: 7px 0; text-align: center; }
+.px-ag-mo-row > .px-ag-mo-wk {
+  display: flex; justify-content: center; padding-top: 7px; border-right: 1px solid var(--px-border); background: var(--px-surface-2);
+  font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; user-select: none;
+}
+.px-ag-mo-row > .px-ag-mo-wk--now { color: var(--px-blue); }
 .px-ag-mc {
   position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 5px 6px 4px;
   border-right: 1px solid var(--px-border); cursor: pointer; user-select: none;
@@ -1364,6 +1371,11 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-mi-lock { width: 10px; height: 10px; flex: none; }
 .px-ag-mi--allday { background: color-mix(in srgb, var(--px-vc) 15%, var(--px-surface)); color: color-mix(in srgb, var(--px-vc) 58%, var(--px-text)); }
 .px-ag-mi--allday::before { display: none; }
+/* an all-day task: a solid rectangle in the task's colour (picked on the Agenda, else its vision's) */
+.px-ag-mi--fill { border-radius: 2px; background: var(--px-vc); color: #fff; font-weight: 550; }
+.px-ag-mi--fill:hover { background: color-mix(in srgb, var(--px-vc) 86%, #000); }
+.px-ag-mi--fill.px-ag-mi--sel { outline-offset: 1px; }
+.px-ag-mi--fill .px-ag-mi-lock { color: #fff; }
 .px-ag-mi--timeblock { --px-vc: var(--px-text-dim); }
 .px-ag-mi--blocked { --px-vc: var(--px-slate); }
 .px-ag-mi--break { --px-vc: var(--px-amber); }
@@ -1554,6 +1566,12 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
 .px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
+/* a task's Agenda colour: Auto (its vision's) + the palette, small chips that wrap to the card's width */
+.px-swatches.px-tb-swatches { display: flex; flex-wrap: wrap; gap: 5px; max-width: none; }
+.px-tb-swatches .px-swatch { flex: none; width: 22px; height: 22px; border-radius: 6px; }
+.px-tb-swatch--auto { display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; }
+.px-tb-swatch--auto.px-swatch--on::after { display: none; }
+.px-tb-color-name { font-weight: 400; }
 .px-tb-select { width: 100%; font-size: 12px; }
 .px-tb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .px-tb-chip {
