@@ -92,7 +92,7 @@ import { PageActions, PageHead } from '../components/PageHead';
 
 import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
-import { AGENDA_VIEWS, agendaLayout, fitViewportPx, HOUR_PX, itemTextFit, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
+import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
@@ -188,10 +188,12 @@ interface DragState {
   originX: number;
   originY: number;
   /**
-   * How far below the item's top the pointer holds it, in minutes: always half
-   * its length, because the held item is centred on the cursor (as a calendar
-   * does). The outline of where it would land is worked out from the same
-   * offset, so the slot outlined is the one centred under the hand.
+   * How far below the item's top the pointer holds it, in minutes. A block
+   * picked up off the grid is held exactly where it was pressed — grabbed by
+   * its top, its top stays under the hand. Anything else (a list row, an item
+   * from the rail, the month or the all-day lane) has no such point on the
+   * hours, and is held by its middle. The outline of where it would land is
+   * worked out from the same offset, so it always sits where the hand holds it.
    */
   grabOffsetMin: number;
   /** The floating copy's width: the block it will become is a day column wide. */
@@ -204,9 +206,9 @@ interface DragState {
 
 /** A day column's width when none can be measured (tests, first frame). */
 const GHOST_FALLBACK_W = 140;
-/** Where the carried card rides, from the cursor (mockup B): just below and right of it. */
-const GHOST_DX = 14;
-const GHOST_DY = 12;
+/** Where the carried card rides, from the cursor: hugging it, just below and right of the hand. */
+const GHOST_DX = 6;
+const GHOST_DY = 6;
 /** How long a toast stays (mockup B). */
 const TOAST_MS = 4200;
 
@@ -267,10 +269,14 @@ interface DraftSlot {
  * Measured off the page: how far down the scrolling content the calendar
  * starts, and what a grid holds besides its scrolling hours (day header,
  * borders, the gap between rows). Remeasured when the window or the layout
- * changes; outside the app shell (unit tests) it shows the whole day.
+ * changes; outside the app shell (unit tests) it shows the whole day. Also
+ * says how tall the window would be were the all-day lane empty (`bare`), which
+ * is what the hour's height is sized from, so the hours hold still as all-day
+ * items come and go.
  */
-function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, layoutKey: string, full: number, allDayPx: number): number {
-  const [viewport, setViewport] = useState(full);
+function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, layoutKey: string, full: number, allDayPx: number): { px: number; bare: number } | null {
+  // null until measured (and in unit tests, which have no app shell)
+  const [viewport, setViewport] = useState<{ px: number; bare: number } | null>(null);
   useLayoutEffect(() => {
     let raf = 0;
     const fit = () => {
@@ -284,7 +290,10 @@ function useFitViewport(calRef: RefObject<HTMLDivElement | null>, rows: number, 
       const gap = parseFloat(getComputedStyle(grid.parentElement ?? grid).rowGap) || 0;
       const top = cal.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
       const avail = content.clientHeight - top - (parseFloat(getComputedStyle(content).paddingBottom) || 0);
-      setViewport(fitViewportPx(avail, rows, rows * perRow + (rows - 1) * gap, full));
+      const lane = grid.querySelector<HTMLElement>('.px-cal-allday')?.offsetHeight ?? 0;
+      const px = fitViewportPx(avail, rows, rows * perRow + (rows - 1) * gap, full);
+      const bare = fitViewportPx(avail, rows, rows * (perRow - lane) + (rows - 1) * gap, full);
+      setViewport((v) => (v && v.px === px && v.bare === bare ? v : { px, bare }));
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(fit);
@@ -330,9 +339,19 @@ function levelWith(sync: CalScrollSync, lead: HTMLElement): void {
  * without WebGL, fades and blurs (useScrollFade + `.px-rows--scroll`). The two
  * rows of the two-week view scroll as one, so an hour is level across both.
  */
-function CalScroll({ height, sync, spanChange, testId, children }: { height: number; sync: CalScrollSync; spanChange: boolean; testId: string; children: ReactNode }) {
+function CalScroll({ height, hourPx, sync, spanChange, testId, children }: { height: number; hourPx: number; sync: CalScrollSync; spanChange: boolean; testId: string; children: ReactNode }) {
   const card = useRef<HTMLDivElement | null>(null);
   const list = useScrollFade<HTMLDivElement>(72, card, { handoff: true });
+  // the hour grows or shrinks with the window (16 hours fill it): once the
+  // hours are the user's, keep the same hour at the top rather than the same pixel
+  const lastHourPx = useRef(hourPx);
+  useLayoutEffect(() => {
+    const el = list.current;
+    const was = lastHourPx.current;
+    lastHourPx.current = hourPx;
+    if (!el || was === hourPx || !sync.touched) return;
+    el.scrollTop = (el.scrollTop * hourPx) / was;
+  }, [list, sync, hourPx]);
   // join the others (or open where the day is), and keep them level
   useLayoutEffect(() => {
     const el = list.current;
@@ -564,7 +583,8 @@ interface DayColActions {
   settleDraft: () => void;
   canCarry: (block: AgendaBlock) => boolean;
   armPress: (e: ReactMouseEvent, lift: (x: number, y: number) => void) => void;
-  startBlockDrag: (block: AgendaBlock, x: number, y: number, blockW: number) => void;
+  /** `grabMin`: how far into the block (minutes from its start) it was pressed; absent, it is held by its middle. */
+  startBlockDrag: (block: AgendaBlock, x: number, y: number, blockW: number, grabMin?: number) => void;
   selectBlock: (blockId: string) => void;
   openTask: (taskId: string) => void;
   commands: PrismsCommands;
@@ -848,7 +868,12 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 if (b.status !== 'committed' || isBreak || !a.canCarry(b)) return;
                 e.preventDefault();
                 const w = e.currentTarget.getBoundingClientRect().width;
-                a.armPress(e, (x, y) => a.startBlockDrag(b, x, y, w));
+                // the minute of the block under the pointer, measured on the day's
+                // body (minute 0 at its top) rather than on the block, whose top is
+                // clipped at the day's start and floored at its smallest size
+                const bodyTop = e.currentTarget.parentElement?.getBoundingClientRect().top ?? 0;
+                const grabMin = ((e.clientY - bodyTop) / hourPx) * 60 - (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN;
+                a.armPress(e, (x, y) => a.startBlockDrag(b, x, y, w, grabMin));
               }}
               onClick={() => {
                 const a = actionsRef.current;
@@ -1034,7 +1059,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [viewRef, layout] = useMeasuredLayout((w) => agendaLayout(w, span));
   const { stacked, narrow, perRow, rowCount, shownDays, side } = layout;
   const layoutKey = `${stacked ? 1 : 0}|${narrow ? 1 : 0}|${perRow}|${side ? 1 : 0}`;
-  const hourPx = HOUR_PX;
+  /** An hour's height: 16 hours fill the window (set once the window is measured, below). */
+  const [hourPx, setHourPx] = useState(HOUR_PX);
   const bodyHeight = HOURS * hourPx;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
@@ -1196,7 +1222,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** The all-day lane's height: as many thin rows as the fullest shown day needs (none at all, three at most until opened). */
   const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)), allDayOpen);
   /** How tall each row's scrolling window onto the day is: what fits the screen. */
-  const viewportPx = useFitViewport(calRef, rowCount, layoutKey, bodyHeight, allDayPx);
+  const fitView = useFitViewport(calRef, rowCount, layoutKey, HOURS * MAX_HOUR_PX, allDayPx);
+  // …and the hour's height that puts 16 hours of the day in it (agenda-layout
+  // fitHourPx), settled before the frame is painted. Sized as if the all-day
+  // lane were empty, so the hours hold still as all-day items come and go (a
+  // full lane just leaves a little less of the day showing).
+  const fitBare = fitView?.bare ?? null;
+  useLayoutEffect(() => setHourPx(fitHourPx(fitBare)), [fitBare]);
+  const viewportPx = fitView === null ? bodyHeight : Math.min(fitView.px, bodyHeight);
   /** The whole calendar's height: what the panels beside it are held to. */
   const calHeight = rowCount * (viewportPx + COL_CHROME_PX + allDayPx) + (rowCount - 1) * ROW_GAP_PX;
 
@@ -1548,7 +1581,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return !(block.blockKind === 'task' && block.taskId !== null && !schedulableById.has(block.taskId));
   }
 
-  function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number) {
+  function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number, grabMin?: number) {
     if (block.anchored) {
       // the mockup's answer to lifting an anchored item: it stays, and says why
       showToast(<><b>{block.title}</b> is anchored — it can't be moved</>);
@@ -1570,7 +1603,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       title: block.title,
       originX: x,
       originY: y,
-      grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
+      // held where it was pressed (within it: a short block is drawn taller
+      // than it lasts); off the grid there is no such point — by its middle
+      grabOffsetMin:
+        grabMin !== undefined && !block.allDay && Number.isFinite(grabMin)
+          ? Math.min(Math.max(0, grabMin), durationMs / MS_PER_MIN)
+          : durationMs / MS_PER_MIN / 2,
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
       grey: !block.justified,
       hex: block.blockKind === 'task' ? colorOf(block) : null,
@@ -2662,7 +2700,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           })}
           </div>
 
-          <CalScroll height={viewportPx} sync={calSync} spanChange={motion?.kind === 'size'} testId={`cal-scroll-${r}`}>
+          <CalScroll height={viewportPx} hourPx={hourPx} sync={calSync} spanChange={motion?.kind === 'size'} testId={`cal-scroll-${r}`}>
           <div className="px-cal-body-row">
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {/* from 1am: midnight's label would sit on the very top edge */}

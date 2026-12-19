@@ -12,12 +12,15 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENDA_VIEWS,
   agendaLayout,
+  fitHourPx,
   fitViewportPx,
   GUTTER_W,
   HOUR_PX,
   isAgendaView,
   itemTextFit,
+  MAX_HOUR_PX,
   MIN_DAY_W,
+  MIN_HOUR_PX,
   MIN_VIEW_PX,
   NARROW_W,
   RAIL_W,
@@ -122,6 +125,24 @@ describe('the scrolling window onto the day that fits the page in the window', (
   it('shows the whole day when nothing was measured', () => {
     expect(fitViewportPx(0, 1, 30, FULL)).toBe(FULL);
     expect(fitViewportPx(Number.NaN, 1, 30, FULL)).toBe(FULL);
+  });
+});
+
+describe('the hour that puts 16 hours of the day in the window', () => {
+  it('is the window over 16, in whole pixels', () => {
+    expect(fitHourPx(800)).toBe(50);
+    expect(fitHourPx(810)).toBe(50);
+    expect(fitHourPx(16 * 44)).toBe(44);
+  });
+
+  it('keeps the old height until the window is measured', () => {
+    expect(fitHourPx(null)).toBe(HOUR_PX);
+    expect(fitHourPx(0)).toBe(HOUR_PX);
+  });
+
+  it('never gets so short a half hour loses its line, nor absurdly tall', () => {
+    expect(fitHourPx(MIN_VIEW_PX)).toBe(MIN_HOUR_PX); // a tiny window shows fewer hours
+    expect(fitHourPx(5000)).toBe(MAX_HOUR_PX);
   });
 });
 
