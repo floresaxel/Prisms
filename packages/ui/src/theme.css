@@ -5170,6 +5170,15 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-jn-tag-x .px-ic, .px-jn-tag-x svg { width: 10px; height: 10px; }
 .px-jn-tag-input { font: inherit; font-size: 12px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 2px 9px; width: 96px; min-width: 0; outline: none; }
 .px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); width: 130px; }
+/* "Add a tag…" waits, like the Agenda note's tools: out only while the note is
+   hovered or something in it is being typed in (`:has(:focus-visible)` — a text
+   field matches it however it was focused). It keeps its room, so nothing shifts;
+   the tags already on the note stay. Only where a hover can bring it back. */
+@media (hover: hover) {
+  .px-jn-tag-input { transition: opacity 123ms ease-out 80ms; }
+  .px-journal:not(:hover, :has(:focus-visible)) .px-jn-tag-input { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+}
+@media (prefers-reduced-motion: reduce) { .px-jn-tag-input { transition: none; } }
 .px-jn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 14px; }
 .px-jn-sel { padding: 5px 9px; font-size: 12.5px; max-width: 200px; }
 .px-jn-mh--static { cursor: default; }
