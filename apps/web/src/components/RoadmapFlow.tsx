@@ -1593,8 +1593,12 @@ export function RoadmapFlow({
   })();
   /** The canvas's padding, in board units: lanes bleed through it so no strip of page shows. */
   const bleed = { l: room.pl / zoom, r: room.pr / zoom, b: room.pb / zoom };
-  /** Free flow: where the vision door stands, pinned to the canvas's right edge (where the layout put it until that is known). */
-  const fPinVx = (right: number) => (Number.isFinite(right) ? right - F.VW - 24 : boardSize.vx);
+  /** Free flow: where the vision door stands, at the board's right end. It scrolls and zooms with the board. */
+  const fVx = boardSize.vx;
+  const fVxRef = useRef(fVx);
+  fVxRef.current = fVx;
+  /** Where the door would stand at the canvas's visible right edge (the board's own end until that is known). */
+  const edgeVx = (right: number) => (Number.isFinite(right) ? right - F.VW - 24 : boardSize.vx);
   /** The pointer in board units — Structured's below the gate band, where its rows are laid out. */
   const pt = (e: { clientX: number; clientY: number }): Point => {
     const el = boardRef.current;
@@ -1885,9 +1889,9 @@ export function RoadmapFlow({
     if (!d) return;
     if (layout === 'free' && isCarry(d) && d.moved) {
       const right = rightOf(carriedBoxes(d));
-      if (Number.isFinite(viewRight.get()) && Number.isFinite(right)) setLanded({ d, right });
+      if (Number.isFinite(right)) setLanded({ d, right });
       // let go in the left half with room still to give back: what is out of sight goes, nothing on screen moves
-      if (acrossCanvas(e.clientX) < 0.5) keptRoom.current.vx = Math.max(needVx.current, Math.min(keptRoom.current.vx, fPinVx(viewRight.get())));
+      if (acrossCanvas(e.clientX) < 0.5) keptRoom.current.vx = Math.max(needVx.current, Math.min(keptRoom.current.vx, edgeVx(viewRight.get())));
     }
     const p = pt(e);
     if (d.kind === 'scard') {
@@ -2105,8 +2109,8 @@ export function RoadmapFlow({
   }, [dragging]);
 
   // Let go near the vision, or past where it stood: the door doesn't come back down on it. It
-  // waits clear of it while the board scrolls on to the right, until its own place at the
-  // canvas's edge is clear of it too. A press or a wheel ends that at once.
+  // waits clear of it until its own place at the board's end is clear of it too. A press or a
+  // wheel ends that at once.
   const landedRight = useRef(() => -Infinity);
   landedRight.current = () => rightOf(carriedBoxes(landed?.d ?? null, true));
   const landedDrag = landed?.d ?? null;
@@ -2126,24 +2130,17 @@ export function RoadmapFlow({
       const dt = Math.min(50, Math.max(0, t - last));
       last = t;
       const goal = landedRight.current();
-      const vx = viewRight.get() - F.VW - 24;
-      if (!Number.isFinite(goal) || !Number.isFinite(vx)) return end();
+      const vx = fVxRef.current;
+      if (!Number.isFinite(goal)) return end();
       // it may still be gliding to its spot: the door holds for the further right of the two until it is there
       const gliding = !still && t - t0 < 440;
       const held = landedHold.current;
       const next = gliding ? Math.max(held, goal) : still || Math.abs(held - goal) < 0.5 ? goal : held + (goal - held) * (1 - Math.exp(-dt / 110));
-      const over = doorPush(vx, goal) * zoomRef.current;
-      if (doorPush(vx, next) < 0.5 && over < 0.5) return end();
-      let stuck = false;
-      if (over >= 0.5) {
-        const l0 = vp.scrollLeft;
-        vp.scrollLeft = l0 + (still ? over : Math.min(over, Math.max(1, over * (1 - Math.exp(-dt / 140)))));
-        stuck = vp.scrollLeft === l0;
-      }
+      if (doorPush(vx, next) < 0.5 && doorPush(vx, goal) < 0.5) return end();
       if (next !== held) {
         landedHold.current = next;
         setLanded((l) => l && { ...l, right: next });
-      } else if (stuck && !gliding) end();
+      } else if (!gliding) end();
     };
     raf = requestAnimationFrame(step);
     vp.addEventListener('wheel', end, { passive: true });
@@ -2153,7 +2150,7 @@ export function RoadmapFlow({
       vp.removeEventListener('wheel', end);
       vp.removeEventListener('pointerdown', end, true);
     };
-  }, [landedDrag, viewRight]);
+  }, [landedDrag]);
 
   const dropCards = async (d: Extract<Drag, { kind: 'fcards' }>) => {
     // Free while it was dragged; let go, it lands on the grid. A selection moves as one: the card
@@ -2936,11 +2933,11 @@ export function RoadmapFlow({
     };
     // What is carried pushes the vision door aside: the door always stands DOOR_GAP clear of its
     // outline, however far right that goes (the board makes the room), and stays clear of it once
-    // it is let go until the board has scrolled it into view (see `landed`).
+    // it is let go until the board's end has caught up (see `landed`).
     const dragRight = carried.length ? rightOf(carried) : landed ? landed.right : -Infinity;
     const vPush = (vx: number) => doorPush(vx, dragRight);
     /** Where the door stands once pushed. */
-    const doorX = (right: number) => fPinVx(right) + vPush(fPinVx(right));
+    const doorX = fVx + vPush(fVx);
     const decLines = decisionLines(model.decisions, fCardBox, fDecBox);
     preview = decPreview(fDecBox, fCardBox) ?? preview;
     const marquee = d && d.kind === 'marquee' && d.moved ? { left: Math.min(d.x0, d.x1), top: Math.min(d.y0, d.y1), width: Math.abs(d.x1 - d.x0), height: Math.abs(d.y1 - d.y0) } : null;
@@ -3007,9 +3004,7 @@ export function RoadmapFlow({
                 );
               })}              {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
-                <Pinned at={viewRight}>
-                  {(right) =>
-                    toVision(doorX(right)).map((v) => {
+                {toVision(doorX).map((v) => {
                       // a critical outcome's line into the vision glows
                       const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
                       return (
@@ -3020,9 +3015,7 @@ export function RoadmapFlow({
                           <path d={v.head} fill={ink} />
                         </g>
                       );
-                    })
-                  }
-                </Pinned>
+                    })}
                 {!gliding && decLineEls(decLines)}
                 {!gliding && delivers.map((v) => (
                   <g key={v.key} className="px-rf-deliver" data-testid={`rf-deliver-${v.key.slice(2)}`} data-crit={v.crit || undefined}>
@@ -3108,26 +3101,16 @@ export function RoadmapFlow({
                     )}
                   </div>
                 );
-              })}              {/* the vision door, pinned to the canvas's right edge: what it stands over passes under it */}
-              <Pinned at={viewRight}>
-                {(right) => {
-                  const vx = fPinVx(right);
-                  const push = vPush(vx);
-                  return (
-                  <>
-                  {/* standing over the groups, the door sits on glass that runs on to the window's edge, so nothing peeks out beside it */}
-                  {vx < needSize.vx && push < F.VW && (
-                    <div
-                      className="px-rf-pin-glass"
-                      style={{ left: vx + push + F.VW / 2, top: 0, width: size.w + bleed.r - vx - push - F.VW / 2, height: size.h + bleed.b, opacity: Math.min(1, (needSize.vx - vx) / 32) }}
-                    />
-                  )}
+              })}              {/* the vision door, at the board's right end: it scrolls and zooms with the board */}
+              {(() => {
+                const push = vPush(fVx);
+                return (
                   <div
                     className={`px-rf-vdoor${sel.kind === 'roadmap' && !multiOn ? ' px-rf-vdoor--sel' : ''}${push > 0 ? ' px-rf-vdoor--pushed' : ''}${landed ? ' px-rf-vdoor--held' : ''}`}
                     data-glide="vision"
                     data-testid="rf-vdoor"
                     data-push={Math.round(push)}
-                    style={{ left: vx, top: F.VY, width: F.VW, height: size.vh, translate: push ? `${push}px 0` : undefined }}
+                    style={{ left: fVx, top: F.VY, width: F.VW, height: size.vh, translate: push ? `${push}px 0` : undefined }}
                   >
                     <div className="px-rf-vdoor-frame" />
                     <div className="px-rf-vdoor-fill">
@@ -3139,10 +3122,8 @@ export function RoadmapFlow({
                     <div className="px-rf-vdoor-floor" />
                     <button type="button" className="px-rf-vdoor-btn" data-testid="rf-vision" aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`} onPointerDown={(e) => e.stopPropagation()} onClick={openRoadmap} />
                   </div>
-                  </>
-                  );
-                }}
-              </Pinned>
+                );
+              })()}
               {flow.cards.map((c) => {
                 const q = live.get(c.id);
                 if (!q) return null;
