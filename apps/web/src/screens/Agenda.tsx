@@ -72,7 +72,6 @@ import {
 import {
   Ic,
   isJournalContentEmpty,
-  truncatePlain,
   useAgenda,
   useBlockTags,
   useCommands,
@@ -2717,8 +2716,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // three thin items at most, then how many more there are; opened, all of them
             const allDayShown = allDayOpen ? allDay : allDay.slice(0, ALL_DAY_MAX_ROWS);
             const allDayHidden = allDay.length - allDayShown.length;
-            /** What the day's name and number say on hover: its note, its load, and the double-click. */
-            const dayTitle = `${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`;
+            /** What the day's name and number say on hover: its load and the double-click — never the note's words. */
+            const dayTitle = `${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`;
             return (
             <div
               key={date}
@@ -2758,9 +2757,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   }
                 }}
               >
-                {/* today's dot: left of the day's name and number, level with the gap between them */}
-                {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                 <span className="px-cal-wd">
+                  {/* today's dot: just left of the day's name, level with it */}
+                  {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                   {/* its own box: the name glides to the month's weekday row and back (agendaUnfold.ts) */}
                   <span className="px-cal-wd-t">{DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
