@@ -2758,7 +2758,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 }}
               >
                 <span className="px-cal-wd">
-                  {/* today's dot: just left of the day's name, level with it */}
+                  {/* today's dot: just left of the day's name, level with the gap between it and the number */}
                   {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                   {/* its own box: the name glides to the month's weekday row and back (agendaUnfold.ts) */}
                   <span className="px-cal-wd-t">{DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
