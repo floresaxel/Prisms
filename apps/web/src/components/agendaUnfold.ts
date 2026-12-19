@@ -16,6 +16,11 @@
  * down to the month's row (into the month) and back up into the header (out of
  * it), each number to its own cell.
  *
+ * The weekday names stay in the header. Each name over the grid's days and the
+ * same name in the month's weekday row share a name too, so the header never
+ * goes blank while the sheet folds: the names glide from the grid's centred
+ * column heads to the month's row and back, both along the top of the sheet.
+ *
  * The calendar's sheet holds still through it all: its white, its outline and
  * its corners stay where they are (`--frame`), and only what is drawn on it
  * folds and unfolds — so the calendar never looks as if it shrank to the band.
@@ -23,7 +28,7 @@
  * no one frame to hold, and folds as it is.
  *
  * Built on the View Transitions API, as the tab swap is (tabSwap.ts): only the
- * calendar (`px-ag-cal`) and those numbers are captured, the rest of the page
+ * calendar (`px-ag-cal`), those numbers and the weekday names are captured, the rest of the page
  * stays live, and `.px-vt-unfold` in theme.css plays them from the band set here
  * (`--px-fold-inset`). Without View Transitions only the incoming view unfolds
  * (`.px-ag-unfold` on the calendar). Reduced motion, or no `matchMedia` (jsdom),
@@ -44,6 +49,9 @@ const NAME = 'px-ag-cal';
 const ROOT_CLASS = 'px-vt-unfold';
 /** The day numbers' shared transition class (theme.css times their flight). */
 const NUMBER_CLASS = 'px-ag-n';
+/** The weekday names' shared transition class (theme.css times their glide). */
+const WEEKDAY_CLASS = 'px-ag-w';
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const INSET_VAR = '--px-fold-inset';
 /** Matches the incoming unfold in theme.css (plus slack), for when animationend never comes. */
 const UNFOLD_MS = 460;
@@ -90,36 +98,53 @@ export function monthBand(cal: HTMLElement, dates: readonly string[]): string | 
   return `${top} ${right} ${bottom} ${left}`;
 }
 
-/** Each day's number, in whichever view `cal` holds now: the grid's header, or the month's cell. */
-function dayNumbers(cal: HTMLElement, dates: readonly string[]): HTMLElement[] {
-  const out: HTMLElement[] = [];
+/** What travels on its own through a swap: the element, the name it wears, its class. */
+interface Flyer {
+  el: HTMLElement;
+  name: string;
+  cls: string;
+}
+
+/**
+ * What flies, in whichever view `cal` holds now: each day's number (the grid's
+ * header, or the month's cell) and each of its weekday names (over the grid's
+ * column, or in the month's weekday row).
+ */
+function flyers(cal: HTMLElement, dates: readonly string[]): Flyer[] {
+  const out: Flyer[] = [];
+  const weekdays = new Set<string>();
   for (const d of dates) {
     // the first only: a name may be worn once (a page mid-slide can show a day twice)
-    const el = cal.querySelector<HTMLElement>(`.px-cal-col-head[data-date="${d}"] .px-cal-dn, .px-ag-mc[data-date="${d}"] .px-ag-mc-n`);
-    if (el) out.push(el);
+    const n = cal.querySelector<HTMLElement>(`.px-cal-col-head[data-date="${d}"] .px-cal-dn, .px-ag-mc[data-date="${d}"] .px-ag-mc-n`);
+    if (n) out.push({ el: n, name: `px-ag-n-${d}`, cls: NUMBER_CLASS });
+    const wd = WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()];
+    if (!wd || weekdays.has(wd)) continue;
+    const w = cal.querySelector<HTMLElement>(`.px-cal-col-head[data-date="${d}"] .px-cal-wd-t, .px-ag-mo-h [data-wd="${wd}"]`);
+    if (!w) continue;
+    weekdays.add(wd);
+    out.push({ el: w, name: `px-ag-w-${wd}`, cls: WEEKDAY_CLASS });
   }
   return out;
 }
 
 /**
- * Which switch named each number last. A switch that ends — finished, or cut
+ * Which switch named each number (or weekday name) last. A switch that ends — finished, or cut
  * short by the next one — takes back only the names it still owns: the next
  * switch may already have named the same numbers (the month's 18th, say, after
  * a week ending on it), and stripping those would leave them out of its flight.
  */
 const namedBy = new WeakMap<HTMLElement, number>();
 
-/** Name the days' numbers so the transition carries each to its counterpart; returns the undo. */
-function nameNumbers(cal: HTMLElement, dates: readonly string[], owner: number): () => void {
-  const els = dayNumbers(cal, dates);
-  els.forEach((el) => {
-    const date = el.closest<HTMLElement>('[data-date]')?.dataset.date ?? '';
-    el.style.setProperty('view-transition-name', `px-ag-n-${date}`);
-    el.style.setProperty('view-transition-class', NUMBER_CLASS);
+/** Name the days' numbers and weekday names so the transition carries each to its counterpart; returns the undo. */
+function nameFlyers(cal: HTMLElement, dates: readonly string[], owner: number): () => void {
+  const fly = flyers(cal, dates);
+  for (const { el, name, cls } of fly) {
+    el.style.setProperty('view-transition-name', name);
+    el.style.setProperty('view-transition-class', cls);
     namedBy.set(el, owner);
-  });
+  }
   return () =>
-    els.forEach((el) => {
+    fly.forEach(({ el }) => {
       if (namedBy.get(el) !== owner) return;
       namedBy.delete(el);
       el.style.removeProperty('view-transition-name');
@@ -145,7 +170,7 @@ export function unfoldSwap(cal: HTMLElement | null, dir: UnfoldDir, dates: reado
   const doc = document as DocWithVT;
 
   if (typeof doc.startViewTransition === 'function') {
-    let unnameOld = nameNumbers(cal, dates, mine);
+    let unnameOld = nameFlyers(cal, dates, mine);
     let unnameNew = () => {};
     const done = () => {
       unnameOld();
@@ -167,7 +192,7 @@ export function unfoldSwap(cal: HTMLElement | null, dir: UnfoldDir, dates: reado
         // the old numbers are gone with the old view; the new view's take their names
         unnameOld();
         unnameOld = () => {};
-        unnameNew = nameNumbers(cal, dates, mine);
+        unnameNew = nameFlyers(cal, dates, mine);
         // going into the month: measure it now it is drawn
         root.style.setProperty(INSET_VAR, (dir === 'out' ? monthBand(cal, dates) : before) ?? DEFAULT_INSET);
         await new Promise<void>((r) => window.setTimeout(r, 0));
