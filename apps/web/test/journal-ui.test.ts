@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createElement } from 'react';
 
-import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
+import { addDays, asEpochMillis, bucketDate, daysBetween } from '@prisms/core';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -110,6 +110,7 @@ vi.mock('../src/components/RichJournalEditor', async () => {
 
 // Imported AFTER the mock (vitest hoists vi.mock).
 import { DayJournalPanel, MarkdownView } from '../src/components/DayJournal';
+import { weekStartOf } from '../src/agenda-days';
 import { setRangeFormatPref } from '../src/agenda-range';
 import { Agenda } from '../src/screens/Agenda';
 import { downloadJournalArchive } from '../src/portability';
@@ -786,72 +787,74 @@ describe('DayJournalPanel — editor', () => {
 });
 
 describe('Agenda — journal integration', () => {
-  const today = bucketDate(asEpochMillis(Date.now()), 0, 'UTC'); // days[0] of the visible week
-  const tomorrow = addDays(today, 1); // days[1]
+  const today = bucketDate(asEpochMillis(Date.now()), 0, 'UTC');
+  // the Week view is the calendar week holding today (ISO: from its Monday)
+  const weekStart = weekStartOf(today, 'iso');
+  const col = daysBetween(weekStart, today); // today's column
+  const other = (col + 1) % 7; // another day of the same week
+  const otherDate = addDays(weekStart, other);
 
-  it('shows a note dot on a day with a note; the journal panel defaults to today and swaps on a day-header click', () => {
+  it('shows a note dot on a day with a note; the rail’s note defaults to today and swaps on a day-header click', () => {
     state.months = [{ entry_date: today, content: 'has a note' }];
     state.entry = { id: 'j1', content: 'has a note', deleted_at: null };
     render(createElement(Agenda, { ctx: CTX }));
 
     // dot present for today's column
     expect(screen.getByTestId(`note-dot-${today}`)).toBeTruthy();
-    // W6: the journal panel shows today's note by DEFAULT (no click needed)
+    // W6: the note shows today's by DEFAULT (no click needed)
     expect(screen.getByTestId(`journal-${today}`)).toBeTruthy();
     expect((screen.getByTestId('journal-rich') as HTMLTextAreaElement).value).toBe('has a note');
 
-    // clicking another day header swaps the panel to that day
-    fireEvent.click(screen.getByTestId('day-head-1'));
-    expect(screen.getByTestId(`journal-${tomorrow}`)).toBeTruthy();
+    // clicking another day header swaps the rail (and its note) to that day
+    fireEvent.click(screen.getByTestId(`day-head-${other}`));
+    expect(screen.getByTestId(`journal-${otherDate}`)).toBeTruthy();
+    expect(screen.getByTestId('agenda-rail').getAttribute('data-date')).toBe(otherDate);
   });
 
-  it('double-clicking a day header opens that day on its own: the 1-day view, paged to it', () => {
-    const later = addDays(today, 3);
+  it('double-clicking a day header opens that day on its own: the Day view, paged to it', () => {
     render(createElement(Agenda, { ctx: CTX }));
     expect(screen.getByTestId('day-head-6')).toBeTruthy(); // a week is showing
-    const head = screen.getByTestId('day-head-3');
+    const head = screen.getByTestId(`day-head-${other}`);
     expect(head.title).toContain('Double-click to open this day on its own');
 
-    // a real double-click: two clicks (the first picks the day's note), then dblclick
+    // a real double-click: two clicks (the first picks the day), then dblclick
     fireEvent.click(head);
     fireEvent.click(head);
     fireEvent.doubleClick(head);
 
-    expect(screen.getByTestId('span-1').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('view-day').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByTestId('day-head-1')).toBeNull(); // one day only…
-    expect(screen.getByTestId('day-head-0').textContent).toContain(later.slice(8)); // …and it is that day
-    expect(screen.getByTestId(`journal-${later}`)).toBeTruthy(); // its note beside it
+    expect(screen.getByTestId('day-head-0').textContent).toContain(otherDate.slice(8)); // …and it is that day
+    expect(screen.getByTestId(`journal-${otherDate}`)).toBeTruthy(); // its note in the rail
     expect(screen.getByTestId('day-head-0').title).not.toContain('Double-click'); // nothing more to open
 
-    fireEvent.click(screen.getByTestId('span-7')); // leave the stored span as the other tests expect it
+    fireEvent.click(screen.getByTestId('view-week')); // leave the stored view as the other tests expect it
   });
 
-  it('displays the week number identifier across spans and updates with the week format setting', () => {
+  it('displays the week number identifier across views and updates with the week format setting', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // Sun 2026-12-06: W49 in ISO (Mon–Sun), W50 in US (Sun–Sat)
     vi.setSystemTime(new Date('2026-12-06T12:00:00.000Z'));
     try {
       render(createElement(Agenda, { ctx: CTX }));
 
-      // Default 7-day rolling view from Sun 2026-12-06..Sat 2026-12-12 spans W49–W50 in ISO
-      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W50');
-
-      // 1-day view shows single week
-      fireEvent.click(screen.getByTestId('span-1'));
+      // the Week view is the ISO week holding the day: Mon 2026-11-30..Sun 2026-12-06, W49
+      expect(screen.getByTestId('week-range').textContent).toBe('November 30 – December 6');
       expect(screen.getByTestId('agenda-week').textContent).toBe('W49');
 
-      // 3-day view (Dec 6..8) spans W49–W50 in ISO
-      fireEvent.click(screen.getByTestId('span-3'));
-      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W50');
+      // the Day view: the one day, its week
+      fireEvent.click(screen.getByTestId('view-day'));
+      expect(screen.getByTestId('agenda-week').textContent).toBe('W49');
 
-      // 2-week view (Dec 6..19) spans W49–W51 in ISO
-      fireEvent.click(screen.getByTestId('span-14'));
-      expect(screen.getByTestId('agenda-week').textContent).toBe('W49–W51');
+      // the Month view names the month, with no week badge
+      fireEvent.click(screen.getByTestId('view-month'));
+      expect(screen.getByTestId('week-range').textContent).toBe('December 2026');
+      expect(screen.queryByTestId('agenda-week')).toBeNull();
+      expect(screen.getByTestId('agenda-month')).toBeTruthy();
 
-      // Switching to US (Sun–Sat): Dec 6..19 becomes W50–W51; 7-day Dec 6..12 becomes W50
+      // Switching to US (Sun–Sat): the week holding Sun Dec 6 is Dec 6..12, W50
       act(() => setWeekFormatPref('us'));
-      expect(screen.getByTestId('agenda-week').textContent).toBe('W50–W51');
-      fireEvent.click(screen.getByTestId('span-7'));
+      fireEvent.click(screen.getByTestId('view-week'));
       expect(screen.getByTestId('agenda-week').textContent).toBe('W50');
 
       // When Agenda range format is already 'week', avoid duplicating the week badge
@@ -859,6 +862,10 @@ describe('Agenda — journal integration', () => {
       expect(screen.getByTestId('week-range').textContent).toBe('Week 50');
       expect(screen.queryByTestId('agenda-week')).toBeNull();
     } finally {
+      act(() => {
+        setWeekFormatPref('iso');
+        setRangeFormatPref('month-days');
+      });
       vi.useRealTimers();
     }
   });

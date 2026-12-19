@@ -1,9 +1,10 @@
 /**
- * The Agenda's side list: a limited, scrolling list like Tasks › Unassigned (10
- * rows maximised, no scroll bar, a fade where there is more), whose title is a
+ * The Agenda's To schedule list (up over the day rail, from the button at its
+ * foot): a scrolling list that runs down to the panel's foot, level with the
+ * calendar's (no scroll bar, a fade where there is more), whose title is a
  * dropdown of which list it shows — To schedule, Available now, All tasks,
- * Unassigned, or one project's. Picking another fades the old rows out, fades the
- * new ones in, and grows or shrinks the card between the two heights.
+ * Unassigned, or one project's. Picking another fades the old rows out and fades
+ * the new ones in; the list keeps the panel's height whatever it holds.
  *
  * Needs the live stack (see playwright.config.ts). As in inbox-scroll.spec.ts, the
  * page gets a fixed 1080 px screen so the row limit has a real "maximised" to
@@ -13,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openToSchedule } from './util/agenda';
 import { goto } from './util/nav';
 
 const SCREEN_HEIGHT = 1080;
@@ -74,6 +76,8 @@ const listState = (page: Page) =>
       glassBot: parseFloat(card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass')?.dataset.bot ?? 'NaN'),
       rowHeights: rows.map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10),
       cardHeight: card.getBoundingClientRect().height,
+      // how far above the panel's own foot (inside its border) the list stops
+      footGap: ((p) => p.getBoundingClientRect().bottom - p.clientTop - box.bottom)(ul.closest('.px-ag-sched') as HTMLElement),
     };
   });
 
@@ -120,9 +124,7 @@ async function pickAndSample(page: Page, key: string): Promise<Frame[]> {
   return page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
 }
 
-const between = (v: number, a: number, b: number) => v > Math.min(a, b) + 2 && v < Math.max(a, b) - 2;
-
-test('the Agenda list picks what it shows from its title, and swaps with a fade and a resize', async ({ page }) => {
+test('the Agenda list picks what it shows from its title, and swaps with a fade', async ({ page }) => {
   await register(page);
   const ids = { v: randomUUID(), r: randomUUID(), alpha: randomUUID(), beta: randomUUID() };
   const alpha = Array.from({ length: 14 }, (_, i) => ({ id: randomUUID(), title: `Alpha ${String(i + 1).padStart(2, '0')}` }));
@@ -147,17 +149,19 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
-  // the five-day view keeps the list in a column of its own, as tall as the
-  // calendar; the week views share it with the note and give it fewer rows
-  await page.getByTestId('span-5').click();
+  // the list lies over the day rail, as tall as the calendar beside it
+  await openToSchedule(page);
   await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(17);
 
-  // ── To schedule, by default: limited to 10 rows, no bar, a fade below ──
+  // ── To schedule, by default: down to the panel's foot, no bar, a fade below ──
   await expect(page.getByTestId('todo-list-pick')).toHaveAttribute('data-value', 'todo');
   await expect(page.getByTestId('todo-list-pick')).toHaveText('To schedule');
   await expect(page.getByTestId('todo-count')).toHaveText('17');
-  await expect.poll(async () => (await listState(page)).whole).toBe(10);
   let s = await listState(page);
+  expect(Math.abs(s.footGap)).toBeLessThanOrEqual(1); // the list runs to the panel's foot
+  const wholeTall = s.whole;
+  expect(wholeTall).toBeGreaterThan(3);
+  expect(wholeTall).toBeLessThan(17);
   expect(s.barWidth).toBe(0);
   expect(s.wantBot).toBe('1');
   expect(s.fadeOff).toBe(false); // there is more to scroll: the fade and blur are live
@@ -186,7 +190,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
-  // ── a short list: the old rows fade out, the new fade in, the card SHRINKS through the heights between ──
+  // ── a short list: the old rows fade out, the new fade in; the list keeps the panel's height ──
   const down = await pickAndSample(page, `project:${ids.beta}`);
   await expect(page.getByTestId('todo-list-pick')).toHaveText('Beta project');
   s = await listState(page);
@@ -208,24 +212,17 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   expect(arrived.length).toBeGreaterThan(3);
   expect(arrived.every((f) => f.edgeBot === 0 && f.edgeTop === 0 && f.strip === 'none' && f.glass === 0)).toBe(true);
   await expect(page.getByTestId('todo-count')).toHaveText('2');
-  const short = s.cardHeight;
-  expect(short).toBeLessThan(tall - 100);
+  expect(Math.abs(s.cardHeight - tall)).toBeLessThanOrEqual(1);
+  expect(Math.abs(s.footGap)).toBeLessThanOrEqual(1);
   expect(down.some((f) => f.first !== 'Beta one' && f.listOpacity > 0.05 && f.listOpacity < 0.95)).toBe(true); // old rows part-faded
   expect(down.some((f) => f.first === 'Beta one' && f.rowOpacity > 0.05 && f.rowOpacity < 0.95)).toBe(true); // new rows part-faded in
-  expect(down.some((f) => between(f.h, tall, short))).toBe(true); // seen part-way
-  const shrinking = down.filter((f) => f.first === 'Beta one').map((f) => f.h);
-  expect(shrinking.every((h, i) => i === 0 || h <= shrinking[i - 1]! + 0.5)).toBe(true); // …and only ever down
-  expect(down.at(-1)!.h).toBeCloseTo(short, 0);
 
-  // ── and back to a long one: the card GROWS ──
-  const up = await pickAndSample(page, 'all');
+  // ── and back to a long one ──
+  await pickAndSample(page, 'all');
   s = await listState(page);
   expect(s.rows).toBe(17);
-  expect(s.whole).toBe(10);
+  expect(s.whole).toBe(wholeTall);
   expect(s.fadeOff).toBe(false); // scrollable again: the fade is back
-  expect(up.some((f) => between(f.h, short, s.cardHeight))).toBe(true);
-  const growing = up.filter((f) => f.first === s.titles[0]).map((f) => f.h);
-  expect(growing.every((h, i) => i === 0 || h >= growing[i - 1]! - 0.5)).toBe(true);
 
   // ── Unassigned ──
   await page.getByTestId('todo-list-pick').click();
@@ -237,6 +234,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade 
   await page.getByTestId(`todo-list-pick-opt-project:${ids.beta}`).click();
   await expect.poll(async () => (await listState(page)).rows).toBe(2);
   await page.reload();
+  await openToSchedule(page);
   await expect(page.getByTestId('todo-list-pick')).toHaveAttribute('data-value', `project:${ids.beta}`, { timeout: 30_000 });
   await expect.poll(async () => (await listState(page)).titles, { timeout: 30_000 }).toEqual(['Beta one', 'Beta two']);
 });
@@ -258,6 +256,7 @@ test('a row picked from a project list still drags onto the week', async ({ page
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await openToSchedule(page);
   await expect(page.getByTestId(`todo-${ids.t}`)).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('todo-list-pick').click();
   await page.getByTestId(`todo-list-pick-opt-project:${ids.p}`).click();
@@ -265,8 +264,8 @@ test('a row picked from a project list still drags onto the week', async ({ page
   const row = page.getByTestId(`todo-${ids.t}`);
   await expect(row).toBeVisible();
 
-  // drag it onto tomorrow's column (the drop columns are there only mid-drag), at
-  // about 10:30; the project list keeps it, now marked as on the week
+  // drag it onto the week's second column (the drop columns are there only mid-drag),
+  // at about 10:30; the project list keeps it, now marked as on the week
   await row.hover();
   await page.mouse.down();
   await page.getByTestId('drop-col-1').hover({ position: { x: 20, y: 200 } });

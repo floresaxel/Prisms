@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { dateIn, openToSchedule, weekCol } from './util/agenda';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -88,6 +89,7 @@ test('suggestion: accept promotes it AND the replaced flexible block resolves (Â
     expect(seed.ok()).toBeTruthy();
 
     await goto(page, 'agenda');
+    await weekCol(page, dateIn(dayISO(1, 14), 'America/New_York')); // tomorrow may be in next week's columns
     await expect(page.getByTestId(`block-${replaced}`)).toBeVisible({ timeout: 30_000 });
 
     // a server-generated suggestion that replaces the committed block (sync down)
@@ -120,7 +122,9 @@ test('suggestion: accepting a stale (superseded) one surfaces the rejection + a 
     expect(seed.ok()).toBeTruthy();
 
     await goto(page, 'agenda');
+    await openToSchedule(page);
     await expect(page.getByTestId(`todo-${ids.t}`)).toBeVisible({ timeout: 30_000 });
+    await weekCol(page, dateIn(dayISO(1, 16), 'America/New_York')); // tomorrow may be in next week's columns
 
     // a suggestion that is ALREADY superseded server-side (a newer batch won).
     await sql`

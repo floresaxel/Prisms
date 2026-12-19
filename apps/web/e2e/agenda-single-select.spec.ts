@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { dateIn, weekCol } from './util/agenda';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -61,6 +62,7 @@ test('agenda: a block card and a create card are never open together', async ({ 
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'agenda');
+  await weekCol(page, dateIn(at(19), 'America/New_York')); // tomorrow may be in next week's columns
   const block = page.getByTestId(`block-${ids.b}`);
   await expect(block).toBeVisible({ timeout: 30_000 });
   const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));

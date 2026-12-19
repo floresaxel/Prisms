@@ -16,7 +16,7 @@ import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/c
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
 
-import { DEFAULT_SPAN } from '../agenda-layout';
+import { DEFAULT_VIEW, viewDays } from '../agenda-layout';
 import { formatAgendaRange, RANGE_FORMATS, setRangeFormatPref, useRangeFormatPref } from '../agenda-range';
 import { setSnapPref, SNAP_OPTIONS, useSnapPref } from '../agenda-snap';
 import { CLOCK_FORMATS, formatClock, setClockFormatPref, useClockFormatPref } from '../clock-format';
@@ -77,7 +77,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
   const sample = useMemo(() => {
     const now = asEpochMillis(Date.now());
     const from = bucketDate(now, 0, settings.timezone);
-    return { now: new Date(now), from, to: addDays(from, DEFAULT_SPAN - 1) };
+    return { now: new Date(now), from, to: addDays(from, viewDays(DEFAULT_VIEW) - 1) };
   }, [settings.timezone]);
 
   const zones = useMemo(() => allTimezones(), []);

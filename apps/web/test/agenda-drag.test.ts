@@ -27,11 +27,11 @@ import { SNAP_KEY } from '../src/agenda-snap';
 import { installMemoryStorage } from './util/memory-storage';
 
 const TZ = 'UTC'; // the grid is wall-clock, so UTC keeps the arithmetic readable
-const NOW = '2026-05-08T12:00:00.000Z';
-/** Columns of the rendered week: [0] is today. */
-const FREE_DAY = '2026-05-11'; // col 3 — nothing on it
-const BUSY_DAY = '2026-05-12'; // col 4 — holds the block that gets moved
-const CLASH_DAY = '2026-05-13'; // col 5 — holds the placements that went wrong
+const NOW = '2026-05-04T12:00:00.000Z'; // a Monday: the week shown runs Mon 4 – Sun 10
+/** Columns of the rendered week (Monday first): [0] is today. */
+const FREE_DAY = '2026-05-07'; // col 3 — nothing on it
+const BUSY_DAY = '2026-05-08'; // col 4 — holds the block that gets moved
+const CLASH_DAY = '2026-05-09'; // col 5 — holds the placements that went wrong
 const FREE_COL = 3;
 const BUSY_COL = 4;
 const CLASH_COL = 5;
@@ -271,14 +271,11 @@ describe('the item being dragged', () => {
     const ghost = screen.getByTestId('drag-ghost');
     expect(ghost.textContent).toContain('Write the retro');
     expect(ghost.textContent).toContain('1h');
-    // it is the block it will become: a day column wide (jsdom measures none,
-    // so the fallback) and its hour tall
-    expect(ghost.style.width).toBe('140px');
-    expect(ghost.style.height).toBe(`${px(7) - px(6)}px`);
-    // centred on the cursor from the moment it is picked up — no first-move jump
-    expect(ghost.style.transform).toBe('translate3d(130px, 278px, 0)');
+    // the mockup's card, riding just below and right of the cursor from the
+    // moment it is picked up — no first-move jump
+    expect(ghost.style.transform).toBe('translate3d(214px, 312px, 0)');
     fireEvent.mouseMove(window, { clientX: 260, clientY: 340 });
-    expect(ghost.style.transform).toBe('translate3d(190px, 318px, 0)');
+    expect(ghost.style.transform).toBe('translate3d(274px, 352px, 0)');
   });
 
   it('floats in a committed block’s colours for a task row (grey is for Inbox items)', () => {
@@ -352,9 +349,9 @@ describe('the outline where the drop would land', () => {
     expect(el.dataset.startMin).toBe('570'); // 9:30, as minutes past midnight
     expect(el.style.height).toBe(`${HOUR_PX}px`); // its real duration, not a stub
     expect(el.style.top).toBe(`${px(9, 30)}px`);
-    // the floating block says when — the outline is only the outline
+    // the carried card says when, and so does the outline, in its corner (mockup B)
     expect(ghostTime()).toContain('9:30am – 10:30am');
-    expect(el.textContent).toBe('');
+    expect(el.textContent).toBe('9:30am – 10:30am');
   });
 
   it('is the only mark of the slot — no hour band lights up', () => {
@@ -433,6 +430,20 @@ describe('the drop', () => {
       startsAt: `${FREE_DAY}T09:30:00.000Z`,
       endsAt: `${FREE_DAY}T10:30:00.000Z`,
     });
+  });
+
+  it('says it was scheduled, with an Undo that takes the new block off again', async () => {
+    command('createBlock').mockResolvedValueOnce('new-block');
+    mount();
+    dragTodoOver(FREE_COL, Y);
+    await act(async () => {
+      fireEvent.mouseUp(col(FREE_COL), { clientY: Y + HALF });
+    });
+    expect(screen.getByTestId('agenda-toast').textContent).toContain('Scheduled Write the retro');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('agenda-toast-undo'));
+    });
+    expect(command('deleteBlock')).toHaveBeenCalledWith('new-block');
   });
 
   it('places at a finer minute when the grid is finer', async () => {
@@ -585,6 +596,43 @@ describe('moving a block that is already placed', () => {
       fireEvent.mouseUp(col(BUSY_COL), { clientY: px(10, 30) });
     });
     expect(command('moveBlock')).toHaveBeenCalledWith('b1', `${BUSY_DAY}T10:00:00.000Z`, `${BUSY_DAY}T11:00:00.000Z`);
+  });
+
+  it('says where it went in a toast whose Undo puts it back', async () => {
+    mount();
+    grabMidBlock();
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) });
+    await act(async () => {
+      fireEvent.mouseUp(col(BUSY_COL), { clientY: px(10, 30) });
+    });
+    expect(screen.getByTestId('agenda-toast').textContent).toMatch(/^Moved .+ to Fri 8 at 10am/);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('agenda-toast-undo'));
+    });
+    expect(command('moveBlock')).toHaveBeenLastCalledWith('b1', `${BUSY_DAY}T09:00:00.000Z`, `${BUSY_DAY}T10:00:00.000Z`);
+  });
+
+  it('stays put when it is anchored, and the toast says why', () => {
+    extraBlocks = [{ ...block('anc1', 't3', 'Exam', FREE_DAY, 14, 15), anchored: true }];
+    try {
+      mount();
+      pickUp(screen.getByTestId('block-anc1'), { clientY: px(14, 30) });
+      expect(screen.queryByTestId('drag-ghost')).toBeNull();
+      expect(screen.getByTestId('agenda-toast').textContent).toBe(`Exam is anchored — it can't be moved`);
+    } finally {
+      extraBlocks = [];
+    }
+  });
+
+  it('is put back with Escape, and nothing is written', () => {
+    mount();
+    grabMidBlock();
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('drag-ghost')).toBeNull();
+    expect(screen.queryByTestId(`drop-col-${BUSY_COL}`)).toBeNull(); // the week takes no drop now
+    fireEvent.mouseUp(window);
+    expect(command('moveBlock')).not.toHaveBeenCalled();
   });
 
   it('keeps the block’s own length, not the task’s estimate', () => {
@@ -817,7 +865,7 @@ describe('the now line', () => {
   it('steps when the clock’s minute does', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
-    vi.setSystemTime(new Date('2026-05-08T12:00:30.000Z'));
+    vi.setSystemTime(new Date('2026-05-04T12:00:30.000Z'));
     mount();
     expect(screen.getByTestId('now-line').dataset.nowMin).toBe('720');
     act(() => void vi.advanceTimersByTime(30_000)); // 12:01:00 on the dot
@@ -829,7 +877,7 @@ describe('the now line', () => {
   it('is drawn late at night too, now the grid runs to midnight', () => {
     vi.useRealTimers();
     vi.useFakeTimers(ALL_TIMERS);
-    vi.setSystemTime(new Date('2026-05-08T23:15:00.000Z'));
+    vi.setSystemTime(new Date('2026-05-04T23:15:00.000Z'));
     mount();
     expect(screen.getByTestId('now-line').dataset.nowMin).toBe('1395');
   });

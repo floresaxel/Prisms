@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 
+import { dateIn, dayBody, openToSchedule } from './util/agenda';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -62,6 +63,7 @@ test('the pulsing dot marks the clocked-in task in the Tasks and Agenda lists', 
 
   // ── Agenda: To schedule, and the All tasks list picked from its title ──
   await goto(page, 'agenda');
+  await openToSchedule(page);
   const todoA = page.getByTestId(`todo-${ids.a}`);
   await expect(todoA).toBeVisible({ timeout: 30_000 });
   await expect(todoA.locator(dot)).toHaveCount(1);
@@ -146,7 +148,7 @@ test('the Agenda grid shows the session being logged, and the live dot on its ta
   const dot = '[data-testid="running-dot"]';
 
   await goto(page, 'agenda');
-  const live = page.getByTestId('day-body-0').getByTestId(`live-session-${ids.entry}`);
+  const live = dayBody(page, dateIn(new Date(), 'America/New_York')).getByTestId(`live-session-${ids.entry}`);
   await expect(live).toBeVisible({ timeout: 30_000 });
   await expect(live).toContainText('Write the note');
   await expect(live.locator(dot)).toHaveCount(1);
@@ -176,7 +178,7 @@ test('the Agenda grid shows the session being logged, and the live dot on its ta
     cmd('timer.clock_out', { entry_id: past, ended_at: iso(now - 20 * 60_000) }),
   ]);
   expect(split.ok()).toBeTruthy();
-  const logged = page.getByTestId('day-body-0').locator('.px-cal-entry:not(.px-cal-entry--live)');
+  const logged = dayBody(page, dateIn(new Date(), 'America/New_York')).locator('.px-cal-entry:not(.px-cal-entry--live)');
   if (now - 80 * 60_000 >= midnight) {
     await expect(logged).toHaveCount(1, { timeout: 30_000 });
     const [l, e] = await Promise.all([live.boundingBox(), logged.boundingBox()]);

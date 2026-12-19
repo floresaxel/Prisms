@@ -1,12 +1,28 @@
 /**
- * Agenda (§12.2, §10 client mode): the day's note on the LEFT, the week calendar
- * in the middle, a task panel on the RIGHT (components/AgendaTaskList.tsx): one
- * limited, scrolling list whose title is a dropdown of which tasks it shows — To
- * schedule (unplaced tasks, the default), Available now, All tasks, Unassigned or
- * one project's. In the week views (7 days, 2 weeks) both panels share ONE
- * column on the left instead — the list on top, the note under it. The note is
- * the writing field alone in every view; its day log belongs to the Journal tab. The hour height shrinks as needed so the whole page fits the window.
- * Hairline-separated rows, each with a three-dot grip at its
+ * Agenda (§12.2, §10 client mode): a day rail on the LEFT and one calendar sheet
+ * beside it, running to the foot of the page. Day · 4 days · Week · Month pick
+ * what the sheet shows; the arrows page through them (4 days: from today, four
+ * at a time).
+ *
+ * The rail (components/AgendaRail.tsx) is the selected day — today unless a day
+ * was picked: its load as a filling pentagon, what is on now or next, the day in
+ * order with its free gaps (each with a Fill), and the day's note (the writing
+ * field alone; its day log belongs to the Journal tab).
+ *
+ * The tasks to schedule are no column of their own: a To schedule button at
+ * the foot of the rail slides the list (components/AgendaTaskList.tsx) up OVER
+ * the rail — one limited, scrolling list whose title is a dropdown of which tasks
+ * it shows (To schedule, Available now, All tasks, Unassigned or one project's).
+ * It stays up while tasks are carried onto the calendar, so several can be
+ * placed in a row. A gap's Fill brings it up with only the tasks that fit lit;
+ * a click on one puts it in the gap, and the list slides away to the day again.
+ *
+ * The week sheet keeps the grid it always had: the hours scroll in a window with
+ * glass ends (CalScroll), the now line is led by the pentagon mark, blocks wear
+ * their vision's colour. The month (components/AgendaMonth.tsx) tints each day
+ * by how full it is.
+ *
+ * List rows are hairline-separated, each with a three-dot grip at its
  * trailing edge to say it picks up. Every row drags onto the week: while dragging,
  * the valid time windows (core `validWindowsFor`, greedy mode) light up and
  * everything else dims; dropping in a valid slot creates a committed block.
@@ -36,6 +52,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 
 import {
   addDays,
+  ancestorsOf,
   asEpochMillis,
   bucketDate,
   daysBetween,
@@ -50,6 +67,7 @@ import {
   type Instant,
   type Interval,
   type SchedulableTask,
+  type SchedulerInput,
 } from '@prisms/core';
 import {
   Ic,
@@ -60,6 +78,7 @@ import {
   useCommands,
   useIsHydrated,
   useJournalMonths,
+  useNodeTree,
   useRunningTimers,
   useTagCatalog,
   type AgendaBlock,
@@ -71,20 +90,27 @@ import {
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
+import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
-import { agendaLayout, DAY_SPANS, DEFAULT_SPAN, fitViewportPx, HOUR_PX, isDaySpan, itemTextFit } from '../agenda-layout';
-import { EASE as CAL_EASE, planSize, planSlide, SIZE_MS, useCalMotion } from '../agenda-motion';
+import { AGENDA_VIEWS, agendaLayout, fitViewportPx, HOUR_PX, itemTextFit, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
+import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { useClockFormatPref, type ClockFormat } from '../clock-format';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
+import { AgendaMonth, type MonthDay } from '../components/AgendaMonth';
+import { unfoldSwap } from '../components/agendaUnfold';
+import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '../components/AgendaRail';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
+import { projectVisionHex } from '../components/ProjectDot';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { useOptionalTaskDetail } from '../components/TaskDetail';
 import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
+import { GlassToast, type GlassToastAction } from '../components/GlassToast';
 import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
@@ -106,7 +132,25 @@ const MS_PER_MIN = 60_000;
 const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const SPAN_KEY = 'prisms.agenda.span';
+/** Day · Week · Month, remembered on this device. */
+const VIEW_KEY = 'prisms.agenda.view';
+/** What the page offered before: 1, 3, 5, 7 or 14 days (read once, to pick the view). */
+const LEGACY_SPAN_KEY = 'prisms.agenda.span';
+
+function readView(): AgendaView {
+  try {
+    return viewFromStored(localStorage.getItem(VIEW_KEY), localStorage.getItem(LEGACY_SPAN_KEY));
+  } catch {
+    return viewFromStored(null, null);
+  }
+}
+
+/** A gap of the day being filled from the To schedule list (the rail's Fill). */
+interface FillGap {
+  date: string;
+  start: number;
+  end: number;
+}
 
 /**
  * The now line's leading mark: the app's pentagon turned on its side — a point
@@ -133,6 +177,10 @@ interface DragState {
   blockId?: string;
   /** The calendar date of the all-day item being moved (absent for a timed one or a new one). */
   allDayDate?: string;
+  /** Where the timed block being moved started (a drop on a month day keeps its time). */
+  fromStart?: Instant;
+  /** Where the block being moved was, for the toast's Undo. */
+  was?: { startsAt: Instant; endsAt: Instant; allDay: boolean };
   valid: Interval[];
   /** Shown on the card that follows the cursor. */
   title: string;
@@ -150,10 +198,17 @@ interface DragState {
   ghostW: number;
   /** Grey like a placed block whose task reaches no vision (§12.2). */
   grey: boolean;
+  /** Its vision's colour, down the carried card's edge (null: the grey or the accent). */
+  hex: string | null;
 }
 
 /** A day column's width when none can be measured (tests, first frame). */
 const GHOST_FALLBACK_W = 140;
+/** Where the carried card rides, from the cursor (mockup B): just below and right of it. */
+const GHOST_DX = 14;
+const GHOST_DY = 12;
+/** How long a toast stays (mockup B). */
+const TOAST_MS = 4200;
 
 /** "45m", "1h", "1h 30m" — the length a floating block will take on the grid. */
 function fmtGhostLength(ms: number): string {
@@ -175,8 +230,8 @@ const CLICK_SLOP = 4;
  * task's details) and never moves it.
  */
 const HOLD_MS = 250;
-/** …or once it has clearly travelled this far (px) first: a quick, deliberate drag still carries it. */
-const LIFT_SLOP = 8;
+/** …or once it has travelled this far (px) first, as the mockup lifts it: a quick drag still carries it. */
+const LIFT_SLOP = 5;
 /** What a press outside the block card may land on and still leave the card open. */
 const KEEPS_BLOCK_CARD = '.px-tb-card, .px-cal-block, .px-scrim, [role="dialog"], [role="menu"], [role="listbox"]';
 /** Shortest an item is drawn, so it can still be seen and clicked. */
@@ -347,8 +402,8 @@ function CalScroll({ height, sync, spanChange, testId, children }: { height: num
 
 /** Where the day opens when today is not in view, or now is already on screen there. */
 const OPEN_AT_HOUR = 6;
-/** A grid's day header plus its borders, and the gap between two grids (theme.css). */
-const COL_CHROME_PX = 30;
+/** A grid's day header (40px: the weekday over the date) plus its borders (theme.css). */
+const COL_CHROME_PX = 42;
 /**
  * The all-day lane under each day's name (theme.css): a thin item and the gap
  * under it, the lane's bottom padding and border, the "n+" line, how many
@@ -367,115 +422,24 @@ const ALL_DAY_OPEN_ROWS = 8;
 const allDayLanePx = (n: number, open: boolean): number =>
   n === 0 ? 1 : ALL_DAY_PAD_PX + Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
 const ROW_GAP_PX = 12;
-/** What the note under the list keeps at the least (week views), with the gap above it. */
-const SIDE_NOTE_MIN_PX = 230 + 18;
-/** The list card's own header and padding, and roughly one (two-line) row. */
-const LIST_CHROME_PX = 52;
-const LIST_ROW_PX = 52;
-
 /**
- * How many rows the list may show beside a calendar `calHeight` tall, so it
- * never runs past the calendar's end (and so below the window): all of that
- * height in the three-column views, what the note under it leaves in the left
- * column of the week views. At least three rows; the list scrolls for the rest.
+ * A list card (two lines, and the gap under it), and what the To schedule
+ * overlay holds besides its cards: its head, the hint or the Fill banner, the
+ * list's padding.
  */
-function listRowsBeside(calHeight: number, side: boolean): number {
-  const room = calHeight - (side ? SIDE_NOTE_MIN_PX : 0) - LIST_CHROME_PX;
-  return Math.max(3, Math.floor(room / LIST_ROW_PX));
-}
+const LIST_ROW_PX = 62;
+const SCHED_CHROME_PX = 132;
 
-/**
- * The side cards change places without travelling: switching between the
- * five-day arrangement (list | week | note) and the week views (list over note
- * on the left), each card SHRINKS AWAY where it was and GROWS IN where it now
- * is. Only opacity and transform are animated — both run on the compositor, so
- * nothing is laid out again frame by frame and the switch costs no lag.
- *
- * The card that leaves is a still copy (`cloneNode`) laid over the spot the
- * real one just left, inert, removed when it has faded; the real card is
- * already in its new place and plays the arrival. The two overlap a little,
- * so the change reads as one gesture rather than out-then-in.
- */
-const PANEL_OUT_MS = 140;
-const PANEL_IN_MS = 220;
-const PANEL_IN_DELAY_MS = 60;
-const PANEL_SCALE = 0.94;
+/** How many rows the To schedule list may show in a card `height` tall: at least three; it scrolls for the rest. */
+function schedRows(height: number): number {
+  return Math.max(3, Math.floor((height - SCHED_CHROME_PX) / LIST_ROW_PX));
+}
+/** The colour a task under no vision wears on the grid (the mockup's grey). */
+const NO_VISION_HEX = '#8a94a6';
 
-/** A still copy of `el` laid over `box`, inert, ready to animate away. */
-function ghostOf(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
-  const ghost = el.cloneNode(true) as HTMLElement;
-  ghost.removeAttribute('id');
-  for (const n of ghost.querySelectorAll('[id],[data-testid]')) {
-    n.removeAttribute('id');
-    n.removeAttribute('data-testid');
-  }
-  ghost.removeAttribute('data-testid');
-  ghost.setAttribute('aria-hidden', 'true');
-  ghost.inert = true;
-  ghost.classList.add('px-panel-ghost');
-  Object.assign(ghost.style, {
-    position: 'fixed',
-    left: `${box.left}px`,
-    top: `${box.top}px`,
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    margin: '0',
-  });
-  host.appendChild(ghost);
-  return ghost;
-}
-
-/** A still copy of `el` laid over `box`, fading out as it shrinks, then removed. */
-function shrinkAway(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
-  const ghost = ghostOf(el, box, host);
-  const a = ghost.animate(
-    [
-      { opacity: 1, transform: 'scale(1)' },
-      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
-    ],
-    { duration: PANEL_OUT_MS, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
-  );
-  a.onfinish = a.oncancel = () => ghost.remove();
-  return ghost;
-}
-
-/** The real card, in its new place, growing in from a little smaller and clear. */
-function growIn(el: HTMLElement): void {
-  for (const a of el.getAnimations()) a.cancel();
-  el.animate(
-    [
-      { opacity: 0, transform: `scale(${PANEL_SCALE})` },
-      { opacity: 1, transform: 'scale(1)' },
-    ],
-    { duration: PANEL_IN_MS, delay: PANEL_IN_DELAY_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
-  );
-}
-
-/**
- * The note in the right-hand column (one to five days) doesn't shrink or grow:
- * it slides straight off the right of the screen, or in from there, whole and
- * unfaded — in step with the week's columns growing and shrinking beside it
- * (the same length and easing as their `SIZE_MS` motion).
- */
-const offRight = (box: DOMRect) => `translateX(${Math.max(0, window.innerWidth - box.left)}px)`;
-function slideAwayRight(el: HTMLElement, box: DOMRect, host: HTMLElement): HTMLElement {
-  const ghost = ghostOf(el, box, host);
-  const a = ghost.animate([{ transform: 'translateX(0)' }, { transform: offRight(box) }], { duration: SIZE_MS, easing: CAL_EASE, fill: 'forwards' });
-  a.onfinish = a.oncancel = () => ghost.remove();
-  return ghost;
-}
-function slideInRight(el: HTMLElement): void {
-  for (const a of el.getAnimations()) a.cancel();
-  // while it is still past the window's edge the page's scroller would scroll
-  // sideways to it (a scroll bar flashing up on Windows): none for the slide
-  const page = el.closest<HTMLElement>('.px-content');
-  if (page) page.style.overflowX = 'hidden';
-  const a = el.animate([{ transform: offRight(el.getBoundingClientRect()) }, { transform: 'translateX(0)' }], { duration: SIZE_MS, easing: CAL_EASE, fill: 'backwards' });
-  a.onfinish = a.oncancel = () => {
-    if (page) page.style.overflowX = '';
-  };
-}
-function fmtHour(h: number): string {
+/** An hour label in the gutter, in the Settings clock format: `9am` or `09:00` (the mockup's 24-hour face). */
+function fmtHour(h: number, format: ClockFormat): string {
+  if (format === '24h') return `${String(h % 24).padStart(2, '0')}:00`;
   const ampm = h < 12 || h === 24 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}${ampm}`;
@@ -678,6 +642,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
   held,
   busyTitle,
   actionsRef,
+  colorOf,
+  fillGap,
 }: {
   date: string;
   col: number;
@@ -709,8 +675,14 @@ const AgendaDayBody = memo(function AgendaDayBody({
   held: HeldPreview | null;
   busyTitle: boolean;
   actionsRef: RefObject<DayColActions>;
+  /** A block's vision colour (null: none to take). */
+  colorOf: (b: AgendaBlock) => string | null;
+  /** The free gap being filled on this day, in minutes from the top of the grid. */
+  fillGap: { startMin: number; endMin: number } | null;
 }) {
   const tid = (id: string) => (live ? id : undefined);
+  // times in the Settings clock format (12- or 24-hour), as the gutter's hours are
+  const clockFormat = useClockFormatPref();
   const colCls = `px-cal-col${selected ? ' px-cal-col--sel' : ''}${isToday ? ' px-cal-col--today' : ''}`;
   const entrySides = (id: string): CSSProperties => {
     const { lane, lanes: laneCount } = lanes.get(id) ?? DEFAULT_LANE;
@@ -723,6 +695,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
     <div
       className={colCls}
       data-testid={tid(`day-${col}`)}
+      data-date={date}
       data-selected={selected ? 'true' : undefined}
       data-today={isToday ? 'true' : undefined}
     >
@@ -738,6 +711,18 @@ const AgendaDayBody = memo(function AgendaDayBody({
           <div key={i} className="px-cal-line" style={{ top: i * hourPx }} />
         ))}
 
+        {/* the free time being filled from the To schedule list (the rail's Fill) */}
+        {fillGap && (
+          <div
+            className="px-cal-gap"
+            data-testid={tid('fill-gap')}
+            aria-hidden="true"
+            style={{ top: (fillGap.startMin / 60) * hourPx, height: ((fillGap.endMin - fillGap.startMin) / 60) * hourPx }}
+          >
+            <span>Free {fmtDuration(fillGap.endMin - fillGap.startMin)}</span>
+          </div>
+        )}
+
         {/* the current time, calendar-style */}
         {isToday && nowMin !== null && (
           <div
@@ -745,7 +730,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
             data-testid={tid('now-line')}
             data-now-min={Math.floor(nowMin)}
             role="img"
-            aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin))}`}
+            aria-label={`Now, ${fmtGridClock(GRID_START_HOUR, Math.floor(nowMin), clockFormat)}`}
             style={{ top: (nowMin / 60) * hourPx }}
           >
             <svg className="px-cal-now-mark" data-testid={tid('now-mark')} viewBox={NOW_MARK_VIEWBOX} aria-hidden="true">
@@ -813,10 +798,15 @@ const AgendaDayBody = memo(function AgendaDayBody({
           const problems = problemsByBlock.get(b.id) ?? EMPTY_PROBLEMS;
           const clash = conflictMessage(problems);
           const { lane, lanes: laneCount } = lanes.get(b.id) ?? DEFAULT_LANE;
-          const fit = itemTextFit(p.height, 1 + (resizing ? 1 : 0) + (b.superseded ? 1 : 0), b.status === 'suggested');
+          // the title over its time (the mockup's block), and the "superseded" line when there is one
+          const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
           const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+          // a task block wears its vision's colour, as the mockup's do — the mockup's
+          // grey for a task under no vision (a timeblock and a break keep their own look)
+          const vc = b.blockKind === 'task' ? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX : null;
           const cls = [
             'px-cal-block',
+            vc ? 'px-cal-block--vc' : '',
             b.status === 'suggested' ? 'px-cal-block--suggested' : '',
             b.superseded ? 'px-cal-block--superseded' : '',
             !b.justified ? 'px-cal-block--unjustified' : '',
@@ -827,12 +817,14 @@ const AgendaDayBody = memo(function AgendaDayBody({
             b.anchored ? 'px-cal-block--anchored' : '',
             clash ? 'px-cal-block--clash' : '',
             fit !== 'full' ? 'px-cal-block--compact' : '',
+            blockLive ? 'px-cal-block--live' : '',
           ].filter(Boolean).join(' ');
           return (
             <div
               key={b.id}
               className={cls}
               data-testid={tid(`block-${b.id}`)}
+              data-bid={b.id}
               data-block-kind={b.blockKind}
               data-blocking={b.blocksOthers ? 'true' : 'false'}
               data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
@@ -847,7 +839,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 right: `${((laneCount - lane - 1) / laneCount) * 100}%`,
                 cursor: isBreak ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
                 outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
-              }}
+                ...(vc ? { '--px-vc': vc } : null),
+              } as CSSProperties}
               onMouseDown={(e) => {
                 if (e.button !== 0) return;
                 const a = actionsRef.current;
@@ -866,13 +859,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
               {movable && (
                 <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
               )}
-              {resizing && fit !== 'none' && (
-                <span className="px-cal-block-time" data-testid={tid(`resize-time-${b.id}`)}>
-                  {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                  {' – '}
-                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN)}
-                </span>
-              )}
               {clash && (
                 <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
                   <Ic name="alert" title={clash} />
@@ -888,6 +874,15 @@ const AgendaDayBody = memo(function AgendaDayBody({
                   {b.anchored && <span aria-label="anchored">🔒 </span>}
                   <RunningDot running={blockLive} />
                   {b.title}
+                </span>
+              )}
+              {/* its time, under the title (before it, on one line, when the block is short);
+                  live while a resize drags its end */}
+              {fit !== 'none' && (
+                <span className="px-cal-block-time" data-testid={resizing ? tid(`resize-time-${b.id}`) : undefined}>
+                  {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
+                  {' – '}
+                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
                 </span>
               )}
               {b.superseded && fit !== 'none' && (
@@ -932,7 +927,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
             }}
           >
             <span className="px-cal-draft-time">
-              {fmtGridClock(GRID_START_HOUR, draft.startMin)} – {fmtGridClock(GRID_START_HOUR, draft.endMin)}
+              {fmtGridClock(GRID_START_HOUR, draft.startMin, clockFormat)} – {fmtGridClock(GRID_START_HOUR, draft.endMin, clockFormat)}
             </span>
             {draft.phase === 'naming' && (
               <TimeblockCreateCard
@@ -980,7 +975,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 data-problems={held.problems.join(' ')}
                 aria-hidden="true"
                 style={{ top: (previewMin / 60) * hourPx, height: blockPx(dragDurationMs, hourPx) }}
-              />
+              >
+                <span className="px-cal-preview-t">{held.label}</span>
+              </div>
             )}
           </div>
         )}
@@ -1018,15 +1015,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const [pageOffset, setPageOffset] = useState(0);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  const [span, setSpan] = useState<number>(() => {
-    try {
-      const stored = Number(localStorage.getItem(SPAN_KEY));
-      return isDaySpan(stored) ? stored : DEFAULT_SPAN;
-    } catch {
-      return DEFAULT_SPAN;
-    }
-  });
-  // Paging scrolls the days by; a span change grows and shrinks the columns
+  const [view, setView] = useState<AgendaView>(readView);
+  /** Day columns the grid views ask for (the month has none). */
+  const span = viewDays(view);
+  const isMonth = view === 'month';
+  /** The To schedule list, up over the rail. */
+  const [schedOpen, setSchedOpen] = useState(false);
+  /** A free gap being filled from that list (the rail's Fill). */
+  const [fill, setFill] = useState<FillGap | null>(null);
+  const fillRef = useRef<FillGap | null>(null);
+  fillRef.current = fill;
+  // Paging scrolls the days by; a view change grows and shrinks the columns
   // (agenda-motion.ts). The range label drifts in from the side paged towards.
   const calRef = useRef<HTMLDivElement | null>(null);
   const [motion, startMotion] = useCalMotion(calRef);
@@ -1131,10 +1130,26 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [resize, commands, snap, tz, hourPx]);
 
+  const today0 = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
+  /**
+   * The first day a grid page shows: the day itself (Day), today and the three
+   * after it (4 days), or the first day of the week (Week, by the Settings week
+   * format) — paged by what is shown. A
+   * window too narrow for the whole week shows fewer days, from today.
+   */
+  const pageStart = (v: AgendaView, offset: number, shown: number): string =>
+    v === 'week' && shown === 7 ? addDays(weekStartOf(today0, weekFormat), offset * 7) : addDays(today0, offset * shown);
+  /** The month shown (its first day), and its whole weeks. */
+  const monthFirst = isMonth ? addMonths(today0, pageOffset) : null;
+  const monthGrid = useMemo(() => (monthFirst ? monthWeeks(monthFirst, weekFormat) : null), [monthFirst, weekFormat]);
+
+  /** Every day on the page: the grid's columns, or all of the month's weeks. */
   const days = useMemo(() => {
-    const base = addDays(bucketDate(now, 0, tz), pageOffset * shownDays);
+    if (monthGrid) return monthGrid.flat();
+    const base = pageStart(view, pageOffset, shownDays);
     return Array.from({ length: shownDays }, (_, i) => addDays(base, i));
-  }, [now, tz, pageOffset, shownDays]);
+    // (pageStart reads today0 and weekFormat, both listed)
+  }, [monthGrid, view, pageOffset, shownDays, today0, weekFormat]);
 
   /**
    * All-day items by the calendar date they sit on (an item starts at its day's
@@ -1185,33 +1200,35 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** The whole calendar's height: what the panels beside it are held to. */
   const calHeight = rowCount * (viewportPx + COL_CHROME_PX + allDayPx) + (rowCount - 1) * ROW_GAP_PX;
 
-  /** `days` split into the rendered rows (one grid each). */
+  /** `days` split into the rendered rows (one grid each; none in the month). */
   const dayRows = useMemo(
-    () => Array.from({ length: rowCount }, (_, r) => days.slice(r * perRow, (r + 1) * perRow)),
-    [days, rowCount, perRow],
+    () => (isMonth ? [] : Array.from({ length: rowCount }, (_, r) => days.slice(r * perRow, (r + 1) * perRow))),
+    [isMonth, days, rowCount, perRow],
   );
 
-  /** The rows a page would show, for a given layout: what the motion plans run between. */
-  const rowsAt = (offset: number, shown: number, per: number, rows: number): string[][] => {
-    const base = addDays(bucketDate(now, 0, tz), offset * shown);
+  /** The rows a page of view `v` would show, for a given layout: what the motion plans run between. */
+  const rowsAt = (v: AgendaView, offset: number, shown: number, per: number, rows: number): string[][] => {
+    const base = pageStart(v, offset, shown);
     return Array.from({ length: rows }, (_, r) => Array.from({ length: per }, (_, i) => addDays(base, r * per + i)));
   };
 
   const goToPage = (target: number) => {
     if (target === pageOffset) return;
     const dir = target > pageOffset ? 1 : -1;
-    // two pages or more: pass the page beside the destination on the way in
-    const near = Math.abs(target - pageOffset) >= 2 ? rowsAt(target - dir, shownDays, perRow, rowCount) : null;
-    startMotion(planSlide(dayRows, rowsAt(target, shownDays, perRow, rowCount), dir, near));
+    setFill(null);
+    // the Day view's rail follows the day shown
+    if (view === 'day') setSelectedDay(null);
+    if (!isMonth) {
+      // two pages or more: pass the page beside the destination on the way in
+      const near = Math.abs(target - pageOffset) >= 2 ? rowsAt(view, target - dir, shownDays, perRow, rowCount) : null;
+      startMotion(planSlide(dayRows, rowsAt(view, target, shownDays, perRow, rowCount), dir, near));
+    }
     setRangeDir(dir > 0 ? 'next' : 'prev');
     setPageOffset(target);
   };
 
-  // The two side cards change places with a span change by shrinking away
-  // where they were and growing in where they land (see `shrinkAway`). Where
-  // each one IS is read in `chooseSpan`, before the change; the swap plays
-  // once React has laid the new arrangement out, before it is painted.
   const journalRef = useRef<HTMLDivElement | null>(null);
+  /** The rail's column: the rail, the To schedule button and list, and a block's card over them. */
   const todoRef = useRef<HTMLDivElement | null>(null);
   // a block's card lies over the list: what it covers is out of reach (Tab,
   // screen readers) until it closes
@@ -1222,9 +1239,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const under = Array.from(host.children).filter(
       (el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('px-tb-card'),
     );
+    // as each was: the To schedule list is inert of its own while it is down
+    const was = under.map((el) => el.inert);
     for (const el of under) el.inert = true;
     return () => {
-      for (const el of under) el.inert = false;
+      under.forEach((el, i) => {
+        el.inert = was[i] ?? false;
+      });
     };
   }, [covering]);
   // …and a press anywhere else closes it: not on the card, not on a block (a
@@ -1239,49 +1260,43 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [covering]);
-  const panelsFrom = useRef<Array<[HTMLElement, DOMRect]> | null>(null);
-  const panelGhosts = useRef<HTMLElement[]>([]);
-  useLayoutEffect(() => {
-    const from = panelsFrom.current;
-    panelsFrom.current = null;
-    if (!from) return;
-    const host = viewRef.current as HTMLElement | null;
-    if (!host || typeof host.animate !== 'function') return;
-    for (const g of panelGhosts.current) g.remove(); // a switch still playing gives way
-    // right of the layout's middle = the five-day note column
-    const layout = journalRef.current?.parentElement?.getBoundingClientRect();
-    const onRight = (box: DOMRect) => !!layout && box.left > layout.left + layout.width / 2;
-    panelGhosts.current = from.map(([el, box]) => (el === journalRef.current && onRight(box) ? slideAwayRight : shrinkAway)(el, box, host));
-    for (const [el] of from) {
-      if (el === journalRef.current && onRight(el.getBoundingClientRect())) slideInRight(el);
-      else growIn(el);
-    }
-  }, [span]);
   /**
-   * Switch to `value` days. Pages are span-sized, so the old offset means
-   * something else: it lands on `toPage` of the new span — today's page unless
-   * told otherwise (a double-clicked day opens the 1-day view ON that day).
+   * Switch to `next` (Day · 4 days · Week · Month). Pages are view-sized, so the
+   * old offset means something else: it lands on `toPage` of the new view —
+   * today's page unless told otherwise (a double-clicked day opens the Day view
+   * ON that day). Between the grid views the columns grow and shrink
+   * (agenda-motion.ts); into and out of the month it unfolds from the
+   * days' cells and folds back into them (agendaUnfold.ts).
    */
-  const chooseSpan = (value: number, toPage = 0) => {
-    if (value === span) return;
+  const chooseView = (next: AgendaView, toPage = 0) => {
+    if (next === view && toPage === pageOffset) return;
+    setFill(null);
     const curW = viewRef.current?.clientWidth ?? 0;
-    const next = agendaLayout(curW, value);
-    // only when the cards change places — 7 days ↔ 2 weeks keeps them where they are
-    const moves = next.side !== side || next.stacked !== stacked || next.narrow !== narrow;
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    panelsFrom.current =
-      moves && !calm
-        ? [journalRef.current, todoRef.current].filter((el): el is HTMLDivElement => el !== null).map((el) => [el, el.getBoundingClientRect()])
-        : null;
-    startMotion(planSize(dayRows, rowsAt(toPage, next.shownDays, next.perRow, next.rowCount), viewportPx));
-    setRangeDir(null);
-    setSpan(value);
-    setPageOffset(toPage);
+    const nl = next === 'month' ? null : agendaLayout(curW, viewDays(next));
+    if (nl && !isMonth) startMotion(planSize(dayRows, rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount), viewportPx));
+    const apply = () => {
+      setRangeDir(null);
+      setView(next);
+      setPageOffset(toPage);
+    };
+    // into the month it unfolds from the days on show; out of it, folds into the days to open
+    if (isMonth !== (next === 'month')) {
+      const focus = nl ? rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount).flat() : days;
+      unfoldSwap(calRef.current, isMonth ? 'in' : 'out', focus, apply);
+    } else {
+      apply();
+    }
     try {
-      localStorage.setItem(SPAN_KEY, String(value));
+      localStorage.setItem(VIEW_KEY, next);
     } catch {
       /* preference is best-effort */
     }
+  };
+  /** A day opened on its own: the Day view, paged to it (its rail follows). */
+  const openDay = (date: string) => {
+    setSelectedDay(null);
+    setSelectedBlockId(null);
+    chooseView('day', daysBetween(today0, date));
   };
 
   /** What each row renders right now: its resting days, or a motion's strip. */
@@ -1302,11 +1317,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return [lo, hi] as const;
   }, [days, shownRows]);
 
-  // The journal panel shows today's note by default; a day-header click swaps it
-  // to that day and a block click swaps it to the block's tags. todayDate is
-  // fixed — independent of the browsed week.
-  const todayDate = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
-  const journalDay = selectedDay ?? todayDate;
+  // The rail (and the note at its foot) is the picked day: a day header or a
+  // month day picks one. With none picked it is the Day view's day, or today —
+  // independent of the browsed week.
+  const todayDate = today0;
+  const railDay = selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
+  const journalDay = railDay;
 
   /**
    * The current time as minutes from the top of the grid, for the now line on
@@ -1361,6 +1377,58 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** Today's block of a task whose timer is running wears the live dot; its blocks on other days do not. */
   const isLive = (b: AgendaBlock, date: string) =>
     date === todayDate && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+
+  // --- the day rail, the loads, the colours ---------------------------------
+  const tree = useNodeTree();
+  /** A block's vision colour: its task's vision (null for a timeblock, a break, or a task under no vision). */
+  const colorOf = useCallback(
+    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? projectVisionHex(tree, b.taskId) : null),
+    [tree],
+  );
+  /** The project a task sits under, by name (null for an Unassigned item). */
+  const projectOf = useCallback(
+    (taskId: string | null): string | null => {
+      if (taskId === null) return null;
+      return ancestorsOf(tree, taskId).find((a) => a.node_type === 'project')?.title ?? null;
+    },
+    [tree],
+  );
+  const dayStartOf = useCallback((inst: number) => localInstant(bucketDate(asEpochMillis(inst), 0, tz), 0, tz), [tz]);
+  const clockFormat = useClockFormatPref();
+  const clockOf = useMemo(() => makeClockOf(dayStartOf, clockFormat), [dayStartOf, clockFormat]);
+  const windows = agenda.input.windows;
+  /** How full each day on the page is (and the rail's day): one pass per day, memoised on the blocks. */
+  const loads = useMemo(() => {
+    const map = new Map<string, DayLoad>();
+    for (const d of new Set([...days, railDay])) {
+      map.set(d, dayLoad(d, blocksByDate.get(d) ?? EMPTY_BLOCKS, allDayByDate.get(d) ?? EMPTY_BLOCKS, windows, tz));
+    }
+    return map;
+  }, [days, railDay, blocksByDate, allDayByDate, windows, tz]);
+  const loadOf = useCallback(
+    (d: string): DayLoad => loads.get(d) ?? dayLoad(d, blocksByDate.get(d) ?? EMPTY_BLOCKS, allDayByDate.get(d) ?? EMPTY_BLOCKS, windows, tz),
+    [loads, blocksByDate, allDayByDate, windows, tz],
+  );
+  /** The rail's day: its blocks by start (superseded suggestions left out), its all-day items, its free gaps. */
+  const railTimed = useMemo(
+    () => [...(blocksByDate.get(railDay) ?? EMPTY_BLOCKS)].filter((b) => !b.superseded).sort((a, b) => a.startsAt - b.startsAt),
+    [blocksByDate, railDay],
+  );
+  const railAllDay = allDayByDate.get(railDay) ?? EMPTY_BLOCKS;
+  const railGaps = useMemo<RailGap[]>(
+    () => (railDay < todayDate ? [] : freeGaps(railDay, railTimed, windows, tz, { from: railDay === todayDate ? now : undefined, snapMin: snap })),
+    [railDay, todayDate, railTimed, windows, tz, now, snap],
+  );
+  const railLive = liveSessions[0] ? { taskId: liveSessions[0].taskId, title: liveSessions[0].title, startsAt: liveSessions[0].startsAt } : null;
+  const railNext = useMemo(
+    () => (railDay === todayDate ? (railTimed.find((b) => b.status === 'committed' && b.blockKind === 'task' && b.taskId !== null && b.startsAt > now) ?? null) : null),
+    [railDay, todayDate, railTimed, now],
+  );
+  /** The vision colours of the first few tasks to schedule, for the dots on the To schedule button. */
+  const dockDots = useMemo(
+    () => agenda.todo.slice(0, 6).map((t) => ({ id: t.task.id, hex: t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null })),
+    [agenda.todo, tree],
+  );
 
   /** A day column's width right now, less the block's side margins. */
   function dayColumnWidth(): number {
@@ -1417,13 +1485,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, []); // the handlers only touch refs
 
+  /**
+   * The scheduler's input, its horizon stretched to the last day on screen. The
+   * hook plans a week ahead of now, but the Week view is the calendar week: next
+   * week's last days sit past that week, and a drag would stripe them whole.
+   */
+  function dragInput(): SchedulerInput {
+    const end = localInstant(visTo, 24, tz);
+    return end > agenda.input.horizon.to ? { ...agenda.input, horizon: { ...agenda.input.horizon, to: end } } : agenda.input;
+  }
+
   function startTaskDrag(task: SchedulableTask, title: string, x: number, y: number, grey: boolean) {
     const ghostW = dayColumnWidth();
     setDrag({
+      hex: grey ? null : projectVisionHex(tree, task.id),
       taskId: task.id,
       blockKind: 'task',
       durationMs: task.estimateMinutes * MS_PER_MIN,
-      valid: validWindowsFor(task, agenda.input),
+      valid: validWindowsFor(task, dragInput()),
       title,
       originX: x,
       originY: y,
@@ -1444,9 +1523,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       armPress(e, (x, y) => grabLatest.current(t.schedulable, t.task.title, x, y, t.kind === 'activity')),
     [], // armPress only touches refs
   );
-  /** A row clicked rather than carried opens the task's details. */
+  /**
+   * A row clicked rather than carried opens the task's details — or, while a
+   * free gap is being filled, puts the task in it (when it fits) and slides the
+   * list away to the day again.
+   */
+  const fillLatest = useRef<(t: AgendaTask) => boolean>(() => false);
   const openRow = useCallback((t: AgendaTask) => {
     if (carried.current) return;
+    if (fillLatest.current(t)) return;
     detailLatest.current?.open(t.task.id);
   }, []);
 
@@ -1458,13 +1543,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [agenda.allTasks],
   );
 
-  /** A committed block can be picked up (anchored ones refuse — I7). */
+  /** A committed block can be pressed to carry (an anchored one then says it can't move — I7). */
   function canCarry(block: AgendaBlock): boolean {
-    if (block.anchored) return false;
     return !(block.blockKind === 'task' && block.taskId !== null && !schedulableById.has(block.taskId));
   }
 
   function startBlockDrag(block: AgendaBlock, x: number, y: number, blockW: number) {
+    if (block.anchored) {
+      // the mockup's answer to lifting an anchored item: it stays, and says why
+      showToast(<><b>{block.title}</b> is anchored — it can't be moved</>);
+      return;
+    }
     const task = block.taskId ? schedulableById.get(block.taskId) : undefined;
     // the block's OWN length: a block resized to 2h stays 2h when moved,
     // rather than snapping back to the task's estimate. An all-day item has no
@@ -1474,21 +1563,30 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       taskId: block.taskId,
       blockKind: block.blockKind,
       blockId: block.id,
-      ...(block.allDay ? { allDayDate: bucketDate(block.startsAt, 0, tz) } : {}),
+      ...(block.allDay ? { allDayDate: bucketDate(block.startsAt, 0, tz) } : { fromStart: block.startsAt }),
+      was: { startsAt: block.startsAt, endsAt: block.endsAt, allDay: block.allDay },
       durationMs,
-      valid: task ? validWindowsFor(task, agenda.input) : [],
+      valid: task ? validWindowsFor(task, dragInput()) : [],
       title: block.title,
       originX: x,
       originY: y,
       grabOffsetMin: durationMs / MS_PER_MIN / 2, // held by its middle, like a fresh one
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
       grey: !block.justified,
+      hex: block.blockKind === 'task' ? colorOf(block) : null,
     });
   }
 
-  /** Where the floating block's top-left sits for a pointer at (x, y): centred on it. */
-  const ghostAt = (d: DragState, x: number, y: number) =>
-    `translate3d(${Math.round(x - d.ghostW / 2)}px, ${Math.round(y - blockPx(d.durationMs, hourPx) / 2)}px, 0)`;
+  /** Where the carried card's top-left sits for a pointer at (x, y): just below and right of it. */
+  const ghostAt = (x: number, y: number) => `translate3d(${Math.round(x + GHOST_DX)}px, ${Math.round(y + GHOST_DY)}px, 0)`;
+
+  /**
+   * The day under the carried card that is not an hour of the grid — a day's
+   * header (its all-day lane) or a day of the month — as `kind:date`, so the
+   * card can say where a drop there lands. A string, so React skips the render
+   * while it stays the same day.
+   */
+  const [overDay, setOverDay] = useState<string | null>(null);
 
   /**
    * The card that follows the cursor. Positioned IMPERATIVELY on mousemove: the
@@ -1501,12 +1599,27 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (!drag) return;
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
-      if (!el) return;
-      el.style.transform = ghostAt(drag, e.clientX, e.clientY);
+      if (el) el.style.transform = ghostAt(e.clientX, e.clientY);
+      const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop-day]');
+      setOverDay(over ? `${over.dataset.dropKind}:${over.dataset.dropDay}` : null);
     };
+    // Escape puts it back where it was: nothing moves
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setDrag(null);
+      clearPreview();
+    };
+    // the hand stays closed while it carries
+    document.body.classList.add('px-carrying');
     window.addEventListener('mousemove', onMove);
-    return () => window.removeEventListener('mousemove', onMove);
-  }, [drag, hourPx]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.classList.remove('px-carrying');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('keydown', onKey);
+      setOverDay(null);
+    };
+  }, [drag]);
 
   /**
    * The hours work may land in, over the DISPLAYED days (pre-merged once so
@@ -1608,8 +1721,43 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       true,
     );
 
+  /** "Thu 17 at 9:15am" / "Thu 17, all day": where a drop landed, as its toast says it. */
+  const dayText = (date: string) => `${weekdayOf(date)} ${Number(date.slice(8))}`;
+  const whenText = (date: string, start: Instant | null) => `${dayText(date)}${start === null ? ', all day' : ` at ${clockOf(start)}`}`;
+
+  /**
+   * Put the held item down on `date` — at `start`, or as the day's all-day item
+   * when `start` is null — and say so in a toast with an Undo, as the mockup
+   * does: a moved block goes back where it was, a new one is taken off again.
+   * `full`: a task that found no free hour on the day and went in all-day.
+   */
+  async function place(d: DragState, date: string, start: Instant | null, full = false) {
+    const allDay = start === null;
+    const from = allDay ? localInstant(date, 0, tz) : start;
+    const to = allDay ? localInstant(addDays(date, 1), 0, tz) : asEpochMillis(start + d.durationMs);
+    const when = whenText(date, start);
+    if (d.blockId && d.was) {
+      const id = d.blockId;
+      const was = d.was;
+      const crossed = was.allDay !== allDay;
+      // `allDay` given = the move lands in (or crosses to or from) the all-day row
+      const move = (s: Instant, e: Instant, toAllDay: boolean) =>
+        toAllDay || crossed
+          ? commands.moveBlock(id, epochMillisToIso(s), epochMillisToIso(e), toAllDay)
+          : commands.moveBlock(id, epochMillisToIso(s), epochMillisToIso(e));
+      await move(from, to, allDay);
+      showToast(<>Moved <b>{d.title}</b> to {when}</>, () => void move(was.startsAt, was.endsAt, was.allDay));
+    } else if (d.taskId) {
+      const id = await commands.createBlock({ taskId: d.taskId, startsAt: epochMillisToIso(from), endsAt: epochMillisToIso(to), ...(allDay ? { allDay: true } : null) });
+      showToast(
+        full ? <>No free hour on {dayText(date)} — <b>{d.title}</b> went in as all-day</> : <>Scheduled <b>{d.title}</b> · {when}</>,
+        () => void commands.deleteBlock(id),
+      );
+    }
+  }
+
   /** A drop is never refused (§12.2): anywhere is allowed, a clash is flagged. */
-  async function dropAt(cellStart: Instant, clientX: number, clientY: number) {
+  async function dropAt(date: string, cellStart: Instant, clientX: number, clientY: number) {
     const d = dragRef.current;
     if (!d) return;
     // A placed block picked up and let go where it was lifted has not moved:
@@ -1619,12 +1767,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       clearPreview();
       return;
     }
-    const startsAt = epochMillisToIso(cellStart);
-    const endsAt = epochMillisToIso(asEpochMillis(cellStart + d.durationMs));
     // an all-day item carried into the hours becomes a timed block
-    if (d.blockId && d.allDayDate !== undefined) await commands.moveBlock(d.blockId, startsAt, endsAt, false);
-    else if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt);
-    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt });
+    await place(d, date, cellStart);
     setDrag(null);
     clearPreview();
   }
@@ -1633,17 +1777,119 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * A drop on a day's header: the task (or block) is scheduled for that whole
    * day, as a calendar's all-day item — its day's local midnight to the next.
    */
-  async function dropAllDay(date: string) {
+  async function dropAllDay(date: string, full = false) {
     const d = dragRef.current;
     if (!d) return;
     setDrag(null);
     clearPreview();
     if (d.blockId && d.allDayDate === date) return; // let go where it already was
-    const startsAt = epochMillisToIso(localInstant(date, 0, tz));
-    const endsAt = epochMillisToIso(localInstant(addDays(date, 1), 0, tz));
-    if (d.blockId) await commands.moveBlock(d.blockId, startsAt, endsAt, true);
-    else if (d.taskId) await commands.createBlock({ taskId: d.taskId, startsAt, endsAt, allDay: true });
+    await place(d, date, null, full);
   }
+
+  /**
+   * Where a drop on a day of the month puts the held item: a block keeps its
+   * time of day; a task takes the day's first free slot that holds it (from now
+   * on, today); null — the day's all-day item — for an all-day item, a day
+   * gone by, or a day with no room. `full` says it was for want of room.
+   */
+  function monthDropAt(date: string, d: DragState): { start: Instant | null; full: boolean } {
+    if (d.allDayDate !== undefined) return { start: null, full: false };
+    if (d.blockId && d.fromStart !== undefined) {
+      return { start: asEpochMillis(localInstant(date, 0, tz) + (d.fromStart - dayStartOf(d.fromStart))), full: false };
+    }
+    if (date < todayDate) return { start: null, full: false }; // no free time left in the past
+    const at = firstFreeStart(date, d.durationMs / MS_PER_MIN, blocksByDate.get(date) ?? EMPTY_BLOCKS, windows, tz, {
+      from: date === todayDate ? now : undefined,
+      snapMin: snap,
+    });
+    return at === null ? { start: null, full: true } : { start: asEpochMillis(at), full: false };
+  }
+
+  /**
+   * A drop on a day of the month: a block moved there keeps its time of day; a
+   * task goes in the day's first free slot that holds it (from now on, today),
+   * or is that day's all-day item when there is none; an all-day item becomes
+   * that day's.
+   */
+  async function dropOnDay(date: string) {
+    const d = dragRef.current;
+    if (!d) return;
+    if (d.blockId === undefined && d.taskId === null) return;
+    const { start, full } = monthDropAt(date, d);
+    if (start === null) return dropAllDay(date, full);
+    setDrag(null);
+    clearPreview();
+    if (d.blockId && start === d.fromStart) return; // let go on the day it was on
+    await place(d, date, start);
+  }
+  // Filling a free gap: a click on a task that fits puts it at the gap's start,
+  // its estimate long; the list slides away and the day is back.
+  fillLatest.current = (t: AgendaTask) => {
+    const f = fillRef.current;
+    if (!f) return false;
+    const minutes = t.schedulable.estimateMinutes;
+    if (minutes * MS_PER_MIN > f.end - f.start) return true; // too long: nothing happens (it is dimmed)
+    setFill(null);
+    setSchedOpen(false);
+    const title = t.task.title;
+    void commands
+      .createBlock({
+        taskId: t.task.id,
+        startsAt: epochMillisToIso(asEpochMillis(f.start)),
+        endsAt: epochMillisToIso(asEpochMillis(f.start + minutes * MS_PER_MIN)),
+      })
+      .then((id) => showToast(<>Scheduled <b>{title}</b> · {whenText(f.date, asEpochMillis(f.start))}</>, () => void commands.deleteBlock(id)));
+    return true;
+  };
+
+  /**
+   * The toast at the window's foot (mockup B's, in the Roadmap's glass): what
+   * was just done, and an Undo when it can be taken back. A new one replaces the
+   * last; each stays TOAST_MS.
+   */
+  const [toast, setToast] = useState<{ message: ReactNode; action?: GlassToastAction } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  function showToast(message: ReactNode, undo?: () => void) {
+    window.clearTimeout(toastTimer.current);
+    const action = undo
+      ? {
+          label: 'Undo',
+          testId: 'agenda-toast-undo',
+          onClick: () => {
+            window.clearTimeout(toastTimer.current);
+            setToast(null);
+            undo();
+          },
+        }
+      : undefined;
+    setToast({ message, action });
+    toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  /**
+   * Unschedule / delete from a block's card, with an Undo that puts it back —
+   * a new block with everything the old one had (the scheduler's ids are its own).
+   */
+  const deleteWithUndo = (b: AgendaBlock) => {
+    setSelectedBlockId(null);
+    void commands.deleteBlock(b.id);
+    const isTask = b.blockKind === 'task' && b.taskId !== null;
+    showToast(isTask ? <><b>{b.title}</b> is back on the list</> : <>Deleted <b>{b.title}</b></>, () =>
+      void commands.createBlock({
+        taskId: b.taskId,
+        blockKind: b.blockKind,
+        startsAt: epochMillisToIso(b.startsAt),
+        endsAt: epochMillisToIso(b.endsAt),
+        ...(b.blockKind !== 'task' ? { title: b.title } : null),
+        ...(b.note ? { note: b.note } : null),
+        blocksOthers: b.blocksOthers,
+        ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
+        ...(b.allDay ? { allDay: true } : null),
+        ...(b.anchored ? { anchorType: 'both' as const } : null),
+      }),
+    );
+  };
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
   const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
@@ -1843,9 +2089,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return {
       problems,
       clash: conflictMessage(problems),
-      label: `${fmtGridClock(GRID_START_HOUR, previewMin)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin)}`,
+      label: `${fmtGridClock(GRID_START_HOUR, previewMin, clockFormat)} – ${fmtGridClock(GRID_START_HOUR, previewMin + durMin, clockFormat)}`,
     };
   }, [drag, previewCol, previewMin, days, blockingSpans, dayHours, tz]);
+
+  /** Where the carried card says the item would land, or null while it is over no day. */
+  let ghostWhere: string | null = null;
+  if (drag) {
+    const heldDate = previewCol === null ? undefined : days[previewCol];
+    if (held && heldDate !== undefined) ghostWhere = `${dayText(heldDate)} · ${held.label}`;
+    else if (overDay) {
+      const [kind, date] = overDay.split(':') as [string, string];
+      const start = kind === 'month' ? monthDropAt(date, drag).start : null;
+      ghostWhere = `${dayText(date)} · ${start === null ? 'all day' : clockOf(start)}`;
+    }
+  }
 
   const colActionsRef = useRef<DayColActions>(null as unknown as DayColActions);
   colActionsRef.current = {
@@ -1883,17 +2141,149 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const d = dragRef.current;
       if (!d) return;
       const min = minutesAt(clientY, rectTop, d);
-      void dropAt(instantAt(date, min), clientX, clientY);
+      void dropAt(date, instantAt(date, min), clientX, clientY);
     },
     carried,
   };
 
+  // --- the rail column's actions --------------------------------------------
+  /** A day picked (a header, a month day): the rail and its note show it. */
+  const pickDay = useCallback((date: string) => {
+    setSelectedDay(date);
+    setSelectedBlockId(null);
+  }, []);
+  /** A press on a placed item outside the grid (the rail, a month day): held, it carries the block; a click opens it. */
+  const pressBlock = (b: AgendaBlock, e: ReactMouseEvent) => {
+    settleDraft();
+    if (b.status !== 'committed' || b.blockKind === 'break' || !canCarry(b)) return;
+    e.preventDefault();
+    armPress(e, (x, y) => startBlockDrag(b, x, y, 0));
+  };
+  const clickBlock = (b: AgendaBlock) => {
+    if (carried.current) return;
+    selectBlock(b.id);
+  };
+  const monthDayOf = useCallback(
+    (date: string): MonthDay => ({
+      allDay: allDayByDate.get(date) ?? EMPTY_BLOCKS,
+      timed: (blocksByDate.get(date) ?? EMPTY_BLOCKS).filter((b) => !b.superseded).sort((a, b) => a.startsAt - b.startsAt),
+    }),
+    [allDayByDate, blocksByDate],
+  );
+  const hasNote = useCallback((date: string) => noteByDate.has(date), [noteByDate]);
+  /** A gap's Fill: the list comes up with only what fits it lit (again: stop filling). */
+  const fillGap = (g: RailGap) => {
+    if (fill && fill.date === railDay && fill.start === g.start) {
+      setFill(null);
+      return;
+    }
+    setFill({ date: railDay, start: g.start, end: g.end });
+    setSchedOpen(true);
+  };
+  const closeSched = () => {
+    setSchedOpen(false);
+    setFill(null);
+  };
+  // Escape stops filling
+  useEffect(() => {
+    if (!fill) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFill(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fill]);
+
+  /** The rail column's height, so the To schedule list shows as many rows as fit in it. */
+  const [sideH, setSideH] = useState(0);
+  useLayoutEffect(() => {
+    const el = todoRef.current;
+    if (!el) return undefined;
+    const measure = () => setSideH(el.clientHeight);
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /**
+   * New task: a title field at the top of the To schedule list; Enter makes an
+   * Unassigned task there. It shows once the list's + is pressed (or while it
+   * holds a title); otherwise the list's hint has the place.
+   */
+  const [newTitle, setNewTitle] = usePersistedText('agenda.new-task');
+  const [newOpen, setNewOpen] = useState(false);
+  const newRef = useRef<HTMLInputElement | null>(null);
+  /** Bumped by New task: once the field is drawn (and the list no longer inert), it takes the typing. */
+  const [focusNew, setFocusNew] = useState(0);
+  useLayoutEffect(() => {
+    if (focusNew > 0) newRef.current?.focus({ preventScroll: true });
+  }, [focusNew]);
+  const openNewTask = () => {
+    setFill(null);
+    setNewOpen(true);
+    setSchedOpen(true);
+    setFocusNew((n) => n + 1);
+  };
+  const addNewTask = () => {
+    const title = newTitle.trim();
+    if (!title) return;
+    setNewTitle('');
+    const sortOrder = lastInboxSort === null ? initialSortOrder() : sortOrderBetween(lastInboxSort, null);
+    void commands.createActivity({ title, sortOrder });
+  };
+
+  /** Block off: a draft on the grid — from the month, the week opens first. */
+  const [blockOffNext, setBlockOffNext] = useState(false);
+  useEffect(() => {
+    if (!blockOffNext || isMonth) return;
+    setBlockOffNext(false);
+    openBlockOffDraft();
+    // (once the grid is back)
+  }, [blockOffNext, isMonth]);
+
+  /** The page a view would show `date` on: what Day · Week · Month open at. */
+  const pageFor = (v: AgendaView, date: string): number => {
+    if (v === 'day') return daysBetween(todayDate, date);
+    // four days at a time from today (fewer, when the window holds fewer)
+    if (v === '4day') {
+      const per = agendaLayout(viewRef.current?.clientWidth ?? 0, 4).shownDays;
+      return Math.floor(daysBetween(todayDate, date) / per);
+    }
+    if (v === 'month') {
+      const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+      return months(date) - months(todayDate);
+    }
+    return Math.floor(daysBetween(weekStartOf(todayDate, weekFormat), weekStartOf(date, weekFormat)) / 7);
+  };
+
+  // --- the header's label ---------------------------------------------------
+  const inView = isMonth ? days.filter((d) => d.slice(0, 7) === (monthFirst ?? '').slice(0, 7)) : days;
+  const plannedInView = inView.reduce((sum, d) => sum + loadOf(d).planned, 0);
+  const overInView = inView.filter((d) => loadOf(d).over).length;
+  const atToday = isMonth ? (monthFirst ?? '').slice(0, 7) === todayDate.slice(0, 7) : days.includes(todayDate);
+  const viewIndex = AGENDA_VIEWS.findIndex((o) => o.value === view);
+
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
-      <PageHead>
+      <PageHead className="px-ag-head">
         <h1>{tr('Agenda')}</h1>
+        <button className={`px-btn px-ag-today${atToday ? ' px-ag-today--here' : ''}`} data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
+        <span className="px-ag-nav">
+          <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
+          <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
+        </span>
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
+          if (isMonth && monthFirst) {
+            const label = `${MONTHS[Number(monthFirst.slice(5, 7)) - 1]} ${monthFirst.slice(0, 4)}`;
+            return (
+              <span key={label} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
+                {label}
+              </span>
+            );
+          }
           const from = days[0] ?? '';
           const to = days.at(-1) ?? '';
           const range = formatAgendaRange(from, to, rangeFormat, weekFormat);
@@ -1901,7 +2291,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           return (
             <>
               <span key={range} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
-                {range}
+                {view === 'day' && from ? `${weekdayOf(from)}, ${range}` : range}
               </span>
               {weekRange && rangeFormat !== 'week' && (
                 <span key={weekRange} className={`px-tag px-tag--grey px-ag-week${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="agenda-week">
@@ -1911,21 +2301,31 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             </>
           );
         })()}
-        {shownDays < span && (
+        <span className="px-page-sub px-ag-planned" data-testid="agenda-planned">
+          <b>{fmtDuration(plannedInView)}</b> planned
+          {overInView > 0 && <span className="px-ag-over"> · {overInView} day{overInView === 1 ? '' : 's'} over</span>}
+        </span>
+        {!isMonth && shownDays < span && (
           <span className="px-page-sub" data-testid="span-capped">showing {shownDays} of {span} — widen the window for more</span>
         )}
         <PageActions>
-          <div className="px-seg" role="group" aria-label="days shown" data-testid="span-picker">
-            {DAY_SPANS.map((s) => (
+          <div className="px-ag-vseg" role="group" aria-label="view" data-testid="view-picker" style={{ '--i': viewIndex, '--n': AGENDA_VIEWS.length } as CSSProperties}>
+            <span className="px-ag-vseg-pill" aria-hidden="true" />
+            {AGENDA_VIEWS.map((o) => (
               <button
-                key={s.value}
-                className={`px-seg-btn${span === s.value ? ' px-seg-btn--on' : ''}`}
-                data-testid={`span-${s.value}`}
-                aria-pressed={span === s.value}
-                title={s.label}
-                onClick={() => chooseSpan(s.value)}
+                key={o.value}
+                type="button"
+                className={`px-ag-vseg-btn${view === o.value ? ' px-ag-vseg-btn--on' : ''}`}
+                data-testid={`view-${o.value}`}
+                aria-pressed={view === o.value}
+                // opens on the day the rail is showing, and the rail stays on it
+                onClick={() => {
+                  const d = railDay;
+                  chooseView(o.value, pageFor(o.value, d));
+                  setSelectedDay(d === todayDate ? null : d);
+                }}
               >
-                {s.short}
+                {o.label}
               </button>
             ))}
           </div>
@@ -1934,38 +2334,171 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             className="px-btn"
             data-testid="agenda-block-time"
             title="Block off time with a reason"
-            onClick={openBlockOffDraft}
+            onClick={() => {
+              if (!isMonth) {
+                openBlockOffDraft();
+                return;
+              }
+              setBlockOffNext(true);
+              chooseView('week', pageFor('week', railDay));
+            }}
           >
-            <Ic name="plus" /> Block off time
+            <Ic name="lock" /> Block off
           </button>
-          <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
-          <button className="px-btn" data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
-          <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>
         </PageActions>
       </PageHead>
 
       <div
-        className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${side ? ' px-agenda--side' : ''}`}
+        className={`px-agenda${stacked ? ' px-agenda--stack' : ''}${narrow ? ' px-agenda--narrow' : ''}${isMonth ? ' px-agenda--month' : ''}`}
         data-testid="agenda-layout"
-        data-layout={stacked ? (narrow ? 'narrow' : 'stack') : side ? 'side' : 'cols'}
+        data-layout={stacked ? (narrow ? 'narrow' : 'stack') : 'side'}
+        data-view={view}
         data-hour-px={hourPx}
         style={{ '--px-cal-h': `${calHeight}px`, ...(drag || resize || sizing ? { userSelect: 'none' } : null) } as CSSProperties}
       >
-        {/* the task list (left; top-left in the week views): its title picks which list — every row drags onto the week */}
-        <div className="px-agenda-todo" ref={todoRef}>
-          <AgendaTaskList
-            rowCap={stacked ? undefined : listRowsBeside(calHeight, side)}
-            todo={agenda.todo}
-            all={agenda.allTasks}
-            now={now}
-            hydrated={hydrated}
-            running={running}
-            draggingId={drag?.taskId ?? undefined}
-            onGrab={grabRow}
-            onOpen={openRow}
-          />
-          {/* a clicked block's details lie over the list, not the note: the
-              day's note stays readable beside the block being looked at */}
+        {/* the day rail (left), the To schedule button at its foot, and the
+            list that button brings up over it — every row drags onto the calendar */}
+        <div className={`px-ag-side${schedOpen ? ' px-ag-side--sched' : ''}`} ref={todoRef} data-testid="agenda-side">
+          <div className="px-ag-rail-wrap" aria-hidden={schedOpen || undefined} inert={schedOpen}>
+            <AgendaRail
+              date={railDay}
+              isToday={railDay === todayDate}
+              now={now}
+              load={loadOf(railDay)}
+              timed={railTimed}
+              allDay={railAllDay}
+              gaps={railGaps}
+              fillStart={fill && fill.date === railDay ? fill.start : null}
+              live={railDay === todayDate ? railLive : null}
+              next={railNext}
+              selectedBlockId={selectedBlockId}
+              running={running}
+              clockOf={clockOf}
+              projectOf={projectOf}
+              colorOf={colorOf}
+              onPressBlock={pressBlock}
+              onClickBlock={clickBlock}
+              onFill={fillGap}
+              onClockIn={(taskId) => void commands.clockIn(taskId).catch(() => undefined)}
+              onClockOut={() => {
+                const s = liveSessions[0];
+                if (s) void commands.clockOut(s.id);
+              }}
+              note={
+                /* key by day so the editor re-initializes per day (J4/D3); defaults to today.
+                   `lock`: just the lock/pencil toggle here — managing the note
+                   (export, delete) belongs to the Journal screen. NoteSwap holds the
+                   outgoing day on screen long enough to fade it out. The formatting
+                   buttons and the lock show only while the note is hovered or written
+                   in (theme.css, "the Agenda's note at rest"). */
+                <div className="px-agenda-journal" ref={journalRef}>
+                  <AgendaJournal date={journalDay} ctx={ctx} />
+                </div>
+              }
+            />
+          </div>
+
+          <button
+            type="button"
+            className="px-ag-dock"
+            data-testid="agenda-sched-open"
+            aria-expanded={schedOpen}
+            title="Show the tasks to schedule"
+            tabIndex={schedOpen ? -1 : 0}
+            onClick={() => setSchedOpen(true)}
+          >
+            <Ic name="inbox" />
+            <b>To schedule</b>
+            <span className="px-ag-dock-dots" aria-hidden="true">
+              {dockDots.map((d) => (
+                <i key={d.id} style={d.hex ? ({ '--px-vc': d.hex } as CSSProperties) : undefined} />
+              ))}
+            </span>
+            <span className="px-ag-dock-c" data-testid="agenda-sched-count">{agenda.todo.length}</span>
+            <Ic name="chevd" className="px-ag-dock-chev" />
+          </button>
+
+          <div
+            className={`px-ag-sched${fill ? ' px-ag-sched--fill' : ''}`}
+            data-testid="agenda-sched"
+            data-open={schedOpen ? 'true' : 'false'}
+            aria-hidden={!schedOpen || undefined}
+            inert={!schedOpen}
+          >
+            {fill ? (
+              <div className="px-ag-sched-fit" data-testid="agenda-fill">
+                <Ic name="clock" />
+                <span className="px-ag-sched-fit-tx">
+                  <span>
+                    Filling <b>{fmtDuration((fill.end - fill.start) / MS_PER_MIN)}</b> · {weekdayOf(fill.date)} {Number(fill.date.slice(8))} at {clockOf(fill.start)}
+                  </span>
+                  <small>Click a task that fits</small>
+                </span>
+                <button type="button" className="px-ag-ib" data-testid="agenda-fill-stop" aria-label="Stop filling" onClick={() => setFill(null)}>
+                  <Ic name="x" />
+                </button>
+              </div>
+            ) : newOpen || newTitle ? (
+              <form
+                className="px-ag-sched-new"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addNewTask();
+                }}
+              >
+                <Ic name="plus" />
+                <input
+                  ref={newRef}
+                  className="px-ag-sched-input"
+                  data-testid="agenda-new-task-title"
+                  placeholder="New task…"
+                  aria-label="New task"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  // left empty, the field gives its place back to the hint
+                  onBlur={(e) => {
+                    if (!e.currentTarget.value.trim()) setNewOpen(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setNewTitle('');
+                      setNewOpen(false);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                />
+              </form>
+            ) : (
+              <p className="px-ag-sched-hint" data-testid="agenda-sched-hint">
+                Drag a task onto the calendar, or press <b>Fill</b> on a free gap in the day.
+              </p>
+            )}
+            <AgendaTaskList
+              rowCap={schedRows(sideH)}
+              todo={agenda.todo}
+              all={agenda.allTasks}
+              now={now}
+              hydrated={hydrated}
+              running={running}
+              draggingId={drag?.taskId ?? undefined}
+              onGrab={grabRow}
+              onOpen={openRow}
+              fitMinutes={fill ? (fill.end - fill.start) / MS_PER_MIN : null}
+              headEnd={
+                <>
+                  {/* a new task: a title field at the top of this list (it was the header's New task) */}
+                  <button type="button" className="px-ag-ib" data-testid="agenda-new-task" aria-label="New task" title="New task" onClick={openNewTask}>
+                    <Ic name="plus" />
+                  </button>
+                  <button type="button" className="px-ag-ib" data-testid="agenda-sched-close" aria-label="Back to the day" title="Back to the day" onClick={closeSched}>
+                    <Ic name="chevd" />
+                  </button>
+                </>
+              }
+            />
+          </div>
+
+          {/* a clicked block's details lie over the rail: the calendar stays in view beside it */}
           {selectedBlock && (
             <TimeblockEditCard
               block={selectedBlock}
@@ -1977,6 +2510,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               dayBounds={(date) => ({ startsAt: epochMillisToIso(localInstant(date, 0, tz)), endsAt: epochMillisToIso(localInstant(addDays(date, 1), 0, tz)) })}
               onOpenTask={(taskId) => detail?.open(taskId)}
               onClose={() => setSelectedBlockId(null)}
+              onDelete={deleteWithUndo}
             >
               <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
@@ -1984,8 +2518,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         </div>
 
         <div className="px-agenda-cal" ref={calRef}>
-        {/* one grid per row — a span over a week wraps, and a narrow window
-            simply gets fewer columns rather than a sideways scrollbar. */}
+        {isMonth && monthGrid ? (
+          <AgendaMonth
+            weeks={monthGrid}
+            month={(monthFirst ?? todayDate).slice(0, 7)}
+            weekdays={weekdayLabels(weekFormat)}
+            todayDate={todayDate}
+            selectedDay={selectedDay}
+            selectedBlockId={selectedBlockId}
+            dragActive={drag !== null}
+            slide={rangeDir}
+            running={running}
+            now={now}
+            dayOf={monthDayOf}
+            loadOf={loadOf}
+            hasNote={hasNote}
+            colorOf={colorOf}
+            clockOf={clockOf}
+            onSelectDay={pickDay}
+            onOpenDay={openDay}
+            onDropDay={(date) => void dropOnDay(date)}
+            onPressBlock={pressBlock}
+            onClickBlock={clickBlock}
+          />
+        ) : (
+        /* one grid per row; a narrow window simply gets fewer columns rather
+           than a sideways scrollbar. */
         <div className="px-cal-rows" style={{ '--px-view': `${viewportPx}px` } as CSSProperties}>
         {shownRows.map((rowDays, r) => {
         // A day of the resting page has its index; a day only passing through a
@@ -2011,32 +2569,38 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               className={colClass(date)}
               // the whole header takes a drop: the task becomes the day's all-day item
               onMouseUp={drag && col >= 0 ? () => void dropAllDay(date) : undefined}
+              // the carried card reads "all day" over it
+              data-drop-day={col >= 0 ? date : undefined}
+              data-drop-kind="allday"
             >
               <div
                 className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
                 data-testid={tid(`day-head-${col}`)}
+                data-date={date}
                 role="button"
                 tabIndex={0}
-                title={`${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`}
-                onClick={() => {
-                  setSelectedDay(date);
-                  setSelectedBlockId(null);
-                }}
-                // …and a double-click opens that day on its own (the 1-day view,
-                // paged to it); its first click has already picked its note
+                title={`${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`}
+                // a click picks the day: the rail beside the sheet shows it
+                onClick={() => pickDay(date)}
+                // …and a double-click opens that day on its own (the Day view,
+                // paged to it); its first click has already picked it
                 onDoubleClick={() => {
-                  if (col >= 0) chooseSpan(1, daysBetween(todayDate, date));
+                  if (col >= 0 && span > 1) openDay(date);
                 }}
               >
-                {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
-                {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]} {date.slice(8)}
-                {/* testid keeps the `note-dot-` name the specs already address it by. */}
-                {noteByDate.has(date) && (
-                  <span className="px-note-ic" data-testid={tid(`note-dot-${date}`)} role="img" aria-label="has note">
-                    <Ic name="note" />
-                  </span>
-                )}
+                <span className="px-cal-wd">
+                  {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
+                  {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}
+                  {/* testid keeps the `note-dot-` name the specs already address it by. */}
+                  {noteByDate.has(date) && (
+                    <span className="px-note-ic" data-testid={tid(`note-dot-${date}`)} role="img" aria-label="has note">
+                      <Ic name="note" />
+                    </span>
+                  )}
+                </span>
+                <span className="px-cal-dn"> {date.slice(8)}</span>
+                <LoadPentagon load={loadOf(date)} size={12} testId={tid(`day-load-${col}`)} />
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
               <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
@@ -2051,6 +2615,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
                     ].filter(Boolean).join(' ')}
                     data-testid={tid(`allday-block-${b.id}`)}
+                    data-bid={b.id}
                     role="button"
                     tabIndex={0}
                     title={`${b.title} · all day`}
@@ -2102,7 +2667,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
             {/* from 1am: midnight's label would sit on the very top edge */}
             {GUTTER_HOURS.map((i) => (
-              <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1)}</div>
+              <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1, clockFormat)}</div>
             ))}
           </div>
 
@@ -2149,6 +2714,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 held={hasPreview ? held : null}
                 busyTitle={!live || drag !== null || resize !== null || draft !== null}
                 actionsRef={colActionsRef}
+                colorOf={colorOf}
+                fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
               />
             );
           })}
@@ -2159,27 +2726,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         );
         })}
         </div>
+        )}
+      </div>
       </div>
 
-        {/* the day's note (right). The note alone — the day's clocked log is
-            the Journal tab's; a clicked block's details lie over the LIST — and
-            in the week views it is the lower half of the left column, under the
-            list, scrolling in its card. */}
-        <div className="px-agenda-journal" ref={journalRef}>
-          {/* key by day so the editor re-initializes per day (J4/D3); defaults to today.
-              `lock`: just the lock/pencil toggle here — managing the note
-              (export, delete) belongs to the Journal screen. NoteSwap holds the
-              outgoing day on screen long enough to fade it out.
-              The formatting buttons and the lock show only while the card is
-              hovered or written in (theme.css, "the Agenda's note at rest"). */}
-          <AgendaJournal date={journalDay} ctx={ctx} />
-        </div>
-      </div>
-
-      {/* The grabbed item as the block it will become — a day column wide, its
-          length tall, drawn a little larger and see-through — centred on the
-          cursor until it is dropped; over the week it says when it would land.
-          `pointer-events: none` is load-bearing: without it the block sits under
+      {/* The carried item, as mockup B carries it: a small card just below and
+          right of the cursor, its title over where it would land — the day and
+          its times over the hours, "all day" over a day's header, the day's
+          slot over a day of the month — and its length while over none.
+          `pointer-events: none` is load-bearing: without it the card sits under
           the pointer and eats the mouseup the calendar needs to receive the drop. */}
       {drag && (
         <div
@@ -2188,23 +2743,30 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           data-testid="drag-ghost"
           aria-hidden="true"
           style={{
-            width: drag.ghostW,
-            height: blockPx(drag.durationMs, hourPx),
-            transform: ghostAt(drag, drag.originX, drag.originY),
-          }}
+            transform: ghostAt(drag.originX, drag.originY),
+            ...(drag.blockKind === 'task' ? { '--px-vc': drag.hex ?? NO_VISION_HEX } : null),
+          } as CSSProperties}
         >
-          <div className="px-drag-ghost-block">
-            {held && (
-              <span className="px-drag-ghost-time" data-testid="drag-ghost-time">
-                {held.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
-                {held.label}
-              </span>
-            )}
-            <span className="px-drag-ghost-title">{drag.title}</span>
-            {!held && <span className="px-drag-ghost-dur">{fmtGhostLength(drag.durationMs)}</span>}
-          </div>
+          <b className="px-drag-ghost-title">{drag.title}</b>
+          {ghostWhere !== null ? (
+            <span className="px-drag-ghost-m" data-testid="drag-ghost-time">
+              {held?.clash && <Ic name="alert" className="px-drag-ghost-warn" title={held.clash} />}
+              {ghostWhere}
+            </span>
+          ) : (
+            <span className="px-drag-ghost-m">{fmtGhostLength(drag.durationMs)}</span>
+          )}
         </div>
       )}
-    </section>
+      {/* the placed item it was lifted from stays where it was, faded (mockup B) */}
+      {drag?.blockId && <style>{`[data-bid="${drag.blockId}"] { opacity: .35; }`}</style>}
+
+      <GlassToast
+        message={toast?.message ?? null}
+        action={toast?.action}
+        className="px-rf-toast px-ag-toast"
+        role="status"
+        data-testid="agenda-toast"
+      />    </section>
   );
 }

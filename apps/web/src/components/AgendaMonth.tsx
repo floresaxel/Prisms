@@ -1,0 +1,314 @@
+/**
+ * The Agenda's month: whole weeks, from the one holding the 1st to the one
+ * holding the last day, on one sheet that runs to the foot of the page.
+ *
+ * Each day is tinted by how full it is (its planned work against its hours) and
+ * underlined amber when it runs over; a day off is hatched. A day lists its
+ * items — all-day first, then by time — as many as fit, then "N more", which
+ * opens the whole day's list over the cell.
+ *
+ * A click picks the day (the rail beside the sheet shows it); a double-click
+ * opens it on its own. Anything carried onto a day lands there: a task in the
+ * day's first free slot (all day when there is none), a block at the same time
+ * it had, an all-day item as that day's (the screen decides — `onDropDay`).
+ */
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+
+import { Ic, type AgendaBlock } from '@prisms/ui';
+
+import { fmtDuration, isWeekend, MONTHS_SHORT, type DayLoad } from '../agenda-days';
+import { LoadPentagon, loadText } from './AgendaRail';
+import { RunningDot } from './RunningDot';
+
+/** One item line, and the gap between two (theme.css `.px-ag-mi`). */
+const ITEM_PX = 18;
+const ITEM_GAP_PX = 2;
+/** The least a month is drawn, however short the window. */
+const MIN_MONTH_PX = 420;
+
+/** How tall the month may be so it ends at the bottom of the window (like the week's sheet). */
+function useFitHeight(ref: RefObject<HTMLDivElement | null>): number {
+  const [h, setH] = useState(640);
+  useLayoutEffect(() => {
+    let raf = 0;
+    const fit = () => {
+      raf = 0;
+      const el = ref.current;
+      const content = el?.closest<HTMLElement>('.px-content');
+      if (!el || !content) return;
+      const top = el.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+      const avail = content.clientHeight - top - (parseFloat(getComputedStyle(content).paddingBottom) || 0);
+      setH(Math.max(MIN_MONTH_PX, Math.floor(avail)));
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(fit);
+    };
+    fit();
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [ref]);
+  return h;
+}
+
+/** How many item lines a cell's list holds, measured off the first cell. */
+function useItemsFit(grid: RefObject<HTMLDivElement | null>, deps: unknown): number {
+  const [fit, setFit] = useState(3);
+  useLayoutEffect(() => {
+    const el = grid.current?.querySelector<HTMLElement>('.px-ag-mc-items');
+    if (!el) return undefined;
+    const measure = () => {
+      const h = el.clientHeight;
+      if (h > 0) setFit(Math.max(1, Math.floor((h + ITEM_GAP_PX) / (ITEM_PX + ITEM_GAP_PX))));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [grid, deps]);
+  return fit;
+}
+
+export interface MonthDay {
+  allDay: readonly AgendaBlock[];
+  timed: readonly AgendaBlock[];
+}
+
+export const AgendaMonth = memo(function AgendaMonth({
+  weeks,
+  month,
+  weekdays,
+  todayDate,
+  selectedDay,
+  selectedBlockId,
+  dragActive,
+  slide,
+  running,
+  now,
+  dayOf,
+  loadOf,
+  hasNote,
+  colorOf,
+  clockOf,
+  onSelectDay,
+  onOpenDay,
+  onDropDay,
+  onPressBlock,
+  onClickBlock,
+}: {
+  weeks: readonly (readonly string[])[];
+  /** `YYYY-MM` of the month shown: the days outside it are dimmed. */
+  month: string;
+  weekdays: readonly string[];
+  todayDate: string;
+  selectedDay: string | null;
+  selectedBlockId: string | null;
+  dragActive: boolean;
+  /** The way the last page turn went, for the slide in. */
+  slide: 'next' | 'prev' | null;
+  running: ReadonlySet<string>;
+  now: number;
+  dayOf: (date: string) => MonthDay;
+  loadOf: (date: string) => DayLoad;
+  hasNote: (date: string) => boolean;
+  colorOf: (b: AgendaBlock) => string | null;
+  clockOf: (instant: number) => string;
+  onSelectDay: (date: string) => void;
+  onOpenDay: (date: string) => void;
+  onDropDay: (date: string) => void;
+  onPressBlock: (b: AgendaBlock, e: ReactMouseEvent) => void;
+  onClickBlock: (b: AgendaBlock) => void;
+}) {
+  const root = useRef<HTMLDivElement | null>(null);
+  const grid = useRef<HTMLDivElement | null>(null);
+  const height = useFitHeight(root);
+  const fit = useItemsFit(grid, `${height}|${weeks.length}`);
+  const [more, setMore] = useState<{ date: string; left: number; top: number; width: number } | null>(null);
+
+  // the opened day closes on a press elsewhere, on Escape, and when the month changes
+  useEffect(() => setMore(null), [month]);
+  useEffect(() => {
+    if (!more) return undefined;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target instanceof Element) || e.target.closest('.px-ag-mo-more, .px-ag-mc-more')) return;
+      setMore(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMore(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [more]);
+
+  const item = (b: AgendaBlock, date: string) => {
+    const color = colorOf(b);
+    const live = date === todayDate && b.taskId !== null && running.has(b.taskId) && b.startsAt <= now && now < b.endsAt;
+    const cls = [
+      'px-ag-mi',
+      b.allDay ? 'px-ag-mi--allday' : '',
+      `px-ag-mi--${b.blockKind}`,
+      b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-mi--blocked' : '',
+      b.status === 'suggested' ? 'px-ag-mi--suggested' : '',
+      !b.justified ? 'px-ag-mi--grey' : '',
+      b.id === selectedBlockId ? 'px-ag-mi--sel' : '',
+    ].filter(Boolean).join(' ');
+    return (
+      <div
+        key={b.id}
+        className={cls}
+        role="button"
+        tabIndex={0}
+        data-testid={`month-block-${b.id}`}
+        data-bid={b.id}
+        title={b.allDay ? `${b.title} · all day` : `${b.title} · ${clockOf(b.startsAt)}–${clockOf(b.endsAt)}`}
+        style={color ? ({ '--px-vc': color } as CSSProperties) : undefined}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+          onPressBlock(b, e);
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClickBlock(b);
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onClickBlock(b);
+          }
+        }}
+      >
+        {b.allDay ? b.anchored && <Ic name="lock" className="px-ag-mi-lock" /> : <span className="px-ag-mi-t">{clockOf(b.startsAt)}</span>}
+        <span className="px-ag-mi-x">
+          <RunningDot running={live} />
+          {b.title}
+        </span>
+      </div>
+    );
+  };
+
+  const opened = more ? dayOf(more.date) : null;
+
+  return (
+    <div
+      ref={root}
+      className={`px-ag-mo${dragActive ? ' px-ag-mo--dropping' : ''}`}
+      data-testid="agenda-month"
+      data-month={month}
+      style={{ height }}
+    >
+      <div className="px-ag-mo-h" aria-hidden="true">
+        {weekdays.map((w) => (
+          <div key={w}>{w}</div>
+        ))}
+      </div>
+      <div
+        ref={grid}
+        key={month}
+        className={`px-ag-mo-rows${slide ? ` px-ag-mo-rows--${slide}` : ''}`}
+        style={{ '--px-rows': weeks.length } as CSSProperties}
+      >
+        {weeks.map((wk) => (
+          <div key={wk[0]} className="px-ag-mo-row">
+            {wk.map((date) => {
+              const { allDay, timed } = dayOf(date);
+              const all = [...allDay, ...timed];
+              const load = loadOf(date);
+              const heat = load.off ? 0 : Math.round(Math.min(1, load.ratio) * 10);
+              const out = date.slice(0, 7) !== month;
+              const shown = all.length > fit ? all.slice(0, Math.max(0, fit - 1)) : all;
+              const hidden = all.length - shown.length;
+              const cls = [
+                'px-ag-mc',
+                out ? 'px-ag-mc--out' : '',
+                date === todayDate ? 'px-ag-mc--today' : '',
+                date === selectedDay ? 'px-ag-mc--sel' : '',
+                date < todayDate ? 'px-ag-mc--past' : '',
+                isWeekend(date) ? 'px-ag-mc--wkend' : '',
+                load.off ? 'px-ag-mc--off' : '',
+                load.over ? 'px-ag-mc--over' : '',
+              ].filter(Boolean).join(' ');
+              const day = Number(date.slice(8));
+              return (
+                <div
+                  key={date}
+                  className={cls}
+                  data-testid={`month-day-${date}`}
+                  data-date={date}
+                  aria-current={date === todayDate ? 'date' : undefined}
+                  title={`${loadText(load)}\nDouble-click to open this day on its own`}
+                  style={{ '--px-heat': heat } as CSSProperties}
+                  onClick={() => onSelectDay(date)}
+                  onDoubleClick={() => onOpenDay(date)}
+                  onMouseUp={dragActive ? () => onDropDay(date) : undefined}
+                  // the carried card reads where a drop here would land
+                  data-drop-day={date}
+                  data-drop-kind="month"
+                >
+                  <div className="px-ag-mc-h">
+                    <span className="px-ag-mc-n">{day}</span>
+                    {day === 1 && <span className="px-ag-mc-m">{MONTHS_SHORT[Number(date.slice(5, 7)) - 1]}</span>}
+                    {hasNote(date) && (
+                      <span className="px-note-ic" data-testid={`month-note-${date}`} role="img" aria-label="has note">
+                        <Ic name="note" />
+                      </span>
+                    )}
+                    <span className="px-ag-grow" />
+                    {load.planned > 0 && <span className="px-ag-mc-hrs">{fmtDuration(load.planned)}</span>}
+                    {(load.planned > 0 || load.off) && <LoadPentagon load={load} size={13} />}
+                  </div>
+                  <div className="px-ag-mc-items">
+                    {shown.map((b) => item(b, date))}
+                    {hidden > 0 && (
+                      <button
+                        type="button"
+                        className="px-ag-mc-more"
+                        data-testid={`month-more-${date}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const cell = e.currentTarget.closest<HTMLElement>('.px-ag-mc');
+                          const box = cell?.getBoundingClientRect();
+                          if (!box) return;
+                          setMore((m) => (m?.date === date ? null : { date, left: box.left, top: box.top, width: box.width }));
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      >
+                        {hidden} more
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      {more && opened && (
+        <div
+          className="px-ag-mo-more"
+          data-testid="month-more-list"
+          role="dialog"
+          aria-label={`Everything on ${more.date}`}
+          style={{ left: more.left - 6, top: more.top - 6, width: Math.max(220, more.width + 12) }}
+        >
+          <div className="px-ag-mo-more-h">
+            {Number(more.date.slice(8))} {MONTHS_SHORT[Number(more.date.slice(5, 7)) - 1]}
+            <button type="button" className="px-ag-ib" aria-label="Close" onClick={() => setMore(null)}>
+              <Ic name="x" />
+            </button>
+          </div>
+          {[...opened.allDay, ...opened.timed].map((b) => item(b, more.date))}
+        </div>
+      )}
+    </div>
+  );
+});
