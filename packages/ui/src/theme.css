@@ -1212,7 +1212,15 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-allday-item--unjustified { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
 .px-cal-allday-item--timeblock { background: var(--px-surface); border-color: var(--px-border-2); color: var(--px-text); }
 .px-cal-allday-item--suggested { background: transparent; border-style: dashed; }
+/* an all-day task: a solid bar in the task's colour, as in the month (picked on the Agenda, else its vision's) */
+.px-cal-allday-item--fill { border-radius: 2px; background: var(--px-vc); border-color: var(--px-vc); color: #fff; font-weight: 550; }
+.px-cal-allday-item--fill:hover { background: color-mix(in srgb, var(--px-vc) 86%, #000); }
+.px-cal-allday-item--fill.px-cal-allday-item--suggested { background: transparent; color: var(--px-vc); }
 .px-cal-allday-item--sel { outline: 2px solid var(--px-accent, #4c8bf5); outline-offset: -1px; }
+.px-cal-allday-item--fill.px-cal-allday-item--sel { outline-offset: 1px; }
+/* the lane's free part takes a click: a new all-day item (the create card opens beside its bar); no hover tint */
+.px-cal-allday--open { cursor: pointer; }
+.px-cal-allday-item--draft { border-radius: 2px; border-style: dashed; border-color: var(--px-blue); background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 550; }
 /* while something is carried, every day's header is a drop target: the one under the hand lights up */
 .px-cal-days--dropping .px-cal-col:hover .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 0 0 1.5px var(--px-blue-brd); }
 .px-cal-days--dropping .px-cal-col:hover .px-cal-col-head { color: var(--px-blue-deep); background: var(--px-blue-bg); }
@@ -1324,7 +1332,7 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    amber when it runs over, hatched when it is a day off. Its items fill the cell
    — the screen counts how many fit (ITEM_PX) — then "N more". */
 .px-ag-mo { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--px-border); border-radius: var(--px-radius); background: var(--px-surface); overflow: hidden; }
-.px-ag-mo-h { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--px-border); }
+.px-ag-mo-h { flex: none; display: grid; grid-template-columns: 34px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--px-border); }
 .px-ag-mo-h > div { padding: 7px 10px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--px-text-dim); }
 .px-ag-mo-rows { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(var(--px-rows, 5), minmax(0, 1fr)); }
 @keyframes px-ag-mo-in-next { from { opacity: 0; transform: translateX(28px); } }
@@ -1332,8 +1340,15 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-mo-rows--next { animation: px-ag-mo-in-next 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 .px-ag-mo-rows--prev { animation: px-ag-mo-in-prev 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 @media (prefers-reduced-motion: reduce) { .px-ag-mo-rows--next, .px-ag-mo-rows--prev { animation: none; } }
-.px-ag-mo-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; border-bottom: 1px solid var(--px-border); }
+.px-ag-mo-row { display: grid; grid-template-columns: 34px repeat(7, minmax(0, 1fr)); min-height: 0; border-bottom: 1px solid var(--px-border); }
 .px-ag-mo-row:last-child { border-bottom: none; }
+/* the left-most column: each row's week number (Settings › week format), the current week's in blue */
+.px-ag-mo-h > .px-ag-mo-wk { padding: 7px 0; text-align: center; }
+.px-ag-mo-row > .px-ag-mo-wk {
+  display: flex; justify-content: center; padding-top: 7px; border-right: 1px solid var(--px-border);
+  font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; user-select: none;
+}
+.px-ag-mo-row > .px-ag-mo-wk--now { color: var(--px-blue); }
 .px-ag-mc {
   position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 5px 6px 4px;
   border-right: 1px solid var(--px-border); cursor: pointer; user-select: none;
@@ -1341,7 +1356,6 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
   transition: background-color 160ms ease, box-shadow 120ms ease;
 }
 .px-ag-mc:last-child { border-right: none; }
-.px-ag-mc--wkend { background: color-mix(in srgb, var(--px-blue) calc(var(--px-heat, 0) * 1.3%), var(--px-surface-2)); }
 .px-ag-mc--out > * { opacity: 0.5; }
 .px-ag-mc--off { background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(100, 110, 125, 0.07) 6px 12px); }
 .px-ag-mc--over { box-shadow: inset 0 -3px 0 var(--px-amber); }
@@ -1372,6 +1386,11 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-mi-lock { width: 10px; height: 10px; flex: none; }
 .px-ag-mi--allday { background: color-mix(in srgb, var(--px-vc) 15%, var(--px-surface)); color: color-mix(in srgb, var(--px-vc) 58%, var(--px-text)); }
 .px-ag-mi--allday::before { display: none; }
+/* an all-day task: a solid rectangle in the task's colour (picked on the Agenda, else its vision's) */
+.px-ag-mi--fill { border-radius: 2px; background: var(--px-vc); color: #fff; font-weight: 550; }
+.px-ag-mi--fill:hover { background: color-mix(in srgb, var(--px-vc) 86%, #000); }
+.px-ag-mi--fill.px-ag-mi--sel { outline-offset: 1px; }
+.px-ag-mi--fill .px-ag-mi-lock { color: #fff; }
 .px-ag-mi--timeblock { --px-vc: var(--px-text-dim); }
 .px-ag-mi--blocked { --px-vc: var(--px-slate); }
 .px-ag-mi--break { --px-vc: var(--px-amber); }
@@ -1562,6 +1581,12 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
 .px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
+/* a task's Agenda colour: Auto (its vision's) + the palette, small chips that wrap to the card's width */
+.px-swatches.px-tb-swatches { display: flex; flex-wrap: wrap; gap: 5px; max-width: none; }
+.px-tb-swatches .px-swatch { flex: none; width: 22px; height: 22px; border-radius: 6px; }
+.px-tb-swatch--auto { display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; }
+.px-tb-swatch--auto.px-swatch--on::after { display: none; }
+.px-tb-color-name { font-weight: 400; }
 .px-tb-select { width: 100%; font-size: 12px; }
 .px-tb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .px-tb-chip {
@@ -1961,6 +1986,10 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    column's own — it is the previous column's right border (or the hour gutter's)
    — so recolour that existing line rather than adding a second one beside it. */
 .px-cal-col-head--sel { color: var(--px-blue-deep); background: var(--px-blue-bg); font-weight: 620; box-shadow: inset 0 -2px 0 var(--px-blue); }
+/* the stacked header: the selected day's whole head — name, number and its all-day lane — is lit,
+   underlined at the lane's foot */
+.px-cal-days--head .px-cal-col--sel .px-cal-col-head--sel { box-shadow: none; }
+.px-cal-days--head .px-cal-col--sel .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 -2px 0 var(--px-blue); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
 .px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child), .px-cal-corner:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */
@@ -1969,7 +1998,9 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    column. Deliberately quieter than the selected day (which owns the underline and
    side rules), so the two read apart when they land on the same column. */
 .px-cal-col-head--today { color: var(--px-text); font-weight: 620; }
-.px-cal-today-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--px-blue); flex: none; }
+.px-cal-today-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--px-blue); flex: none; }
+/* in the stacked header: left of the name/number column, centred on the gap between them */
+.px-cal-days--head .px-cal-col-head .px-cal-today-dot { position: absolute; top: 50%; left: 50%; transform: translate(calc(-50% - 22px), calc(-50% - 4px)); }
 .px-cal-col--today .px-cal-col-body { background: color-mix(in srgb, var(--px-blue) 5%, transparent); }
 /* The current time on today's column: a 2px red rule with a dot on its leading
    edge, centred on the minute. Above the blocks, below a draft or a drag, and

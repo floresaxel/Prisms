@@ -16,7 +16,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { fmtDuration, isWeekend, MONTHS_SHORT, type DayLoad } from '../agenda-days';
+import { fmtDuration, MONTHS_SHORT, type DayLoad } from '../agenda-days';
+import { weekNumberOf, type WeekFormat } from '../week-format';
 import { LoadPentagon, loadText } from './AgendaRail';
 import { RunningDot } from './RunningDot';
 
@@ -81,6 +82,7 @@ export const AgendaMonth = memo(function AgendaMonth({
   weeks,
   month,
   weekdays,
+  weekFormat,
   todayDate,
   selectedDay,
   selectedBlockId,
@@ -103,6 +105,8 @@ export const AgendaMonth = memo(function AgendaMonth({
   /** `YYYY-MM` of the month shown: the days outside it are dimmed. */
   month: string;
   weekdays: readonly string[];
+  /** Numbers the weeks in the left-most column (Settings › week format). */
+  weekFormat: WeekFormat;
   todayDate: string;
   selectedDay: string | null;
   selectedBlockId: string | null;
@@ -114,6 +118,7 @@ export const AgendaMonth = memo(function AgendaMonth({
   dayOf: (date: string) => MonthDay;
   loadOf: (date: string) => DayLoad;
   hasNote: (date: string) => boolean;
+  /** What a task wears: its picked colour, else its vision's, else the no-vision grey (null for anything but a task). */
   colorOf: (b: AgendaBlock) => string | null;
   clockOf: (instant: number) => string;
   onSelectDay: (date: string) => void;
@@ -153,10 +158,12 @@ export const AgendaMonth = memo(function AgendaMonth({
     const cls = [
       'px-ag-mi',
       b.allDay ? 'px-ag-mi--allday' : '',
+      // an all-day task is a solid bar in its colour
+      b.allDay && b.blockKind === 'task' ? 'px-ag-mi--fill' : '',
       `px-ag-mi--${b.blockKind}`,
       b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-mi--blocked' : '',
       b.status === 'suggested' ? 'px-ag-mi--suggested' : '',
-      !b.justified ? 'px-ag-mi--grey' : '',
+      !b.justified && !color ? 'px-ag-mi--grey' : '',
       b.id === selectedBlockId ? 'px-ag-mi--sel' : '',
     ].filter(Boolean).join(' ');
     return (
@@ -197,6 +204,20 @@ export const AgendaMonth = memo(function AgendaMonth({
 
   const opened = more ? dayOf(more.date) : null;
 
+  /** A row's week number, the current week's in blue. */
+  const weekCell = (wk: readonly string[]) => {
+    const week = wk[0] ? weekNumberOf(wk[0], weekFormat).week : 0;
+    return (
+      <div
+        className={`px-ag-mo-wk${wk.includes(todayDate) ? ' px-ag-mo-wk--now' : ''}`}
+        data-testid={`month-week-${wk[0]}`}
+        title={week > 0 ? `Week ${week}` : undefined}
+      >
+        {week > 0 ? week : ''}
+      </div>
+    );
+  };
+
   return (
     <div
       ref={root}
@@ -206,6 +227,7 @@ export const AgendaMonth = memo(function AgendaMonth({
       style={{ height }}
     >
       <div className="px-ag-mo-h" aria-hidden="true">
+        <div className="px-ag-mo-wk">Wk</div>
         {weekdays.map((w) => (
           // the name in its own box: the grid's weekday names glide into it and back (agendaUnfold.ts)
           <div key={w}>
@@ -221,6 +243,7 @@ export const AgendaMonth = memo(function AgendaMonth({
       >
         {weeks.map((wk) => (
           <div key={wk[0]} className="px-ag-mo-row">
+            {weekCell(wk)}
             {wk.map((date) => {
               const { allDay, timed } = dayOf(date);
               const all = [...allDay, ...timed];
@@ -235,7 +258,6 @@ export const AgendaMonth = memo(function AgendaMonth({
                 date === todayDate ? 'px-ag-mc--today' : '',
                 date === selectedDay ? 'px-ag-mc--sel' : '',
                 date < todayDate ? 'px-ag-mc--past' : '',
-                isWeekend(date) ? 'px-ag-mc--wkend' : '',
                 load.off ? 'px-ag-mc--off' : '',
                 load.over ? 'px-ag-mc--over' : '',
               ].filter(Boolean).join(' ');

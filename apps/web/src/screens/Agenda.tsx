@@ -105,6 +105,8 @@ import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '.
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { projectVisionHex } from '../components/ProjectDot';
+import { AgendaTaskColor } from '../components/AgendaTaskColor';
+import { agendaHexOf } from '../agenda-color';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
@@ -435,11 +437,12 @@ const ALL_DAY_MAX_ROWS = 3;
 const ALL_DAY_OPEN_ROWS = 8;
 /**
  * The all-day lane's height (its bottom border included) when the fullest shown
- * day holds `n` items: nothing but the border with none, room for up to three
- * thin items, and a line for the "n+" (or "less") when a day holds more.
+ * day holds `n` items: one free row with none (a click there drafts an all-day
+ * item), room for up to three thin items, and a line for the "n+" (or "less")
+ * when a day holds more.
  */
 const allDayLanePx = (n: number, open: boolean): number =>
-  n === 0 ? 1 : ALL_DAY_PAD_PX + Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
+  ALL_DAY_PAD_PX + Math.max(1, Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS)) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
 const ROW_GAP_PX = 12;
 /**
  * A list card (two lines, and the gap under it), and what the To schedule
@@ -453,6 +456,36 @@ const SCHED_CHROME_PX = 132;
 function schedRows(height: number): number {
   return Math.max(3, Math.floor((height - SCHED_CHROME_PX) / LIST_ROW_PX));
 }
+/** A fresh create card's fields: a flexible scheduled task. */
+const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
+  title: '',
+  isTask: true,
+  blocksOthers: false,
+  anchored: false,
+  note: '',
+  linkedTaskId: null,
+  allDay: false,
+};
+/**
+ * A day's head splits along a U under its name and number: inside the U picks
+ * the day, the corners below it (and the all-day lane under the head) draft a
+ * new all-day item. The U's line sits this far down the head at its two ends
+ * (its top corners) and at its middle (just under the number), as fractions of
+ * the head's height; between them it is a parabola.
+ */
+const DAY_U_EDGE = 0.4;
+const DAY_U_DEPTH = 0.93;
+
+/** Which part of a day's head a press fell on: inside the U (the day) or outside it (a new all-day item). */
+function headZone(e: ReactMouseEvent<HTMLElement>): 'day' | 'allday' {
+  const r = e.currentTarget.getBoundingClientRect();
+  // no layout to measure (a test's DOM): the head's bare surface is outside, its name and number inside
+  if (r.width <= 0 || r.height <= 0) return e.target === e.currentTarget ? 'allday' : 'day';
+  const nx = Math.min(1, Math.abs(e.clientX - (r.left + r.width / 2)) / (r.width / 2));
+  const y = (e.clientY - r.top) / r.height;
+  return y <= DAY_U_EDGE + (DAY_U_DEPTH - DAY_U_EDGE) * (1 - nx * nx) ? 'day' : 'allday';
+}
+
 /** The colour a task under no vision wears on the grid (the mockup's grey). */
 const NO_VISION_HEX = '#8a94a6';
 
@@ -695,7 +728,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
   held: HeldPreview | null;
   busyTitle: boolean;
   actionsRef: RefObject<DayColActions>;
-  /** A block's vision colour (null: none to take). */
+  /** What a task block wears: its picked colour, else its vision's when it counts toward one (null: the no-vision grey). */
   colorOf: (b: AgendaBlock) => string | null;
   /** The free gap being filled on this day, in minutes from the top of the grid. */
   fillGap: { startMin: number; endMin: number } | null;
@@ -821,9 +854,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
           // the title over its time (the mockup's block), and the "superseded" line when there is one
           const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
           const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
-          // a task block wears its vision's colour, as the mockup's do — the mockup's
-          // grey for a task under no vision (a timeblock and a break keep their own look)
-          const vc = b.blockKind === 'task' ? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX : null;
+          // a task block wears its picked colour or its vision's, as the mockup's do — the
+          // mockup's grey for a task under no vision (a timeblock and a break keep their own look)
+          const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : null;
           const cls = [
             'px-cal-block',
             vc ? 'px-cal-block--vc' : '',
@@ -1221,8 +1254,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, [timedBlocks, tz]);
   /** Every day's all-day items shown, not just the first three: opened by a day's "n+". */
   const [allDayOpen, setAllDayOpen] = useState(false);
-  /** The all-day lane's height: as many thin rows as the fullest shown day needs (none at all, three at most until opened). */
-  const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)), allDayOpen);
+  /** A new timeblock being drawn on an empty slot (or named in a day's all-day lane), and its card's fields. */
+  const [draft, setDraftState] = useState<DraftSlot | null>(null);
+  const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
+  /** A new all-day item being named: it sits in its day's lane, not on the hours. */
+  const allDayDraft = draft?.phase === 'naming' && draftFields.allDay ? draft : null;
+  /** The all-day lane's height: as many thin rows as the fullest shown day needs (one free row at least, three at most until opened). */
+  const allDayPx = allDayLanePx(
+    Math.max(0, ...days.map((d) => (allDayByDate.get(d)?.length ?? 0) + (allDayDraft?.date === d ? 1 : 0))),
+    allDayOpen,
+  );
   /** How tall each row's scrolling window onto the day is: what fits the screen. */
   const fitView = useFitViewport(calRef, rowCount, layoutKey, HOURS * MAX_HOUR_PX, allDayPx);
   // …and the hour's height that puts 16 hours of the day in it (agenda-layout
@@ -1444,11 +1485,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   // --- the day rail, the loads, the colours ---------------------------------
   const tree = useNodeTree();
-  /** A block's vision colour: its task's vision (null for a timeblock, a break, or a task under no vision). */
-  const colorOf = useCallback(
-    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? projectVisionHex(tree, b.taskId) : null),
+  /** The colour picked for a task block on the Agenda (its card's Colour row), or null. */
+  const pickedHexOf = useCallback(
+    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : null),
     [tree],
   );
+  /**
+   * A block's colour: the one picked for its task on the Agenda, else its task's
+   * vision (null for a timeblock, a break, or a task under no vision).
+   */
+  const colorOf = useCallback(
+    (b: AgendaBlock): string | null =>
+      b.blockKind === 'task' && b.taskId !== null ? (pickedHexOf(b) ?? projectVisionHex(tree, b.taskId)) : null,
+    [tree, pickedHexOf],
+  );
+  /**
+   * What a task block wears on the sheet: its picked colour, else its vision's
+   * when it counts toward one, else the no-vision grey (null for anything but a task).
+   */
+  const shownHexOf = useCallback(
+    (b: AgendaBlock): string | null =>
+      b.blockKind === 'task' ? (pickedHexOf(b) ?? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX) : null,
+    [pickedHexOf, colorOf],
+  );
+  /** The task behind the clicked block, for its card's Colour row. */
+  const selectedTask =
+    selectedBlock?.blockKind === 'task' && selectedBlock.taskId !== null ? (tree.byId.get(selectedBlock.taskId) ?? null) : null;
   /** The project a task sits under, by name (null for an Unassigned item). */
   const projectOf = useCallback(
     (taskId: string | null): string | null => {
@@ -1641,7 +1703,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           ? Math.min(Math.max(0, grabMin), durationMs / MS_PER_MIN)
           : durationMs / MS_PER_MIN / 2,
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
-      grey: !block.justified,
+      grey: !block.justified && pickedHexOf(block) === null,
       hex: block.blockKind === 'task' ? colorOf(block) : null,
     });
   }
@@ -1961,17 +2023,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   };
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
-  const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
-    title: '',
-    isTask: true,
-    blocksOthers: false,
-    anchored: false,
-    note: '',
-    linkedTaskId: null,
-    allDay: false,
-  };
-  const [draft, setDraftState] = useState<DraftSlot | null>(null);
-  const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
+  // (its state, `draft` / `draftFields`, is declared above: the all-day lane's height reads it)
   // Refs mirror the state so commit/cancel are idempotent: Enter commits, and
   // the field's blur as it unmounts must not commit a second time.
   const draftRef = useRef<DraftSlot | null>(null);
@@ -2088,6 +2140,25 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const startMin = Math.max(8 * 60, Math.min(BODY_MINUTES - 60, Math.ceil(Math.max(0, nowMin) / snap) * snap));
     setSelectedBlockId(null);
     setDraftFields({ ...INITIAL_DRAFT_FIELDS, isTask: false, blocksOthers: true });
+    setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
+  }
+
+  /**
+   * A click on the free part of a day's all-day lane (under its number): the
+   * create card, as for an hour slot, but for an all-day scheduled task. Turning
+   * All day off in it puts the draft on the hours at 9 am, an hour long.
+   */
+  function openAllDayDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
+    if (e.target !== e.currentTarget) return; // an item, the "n+" or the draft itself keeps its own click
+    draftAllDay(e, col, date);
+  }
+  /** The all-day create card for `date` (from its lane, or its head outside the U). */
+  function draftAllDay(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
+    if (e.button !== 0 || drag || resize || carried.current) return;
+    settleDraft();
+    const startMin = 9 * 60 - GRID_START_HOUR * 60;
+    setSelectedBlockId(null);
+    setDraftFields({ ...INITIAL_DRAFT_FIELDS, allDay: true });
     setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
   }
 
@@ -2587,6 +2658,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               onClose={() => setSelectedBlockId(null)}
               onDelete={deleteWithUndo}
             >
+              {selectedTask && (
+                <AgendaTaskColor
+                  task={selectedTask}
+                  autoHex={(selectedBlock.justified ? projectVisionHex(tree, selectedTask.id) : null) ?? NO_VISION_HEX}
+                  commands={commands}
+                />
+              )}
               <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
           )}
@@ -2598,6 +2676,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             weeks={monthGrid}
             month={(monthFirst ?? todayDate).slice(0, 7)}
             weekdays={weekdayLabels(weekFormat)}
+            weekFormat={weekFormat}
             todayDate={todayDate}
             selectedDay={selectedDay}
             selectedBlockId={selectedBlockId}
@@ -2608,7 +2687,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             dayOf={monthDayOf}
             loadOf={loadOf}
             hasNote={hasNote}
-            colorOf={colorOf}
+            colorOf={shownHexOf}
             clockOf={clockOf}
             onSelectDay={pickDay}
             onOpenDay={openDay}
@@ -2638,6 +2717,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // three thin items at most, then how many more there are; opened, all of them
             const allDayShown = allDayOpen ? allDay : allDay.slice(0, ALL_DAY_MAX_ROWS);
             const allDayHidden = allDay.length - allDayShown.length;
+            /** What the day's name and number say on hover: its note, its load, and the double-click. */
+            const dayTitle = `${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`;
             return (
             <div
               key={date}
@@ -2649,23 +2730,37 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               data-drop-kind="allday"
             >
               <div
-                className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
+                className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}${col >= 0 ? ' px-cal-col-head--open' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
                 data-testid={tid(`day-head-${col}`)}
                 data-date={date}
                 role="button"
                 tabIndex={0}
-                title={`${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`}
-                // a click picks the day: the rail beside the sheet shows it
-                onClick={() => pickDay(date)}
-                // …and a double-click opens that day on its own (the Day view,
-                // paged to it); its first click has already picked it
-                onDoubleClick={() => {
-                  if (col >= 0 && span > 1) openDay(date);
+                // inside the U under the day's name and number (its pentagon too) a
+                // click picks the day: the rail beside the sheet shows it; the
+                // corners below the U are a new all-day item, as the lane under them is
+                onClick={(e) => (col >= 0 && headZone(e) === 'allday' ? draftAllDay(e, col, date) : pickDay(date))}
+                // …and a double-click inside the U opens that day on its own (the
+                // Day view, paged to it); its first click has already picked it
+                onDoubleClick={(e) => {
+                  if (col >= 0 && span > 1 && headZone(e) === 'day') openDay(date);
+                }}
+                // the tooltip follows the zone under the pointer (set on the node: no re-render per move)
+                onMouseMove={(e) => {
+                  if (col < 0) return;
+                  const tip = headZone(e) === 'day' ? dayTitle : 'Click to schedule an all-day task';
+                  if (e.currentTarget.title !== tip) e.currentTarget.title = tip;
+                }}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    pickDay(date);
+                  }
                 }}
               >
+                {/* today's dot: left of the day's name and number, level with the gap between them */}
+                {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                 <span className="px-cal-wd">
-                  {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                   {/* its own box: the name glides to the month's weekday row and back (agendaUnfold.ts) */}
                   <span className="px-cal-wd-t">{DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span>
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
@@ -2679,13 +2774,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 <LoadPentagon load={loadOf(date)} size={12} testId={tid(`day-load-${col}`)} />
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
-              <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
-                {allDayShown.map((b) => (
+              <div
+                className={`px-cal-allday${col >= 0 ? ' px-cal-allday--open' : ''}`}
+                data-testid={tid(`allday-${col}`)}
+                style={{ height: allDayPx }}
+                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
+                // the free part of the lane, under the day's number: a new all-day item
+                onClick={col >= 0 ? (e) => openAllDayDraft(e, col, date) : undefined}
+              >
+                {allDayShown.map((b) => {
+                  // a task is a solid bar in its colour, as in the month (picked, else its vision's, else the no-vision grey)
+                  const fill = shownHexOf(b);
+                  return (
                   <div
                     key={b.id}
                     className={[
                       'px-cal-allday-item',
-                      !b.justified ? 'px-cal-allday-item--unjustified' : '',
+                      fill ? 'px-cal-allday-item--fill' : '',
+                      !b.justified && !fill ? 'px-cal-allday-item--unjustified' : '',
                       b.blockKind === 'timeblock' ? 'px-cal-allday-item--timeblock' : '',
                       b.status === 'suggested' ? 'px-cal-allday-item--suggested' : '',
                       b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
@@ -2695,7 +2801,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     role="button"
                     tabIndex={0}
                     title={`${b.title} · all day`}
-                    style={{ cursor: b.anchored ? 'pointer' : 'grab' }}
+                    style={{ cursor: b.anchored ? 'pointer' : 'grab', ...(fill ? { '--px-vc': fill } : null) } as CSSProperties}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       settleDraft();
@@ -2719,7 +2825,26 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     <RunningDot running={isLive(b, date)} />
                     {b.title}
                   </div>
-                ))}
+                  );
+                })}
+                {/* a new all-day item being named: its bar, with the create card beside it */}
+                {allDayDraft !== null && allDayDraft.date === date && col >= 0 && (
+                  <div className="px-cal-allday-item px-cal-allday-item--draft" data-testid="allday-draft">
+                    {draftFields.title.trim() || tr('New all-day task')}
+                    <TimeblockCreateCard
+                      startMinOfDay={GRID_START_HOUR * 60 + allDayDraft.startMin}
+                      endMinOfDay={GRID_START_HOUR * 60 + allDayDraft.endMin}
+                      fields={draftFields}
+                      availableTasks={agenda.todo}
+                      cardRef={createCardRef}
+                      placement={col >= days.length - 1 && days.length > 1 ? 'left' : 'right'}
+                      onChangeFields={patchDraftFields}
+                      onChangeTimes={(nextStart, nextEnd) => colActionsRef.current.updateDraftTimes(allDayDraft, nextStart, nextEnd)}
+                      onCommit={() => void commitDraft()}
+                      onCancel={cancelDraft}
+                    />
+                  </div>
+                )}
                 {allDay.length > ALL_DAY_MAX_ROWS && (
                   <button
                     type="button"
@@ -2756,7 +2881,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             const hasPreview = drag !== null && previewCol === col && previewMin !== null;
             const colSelectedBlock = selectedBlockId !== null && colBlocks.some((b) => b.id === selectedBlockId) ? selectedBlockId : null;
             const colResizingBlock = resize !== null && resize.date === date ? resize.blockId : null;
-            const colDraft = draft !== null && draft.col === col ? draft : null;
+            // an all-day draft is named in the day's lane, not on its hours
+            const colDraft = draft !== null && draft.col === col && draft !== allDayDraft ? draft : null;
             return (
               <AgendaDayBody
                 key={date}
@@ -2790,7 +2916,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 held={hasPreview ? held : null}
                 busyTitle={!live || drag !== null || resize !== null || draft !== null}
                 actionsRef={colActionsRef}
-                colorOf={colorOf}
+                colorOf={shownHexOf}
                 fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
               />
             );
