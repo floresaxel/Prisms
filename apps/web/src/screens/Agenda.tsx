@@ -418,11 +418,12 @@ const ALL_DAY_MAX_ROWS = 3;
 const ALL_DAY_OPEN_ROWS = 8;
 /**
  * The all-day lane's height (its bottom border included) when the fullest shown
- * day holds `n` items: nothing but the border with none, room for up to three
- * thin items, and a line for the "n+" (or "less") when a day holds more.
+ * day holds `n` items: one free row with none (a click there drafts an all-day
+ * item), room for up to three thin items, and a line for the "n+" (or "less")
+ * when a day holds more.
  */
 const allDayLanePx = (n: number, open: boolean): number =>
-  n === 0 ? 1 : ALL_DAY_PAD_PX + Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
+  ALL_DAY_PAD_PX + Math.max(1, Math.min(n, open ? ALL_DAY_OPEN_ROWS : ALL_DAY_MAX_ROWS)) * ALL_DAY_ROW_PX + (n > ALL_DAY_MAX_ROWS ? ALL_DAY_MORE_PX : 0);
 const ROW_GAP_PX = 12;
 /**
  * A list card (two lines, and the gap under it), and what the To schedule
@@ -436,6 +437,16 @@ const SCHED_CHROME_PX = 132;
 function schedRows(height: number): number {
   return Math.max(3, Math.floor((height - SCHED_CHROME_PX) / LIST_ROW_PX));
 }
+/** A fresh create card's fields: a flexible scheduled task. */
+const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
+  title: '',
+  isTask: true,
+  blocksOthers: false,
+  anchored: false,
+  note: '',
+  linkedTaskId: null,
+  allDay: false,
+};
 /** The colour a task under no vision wears on the grid (the mockup's grey). */
 const NO_VISION_HEX = '#8a94a6';
 
@@ -1195,8 +1206,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, [timedBlocks, tz]);
   /** Every day's all-day items shown, not just the first three: opened by a day's "n+". */
   const [allDayOpen, setAllDayOpen] = useState(false);
-  /** The all-day lane's height: as many thin rows as the fullest shown day needs (none at all, three at most until opened). */
-  const allDayPx = allDayLanePx(Math.max(0, ...days.map((d) => allDayByDate.get(d)?.length ?? 0)), allDayOpen);
+  /** A new timeblock being drawn on an empty slot (or named in a day's all-day lane), and its card's fields. */
+  const [draft, setDraftState] = useState<DraftSlot | null>(null);
+  const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
+  /** A new all-day item being named: it sits in its day's lane, not on the hours. */
+  const allDayDraft = draft?.phase === 'naming' && draftFields.allDay ? draft : null;
+  /** The all-day lane's height: as many thin rows as the fullest shown day needs (one free row at least, three at most until opened). */
+  const allDayPx = allDayLanePx(
+    Math.max(0, ...days.map((d) => (allDayByDate.get(d)?.length ?? 0) + (allDayDraft?.date === d ? 1 : 0))),
+    allDayOpen,
+  );
   /** How tall each row's scrolling window onto the day is: what fits the screen. */
   const viewportPx = useFitViewport(calRef, rowCount, layoutKey, bodyHeight, allDayPx);
   /** The whole calendar's height: what the panels beside it are held to. */
@@ -1915,17 +1934,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   };
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -
-  const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
-    title: '',
-    isTask: true,
-    blocksOthers: false,
-    anchored: false,
-    note: '',
-    linkedTaskId: null,
-    allDay: false,
-  };
-  const [draft, setDraftState] = useState<DraftSlot | null>(null);
-  const [draftFields, setDraftFieldsState] = useState<CreateDraftFields>(INITIAL_DRAFT_FIELDS);
+  // (its state, `draft` / `draftFields`, is declared above: the all-day lane's height reads it)
   // Refs mirror the state so commit/cancel are idempotent: Enter commits, and
   // the field's blur as it unmounts must not commit a second time.
   const draftRef = useRef<DraftSlot | null>(null);
@@ -2042,6 +2051,21 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const startMin = Math.max(8 * 60, Math.min(BODY_MINUTES - 60, Math.ceil(Math.max(0, nowMin) / snap) * snap));
     setSelectedBlockId(null);
     setDraftFields({ ...INITIAL_DRAFT_FIELDS, isTask: false, blocksOthers: true });
+    setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
+  }
+
+  /**
+   * A click on the free part of a day's all-day lane (under its number): the
+   * create card, as for an hour slot, but for an all-day scheduled task. Turning
+   * All day off in it puts the draft on the hours at 9 am, an hour long.
+   */
+  function openAllDayDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
+    if (e.button !== 0 || drag || resize || carried.current) return;
+    if (e.target !== e.currentTarget) return; // an item, the "n+" or the draft itself keeps its own click
+    settleDraft();
+    const startMin = 9 * 60 - GRID_START_HOUR * 60;
+    setSelectedBlockId(null);
+    setDraftFields({ ...INITIAL_DRAFT_FIELDS, allDay: true });
     setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
   }
 
@@ -2635,7 +2659,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 <LoadPentagon load={loadOf(date)} size={12} testId={tid(`day-load-${col}`)} />
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
-              <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
+              <div
+                className={`px-cal-allday${col >= 0 ? ' px-cal-allday--open' : ''}`}
+                data-testid={tid(`allday-${col}`)}
+                style={{ height: allDayPx }}
+                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
+                // the free part of the lane, under the day's number: a new all-day item
+                onClick={col >= 0 ? (e) => openAllDayDraft(e, col, date) : undefined}
+              >
                 {allDayShown.map((b) => {
                   // a task is a solid bar in its colour, as in the month (picked, else its vision's, else the no-vision grey)
                   const fill = shownHexOf(b);
@@ -2681,6 +2712,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   </div>
                   );
                 })}
+                {/* a new all-day item being named: its bar, with the create card beside it */}
+                {allDayDraft !== null && allDayDraft.date === date && col >= 0 && (
+                  <div className="px-cal-allday-item px-cal-allday-item--draft" data-testid="allday-draft">
+                    {draftFields.title.trim() || tr('New all-day task')}
+                    <TimeblockCreateCard
+                      startMinOfDay={GRID_START_HOUR * 60 + allDayDraft.startMin}
+                      endMinOfDay={GRID_START_HOUR * 60 + allDayDraft.endMin}
+                      fields={draftFields}
+                      availableTasks={agenda.todo}
+                      cardRef={createCardRef}
+                      placement={col >= days.length - 1 && days.length > 1 ? 'left' : 'right'}
+                      onChangeFields={patchDraftFields}
+                      onChangeTimes={(nextStart, nextEnd) => colActionsRef.current.updateDraftTimes(allDayDraft, nextStart, nextEnd)}
+                      onCommit={() => void commitDraft()}
+                      onCancel={cancelDraft}
+                    />
+                  </div>
+                )}
                 {allDay.length > ALL_DAY_MAX_ROWS && (
                   <button
                     type="button"
@@ -2717,7 +2766,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             const hasPreview = drag !== null && previewCol === col && previewMin !== null;
             const colSelectedBlock = selectedBlockId !== null && colBlocks.some((b) => b.id === selectedBlockId) ? selectedBlockId : null;
             const colResizingBlock = resize !== null && resize.date === date ? resize.blockId : null;
-            const colDraft = draft !== null && draft.col === col ? draft : null;
+            // an all-day draft is named in the day's lane, not on its hours
+            const colDraft = draft !== null && draft.col === col && draft !== allDayDraft ? draft : null;
             return (
               <AgendaDayBody
                 key={date}
