@@ -5170,7 +5170,7 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-jn-tag-x .px-ic, .px-jn-tag-x svg { width: 10px; height: 10px; }
 .px-jn-tag-input { font: inherit; font-size: 12px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 2px 9px; width: 96px; min-width: 0; outline: none; }
 .px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); width: 130px; }
-/* "Add a tag…" waits, like the Agenda note's tools: out only while the note is
+/* "Add tag" waits, like the Agenda note's tools: out only while the note is
    hovered or something in it is being typed in (`:has(:focus-visible)` — a text
    field matches it however it was focused). It keeps its room, so nothing shifts;
    the tags already on the note stay. Only where a hover can bring it back. */

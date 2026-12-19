@@ -13,7 +13,7 @@ async function register(page: Page): Promise<void> {
 }
 
 /**
- * "Add a tag…" shows only while the note is hovered or being typed in, on the
+ * "Add tag" shows only while the note is hovered or being typed in, on the
  * Agenda and the Journal alike; tags already on the note stay put.
  */
 for (const screen of ['agenda', 'journal'] as const) {
