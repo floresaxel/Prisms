@@ -2620,8 +2620,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   if (col >= 0 && span > 1) openDay(date);
                 }}
               >
+                {/* today's dot: left of the day's name and number, level with the gap between them */}
+                {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                 <span className="px-cal-wd">
-                  {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
                   {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
                   {noteByDate.has(date) && (
@@ -2635,12 +2636,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
               <div className="px-cal-allday" data-testid={tid(`allday-${col}`)} style={{ height: allDayPx }}>
-                {allDayShown.map((b) => (
+                {allDayShown.map((b) => {
+                  // a task is a solid bar in its colour, as in the month (picked, else its vision's, else the no-vision grey)
+                  const fill = shownHexOf(b);
+                  return (
                   <div
                     key={b.id}
                     className={[
                       'px-cal-allday-item',
-                      !b.justified ? 'px-cal-allday-item--unjustified' : '',
+                      fill ? 'px-cal-allday-item--fill' : '',
+                      !b.justified && !fill ? 'px-cal-allday-item--unjustified' : '',
                       b.blockKind === 'timeblock' ? 'px-cal-allday-item--timeblock' : '',
                       b.status === 'suggested' ? 'px-cal-allday-item--suggested' : '',
                       b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
@@ -2650,7 +2655,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     role="button"
                     tabIndex={0}
                     title={`${b.title} · all day`}
-                    style={{ cursor: b.anchored ? 'pointer' : 'grab' }}
+                    style={{ cursor: b.anchored ? 'pointer' : 'grab', ...(fill ? { '--px-vc': fill } : null) } as CSSProperties}
                     onMouseDown={(e) => {
                       if (e.button !== 0) return;
                       settleDraft();
@@ -2674,7 +2679,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     <RunningDot running={isLive(b, date)} />
                     {b.title}
                   </div>
-                ))}
+                  );
+                })}
                 {allDay.length > ALL_DAY_MAX_ROWS && (
                   <button
                     type="button"

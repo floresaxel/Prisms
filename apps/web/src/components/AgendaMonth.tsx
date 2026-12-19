@@ -16,7 +16,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { fmtDuration, isWeekend, MONTHS_SHORT, type DayLoad } from '../agenda-days';
+import { fmtDuration, MONTHS_SHORT, type DayLoad } from '../agenda-days';
 import { weekNumberOf, type WeekFormat } from '../week-format';
 import { LoadPentagon, loadText } from './AgendaRail';
 import { RunningDot } from './RunningDot';
@@ -255,7 +255,6 @@ export const AgendaMonth = memo(function AgendaMonth({
                 date === todayDate ? 'px-ag-mc--today' : '',
                 date === selectedDay ? 'px-ag-mc--sel' : '',
                 date < todayDate ? 'px-ag-mc--past' : '',
-                isWeekend(date) ? 'px-ag-mc--wkend' : '',
                 load.off ? 'px-ag-mc--off' : '',
                 load.over ? 'px-ag-mc--over' : '',
               ].filter(Boolean).join(' ');
