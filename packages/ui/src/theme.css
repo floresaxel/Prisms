@@ -2102,7 +2102,10 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 16.5px var(--px-font-display); }
 .px-ag-rail-note .px-agenda-journal .px-jn-title::placeholder { color: var(--px-floor); }
 .px-ag-rail-note .px-agenda-journal .px-note-layer { padding-top: 0; }
-.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 4px; }
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 2px; }
+/* the writing starts right under the title / tag row: no paragraph margin on top
+   of the wrap's own gap (the card has no field bubble here to keep it off) */
+.px-ag-rail-note .px-md > :first-child { margin-top: 0; }
 /* (the field's 84px + the hidden toolbar's 28px: hovering brings the tools without growing the card) */
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 112px; }
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 84px; }
@@ -5168,8 +5171,11 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-jn-tag-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: 0.6; }
 .px-jn-tag-x:hover { opacity: 1; background: rgba(0, 0, 0, 0.08); }
 .px-jn-tag-x .px-ic, .px-jn-tag-x svg { width: 10px; height: 10px; }
-.px-jn-tag-input { font: inherit; font-size: 12px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 2px 9px; width: 96px; min-width: 0; outline: none; }
-.px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); width: 130px; }
+/* The bubble hugs its text ("Add tag", then whatever is typed) rather than a
+   fixed width; it grows as a tag is typed, up to a cap. */
+.px-jn-tag-input { font: inherit; font-size: 12px; line-height: 15px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 1px 7px; width: auto; field-sizing: content; min-width: 3ch; max-width: 160px; outline: none; }
+.px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); min-width: 64px; }
+@supports not (field-sizing: content) { .px-jn-tag-input { width: 64px; } .px-jn-tag-input:focus { width: 130px; } }
 /* "Add tag" waits, like the Agenda note's tools: out only while the note is
    hovered or something in it is being typed in (`:has(:focus-visible)` — a text
    field matches it however it was focused). It keeps its room, so nothing shifts;
