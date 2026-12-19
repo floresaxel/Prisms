@@ -1854,9 +1854,11 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    text, because the block is two lines tall (title + date caption). */
 .px-jn-titlerow { display: flex; align-items: center; gap: 8px; }
 /* The title is edited in place: no bubble outline or fill, not on hover and not
-   while focused either — only the caret shows it is being edited. */
-.px-jn-title { font: inherit; font-size: 17px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
-.px-jn-title:focus, .px-jn-title:focus-visible { outline: none; border-color: transparent; background: none; }
+   while focused either — only the caret shows it is being edited. No border at
+   all (the old 1px one is folded into the padding, so the text stays put): the
+   global text-field focus rule colours a field's border and outranks this one. */
+.px-jn-title { font: inherit; font-size: 17px; font-weight: 620; color: var(--px-text); background: none; border: 0; border-radius: 6px; padding: 3px 7px; margin: -3px 0 -3px -7px; flex: 1 1 auto; min-width: 0; }
+.px-jn-title:focus, .px-jn-title:focus-visible { outline: none; background: none; }
 .px-jn-title:disabled { color: var(--px-text); opacity: 1; cursor: default; }
 /* "Untitled" is ghost text in the empty field: light grey, a cue that
    the user is expected to write their own. */

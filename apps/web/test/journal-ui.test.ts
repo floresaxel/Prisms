@@ -782,7 +782,8 @@ describe('DayJournalPanel — editor', () => {
   it('the title shows no edit bubble — not on hover, not on focus', () => {
     const css = readFileSync(resolve(__dirname, '../../../packages/ui/src/theme.css'), 'utf8');
     expect(css).not.toMatch(/\.px-jn-title:hover/);
-    expect(css).toMatch(/\.px-jn-title:focus[^{]*\{[^}]*border-color:\s*transparent/);
+    // borderless, so the global text-field focus rule has no border to colour
+    expect(css).toMatch(/\.px-jn-title\s*\{[^}]*border:\s*0;/);
     expect(css).not.toMatch(/\.px-jn-title:focus[^{]*\{[^}]*var\(--px-focus\)/);
   });
 });
