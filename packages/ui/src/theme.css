@@ -2049,10 +2049,10 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    Only where there is a hover to bring them back: a touch screen keeps them.
    The waits keep a pointer merely crossing the card, or slipping off its edge,
    from flapping the toolbar; working the lock (`--anim`) skips the first one. */
-/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (265 -> 177), so the hidden toolbar still costs the field nothing. */
+/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (field 139 + toolbar 28 = 167), so the hidden toolbar still costs the field nothing. */
 .px-agenda-journal .px-note-layer { padding-top: 4px; }
 .px-agenda-journal .px-jn-title { font-size: 19px; }
-.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 177px; }
+.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 167px; }
 .px-agenda:not(.px-agenda--side) .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 139px; }
 .px-agenda-journal .px-journal-rich-wrap--locked { min-height: 0; }
 .px-agenda-journal .px-jn-field { flex: 1 0 auto; }
@@ -2065,12 +2065,22 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
   .px-agenda-journal .px-md-toolbar { transition: transform 194ms cubic-bezier(0.4, 0, 0.2, 1) 80ms, opacity 123ms ease-out 80ms; }
   .px-agenda-journal .px-journal-rich-wrap--anim :is(.px-md-toolbar-clip, .px-md-toolbar) { transition-delay: 0ms; }
   .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar-clip { grid-template-rows: 0fr; pointer-events: none; transition-delay: 200ms; }
-  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar { transform: translateY(-10px); opacity: 0; transition-delay: 200ms; }
+  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar { transform: translateY(10px); opacity: 0; transition-delay: 200ms; }
   .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-jn-lock { opacity: 0; transition-delay: 200ms; }
 }
 @media (prefers-reduced-motion: reduce) {
   .px-agenda-journal :is(.px-journal-rich-wrap, .px-md-toolbar-clip, .px-md-toolbar) { transition: none; }
 }
+/* In the Agenda the formatting tools sit UNDER the writing, as one quiet row:
+   they rise from the note's foot (the fold above, mirrored), never wrap — the
+   buttons share the row and shrink to fit it — and are bare glyphs with no
+   button chrome until hovered. 22px + 6px gap = the 28px the wraps hold for it. */
+.px-agenda-journal .px-md-toolbar-clip { order: 1; }
+.px-agenda-journal .px-journal-rich-wrap--locked .px-md-toolbar { transform: translateY(10px); }
+.px-agenda-journal .px-md-toolbar { flex-wrap: nowrap; gap: 0; padding-top: 6px; }
+.px-agenda-journal .px-md-toolbar .px-btn { flex: 1 1 0; min-width: 0; max-width: 30px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; color: var(--px-faint); background: none; border: 0; box-shadow: none; border-radius: 5px; }
+.px-agenda-journal .px-md-toolbar .px-btn:hover:not(:disabled) { color: var(--px-text); background: var(--px-surface-2); }
+.px-agenda-journal .px-md-toolbar .px-btn svg { width: 13px; height: 13px; }
 
 /* line-height is `.px-md`'s job (same element, later rule would win otherwise) */
 .px-journal-rich { flex: 1 1 auto; cursor: text; }
@@ -2091,8 +2101,8 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-rail-note .px-agenda-journal .px-jn-title::placeholder { color: var(--px-floor); }
 .px-ag-rail-note .px-agenda-journal .px-note-layer { padding-top: 0; }
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 4px; }
-/* (the field's 84px + the hidden toolbar's 38px: hovering brings the tools without growing the card) */
-.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 122px; }
+/* (the field's 84px + the hidden toolbar's 28px: hovering brings the tools without growing the card) */
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 112px; }
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 84px; }
 .px-ag-rail-note .px-md { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; line-height: 1.55; }
 /* Note-body type. It used to inherit the browser defaults — 16px, 1.5, and 1em
