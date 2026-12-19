@@ -1210,9 +1210,8 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-allday-item--fill.px-cal-allday-item--suggested { background: transparent; color: var(--px-vc); }
 .px-cal-allday-item--sel { outline: 2px solid var(--px-accent, #4c8bf5); outline-offset: -1px; }
 .px-cal-allday-item--fill.px-cal-allday-item--sel { outline-offset: 1px; }
-/* the lane's free part takes a click: a new all-day item (the create card opens beside its bar) */
+/* the lane's free part takes a click: a new all-day item (the create card opens beside its bar); no hover tint */
 .px-cal-allday--open { cursor: pointer; }
-.px-cal-allday--open:hover { background: color-mix(in srgb, var(--px-blue) 5%, var(--px-surface)); }
 .px-cal-allday-item--draft { border-radius: 2px; border-style: dashed; border-color: var(--px-blue); background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 550; }
 /* while something is carried, every day's header is a drop target: the one under the hand lights up */
 .px-cal-days--dropping .px-cal-col:hover .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 0 0 1.5px var(--px-blue-brd); }
@@ -1980,12 +1979,6 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    underlined at the lane's foot */
 .px-cal-days--head .px-cal-col--sel .px-cal-col-head--sel { box-shadow: none; }
 .px-cal-days--head .px-cal-col--sel .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 -2px 0 var(--px-blue); }
-.px-cal-days--head .px-cal-col--sel .px-cal-allday--open:hover { background: color-mix(in srgb, var(--px-blue) 14%, var(--px-surface)); }
-/* the day's name and number pick it; the free space either side of them (and the lane under them)
-   is a new all-day item, and tints while the pointer is on it */
-.px-cal-days--head .px-cal-wd, .px-cal-days--head .px-cal-dn { padding: 0 6px; }
-.px-cal-col-head--open:hover:not(:has(:hover)) { background: color-mix(in srgb, var(--px-blue) 5%, var(--px-surface)); }
-.px-cal-col-head--open.px-cal-col-head--sel:hover:not(:has(:hover)) { background: color-mix(in srgb, var(--px-blue) 14%, var(--px-surface)); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
 .px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child), .px-cal-corner:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */

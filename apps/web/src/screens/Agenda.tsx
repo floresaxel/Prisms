@@ -447,6 +447,26 @@ const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
   linkedTaskId: null,
   allDay: false,
 };
+/**
+ * A day's head splits along a U under its name and number: inside the U picks
+ * the day, the corners below it (and the all-day lane under the head) draft a
+ * new all-day item. The U's line sits this far down the head at its two ends
+ * (its top corners) and at its middle (just under the number), as fractions of
+ * the head's height; between them it is a parabola.
+ */
+const DAY_U_EDGE = 0.4;
+const DAY_U_DEPTH = 0.93;
+
+/** Which part of a day's head a press fell on: inside the U (the day) or outside it (a new all-day item). */
+function headZone(e: ReactMouseEvent<HTMLElement>): 'day' | 'allday' {
+  const r = e.currentTarget.getBoundingClientRect();
+  // no layout to measure (a test's DOM): the head's bare surface is outside, its name and number inside
+  if (r.width <= 0 || r.height <= 0) return e.target === e.currentTarget ? 'allday' : 'day';
+  const nx = Math.min(1, Math.abs(e.clientX - (r.left + r.width / 2)) / (r.width / 2));
+  const y = (e.clientY - r.top) / r.height;
+  return y <= DAY_U_EDGE + (DAY_U_DEPTH - DAY_U_EDGE) * (1 - nx * nx) ? 'day' : 'allday';
+}
+
 /** The colour a task under no vision wears on the grid (the mockup's grey). */
 const NO_VISION_HEX = '#8a94a6';
 
@@ -2060,8 +2080,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * All day off in it puts the draft on the hours at 9 am, an hour long.
    */
   function openAllDayDraft(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
-    if (e.button !== 0 || drag || resize || carried.current) return;
     if (e.target !== e.currentTarget) return; // an item, the "n+" or the draft itself keeps its own click
+    draftAllDay(e, col, date);
+  }
+  /** The all-day create card for `date` (from its lane, or its head outside the U). */
+  function draftAllDay(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
+    if (e.button !== 0 || drag || resize || carried.current) return;
     settleDraft();
     const startMin = 9 * 60 - GRID_START_HOUR * 60;
     setSelectedBlockId(null);
@@ -2637,15 +2661,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 data-date={date}
                 role="button"
                 tabIndex={0}
-                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
-                // the day's name and number (and its pentagon) pick the day: the rail
-                // beside the sheet shows it; the free space either side of them is
-                // a new all-day item, as the free part of the lane under them is
-                onClick={(e) => (col >= 0 && e.target === e.currentTarget ? openAllDayDraft(e, col, date) : pickDay(date))}
-                // …and a double-click on them opens that day on its own (the Day
-                // view, paged to it); its first click has already picked it
+                // inside the U under the day's name and number (its pentagon too) a
+                // click picks the day: the rail beside the sheet shows it; the
+                // corners below the U are a new all-day item, as the lane under them is
+                onClick={(e) => (col >= 0 && headZone(e) === 'allday' ? draftAllDay(e, col, date) : pickDay(date))}
+                // …and a double-click inside the U opens that day on its own (the
+                // Day view, paged to it); its first click has already picked it
                 onDoubleClick={(e) => {
-                  if (e.target !== e.currentTarget && col >= 0 && span > 1) openDay(date);
+                  if (col >= 0 && span > 1 && headZone(e) === 'day') openDay(date);
+                }}
+                // the tooltip follows the zone under the pointer (set on the node: no re-render per move)
+                onMouseMove={(e) => {
+                  if (col < 0) return;
+                  const tip = headZone(e) === 'day' ? dayTitle : 'Click to schedule an all-day task';
+                  if (e.currentTarget.title !== tip) e.currentTarget.title = tip;
                 }}
                 onKeyDown={(e) => {
                   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -2656,7 +2685,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               >
                 {/* today's dot: left of the day's name and number, level with the gap between them */}
                 {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
-                <span className="px-cal-wd" title={dayTitle}>
+                <span className="px-cal-wd">
                   {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
                   {noteByDate.has(date) && (
@@ -2665,7 +2694,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     </span>
                   )}
                 </span>
-                <span className="px-cal-dn" title={dayTitle}> {date.slice(8)}</span>
+                <span className="px-cal-dn"> {date.slice(8)}</span>
                 <LoadPentagon load={loadOf(date)} size={12} testId={tid(`day-load-${col}`)} />
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}
