@@ -2,7 +2,7 @@
  * How the Agenda names the stretch of days it is showing.
  *
  * The header read `2026-08-16 – 2026-08-20`: precise, and nothing you take in at
- * a glance. It now says it the way a person would — `August 16–20` — with the
+ * a glance. It now says it the way a person would — `Aug 16–20`, months as MMM — with the
  * ISO pair kept as an option for anyone who wants the year spelled out.
  *
  * Every shape collapses when the range straddles nothing and opens up when it
@@ -40,10 +40,8 @@ export const DEFAULT_RANGE_FORMAT: RangeFormat = 'month-days';
 
 export const isRangeFormat = (v: string): v is RangeFormat => RANGE_FORMATS.some((o) => o.value === v);
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
+/** Three-letter month names (MMM): the header reads `Dec 14–20`. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 interface Parts {
   y: number;
@@ -75,7 +73,7 @@ export function isoWeek(iso: string): number {
   return weekNumberOf(iso, 'iso').week;
 }
 
-/** "August 16" / "August 16, 2026" — the year only when asked for. */
+/** "Aug 16" / "Aug 16, 2026" — the year only when asked for. */
 const monthDay = (p: Parts, withYear: boolean): string =>
   `${MONTHS[p.m - 1]} ${p.d}${withYear ? `, ${p.y}` : ''}`;
 

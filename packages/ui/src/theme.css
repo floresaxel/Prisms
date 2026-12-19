@@ -1189,6 +1189,8 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-days--moving { grid-template-columns: repeat(var(--px-days), calc(100% / var(--px-per))); }
 /* the date range in the page head drifts in from the side the days came from */
 .px-ag-range { display: inline-block; }
+/* the days shown ("Dec 14–20") read in the page's ink, not the faint subtitle grey */
+.px-page-sub.px-ag-range { color: var(--px-text); }
 .px-ag-week { font-variant-numeric: tabular-nums; }
 .px-ag-range--next { animation: px-ag-range-in-next 340ms cubic-bezier(.22,.8,.26,1); }
 .px-ag-range--prev { animation: px-ag-range-in-prev 340ms cubic-bezier(.22,.8,.26,1); }

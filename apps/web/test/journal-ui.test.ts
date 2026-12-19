@@ -876,7 +876,7 @@ describe('Agenda — journal integration', () => {
       render(createElement(Agenda, { ctx: CTX }));
 
       // the Week view is the ISO week holding the day: Mon 2026-11-30..Sun 2026-12-06, W49
-      expect(screen.getByTestId('week-range').textContent).toBe('November 30 – December 6');
+      expect(screen.getByTestId('week-range').textContent).toBe('Nov 30 – Dec 6');
       expect(screen.getByTestId('agenda-week').textContent).toBe('W49');
 
       // the Day view: the one day, its week
@@ -885,7 +885,7 @@ describe('Agenda — journal integration', () => {
 
       // the Month view names the month, with no week badge
       fireEvent.click(screen.getByTestId('view-month'));
-      expect(screen.getByTestId('week-range').textContent).toBe('December 2026');
+      expect(screen.getByTestId('week-range').textContent).toBe('Dec 2026');
       expect(screen.queryByTestId('agenda-week')).toBeNull();
       expect(screen.getByTestId('agenda-month')).toBeTruthy();
 

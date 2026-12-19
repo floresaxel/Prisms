@@ -28,20 +28,20 @@ const fmt = formatAgendaRange;
 
 describe('month and days — the default', () => {
   it('says the month once when the range does not leave it', () => {
-    expect(fmt('2026-08-16', '2026-08-20', 'month-days')).toBe('August 16–20');
+    expect(fmt('2026-08-16', '2026-08-20', 'month-days')).toBe('Aug 16–20');
   });
 
   it('spells both ends when the range crosses a month', () => {
-    expect(fmt('2026-08-30', '2026-09-03', 'month-days')).toBe('August 30 – September 3');
+    expect(fmt('2026-08-30', '2026-09-03', 'month-days')).toBe('Aug 30 – Sep 3');
   });
 
   it('brings the year back only when the two ends disagree about it', () => {
-    expect(fmt('2026-12-30', '2027-01-03', 'month-days')).toBe('December 30, 2026 – January 3, 2027');
+    expect(fmt('2026-12-30', '2027-01-03', 'month-days')).toBe('Dec 30, 2026 – Jan 3, 2027');
   });
 
   it('does not repeat a single day against itself', () => {
     // span 1 is an offered choice, so this is a real screen, not a curiosity.
-    expect(fmt('2026-08-16', '2026-08-16', 'month-days')).toBe('August 16');
+    expect(fmt('2026-08-16', '2026-08-16', 'month-days')).toBe('Aug 16');
   });
 
   it('is what a fresh install gets', () => {
@@ -51,15 +51,15 @@ describe('month and days — the default', () => {
 
 describe('month', () => {
   it('names the one month a range sits inside', () => {
-    expect(fmt('2026-08-16', '2026-08-20', 'month')).toBe('August');
+    expect(fmt('2026-08-16', '2026-08-20', 'month')).toBe('Aug');
   });
 
   it('names both when it does not', () => {
-    expect(fmt('2026-08-30', '2026-09-03', 'month')).toBe('August – September');
+    expect(fmt('2026-08-30', '2026-09-03', 'month')).toBe('Aug – Sep');
   });
 
   it('carries the years across a new year', () => {
-    expect(fmt('2026-12-30', '2027-01-03', 'month')).toBe('December 2026 – January 2027');
+    expect(fmt('2026-12-30', '2027-01-03', 'month')).toBe('Dec 2026 – Jan 2027');
   });
 });
 

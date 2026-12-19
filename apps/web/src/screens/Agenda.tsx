@@ -90,7 +90,7 @@ import {
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
-import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
+import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS_SHORT, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
@@ -2418,7 +2418,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         {/* The label's shape is a Settings preference; the days it names are not. */}
         {(() => {
           if (isMonth && monthFirst) {
-            const label = `${MONTHS[Number(monthFirst.slice(5, 7)) - 1]} ${monthFirst.slice(0, 4)}`;
+            const label = `${MONTHS_SHORT[Number(monthFirst.slice(5, 7)) - 1]} ${monthFirst.slice(0, 4)}`;
             return (
               <span key={label} className={`px-page-sub px-ag-range${rangeDir ? ` px-ag-range--${rangeDir}` : ''}`} data-testid="week-range">
                 {label}
