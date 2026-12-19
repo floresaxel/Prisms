@@ -277,8 +277,8 @@ export const RichJournalEditor = memo(function RichJournalEditor({
 
   return (
     <div className={wrap}>
-      {/* The toolbar rides up under the title block and is clipped off there
-          rather than unmounting. The clip is the grid; the row collapses to 0fr,
+      {/* The toolbar rides up under the title block (in the Agenda: down under the
+          writing, by CSS `order`) and is clipped off there rather than unmounting. The clip is the grid; the row collapses to 0fr,
           which is the one way to animate to a CONTENT height — the toolbar wraps
           to two rows at narrow widths, so its height is not a number we know. */}
       <div className="px-md-toolbar-clip" aria-hidden={locked || undefined}>

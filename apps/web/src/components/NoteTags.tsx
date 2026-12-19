@@ -97,7 +97,7 @@ export function NoteTags({
             className="px-jn-tag-input"
             data-testid="journal-tag-input"
             aria-label="add a tag"
-            placeholder={tags.length === 0 ? 'Add a tag…' : '+ tag'}
+            placeholder={tags.length === 0 ? 'Add tag' : '+ tag'}
             maxLength={MAX_JOURNAL_TAG_LENGTH + 1}
             list="px-jn-tag-suggestions"
             value={draft}

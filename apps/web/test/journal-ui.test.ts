@@ -779,10 +779,12 @@ describe('DayJournalPanel — editor', () => {
     expect(command('writeJournal')).toHaveBeenCalledWith({ existingId: 'j1', entryDate: '2026-06-11', content: 'start + more' });
     expect(command('writeJournal')).toHaveBeenCalledTimes(1); // exactly once — no double-write
   });
-  it('the title edit bubble is shown only on focus, with no hover border rule in theme.css', () => {
+  it('the title shows no edit bubble — not on hover, not on focus', () => {
     const css = readFileSync(resolve(__dirname, '../../../packages/ui/src/theme.css'), 'utf8');
     expect(css).not.toMatch(/\.px-jn-title:hover/);
-    expect(css).toMatch(/\.px-jn-title:focus\s*\{[^}]*border-color:/);
+    // borderless, so the global text-field focus rule has no border to colour
+    expect(css).toMatch(/\.px-jn-title\s*\{[^}]*border:\s*0;/);
+    expect(css).not.toMatch(/\.px-jn-title:focus[^{]*\{[^}]*var\(--px-focus\)/);
   });
 });
 

@@ -1853,9 +1853,12 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    own axis; aligning to the block's top edge instead left it riding above the
    text, because the block is two lines tall (title + date caption). */
 .px-jn-titlerow { display: flex; align-items: center; gap: 8px; }
-/* Only show the edit bubble outline when clicked/focused to edit — never on hover. */
-.px-jn-title { font: inherit; font-size: 15px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
-.px-jn-title:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
+/* The title is edited in place: no bubble outline or fill, not on hover and not
+   while focused either — only the caret shows it is being edited. No border at
+   all (the old 1px one is folded into the padding, so the text stays put): the
+   global text-field focus rule colours a field's border and outranks this one. */
+.px-jn-title { font: inherit; font-size: 17px; font-weight: 620; color: var(--px-text); background: none; border: 0; border-radius: 6px; padding: 3px 7px; margin: -3px 0 -3px -7px; flex: 1 1 auto; min-width: 0; }
+.px-jn-title:focus, .px-jn-title:focus-visible { outline: none; background: none; }
 .px-jn-title:disabled { color: var(--px-text); opacity: 1; cursor: default; }
 /* "Untitled" is ghost text in the empty field: light grey, a cue that
    the user is expected to write their own. */
@@ -2046,10 +2049,10 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    Only where there is a hover to bring them back: a touch screen keeps them.
    The waits keep a pointer merely crossing the card, or slipping off its edge,
    from flapping the toolbar; working the lock (`--anim`) skips the first one. */
-/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (265 -> 177), so the hidden toolbar still costs the field nothing. */
+/* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (field 139 + toolbar 28 = 167), so the hidden toolbar still costs the field nothing. */
 .px-agenda-journal .px-note-layer { padding-top: 4px; }
-.px-agenda-journal .px-jn-title { font-size: 17px; }
-.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 177px; }
+.px-agenda-journal .px-jn-title { font-size: 19px; }
+.px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 167px; }
 .px-agenda:not(.px-agenda--side) .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 139px; }
 .px-agenda-journal .px-journal-rich-wrap--locked { min-height: 0; }
 .px-agenda-journal .px-jn-field { flex: 1 0 auto; }
@@ -2062,12 +2065,24 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
   .px-agenda-journal .px-md-toolbar { transition: transform 194ms cubic-bezier(0.4, 0, 0.2, 1) 80ms, opacity 123ms ease-out 80ms; }
   .px-agenda-journal .px-journal-rich-wrap--anim :is(.px-md-toolbar-clip, .px-md-toolbar) { transition-delay: 0ms; }
   .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar-clip { grid-template-rows: 0fr; pointer-events: none; transition-delay: 200ms; }
-  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar { transform: translateY(-10px); opacity: 0; transition-delay: 200ms; }
+  .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-md-toolbar { transform: translateY(10px); opacity: 0; transition-delay: 200ms; }
   .px-agenda-journal:not(:hover, :has(:focus-visible)) .px-jn-lock { opacity: 0; transition-delay: 200ms; }
 }
 @media (prefers-reduced-motion: reduce) {
   .px-agenda-journal :is(.px-journal-rich-wrap, .px-md-toolbar-clip, .px-md-toolbar) { transition: none; }
 }
+/* In the Agenda the formatting tools sit UNDER the writing, as one quiet row:
+   they rise from the note's foot (the fold above, mirrored), never wrap — the
+   buttons share the row and shrink to fit it — and are bare glyphs with no
+   button chrome until hovered. 22px + 6px gap = the 28px the wraps hold for it. */
+.px-agenda-journal .px-md-toolbar-clip { order: 1; }
+.px-agenda-journal .px-journal-rich-wrap--locked .px-md-toolbar { transform: translateY(10px); }
+/* (the 6px gap is the buttons' margin, not the row's padding: padding on the
+   folding row would stop it collapsing to 0) */
+.px-agenda-journal .px-md-toolbar { flex-wrap: nowrap; gap: 0; }
+.px-agenda-journal .px-md-toolbar .px-btn { flex: 1 1 0; min-width: 0; max-width: 30px; height: 22px; margin-top: 6px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; color: var(--px-faint); background: none; border: 0; box-shadow: none; border-radius: 5px; }
+.px-agenda-journal .px-md-toolbar .px-btn:hover:not(:disabled) { color: var(--px-text); background: var(--px-surface-2); }
+.px-agenda-journal .px-md-toolbar .px-btn svg { width: 13px; height: 13px; }
 
 /* line-height is `.px-md`'s job (same element, later rule would win otherwise) */
 .px-journal-rich { flex: 1 1 auto; cursor: text; }
@@ -2084,12 +2099,15 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    inside the card, no date (the rail's head names the day), a quieter title,
    and a field of a few lines rather than the Journal's tall one. */
 .px-ag-rail-note .px-jn-date { display: none; }
-.px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 14.5px var(--px-font-display); }
+.px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 16.5px var(--px-font-display); }
 .px-ag-rail-note .px-agenda-journal .px-jn-title::placeholder { color: var(--px-floor); }
 .px-ag-rail-note .px-agenda-journal .px-note-layer { padding-top: 0; }
-.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 4px; }
-/* (the field's 84px + the hidden toolbar's 38px: hovering brings the tools without growing the card) */
-.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 122px; }
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 2px; }
+/* the writing starts right under the title / tag row: no paragraph margin on top
+   of the wrap's own gap (the card has no field bubble here to keep it off) */
+.px-ag-rail-note .px-md > :first-child { margin-top: 0; }
+/* (the field's 84px + the hidden toolbar's 28px: hovering brings the tools without growing the card) */
+.px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) { min-height: 112px; }
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 84px; }
 .px-ag-rail-note .px-md { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; line-height: 1.55; }
 /* Note-body type. It used to inherit the browser defaults — 16px, 1.5, and 1em
@@ -5153,8 +5171,20 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 .px-jn-tag-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: 0.6; }
 .px-jn-tag-x:hover { opacity: 1; background: rgba(0, 0, 0, 0.08); }
 .px-jn-tag-x .px-ic, .px-jn-tag-x svg { width: 10px; height: 10px; }
-.px-jn-tag-input { font: inherit; font-size: 12px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 2px 9px; width: 96px; min-width: 0; outline: none; }
-.px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); width: 130px; }
+/* The bubble hugs its text ("Add tag", then whatever is typed) rather than a
+   fixed width; it grows as a tag is typed, up to a cap. */
+.px-jn-tag-input { font: inherit; font-size: 12px; line-height: 15px; color: var(--px-text); background: none; border: 1px dashed var(--px-border-2); border-radius: 999px; padding: 1px 7px; width: auto; field-sizing: content; min-width: 3ch; max-width: 160px; outline: none; }
+.px-jn-tag-input:focus { border-style: solid; border-color: var(--px-focus); min-width: 64px; }
+@supports not (field-sizing: content) { .px-jn-tag-input { width: 64px; } .px-jn-tag-input:focus { width: 130px; } }
+/* "Add tag" waits, like the Agenda note's tools: out only while the note is
+   hovered or something in it is being typed in (`:has(:focus-visible)` — a text
+   field matches it however it was focused). It keeps its room, so nothing shifts;
+   the tags already on the note stay. Only where a hover can bring it back. */
+@media (hover: hover) {
+  .px-jn-tag-input { transition: opacity 123ms ease-out 80ms; }
+  .px-journal:not(:hover, :has(:focus-visible)) .px-jn-tag-input { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+}
+@media (prefers-reduced-motion: reduce) { .px-jn-tag-input { transition: none; } }
 .px-jn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 14px; }
 .px-jn-sel { padding: 5px 9px; font-size: 12.5px; max-width: 200px; }
 .px-jn-mh--static { cursor: default; }
