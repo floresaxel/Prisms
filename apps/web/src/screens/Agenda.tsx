@@ -1030,6 +1030,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const calRef = useRef<HTMLDivElement | null>(null);
   const [motion, startMotion] = useCalMotion(calRef);
   const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
+  /** A view to switch to once the slide to today running now has landed (see openFourDays). */
+  const [viewAfterSlide, setViewAfterSlide] = useState<AgendaView | null>(null);
 
   const [viewRef, layout] = useMeasuredLayout((w) => agendaLayout(w, span));
   const { stacked, narrow, perRow, rowCount, shownDays, side } = layout;
@@ -1216,6 +1218,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (target === pageOffset) return;
     const dir = target > pageOffset ? 1 : -1;
     setFill(null);
+    setViewAfterSlide(null);
     // the Day view's rail follows the day shown
     if (view === 'day') setSelectedDay(null);
     if (!isMonth) {
@@ -1269,6 +1272,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * days' cells and folds back into them (agendaUnfold.ts).
    */
   const chooseView = (next: AgendaView, toPage = 0) => {
+    setViewAfterSlide(null);
     if (next === view && toPage === pageOffset) return;
     setFill(null);
     const curW = viewRef.current?.clientWidth ?? 0;
@@ -1322,6 +1326,33 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // independent of the browsed week.
   const todayDate = today0;
   const railDay = selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
+
+  /**
+   * 4 days always opens on today and the three after it, the rail back on
+   * today, and the motion goes there the way the sheet moves anyway. Days that
+   * hold today grow and shrink into the four in place. Days that leave today
+   * out (another day, another week) first slide to today as the Today button
+   * does, then grow into the four. A 4 days page elsewhere just slides back.
+   */
+  const openFourDays = () => {
+    setSelectedDay(null);
+    if (view === '4day') {
+      goToPage(0);
+      return;
+    }
+    if (!isMonth && !days.includes(todayDate) && pageOffset !== 0) {
+      goToPage(0);
+      setViewAfterSlide('4day'); // after goToPage, which clears it
+      return;
+    }
+    chooseView('4day', 0);
+  };
+  useEffect(() => {
+    if (!viewAfterSlide || motion) return;
+    setViewAfterSlide(null);
+    chooseView(viewAfterSlide, 0);
+    // (once the slide to today has landed, from today's page)
+  }, [viewAfterSlide, motion]);
   const journalDay = railDay;
 
   /**
@@ -2262,7 +2293,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const plannedInView = inView.reduce((sum, d) => sum + loadOf(d).planned, 0);
   const overInView = inView.filter((d) => loadOf(d).over).length;
   const atToday = isMonth ? (monthFirst ?? '').slice(0, 7) === todayDate.slice(0, 7) : days.includes(todayDate);
-  const viewIndex = AGENDA_VIEWS.findIndex((o) => o.value === view);
+  /** The view picked: the one on show, or the one a slide to today is on its way to (the pill moves at once). */
+  const pickedView = viewAfterSlide ?? view;
+  const viewIndex = AGENDA_VIEWS.findIndex((o) => o.value === pickedView);
 
   return (
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
@@ -2314,13 +2347,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               <button
                 key={o.value}
                 type="button"
-                className={`px-ag-vseg-btn${view === o.value ? ' px-ag-vseg-btn--on' : ''}`}
+                className={`px-ag-vseg-btn${pickedView === o.value ? ' px-ag-vseg-btn--on' : ''}`}
                 data-testid={`view-${o.value}`}
-                aria-pressed={view === o.value}
-                // opens on the day the rail is showing, and the rail stays on it;
-                // 4 days opens on today and the three after it, the rail back on today
+                aria-pressed={pickedView === o.value}
+                // opens on the day the rail is showing, and the rail stays on it
+                // (4 days: on today, see openFourDays)
                 onClick={() => {
-                  const d = o.value === '4day' ? todayDate : railDay;
+                  if (o.value === '4day') {
+                    openFourDays();
+                    return;
+                  }
+                  const d = railDay;
                   chooseView(o.value, pageFor(o.value, d));
                   setSelectedDay(d === todayDate ? null : d);
                 }}
