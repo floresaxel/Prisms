@@ -2618,6 +2618,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             // three thin items at most, then how many more there are; opened, all of them
             const allDayShown = allDayOpen ? allDay : allDay.slice(0, ALL_DAY_MAX_ROWS);
             const allDayHidden = allDay.length - allDayShown.length;
+            /** What the day's name and number say on hover: its note, its load, and the double-click. */
+            const dayTitle = `${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`;
             return (
             <div
               key={date}
@@ -2629,24 +2631,32 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               data-drop-kind="allday"
             >
               <div
-                className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}`}
+                className={`px-cal-col-head${selectedDay === date ? ' px-cal-col-head--sel' : ''}${date === todayDate ? ' px-cal-col-head--today' : ''}${col >= 0 ? ' px-cal-col-head--open' : ''}`}
                 aria-current={date === todayDate ? 'date' : undefined}
                 data-testid={tid(`day-head-${col}`)}
                 data-date={date}
                 role="button"
                 tabIndex={0}
-                title={`${noteByDate.has(date) ? truncatePlain(noteByDate.get(date)!, 80) : 'Add a note for this day'}\n${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`}
-                // a click picks the day: the rail beside the sheet shows it
-                onClick={() => pickDay(date)}
-                // …and a double-click opens that day on its own (the Day view,
-                // paged to it); its first click has already picked it
-                onDoubleClick={() => {
-                  if (col >= 0 && span > 1) openDay(date);
+                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
+                // the day's name and number (and its pentagon) pick the day: the rail
+                // beside the sheet shows it; the free space either side of them is
+                // a new all-day item, as the free part of the lane under them is
+                onClick={(e) => (col >= 0 && e.target === e.currentTarget ? openAllDayDraft(e, col, date) : pickDay(date))}
+                // …and a double-click on them opens that day on its own (the Day
+                // view, paged to it); its first click has already picked it
+                onDoubleClick={(e) => {
+                  if (e.target !== e.currentTarget && col >= 0 && span > 1) openDay(date);
+                }}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    pickDay(date);
+                  }
                 }}
               >
                 {/* today's dot: left of the day's name and number, level with the gap between them */}
                 {date === todayDate && <span className="px-cal-today-dot" data-testid={tid('today-dot')} aria-label="today" role="img" />}
-                <span className="px-cal-wd">
+                <span className="px-cal-wd" title={dayTitle}>
                   {DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]}
                   {/* testid keeps the `note-dot-` name the specs already address it by. */}
                   {noteByDate.has(date) && (
@@ -2655,7 +2665,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     </span>
                   )}
                 </span>
-                <span className="px-cal-dn"> {date.slice(8)}</span>
+                <span className="px-cal-dn" title={dayTitle}> {date.slice(8)}</span>
                 <LoadPentagon load={loadOf(date)} size={12} testId={tid(`day-load-${col}`)} />
               </div>
               {/* the day's all-day items, a calendar's all-day lane */}

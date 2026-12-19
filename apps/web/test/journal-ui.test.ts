@@ -805,28 +805,39 @@ describe('Agenda — journal integration', () => {
     expect(screen.getByTestId(`journal-${today}`)).toBeTruthy();
     expect((screen.getByTestId('journal-rich') as HTMLTextAreaElement).value).toBe('has a note');
 
-    // clicking another day header swaps the rail (and its note) to that day
-    fireEvent.click(screen.getByTestId(`day-head-${other}`));
+    // clicking another day's number swaps the rail (and its note) to that day
+    fireEvent.click(screen.getByTestId(`day-head-${other}`).querySelector('.px-cal-dn')!);
     expect(screen.getByTestId(`journal-${otherDate}`)).toBeTruthy();
     expect(screen.getByTestId('agenda-rail').getAttribute('data-date')).toBe(otherDate);
+    expect(screen.queryByTestId('allday-draft')).toBeNull(); // it picked the day, nothing more
+  });
+
+  it('a click on the free space beside a day’s name and number drafts an all-day task there', () => {
+    render(createElement(Agenda, { ctx: CTX }));
+    fireEvent.click(screen.getByTestId(`day-head-${other}`)); // the header itself: the space either side
+    expect(screen.getByTestId(`allday-${other}`).querySelector('[data-testid="allday-draft"]')).toBeTruthy();
+    expect(screen.getByTestId('tb-toggle-allday').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('tb-cancel'));
+    expect(screen.queryByTestId('allday-draft')).toBeNull();
   });
 
   it('double-clicking a day header opens that day on its own: the Day view, paged to it', () => {
     render(createElement(Agenda, { ctx: CTX }));
     expect(screen.getByTestId('day-head-6')).toBeTruthy(); // a week is showing
-    const head = screen.getByTestId(`day-head-${other}`);
-    expect(head.title).toContain('Double-click to open this day on its own');
+    // the day's number (its name too) picks it, and says so
+    const num = screen.getByTestId(`day-head-${other}`).querySelector<HTMLElement>('.px-cal-dn')!;
+    expect(num.title).toContain('Double-click to open this day on its own');
 
     // a real double-click: two clicks (the first picks the day), then dblclick
-    fireEvent.click(head);
-    fireEvent.click(head);
-    fireEvent.doubleClick(head);
+    fireEvent.click(num);
+    fireEvent.click(num);
+    fireEvent.doubleClick(num);
 
     expect(screen.getByTestId('view-day').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByTestId('day-head-1')).toBeNull(); // one day only…
     expect(screen.getByTestId('day-head-0').textContent).toContain(otherDate.slice(8)); // …and it is that day
     expect(screen.getByTestId(`journal-${otherDate}`)).toBeTruthy(); // its note in the rail
-    expect(screen.getByTestId('day-head-0').title).not.toContain('Double-click'); // nothing more to open
+    expect(screen.getByTestId('day-head-0').querySelector<HTMLElement>('.px-cal-dn')!.title).not.toContain('Double-click'); // nothing more to open
 
     fireEvent.click(screen.getByTestId('view-week')); // leave the stored view as the other tests expect it
   });

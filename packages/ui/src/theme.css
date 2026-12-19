@@ -1976,6 +1976,16 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    column's own — it is the previous column's right border (or the hour gutter's)
    — so recolour that existing line rather than adding a second one beside it. */
 .px-cal-col-head--sel { color: var(--px-blue-deep); background: var(--px-blue-bg); font-weight: 620; box-shadow: inset 0 -2px 0 var(--px-blue); }
+/* the stacked header: the selected day's whole head — name, number and its all-day lane — is lit,
+   underlined at the lane's foot */
+.px-cal-days--head .px-cal-col--sel .px-cal-col-head--sel { box-shadow: none; }
+.px-cal-days--head .px-cal-col--sel .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 -2px 0 var(--px-blue); }
+.px-cal-days--head .px-cal-col--sel .px-cal-allday--open:hover { background: color-mix(in srgb, var(--px-blue) 14%, var(--px-surface)); }
+/* the day's name and number pick it; the free space either side of them (and the lane under them)
+   is a new all-day item, and tints while the pointer is on it */
+.px-cal-days--head .px-cal-wd, .px-cal-days--head .px-cal-dn { padding: 0 6px; }
+.px-cal-col-head--open:hover:not(:has(:hover)) { background: color-mix(in srgb, var(--px-blue) 5%, var(--px-surface)); }
+.px-cal-col-head--open.px-cal-col-head--sel:hover:not(:has(:hover)) { background: color-mix(in srgb, var(--px-blue) 14%, var(--px-surface)); }
 .px-cal-col--sel { border-right-color: var(--px-blue); }
 .px-cal-col:has(+ .px-cal-col--sel), .px-cal-gutter:has(+ .px-cal-days > .px-cal-col--sel:first-child), .px-cal-corner:has(+ .px-cal-days > .px-cal-col--sel:first-child) { border-right-color: var(--px-blue); }
 /* the last column has no right border (the grid's own edge stands in), so draw it */
