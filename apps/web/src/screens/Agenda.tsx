@@ -2243,14 +2243,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     // (once the grid is back)
   }, [blockOffNext, isMonth]);
 
-  /** The page a view would show `date` on: what Day · Week · Month open at. */
+  /**
+   * The page a view would show `date` on: what Day · Week · Month open at.
+   * 4 days always opens on today and the three after it, whatever day is picked.
+   */
   const pageFor = (v: AgendaView, date: string): number => {
     if (v === 'day') return daysBetween(todayDate, date);
-    // four days at a time from today (fewer, when the window holds fewer)
-    if (v === '4day') {
-      const per = agendaLayout(viewRef.current?.clientWidth ?? 0, 4).shownDays;
-      return Math.floor(daysBetween(todayDate, date) / per);
-    }
+    if (v === '4day') return 0;
     if (v === 'month') {
       const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
       return months(date) - months(todayDate);
@@ -2318,9 +2317,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 className={`px-ag-vseg-btn${view === o.value ? ' px-ag-vseg-btn--on' : ''}`}
                 data-testid={`view-${o.value}`}
                 aria-pressed={view === o.value}
-                // opens on the day the rail is showing, and the rail stays on it
+                // opens on the day the rail is showing, and the rail stays on it;
+                // 4 days opens on today and the three after it, the rail back on today
                 onClick={() => {
-                  const d = railDay;
+                  const d = o.value === '4day' ? todayDate : railDay;
                   chooseView(o.value, pageFor(o.value, d));
                   setSelectedDay(d === todayDate ? null : d);
                 }}
