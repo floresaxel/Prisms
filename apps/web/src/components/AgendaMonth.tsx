@@ -229,7 +229,10 @@ export const AgendaMonth = memo(function AgendaMonth({
       <div className="px-ag-mo-h" aria-hidden="true">
         <div className="px-ag-mo-wk">Wk</div>
         {weekdays.map((w) => (
-          <div key={w}>{w}</div>
+          // the name in its own box: the grid's weekday names glide into it and back (agendaUnfold.ts)
+          <div key={w}>
+            <span data-wd={w}>{w}</span>
+          </div>
         ))}
       </div>
       <div

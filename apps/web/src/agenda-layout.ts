@@ -92,8 +92,25 @@ export function agendaLayout(width: number, days: number): AgendaLayout {
   return { stacked, narrow, perRow, rowCount: 1, shownDays: perRow, side: !stacked };
 }
 
-/** An hour's height on the grid. The day is never squeezed to fit: it scrolls. */
+/** An hour's height on the grid before the window is measured (and in tests). The day scrolls. */
 export const HOUR_PX = 44;
+/** How many hours of the day the Day / 4 days / Week window shows at once. */
+export const HOURS_IN_VIEW = 16;
+/** However short or tall the window, an hour is no shorter than this (a 30-minute block keeps a line of text)… */
+export const MIN_HOUR_PX = 28;
+/** …and no taller than this. */
+export const MAX_HOUR_PX = 96;
+
+/**
+ * An hour's height so that `HOURS_IN_VIEW` hours fill the calendar's window
+ * (`viewport` px tall; null before it is measured): whole pixels, within
+ * `MIN_HOUR_PX`–`MAX_HOUR_PX`. A window too short for 16 hours at the least
+ * height shows fewer; the rest of the day is a scroll away either way.
+ */
+export function fitHourPx(viewport: number | null): number {
+  if (viewport === null || !(viewport > 0)) return HOUR_PX;
+  return clamp(Math.floor(viewport / HOURS_IN_VIEW), MIN_HOUR_PX, MAX_HOUR_PX);
+}
 /** The least a row's scrolling window onto the day is, however short the screen. */
 export const MIN_VIEW_PX = 220;
 

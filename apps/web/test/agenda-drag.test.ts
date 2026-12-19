@@ -273,9 +273,9 @@ describe('the item being dragged', () => {
     expect(ghost.textContent).toContain('1h');
     // the mockup's card, riding just below and right of the cursor from the
     // moment it is picked up — no first-move jump
-    expect(ghost.style.transform).toBe('translate3d(214px, 312px, 0)');
+    expect(ghost.style.transform).toBe('translate3d(206px, 306px, 0)');
     fireEvent.mouseMove(window, { clientX: 260, clientY: 340 });
-    expect(ghost.style.transform).toBe('translate3d(274px, 352px, 0)');
+    expect(ghost.style.transform).toBe('translate3d(266px, 346px, 0)');
   });
 
   it('floats in a committed block’s colours for a task row (grey is for Inbox items)', () => {
@@ -586,6 +586,22 @@ describe('moving a block that is already placed', () => {
     fireEvent.mouseMove(col(BUSY_COL), { clientY: px(10, 30) }); // an hour down
     expect(preview(BUSY_COL)!.dataset.startMin).toBe('600'); // 10am
     expect(ghostTime()).toContain('10am – 11am');
+  });
+
+  it('is held exactly where it was grabbed: by its top, its top stays under the hand', () => {
+    mount();
+    pickUp(screen.getByTestId('block-b1'), { clientY: px(9, 5) }); // 5 minutes into the 9–10 block
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(11, 5) }); // two hours down
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('660'); // 11am, not 10:30 as the middle would put it
+  });
+
+  it('…and by its foot, its foot stays under the hand', () => {
+    mount();
+    pickUp(screen.getByTestId('block-b1'), { clientY: px(9, 50) });
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(11, 50) });
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('660');
+    fireEvent.mouseMove(col(BUSY_COL), { clientY: px(9, 50) }); // back where it was grabbed
+    expect(preview(BUSY_COL)!.dataset.startMin).toBe('540'); // where it already is
   });
 
   it('commits the move to the snapped time', async () => {
