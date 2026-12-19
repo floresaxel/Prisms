@@ -1853,9 +1853,10 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    own axis; aligning to the block's top edge instead left it riding above the
    text, because the block is two lines tall (title + date caption). */
 .px-jn-titlerow { display: flex; align-items: center; gap: 8px; }
-/* Only show the edit bubble outline when clicked/focused to edit — never on hover. */
-.px-jn-title { font: inherit; font-size: 15px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
-.px-jn-title:focus { outline: none; border-color: var(--px-focus); background: var(--px-surface); }
+/* The title is edited in place: no bubble outline or fill, not on hover and not
+   while focused either — only the caret shows it is being edited. */
+.px-jn-title { font: inherit; font-size: 17px; font-weight: 620; color: var(--px-text); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin: -2px 0 -2px -6px; flex: 1 1 auto; min-width: 0; }
+.px-jn-title:focus, .px-jn-title:focus-visible { outline: none; border-color: transparent; background: none; }
 .px-jn-title:disabled { color: var(--px-text); opacity: 1; cursor: default; }
 /* "Untitled" is ghost text in the empty field: light grey, a cue that
    the user is expected to write their own. */
@@ -2048,7 +2049,7 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    from flapping the toolbar; working the lock (`--anim`) skips the first one. */
 /* The card's title sits close to its top edge and a size larger than a note's title elsewhere. An empty note is a third shorter than the 208px other screens give its field: the room is held on the wrap (265 -> 177), so the hidden toolbar still costs the field nothing. */
 .px-agenda-journal .px-note-layer { padding-top: 4px; }
-.px-agenda-journal .px-jn-title { font-size: 17px; }
+.px-agenda-journal .px-jn-title { font-size: 19px; }
 .px-agenda-journal .px-journal-rich-wrap { display: flex; flex-direction: column; min-height: 177px; }
 .px-agenda:not(.px-agenda--side) .px-agenda-journal .px-journal-rich-wrap:not(.px-journal-rich-wrap--locked) .px-jn-field { min-height: 139px; }
 .px-agenda-journal .px-journal-rich-wrap--locked { min-height: 0; }
@@ -2084,7 +2085,7 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    inside the card, no date (the rail's head names the day), a quieter title,
    and a field of a few lines rather than the Journal's tall one. */
 .px-ag-rail-note .px-jn-date { display: none; }
-.px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 14.5px var(--px-font-display); }
+.px-ag-rail-note .px-agenda-journal .px-jn-title { font: 600 16.5px var(--px-font-display); }
 .px-ag-rail-note .px-agenda-journal .px-jn-title::placeholder { color: var(--px-floor); }
 .px-ag-rail-note .px-agenda-journal .px-note-layer { padding-top: 0; }
 .px-agenda .px-ag-rail-note .px-agenda-journal .px-journal-rich-wrap { margin-top: 4px; }
