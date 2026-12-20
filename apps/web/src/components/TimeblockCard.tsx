@@ -93,6 +93,8 @@ function usePinnedBeside(
   anchor: RefObject<HTMLElement | null>,
   card: RefObject<HTMLDivElement | null>,
   placement: 'right' | 'left',
+  /** Changes when the slot moves (a draft carried to another time): the card goes with it. */
+  follow?: number,
 ): void {
   useLayoutEffect(() => {
     const place = () => {
@@ -129,7 +131,7 @@ function usePinnedBeside(
       window.removeEventListener('resize', place);
       ro?.disconnect();
     };
-  }, [anchor, card, placement]);
+  }, [anchor, card, placement, follow]);
 }
 
 /**
@@ -215,7 +217,7 @@ export function TimeblockCreateCard({
   };
 
   const anchorRef = useRef<HTMLSpanElement | null>(null);
-  usePinnedBeside(anchorRef, cardRef, placement);
+  usePinnedBeside(anchorRef, cardRef, placement, startMinOfDay);
   useExitCopy(cardRef, 'px-tb-popover--out');
 
   return (

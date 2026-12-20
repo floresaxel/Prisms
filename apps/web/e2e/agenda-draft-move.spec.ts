@@ -1,0 +1,82 @@
+/**
+ * Agenda: a new item still being named (the create card open beside it) can be
+ * dragged — to another time and to another day — keeping its length and what
+ * was typed; the card follows it, and saving makes it where it was left.
+ * Requires the live stack.
+ */
+import { expect, test, type Page } from '@playwright/test';
+
+import { dayBody, showNextWeek } from './util/agenda';
+import { goto } from './util/nav';
+
+/** Bring `hour` near the top of every calendar scroller. */
+async function showHour(page: Page, hour: number, hourPx: number): Promise<void> {
+  await page.evaluate(
+    ([h, px]) => {
+      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - 20);
+    },
+    [hour, hourPx] as const,
+  );
+}
+
+test('agenda: a draft being named can be dragged to another time and day', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.locator('input[autocomplete="name"]').fill('Draft Move');
+  await page.getByTestId('email').fill(`e2e-draft-move-${Date.now()}@prisms.test`);
+  await page.getByTestId('password').fill('e2e-password-123');
+  await page.getByTestId('submit').click();
+  await expect(page.getByTestId('sync-state')).toBeVisible();
+
+  await goto(page, 'agenda');
+  const week = await showNextWeek(page, 'America/New_York');
+  const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
+  await showHour(page, 8, hourPx);
+
+  // a one-hour draft at 9:00 on Tuesday, given a title
+  const tue = dayBody(page, week[1]!);
+  await tue.click({ position: { x: 12, y: 9 * hourPx + 2 } });
+  const draft = page.getByTestId('slot-draft');
+  const card = page.getByTestId('timeblock-create-card');
+  await expect(card).toBeVisible();
+  await expect(draft).toHaveAttribute('data-start-min', String(9 * 60));
+  await page.getByTestId('slot-draft-title').fill('Moved Draft');
+
+  // drag it down two hours: same day, same length, the card still open and filled
+  const box = (await draft.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + 10;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + hourPx, { steps: 6 });
+  await page.mouse.move(x, y + 2 * hourPx, { steps: 6 });
+  await page.mouse.up();
+  await expect(draft).toHaveAttribute('data-start-min', String(11 * 60));
+  await expect(draft).toHaveAttribute('data-end-min', String(12 * 60));
+  await expect(tue.getByTestId('slot-draft')).toHaveCount(1);
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('slot-draft-title')).toHaveValue('Moved Draft');
+
+  // then across to Wednesday, at the same time
+  const wed = dayBody(page, week[2]!);
+  const box2 = (await draft.boundingBox())!;
+  const wedBox = (await wed.boundingBox())!;
+  const y2 = box2.y + 10;
+  await page.mouse.move(box2.x + box2.width / 2, y2);
+  await page.mouse.down();
+  await page.mouse.move(wedBox.x + wedBox.width / 2, y2, { steps: 8 });
+  await page.mouse.up();
+  await expect(wed.getByTestId('slot-draft')).toHaveCount(1);
+  await expect(tue.getByTestId('slot-draft')).toHaveCount(0);
+  await expect(draft).toHaveAttribute('data-start-min', String(11 * 60));
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('slot-draft-title')).toHaveValue('Moved Draft');
+
+  // saved where it was left: Wednesday 11:00
+  await page.getByTestId('slot-draft-title').press('Enter');
+  await expect(draft).toHaveCount(0);
+  const made = wed.locator('.px-cal-block', { hasText: 'Moved Draft' });
+  await expect(made).toHaveCount(1, { timeout: 30_000 });
+  await expect(made).toHaveAttribute('data-duration-min', '60');
+  await expect(tue.locator('.px-cal-block', { hasText: 'Moved Draft' })).toHaveCount(0);
+});

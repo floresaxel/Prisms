@@ -264,6 +264,8 @@ interface DraftSlot {
   startMin: number;
   endMin: number;
   phase: 'sizing' | 'naming';
+  /** While naming: held and being carried to another time or day. */
+  moving?: boolean;
 }
 
 /**
@@ -615,6 +617,8 @@ interface HeldPreview {
 
 interface DayColActions {
   startDraft: (e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) => void;
+  /** A press on the draft being named: held, it carries it to another time or day. */
+  startDraftMove: (e: ReactMouseEvent<HTMLDivElement>) => void;
   settleDraft: () => void;
   canCarry: (block: AgendaBlock) => boolean;
   armPress: (e: ReactMouseEvent, lift: (x: number, y: number) => void) => void;
@@ -758,6 +762,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
         className="px-cal-col-body"
         data-testid={tid(`day-body-${col}`)}
         style={{ height: bodyHeight }}
+        data-draft-col={live ? col : undefined}
         title={busyTitle ? undefined : tr('Click or drag to add a task here')}
         onMouseDown={live ? (e) => actionsRef.current.startDraft(e, col, date) : undefined}
       >
@@ -977,10 +982,13 @@ const AgendaDayBody = memo(function AgendaDayBody({
         {/* a new timeblock being drawn here */}
         {draft && draftFields && (
           <div
-            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
+            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
+            title={draft.phase === 'naming' ? 'Drag to move' : undefined}
+            // being named, it can be carried to another time or day (the card follows it)
+            onMouseDown={draft.phase === 'naming' && live ? (e) => actionsRef.current.startDraftMove(e) : undefined}
             style={{
               top: (draft.startMin / 60) * hourPx,
               height: Math.max(draft.phase === 'naming' ? 32 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
@@ -2299,6 +2307,64 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [sizing, snap, hourPx]);
 
+  /** Where the draft being named was pressed, for carrying it: the minute into it under the pointer. */
+  const draftMove = useRef<{ startX: number; startY: number; grabMin: number; moved: boolean } | null>(null);
+
+  /**
+   * A press on the draft while it is being named. Held and moved, it carries the
+   * draft to another time (or another day of the week) at the minute it was
+   * grabbed, keeping its length; the create card follows and keeps what was typed.
+   * The press keeps focus in the card, whose title field saves on blur.
+   */
+  function startDraftMove(e: ReactMouseEvent<HTMLDivElement>) {
+    const d = draftRef.current;
+    if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bodyTop = e.currentTarget.parentElement?.getBoundingClientRect().top ?? 0;
+    const grabMin = ((e.clientY - bodyTop) / hourPx) * 60 - d.startMin;
+    draftMove.current = { startX: e.clientX, startY: e.clientY, grabMin, moved: false };
+    setDraft({ ...d, moving: true });
+  }
+
+  const draftMoving = draft?.moving === true;
+  useEffect(() => {
+    if (!draftMoving) return;
+    const onMove = (e: MouseEvent) => {
+      const p = draftMove.current;
+      const d = draftRef.current;
+      if (!p || !d) return;
+      if (!p.moved && Math.abs(e.clientY - p.startY) <= CLICK_SLOP && Math.abs(e.clientX - p.startX) <= CLICK_SLOP) return;
+      p.moved = true;
+      // the day under the pointer (its own day while the pointer is off the week)
+      let body: HTMLElement | null = null;
+      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-col-body[data-draft-col]')) {
+        const r = el.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX < r.right) body = el;
+      }
+      body ??= document.querySelector<HTMLElement>(`.px-cal-col-body[data-draft-col="${d.col}"]`);
+      if (!body) return;
+      const col = Number(body.dataset.draftCol);
+      const date = days[col];
+      if (date === undefined) return;
+      const len = d.endMin - d.startMin;
+      const raw = ((e.clientY - body.getBoundingClientRect().top) / hourPx) * 60 - p.grabMin;
+      const startMin = Math.max(0, Math.min(BODY_MINUTES - len, Math.round(raw / snap) * snap));
+      if (col !== d.col || startMin !== d.startMin) setDraft({ ...d, col, date, startMin, endMin: startMin + len });
+    };
+    const onUp = () => {
+      draftMove.current = null;
+      const d = draftRef.current;
+      if (d) setDraft({ ...d, moving: false });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [draftMoving, snap, hourPx, days]);
+
   /**
    * The slot the held item would snap onto right now (null while the pointer is
    * off the week): its times and any clash, shown on the floating block and the
@@ -2331,6 +2397,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const colActionsRef = useRef<DayColActions>(null as unknown as DayColActions);
   colActionsRef.current = {
     startDraft,
+    startDraftMove,
     settleDraft,
     canCarry,
     armPress,
@@ -2350,7 +2417,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         endMin: Math.min(DAY_END_MINUTES, nextEnd - GRID_START_HOUR * 60),
       });
     },
-    commitDraft: () => void commitDraft(),
+    // carried to another day, the card remounts there: the old title field's blur
+    // as it goes must not save the draft mid-move
+    commitDraft: () => {
+      if (draftRef.current?.moving) return;
+      void commitDraft();
+    },
     cancelDraft,
     onDropMove: (col, clientY, rectTop) => {
       const d = dragRef.current;
