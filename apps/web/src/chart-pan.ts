@@ -74,7 +74,7 @@ export function attachChartPan(
     const dt = Math.min(last ? now - last : 16, 64);
     last = now;
     const max = opts.max();
-    let moving = false;
+    let moving: boolean;
     const edge = edgeSpeed();
     if (press?.live) {
       moving = true;
