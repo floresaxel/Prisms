@@ -16,6 +16,9 @@
 
 type Rgba = [number, number, number, number];
 
+/** How far outside its box an element's outline may reach and still be painted. */
+const OUTLINE_SLACK = 4;
+
 /** Colours in another notation, as the browser itself draws them (see `parseColor`). */
 const COLOR_CACHE = new Map<string, Rgba | null>();
 const COLOR_CACHE_CAP = 256;
@@ -416,7 +419,9 @@ export interface PaintOptions {
  */
 export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOptions): void {
   const { ox, oy } = o;
-  const inBands = (b: DOMRect) => !o.bands || o.bands.some((band) => b.bottom >= band.top && b.top <= band.bottom);
+  // a few px of slack: an outline is drawn outside the box, so a block just past a
+  // band still reaches into it with its ring
+  const inBands = (b: DOMRect) => !o.bands || o.bands.some((band) => b.bottom + OUTLINE_SLACK >= band.top && b.top - OUTLINE_SLACK <= band.bottom);
   const sharedRange = document.createRange();
 
   // Cache getComputedStyle per element for this paint pass (shared by walk and clipOf).
@@ -573,7 +578,9 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     const x = b.left - ox;
     const y = b.top - oy;
     const r = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
-    withClip(el, () => {
+    // clipped where its parent clips it, not by its own `overflow`: that clips what is
+    // inside it, and would cut away its outline, which is drawn outside it
+    withClip(el === root || !el.parentElement ? el : el.parentElement, () => {
       c.globalAlpha = a;
       if (visible(cs.backgroundColor)) {
         c.fillStyle = cs.backgroundColor;
@@ -646,6 +653,18 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         side(w.left, cs.borderLeftColor, x, y, w.left, b.height);
         side(w.right, cs.borderRightColor, x + b.width - w.right, y, w.right, b.height);
         if (r > 0) c.restore();
+      }
+      // an outline (the Agenda's selected block): outside the border, offset as set,
+      // rounded as the browser rounds it (the element's radius grown by the gap)
+      const ow = cs.outlineStyle === 'none' ? 0 : parseFloat(cs.outlineWidth) || 0;
+      if (ow > 0 && visible(cs.outlineColor)) {
+        const off = parseFloat(cs.outlineOffset) || 0;
+        const grow = off + ow / 2;
+        c.strokeStyle = cs.outlineColor;
+        c.lineWidth = ow;
+        c.beginPath();
+        c.roundRect(x - grow, y - grow, b.width + 2 * grow, b.height + 2 * grow, r > 0 ? Math.max(0, r + grow) : 0);
+        c.stroke();
       }
       c.globalAlpha = 1;
     });
