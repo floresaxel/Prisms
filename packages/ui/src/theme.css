@@ -1676,6 +1676,9 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-draft--naming { overflow: visible; z-index: 15; cursor: grab; }
 /* a new item being named can be carried to another time or day before it is saved */
 .px-cal-draft--moving, .px-cal-draft--moving * { cursor: grabbing; }
+/* …and stretched or shortened by its bottom edge, whose grip shows on hover */
+.px-cal-draft--resizing, .px-cal-draft--resizing * { cursor: ns-resize; }
+.px-cal-draft:hover .px-cal-resize::after { opacity: 0.35; }
 .px-cal-draft--blocked {
   background-color: var(--px-surface-2);
   background-image: repeating-linear-gradient(

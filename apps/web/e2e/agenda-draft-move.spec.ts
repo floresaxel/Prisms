@@ -1,7 +1,8 @@
 /**
  * Agenda: a new item still being named (the create card open beside it) can be
  * dragged — to another time and to another day — keeping its length and what
- * was typed; the card follows it, and saving makes it where it was left.
+ * was typed; its bottom edge changes how long it is; the card follows it, and
+ * saving makes it where (and as long as) it was left.
  * Requires the live stack.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -74,11 +75,23 @@ test('agenda: a draft being named can be dragged to another time and day', async
   await expect(card).toBeVisible();
   await expect(page.getByTestId('slot-draft-title')).toHaveValue('Moved Draft');
 
-  // saved where it was left: Wednesday 9:00
+  // its bottom edge stretches it an hour: 9:00–11:00, the card still open and filled
+  const grip = page.getByTestId('slot-draft-resize');
+  const g = (await grip.boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + hourPx, { steps: 6 });
+  await page.mouse.up();
+  await expect(draft).toHaveAttribute('data-start-min', String(9 * 60));
+  await expect(draft).toHaveAttribute('data-end-min', String(11 * 60));
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('slot-draft-title')).toHaveValue('Moved Draft');
+
+  // saved where it was left: Wednesday 9:00, two hours long
   await page.getByTestId('slot-draft-title').press('Enter');
   await expect(draft).toHaveCount(0);
   const made = wed.locator('.px-cal-block', { hasText: 'Moved Draft' });
   await expect(made).toHaveCount(1, { timeout: 30_000 });
-  await expect(made).toHaveAttribute('data-duration-min', '60');
+  await expect(made).toHaveAttribute('data-duration-min', '120');
   await expect(tue.locator('.px-cal-block', { hasText: 'Moved Draft' })).toHaveCount(0);
 });

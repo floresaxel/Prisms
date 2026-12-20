@@ -266,6 +266,8 @@ interface DraftSlot {
   phase: 'sizing' | 'naming';
   /** While naming: held and being carried to another time or day. */
   moving?: boolean;
+  /** While naming: its bottom edge held, changing how long it is. */
+  resizing?: boolean;
 }
 
 /**
@@ -619,6 +621,8 @@ interface DayColActions {
   startDraft: (e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) => void;
   /** A press on the draft being named: held, it carries it to another time or day. */
   startDraftMove: (e: ReactMouseEvent<HTMLDivElement>) => void;
+  /** A press on the bottom edge of the draft being named: held, it changes its end. */
+  startDraftResize: (e: ReactMouseEvent<HTMLDivElement>) => void;
   settleDraft: () => void;
   canCarry: (block: AgendaBlock) => boolean;
   armPress: (e: ReactMouseEvent, lift: (x: number, y: number) => void) => void;
@@ -982,7 +986,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
         {/* a new timeblock being drawn here */}
         {draft && draftFields && (
           <div
-            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
+            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${draft.resizing ? ' px-cal-draft--resizing' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
@@ -1009,6 +1013,15 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 onChangeTimes={(nextStart, nextEnd) => actionsRef.current.updateDraftTimes(draft, nextStart, nextEnd)}
                 onCommit={() => actionsRef.current.commitDraft()}
                 onCancel={() => actionsRef.current.cancelDraft()}
+              />
+            )}
+            {/* being named, its bottom edge stretches or shortens it, as a placed block's does */}
+            {draft.phase === 'naming' && live && (
+              <div
+                className="px-cal-resize"
+                data-testid="slot-draft-resize"
+                title="Drag to change how long"
+                onMouseDown={(e) => actionsRef.current.startDraftResize(e)}
               />
             )}
           </div>
@@ -2365,6 +2378,45 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [draftMoving, snap, hourPx, days]);
 
+  /** The day's body top while the draft's bottom edge is held. */
+  const draftResizeTop = useRef(0);
+
+  /**
+   * A press on the bottom edge of the draft being named: held, the end follows
+   * the pointer in snap steps (never shorter than one, never past the day's
+   * last shown hour); the card's End and length follow. Focus stays in the card.
+   */
+  function startDraftResize(e: ReactMouseEvent<HTMLDivElement>) {
+    const d = draftRef.current;
+    if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
+    e.preventDefault();
+    e.stopPropagation(); // not a move of the whole draft
+    draftResizeTop.current = e.currentTarget.closest('.px-cal-col-body')?.getBoundingClientRect().top ?? 0;
+    setDraft({ ...d, resizing: true });
+  }
+
+  const draftResizing = draft?.resizing === true;
+  useEffect(() => {
+    if (!draftResizing) return;
+    const onMove = (e: MouseEvent) => {
+      const d = draftRef.current;
+      if (!d) return;
+      const raw = ((e.clientY - draftResizeTop.current) / hourPx) * 60;
+      const endMin = Math.min(BODY_MINUTES, Math.max(d.startMin + snap, Math.round(raw / snap) * snap));
+      if (endMin !== d.endMin) setDraft({ ...d, endMin });
+    };
+    const onUp = () => {
+      const d = draftRef.current;
+      if (d) setDraft({ ...d, resizing: false });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [draftResizing, snap, hourPx]);
+
   /**
    * The slot the held item would snap onto right now (null while the pointer is
    * off the week): its times and any clash, shown on the floating block and the
@@ -2398,6 +2450,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   colActionsRef.current = {
     startDraft,
     startDraftMove,
+    startDraftResize,
     settleDraft,
     canCarry,
     armPress,
