@@ -4,6 +4,8 @@ import {
   buildTreeIndex,
   IMPLICIT_DEFAULT_ROADMAP_KEY,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  PERSONAL_PROJECTS_ROADMAP_TITLE,
+  roadmapDisplayTitle,
   SYNC_ROW_DEFAULTS,
   withImplicitDefault,
   withRoadmapMilestones,
@@ -113,6 +115,18 @@ describe('Optional Roadmaps — implicit_default auto-create, reuse & shape coll
       title: 'Morning runs',
       sortOrder: expect.any(String),
     });
+  });
+
+  it('names the Personal vision\'s auto-created roadmap "Personal Projects"', async () => {
+    const v = node({ id: 'v1', node_type: 'vision', title: 'Personal', attributes: { personal: true } });
+    const createRoadmap = vi.fn(async () => 'rm-auto');
+    const commands = { createRoadmap } as unknown as PrismsCommands;
+    await ensureDirectRoadmap(buildTreeIndex([v]), commands, v.id);
+    expect(createRoadmap).toHaveBeenCalledWith(expect.objectContaining({ title: PERSONAL_PROJECTS_ROADMAP_TITLE }));
+
+    const named = (title: string) => node({ id: 'r', node_type: 'roadmap', parent_id: v.id, title, attributes: withImplicitDefault() });
+    expect(roadmapDisplayTitle(named(PERSONAL_PROJECTS_ROADMAP_TITLE))).toBe('Personal Projects');
+    expect(roadmapDisplayTitle(named(IMPLICIT_DEFAULT_ROADMAP_TITLE))).toBe('Direct projects');
   });
 
   it('reuses the existing implicit_default roadmap for subsequent direct projects under that vision', async () => {

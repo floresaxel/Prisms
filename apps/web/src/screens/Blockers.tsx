@@ -10,6 +10,7 @@ import { usePersistedText } from '../drafts';
 import { asEpochMillis, type Instant } from '@prisms/core';
 import { useBlockedTasks, useBlockers, useCommands, useIsHydrated, type CommandContext } from '@prisms/ui';
 import { tr } from '../terms';
+import { Select } from '../components/Select';
 
 const FACTS = [
   { fact: 'weather.precip_prob', label: 'weather: rain probability', op: 'gt', value: '0.6' },
@@ -51,9 +52,9 @@ export function Blockers({ ctx }: { ctx: CommandContext }) {
           <input className="px-input" data-testid="blocker-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Blocked: rain forecast" />
         </label>
         <label className="px-field">Condition
-          <select className="px-select" data-testid="blocker-fact" value={factIdx} onChange={(e) => { setFactIdx(Number(e.target.value)); setValue(FACTS[Number(e.target.value)]!.value); }}>
+          <Select className="px-select" data-testid="blocker-fact" value={factIdx} onChange={(e) => { setFactIdx(Number(e.target.value)); setValue(FACTS[Number(e.target.value)]!.value); }}>
             {FACTS.map((f, i) => <option key={f.fact} value={i}>{f.label} ({f.op})</option>)}
-          </select>
+          </Select>
         </label>
         <label className="px-field">Value
           <input className="px-input" data-testid="blocker-value" value={value} onChange={(e) => setValue(e.target.value)} />

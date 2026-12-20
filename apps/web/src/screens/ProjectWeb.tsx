@@ -67,6 +67,7 @@ import {
   type WebModel,
 } from '../project-web';
 import { tr } from '../terms';
+import { Select } from '../components/Select';
 
 export interface ProjectWebProps {
   ctx: CommandContext;
@@ -832,7 +833,7 @@ export function ProjectWeb({
               onChange={(e) => setNewTaskTitle(e.target.value)}
             />
             {model.outcomes.length > 0 && (
-              <select
+              <Select
                 className="px-web-select"
                 aria-label={tr('Assign task to outcome')}
                 data-testid="web-new-task-outcome"
@@ -845,7 +846,7 @@ export function ProjectWeb({
                     {o.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
             <button type="submit" className="px-btn px-btn--sm" data-testid="web-new-task-submit">
               {tr('Add task')}
@@ -1459,7 +1460,7 @@ export function ProjectWeb({
                         >
                           {t.title}
                         </button>
-                        <select
+                        <Select
                           className="px-web-select compact"
                           aria-label={`Assign ${t.title}${tr(' to outcome')}`}
                           data-testid={`web-unlinked-assign-${t.id}`}
@@ -1474,7 +1475,7 @@ export function ProjectWeb({
                               {o.name}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </li>
                     ))}
                   </ul>
@@ -1488,7 +1489,7 @@ export function ProjectWeb({
                 </div>
                 {model.tasks.length >= 2 && (
                   <form className="px-web-blocker-form" onSubmit={onInspAddBlocker} data-testid="web-blocker-form">
-                    <select
+                    <Select
                       className="px-web-select"
                       aria-label={tr('Blocker task')}
                       data-testid="web-blocker-pred"
@@ -1501,9 +1502,9 @@ export function ProjectWeb({
                           {t.title}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <span className="px-web-blocker-arrow-txt">blocks</span>
-                    <select
+                    <Select
                       className="px-web-select"
                       aria-label={tr('Blocked task')}
                       data-testid="web-blocker-succ"
@@ -1518,7 +1519,7 @@ export function ProjectWeb({
                             {t.title}
                           </option>
                         ))}
-                    </select>
+                    </Select>
                     <button
                       type="submit"
                       className="px-btn px-btn--sm"

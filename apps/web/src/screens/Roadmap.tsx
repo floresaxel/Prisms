@@ -29,6 +29,7 @@ import {
   defaultRoadmapTerm,
   descendantsOf,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  roadmapDisplayTitle,
   initialSortOrder,
   isArchivedRoadmap,
   isExpiredRoadmap,
@@ -82,12 +83,13 @@ import { useProjectsPortfolio } from '../use-projects-portfolio';
 import { useTodayDate } from '../use-today-date';
 import { useStepsByTask } from '../task-steps';
 import { tr } from '../terms';
+import { Select } from '../components/Select';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
 const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 /** What a roadmap is called on the canvas: a vision's direct projects have no name of their own. */
-const nameOf = (r: Node) => (isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title);
+const nameOf = (r: Node) => roadmapDisplayTitle(r);
 
 /** Next sibling key for a fractional-index insert at the end of `parentId`. */
 function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
@@ -317,13 +319,13 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
                 />
                 <label className="px-scope">
                   <VisionMark hex={solid(visionColorOf(tree.byId.get(formVision)))} />
-                  <select data-testid="rm-roadmap-vision" value={formVision} onChange={(e) => setCreatingIn(e.target.value)}>
+                  <Select data-testid="rm-roadmap-vision" value={formVision} onChange={(e) => setCreatingIn(e.target.value)}>
                     {visions.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.title}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <button
                   className="px-btn px-btn--primary"
@@ -1023,7 +1025,7 @@ function RoadmapDialog({
         </label>
         <label className="px-scope">
           <VisionMark hex={solid(color)} />
-          <select
+          <Select
             id="rm-d-vision"
             data-testid="rm-dialog-vision"
             value={visionId}
@@ -1039,7 +1041,7 @@ function RoadmapDialog({
                 {v.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <div className="px-vd-field" style={{ marginBottom: 0 }}>

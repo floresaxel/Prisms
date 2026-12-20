@@ -20,6 +20,7 @@ import { toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { useVisionHex } from '../vision-colour';
 import { DayLogFooter } from './DayLogFooter';
 import { tr } from '../terms';
+import { Select } from './Select';
 
 function withCurrent(options: DayLogRef[], current: DayLogRef | null): DayLogRef[] {
   return current && !options.some((o) => o.id === current.id) ? [...options, current] : options;
@@ -60,7 +61,7 @@ export function DayLogSection({
       {(projects.length > 0 || visions.length > 0 || active) && (
         <div className="px-daylog-filter" data-testid="daylog-filter" role="group" aria-label="Filter the day log">
           <span className="px-daylog-filter-lbl">Show</span>
-          <select
+          <Select
             className="px-select px-daylog-sel"
             data-testid="daylog-filter-vision"
             aria-label={tr('filter by vision')}
@@ -71,8 +72,8 @@ export function DayLogSection({
             {visions.map((v) => (
               <option key={v.id} value={v.id}>{v.title || '(untitled)'}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             className="px-select px-daylog-sel"
             data-testid="daylog-filter-project"
             aria-label={tr('filter by project')}
@@ -83,7 +84,7 @@ export function DayLogSection({
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.title || '(untitled)'}</option>
             ))}
-          </select>
+          </Select>
           {active && (
             <button
               type="button"

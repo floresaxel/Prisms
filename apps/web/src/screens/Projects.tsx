@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   asEpochMillis,
   childrenOf,
+  currentRoadmapOf,
   initialSortOrder,
   isArchivedRoadmap,
   roadmapArchivedAt,
@@ -211,8 +212,9 @@ export function Projects({
   );
   const openProjects = useMemo(() => portfolio.projects.filter((p) => p.standing !== 'done'), [portfolio.projects]);
 
+  // With a vision picked in the filter, a new project goes to that vision's current roadmap.
   const openCreate = (roadmapId?: string | null) => {
-    setDefaultRoadmapId(roadmapId ?? null);
+    setDefaultRoadmapId(roadmapId ?? (visionFilter ? (currentRoadmapOf(tree, visionFilter)?.id ?? null) : null));
     setCreating(true);
   };
 

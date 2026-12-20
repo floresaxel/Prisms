@@ -15,6 +15,7 @@ import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@pri
 
 import { breakTakenText } from '../break';
 import { tr } from '../terms';
+import { Select } from './Select';
 
 const QUICK_DURATIONS = [
   { label: '15m', minutes: 15 },
@@ -297,7 +298,7 @@ export function TimeblockCreateCard({
       {fields.isTask && availableTasks.length > 0 && (
         <label className="px-tb-field">
           <span className="px-tb-lbl">{tr('Or schedule existing task')}</span>
-          <select
+          <Select
             className="px-select px-tb-select"
             data-testid="tb-existing-task"
             value={fields.linkedTaskId ?? ''}
@@ -316,7 +317,7 @@ export function TimeblockCreateCard({
                 {t.task.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
 
@@ -682,7 +683,7 @@ export function TimeblockEditCard({
       {pickingTask && !isTask && (
         <label className="px-tb-field">
           <span className="px-tb-lbl">{tr('Link to a task')}</span>
-          <select
+          <Select
             className="px-select px-tb-select"
             data-testid="tb-task-picker"
             defaultValue=""
@@ -699,7 +700,7 @@ export function TimeblockEditCard({
                 {t.task.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
 
