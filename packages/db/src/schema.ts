@@ -807,6 +807,8 @@ export const user_settings = pgTable(
     journal_day_log: boolean('journal_day_log').notNull().default(true),
     /** "Use this device's timezone" (migration 0022): the account's zone follows the device's. */
     timezone_follow_device: boolean('timezone_follow_device').notNull().default(true),
+    /** Reserved hours (migration 0031): [{start, end}] minutes from local midnight; NULL = the default (20:00 → 08:00). */
+    reserved_hours: jsonb('reserved_hours').$type<NonNullable<UserSettings['reserved_hours']>>(),
     updated_at: timestamptz('updated_at').notNull(),
   },
   (t) => [

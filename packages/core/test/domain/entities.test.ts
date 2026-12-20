@@ -201,6 +201,7 @@ const validRows: { [K in EntityTable]: unknown } = {
     weather_location: { lat: 28.36, lon: -80.7, label: 'Merritt Island, FL' },
     journal_day_log: true,
     timezone_follow_device: true,
+    reserved_hours: [{ start: 1200, end: 480 }],
     updated_at: T1,
   },
 };

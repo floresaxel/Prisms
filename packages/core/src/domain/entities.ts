@@ -496,6 +496,21 @@ export const weatherLocationSchema = z.strictObject({
 });
 export type WeatherLocation = z.infer<typeof weatherLocationSchema>;
 
+/**
+ * One stretch of reserved hours (migration 0031), as minutes from local
+ * midnight. `end <= start` runs overnight (20:00 → 08:00 is start 1200, end 480).
+ */
+export const reservedRangeSchema = z
+  .strictObject({
+    start: z.number().int().min(0).max(1439),
+    end: z.number().int().min(0).max(1440),
+  })
+  .refine((r) => r.start !== r.end, { message: 'a reserved range needs a length' });
+export type ReservedRange = z.infer<typeof reservedRangeSchema>;
+/** The hours work is kept out of, every day; at most a dozen stretches. */
+export const reservedHoursSchema = z.array(reservedRangeSchema).max(12);
+export type ReservedHours = z.infer<typeof reservedHoursSchema>;
+
 /** Note: user_id is the PK; no id/created_at/deleted_at (§6.0). */
 export const userSettingsSchema = z.strictObject({
   user_id: uuidSchema,
@@ -511,6 +526,8 @@ export const userSettingsSchema = z.strictObject({
    * device's (web device-timezone.ts). Off = keep the zone picked by hand. DDL default true.
    */
   timezone_follow_device: z.boolean(),
+  /** Reserved hours (migration 0031): kept free of scheduled work. null = DEFAULT_RESERVED_HOURS. */
+  reserved_hours: reservedHoursSchema.nullable(),
   updated_at: isoDateTimeSchema,
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;
