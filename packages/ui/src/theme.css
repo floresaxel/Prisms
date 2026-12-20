@@ -3879,6 +3879,14 @@ button.px-hb-hk:disabled { cursor: default; }
   .px-hb-kind-ring { width: 100%; height: calc((100% - 16px) / 3); transform: translateY(calc((100% + 8px) * var(--at))); }
 }
 @media (prefers-reduced-motion: reduce) { .px-hb-sheet { transition: none; } }
+/* the consistency card grows and shrinks: its height glides to its content's (set by
+   GlideCard), the map's cells, gaps and labels ease to their new size */
+.px-hb-cons-card { box-sizing: content-box; overflow: clip; }
+@media (prefers-reduced-motion: no-preference) {
+  .px-hb-cons-card { transition: height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .px-hr-cell:not(.px-hr-legend > *), .px-hr-days > span, .px-hr-months > span { transition: width 0.24s cubic-bezier(0.2, 0.7, 0.2, 1), height 0.24s cubic-bezier(0.2, 0.7, 0.2, 1), line-height 0.24s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.16s ease, box-shadow 0.16s ease; }
+  .px-hr-grid, .px-hr-col, .px-hr-months, .px-hr-days { transition: gap 0.24s cubic-bezier(0.2, 0.7, 0.2, 1); }
+}
 
 /* automations — rule cards with flow pills + toggle */
 .px-rule { display: flex; gap: 12px; padding: 13px 16px; align-items: flex-start; }
