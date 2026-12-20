@@ -2351,10 +2351,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (carried.current) return;
     selectBlock(b.id);
   };
+  /** A month day's items. Breaks stay off the month: they are a record of time taken, shown in the day and week only. */
   const monthDayOf = useCallback(
     (date: string): MonthDay => ({
       allDay: allDayByDate.get(date) ?? EMPTY_BLOCKS,
-      timed: (blocksByDate.get(date) ?? EMPTY_BLOCKS).filter((b) => !b.superseded).sort((a, b) => a.startsAt - b.startsAt),
+      timed: (blocksByDate.get(date) ?? EMPTY_BLOCKS)
+        .filter((b) => !b.superseded && b.blockKind !== 'break')
+        .sort((a, b) => a.startsAt - b.startsAt),
     }),
     [allDayByDate, blocksByDate],
   );
