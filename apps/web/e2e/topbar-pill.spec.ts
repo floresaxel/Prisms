@@ -154,8 +154,14 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
   // ── disappears: shrinks back up into the top edge once the last timer stops ──
   await page.getByTestId('timer-clock-out').click();
   await expect(page.getByTestId('review-later')).toBeVisible();
-  done = sample(page, 1000);
   await page.getByTestId('review-later').click();
+  // the pill only goes once the SECOND timer's review is answered. Wait for it to
+  // be the one on screen (the first is gone once "Later for all" is: that shows
+  // only while two are queued): pressed while the first was still being
+  // finished, the second Later was ignored and the pill stayed. Then sample from
+  // just before that click, so a slow runner can't spend the window on clicks.
+  await expect(page.getByRole('button', { name: 'Later for all' })).toHaveCount(0);
+  done = sample(page, 1500);
   await page.getByTestId('review-later').click(); // the second timer's review
   s = await done();
   const gone = s.filter((x) => x.h > 0);

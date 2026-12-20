@@ -25,7 +25,7 @@
  * plus the review's review-focus / review-completed / review-save (from D7), and
  * review-break, break-minutes, break-start, break-prompt(-countdown|-resume|-end).
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { asEpochMillis, MAX_OPEN_TIMERS } from '@prisms/core';
 import { Ic, Modal, useCommands, useNodeTree, useRunningTimers, type CommandContext, type RunningTimer } from '@prisms/ui';
@@ -238,17 +238,30 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   /** Stop a timer the review was holding open, at the moment Clock out was pressed. */
   const stopHeld = useCallback((t: ReviewTarget) => (t.endedAt === null ? Promise.resolve() : commands.clockOut(t.entryId, t.endedAt)), [commands]);
 
+  /**
+   * The review being finished, while its writes are in flight. A second press in
+   * that moment (a double click on Review later) still sees the same review on
+   * screen: it used to stop that timer again and then drop the NEXT review from
+   * the queue unanswered, leaving its timer running. Now it is ignored.
+   */
+  const finishing = useRef(false);
   /** Save / Later stop the timer (if still running) and take the next review; Cancel leaves it running. */
   async function finishReview(action: 'save' | 'later' | 'cancel') {
     const head = reviews[0];
-    if (!head) return;
-    if (action !== 'cancel') await stopHeld(head);
-    if (action === 'save') await commands.review({ entryId: head.entryId, focusFactor: focus, completedSession: completed, taskId: head.taskId });
+    if (!head || finishing.current) return;
+    finishing.current = true;
+    try {
+      if (action !== 'cancel') await stopHeld(head);
+      if (action === 'save') await commands.review({ entryId: head.entryId, focusFactor: focus, completedSession: completed, taskId: head.taskId });
+    } finally {
+      finishing.current = false;
+    }
     setFocus(1.0);
     setCompleted(false);
     setBreakPicker(false);
     setFooterSwapped(false);
-    setReviews((q) => q.slice(1));
+    // take off the review that was finished, not whichever is first by now
+    setReviews((q) => q.filter((r) => r.entryId !== head.entryId));
   }
 
   async function laterForAll() {

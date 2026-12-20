@@ -1,0 +1,72 @@
+// @vitest-environment jsdom
+/**
+ * The session review after clocking out of two timers: a second press of
+ * Review later while the first one's clock-out is still being written must not
+ * skip the next review (it used to drop it unanswered and leave its timer running).
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const timers = [
+  { entry: { id: 'e1', task_id: 't1', started_at: '2026-12-20T08:00:00.000Z' }, task: { id: 't1', title: 'Answer email' } },
+  { entry: { id: 'e2', task_id: 't2', started_at: '2026-12-20T08:05:00.000Z' }, task: { id: 't2', title: 'Write the report' } },
+];
+/** Each clock-out waits until the test lets it finish. */
+const pending: (() => void)[] = [];
+const clockOut = vi.fn(() => new Promise<void>((resolve) => pending.push(resolve)));
+
+vi.mock('@prisms/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@prisms/ui')>();
+  const { buildTreeIndex } = await import('@prisms/core');
+  const tree = buildTreeIndex([]);
+  return {
+    ...actual,
+    useCommands: () => ({ clockOut, review: vi.fn(async () => undefined), clockIn: vi.fn(async () => undefined), logBreak: vi.fn(async () => undefined) }),
+    useNodeTree: () => tree,
+    useRunningTimers: () => ({ timers, splitWays: timers.length }),
+    // the dialog as plain markup: its own motion is not this test's business
+    Modal: ({ open, title, actions, children }: { open: boolean; title: string; actions?: ReactNode; children: ReactNode }) =>
+      open ? createElement('div', { role: 'dialog', 'aria-label': title }, children, actions) : null,
+  };
+});
+
+import { TimersProvider, useTimers } from '../src/components/Timers';
+
+function ClockOutBoth() {
+  const { clockOut: out } = useTimers();
+  return createElement('button', { 'data-testid': 'out', onClick: () => void out(timers as never) }, 'Clock out');
+}
+
+afterEach(() => {
+  cleanup();
+  clockOut.mockClear();
+  pending.length = 0;
+});
+
+describe('Review later, pressed twice while the first clock-out is written', () => {
+  it('finishes the first review once and leaves the second on screen', async () => {
+    render(createElement(TimersProvider, { ctx: { userId: 'u1', deviceId: 'd1' } }, createElement(ClockOutBoth)));
+    await act(async () => fireEvent.click(screen.getByTestId('out')));
+    expect(screen.getByRole('dialog').textContent).toContain('Answer email');
+
+    // the double click: the second lands while the first clock-out is still pending
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('review-later'));
+      fireEvent.click(screen.getByTestId('review-later'));
+    });
+    expect(clockOut).toHaveBeenCalledTimes(1);
+    expect(clockOut).toHaveBeenLastCalledWith('e1', expect.any(String));
+
+    await act(async () => pending.shift()!());
+    // the second review is still asked for, its timer not stopped behind the user's back
+    expect(screen.getByRole('dialog').textContent).toContain('Write the report');
+    expect(clockOut).toHaveBeenCalledTimes(1);
+
+    // answering it stops that timer and closes the review
+    await act(async () => fireEvent.click(screen.getByTestId('review-later')));
+    expect(clockOut).toHaveBeenLastCalledWith('e2', expect.any(String));
+    await act(async () => pending.shift()!());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
