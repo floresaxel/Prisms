@@ -3,7 +3,7 @@
  * the picture the WebGL glass refracts (complete-glass.ts: a checked-off row;
  * glass-edges.ts: the ends of a scrolling list).
  *
- * Drawn: backgrounds and outlines (rounded where the element is; a border on
+ * Drawn: backgrounds, linear-gradient ones included, and outlines (rounded where the element is; a border on
  * some sides only is drawn side by side), text where the browser laid it out
  * (clipped where an ancestor clips it, ellipsised where it is, a wrapped line
  * word by word), SVG icons and images. Not drawn: form fields' values, canvases.
@@ -112,6 +112,172 @@ export function insetBands(shadow: string): InsetBand[] {
     out.push({ color, x, y });
   }
   return out;
+}
+
+/** A computed `linear-gradient(…)` / `repeating-linear-gradient(…)`, read for painting. */
+export interface LinearGradient {
+  repeating: boolean;
+  /** CSS angle in degrees: 0 points up, 90 right. */
+  angle: number;
+  /** Each stop's colour and where it sits, in px when `px` is set, else as a share (0–1) of the gradient line; null = spread evenly. */
+  stops: { color: string; at: number | null; px: boolean }[];
+}
+
+/** Split on the commas at the top level of `s` (not those inside rgb(…)). */
+function topLevelParts(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(s.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(s.slice(from));
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+const SIDE_ANGLE: Record<string, number> = { top: 0, right: 90, bottom: 180, left: 270, 'top right': 45, 'right top': 45, 'bottom right': 135, 'right bottom': 135, 'bottom left': 225, 'left bottom': 225, 'top left': 315, 'left top': 315 };
+
+/**
+ * The linear gradients in a computed `background-image` (the first layer
+ * listed is the topmost) — the Agenda's blocked-time stripes are one. Radial
+ * and conic ones, and anything not read, are left out.
+ */
+export function linearGradients(image: string): LinearGradient[] {
+  if (!image || image === 'none' || !image.includes('linear-gradient')) return [];
+  const out: LinearGradient[] = [];
+  for (const layer of topLevelParts(image)) {
+    const m = layer.match(/^(repeating-)?linear-gradient\((.*)\)$/s);
+    if (!m) continue;
+    const args = topLevelParts(m[2]!);
+    let angle = 180;
+    const first = args[0] ?? '';
+    const deg = first.match(/^(-?[\d.]+)(deg|turn|rad|grad)$/);
+    if (deg) {
+      const v = parseFloat(deg[1]!);
+      angle = deg[2] === 'turn' ? v * 360 : deg[2] === 'rad' ? (v * 180) / Math.PI : deg[2] === 'grad' ? v * 0.9 : v;
+      args.shift();
+    } else if (first.startsWith('to ')) {
+      const a = SIDE_ANGLE[first.slice(3).trim()];
+      if (a === undefined) continue;
+      angle = a;
+      args.shift();
+    }
+    const stops: LinearGradient['stops'] = [];
+    for (const arg of args) {
+      // a colour then up to two positions ("red 10px 20px" is two stops)
+      const cm = arg.match(/^((?:[a-z-]+\([^)]*\))|#[0-9a-f]{3,8}|[a-z]+)\s*(.*)$/i);
+      if (!cm) continue;
+      const color = cm[1]!;
+      const pos = cm[2]!.trim().split(/\s+/).filter(Boolean);
+      if (pos.length === 0) stops.push({ color, at: null, px: false });
+      for (const p of pos.slice(0, 2)) {
+        if (p.endsWith('%')) stops.push({ color, at: parseFloat(p) / 100, px: false });
+        else if (p.endsWith('px')) stops.push({ color, at: parseFloat(p), px: true });
+        else stops.push({ color, at: null, px: false });
+      }
+    }
+    if (stops.length >= 2) out.push({ repeating: !!m[1], angle, stops });
+  }
+  return out;
+}
+
+/**
+ * Fill the box (x, y, w, h) with gradient `g` as the browser lays it out over
+ * a tile of `tw` × `th` that starts at (tx, ty) and repeats: the gradient line
+ * runs through the tile's centre at the gradient's angle, as long as the tile
+ * is across at that angle. The caller clips to where it shows.
+ */
+export function fillLinearGradient(c: CanvasRenderingContext2D, g: LinearGradient, x: number, y: number, w: number, h: number, tx: number, ty: number, tw: number, th: number): void {
+  if (!(tw > 0 && th > 0 && w > 0 && h > 0)) return;
+  const rad = (g.angle * Math.PI) / 180;
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  const len = Math.abs(tw * dx) + Math.abs(th * dy);
+  if (!(len > 0)) return;
+  // every stop as px along the line, positions filled in and never going back (as CSS does)
+  const n = g.stops.length;
+  const pos: (number | null)[] = g.stops.map((s) => (s.at === null ? null : s.px ? s.at : s.at * len));
+  if (pos[0] === null) pos[0] = 0;
+  if (pos[n - 1] === null) pos[n - 1] = g.repeating ? Math.max(0, ...pos.filter((p): p is number => p !== null)) : len;
+  for (let i = 1; i < n; i++) {
+    if (pos[i] !== null) {
+      pos[i] = Math.max(pos[i]!, pos[i - 1]!);
+      continue;
+    }
+    let j = i;
+    while (pos[j] === null) j++;
+    const from = pos[i - 1]!;
+    const to = Math.max(from, pos[j]!);
+    for (let k = i; k < j; k++) pos[k] = from + ((to - from) * (k - i + 1)) / (j - i + 1);
+  }
+  const at = pos as number[];
+  // a repeating one: its stops copied along the whole line, back to before it starts
+  let stops = g.stops.map((s, i) => ({ color: s.color, at: at[i]! }));
+  if (g.repeating) {
+    const p0 = at[0]!;
+    const period = at[n - 1]! - p0;
+    if (!(period > 0.5)) return;
+    const reps: { color: string; at: number }[] = [];
+    for (let k = Math.floor(-p0 / period) - 1; p0 + k * period <= len + period; k++) {
+      for (const s of stops) reps.push({ color: s.color, at: s.at + k * period });
+    }
+    stops = reps;
+  }
+  const lo = Math.min(0, stops[0]!.at);
+  const hi = Math.max(len, stops[stops.length - 1]!.at);
+  const span = hi - lo;
+  if (!(span > 0)) return;
+  // drawn once on one tile's own canvas, then repeated over the box
+  const draw = (cx: CanvasRenderingContext2D, ox0: number, oy0: number) => {
+    const sx = ox0 + tw / 2 - (dx * len) / 2;
+    const sy = oy0 + th / 2 - (dy * len) / 2;
+    const lg = cx.createLinearGradient(sx + dx * lo, sy + dy * lo, sx + dx * hi, sy + dy * hi);
+    for (const s of stops) {
+      try {
+        lg.addColorStop(Math.min(1, Math.max(0, (s.at - lo) / span)), s.color);
+      } catch {
+        return false; // a colour the canvas won't take
+      }
+    }
+    cx.fillStyle = lg;
+    return true;
+  };
+  const tiles = tw >= w && th >= h && tx <= x && ty <= y;
+  if (tiles) {
+    if (draw(c, tx, ty)) c.fillRect(x, y, w, h);
+    return;
+  }
+  const dpr = Math.max(1, c.getTransform().a);
+  const tile = document.createElement('canvas');
+  tile.width = Math.max(1, Math.round(tw * dpr));
+  tile.height = Math.max(1, Math.round(th * dpr));
+  const t = tile.getContext('2d');
+  if (!t) return;
+  t.setTransform(tile.width / tw, 0, 0, tile.height / th, 0, 0);
+  if (!draw(t, 0, 0)) return;
+  t.fillRect(0, 0, tw, th);
+  const pat = c.createPattern(tile, 'repeat');
+  if (!pat) return;
+  pat.setTransform(new DOMMatrix([tw / tile.width, 0, 0, th / tile.height, tx, ty]));
+  c.fillStyle = pat;
+  c.fillRect(x, y, w, h);
+}
+
+/** A computed `background-size` read against a box of `w` × `h`: the tile's size (the whole box for `auto`). */
+function tileSize(size: string, w: number, h: number): [number, number] {
+  const first = topLevelParts(size)[0] ?? 'auto';
+  if (first === 'cover' || first === 'contain') return [w, h];
+  const [a = 'auto', b = 'auto'] = first.split(/\s+/);
+  const read = (v: string, whole: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * whole : v.endsWith('px') ? parseFloat(v) : NaN);
+  const tw = read(a, w);
+  const th = read(b, h);
+  return [Number.isFinite(tw) ? tw : w, Number.isFinite(th) ? th : Number.isFinite(tw) ? tw : h];
 }
 
 /** The colour `el` actually sits on: its own background, else the nearest one behind it. */
@@ -350,6 +516,59 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     c.globalAlpha = 1;
   };
 
+  /** `cs`'s linear-gradient layers over the box (x, y, w, h) rounded by `r`, tiled from the area (px, py, pw, ph). */
+  const gradients = (cs: CSSStyleDeclaration, x: number, y: number, w: number, h: number, r: number, px: number, py: number, pw: number, ph: number) => {
+    const layers = linearGradients(cs.backgroundImage);
+    if (layers.length === 0 || !(w > 0 && h > 0)) return;
+    const [tw, th] = tileSize(cs.backgroundSize, pw, ph);
+    c.save();
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.clip();
+    // the first layer listed is on top: drawn last
+    for (let i = layers.length - 1; i >= 0; i--) fillLinearGradient(c, layers[i]!, x, y, w, h, px, py, tw, th);
+    c.restore();
+  };
+
+  /**
+   * An element's `::before`, for one that asks for it (`--px-glass-before: paint`):
+   * a positioned layer with a gradient background (the Agenda's drifting stripes
+   * where a dragged task does not fit), drawn where its offsets and transform put it.
+   */
+  const before = (el: Element, b: DOMRect, a: number) => {
+    const ps = getComputedStyle(el, '::before');
+    if (ps.display === 'none' || ps.content === 'none' || ps.content === 'normal') return;
+    if (ps.position !== 'absolute' || linearGradients(ps.backgroundImage).length === 0) return;
+    const es = styleOf(el);
+    // offsets are from the inside of el's border
+    const bl = parseFloat(es.borderLeftWidth) || 0;
+    const bt = parseFloat(es.borderTopWidth) || 0;
+    const iw = b.width - bl - (parseFloat(es.borderRightWidth) || 0);
+    const ih = b.height - bt - (parseFloat(es.borderBottomWidth) || 0);
+    const off = (v: string) => (v.endsWith('px') ? parseFloat(v) : NaN);
+    const left = off(ps.left);
+    const right = off(ps.right);
+    const top = off(ps.top);
+    const bottom = off(ps.bottom);
+    const pw = Number.isFinite(left) && Number.isFinite(right) ? iw - left - right : parseFloat(ps.width);
+    const ph = Number.isFinite(top) && Number.isFinite(bottom) ? ih - top - bottom : parseFloat(ps.height);
+    if (!(pw > 0 && ph > 0)) return;
+    let px = b.left - ox + bl + (Number.isFinite(left) ? left : iw - right - pw);
+    let py = b.top - oy + bt + (Number.isFinite(top) ? top : ih - bottom - ph);
+    // a running translate (the drift) moves it: read where it is this frame
+    if (ps.transform && ps.transform !== 'none') {
+      const m = new DOMMatrixReadOnly(ps.transform);
+      px += m.e;
+      py += m.f;
+    }
+    withClip(el, () => {
+      c.globalAlpha = a * (parseFloat(ps.opacity) || 0);
+      const r = Math.min(parseFloat(ps.borderTopLeftRadius) || 0, pw / 2, ph / 2);
+      gradients(ps, px, py, pw, ph, r, px, py, pw, ph);
+      c.globalAlpha = 1;
+    });
+  };
+
   const box = (el: Element, cs: CSSStyleDeclaration, b: DOMRect, a: number) => {
     const x = b.left - ox;
     const y = b.top - oy;
@@ -368,6 +587,9 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         bottom: cs.borderBottomStyle === 'none' ? 0 : parseFloat(cs.borderBottomWidth) || 0,
         left: cs.borderLeftStyle === 'none' ? 0 : parseFloat(cs.borderLeftWidth) || 0,
       };
+      // gradient backgrounds (a blocked-off block's stripes), over the whole box
+      // inside its rounding, tiled from the inside of its border as the browser does
+      gradients(cs, x, y, b.width, b.height, r, x + w.left, y + w.top, b.width - w.left - w.right, b.height - w.top - w.bottom);
       // hard inset shadows (a card's coloured edge), as the browser draws them:
       // the inside of the border, less that same rounded shape moved by the
       // offset — so the band wraps round the corners as a thin crescent rather
@@ -459,6 +681,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
           return;
         }
         box(el, cs, b, a);
+        if (cs.getPropertyValue('--px-glass-before').trim() === 'paint') before(el, b, a);
       }
     }
     for (const child of el.childNodes) {
