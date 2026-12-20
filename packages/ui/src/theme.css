@@ -761,25 +761,25 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-pent--over .px-ag-pent-fill { fill: var(--px-amber); }
 .px-ag-pent--off .px-ag-pent-line { stroke: var(--px-slate); stroke-dasharray: 0.28 0.2; }
 
-/* now · next (today only): the ink card; the calm one when nothing is left */
+/* now · next (today only): the blue card; the calm one when nothing is left */
 .px-ag-nowc {
   border-radius: 14px; padding: 12px 14px; min-width: 0;
-  background: var(--px-ink); color: #fff;
+  background: var(--px-accent); color: #fff;
   display: flex; flex-direction: column; gap: 8px;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 30px -12px rgba(16, 24, 40, 0.22);
 }
-.px-ag-nowc-k { display: flex; align-items: center; gap: 7px; font: 600 10px var(--px-font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: #9fb0c8; }
+.px-ag-nowc-k { display: flex; align-items: center; gap: 7px; font: 600 10px var(--px-font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: #d3defc; }
 .px-ag-nowc-k .px-ic { width: 12px; height: 12px; }
 .px-ag-nowc-t { font: 600 15px/1.3 var(--px-font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-ag-nowc-m { font-size: 12px; color: #b8c3d4; font-variant-numeric: tabular-nums; }
-.px-ag-nowc-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-.px-ag-nowc-bar i { display: block; height: 100%; border-radius: 2px; background: #7fa4ff; }
+.px-ag-nowc-m { font-size: 12px; color: #e3eaff; font-variant-numeric: tabular-nums; }
+.px-ag-nowc-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.24); overflow: hidden; }
+.px-ag-nowc-bar i { display: block; height: 100%; border-radius: 2px; background: #fff; }
 /* (.px-btn comes later in this file: both classes, so these win) */
 .px-btn.px-ag-nowc-btn {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 8px;
-  font-size: 12.5px; font-weight: 500; background: rgba(255, 255, 255, 0.12); border-color: transparent; color: #fff;
+  font-size: 12.5px; font-weight: 500; background: rgba(255, 255, 255, 0.16); border-color: transparent; color: #fff;
 }
-.px-btn.px-ag-nowc-btn:hover { background: rgba(255, 255, 255, 0.2); border-color: transparent; color: #fff; }
+.px-btn.px-ag-nowc-btn:hover { background: rgba(255, 255, 255, 0.26); border-color: transparent; color: #fff; }
 .px-ag-nowc-btn .px-ic { width: 13px; height: 13px; }
 .px-ag-nowc--calm { background: var(--px-surface); color: var(--px-ink); border: 1px solid var(--px-border); box-shadow: none; }
 .px-ag-nowc--calm .px-ag-nowc-k { color: var(--px-faint); }
