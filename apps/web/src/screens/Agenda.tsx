@@ -90,6 +90,7 @@ import {
 import { PageActions, PageHead } from '../components/PageHead';
 
 import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS_SHORT, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
+import { edgeScrollDelta } from '../agenda-edge-scroll';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
@@ -1727,11 +1728,58 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const ghostRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!drag) return;
+    /**
+     * Near the top or bottom of the hours, the card scrolls them (agenda-edge-scroll.ts),
+     * one step a frame for as long as it stays there. Each step replays the pointer
+     * where it is, so the outline and the card's time follow the hours moving under it.
+     */
+    let pointer: { x: number; y: number } | null = null;
+    let raf = 0;
+    let last = 0;
+    let carry = 0; // the part of a pixel not scrolled yet: slow speeds still move
+    const tick = (now: number) => {
+      raf = 0;
+      const p = pointer;
+      if (!p) return;
+      const dt = last ? Math.min(now - last, 50) : 16;
+      last = now;
+      const list = [...calSync.all].find((el) => {
+        const r = el.getBoundingClientRect();
+        return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+      });
+      const r = list?.getBoundingClientRect();
+      const g = ghostRef.current?.getBoundingClientRect();
+      const d = list && r ? edgeScrollDelta({ top: r.top, bottom: r.bottom }, p.y, g ? { top: g.top, bottom: g.bottom } : { top: p.y, bottom: p.y }, dt) : 0;
+      if (!list || d === 0) {
+        last = 0;
+        carry = 0;
+        return;
+      }
+      carry += d;
+      const step = Math.trunc(carry);
+      if (step !== 0) {
+        carry -= step;
+        const before = list.scrollTop;
+        list.scrollTop = before + step;
+        if (list.scrollTop === before) {
+          // at the end of the day: nothing more to show
+          last = 0;
+          carry = 0;
+          return;
+        }
+        calSync.touched = true; // the hours are where the user took them now
+        // the hours moved under a still pointer: say where it is again
+        document.elementFromPoint?.(p.x, p.y)?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, buttons: 1 }));
+      }
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
       if (el) el.style.transform = ghostAt(e.clientX, e.clientY);
       const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop-day]');
       setOverDay(over ? `${over.dataset.dropKind}:${over.dataset.dropDay}` : null);
+      pointer = { x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(tick);
     };
     // Escape puts it back where it was: nothing moves
     const onKey = (e: KeyboardEvent) => {
@@ -1744,12 +1792,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('keydown', onKey);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       document.body.classList.remove('px-carrying');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('keydown', onKey);
       setOverDay(null);
     };
-  }, [drag]);
+  }, [drag, calSync]);
 
   /**
    * The hours work may land in, over the DISPLAYED days (pre-merged once so
