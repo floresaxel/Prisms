@@ -14,7 +14,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RoadmapFlow, type FlowActions } from '../src/components/RoadmapFlow';
-import { FLOW_LAYOUT_KEY } from '../src/roadmap-flow';
+import { FLOW_LAYOUT_KEY, FLOW_ZOOM_KEY } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
 
 import { installMemoryStorage } from './util/memory-storage';
@@ -363,6 +363,36 @@ describe('Structured (the default)', () => {
     fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true });
     await flush();
     expect(panel().dataset.kind).toBe('none');
+  });
+
+  it('shares the same zoom level between Structured and Free flow, and remembers it', () => {
+    setup({ renderView: () => createElement('div', { 'data-testid': 'other-view' }) });
+    // Zoom in Structured, then switch to Free flow: same zoom
+    fireEvent.keyDown(document.body, { key: '=' });
+    const zoomedIn = screen.getByTestId('rm-zoom-level').textContent;
+    expect(zoomedIn).not.toBe('100%');
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe(zoomedIn);
+
+    // Zoom out twice in Free flow, then switch back to Structured: same zoom
+    fireEvent.keyDown(document.body, { key: '-' });
+    fireEvent.keyDown(document.body, { key: '-' });
+    const zoomedOut = screen.getByTestId('rm-zoom-level').textContent;
+    expect(zoomedOut).toBe('90%');
+    fireEvent.click(screen.getByTestId('rf-layout-structured'));
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe(zoomedOut);
+    expect(localStorage.getItem(FLOW_ZOOM_KEY)).toBe('0.9');
+
+    // Switching to another view (Order) keeps its own zoom, while Flow remembers 90%
+    fireEvent.click(screen.getByRole('radio', { name: 'Order' }));
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe('100%');
+    fireEvent.click(screen.getByRole('radio', { name: 'Flow' }));
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe('90%');
+
+    // Remount restores the shared Flow zoom setting
+    cleanup();
+    setup();
+    expect(screen.getByTestId('rm-zoom-level').textContent).toBe('90%');
   });
 });
 

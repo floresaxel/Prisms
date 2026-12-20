@@ -106,6 +106,7 @@ import {
   PROJECT_SIZES,
   reaches,
   readFlowLayout,
+  readFlowZoom,
   readOutcomes,
   S,
   snap,
@@ -114,6 +115,7 @@ import {
   withExtras,
   withOutcomes,
   writeFlowLayout,
+  writeFlowZoom,
   type Box,
   type DecisionLine,
   type DoorState,
@@ -143,7 +145,7 @@ import { useTabSwap } from './tabSwap';
 import { useOpenness } from './useOpenness';
 import { useOpenSet } from './useOpenSet';
 import { VisionMark } from './VisionMark';
-import { edgePan, useZoomPan } from './zoomPan';
+import { clampZoom, edgePan, useZoomPan } from './zoomPan';
 import { ZoomStage } from './ZoomStage';
 import { tr } from '../terms';
 
@@ -457,9 +459,9 @@ export function RoadmapFlow({
   const [progOpen, setProgOpen] = useState(false);
   /** Which island's popover is open (only ever one). */
   const [pop, setPop] = useState<Pop | null>(null);
-  /** Each view keeps its own zoom (Flow's two layouts too); 100% until changed. */
-  const [zooms, setZooms] = useState<Readonly<Record<string, number>>>({});
-  const zoomKey = view === 'flow' ? `flow-${layout}` : view;
+  /** Each view keeps its own zoom; Flow's Structured and Free flow layouts share one, remembered across sessions. */
+  const [zooms, setZooms] = useState<Readonly<Record<string, number>>>(() => ({ flow: readFlowZoom(clampZoom) }));
+  const zoomKey = view;
   const zoom = zooms[zoomKey] ?? 1;
   const [drag, setDrag] = useState<Drag | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -541,7 +543,10 @@ export function RoadmapFlow({
     viewport: view === 'flow' ? scrollRef : otherVpRef,
     board: view === 'flow' ? boardRef : otherBoardRef,
     zoom,
-    setZoom: (z) => setZooms((m) => (m[zoomKey] === z ? m : { ...m, [zoomKey]: z })),
+    setZoom: (z) => {
+      if (zoomKey === 'flow') writeFlowZoom(z);
+      setZooms((m) => (m[zoomKey] === z ? m : { ...m, [zoomKey]: z }));
+    },
     canPanFrom: (t) =>
       view !== 'flow'
         ? true
@@ -1423,8 +1428,8 @@ export function RoadmapFlow({
   // Switching Structured <-> Free flow moves every card from where it was to where the other
   // layout puts it, easing its size too (340ms, ease-out cubic), and redraws each link from the
   // moving cards every frame; the vision glides with them. What only one layout has (lanes and
-  // outcome cards, or groups) is simply there. Both ends are measured on screen, so each layout
-  // keeping its own zoom and scroll never shows as a jump.
+  // outcome cards, or groups) is simply there. Both ends are measured on screen, so switching
+  // layouts with different scroll positions never shows as a jump.
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const glideSvg = useRef<SVGSVGElement | null>(null);
