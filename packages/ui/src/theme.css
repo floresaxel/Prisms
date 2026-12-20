@@ -3701,7 +3701,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-hb-hk { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; }
 /* checked off on a later day: a small asterisk at the pentagon's top right */
 .px-hb-hk { position: relative; }
-.px-hb-late { position: absolute; top: 1px; left: calc(50% + 5px); font: 700 11px/1 var(--px-font); color: var(--px-text); pointer-events: none; }
+.px-hb-late { position: absolute; top: 3px; left: calc(50% + 3.5px); font: 700 11px/1 var(--px-font); color: var(--px-faint); pointer-events: none; }
 button.px-hb-hk { cursor: pointer; }
 button.px-hb-hk:hover:not(:disabled) { background: var(--px-surface-2); }
 button.px-hb-hk:disabled { cursor: default; }
