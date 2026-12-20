@@ -5,7 +5,7 @@
  *
  * Every change saves automatically as soon as it is picked or committed — there
  * is no Save button. Account settings (`day_reset_hour`, `timezone`,
- * `timezone_follow_device`) write commands (`settings.update` / `timezone.change`,
+ * `timezone_follow_device`, `reserved_hours`) write commands (`settings.update` / `timezone.change`,
  * inserting on the first write when `hasRow` is false); per-device preferences
  * write to localStorage and update mounted readers immediately.
  */
@@ -15,6 +15,7 @@ import { usePowerSync } from '@powersync/react';
 import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/core';
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
+import { ReservedHoursField } from '../components/ReservedHoursField';
 
 import { DEFAULT_VIEW, viewDays } from '../agenda-layout';
 import { formatAgendaRange, RANGE_FORMATS, setRangeFormatPref, useRangeFormatPref } from '../agenda-range';
@@ -253,6 +254,26 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                <div className="px-set-row" data-testid="settings-row-reserved">
+                  <div className="px-set-lbl">
+                    <b>Reserved hours</b>
+                    <span>
+                      {tr('Hours kept free of scheduled work, every day. The Agenda stripes them while you drag a task, and suggestions never land in them. A stretch that ends before it starts runs overnight.')}
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <ReservedHoursField
+                      value={settings.reservedHours}
+                      isDefault={!settings.reservedHoursSet}
+                      timeFormat={timeFormat}
+                      onSave={async (next) => {
+                        await commands.updateSettings({ reserved_hours: next });
+                        flashSaved();
+                      }}
+                    />
                   </div>
                 </div>
 

@@ -237,7 +237,22 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
     expect(toUserSettings({ timezone_follow_device: 0 }).timezone_follow_device).toBe(false);
     expect(toUserSettings({ timezone_follow_device: 1 }).timezone_follow_device).toBe(true);
     expect(toUserSettings({}).timezone_follow_device).toBe(true);
-  });  it('changeTimezone → timezone.change; the overlay records the change AND moves the account zone', async () => {
+  });
+  it('updateSettings carries reserved hours to the server and the overlay (JSON); null goes back to the default', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const hours = [{ start: 1320, end: 420 }, { start: 720, end: 780 }];
+    await api.updateSettings({ reserved_hours: hours });
+    expect(commands[0]).toMatchObject({ name: 'settings.update', payload: { reserved_hours: hours } });
+    expect(effects[0]).toMatchObject({ table: 'user_settings', row_id: ctx.userId, fields: { reserved_hours: JSON.stringify(hours) } });
+    await api.updateSettings({ reserved_hours: null });
+    expect(commands[1]).toMatchObject({ name: 'settings.update', payload: { reserved_hours: null } });
+    // read back: the synced JSON, and null for absent or anything that is not a valid list
+    expect(toUserSettings({ reserved_hours: JSON.stringify(hours) }).reserved_hours).toEqual(hours);
+    expect(toUserSettings({}).reserved_hours).toBeNull();
+    expect(toUserSettings({ reserved_hours: '[{"start":5,"end":5}]' }).reserved_hours).toBeNull();
+  });
+  it('changeTimezone → timezone.change; the overlay records the change AND moves the account zone', async () => {
     const { store, commands, effects } = captureStore();
     const id = await createCommands(store, ctx, deps()).changeTimezone({ from: 'America/New_York', to: 'Asia/Tokyo', cause: 'device', at: '2026-06-28T10:00:00.000Z' });
     expect(commands[0]).toMatchObject({

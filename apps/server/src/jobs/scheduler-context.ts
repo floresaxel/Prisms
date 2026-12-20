@@ -4,19 +4,19 @@
  * their dependency edges, committed blocks as obstacles, active-sprint
  * membership (an optimize soft signal), and the user's timezone.
  *
- * There is no window-config table in §6.0, so a sensible default daytime
- * window is used until one exists.
+ * Work windows are the hours the user has not reserved (user_settings.reserved_hours,
+ * default 20:00 → 08:00, i.e. an 08:00–20:00 day).
  */
 import {
   asEpochMillis,
   bucketDate,
-  DEFAULT_WINDOWS,
   type CommittedBlock,
   type EdgeType,
   type SchedulableTask,
   type SchedulerDependency,
   type SchedulerInput,
   type SchedulerMode,
+  windowsFromReserved,
 } from '@prisms/core';
 import { edges, nodes, schedule_blocks, sprint_memberships, sprints, user_settings } from '@prisms/db';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -25,7 +25,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 // DEFAULT_WINDOWS now lives in @prisms/core (shared with the client agenda).
 export { DEFAULT_WINDOWS } from '@prisms/core';
 
-const DEFAULT_SETTINGS = { day_reset_hour: 4, timezone: 'America/New_York' };
+const DEFAULT_SETTINGS = { day_reset_hour: 4, timezone: 'America/New_York', reserved_hours: null };
 
 export interface SchedulerContextOptions {
   now: number;
@@ -97,7 +97,8 @@ export async function loadSchedulerInput(
   return {
     tasks,
     committed,
-    windows: DEFAULT_WINDOWS,
+    // where work may land: every hour the user has not reserved (Settings › Reserved hours)
+    windows: windowsFromReserved(settings.reserved_hours),
     timezone: settings.timezone,
     horizon: { from: asEpochMillis(options.now), to: asEpochMillis(options.now + horizonDays * 86_400_000) },
     mode: options.mode,

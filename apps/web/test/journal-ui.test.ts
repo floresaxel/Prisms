@@ -62,7 +62,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     // here, so these cases stay about the editor — the footer has its own suite
     // (test/daylog-ui.test.ts).
     useDayLog: () => state.dayLog,
-    useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: false }),
+    useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: false, reservedHours: [], reservedHoursSet: false }),
   };
 });
 

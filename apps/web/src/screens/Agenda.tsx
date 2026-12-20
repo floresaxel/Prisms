@@ -61,6 +61,7 @@ import {
   initialSortOrder,
   isoToEpochMillis,
   localInstant,
+  reservedSpans,
   sortOrderBetween,
   validWindowsFor,
   type BlockKind,
@@ -80,6 +81,7 @@ import {
   useNodeTree,
   useRunningTimers,
   useTagCatalog,
+  useUserSettings,
   type AgendaBlock,
   type AgendaEntry,
   type AgendaTask,
@@ -1120,6 +1122,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [timers, now],
   );
   const tz = agenda.input.timezone;
+  /** Reserved hours (Settings), shaded in the hours column: the same stretches every day. */
+  const { reservedHours } = useUserSettings();
+  const reservedBands = useMemo(() => reservedSpans(reservedHours), [reservedHours]);
   const selectedBlock = agenda.blocks.find((b) => b.id === selectedBlockId) ?? null;
 
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -2917,6 +2922,16 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <CalScroll height={viewportPx} hourPx={hourPx} sync={calSync} spanChange={motion?.kind === 'size'} testId={`cal-scroll-${r}`}>
           <div className="px-cal-body-row">
           <div className="px-cal-gutter" style={{ height: bodyHeight }}>
+            {/* reserved hours, a light grey under the labels */}
+            {reservedBands.map((s) => (
+              <div
+                key={s.start}
+                className="px-cal-gutter-reserved"
+                data-testid={`gutter-reserved-${s.start}`}
+                title={tr('Reserved hours (Settings)')}
+                style={{ top: ((s.start - GRID_START_HOUR * 60) / 60) * hourPx, height: ((s.end - s.start) / 60) * hourPx }}
+              />
+            ))}
             {/* from 1am: midnight's label would sit on the very top edge */}
             {GUTTER_HOURS.map((i) => (
               <div key={i} className="px-cal-hour-label" style={{ top: (i + 1) * hourPx }}>{fmtHour(GRID_START_HOUR + i + 1, clockFormat)}</div>

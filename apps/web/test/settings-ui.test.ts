@@ -20,6 +20,8 @@ const settingsState = {
   weatherLocation: null,
   journalDayLog: true,
   timezoneFollowDevice: false,
+  reservedHours: [{ start: 1200, end: 480 }] as { start: number; end: number }[],
+  reservedHoursSet: false,
 };
 
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
@@ -58,6 +60,8 @@ beforeEach(() => {
   settingsState.dayResetHour = 4;
   settingsState.timezone = 'America/New_York';
   settingsState.timezoneFollowDevice = false;
+  settingsState.reservedHours = [{ start: 1200, end: 480 }];
+  settingsState.reservedHoursSet = false;
   commandFns.clear();
 });
 
@@ -253,6 +257,43 @@ describe('Settings screen — Week format & Country preset bundle', () => {
     // Change it back -> snaps back to United States
     fireEvent.change(weekSelect, { target: { value: 'us' } });
     expect(countrySelect.value).toBe('us');
+  });
+});
+
+describe('Settings — reserved hours', () => {
+  it('shows the default 8 PM – 8 AM, saves an added stretch, refuses one whose ends meet, and resets', async () => {
+    setTimeFormatPref('24h');
+    settingsState.reservedHours = [{ start: 1200, end: 480 }];
+    render(createElement(Settings, { ctx: CTX }));
+
+    expect((screen.getByTestId('reserved-0-start') as HTMLSelectElement).value).toBe('1200');
+    expect((screen.getByTestId('reserved-0-end') as HTMLSelectElement).value).toBe('480');
+    expect(screen.getByTestId('settings-reserved-open').textContent).toBe('Work is scheduled 08:00 – 20:00.');
+    // the default is showing: nothing to reset to
+    expect(screen.queryByTestId('reserved-reset')).toBeNull();
+
+    // Add offers a lunch hour (noon is open), saved as the whole list
+    await act(async () => fireEvent.click(screen.getByTestId('reserved-add')));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1200, end: 480 }, { start: 720, end: 780 }] });
+    expect(screen.getByTestId('settings-reserved-open').textContent).toBe('Work is scheduled 08:00 – 12:00, 13:00 – 20:00.');
+
+    // a stretch whose ends meet is not saved
+    command('updateSettings').mockClear();
+    await act(async () => fireEvent.change(screen.getByTestId('reserved-1-end'), { target: { value: '720' } }));
+    expect(command('updateSettings')).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-reserved-error')).toBeTruthy();
+
+    // removing a stretch saves what is left
+    await act(async () => fireEvent.click(screen.getByTestId('reserved-1-remove')));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1200, end: 480 }] });
+  });
+
+  it('offers Reset once the user has set their own, which saves null', async () => {
+    settingsState.reservedHours = [{ start: 1320, end: 420 }];
+    settingsState.reservedHoursSet = true;
+    render(createElement(Settings, { ctx: CTX }));
+    await act(async () => fireEvent.click(screen.getByTestId('reserved-reset')));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: null });
   });
 });
 

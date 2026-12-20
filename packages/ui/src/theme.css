@@ -1202,6 +1202,9 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 @keyframes px-ag-range-in-prev { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .px-ag-range--next, .px-ag-range--prev { animation: none; } }
 .px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); }
+/* Reserved hours (Settings › Reserved hours): a light grey band in the hours
+   column, under the hour labels (drawn before them) */
+.px-cal-gutter-reserved { position: absolute; left: 0; right: 0; background: rgba(100, 110, 125, 0.08); }
 /* A row of the calendar: the day headers on top, fixed, then the whole day
    under them in a window of its own that scrolls (CalScroll in Agenda.tsx) —
    no scroll bar, the list's glass (or fade and blur) at the end with more of
@@ -3918,6 +3921,13 @@ button.px-hb-hk:disabled { cursor: default; }
 .px-set-ctl .px-select, .px-set-ctl .px-input { width: 100%; max-width: 340px; }
 .px-set-ctl--narrow .px-select { width: auto; min-width: 132px; }
 .px-set-hint { margin-top: 6px; font-size: 12px; color: var(--px-faint); line-height: 1.45; }
+/* Settings › Reserved hours: one from–to row per stretch, then Add / Reset */
+.px-reserved { display: flex; flex-direction: column; gap: 6px; }
+.px-reserved-row { display: flex; align-items: center; gap: 8px; }
+.px-reserved-row .px-select { width: auto; min-width: 104px; }
+.px-reserved-tag { font-size: 11px; color: var(--px-faint); border: 1px solid var(--px-border); border-radius: 999px; padding: 1px 7px; }
+.px-reserved-none { font-size: 12.5px; }
+.px-reserved-foot { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
 .px-set-saved {
   margin-left: auto; align-self: center;
   display: inline-flex; align-items: center; gap: 4px;

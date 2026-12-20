@@ -369,6 +369,8 @@ const user_settings = new Table({
   journal_day_log: column.integer,
   // "Use this device's timezone" (0022): 0/1, ABSENT means ON (the DDL default).
   timezone_follow_device: column.integer,
+  // Reserved hours (0031): JSON [{start, end}] minutes; ABSENT/null means the default (20:00 → 08:00).
+  reserved_hours: column.text,
   updated_at: column.text,
 });
 

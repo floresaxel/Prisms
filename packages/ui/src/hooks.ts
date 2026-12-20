@@ -39,7 +39,7 @@ import {
   criticalPath,
   DEFAULT_JOURNAL_DAY_LOG,
   DEFAULT_TIMEZONE_FOLLOW_DEVICE,
-  DEFAULT_WINDOWS,
+  DEFAULT_RESERVED_HOURS,
   descendantsOf,
   evaluateBlockerRules,
   expandWindows,
@@ -95,6 +95,8 @@ import {
   type TaskStep,
   type TimeEntry,
   type TreeIndex,
+  type ReservedRange,
+  windowsFromReserved,
 } from '@prisms/core';
 
 import { createCommands, type CommandContext } from './powersync/commands';
@@ -1130,17 +1132,21 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
     return { tasks: schedulable, tasksById: byId, allTasks: all, todo: unplaced };
   }, [tree, edgeRows, sprintRows, membershipRows, mappedScheduleBlocks, today]);
 
+  // where work may land: every hour not reserved (Settings › Reserved hours)
+  const { reservedHours } = useUserSettings();
+  const windows = useMemo(() => windowsFromReserved(reservedHours), [reservedHours]);
+
   return useMemo(() => {
     const input: SchedulerInput = {
       tasks,
       committed,
-      windows: DEFAULT_WINDOWS,
+      windows,
       timezone: ctx.timezone,
       horizon: { from: now, to: asEpochMillis(now + horizonDays * 86_400_000) },
       mode: 'greedy',
     };
     return { input, tasksById, blocks, entries, todo, allTasks };
-  }, [tasks, committed, ctx.timezone, now, horizonDays, tasksById, blocks, entries, todo, allTasks]);
+  }, [tasks, committed, windows, ctx.timezone, now, horizonDays, tasksById, blocks, entries, todo, allTasks]);
 }
 
 export interface HabitView {
@@ -1993,6 +1999,10 @@ export interface UserSettingsView {
   journalDayLog: boolean;
   /** "Use this device's timezone": the account's zone follows the device's. Opt-OUT. */
   timezoneFollowDevice: boolean;
+  /** Reserved hours: kept free of scheduled work (the Agenda stripes them). The default until set. */
+  reservedHours: readonly ReservedRange[];
+  /** True once the user has set their own (false: the default is showing). */
+  reservedHoursSet: boolean;
 }
 
 /** User settings row, with architecture defaults when a fresh account has not synced one yet. */
@@ -2007,6 +2017,8 @@ export function useUserSettings(): UserSettingsView {
       weatherLocation: row?.weather_location ?? null,
       journalDayLog: row?.journal_day_log ?? DEFAULT_JOURNAL_DAY_LOG,
       timezoneFollowDevice: row?.timezone_follow_device ?? DEFAULT_TIMEZONE_FOLLOW_DEVICE,
+      reservedHours: row?.reserved_hours ?? DEFAULT_RESERVED_HOURS,
+      reservedHoursSet: (row?.reserved_hours ?? null) !== null,
     };
   }, [rows.user_settings]);
 }

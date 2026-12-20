@@ -6,6 +6,7 @@
 import { addDays } from '../time/dates';
 import { bucketDate, localInstant } from '../time/bucket';
 import type { Instant } from '../time/instant';
+import type { ReservedRange } from '../domain/entities';
 
 import type { Interval, NamedWindow } from './types';
 
@@ -19,6 +20,50 @@ export interface ConcreteWindow extends Interval {
  * (optimize, past-due) so both agree on where work may land.
  */
 export const DEFAULT_WINDOWS: readonly NamedWindow[] = [{ id: 'day', startMinute: 8 * 60, endMinute: 20 * 60 }];
+
+/**
+ * Reserved hours as they stand until the user sets their own: 20:00 → 08:00,
+ * the exact complement of DEFAULT_WINDOWS.
+ */
+export const DEFAULT_RESERVED_HOURS: readonly ReservedRange[] = [{ start: 20 * 60, end: 8 * 60 }];
+
+/** Each reserved range as one or two same-day stretches [start, end) of minutes, merged and sorted. */
+export function reservedSpans(reserved: readonly ReservedRange[]): { start: number; end: number }[] {
+  const raw: { start: number; end: number }[] = [];
+  for (const r of reserved) {
+    if (r.start === r.end) continue;
+    if (r.end > r.start) raw.push({ start: r.start, end: r.end });
+    else {
+      // overnight: to midnight, then from midnight
+      raw.push({ start: r.start, end: 1440 });
+      if (r.end > 0) raw.push({ start: 0, end: r.end });
+    }
+  }
+  raw.sort((a, b) => a.start - b.start);
+  const out: { start: number; end: number }[] = [];
+  for (const s of raw) {
+    const last = out[out.length - 1];
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+/**
+ * The hours work may land in: every minute of the day that is not reserved.
+ * Nothing reserved is the whole day; everything reserved is no window at all.
+ */
+export function windowsFromReserved(reserved: readonly ReservedRange[] | null | undefined): NamedWindow[] {
+  const spans = reservedSpans(reserved ?? DEFAULT_RESERVED_HOURS);
+  const out: NamedWindow[] = [];
+  let at = 0;
+  for (const s of spans) {
+    if (s.start > at) out.push({ id: `free-${at}`, startMinute: at, endMinute: s.start });
+    at = Math.max(at, s.end);
+  }
+  if (at < 1440) out.push({ id: `free-${at}`, startMinute: at, endMinute: 1440 });
+  return out;
+}
 
 /** Ascending by start, then windowId — stable for determinism. */
 export function expandWindows(

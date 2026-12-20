@@ -8,7 +8,7 @@
 import { z } from 'zod';
 
 // single source of truth: the same shape user_settings.weather_location uses
-import { weatherLocationSchema } from '../domain/entities';
+import { reservedHoursSchema, weatherLocationSchema } from '../domain/entities';
 
 export const settingsUpdateSchema = z
   .strictObject({
@@ -20,6 +20,8 @@ export const settingsUpdateSchema = z
     journal_day_log: z.boolean().optional(),
     /** "Use this device's timezone": the account's zone follows the device's. */
     timezone_follow_device: z.boolean().optional(),
+    /** Reserved hours: the whole list, replacing the last (null = back to the default). */
+    reserved_hours: reservedHoursSchema.nullable().optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0, {
     message: 'settings.update requires at least one field',

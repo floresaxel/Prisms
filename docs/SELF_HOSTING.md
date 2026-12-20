@@ -150,6 +150,12 @@ PowerSync**, or a change made on one device never reaches the others' day logs. 
 adds `user_settings.timezone_follow_device` ("Use this device's timezone", default on) — a column on an
 already-published table, so no publication change.
 
+**Reserved hours (migration 0031).** Adds `user_settings.reserved_hours jsonb` (NULL = the
+default, 20:00 → 08:00, which leaves the same 08:00–20:00 working day as before). No publication
+change, but the bootstrap stream's explicit `user_settings` column list in
+`packages/db/sync-streams.yaml` now names `reserved_hours`: **restart PowerSync** after this
+upgrade lands so it picks up the new query, or the setting saves but never reaches other devices.
+
 **Journal day log (migration 0012).** The generated "Day log" footer adds **no
 table**, so — unlike 0010 and 0011 — its migration
 (`packages/db/migrations/0012_journal_day_log.sql`) makes **no publication
