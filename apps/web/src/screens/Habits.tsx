@@ -7,7 +7,7 @@
  * its room from the page; New opens the composer. Every value is computed live
  * in core from local facts, so a running timer fills its card as it goes.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { asEpochMillis, type Instant, type IsoDate } from '@prisms/core';
 import { Ic, Modal, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
@@ -50,6 +50,45 @@ function useNow(): Instant {
     };
   }, [running]);
   return now;
+}
+
+/**
+ * A card whose height follows its content's with a glide (the CSS transition on its
+ * class), so it grows and shrinks instead of jumping: a range switch, a picked habit,
+ * a window that narrows until "Worth a look" drops below the map. The first height
+ * lands without one.
+ */
+function GlideCard({ className, innerClassName, testId, children }: { className: string; innerClassName: string; testId: string; children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      const h = `${i.offsetHeight}px`;
+      if (o.style.height === h) return;
+      if (first) {
+        o.style.transition = 'none';
+        o.style.height = h;
+        void o.offsetHeight;
+        o.style.transition = '';
+        first = false;
+        return;
+      }
+      o.style.height = h;
+    });
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className={className} ref={outer} data-testid={testId}>
+      <div className={innerClassName} ref={inner}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export function Habits({ ctx }: { ctx: CommandContext }) {
@@ -311,7 +350,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
                 </div>
               </div>
 
-              <div className="px-card px-hb-cons" data-testid="habit-review">
+              <GlideCard className="px-card px-hb-cons-card" innerClassName="px-hb-cons" testId="habit-review">
                 <div className="px-hb-cons-main">
                   <div className="px-hb-cons-h">
                     <h2>Consistency</h2>
@@ -363,7 +402,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
                     })
                   )}
                 </div>
-              </div>
+              </GlideCard>
 
               <div className="px-hb-sec">
                 <h2>Habits &amp; time goals</h2>
