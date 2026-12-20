@@ -22,7 +22,7 @@ const RIM = 6; // the last few px, where it refracts harder
 const PULL = 3; // how much harder, px
 const FADE = 0.5; // how much gives way to the card at the very edge
 /** Distances from the edge the curves are sampled at, as shares of the strip. */
-const STEPS = [0, 0.02, 0.05, 0.08, 0.12, 0.17, 0.25, 0.35, 0.5, 0.65, 0.8, 1];
+const STEPS = [0, 0.02, 0.05, 0.08, 0.12, 0.17, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.875, 1];
 
 export function glassLen(width: number): number {
   return Math.min(MAX_LEN, Math.round(width * MAX_SHARE));
@@ -38,11 +38,18 @@ function strip(side: 'l' | 'r', stop: (s: number) => string): string {
   return svgUrl(`<linearGradient id="g">${stops.join('')}</linearGradient><rect width="100" height="10" fill="url(#g)"/>`);
 }
 
+/**
+ * The lens' strength at share `s` in from the edge: most at the edge, none by
+ * where the strip starts handing over to the chart (0.75), so the copy and the
+ * chart meet exactly there and nothing shows twice.
+ */
+const lensK = (s: number) => Math.max(0, 1 - s / 0.75) ** 2;
+
 /** The lens: red is 0.5 plus (toward the right) or minus how far inward to sample, over `scale`. */
 function lensMap(side: 'l' | 'r', len: number, scale: number): string {
   return strip(side, (s) => {
     const d = s * len;
-    const k = (1 - s) * (1 - s);
+    const k = lensK(s);
     const off = MAG * len * k + PULL * Math.exp(-d / RIM);
     const r = Math.round(255 * Math.max(0, Math.min(1, 0.5 + ((side === 'l' ? 1 : -1) * off) / scale)));
     return `stop-color="rgb(${r},128,0)"`;
@@ -51,7 +58,7 @@ function lensMap(side: 'l' | 'r', len: number, scale: number): string {
 
 /** Where the softening blur shows: most at the edge. */
 function blurMap(side: 'l' | 'r'): string {
-  return strip(side, (s) => `stop-color="#000" stop-opacity="${Math.pow((1 - s) * (1 - s), 1.3).toFixed(3)}"`);
+  return strip(side, (s) => `stop-color="#000" stop-opacity="${Math.pow(lensK(s), 1.3).toFixed(3)}"`);
 }
 
 interface Props {
