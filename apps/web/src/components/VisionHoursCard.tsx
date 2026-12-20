@@ -92,6 +92,8 @@ export function VisionHoursCard({
     if (!tip || !host || !hover) return;
     const hostW = host.clientWidth;
     const hostH = host.clientHeight;
+    // Measure from the left edge so the last spot doesn't squeeze (and wrap) the width
+    tip.style.left = '0px';
     const w = tip.offsetWidth;
     const h = tip.offsetHeight;
     const GAP = 8;
