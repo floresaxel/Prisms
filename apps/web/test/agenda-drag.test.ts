@@ -113,9 +113,11 @@ const EARLY_ENTRIES: AgendaEntry[] = [
 ];
 
 let extraBlocks: AgendaBlock[] = [];
+/** Where the hook's planning horizon starts (now, unless a test moves it). */
+let horizonFrom: Instant | null = null;
 
 function agendaData(): AgendaData {
-  const now = asEpochMillis(Date.parse(NOW));
+  const now = horizonFrom ?? asEpochMillis(Date.parse(NOW));
   const allBlocks = [...BLOCKS, ...extraBlocks];
   return {
     input: {
@@ -210,6 +212,7 @@ beforeEach(() => {
   restoreLayout = stubLayout();
   commandFns.clear();
   openDetail.mockClear();
+  horizonFrom = null;
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date(NOW));
 });
@@ -320,6 +323,17 @@ describe('where the item does not fit', () => {
     expect(shapes[0]!.style.top).toBe('0px');
     expect(shapes[1]!.style.top).toBe(`${px(20)}px`);
     expect(shapes[1]!.style.height).toBe(`${px(24) - px(20)}px`);
+  });
+
+  it('stripes only the out-of-hours ends on days before today, as on any other day', () => {
+    // the hook plans from now: here "now" is Thursday noon, three days into the week shown
+    horizonFrom = at(FREE_DAY, 12);
+    mount();
+    pickUp(screen.getByTestId('todo-t1'), { clientX: 0, clientY: 0 });
+    // Tuesday is past, but a drop is allowed there: not striped whole, just its ends
+    expect(blockedShapes(1).map((el) => el.dataset.spanMin)).toEqual(['480', '240']);
+    // …and Thursday's own morning too
+    expect(blockedShapes(FREE_COL).map((el) => el.dataset.spanMin)).toEqual(['480', '240']);
   });
 
   it('stripes the hour another scheduled task already holds', () => {

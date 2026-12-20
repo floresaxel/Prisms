@@ -356,21 +356,21 @@ $Engine = {
   # before there were two kinds has none, which reads as "not what is wanted".
   function Save-StackState {
     $o = $sync.Owned
-    $json = [ordered]@{ pin = $o.pin; api = $o.api; web = $o.web; webMode = $o.webMode; webSrc = $o.webSrc; apiCode = $o.apiCode; compose = [bool]$o.compose } | ConvertTo-Json -Depth 3
+    $json = [ordered]@{ pin = $o.pin; api = $o.api; web = $o.web; webMode = $o.webMode; webSrc = $o.webSrc; apiCode = $o.apiCode; syncRules = $o.syncRules; compose = [bool]$o.compose } | ConvertTo-Json -Depth 3
     [IO.File]::WriteAllText($sync.StatePath, $json)
   }
 
   # What earlier launches left running — the state file is shared by every
   # launch (and by -Stop), so it is the truth rather than this process's memory.
   function Read-StackState {
-    $o = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; compose = $false }
+    $o = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; syncRules = $null; compose = $false }
     try {
       $j = [IO.File]::ReadAllText($sync.StatePath) | ConvertFrom-Json -AsHashtable
       foreach ($k in 'pin', 'api', 'web') {
         if ($j[$k] -and $j[$k].Pid) { $o[$k] = @{ Pid = [int]$j[$k].Pid; Start = [int64]$j[$k].Start } }
       }
       # what the running servers were started from, so new code restarts them
-      foreach ($k in 'webMode', 'webSrc', 'apiCode') { if ($j[$k]) { $o[$k] = [string]$j[$k] } }
+      foreach ($k in 'webMode', 'webSrc', 'apiCode', 'syncRules') { if ($j[$k]) { $o[$k] = [string]$j[$k] } }
       $o.compose = [bool]$j['compose']
     } catch { }
     $o
@@ -774,14 +774,37 @@ $Engine = {
     Set-Row migrate ok ($new -gt 0 ? "applied $new new" : 'up to date')
   }
 
+  # PowerSync reads its sync streams once, when it boots, from the
+  # packages/db/sync-streams.yaml compose mounts (this checkout's, $sync.Repo).
+  # A column added there (user_settings.reserved_hours) reaches no client until
+  # the service boots again: settings saved fine, then snapped back to the
+  # default on the next sync. So the file's content is remembered, and a change
+  # recreates the container (recreated, not restarted: a single-file bind mount
+  # can keep the file it was made with).
+  function Get-SyncRulesHash {
+    $f = Join-Path $sync.Repo 'packages\db\sync-streams.yaml'
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+  }
+
   function Step-Sync {
     Set-Row sync busy 'starting…'
     $wasUp = $sync.RunningBefore -contains 'powersync'
     $r = Invoke-Logged (Get-WslCommand 'docker compose up -d powersync') 180
     if ($r.Code -ne 0) { Stop-Step sync "Docker couldn't start PowerSync: $(Get-LastLine $r.Out)" }
-    if ($wasUp -and $sync.SchemaChanged) {
+    $rules = Get-SyncRulesHash
+    # none remembered yet (a stack from before this check) counts as changed: one recreate, then known
+    $rulesChanged = $wasUp -and $rules -and $sync.Owned.syncRules -ne $rules
+    if ($rulesChanged) {
+      Set-Row sync busy 'restarting for the new sync streams…'
+      $null = Invoke-Logged (Get-WslCommand 'docker compose up -d --force-recreate powersync') 180
+    } elseif ($wasUp -and $sync.SchemaChanged) {
       Set-Row sync busy 'restarting for the new schema…'
       $null = Invoke-Logged (Get-WslCommand 'docker compose restart powersync') 120
+    }
+    if ($rules -and $sync.Owned.syncRules -ne $rules) {
+      $sync.Owned.syncRules = $rules
+      Save-StackState
     }
     $probe = "http://127.0.0.1:$($sync.SyncPort)/probes/liveness"
     if (-not (Wait-Until { (Get-HttpStatus $probe 3) -eq 200 } 150 1500)) { Stop-NoAnswer sync $sync.SyncPort "PowerSync didn't come up on :$($sync.SyncPort)." }
@@ -1330,7 +1353,7 @@ function New-StackSync {
   $s.Cancel = $false
   $s.StartedAt = $null
   $s.UpAt = $null
-  $s.Owned = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; compose = $false }
+  $s.Owned = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; syncRules = $null; compose = $false }
   # the Update button: what it did (shown on the next "ready"), or why it didn't
   $s.UpdateNote = $null
   $s.Notice = $null

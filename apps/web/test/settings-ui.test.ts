@@ -44,6 +44,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
   };
 });
 
+import { parseTime } from '../src/components/ReservedHoursField';
 import { TimezoneClock } from '../src/components/TimezoneClock';
 import { Settings } from '../src/screens/Settings';
 import { setTimeFormatPref, TIME_FORMAT_KEY } from '../src/time-format';
@@ -261,31 +262,121 @@ describe('Settings screen — Week format & Country preset bundle', () => {
 });
 
 describe('Settings — reserved hours', () => {
-  it('shows the default 8 PM – 8 AM, saves an added stretch, refuses one whose ends meet, and resets', async () => {
+  const input = (id: string) => screen.getByTestId(id) as HTMLInputElement;
+  /** Type into a time field and press Enter, as a person would. */
+  const typeTime = async (id: string, text: string) => {
+    await act(async () => {
+      fireEvent.focus(input(id));
+      fireEvent.change(input(id), { target: { value: text } });
+      fireEvent.keyDown(input(id), { key: 'Enter' });
+      fireEvent.blur(input(id));
+    });
+  };
+
+  it('shows the default 8 PM – 8 AM, saves an added stretch, refuses one whose ends meet, and removes', async () => {
     setTimeFormatPref('24h');
     settingsState.reservedHours = [{ start: 1200, end: 480 }];
     render(createElement(Settings, { ctx: CTX }));
 
-    expect((screen.getByTestId('reserved-0-start') as HTMLSelectElement).value).toBe('1200');
-    expect((screen.getByTestId('reserved-0-end') as HTMLSelectElement).value).toBe('480');
+    expect(input('reserved-0-start').value).toBe('20:00');
+    expect(input('reserved-0-end').value).toBe('08:00');
+    expect(screen.getByTestId('reserved-0').textContent).toContain('12h');
+    expect(screen.getByTestId('reserved-0').textContent).toContain('overnight');
+    // the overnight stretch is two pieces on the bar, one each side of midnight
+    const segs = screen.getAllByTestId('reserved-seg-0').map((s) => [parseFloat(s.style.left), parseFloat(s.style.width)].map((n) => Math.round(n * 100) / 100));
+    expect(segs).toEqual([
+      [83.33, 16.67],
+      [0, 33.33],
+    ]);
     expect(screen.getByTestId('settings-reserved-open').textContent).toBe('Work is scheduled 08:00 – 20:00.');
     // the default is showing: nothing to reset to
     expect(screen.queryByTestId('reserved-reset')).toBeNull();
 
-    // Add offers a lunch hour (noon is open), saved as the whole list
+    // Add offers a lunch hour (noon is open), saved as the whole list, sorted
     await act(async () => fireEvent.click(screen.getByTestId('reserved-add')));
-    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1200, end: 480 }, { start: 720, end: 780 }] });
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 720, end: 780 }, { start: 1200, end: 480 }] });
     expect(screen.getByTestId('settings-reserved-open').textContent).toBe('Work is scheduled 08:00 – 12:00, 13:00 – 20:00.');
 
     // a stretch whose ends meet is not saved
     command('updateSettings').mockClear();
-    await act(async () => fireEvent.change(screen.getByTestId('reserved-1-end'), { target: { value: '720' } }));
+    await typeTime('reserved-0-end', '12:00');
     expect(command('updateSettings')).not.toHaveBeenCalled();
     expect(screen.getByTestId('settings-reserved-error')).toBeTruthy();
 
     // removing a stretch saves what is left
-    await act(async () => fireEvent.click(screen.getByTestId('reserved-1-remove')));
+    await act(async () => fireEvent.click(screen.getByTestId('reserved-0-remove')));
     expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1200, end: 480 }] });
+  });
+
+  it('takes typed times in any common shape and ignores what is not a time', async () => {
+    setTimeFormatPref('24h');
+    render(createElement(Settings, { ctx: CTX }));
+
+    await typeTime('reserved-0-start', '9pm');
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1260, end: 480 }] });
+    expect(input('reserved-0-start').value).toBe('21:00');
+
+    command('updateSettings').mockClear();
+    await typeTime('reserved-0-end', 'soon');
+    expect(command('updateSettings')).not.toHaveBeenCalled();
+    expect(input('reserved-0-end').value).toBe('08:00');
+  });
+
+  it('merges a stretch typed over another into one', async () => {
+    setTimeFormatPref('24h');
+    settingsState.reservedHours = [{ start: 720, end: 780 }, { start: 1200, end: 480 }];
+    settingsState.reservedHoursSet = true;
+    render(createElement(Settings, { ctx: CTX }));
+
+    // lunch now runs on into the evening: one stretch, 12:00 → 08:00
+    await typeTime('reserved-0-end', '20:30');
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 720, end: 480 }] });
+    expect(screen.queryByTestId('reserved-1')).toBeNull();
+  });
+
+  it('steps 15 minutes with the arrow keys and saves once the steps stop', async () => {
+    vi.useFakeTimers();
+    setTimeFormatPref('24h');
+    render(createElement(Settings, { ctx: CTX }));
+
+    const handle = screen.getByTestId('reserved-0-handle-end');
+    act(() => {
+      handle.focus();
+      fireEvent.keyDown(handle, { key: 'ArrowRight' });
+      fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    });
+    expect(input('reserved-0-end').value).toBe('08:30');
+    expect(command('updateSettings')).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(command('updateSettings')).toHaveBeenCalledTimes(1);
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1200, end: 510 }] });
+
+    // Shift steps an hour, the time field steps too
+    act(() => {
+      fireEvent.keyDown(input('reserved-0-start'), { key: 'ArrowDown', shiftKey: true });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 1140, end: 510 }] });
+  });
+
+  it('reserves the open hour clicked on the bar', async () => {
+    setTimeFormatPref('24h');
+    render(createElement(Settings, { ctx: CTX }));
+    const bar = screen.getByTestId('reserved-bar');
+    // jsdom lays nothing out: a 1440px bar puts one minute under each pixel
+    bar.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1440, bottom: 34, width: 1440, height: 34, x: 0, y: 0, toJSON: () => ({}) });
+
+    // 03:00 is already reserved (the overnight default): nothing happens
+    await act(async () => fireEvent.click(bar, { clientX: 180 }));
+    expect(command('updateSettings')).not.toHaveBeenCalled();
+
+    // 10:20 is open: the hour from 10:00 is reserved
+    await act(async () => fireEvent.click(bar, { clientX: 620 }));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: [{ start: 600, end: 660 }, { start: 1200, end: 480 }] });
   });
 
   it('offers Reset once the user has set their own, which saves null', async () => {
@@ -294,6 +385,26 @@ describe('Settings — reserved hours', () => {
     render(createElement(Settings, { ctx: CTX }));
     await act(async () => fireEvent.click(screen.getByTestId('reserved-reset')));
     expect(command('updateSettings')).toHaveBeenLastCalledWith({ reserved_hours: null });
+  });
+});
+
+describe('Reserved hours — parseTime', () => {
+  it('reads 24h, 12h, bare digits and words', () => {
+    expect(parseTime('20:30')).toBe(1230);
+    expect(parseTime('8:30 pm')).toBe(1230);
+    expect(parseTime('8.30p')).toBe(1230);
+    expect(parseTime('2030')).toBe(1230);
+    expect(parseTime('830')).toBe(510);
+    expect(parseTime('8pm')).toBe(1200);
+    expect(parseTime('12am')).toBe(0);
+    expect(parseTime('12 PM')).toBe(720);
+    expect(parseTime('7')).toBe(420);
+    expect(parseTime('noon')).toBe(720);
+    expect(parseTime('24:00')).toBe(0);
+  });
+
+  it('refuses what is not a time', () => {
+    for (const bad of ['', 'soon', '25:00', '8:75', '13pm', '0am', '12:3']) expect(parseTime(bad)).toBeNull();
   });
 });
 

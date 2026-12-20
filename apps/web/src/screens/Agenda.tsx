@@ -1617,13 +1617,19 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   }, []); // the handlers only touch refs
 
   /**
-   * The scheduler's input, its horizon stretched to the last day on screen. The
-   * hook plans a week ahead of now, but the Week view is the calendar week: next
-   * week's last days sit past that week, and a drag would stripe them whole.
+   * The scheduler's input, its horizon stretched over every day on screen. The
+   * hook plans from now to a week ahead, but a drop is allowed anywhere (§12.2),
+   * the past included: a horizon starting now striped every earlier hour whole,
+   * as if it were reserved. Back to the first day's midnight, the stripes are
+   * only what really is in the way (reserved hours, blocking items). Forward,
+   * the Week view is the calendar week, and next week's last days sit past the
+   * hook's week.
    */
   function dragInput(): SchedulerInput {
-    const end = localInstant(visTo, 24, tz);
-    return end > agenda.input.horizon.to ? { ...agenda.input, horizon: { ...agenda.input.horizon, to: end } } : agenda.input;
+    const { horizon } = agenda.input;
+    const from = Math.min(horizon.from, localInstant(visFrom, 0, tz));
+    const to = Math.max(horizon.to, localInstant(visTo, 24, tz));
+    return from === horizon.from && to === horizon.to ? agenda.input : { ...agenda.input, horizon: { from: asEpochMillis(from), to: asEpochMillis(to) } };
   }
 
   function startTaskDrag(task: SchedulableTask, title: string, x: number, y: number, grey: boolean) {

@@ -35,6 +35,10 @@ export function rejectionMessage(code: string | undefined): string {
       return 'A change this one depended on was rejected, so this was rolled back.';
     case 'E_DONE_IMMUTABLE':
       return tr('That task is already done, so the change was rolled back.');
+    case 'E_PARSE':
+      // the app checks every change before sending it, so a server that cannot
+      // read one is almost always a server older than the app (mid-update)
+      return 'The server could not read that change, so it was undone. If Prisms was just updated, try again in a moment.';
     default:
       return `Change rejected${code ? ` (${code})` : ''} and reverted.`;
   }
