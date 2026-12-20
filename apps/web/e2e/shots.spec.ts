@@ -41,13 +41,13 @@ test('capture', async ({ page }) => {
         page.evaluate(async () => {
           const db = (window as unknown as { __db?: { getAll: (q: string) => Promise<unknown[]> } }).__db;
           if (!db) return 0;
-          const rows = (await db.getAll('SELECT count(*) AS n FROM nodes')) as { n: number }[];
+          const rows = (await db.getAll('SELECT count(*) AS n FROM nodes WHERE deleted_at IS NULL')) as { n: number }[];
           return rows[0]?.n ?? 0;
         }),
       { timeout: 90_000, intervals: [1000] },
     )
     .toBeGreaterThan(30);
-  await page.waitForTimeout(4000);
+  await page.waitForTimeout(3500);
 
   const shot = async (name: string) => {
     await page.waitForTimeout(1200);
@@ -56,6 +56,47 @@ test('capture', async ({ page }) => {
 
   await goto(page, 'myday');
   await shot('my-day');
+
+  await goto(page, 'vision');
+  await shot('vision');
+
+  await goto(page, 'roadmap');
+  const switcher = page.locator('.px-cv-switch, [data-testid="rm-switch"]').first();
+  if (await switcher.count()) {
+    await switcher.click();
+    const launchItem = page.locator('[data-testid^="rm-item-"]', { hasText: '2026–27 Platform Launch' }).first();
+    if (await launchItem.count()) await launchItem.click();
+  }
+  await page.mouse.move(900, 400);
+  await page.keyboard.press('f');
+  await shot('roadmap');
+
+  const freeBtn = page
+    .locator('[data-testid="rf-mode-free"], button[aria-label*="Free flow" i], button[title*="Free flow" i]')
+    .first();
+  if (await freeBtn.count()) {
+    await freeBtn.click();
+    await page.waitForTimeout(600);
+    await page.keyboard.press('f');
+    await shot('roadmap-free');
+    const structBtn = page
+      .locator('[data-testid="rf-mode-structured"], button[aria-label*="Structured" i], button[title*="Structured" i]')
+      .first();
+    if (await structBtn.count()) await structBtn.click();
+  }
+
+  await goto(page, 'gallery');
+  await shot('projects-gallery');
+
+  await goto(page, 'timeline');
+  await shot('projects-timeline');
+
+  await goto(page, 'projects');
+  await page.getByTestId('tab-outline').click();
+  await shot('projects-outline');
+
+  await goto(page, 'decisions');
+  await shot('projects-decisions');
 
   await goto(page, 'agenda');
   await shot('agenda');
@@ -68,23 +109,19 @@ test('capture', async ({ page }) => {
     .click();
   await shot('tasks');
 
-  await goto(page, 'gallery');
-  await shot('projects-gallery');
-
-  await goto(page, 'timeline');
-  await shot('projects-timeline');
-
-  await goto(page, 'decisions');
-  await shot('projects-decisions');
-
-  await goto(page, 'dashboard');
-  await shot('dashboard');
-
   await goto(page, 'habits');
   await shot('habits');
 
   await goto(page, 'journal');
   await shot('journal');
+
+  await goto(page, 'dashboard');
+  await page.getByTestId('toggle-estimated-overlay').click();
+  await shot('analytics');
+
+  await page.getByTestId('completion-view-landscape').click();
+  await page.getByTestId('completion').scrollIntoViewIfNeeded();
+  await shot('analytics-landscape');
 
   await goto(page, 'automations');
   await shot('automations');
