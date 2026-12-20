@@ -77,10 +77,38 @@ export function VisionHoursCard({
 
   const [showEstimated, setShowEstimated] = useState(false);
   const [visionFilter, setVisionFilter] = useState<VisionFilter>('all');
-  const [hover, setHover] = useState<{ row: ProjectHoursRow; x: number; y: number } | null>(null);
+  // x: column centre, y: just above the bar, half: half the column's width (all in plot-host px)
+  const [hover, setHover] = useState<{ row: ProjectHoursRow; x: number; y: number; half: number } | null>(null);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState(0);
+
+  // Keep the tooltip inside the bar graph area: above the bar, slid sideways near an edge;
+  // beside the column when a tall bar leaves no room above. Measured before paint.
+  useLayoutEffect(() => {
+    const tip = tipRef.current;
+    const host = hostRef.current;
+    if (!tip || !host || !hover) return;
+    const hostW = host.clientWidth;
+    const hostH = host.clientHeight;
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    const GAP = 8;
+    const clampX = (v: number) => Math.max(0, Math.min(hostW - w, v));
+    let left: number;
+    let top: number;
+    if (hover.y - GAP - h >= 0) {
+      left = clampX(hover.x - w / 2);
+      top = hover.y - GAP - h;
+    } else {
+      const right = hover.x + hover.half + GAP;
+      left = right + w <= hostW ? right : clampX(hover.x - hover.half - GAP - w);
+      top = Math.max(0, Math.min(hostH - h, hover.y));
+    }
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }, [hover, hostWidth]);
   useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -356,7 +384,7 @@ export function VisionHoursCard({
                           const host = hostRef.current;
                           const scrollLeft = host?.querySelector('.px-vh-scroll')?.scrollLeft ?? 0;
                           const tipY = Math.max(0, topY - 24);
-                          setHover({ row, x: cx - scrollLeft, y: tipY });
+                          setHover({ row, x: cx - scrollLeft, y: tipY, half: slotW / 2 - 4 });
                         };
 
                         return (
@@ -467,13 +495,10 @@ export function VisionHoursCard({
 
                 {hover && (
                   <div
-                    className="px-vh-tip"
+                    ref={tipRef}
+                    className="px-vh-tip px-vh-tip--placed"
                     role="tooltip"
                     data-testid="project-hours-tip"
-                    style={{
-                      left: Math.max(96, Math.min((hostWidth || 680) - 96, hover.x)),
-                      top: hover.y,
-                    }}
                   >
                     <div className="px-vh-tip-head">
                       <span className="px-vh-tip-dot" style={{ background: visionColour(hover.row.vision) }} />

@@ -3437,6 +3437,8 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
   background: var(--px-ink); color: var(--px-surface); font-size: 11.5px;
   box-shadow: 0 6px 18px rgb(16 24 40 / 0.22);
 }
+/* Bar chart tip: placed by VisionHoursCard's layout effect (top-left, inside the plot host) */
+.px-vh-tip--placed { transform: none; left: 0; top: 0; max-width: 100%; box-sizing: border-box; }
 .px-vh-tip-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .px-vh-tip-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .px-vh-tip-vis { font-size: 10.5px; color: rgba(255, 255, 255, 0.65); margin-bottom: 2px; }
