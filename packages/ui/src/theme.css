@@ -1703,7 +1703,8 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
    The stripes are an oversized pseudo-element moved by `transform` — one tile
    (16px) per loop, so the drift is seamless and runs on the compositor instead
    of repainting a background every frame. Where it DOES fit stays plain. */
-.px-cal-blocked { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
+/* --px-glass-before: the glass ends (glass-paint.ts) paint the stripes too, so they run on under the glass */
+.px-cal-blocked { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; --px-glass-before: paint; }
 .px-cal-blocked::before {
   content: ''; position: absolute; top: 0; bottom: 0; left: -16px; right: 0;
   background-image: linear-gradient(135deg,
