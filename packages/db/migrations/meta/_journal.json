@@ -225,6 +225,13 @@
       "when": 1797700000000,
       "tag": "0031_reserved_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0032_personal_projects_roadmap",
+      "breakpoints": true
     }
   ]
 }

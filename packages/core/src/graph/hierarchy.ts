@@ -179,6 +179,20 @@ export const IMPLICIT_DEFAULT_ROADMAP_KEY = 'implicit_default' as const;
 /** Internal fallback title for auto-created default roadmaps (never shown as chrome when implicit-only). */
 export const IMPLICIT_DEFAULT_ROADMAP_TITLE = 'Direct projects';
 
+/** The Personal vision's auto-created roadmap goes by this name instead (migration 0032 renamed existing ones). */
+export const PERSONAL_PROJECTS_ROADMAP_TITLE = 'Personal Projects';
+
+/** The title an auto-created default roadmap gets under `vision`. */
+export function implicitRoadmapTitleFor(vision: Pick<Node, 'node_type' | 'attributes'> | undefined | null): string {
+  return isPersonalVision(vision) ? PERSONAL_PROJECTS_ROADMAP_TITLE : IMPLICIT_DEFAULT_ROADMAP_TITLE;
+}
+
+/** What a roadmap is called on screen: an auto-created one shows its fixed name, whatever its stored title. */
+export function roadmapDisplayTitle(roadmap: Pick<Node, 'node_type' | 'attributes' | 'title'>): string {
+  if (!isImplicitDefaultRoadmap(roadmap)) return roadmap.title;
+  return roadmap.title === PERSONAL_PROJECTS_ROADMAP_TITLE ? PERSONAL_PROJECTS_ROADMAP_TITLE : IMPLICIT_DEFAULT_ROADMAP_TITLE;
+}
+
 /** Whether `node` is an auto-created implicit default roadmap wrapping direct vision projects. */
 export function isImplicitDefaultRoadmap(
   node: Pick<Node, 'node_type' | 'attributes'> | undefined | null,

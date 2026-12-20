@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 
 import {
   findImplicitDefaultRoadmap,
-  IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  implicitRoadmapTitleFor,
   initialSortOrder,
   isImplicitDefaultRoadmap,
   sortOrderBetween,
@@ -48,7 +48,7 @@ export async function ensureDirectRoadmap(
   const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
   return commands.createRoadmap({
     visionId,
-    title: IMPLICIT_DEFAULT_ROADMAP_TITLE,
+    title: implicitRoadmapTitleFor(tree.byId.get(visionId)),
     sortOrder,
     attributes: withImplicitDefault(),
   });

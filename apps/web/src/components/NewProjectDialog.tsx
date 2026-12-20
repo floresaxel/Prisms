@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Node } from '@prisms/core';
+import { roadmapDisplayTitle, type Node } from '@prisms/core';
 import { Modal, visionColorOf, visionHex } from '@prisms/ui';
 
 import {
@@ -238,7 +238,7 @@ export function NewProjectDialog({
                     <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? tr('No vision')}>
                       {g.items.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.title}
+                          {roadmapDisplayTitle(r)}
                         </option>
                       ))}
                     </optgroup>

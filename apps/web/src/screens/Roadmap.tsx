@@ -29,6 +29,7 @@ import {
   defaultRoadmapTerm,
   descendantsOf,
   IMPLICIT_DEFAULT_ROADMAP_TITLE,
+  roadmapDisplayTitle,
   initialSortOrder,
   isArchivedRoadmap,
   isExpiredRoadmap,
@@ -87,7 +88,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const solid = (c: VisionColor) => visionHex(c);
 const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 /** What a roadmap is called on the canvas: a vision's direct projects have no name of their own. */
-const nameOf = (r: Node) => (isImplicitDefaultRoadmap(r) ? IMPLICIT_DEFAULT_ROADMAP_TITLE : r.title);
+const nameOf = (r: Node) => roadmapDisplayTitle(r);
 
 /** Next sibling key for a fractional-index insert at the end of `parentId`. */
 function nextSortOrder(tree: TreeIndex, parentId: string | null): string {
