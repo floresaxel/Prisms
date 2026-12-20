@@ -44,7 +44,6 @@ test('agenda: a draft being named can be dragged to another time and day', async
   await page.getByTestId('slot-draft-title').fill('Moved Draft');
 
   // drag it up two hours: same day, same length, the card still open, filled, and gone with it
-  const cardTop = (await card.boundingBox())!.y;
   const box = (await draft.boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + 10;
@@ -58,7 +57,16 @@ test('agenda: a draft being named can be dragged to another time and day', async
   await expect(tue.getByTestId('slot-draft')).toHaveCount(1);
   await expect(card).toBeVisible();
   await expect(page.getByTestId('slot-draft-title')).toHaveValue('Moved Draft');
-  await expect.poll(async () => (await card.boundingBox())!.y).toBeLessThan(cardTop);
+  // the card sits level with the draft's new top, kept inside the window (8px margin) —
+  // on a short window it stays clamped to the bottom, so compare with where it should be
+  await expect
+    .poll(async () => {
+      const c = (await card.boundingBox())!;
+      const top = (await draft.boundingBox())!.y;
+      const vh = page.viewportSize()!.height;
+      return Math.abs(c.y - Math.max(8, Math.min(top, vh - 8 - c.height)));
+    })
+    .toBeLessThan(2);
 
   // then across to Wednesday, at the same time
   const wed = dayBody(page, week[2]!);
