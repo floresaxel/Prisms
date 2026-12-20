@@ -578,7 +578,9 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     const x = b.left - ox;
     const y = b.top - oy;
     const r = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
-    withClip(el, () => {
+    // clipped where its parent clips it, not by its own `overflow`: that clips what is
+    // inside it, and would cut away its outline, which is drawn outside it
+    withClip(el === root || !el.parentElement ? el : el.parentElement, () => {
       c.globalAlpha = a;
       if (visible(cs.backgroundColor)) {
         c.fillStyle = cs.backgroundColor;

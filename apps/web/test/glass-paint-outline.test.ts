@@ -40,7 +40,7 @@ describe('paintTree outlines', () => {
     const root = document.createElement('div');
     const block = document.createElement('div');
     // (jsdom does not expand the shorthands)
-    block.style.cssText = 'border-top-left-radius: 7px; outline-style: solid; outline-width: 2px; outline-color: rgb(76, 139, 245);';
+    block.style.cssText = 'overflow: hidden; border-top-left-radius: 7px; outline-style: solid; outline-width: 2px; outline-color: rgb(76, 139, 245);';
     root.appendChild(block);
     document.body.appendChild(root);
     block.getBoundingClientRect = () => new DOMRect(10, 20, 200, 50);
@@ -51,6 +51,8 @@ describe('paintTree outlines', () => {
     const ring = calls.indexOf('roundRect 9 19 202 52 8');
     expect(ring).toBeGreaterThan(-1);
     expect(calls[ring + 1]).toBe('stroke rgb(76, 139, 245) 2');
+    // its own `overflow: hidden` clips what is inside it, not the ring outside it
+    expect(calls).not.toContain('rect 10 20 200 50');
     root.remove();
   });
 
