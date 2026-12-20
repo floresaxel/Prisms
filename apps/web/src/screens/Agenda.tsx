@@ -2378,8 +2378,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [draftMoving, snap, hourPx, days]);
 
-  /** The day's body top while the draft's bottom edge is held. */
-  const draftResizeTop = useRef(0);
+  /** While the draft's bottom edge is held: the day's body top, and how far (minutes) the end lay below the press. */
+  const draftResizePress = useRef({ bodyTop: 0, offsetMin: 0 });
 
   /**
    * A press on the bottom edge of the draft being named: held, the end follows
@@ -2391,7 +2391,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
     e.preventDefault();
     e.stopPropagation(); // not a move of the whole draft
-    draftResizeTop.current = e.currentTarget.closest('.px-cal-col-body')?.getBoundingClientRect().top ?? 0;
+    const bodyTop = e.currentTarget.closest('.px-cal-col-body')?.getBoundingClientRect().top ?? 0;
+    // the end stays where it is relative to the pointer, wherever on the grip it was pressed
+    draftResizePress.current = { bodyTop, offsetMin: d.endMin - ((e.clientY - bodyTop) / hourPx) * 60 };
     setDraft({ ...d, resizing: true });
   }
 
@@ -2401,7 +2403,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const onMove = (e: MouseEvent) => {
       const d = draftRef.current;
       if (!d) return;
-      const raw = ((e.clientY - draftResizeTop.current) / hourPx) * 60;
+      const p = draftResizePress.current;
+      const raw = ((e.clientY - p.bodyTop) / hourPx) * 60 + p.offsetMin;
       const endMin = Math.min(BODY_MINUTES, Math.max(d.startMin + snap, Math.round(raw / snap) * snap));
       if (endMin !== d.endMin) setDraft({ ...d, endMin });
     };
