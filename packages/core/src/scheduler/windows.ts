@@ -50,6 +50,31 @@ export function reservedSpans(reserved: readonly ReservedRange[]): { start: numb
 }
 
 /**
+ * Reserved hours as they should be stored: overlapping or touching stretches
+ * merged into one, zero-length ones dropped, a stretch split at midnight joined
+ * back into one overnight stretch, sorted by start. The hours covered are
+ * exactly the same, so the Agenda and the scheduler read it the same way; it
+ * only keeps Settings from listing two stretches that are really one.
+ */
+export function normalizeReserved(reserved: readonly ReservedRange[]): ReservedRange[] {
+  const spans = reservedSpans(reserved);
+  if (spans.length < 2) return spans.map((s) => ({ start: s.start, end: s.end }));
+  const first = spans[0]!;
+  const last = spans[spans.length - 1]!;
+  if (first.start === 0 && last.end === 1440) {
+    const mid = spans.slice(1, -1).map((s) => ({ start: s.start, end: s.end }));
+    return [...mid, { start: last.start, end: first.end }].sort((a, b) => a.start - b.start);
+  }
+  return spans.map((s) => ({ start: s.start, end: s.end }));
+}
+
+/** How many minutes a reserved range covers (an overnight one counts across midnight; 0 → 1440 is the whole day). */
+export function reservedLength(r: ReservedRange): number {
+  const len = (r.end - r.start + 1440) % 1440;
+  return len === 0 && r.start !== r.end ? 1440 : len;
+}
+
+/**
  * The hours work may land in: every minute of the day that is not reserved.
  * Nothing reserved is the whole day; everything reserved is no window at all.
  */

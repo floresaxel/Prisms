@@ -261,7 +261,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                   <div className="px-set-lbl">
                     <b>Reserved hours</b>
                     <span>
-                      {tr('Hours kept free of scheduled work, every day. The Agenda stripes them while you drag a task, and suggestions never land in them. A stretch that ends before it starts runs overnight.')}
+                      {tr('Hours kept free of scheduled work, every day. The Agenda stripes them, and suggestions never land in them. Drag an edge on the bar, click an open hour to reserve it, or type a time.')}
                     </span>
                   </div>
                   <div className="px-set-ctl">

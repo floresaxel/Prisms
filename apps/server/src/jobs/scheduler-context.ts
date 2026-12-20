@@ -16,6 +16,7 @@ import {
   type SchedulerDependency,
   type SchedulerInput,
   type SchedulerMode,
+  reservedHoursSchema,
   windowsFromReserved,
 } from '@prisms/core';
 import { edges, nodes, schedule_blocks, sprint_memberships, sprints, user_settings } from '@prisms/db';
@@ -98,7 +99,10 @@ export async function loadSchedulerInput(
     tasks,
     committed,
     // where work may land: every hour the user has not reserved (Settings › Reserved hours)
-    windows: windowsFromReserved(settings.reserved_hours),
+    // read the jsonb the way the client does (rows.ts): anything that is not a
+    // valid list (a hand edit, an old restore) is the default, never a crash or
+    // a window the Agenda would not stripe
+    windows: windowsFromReserved(reservedHoursSchema.safeParse(settings.reserved_hours).data ?? null),
     timezone: settings.timezone,
     horizon: { from: asEpochMillis(options.now), to: asEpochMillis(options.now + horizonDays * 86_400_000) },
     mode: options.mode,
