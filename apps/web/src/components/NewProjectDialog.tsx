@@ -5,8 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { roadmapDisplayTitle, type Node } from '@prisms/core';
-import { Modal, visionColorOf, visionHex } from '@prisms/ui';
+import type { Node } from '@prisms/core';
+import { Modal } from '@prisms/ui';
 
 import {
   normalizeProjectTags,
@@ -14,7 +14,7 @@ import {
 } from '../projects-model';
 import { PROJECT_SIZES, readOutcomes, type ProjectSize } from '../roadmap-flow';
 import { lower, useTerms, tr } from '../terms';
-import { VisionMark } from './VisionMark';
+import { RoadmapSelect } from './RoadmapSelect';
 
 export interface NewProjectPayload {
   roadmapId: string;
@@ -82,16 +82,15 @@ export function NewProjectDialog({
 
   const visionById = useMemo(() => new Map(visions.map((v) => [v.id, v])), [visions]);
   const selectedRoadmap = useMemo(() => roadmaps.find((r) => r.id === roadmapId) ?? null, [roadmaps, roadmapId]);
-  const selectedVision = selectedRoadmap?.parent_id ? visionById.get(selectedRoadmap.parent_id) : undefined;
   const outcomes = useMemo(() => (selectedRoadmap ? readOutcomes(selectedRoadmap.attributes) : []), [selectedRoadmap]);
 
   // Group roadmaps by owning vision for a clear, structured picker.
   const groupedRoadmaps = useMemo(() => {
     const groups = visions
-      .map((v) => ({ vision: v, items: roadmaps.filter((r) => r.parent_id === v.id) }))
+      .map((v): { vision: Node | null; items: Node[] } => ({ vision: v, items: roadmaps.filter((r) => r.parent_id === v.id) }))
       .filter((g) => g.items.length > 0);
     const orphan = roadmaps.filter((r) => !r.parent_id || !visionById.has(r.parent_id));
-    if (orphan.length > 0) groups.push({ vision: null as unknown as Node, items: orphan });
+    if (orphan.length > 0) groups.push({ vision: null, items: orphan });
     return groups;
   }, [visions, roadmaps, visionById]);
 
@@ -222,29 +221,17 @@ export function NewProjectDialog({
               <label className="px-vd-lbl" htmlFor="pj-new-roadmap">
                 {t.roadmap.one}
               </label>
-              <label className="px-scope px-pj-scope-full">
-                <VisionMark hex={visionHex(visionColorOf(selectedVision))} />
-                <select
-                  id="pj-new-roadmap"
-                  data-testid="pj-new-roadmap"
-                  value={roadmapId}
-                  onChange={(e) => {
-                    setRoadmapId(e.target.value);
-                    setOutcomeId('');
-                    setError(null);
-                  }}
-                >
-                  {groupedRoadmaps.map((g) => (
-                    <optgroup key={g.vision?.id ?? 'none'} label={g.vision?.title ?? tr('No vision')}>
-                      {g.items.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {roadmapDisplayTitle(r)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
+              <RoadmapSelect
+                id="pj-new-roadmap"
+                testId="pj-new-roadmap"
+                groups={groupedRoadmaps}
+                value={roadmapId}
+                onChange={(id) => {
+                  setRoadmapId(id);
+                  setOutcomeId('');
+                  setError(null);
+                }}
+              />
             </div>
 
             {outcomes.length > 0 && (
