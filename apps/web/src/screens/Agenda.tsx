@@ -973,6 +973,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
                     if (e.button !== 0) return;
                     e.stopPropagation();
                     e.preventDefault();
+                    // as a press on the block does: a draft being named is settled first
+                    actionsRef.current.settleDraft();
                     actionsRef.current.startResize(b, date, e.currentTarget.closest('.px-cal-col-body'), e.clientY);
                   }}
                   onClick={(e) => e.stopPropagation()}
@@ -1206,6 +1208,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const end = resizeEndRef.current;
       setResize(null);
       setResizeEnd(null);
+      // a press on the edge that never dragged is a click on the block: it selects it
+      if (!moved) {
+        setSelectedBlockId(resize.blockId);
+        setSelectedDay(null);
+        return;
+      }
       if (end !== null && end !== resize.originEnd) {
         void commands.moveBlock(resize.blockId, epochMillisToIso(resize.startInstant), epochMillisToIso(end));
       }
