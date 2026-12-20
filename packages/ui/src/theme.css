@@ -7034,7 +7034,7 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
    select had: .px-select, .px-vd-input, .px-rf-select …), opening a rounded menu on the page. The native
    select under it mirrors the value for tests and is never seen. */
 .px-sel-wrap { display: contents; }
-.px-sel-native { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+.px-sel-native { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; overflow: hidden; }
 .px-sel { display: inline-flex; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; font: inherit; color: var(--px-text); text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }
 .px-sel--bare { padding: 2px 4px; border: 0; background: none; }
 .px-sel:disabled { cursor: default; opacity: .55; }
