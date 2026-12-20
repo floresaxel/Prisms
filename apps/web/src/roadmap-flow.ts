@@ -1261,3 +1261,22 @@ export function writeFlowLayout(layout: FlowLayout): void {
     /* best-effort */
   }
 }
+
+export const FLOW_ZOOM_KEY = 'prisms.roadmap.flowZoom';
+export function readFlowZoom(clamp: (z: number) => number = (z) => z): number {
+  try {
+    const raw = localStorage.getItem(FLOW_ZOOM_KEY);
+    if (raw === null) return 1;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? clamp(n) : 1;
+  } catch {
+    return 1;
+  }
+}
+export function writeFlowZoom(zoom: number): void {
+  try {
+    localStorage.setItem(FLOW_ZOOM_KEY, String(zoom));
+  } catch {
+    /* best-effort */
+  }
+}
