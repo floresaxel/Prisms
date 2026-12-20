@@ -212,6 +212,15 @@ interface Slot {
   late: boolean;
 }
 
+/** Checked off on a later day: a small round-capped asterisk at the pentagon's top right. */
+function LateMark({ testId }: { testId: string }) {
+  return (
+    <svg className="px-hb-late" viewBox="0 0 12 12" aria-hidden="true" data-testid={testId}>
+      <path d="M6 1.5v9M2.1 3.75l7.8 4.5M2.1 8.25l7.8-4.5" />
+    </svg>
+  );
+}
+
 const shortDay = (d: IsoDate) => WEEKDAY[weekdayOf(d)]!.slice(0, 2);
 
 /** "Week of 8 Dec", "December 2026", "Q4 2026", "2026". */
@@ -429,12 +438,12 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
                     }}
                   >
                     <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
-                    {s.late && <span className="px-hb-late" aria-hidden="true" data-testid={`habit-late-${id}-${s.key}`}>*</span>}
+                    {s.late && <LateMark testId={`habit-late-${id}-${s.key}`} />}
                   </button>
                 ) : (
                   <span className="px-hb-hk" role="img" aria-label={label} data-testid={`habit-day-${id}-${s.key}`} {...hover}>
                     <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
-                    {s.late && <span className="px-hb-late" aria-hidden="true" data-testid={`habit-late-${id}-${s.key}`}>*</span>}
+                    {s.late && <LateMark testId={`habit-late-${id}-${s.key}`} />}
                   </span>
                 )}
                 <span>{s.label}</span>
