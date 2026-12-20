@@ -4,7 +4,7 @@
  * than the one it counts for (a past day fixed later). In the user's timezone,
  * day-reset hour and 12h / 24h preference.
  */
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 
 import { bucketDate, type IsoDate } from '@prisms/core';
 import { useFactContext } from '@prisms/ui';
@@ -17,17 +17,21 @@ export function dayLabel(date: IsoDate): string {
 }
 
 /** `checkedAt` → its line; `day` is the day it counts for (`null`: always name the day). */
-export type CheckedLine = (checkedAt: string, day: IsoDate | null) => string;
+export type CheckedLine = ((checkedAt: string, day: IsoDate | null) => string) & {
+  /** The day `checkedAt` fell on, in the user's timezone and day reset. */
+  dayOf: (checkedAt: string) => IsoDate;
+};
 
 export function useCheckedLine(): CheckedLine {
   const { timezone, dayResetHour } = useFactContext();
   const format = useTimeFormatPref();
-  return useCallback(
-    (checkedAt, day) => {
+  return useMemo(() => {
+    const dayOf = (checkedAt: string) => bucketDate(checkedAt, dayResetHour, timezone);
+    const line = (checkedAt: string, day: IsoDate | null) => {
       const time = formatTimeInZone(timezone, format, new Date(checkedAt));
-      const on = bucketDate(checkedAt, dayResetHour, timezone);
+      const on = dayOf(checkedAt);
       return on === day ? `Checked off at ${time}` : `Checked off ${dayLabel(on)} at ${time}`;
-    },
-    [timezone, dayResetHour, format],
-  );
+    };
+    return Object.assign(line, { dayOf });
+  }, [timezone, dayResetHour, format]);
 }

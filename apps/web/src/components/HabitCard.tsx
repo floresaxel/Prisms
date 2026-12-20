@@ -208,6 +208,8 @@ interface Slot {
   title: string;
   /** The hover tip: which day (week, month…), then when it was checked off or the time logged. */
   tip: { head: string; lines: string[] };
+  /** Checked off on a later day than the one (or the period) it counts for: wears an asterisk. */
+  late: boolean;
 }
 
 const shortDay = (d: IsoDate) => WEEKDAY[weekdayOf(d)]!.slice(0, 2);
@@ -250,6 +252,7 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
       const mark = e.marks.find((m) => m.start === date) ?? null;
       const state: PentState = !active ? 'none' : done ? 1 : cur ? e.progress : (day?.progress ?? 0);
       const clocked = done && byClock(e, date);
+      const late = !!day?.checkedAt && checkedLine.dayOf(day.checkedAt) !== date;
       const click = active && !clockOnly && !clocked ? date : null;
       const lines: string[] = [];
       if (!active) lines.push('Before it started');
@@ -268,13 +271,14 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
         day: click,
         title: !active ? 'Before it started' : clocked ? 'Met by the clock' : done ? 'Done. Click to take it back' : clockOnly ? 'Met by the clock' : 'Mark it done',
         tip: { head: cur ? `Today, ${dayLabel(date).replace(/^[^,]*, /, '')}` : dayLabel(date), lines },
+        late,
       });
     }
     return out;
   }
   const marks = e.marks.slice(-7);
   for (let i = 0; i < 7 - marks.length; i++) {
-    out.push({ key: `pad-${i}`, label: '', current: false, state: 'none', mark: null, day: null, title: 'Before it started', tip: { head: 'Earlier', lines: ['Before it started'] } });
+    out.push({ key: `pad-${i}`, label: '', current: false, state: 'none', mark: null, day: null, title: 'Before it started', tip: { head: 'Earlier', lines: ['Before it started'] }, late: false });
   }
   for (const m of marks) {
     const state: PentState = m.met ? 1 : m.current ? e.progress : m.progress;
@@ -283,6 +287,7 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
     // the check-off that met it: on the day it was met, else the latest one inside it
     const days = e.history.days.filter((d) => d.active && d.date >= m.start && d.date <= m.end);
     const checked = days.find((d) => d.date === m.doneOn)?.checkedAt ?? [...days].reverse().find((d) => d.checkedAt)?.checkedAt ?? null;
+    const late = !!checked && checkedLine.dayOf(checked) > m.end;
     const lines: string[] = [
       checked ? checkedLine(checked, null) : m.met && m.doneOn ? `Met by the clock ${dayLabel(m.doneOn)}` : m.current ? 'Not done yet' : 'Not done',
     ];
@@ -307,6 +312,7 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
       day: click,
       title: clocked || clockOnly ? (m.met ? 'Met by the clock' : 'Met by the clock, never by a check-off') : m.met ? 'Done. Click to take it back' : 'Mark it done',
       tip: { head: m.current ? `This ${PERIOD_NOUN[e.mode]}` : periodHead(e.mode, m.start), lines },
+      late,
     });
   }
   return out;
@@ -423,10 +429,12 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
                     }}
                   >
                     <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
+                    {s.late && <span className="px-hb-late" aria-hidden="true" data-testid={`habit-late-${id}-${s.key}`}>*</span>}
                   </button>
                 ) : (
                   <span className="px-hb-hk" role="img" aria-label={label} data-testid={`habit-day-${id}-${s.key}`} {...hover}>
                     <HabitPent state={s.state} size={15} hex={e.hex} today={s.current} />
+                    {s.late && <span className="px-hb-late" aria-hidden="true" data-testid={`habit-late-${id}-${s.key}`}>*</span>}
                   </span>
                 )}
                 <span>{s.label}</span>
