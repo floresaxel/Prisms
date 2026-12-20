@@ -92,7 +92,7 @@ import {
 import { PageActions, PageHead } from '../components/PageHead';
 
 import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS_SHORT, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
-import { edgeScrollDelta } from '../agenda-edge-scroll';
+import { edgeScroller } from '../agenda-edge-scroll';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
@@ -631,7 +631,8 @@ interface DayColActions {
   selectBlock: (blockId: string) => void;
   openTask: (taskId: string) => void;
   commands: PrismsCommands;
-  startResize: (block: AgendaBlock, date: string, bodyTop: number, originY: number) => void;
+  /** `body`: the day's hour grid, read live while the edge is held (the hours may scroll under it). */
+  startResize: (block: AgendaBlock, date: string, body: Element | null, originY: number) => void;
   patchDraftFields: (patch: Partial<CreateDraftFields>) => void;
   updateDraftTimes: (draft: DraftSlot, nextStart: number, nextEnd: number) => void;
   commitDraft: () => void;
@@ -972,9 +973,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
                     if (e.button !== 0) return;
                     e.stopPropagation();
                     e.preventDefault();
-                    const body = e.currentTarget.closest('.px-cal-col-body');
-                    const bodyTop = body ? body.getBoundingClientRect().top : 0;
-                    actionsRef.current.startResize(b, date, bodyTop, e.clientY);
+                    actionsRef.current.startResize(b, date, e.currentTarget.closest('.px-cal-col-body'), e.clientY);
                   }}
                   onClick={(e) => e.stopPropagation()}
                 />
@@ -1186,7 +1185,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // end of the day. Independent of the move/create drag above. A press that never
   // travels past CLICK_SLOP is a click on the edge and changes nothing: a jitter
   // used to snap a short block out to a whole snap step.
-  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; bodyTop: number; originY: number } | null>(null);
+  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; body: Element | null; bodyTop: number; originY: number } | null>(null);
   const [resizeEnd, setResizeEnd] = useState<Instant | null>(null);
   const resizeEndRef = useRef<Instant | null>(null);
   resizeEndRef.current = resizeEnd;
@@ -1197,7 +1196,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const onMove = (e: MouseEvent) => {
       if (!moved && Math.abs(e.clientY - resize.originY) <= CLICK_SLOP) return;
       moved = true;
-      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / hourPx) * 60) / snap) * snap);
+      // the day's top read live: the hours may have scrolled under the edge (edgeHeld below)
+      const bodyTop = resize.body?.isConnected ? resize.body.getBoundingClientRect().top : resize.bodyTop;
+      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - bodyTop) / hourPx) * 60) / snap) * snap);
       const minEnd = resize.startInstant + snap * MS_PER_MIN;
       setResizeEnd(asEpochMillis(Math.max(minEnd, localInstant(resize.date, GRID_START_HOUR, tz, endMin))));
     };
@@ -1752,6 +1753,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * card exists; the mouse owns where it is.
    */
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  /** The hours scrolled under a still pointer: say where it is again, so what is held follows them. */
+  const replayPointer = useCallback(
+    (x: number, y: number) => {
+      calSync.touched = true; // the hours are where the user took them now
+      document.elementFromPoint?.(x, y)?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: 1 }));
+    },
+    [calSync],
+  );
   useEffect(() => {
     if (!drag) return;
     /**
@@ -1759,53 +1768,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
      * one step a frame for as long as it stays there. Each step replays the pointer
      * where it is, so the outline and the card's time follow the hours moving under it.
      */
-    let pointer: { x: number; y: number } | null = null;
-    let raf = 0;
-    let last = 0;
-    let carry = 0; // the part of a pixel not scrolled yet: slow speeds still move
-    const tick = (now: number) => {
-      raf = 0;
-      const p = pointer;
-      if (!p) return;
-      const dt = last ? Math.min(now - last, 50) : 16;
-      last = now;
-      const list = [...calSync.all].find((el) => {
-        const r = el.getBoundingClientRect();
-        return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
-      });
-      const r = list?.getBoundingClientRect();
-      const g = ghostRef.current?.getBoundingClientRect();
-      const d = list && r ? edgeScrollDelta({ top: r.top, bottom: r.bottom }, p.y, g ? { top: g.top, bottom: g.bottom } : { top: p.y, bottom: p.y }, dt) : 0;
-      if (!list || d === 0) {
-        last = 0;
-        carry = 0;
-        return;
-      }
-      carry += d;
-      const step = Math.trunc(carry);
-      if (step !== 0) {
-        carry -= step;
-        const before = list.scrollTop;
-        list.scrollTop = before + step;
-        if (list.scrollTop === before) {
-          // at the end of the day: nothing more to show
-          last = 0;
-          carry = 0;
-          return;
-        }
-        calSync.touched = true; // the hours are where the user took them now
-        // the hours moved under a still pointer: say where it is again
-        document.elementFromPoint?.(p.x, p.y)?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, buttons: 1 }));
-      }
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
+    const scroller = edgeScroller(
+      () => calSync.all,
+      (y) => {
+        const g = ghostRef.current?.getBoundingClientRect();
+        return g ? { top: g.top, bottom: g.bottom } : { top: y, bottom: y };
+      },
+      replayPointer,
+    );
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
       if (el) el.style.transform = ghostAt(e.clientX, e.clientY);
       const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop-day]');
       setOverDay(over ? `${over.dataset.dropKind}:${over.dataset.dropDay}` : null);
-      pointer = { x: e.clientX, y: e.clientY };
-      if (!raf) raf = requestAnimationFrame(tick);
+      scroller.move(e.clientX, e.clientY);
     };
     // Escape puts it back where it was: nothing moves
     const onKey = (e: KeyboardEvent) => {
@@ -1818,13 +1794,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('keydown', onKey);
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      scroller.stop();
       document.body.classList.remove('px-carrying');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('keydown', onKey);
       setOverDay(null);
     };
-  }, [drag, calSync]);
+  }, [drag, calSync, replayPointer]);
 
   /**
    * The hours work may land in, over the DISPLAYED days (pre-merged once so
@@ -2378,8 +2354,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [draftMoving, snap, hourPx, days]);
 
-  /** While the draft's bottom edge is held: the day's body top, and how far (minutes) the end lay below the press. */
-  const draftResizePress = useRef({ bodyTop: 0, offsetMin: 0 });
+  /** While the draft's bottom edge is held: the day's hour grid, and how far (minutes) the end lay below the press. */
+  const draftResizePress = useRef<{ body: Element | null; offsetMin: number }>({ body: null, offsetMin: 0 });
 
   /**
    * A press on the bottom edge of the draft being named: held, the end follows
@@ -2391,9 +2367,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
     e.preventDefault();
     e.stopPropagation(); // not a move of the whole draft
-    const bodyTop = e.currentTarget.closest('.px-cal-col-body')?.getBoundingClientRect().top ?? 0;
+    const body = e.currentTarget.closest('.px-cal-col-body');
+    const bodyTop = body?.getBoundingClientRect().top ?? 0;
     // the end stays where it is relative to the pointer, wherever on the grip it was pressed
-    draftResizePress.current = { bodyTop, offsetMin: d.endMin - ((e.clientY - bodyTop) / hourPx) * 60 };
+    draftResizePress.current = { body, offsetMin: d.endMin - ((e.clientY - bodyTop) / hourPx) * 60 };
     setDraft({ ...d, resizing: true });
   }
 
@@ -2404,7 +2381,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const d = draftRef.current;
       if (!d) return;
       const p = draftResizePress.current;
-      const raw = ((e.clientY - p.bodyTop) / hourPx) * 60 + p.offsetMin;
+      if (!p.body?.isConnected) return;
+      // the day's top read live: the hours may have scrolled under the edge (edgeHeld below)
+      const raw = ((e.clientY - p.body.getBoundingClientRect().top) / hourPx) * 60 + p.offsetMin;
       const endMin = Math.min(BODY_MINUTES, Math.max(d.startMin + snap, Math.round(raw / snap) * snap));
       if (endMin !== d.endMin) setDraft({ ...d, endMin });
     };
@@ -2419,6 +2398,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       window.removeEventListener('mouseup', onUp);
     };
   }, [draftResizing, snap, hourPx]);
+
+  /**
+   * Near the top or bottom of the hours, a held new item (moved or stretched)
+   * and a placed block's bottom edge scroll them, as a carried block does
+   * (agenda-edge-scroll.ts); each step replays the pointer, so the item or its
+   * end follows the hours moving under it.
+   */
+  const edgeHeld = draftMoving || draftResizing || resize !== null;
+  useEffect(() => {
+    if (!edgeHeld) return;
+    const scroller = edgeScroller(() => calSync.all, (y) => ({ top: y, bottom: y }), replayPointer);
+    const onMove = (e: MouseEvent) => scroller.move(e.clientX, e.clientY);
+    window.addEventListener('mousemove', onMove);
+    return () => {
+      scroller.stop();
+      window.removeEventListener('mousemove', onMove);
+    };
+  }, [edgeHeld, calSync, replayPointer]);
 
   /**
    * The slot the held item would snap onto right now (null while the pointer is
@@ -2461,8 +2458,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     selectBlock,
     openTask: (taskId: string) => detail?.open(taskId),
     commands,
-    startResize: (b, date, bodyTop, originY) => {
-      setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop, originY });
+    startResize: (b, date, body, originY) => {
+      setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, body, bodyTop: body?.getBoundingClientRect().top ?? 0, originY });
       setResizeEnd(b.endsAt);
     },
     patchDraftFields,

@@ -103,3 +103,57 @@ test('agenda: a draft being named can be dragged to another time and day', async
   await expect(made).toHaveAttribute('data-duration-min', '120');
   await expect(tue.locator('.px-cal-block', { hasText: 'Moved Draft' })).toHaveCount(0);
 });
+
+test('agenda: holding a new item, or a block’s bottom edge, at the foot of the hours scrolls them', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.locator('input[autocomplete="name"]').fill('Draft Scroll');
+  await page.getByTestId('email').fill(`e2e-draft-scroll-${Date.now()}@prisms.test`);
+  await page.getByTestId('password').fill('e2e-password-123');
+  await page.getByTestId('submit').click();
+  await expect(page.getByTestId('sync-state')).toBeVisible();
+
+  await goto(page, 'agenda');
+  const week = await showNextWeek(page, 'America/New_York');
+  const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
+  await showHour(page, 6, hourPx);
+  const tue = dayBody(page, week[1]!);
+  // the hours' visible box (the scroller holding Tuesday) and how far it is scrolled
+  const scroller = tue.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " px-cal-scroll ")][1]');
+  const view = (await scroller.boundingBox())!;
+  const scrollTop = () => scroller.evaluate((el) => el.scrollTop);
+
+  // 1. a new item at 7:00, carried down to the foot of the hours and held there
+  await tue.click({ position: { x: 12, y: 7 * hourPx + 2 } });
+  const draft = page.getByTestId('slot-draft');
+  await expect(page.getByTestId('timeblock-create-card')).toBeVisible();
+  await page.getByTestId('slot-draft-title').fill('Scrolled Draft');
+  const before = await scrollTop();
+  const box = (await draft.boundingBox())!;
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(x, view.y + view.height - 6, { steps: 10 });
+  await expect.poll(scrollTop).toBeGreaterThan(before + 2 * hourPx);
+  await page.mouse.up();
+  const lastShown = ((before + view.height) / hourPx) * 60; // the minute at the foot of the view before it scrolled
+  expect(Number(await draft.getAttribute('data-start-min'))).toBeGreaterThan(lastShown - 60);
+  await expect(page.getByTestId('slot-draft-title')).toHaveValue('Scrolled Draft');
+  await page.getByTestId('slot-draft-title').press('Enter');
+  const made = tue.locator('.px-cal-block', { hasText: 'Scrolled Draft' });
+  await expect(made).toHaveCount(1, { timeout: 30_000 });
+
+  // 2. the placed block's bottom edge, back at the top of the view, dragged down and held at the foot
+  await made.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const grip = made.locator('[data-testid^="resize-"]');
+  const g = (await grip.boundingBox())!;
+  const before2 = await scrollTop();
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2, view.y + view.height - 6, { steps: 10 });
+  await expect.poll(scrollTop).toBeGreaterThan(before2 + 2 * hourPx);
+  await page.mouse.up();
+  // longer than the distance to the foot of the view alone could make it
+  const reach = ((view.y + view.height - g.y) / hourPx) * 60 + 60;
+  await expect.poll(async () => Number(await made.getAttribute('data-duration-min')), { timeout: 30_000 }).toBeGreaterThan(reach);
+});
