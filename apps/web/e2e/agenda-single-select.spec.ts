@@ -2,7 +2,8 @@
  * Agenda: one thing on the grid is selected at a time. A new item being named
  * (the create card) and a placed block's card never show together — picking a
  * block closes the draft (kept if it has a title, dropped if empty), and a
- * press on empty grid closes the block's card. Requires the live stack.
+ * press on empty grid while either is open only closes it — the next press
+ * there starts a new item. Requires the live stack.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -84,11 +85,23 @@ test('agenda: a block card and a create card are never open together', async ({ 
   await expect(page.getByTestId('slot-draft')).toHaveCount(0);
   await expect(page.locator('.px-cal-block', { hasText: 'Kept Draft' })).toHaveCount(1, { timeout: 30_000 });
 
-  // 2. a press on empty grid closes the block's card and opens the draft alone
+  // 2. a press on empty grid only closes the block's card — no draft yet; the
+  //    next press there opens the draft alone
   await showHour(page, 9, hourPx);
+  await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
+  await expect(blockCard).toHaveCount(0);
+  await expect(createCard).toHaveCount(0);
+  await expect(page.getByTestId('slot-draft')).toHaveCount(0);
   await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
   await expect(createCard).toBeVisible();
   await expect(blockCard).toHaveCount(0);
+
+  // 2b. with a draft open, a press on empty grid closes it (empty: dropped) and starts no other
+  await column.click({ position: { x: 12, y: 11 * hourPx + 2 } });
+  await expect(createCard).toHaveCount(0);
+  await expect(page.getByTestId('slot-draft')).toHaveCount(0);
+  await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
+  await expect(createCard).toBeVisible();
 
   // 3. an empty draft is dropped when a block is picked — nothing is made
   const before = await page.locator('.px-cal-block').count();
