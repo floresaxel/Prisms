@@ -1198,6 +1198,9 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 @keyframes px-ag-range-in-prev { from { opacity: 0; transform: translateX(-10px); } }
 @media (prefers-reduced-motion: reduce) { .px-ag-range--next, .px-ag-range--prev { animation: none; } }
 .px-cal-gutter { position: relative; border-right: 1px solid var(--px-border); }
+/* Reserved hours (Settings › Reserved hours): a light grey band in the hours
+   column, under the hour labels (drawn before them) */
+.px-cal-gutter-reserved { position: absolute; left: 0; right: 0; background: rgba(100, 110, 125, 0.08); }
 /* A row of the calendar: the day headers on top, fixed, then the whole day
    under them in a window of its own that scrolls (CalScroll in Agenda.tsx) —
    no scroll bar, the list's glass (or fade and blur) at the end with more of

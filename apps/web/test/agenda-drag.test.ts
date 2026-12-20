@@ -142,6 +142,7 @@ function agendaData(): AgendaData {
   };
 }
 
+const { SETTINGS } = vi.hoisted(() => ({ SETTINGS: { reservedHours: [{ start: 1200, end: 480 }, { start: 720, end: 780 }], reservedHoursSet: true } }));
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
   const { buildTreeIndex } = await import('@prisms/core');
@@ -158,6 +159,8 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useJournalMonths: () => ({ entries: [], isLoading: false, isSettled: true }),
     useBlockTags: () => [],
     useTagCatalog: () => [],
+    // the hours column shades the reserved hours (Settings): 8pm → 8am, and a lunch hour
+    useUserSettings: () => SETTINGS,
   };
 });
 
@@ -260,6 +263,18 @@ describe('time in the small hours', () => {
     expect(shown.map((e) => e.textContent)).toEqual(['Night shift', 'Insomnia']);
     expect(shown[0]!.style.top).toBe(`${px(2)}px`);
     expect(shown[0]!.style.height).toBe(`${px(8) - px(2)}px`);
+  });
+});
+
+describe('the hours column', () => {
+  it('shades the reserved hours, one band per stretch (an overnight one split at midnight)', () => {
+    mount();
+    const bands = [...document.querySelectorAll<HTMLElement>('.px-cal-gutter-reserved')].map((b) => [b.style.top, b.style.height]);
+    expect(bands).toEqual([
+      [`${px(0)}px`, `${px(8)}px`],
+      [`${px(12)}px`, `${px(13) - px(12)}px`],
+      [`${px(20)}px`, `${px(24) - px(20)}px`],
+    ]);
   });
 });
 
