@@ -92,7 +92,7 @@ import {
 import { PageActions, PageHead } from '../components/PageHead';
 
 import { dayLoad, fmtDuration, firstFreeStart, freeGaps, MONTHS_SHORT, monthWeeks, addMonths, weekdayLabels, weekStartOf, weekdayOf, type DayLoad } from '../agenda-days';
-import { edgeScrollDelta } from '../agenda-edge-scroll';
+import { edgeScroller } from '../agenda-edge-scroll';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
@@ -264,6 +264,10 @@ interface DraftSlot {
   startMin: number;
   endMin: number;
   phase: 'sizing' | 'naming';
+  /** While naming: held and being carried to another time or day. */
+  moving?: boolean;
+  /** While naming: its bottom edge held, changing how long it is. */
+  resizing?: boolean;
 }
 
 /**
@@ -615,6 +619,10 @@ interface HeldPreview {
 
 interface DayColActions {
   startDraft: (e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) => void;
+  /** A press on the draft being named: held, it carries it to another time or day. */
+  startDraftMove: (e: ReactMouseEvent<HTMLDivElement>) => void;
+  /** A press on the bottom edge of the draft being named: held, it changes its end. */
+  startDraftResize: (e: ReactMouseEvent<HTMLDivElement>) => void;
   settleDraft: () => void;
   canCarry: (block: AgendaBlock) => boolean;
   armPress: (e: ReactMouseEvent, lift: (x: number, y: number) => void) => void;
@@ -623,7 +631,8 @@ interface DayColActions {
   selectBlock: (blockId: string) => void;
   openTask: (taskId: string) => void;
   commands: PrismsCommands;
-  startResize: (block: AgendaBlock, date: string, bodyTop: number, originY: number) => void;
+  /** `body`: the day's hour grid, read live while the edge is held (the hours may scroll under it). */
+  startResize: (block: AgendaBlock, date: string, body: Element | null, originY: number) => void;
   patchDraftFields: (patch: Partial<CreateDraftFields>) => void;
   updateDraftTimes: (draft: DraftSlot, nextStart: number, nextEnd: number) => void;
   commitDraft: () => void;
@@ -758,6 +767,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
         className="px-cal-col-body"
         data-testid={tid(`day-body-${col}`)}
         style={{ height: bodyHeight }}
+        data-draft-col={live ? col : undefined}
         title={busyTitle ? undefined : tr('Click or drag to add a task here')}
         onMouseDown={live ? (e) => actionsRef.current.startDraft(e, col, date) : undefined}
       >
@@ -963,9 +973,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
                     if (e.button !== 0) return;
                     e.stopPropagation();
                     e.preventDefault();
-                    const body = e.currentTarget.closest('.px-cal-col-body');
-                    const bodyTop = body ? body.getBoundingClientRect().top : 0;
-                    actionsRef.current.startResize(b, date, bodyTop, e.clientY);
+                    actionsRef.current.startResize(b, date, e.currentTarget.closest('.px-cal-col-body'), e.clientY);
                   }}
                   onClick={(e) => e.stopPropagation()}
                 />
@@ -977,10 +985,13 @@ const AgendaDayBody = memo(function AgendaDayBody({
         {/* a new timeblock being drawn here */}
         {draft && draftFields && (
           <div
-            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
+            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${draft.resizing ? ' px-cal-draft--resizing' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
+            title={draft.phase === 'naming' ? 'Drag to move' : undefined}
+            // being named, it can be carried to another time or day (the card follows it)
+            onMouseDown={draft.phase === 'naming' && live ? (e) => actionsRef.current.startDraftMove(e) : undefined}
             style={{
               top: (draft.startMin / 60) * hourPx,
               height: Math.max(draft.phase === 'naming' ? 32 : 16, ((draft.endMin - draft.startMin) / 60) * hourPx),
@@ -1001,6 +1012,15 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 onChangeTimes={(nextStart, nextEnd) => actionsRef.current.updateDraftTimes(draft, nextStart, nextEnd)}
                 onCommit={() => actionsRef.current.commitDraft()}
                 onCancel={() => actionsRef.current.cancelDraft()}
+              />
+            )}
+            {/* being named, its bottom edge stretches or shortens it, as a placed block's does */}
+            {draft.phase === 'naming' && live && (
+              <div
+                className="px-cal-resize"
+                data-testid="slot-draft-resize"
+                title="Drag to change how long"
+                onMouseDown={(e) => actionsRef.current.startDraftResize(e)}
               />
             )}
           </div>
@@ -1165,7 +1185,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // end of the day. Independent of the move/create drag above. A press that never
   // travels past CLICK_SLOP is a click on the edge and changes nothing: a jitter
   // used to snap a short block out to a whole snap step.
-  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; bodyTop: number; originY: number } | null>(null);
+  const [resize, setResize] = useState<{ blockId: string; startInstant: Instant; originEnd: Instant; date: string; body: Element | null; bodyTop: number; originY: number } | null>(null);
   const [resizeEnd, setResizeEnd] = useState<Instant | null>(null);
   const resizeEndRef = useRef<Instant | null>(null);
   resizeEndRef.current = resizeEnd;
@@ -1176,7 +1196,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const onMove = (e: MouseEvent) => {
       if (!moved && Math.abs(e.clientY - resize.originY) <= CLICK_SLOP) return;
       moved = true;
-      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - resize.bodyTop) / hourPx) * 60) / snap) * snap);
+      // the day's top read live: the hours may have scrolled under the edge (edgeHeld below)
+      const bodyTop = resize.body?.isConnected ? resize.body.getBoundingClientRect().top : resize.bodyTop;
+      const endMin = Math.min(DAY_END_MINUTES, Math.round((((e.clientY - bodyTop) / hourPx) * 60) / snap) * snap);
       const minEnd = resize.startInstant + snap * MS_PER_MIN;
       setResizeEnd(asEpochMillis(Math.max(minEnd, localInstant(resize.date, GRID_START_HOUR, tz, endMin))));
     };
@@ -1737,6 +1759,14 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * card exists; the mouse owns where it is.
    */
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  /** The hours scrolled under a still pointer: say where it is again, so what is held follows them. */
+  const replayPointer = useCallback(
+    (x: number, y: number) => {
+      calSync.touched = true; // the hours are where the user took them now
+      document.elementFromPoint?.(x, y)?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: 1 }));
+    },
+    [calSync],
+  );
   useEffect(() => {
     if (!drag) return;
     /**
@@ -1744,53 +1774,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
      * one step a frame for as long as it stays there. Each step replays the pointer
      * where it is, so the outline and the card's time follow the hours moving under it.
      */
-    let pointer: { x: number; y: number } | null = null;
-    let raf = 0;
-    let last = 0;
-    let carry = 0; // the part of a pixel not scrolled yet: slow speeds still move
-    const tick = (now: number) => {
-      raf = 0;
-      const p = pointer;
-      if (!p) return;
-      const dt = last ? Math.min(now - last, 50) : 16;
-      last = now;
-      const list = [...calSync.all].find((el) => {
-        const r = el.getBoundingClientRect();
-        return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
-      });
-      const r = list?.getBoundingClientRect();
-      const g = ghostRef.current?.getBoundingClientRect();
-      const d = list && r ? edgeScrollDelta({ top: r.top, bottom: r.bottom }, p.y, g ? { top: g.top, bottom: g.bottom } : { top: p.y, bottom: p.y }, dt) : 0;
-      if (!list || d === 0) {
-        last = 0;
-        carry = 0;
-        return;
-      }
-      carry += d;
-      const step = Math.trunc(carry);
-      if (step !== 0) {
-        carry -= step;
-        const before = list.scrollTop;
-        list.scrollTop = before + step;
-        if (list.scrollTop === before) {
-          // at the end of the day: nothing more to show
-          last = 0;
-          carry = 0;
-          return;
-        }
-        calSync.touched = true; // the hours are where the user took them now
-        // the hours moved under a still pointer: say where it is again
-        document.elementFromPoint?.(p.x, p.y)?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, buttons: 1 }));
-      }
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
+    const scroller = edgeScroller(
+      () => calSync.all,
+      (y) => {
+        const g = ghostRef.current?.getBoundingClientRect();
+        return g ? { top: g.top, bottom: g.bottom } : { top: y, bottom: y };
+      },
+      replayPointer,
+    );
     const onMove = (e: MouseEvent) => {
       const el = ghostRef.current;
       if (el) el.style.transform = ghostAt(e.clientX, e.clientY);
       const over = document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('[data-drop-day]');
       setOverDay(over ? `${over.dataset.dropKind}:${over.dataset.dropDay}` : null);
-      pointer = { x: e.clientX, y: e.clientY };
-      if (!raf) raf = requestAnimationFrame(tick);
+      scroller.move(e.clientX, e.clientY);
     };
     // Escape puts it back where it was: nothing moves
     const onKey = (e: KeyboardEvent) => {
@@ -1803,13 +1800,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('keydown', onKey);
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      scroller.stop();
       document.body.classList.remove('px-carrying');
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('keydown', onKey);
       setOverDay(null);
     };
-  }, [drag, calSync]);
+  }, [drag, calSync, replayPointer]);
 
   /**
    * The hours work may land in, over the DISPLAYED days (pre-merged once so
@@ -2305,6 +2302,127 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     };
   }, [sizing, snap, hourPx]);
 
+  /** Where the draft being named was pressed, for carrying it: the minute into it under the pointer. */
+  const draftMove = useRef<{ startX: number; startY: number; grabMin: number; moved: boolean } | null>(null);
+
+  /**
+   * A press on the draft while it is being named. Held and moved, it carries the
+   * draft to another time (or another day of the week) at the minute it was
+   * grabbed, keeping its length; the create card follows and keeps what was typed.
+   * The press keeps focus in the card, whose title field saves on blur.
+   */
+  function startDraftMove(e: ReactMouseEvent<HTMLDivElement>) {
+    const d = draftRef.current;
+    if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bodyTop = e.currentTarget.parentElement?.getBoundingClientRect().top ?? 0;
+    const grabMin = ((e.clientY - bodyTop) / hourPx) * 60 - d.startMin;
+    draftMove.current = { startX: e.clientX, startY: e.clientY, grabMin, moved: false };
+    setDraft({ ...d, moving: true });
+  }
+
+  const draftMoving = draft?.moving === true;
+  useEffect(() => {
+    if (!draftMoving) return;
+    const onMove = (e: MouseEvent) => {
+      const p = draftMove.current;
+      const d = draftRef.current;
+      if (!p || !d) return;
+      if (!p.moved && Math.abs(e.clientY - p.startY) <= CLICK_SLOP && Math.abs(e.clientX - p.startX) <= CLICK_SLOP) return;
+      p.moved = true;
+      // the day under the pointer (its own day while the pointer is off the week)
+      let body: HTMLElement | null = null;
+      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-col-body[data-draft-col]')) {
+        const r = el.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX < r.right) body = el;
+      }
+      body ??= document.querySelector<HTMLElement>(`.px-cal-col-body[data-draft-col="${d.col}"]`);
+      if (!body) return;
+      const col = Number(body.dataset.draftCol);
+      const date = days[col];
+      if (date === undefined) return;
+      const len = d.endMin - d.startMin;
+      const raw = ((e.clientY - body.getBoundingClientRect().top) / hourPx) * 60 - p.grabMin;
+      const startMin = Math.max(0, Math.min(BODY_MINUTES - len, Math.round(raw / snap) * snap));
+      if (col !== d.col || startMin !== d.startMin) setDraft({ ...d, col, date, startMin, endMin: startMin + len });
+    };
+    const onUp = () => {
+      draftMove.current = null;
+      const d = draftRef.current;
+      if (d) setDraft({ ...d, moving: false });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [draftMoving, snap, hourPx, days]);
+
+  /** While the draft's bottom edge is held: the day's hour grid, and how far (minutes) the end lay below the press. */
+  const draftResizePress = useRef<{ body: Element | null; offsetMin: number }>({ body: null, offsetMin: 0 });
+
+  /**
+   * A press on the bottom edge of the draft being named: held, the end follows
+   * the pointer in snap steps (never shorter than one, never past the day's
+   * last shown hour); the card's End and length follow. Focus stays in the card.
+   */
+  function startDraftResize(e: ReactMouseEvent<HTMLDivElement>) {
+    const d = draftRef.current;
+    if (e.button !== 0 || !d || d.phase !== 'naming' || drag || resize) return;
+    e.preventDefault();
+    e.stopPropagation(); // not a move of the whole draft
+    const body = e.currentTarget.closest('.px-cal-col-body');
+    const bodyTop = body?.getBoundingClientRect().top ?? 0;
+    // the end stays where it is relative to the pointer, wherever on the grip it was pressed
+    draftResizePress.current = { body, offsetMin: d.endMin - ((e.clientY - bodyTop) / hourPx) * 60 };
+    setDraft({ ...d, resizing: true });
+  }
+
+  const draftResizing = draft?.resizing === true;
+  useEffect(() => {
+    if (!draftResizing) return;
+    const onMove = (e: MouseEvent) => {
+      const d = draftRef.current;
+      if (!d) return;
+      const p = draftResizePress.current;
+      if (!p.body?.isConnected) return;
+      // the day's top read live: the hours may have scrolled under the edge (edgeHeld below)
+      const raw = ((e.clientY - p.body.getBoundingClientRect().top) / hourPx) * 60 + p.offsetMin;
+      const endMin = Math.min(BODY_MINUTES, Math.max(d.startMin + snap, Math.round(raw / snap) * snap));
+      if (endMin !== d.endMin) setDraft({ ...d, endMin });
+    };
+    const onUp = () => {
+      const d = draftRef.current;
+      if (d) setDraft({ ...d, resizing: false });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [draftResizing, snap, hourPx]);
+
+  /**
+   * Near the top or bottom of the hours, a held new item (moved or stretched)
+   * and a placed block's bottom edge scroll them, as a carried block does
+   * (agenda-edge-scroll.ts); each step replays the pointer, so the item or its
+   * end follows the hours moving under it.
+   */
+  const edgeHeld = draftMoving || draftResizing || resize !== null;
+  useEffect(() => {
+    if (!edgeHeld) return;
+    const scroller = edgeScroller(() => calSync.all, (y) => ({ top: y, bottom: y }), replayPointer);
+    const onMove = (e: MouseEvent) => scroller.move(e.clientX, e.clientY);
+    window.addEventListener('mousemove', onMove);
+    return () => {
+      scroller.stop();
+      window.removeEventListener('mousemove', onMove);
+    };
+  }, [edgeHeld, calSync, replayPointer]);
+
   /**
    * The slot the held item would snap onto right now (null while the pointer is
    * off the week): its times and any clash, shown on the floating block and the
@@ -2337,6 +2455,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const colActionsRef = useRef<DayColActions>(null as unknown as DayColActions);
   colActionsRef.current = {
     startDraft,
+    startDraftMove,
+    startDraftResize,
     settleDraft,
     canCarry,
     armPress,
@@ -2344,8 +2464,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     selectBlock,
     openTask: (taskId: string) => detail?.open(taskId),
     commands,
-    startResize: (b, date, bodyTop, originY) => {
-      setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, bodyTop, originY });
+    startResize: (b, date, body, originY) => {
+      setResize({ blockId: b.id, startInstant: b.startsAt, originEnd: b.endsAt, date, body, bodyTop: body?.getBoundingClientRect().top ?? 0, originY });
       setResizeEnd(b.endsAt);
     },
     patchDraftFields,
@@ -2356,7 +2476,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         endMin: Math.min(DAY_END_MINUTES, nextEnd - GRID_START_HOUR * 60),
       });
     },
-    commitDraft: () => void commitDraft(),
+    // carried to another day, the card remounts there: the old title field's blur
+    // as it goes must not save the draft mid-move
+    commitDraft: () => {
+      if (draftRef.current?.moving) return;
+      void commitDraft();
+    },
     cancelDraft,
     onDropMove: (col, clientY, rectTop) => {
       const d = dragRef.current;

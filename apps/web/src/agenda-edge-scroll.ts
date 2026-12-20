@@ -38,3 +38,67 @@ export function edgeScrollDelta(view: Span, y: number, card: Span, dt: number): 
   if (down > 0) return (speed(down) * dt) / 1000;
   return 0;
 }
+
+export interface EdgeScroller {
+  /** The pointer is at (x, y): scroll the grid under it while that is near an edge. */
+  move: (x: number, y: number) => void;
+  stop: () => void;
+}
+
+/**
+ * The frame loop behind the scrolling: once `move` puts the pointer near an
+ * edge of one of `lists` (the hour grids), it scrolls that grid a step a frame
+ * for as long as the pointer stays there, then calls `scrolled` with the
+ * pointer (to replay it, so what is held follows the hours moving under it).
+ * `card` is the span the held thing covers for a pointer at `y`.
+ */
+export function edgeScroller(
+  lists: () => Iterable<HTMLElement>,
+  card: (y: number) => Span,
+  scrolled: (x: number, y: number) => void,
+): EdgeScroller {
+  let pointer: { x: number; y: number } | null = null;
+  let raf = 0;
+  let last = 0;
+  let carry = 0; // the part of a pixel not scrolled yet: slow speeds still move
+  const rest = () => {
+    last = 0;
+    carry = 0;
+  };
+  const tick = (now: number) => {
+    raf = 0;
+    const p = pointer;
+    if (!p) return;
+    const dt = last ? Math.min(now - last, 50) : 16;
+    last = now;
+    const list = [...lists()].find((el) => {
+      const r = el.getBoundingClientRect();
+      return p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+    });
+    const r = list?.getBoundingClientRect();
+    const d = list && r ? edgeScrollDelta({ top: r.top, bottom: r.bottom }, p.y, card(p.y), dt) : 0;
+    if (!list || d === 0) return rest();
+    carry += d;
+    const step = Math.trunc(carry);
+    if (step !== 0) {
+      carry -= step;
+      const before = list.scrollTop;
+      list.scrollTop = before + step;
+      if (list.scrollTop === before) return rest(); // at the end of the day: nothing more to show
+      scrolled(p.x, p.y);
+    }
+    if (!raf) raf = requestAnimationFrame(tick);
+  };
+  return {
+    move: (x, y) => {
+      pointer = { x, y };
+      if (!raf) raf = requestAnimationFrame(tick);
+    },
+    stop: () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      pointer = null;
+      rest();
+    },
+  };
+}
