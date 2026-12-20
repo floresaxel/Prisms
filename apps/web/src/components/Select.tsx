@@ -170,7 +170,9 @@ export function Select({
   };
 
   const place = () => {
-    const box = fieldRef.current?.getBoundingClientRect();
+    // inside a chip (.px-scope), the menu lines up with the chip, not just the button in it
+    const field = fieldRef.current;
+    const box = (field?.closest('.px-scope') ?? field)?.getBoundingClientRect();
     if (!box) return;
     const below = window.innerHeight - box.bottom - GAP - EDGE;
     const above = box.top - GAP - EDGE;
@@ -230,7 +232,13 @@ export function Select({
   // the lit choice stays in view as the keys move
   useLayoutEffect(() => {
     if (!open || lit < 0) return;
-    popRef.current?.querySelector<HTMLElement>(`[data-i="${lit}"]`)?.scrollIntoView({ block: 'nearest' });
+    // scrolls the list only (scrollIntoView would move the page under it too)
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-i="${lit}"]`);
+    if (!list || !row) return;
+    const pad = 6;
+    if (row.offsetTop - pad < list.scrollTop) list.scrollTop = row.offsetTop - pad;
+    else if (row.offsetTop + row.offsetHeight + pad > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight + pad - list.clientHeight;
   }, [open, lit]);
 
   /** Typing jumps to the next choice whose name starts with what has been typed in the last second. */
