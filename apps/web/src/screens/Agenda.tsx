@@ -2093,6 +2093,22 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const patchDraftFields = (patch: Partial<CreateDraftFields>) => {
     setDraftFields({ ...draftFieldsRef.current, ...patch });
   };
+  /**
+   * Whether something was selected (a block's card open, or a new item being
+   * named) as the current press began — read before the press closes it: the
+   * card's outside press and the title field's blur both clear it before an
+   * all-day lane's click arrives.
+   */
+  const selectedAtPress = useRef(false);
+  const selectedBlockIdRef = useRef(selectedBlockId);
+  selectedBlockIdRef.current = selectedBlockId;
+  useEffect(() => {
+    const onDown = () => {
+      selectedAtPress.current = selectedBlockIdRef.current !== null || draftRef.current?.phase === 'naming';
+    };
+    window.addEventListener('mousedown', onDown, true);
+    return () => window.removeEventListener('mousedown', onDown, true);
+  }, []);
   /** Where the press began, for the sizing drag. */
   const draftPress = useRef<{ anchorMin: number; bodyTop: number; startY: number; moved: boolean } | null>(null);
 
@@ -2178,6 +2194,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (draftRef.current?.phase === 'naming') void commitDraft();
   }
 
+  /**
+   * A press on empty grid while something is selected — a placed block's card
+   * open, or a new item being named — only closes it (the new item kept if it
+   * has a title, as settleDraft does); the next press there starts a new one.
+   * True when there was something to close.
+   */
+  function closeSelection(): boolean {
+    if (!selectedAtPress.current) return false;
+    selectedAtPress.current = false;
+    settleDraft();
+    setSelectedBlockId(null);
+    return true;
+  }
+
   function selectBlock(blockId: string) {
     settleDraft();
     setSelectedBlockId(blockId);
@@ -2208,7 +2238,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** The all-day create card for `date` (from its lane, or its head outside the U). */
   function draftAllDay(e: ReactMouseEvent<HTMLDivElement>, col: number, date: string) {
     if (e.button !== 0 || drag || resize || carried.current) return;
-    settleDraft();
+    if (closeSelection()) return;
     const startMin = 9 * 60 - GRID_START_HOUR * 60;
     setSelectedBlockId(null);
     setDraftFields({ ...INITIAL_DRAFT_FIELDS, allDay: true });
@@ -2226,7 +2256,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     const empty = t === e.currentTarget || t.classList.contains('px-cal-line') || t.closest('.px-cal-entry:not(.px-cal-entry--live)') !== null;
     if (!empty) return;
     e.preventDefault(); // no text selection while sizing — and focus stays put, so…
-    settleDraft(); // …a draft being named is kept, not dropped
+    if (closeSelection()) return;
     const bodyTop = e.currentTarget.getBoundingClientRect().top;
     const raw = ((e.clientY - bodyTop) / hourPx) * 60;
     const startMin = Math.min(BODY_MINUTES - snap, Math.max(0, Math.floor(raw / snap) * snap));
