@@ -95,8 +95,13 @@ test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open
   await expect(sidebar).toHaveAttribute('data-state', 'rail');
   await expect(page.getByTestId('brand-expand')).toBeFocused(); // …still there to press
 
-  // --- …and pressing it opens it, for a pointer or a keyboard ------------
-  await page.getByTestId('brand-expand').click();
+  // --- …and pressing it opens it -----------------------------------------
+  // Pressed from the keyboard, where focus already is: the same onClick. Not
+  // with a pointer here: the pointer arriving on the rail peeks it at once
+  // (PEEK_DELAY_MS 0), and a peek turns the mark into the Home link. A real
+  // click raced that render; on a slow runner the link won, the button was
+  // gone, and every retry re-hovered the rail until the test timed out.
+  await page.keyboard.press('Enter');
   await expect(sidebar).toHaveAttribute('data-state', 'open');
   await expect(page.getByTestId('brand-home')).toBeVisible(); // now it means home
   await expect(sidebar).toHaveAttribute('data-pinned', 'true'); // expanding by hand pins
