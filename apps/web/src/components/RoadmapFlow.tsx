@@ -48,6 +48,8 @@ import { flushSync } from 'react-dom';
 import {
   decisionLosers,
   decisionPathIds,
+  isImplicitDefaultRoadmap,
+  isPersonalVision,
   newDecision,
   otherBranch,
   readRoadmapDecisions,
@@ -400,6 +402,8 @@ export function RoadmapFlow({
     return { ...synced, decisions: [...synced.decisions, d], decisionById: new Map([...synced.decisionById, [d.id, d]]) };
   }, [synced, decDraft]);
   const driverMap = useMemo(() => drivers ?? new Map<string, OutcomeDriver>(), [drivers]);
+  /** Personal Projects (the Personal vision's built-in roadmap) draws no vision: no door, no arrows into it. */
+  const noVision = isImplicitDefaultRoadmap(roadmap) && isPersonalVision(vision);
   const flow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, 0, driverMap), [model, outcomes, driverMap]);
 
   // Structured's cards open in place: which ones is remembered per roadmap on this device.
@@ -2574,7 +2578,7 @@ export function RoadmapFlow({
             </>
           )}
           <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
-            {lines.filter((r) => !r.from).map((r) => decorEl(r))}
+            {noVision ? null : lines.filter((r) => !r.from).map((r) => decorEl(r))}
           </svg>
           {sflow.caps.length > 0 && (
             <div className="px-rf-step-h" style={{ left: capX, top: 14 - offY }}>
@@ -2625,7 +2629,7 @@ export function RoadmapFlow({
               </span>
             </button>
           ))}
-          <button
+          {!noVision && <button
             type="button"
             className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
             data-testid="rf-vision"
@@ -2637,7 +2641,7 @@ export function RoadmapFlow({
             <VisionDoor size={16} />
             <span className="px-rf-threshold-label">{tr('Vision')}</span>
             <span className="px-rf-threshold-floor" />
-          </button>
+          </button>}
         </div>
       );
     };
@@ -3004,7 +3008,7 @@ export function RoadmapFlow({
                 );
               })}              {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
-                {toVision(doorX).map((v) => {
+                {(noVision ? [] : toVision(doorX)).map((v) => {
                       // a critical outcome's line into the vision glows
                       const ink = v.crit ? 'var(--px-rf-crit)' : v.warn ? 'var(--px-rf-amber-line)' : 'var(--px-rf-deliver)';
                       return (
@@ -3101,8 +3105,8 @@ export function RoadmapFlow({
                     )}
                   </div>
                 );
-              })}              {/* the vision door, at the board's right end: it scrolls and zooms with the board */}
-              {(() => {
+              })}              {/* the vision door, at the board's right end: it scrolls and zooms with the board (Personal Projects has none) */}
+              {!noVision && (() => {
                 const push = vPush(fVx);
                 return (
                   <div
@@ -3326,12 +3330,12 @@ export function RoadmapFlow({
         const q = free.proj.get(c.id);
         if (q) rects.push(<rect key={c.id} x={q.x * sc} y={q.y * sc} width={F.W * sc} height={F.H * sc} rx={1.5} fill={fill(c.state)} />);
       }
-      rects.push(<rect key="door" x={contentSize.vx * sc} y={F.VY * sc} width={F.VW * sc} height={contentSize.vh * sc} rx={2} fill="var(--px-rf-ink)" />);
+      if (!noVision) rects.push(<rect key="door" x={contentSize.vx * sc} y={F.VY * sc} width={F.VW * sc} height={contentSize.vh * sc} rx={2} fill="var(--px-rf-ink)" />);
     } else {
       sflow.lanes.forEach((l, i) => rects.push(<rect key={`l${l.id}`} x={0} y={(l.top + offY) * sc} width={W * sc} height={l.h * sc} fill={i % 2 ? '#eef0f4' : '#f7f8fa'} />));
       for (const c of sflow.cards) rects.push(<rect key={c.id} x={c.x * sc} y={(c.y + offY) * sc} width={S.W * sc} height={c.h * sc} rx={1.5} fill={fill(c.state)} />);
       for (const c of sflow.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.y + offY) * sc} width={S.CAPW * sc} height={S.H * sc} rx={1.5} fill="#d5dae3" />);
-      rects.push(<rect key="door" x={sflow.thX * sc} y={(sflow.thTop + offY) * sc} width={S.THW * sc} height={sflow.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
+      if (!noVision) rects.push(<rect key="door" x={sflow.thX * sc} y={(sflow.thTop + offY) * sc} width={S.THW * sc} height={sflow.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
     }
     return (
       <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={sc} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
