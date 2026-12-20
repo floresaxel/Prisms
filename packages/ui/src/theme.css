@@ -79,6 +79,8 @@ body {
 }
 input, textarea, [contenteditable]:not([contenteditable='false']), .px-md, .px-title-btn { -webkit-user-select: text; user-select: text; }
 input, textarea, [contenteditable]:not([contenteditable='false']) { caret-color: var(--px-text); }
+/* A slider is an input, but nothing is typed in it: clicking one shows no caret. */
+input[type='range'] { -webkit-user-select: none; user-select: none; caret-color: transparent; }
 textarea,
 [contenteditable]:not([contenteditable='false']),
 input:not([type='button']):not([type='checkbox']):not([type='color']):not([type='file']):not([type='image']):not([type='radio']):not([type='range']):not([type='reset']):not([type='submit']) { cursor: text; }
