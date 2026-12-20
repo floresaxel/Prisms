@@ -17,6 +17,7 @@ import { Ic, useCommands, useNodeTree, useRunningTimers, useWorklist, type Comma
 
 import { hm, isDailyMode, PERIOD_NOUN, PERIOD_THIS, weeksToNext, minutesBetween, type PeriodMark } from '../habit-board';
 import { Bar, Flame, HabitPent, KindTag, Ladder, LevelMark, type PentState } from './HabitMarks';
+import { useLastClockInByTask } from '../recent-projects';
 import { useTimers } from './Timers';
 import { dayLabel, useCheckedLine, type CheckedLine } from './useCheckedAt';
 import type { BoardEntry } from './useHabitBoard';
@@ -82,11 +83,13 @@ export function skillOf(e: BoardEntry, today: IsoDate) {
 // ── the clock ─────────────────────────────────────────────────────────────
 
 export interface HabitClock {
-  /** Open tasks whose clocked time counts for it. */
+  /** Open tasks whose clocked time counts for it, the one you last clocked into first (never-clocked ones after, in worklist order). */
   tasksFor: (e: BoardEntry) => WorklistItem[];
+  /** When each task was last clocked into, as epoch ms. */
+  lastClockIn: ReadonlyMap<string, number>;
   /** Its timers running now. */
   runningFor: (e: BoardEntry) => RunningTimer[];
-  /** Clock in: to `taskId`, or its only open task, or (not for a time goal) a new session named after it. */
+  /** Clock in: to `taskId`, or its most recently clocked open task, or (not for a time goal) a new session named after it. */
   start: (e: BoardEntry, taskId?: string) => Promise<void>;
   stop: (running: readonly RunningTimer[]) => void;
   onBreak: boolean;
@@ -106,7 +109,20 @@ export function useHabitClock(now: Instant, ctx: CommandContext): HabitClock {
     },
     [tree],
   );
-  const tasksFor = useCallback((e: BoardEntry) => worklist.filter((i) => counts(e, i.task.id, i.task.habit_id)), [worklist, counts]);
+  const lastClockIn = useLastClockInByTask();
+  const tasksFor = useCallback(
+    (e: BoardEntry) =>
+      worklist
+        .filter((i) => counts(e, i.task.id, i.task.habit_id))
+        .map((item, i) => ({ item, i, at: lastClockIn.get(item.task.id) }))
+        .sort((a, b) => {
+          if (a.at !== undefined && b.at !== undefined && a.at !== b.at) return b.at - a.at;
+          if ((a.at === undefined) !== (b.at === undefined)) return a.at === undefined ? 1 : -1;
+          return a.i - b.i;
+        })
+        .map((x) => x.item),
+    [worklist, counts, lastClockIn],
+  );
   const runningFor = useCallback(
     (e: BoardEntry) => timers.filter((t) => counts(e, t.entry.task_id, t.task?.habit_id ?? null)),
     [timers, counts],
@@ -130,10 +146,13 @@ export function useHabitClock(now: Instant, ctx: CommandContext): HabitClock {
     [activeBreak, tasksFor, requestClockIn, commands],
   );
   const stop = useCallback((running: readonly RunningTimer[]) => void clockOut(running), [clockOut]);
-  return { tasksFor, runningFor, start, stop, onBreak: activeBreak !== null };
+  return { tasksFor, lastClockIn, runningFor, start, stop, onBreak: activeBreak !== null };
 }
 
-/** Start / stop. With several open tasks to clock into, Start asks which. */
+/**
+ * Start / stop. With several open tasks, Start clocks into the one you were
+ * last clocked into and the chevron beside it lists the rest, most recent first.
+ */
 export function ClockButton({ entry, clock, iconOnly = false }: { entry: BoardEntry; clock: HabitClock; iconOnly?: boolean }) {
   const running = clock.runningFor(entry);
   const tasks = clock.tasksFor(entry);
@@ -158,41 +177,85 @@ export function ClockButton({ entry, clock, iconOnly = false }: { entry: BoardEn
     );
   }
   const none = entry.kind === 'time' && tasks.length === 0;
-  const title = clock.onBreak ? 'On a break' : none ? `${tr('No open tasks in ')}${entry.view.quota?.nodeTitle ?? 'it'} to clock into` : 'Start the timer';
   const pick = tasks.length > 1;
+  // Start goes straight to the task you were last clocked into, if it is still
+  // open, else to the most recent one that is (`tasksFor` puts it first). With
+  // several open and none ever clocked into, Start asks which.
+  const recent = pick && clock.lastClockIn.has(tasks[0]!.task.id) ? tasks[0]! : null;
+  const asks = pick && !recent;
+  const title = clock.onBreak
+    ? 'On a break'
+    : none
+      ? `${tr('No open tasks in ')}${entry.view.quota?.nodeTitle ?? 'it'} to clock into`
+      : recent
+        ? `Start: ${recent.task.title}`
+        : 'Start the timer';
+  const disabled = clock.onBreak || none;
   return (
-    <span className="px-menu" ref={ref}>
+    <span className={`px-menu${recent ? ' px-hb-split' : ''}`} ref={ref}>
       <button
         type="button"
         className={`px-hb-run${iconOnly ? ' px-hb-run--ico' : ''}`}
         data-testid={`habit-start-${id}`}
         title={title}
         aria-label={iconOnly ? title : undefined}
-        disabled={clock.onBreak || none}
-        aria-haspopup={pick ? 'menu' : undefined}
-        aria-expanded={pick ? menu : undefined}
+        disabled={disabled}
+        aria-haspopup={asks ? 'menu' : undefined}
+        aria-expanded={asks ? menu : undefined}
         onClick={(ev) => {
           ev.stopPropagation();
-          if (pick) setMenu((o) => !o);
-          else void clock.start(entry);
+          if (asks) setMenu((o) => !o);
+          else void clock.start(entry, recent?.task.id);
         }}
       >
         <Ic name="play" />
         {!iconOnly && 'Start'}
       </button>
+      {recent && (
+        <button
+          type="button"
+          className="px-hb-run px-hb-run-pick"
+          data-testid={`habit-pick-${id}`}
+          title="Clock into another task"
+          aria-label="Clock into another task"
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          disabled={disabled}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            setMenu((o) => !o);
+          }}
+        >
+          <Ic name="chevd" />
+        </button>
+      )}
       {menu && (
         <div className="px-menu-pop px-hb-runmenu" role="menu" onClick={(ev) => ev.stopPropagation()}>
           <span className="px-hb-eyebrow">Clock into</span>
-          {tasks.slice(0, 8).map((t) => (
-            <button key={t.task.id} type="button" role="menuitem" className="px-menu-item" data-testid={`habit-start-task-${t.task.id}`} onClick={() => { setMenu(false); void clock.start(entry, t.task.id); }}>
-              <Ic name="play" />
-              <span className="px-hb-ellip">{t.task.title}</span>
-            </button>
-          ))}
+          {tasks.slice(0, 8).map((t) => {
+            const at = clock.lastClockIn.get(t.task.id);
+            return (
+              <button key={t.task.id} type="button" role="menuitem" className="px-menu-item" data-testid={`habit-start-task-${t.task.id}`} onClick={() => { setMenu(false); void clock.start(entry, t.task.id); }}>
+                <Ic name="play" />
+                <span className="px-hb-ellip">{t.task.title}</span>
+                {at !== undefined && <span className="px-hb-runmenu-ago">{agoText(at)}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
     </span>
   );
+}
+
+/** When a clock-in was, short: "now", "25m", "3h", "2d", "5w". */
+function agoText(at: number): string {
+  const min = Math.max(0, (Date.now() - at) / 60000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${Math.floor(min)}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
+  if (min < 14 * 24 * 60) return `${Math.floor(min / (24 * 60))}d`;
+  return `${Math.floor(min / (7 * 24 * 60))}w`;
 }
 
 // ── the card ──────────────────────────────────────────────────────────────
