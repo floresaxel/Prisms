@@ -69,6 +69,7 @@ import { article, lower, useTerms, type Noun, type Terms, tr } from '../terms';
 import { SearchPick, type SearchPickOption } from './SearchPick';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
+import { Select } from './Select';
 
 type SectionKey = 'about' | 'brief' | 'dates' | 'hours' | 'ms' | 'deps' | 'defs' | 'tpl' | 'links';
 const SECTION_KEYS: readonly SectionKey[] = ['about', 'brief', 'dates', 'hours', 'ms', 'deps', 'defs', 'tpl', 'links'];
@@ -783,7 +784,7 @@ function ProjectDetailBody({
                 }
               }}
             />
-            <select
+            <Select
               data-testid="pj-detail-duration-unit"
               aria-label="Duration unit"
               value={durUnit}
@@ -798,7 +799,7 @@ function ProjectDetailBody({
                   {durAmount === '1' ? u.slice(0, -1) : u}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </Field>
       </div>

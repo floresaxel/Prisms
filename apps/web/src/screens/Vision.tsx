@@ -72,6 +72,7 @@ import { useStepsByTask } from '../task-steps';
 import { useTodayDate } from '../use-today-date';
 import { visionPentagons } from '../vision-achieved';
 import { buildShape, donePercentLabel, nextAlternateTitle, planRoadmapClone } from '../vision-shape';
+import { Select } from '../components/Select';
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -772,7 +773,7 @@ function AlternateRoadmapDialog({
           <label className="px-vd-lbl" htmlFor="vis-or-source">
             {tr('Duplicate from roadmap')}
           </label>
-          <select
+          <Select
             id="vis-or-source"
             className="px-vd-input"
             data-testid="vis-or-source"
@@ -788,7 +789,7 @@ function AlternateRoadmapDialog({
                 {r.title}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="px-vd-field" style={{ marginBottom: 8 }}>

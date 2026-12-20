@@ -117,6 +117,7 @@ import { useSecondClock } from './useSecondClock';
 import { loadMarkdownField, peekMarkdownField, type MarkdownFieldComponent } from './markdown-field-loader';
 import { newProjectFor } from './useNewProject';
 import { tr } from '../terms';
+import { Select } from './Select';
 
 // --- the shared controller ------------------------------------------------------
 
@@ -1808,7 +1809,7 @@ function DepList({
           })}
         </ul>
       )}
-      <select
+      <Select
         id={testId}
         className="px-td-in px-td-dep-add"
         data-testid={testId}
@@ -1827,7 +1828,7 @@ function DepList({
             ))}
           </optgroup>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

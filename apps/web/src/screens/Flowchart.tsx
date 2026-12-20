@@ -26,6 +26,7 @@ import '@xyflow/react/dist/style.css';
 
 import { validateEdge } from '@prisms/core';
 import { Skeleton, useCommands, useFlowchart, useHoldReady, useIsHydrated, useNodeTree, type CommandContext, type FlowNode } from '@prisms/ui';
+import { Select } from '../components/Select';
 
 interface PrismNodeData extends Record<string, unknown> {
   label: string;
@@ -149,15 +150,15 @@ export function Flowchart({ ctx, rootId }: { ctx: CommandContext; rootId?: strin
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         <strong>Add dependency:</strong>
-        <select className="px-select" data-testid="edge-pred" value={pred} onChange={(e) => setPred(e.target.value)}>
+        <Select className="px-select" data-testid="edge-pred" value={pred} onChange={(e) => setPred(e.target.value)}>
           <option value="">predecessor…</option>
           {view.nodes.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
-        </select>
+        </Select>
         <span>→</span>
-        <select className="px-select" data-testid="edge-succ" value={succ} onChange={(e) => setSucc(e.target.value)}>
+        <Select className="px-select" data-testid="edge-succ" value={succ} onChange={(e) => setSucc(e.target.value)}>
           <option value="">successor…</option>
           {view.nodes.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
-        </select>
+        </Select>
         <button className="px-btn px-btn--primary" data-testid="edge-add" onClick={() => tryAddEdge(pred, succ)}>Add</button>
       </div>
 

@@ -7030,25 +7030,51 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-pj-pill--wait { background: #f2f3f6; color: var(--px-text-dim); }
 .px-pj-pill--warn { background: #fdf1dd; color: #8a4b00; }
 
-/* New project's roadmap picker (components/RoadmapSelect): a field like the others, a menu grouped by vision */
-.px-rsel { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 9px; background: var(--px-surface); color: var(--px-text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
-.px-rsel:hover { border-color: var(--px-border-2); }
-.px-rsel:focus-visible, .px-rsel--open { outline: none; border-color: var(--px-focus); box-shadow: 0 0 0 3px rgba(16,24,40,.05); }
-.px-rsel-text { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; }
+/* The app's dropdown (components/Select): a button in the field's own look (it keeps the class a native
+   select had: .px-select, .px-vd-input, .px-rf-select …), opening a rounded menu on the page. The native
+   select under it mirrors the value for tests and is never seen. */
+.px-sel-wrap { display: contents; }
+.px-sel-native { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+.px-sel { display: inline-flex; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; font: inherit; color: var(--px-text); text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }
+.px-sel--bare { padding: 2px 4px; border: 0; background: none; }
+.px-sel:disabled { cursor: default; opacity: .55; }
+.px-sel:focus-visible, .px-sel--open { outline: none; border-color: var(--px-focus); }
+.px-sel-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-sel--empty .px-sel-text { color: var(--px-faint); }
+.px-sel > .px-ic { flex: none; width: 13px; height: 13px; margin-left: auto; color: var(--px-faint); transition: transform .2s ease; }
+.px-sel--open > .px-ic { transform: rotate(180deg); }
+.px-sel > svg:not(.px-ic) { flex: none; }
+/* inside a chip (.px-scope) or a compound field, the dropdown is bare: the chip is its frame */
+.px-scope .px-sel, .px-pjf-inp--dur .px-sel { border: none; background: none; box-shadow: none; font-weight: 560; padding: 2px; }
+.px-pjf-inp--dur .px-sel { height: 30px; padding: 0 6px; border-radius: 8px; color: var(--px-text-dim); font-weight: inherit; }
+.px-pjf-inp--dur .px-sel:hover, .px-pjf-inp--dur .px-sel--open { background: var(--px-surface-2); }
+.px-sel.px-vd-input, .px-sel.px-rf-select, .px-sel.px-select { width: 100%; }
+.px-set-ctl--narrow .px-sel.px-select { width: auto; }
+.px-sel.px-vd-input { min-height: 44px; }
+.px-sel.px-rf-add, .px-sel.px-td-dep-add { color: var(--px-text-dim); }
+
+.px-sel-pop { position: fixed; z-index: 1200; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 16px 40px -12px rgba(16,24,40,.22); overflow: hidden; transform-origin: top center; animation: px-lpick-in .16s ease-out; }
+.px-sel-pop--up { transform-origin: bottom center; animation-name: px-lpick-in-up; }
+.px-sel-list { overflow-y: auto; scrollbar-width: none; padding: 6px; }
+.px-sel-list::-webkit-scrollbar { display: none; }
+.px-sel-group + .px-sel-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--px-border); }
+.px-sel-head { display: flex; align-items: center; gap: 7px; padding: 7px 8px 5px; font-size: 11px; font-weight: 640; letter-spacing: .4px; text-transform: uppercase; color: var(--px-text-dim); }
+.px-sel-head svg { flex: none; width: 13px; height: 13px; }
+.px-sel-opt { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; border-radius: 7px; font-size: 13.5px; color: var(--px-text); cursor: pointer; transition: background-color .12s ease; }
+.px-sel-opt--in { padding-left: 28px; }
+.px-sel-opt-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-sel-opt--lit { background: var(--px-surface-2); }
+.px-sel-opt--on { font-weight: 600; color: var(--px-ink); }
+.px-sel-opt--blank { color: var(--px-text-dim); }
+.px-sel-opt[aria-disabled='true'] { color: var(--px-faint); cursor: default; }
+.px-sel-opt > .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-accent); }
+@media (prefers-reduced-motion: reduce) { .px-sel-pop { animation: none; } .px-sel > .px-ic { transition: none; } }
+
+/* New project's roadmap picker (components/RoadmapSelect): a tall field, the roadmap with its vision in grey */
+.px-sel.px-rsel { width: 100%; height: 44px; gap: 10px; padding: 0 12px; border: 1px solid var(--px-border); border-radius: 9px; background: var(--px-surface); }
+.px-sel.px-rsel:hover { border-color: var(--px-border-2); }
+.px-sel.px-rsel.px-sel--open, .px-sel.px-rsel:focus-visible { box-shadow: 0 0 0 3px rgba(16,24,40,.05); }
+.px-rsel-text { display: flex; align-items: baseline; gap: 8px; }
 .px-rsel-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-rsel-sub { font-size: 12.5px; color: var(--px-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.px-rsel > .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-faint); transition: transform .2s ease; }
-.px-rsel--open > .px-ic { transform: rotate(180deg); }
-.px-rsel-pop { position: fixed; z-index: 1200; box-sizing: border-box; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 16px 40px -12px rgba(16,24,40,.22); overflow: hidden; transform-origin: top center; animation: px-lpick-in .16s ease-out; }
-.px-rsel-pop--up { transform-origin: bottom center; animation-name: px-lpick-in-up; }
-.px-rsel-list { overflow-y: auto; scrollbar-width: none; padding: 6px; }
-.px-rsel-list::-webkit-scrollbar { display: none; }
-.px-rsel-group + .px-rsel-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--px-border); }
-.px-rsel-head { display: flex; align-items: center; gap: 7px; padding: 7px 8px 5px; font-size: 11px; font-weight: 640; letter-spacing: .4px; text-transform: uppercase; color: var(--px-text-dim); }
-.px-rsel-head svg { width: 13px; height: 13px; }
-.px-rsel-opt { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 28px; border-radius: 7px; font-size: 13.5px; color: var(--px-text); cursor: pointer; transition: background-color .12s ease; }
-.px-rsel-opt-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-rsel-opt--lit { background: var(--px-surface-2); }
-.px-rsel-opt--on { font-weight: 600; color: var(--px-ink); }
-.px-rsel-opt .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-accent); }
-@media (prefers-reduced-motion: reduce) { .px-rsel-pop { animation: none; } .px-rsel > .px-ic { transition: none; } }
+.px-sel.px-rsel > .px-ic { width: 14px; height: 14px; }

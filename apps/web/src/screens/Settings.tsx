@@ -36,6 +36,7 @@ import { formatHour } from '../time-format';
 import { allTimezones, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
 import { LANGUAGE_PROFILES, setLanguageProfilePref, termsFor, useLanguageProfile, type LanguageProfile, tr } from '../terms';
 import { formatWeekNumber, setWeekFormatPref, useWeekFormatPref, WEEK_FORMATS } from '../week-format';
+import { Select } from '../components/Select';
 
 /** A few of the words each profile uses, side by side with the others, so a pick shows what it changes. */
 function languageSample(p: LanguageProfile): string {
@@ -241,7 +242,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     <span>When your day flips for &ldquo;today/daily&rdquo; computations (§7.2).</span>
                   </div>
                   <div className="px-set-ctl px-set-ctl--narrow">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-hour"
                       aria-label="day-reset hour"
@@ -253,7 +254,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                           {formatHour(h, timeFormat)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -402,7 +403,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     <span>Sets all date, week, and time formats below to a regional bundle at once.</span>
                   </div>
                   <div className="px-set-ctl">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-country-preset"
                       aria-label="country or region preset"
@@ -419,7 +420,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                       <option value="custom" disabled>
                         Custom
                       </option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -431,7 +432,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     </span>
                   </div>
                   <div className="px-set-ctl">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-week-format"
                       aria-label="week format"
@@ -443,7 +444,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                           {o.label} — {formatWeekNumber(sample.from, o.value)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     {weekDesc && <div className="px-set-hint" data-testid="settings-week-desc">{weekDesc}</div>}
                   </div>
                 </div>
@@ -456,7 +457,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     </span>
                   </div>
                   <div className="px-set-ctl">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-range"
                       aria-label={tr('agenda date range format')}
@@ -468,7 +469,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                           {o.label} — {formatAgendaRange(sample.from, sample.to, o.value)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -480,7 +481,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     </span>
                   </div>
                   <div className="px-set-ctl">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-due-format"
                       aria-label={tr('task due date format')}
@@ -492,7 +493,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                           {o.label} — {formatDueDate(sample.from, o.value)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 
@@ -504,7 +505,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                     </span>
                   </div>
                   <div className="px-set-ctl">
-                    <select
+                    <Select
                       className="px-select"
                       data-testid="settings-note-date-format"
                       aria-label="note date format"
@@ -516,7 +517,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                           {o.label} — {formatNoteDate(sample.from, o.value)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                 </div>
               </div>

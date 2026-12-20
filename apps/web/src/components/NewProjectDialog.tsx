@@ -15,6 +15,7 @@ import {
 import { PROJECT_SIZES, readOutcomes, type ProjectSize } from '../roadmap-flow';
 import { lower, useTerms, tr } from '../terms';
 import { RoadmapSelect } from './RoadmapSelect';
+import { Select } from './Select';
 
 export interface NewProjectPayload {
   roadmapId: string;
@@ -239,7 +240,7 @@ export function NewProjectDialog({
                 <label className="px-vd-lbl" htmlFor="pj-new-outcome">
                   Delivers {lower(t.outcome.one)}
                 </label>
-                <select
+                <Select
                   id="pj-new-outcome"
                   className="px-vd-input"
                   data-testid="pj-new-outcome"
@@ -252,7 +253,7 @@ export function NewProjectDialog({
                       {o.name || t.outcome.one}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
           </div>

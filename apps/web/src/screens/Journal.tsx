@@ -38,6 +38,7 @@ import { useTabSwap } from '../components/tabSwap';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 import { tr } from '../terms';
+import { Select } from '../components/Select';
 
 const MONTHS_SHOWN = 12;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -510,7 +511,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
             By tag
           </button>
         </div>
-        <select
+        <Select
           className="px-select px-jn-sel"
           data-testid="journal-filter-tag"
           aria-label="filter by tag"
@@ -521,8 +522,8 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
           {tagCounts.map(([t, n]) => (
             <option key={t} value={t}>#{t} ({n})</option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           className="px-select px-jn-sel"
           data-testid="journal-filter-vision"
           aria-label={tr('filter by vision')}
@@ -533,8 +534,8 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
           {refs.visions.map((v) => (
             <option key={v.id} value={v.id}>{v.title || '(untitled)'}</option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           className="px-select px-jn-sel"
           data-testid="journal-filter-project"
           aria-label={tr('filter by project')}
@@ -545,7 +546,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
           {refs.projects.map((p) => (
             <option key={p.id} value={p.id}>{p.title || '(untitled)'}</option>
           ))}
-        </select>
+        </Select>
         {filterOn && (
           <button className="px-btn" data-testid="journal-filter-clear" onClick={clear}>
             Clear filters

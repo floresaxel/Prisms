@@ -18,6 +18,7 @@ import type { BoardEntry } from './useHabitBoard';
 import { useScrollFade } from './useScrollFade';
 import { VisionMark } from './VisionMark';
 import { tr } from '../terms';
+import { Select } from './Select';
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
 
@@ -280,11 +281,11 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
                   }
                 }}
               />
-              <select className="px-select" value={planWhen} aria-label="When" onChange={(ev) => setPlanWhen(ev.target.value as typeof planWhen)}>
+              <Select className="px-select" value={planWhen} aria-label="When" onChange={(ev) => setPlanWhen(ev.target.value as typeof planWhen)}>
                 <option value="today">Today</option>
                 <option value="tomorrow">Tomorrow</option>
                 <option value="none">No date</option>
-              </select>
+              </Select>
             </label>
           )}
         </section>

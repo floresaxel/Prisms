@@ -148,6 +148,7 @@ import { VisionMark } from './VisionMark';
 import { edgePan, useZoomPan } from './zoomPan';
 import { ZoomStage } from './ZoomStage';
 import { tr } from '../terms';
+import { Select } from './Select';
 
 export type OtherView = Exclude<RoadmapView, 'flow'>;
 /** The dock's view switch: the builder first, then the read-only views. (Outline and
@@ -4293,7 +4294,7 @@ function ProjectPanel({
         <label className="px-rf-label" htmlFor="rf-p-outcome">
           Delivers
         </label>
-        <select id="rf-p-outcome" data-testid="rf-p-outcome" className={`px-rf-select${hasOutcomes && !c.outcomeId ? ' px-rf-select--warn' : ''}`} value={c.outcomeId ?? ''} onChange={(e) => onOutcome(e.target.value || null)}>
+        <Select id="rf-p-outcome" data-testid="rf-p-outcome" className={`px-rf-select${hasOutcomes && !c.outcomeId ? ' px-rf-select--warn' : ''}`} value={c.outcomeId ?? ''} onChange={(e) => onOutcome(e.target.value || null)}>
           <option value="">{tr('No outcome')}</option>
           {outcomes.map((o) => (
             <option key={o.id} value={o.id}>
@@ -4301,7 +4302,7 @@ function ProjectPanel({
               {o.statement ? ` · ${o.statement}` : ''}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="px-rf-field">
         <label className="px-rf-label" htmlFor="rf-p-done">
@@ -4336,14 +4337,14 @@ function ProjectPanel({
           <DepRow key={linkKey(l)} id={l.from} flow={flow} side="after" link={l} onPick={onPick} onKind={(k) => onKind(l, k)} onRemove={() => onRemoveLink(l)} />
         ))}
         {inLinks.length === 0 && <p className="px-rf-empty">Nothing — it can start any time.</p>}
-        <select className="px-rf-add" data-testid="rf-add-before" aria-label="Add something that must come first" value="" onChange={(e) => e.target.value && onAddBefore(e.target.value)}>
+        <Select className="px-rf-add" data-testid="rf-add-before" aria-label="Add something that must come first" value="" onChange={(e) => e.target.value && onAddBefore(e.target.value)}>
           <option value="">+ Add something that must come first…</option>
           {before.map((q) => (
             <option key={q.id} value={q.id}>
               {q.title}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
@@ -4354,7 +4355,7 @@ function ProjectPanel({
           <DepRow key={linkKey(l)} id={l.to} flow={flow} side="unlocks" link={l} onPick={onPick} onKind={(k) => onKind(l, k)} onRemove={() => onRemoveLink(l)} />
         ))}
         {outLinks.length === 0 && <p className="px-rf-empty">Nothing waits on it yet.</p>}
-        <select className="px-rf-add" data-testid="rf-add-after" aria-label="Add what this makes possible" value="" onChange={(e) => e.target.value && onAddAfter(e.target.value)}>
+        <Select className="px-rf-add" data-testid="rf-add-after" aria-label="Add what this makes possible" value="" onChange={(e) => e.target.value && onAddAfter(e.target.value)}>
           <option value="">+ Add what this makes possible…</option>
           <option value="__new">{tr('A new project')}</option>
           {after.map((q) => (
@@ -4362,7 +4363,7 @@ function ProjectPanel({
               {q.title}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <div className="px-rf-sec">
         <div className="px-rf-sec-head">
@@ -4475,7 +4476,7 @@ function OutcomePanel({
         </div>
         {driven && (
           <>
-            <select
+            <Select
               id="rf-o-vision"
               data-testid="rf-o-vision"
               aria-label={tr('The vision it waits on')}
@@ -4493,7 +4494,7 @@ function OutcomePanel({
                   </option>
                 );
               })}
-            </select>
+            </Select>
             {driver && (
               <p className="px-rf-hint" data-testid="rf-o-vision-state">
                 {driver.achieved
@@ -4697,7 +4698,7 @@ function MultiPanel({
         <label className="px-rf-label" htmlFor="rf-multi-outcome">
           {tr('Deliver one outcome')}
         </label>
-        <select
+        <Select
           id="rf-multi-outcome"
           data-testid="rf-multi-outcome"
           className="px-rf-select"
@@ -4717,7 +4718,7 @@ function MultiPanel({
           ))}
           <option value="__new">{tr('A new outcome (group them)')}</option>
           <option value="__none">{tr('No outcome')}</option>
-        </select>
+        </Select>
         <p className="px-rf-hint">In free flow this is the same as dragging them into a group.</p>
       </div>
       <div className="px-rf-foot">

@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { validateAutomationRule } from '@prisms/core';
 import { useCommands, useRules, useRulesHydrated, type CommandContext } from '@prisms/ui';
 import { plural, tr } from '../terms';
+import { Select } from '../components/Select';
 
 type Trigger = 'task_completed' | 'task_created';
 
@@ -61,10 +62,10 @@ export function Rules({ ctx }: { ctx: CommandContext }) {
 
       <div className="px-rule-form" data-testid="rule-form">
         <label className="px-field">Trigger
-          <select className="px-select" data-testid="rule-trigger" value={trigger} onChange={(e) => setTrigger(e.target.value as Trigger)}>
+          <Select className="px-select" data-testid="rule-trigger" value={trigger} onChange={(e) => setTrigger(e.target.value as Trigger)}>
             <option value="task_completed">{tr('task completed')}</option>
             <option value="task_created">{tr('task created')}</option>
-          </select>
+          </Select>
         </label>
         <label className="px-field">Title matches (blank = any)
           <input className="px-input" data-testid="rule-match" value={match} onChange={(e) => setMatch(e.target.value)} placeholder="e.g. lecture" />
