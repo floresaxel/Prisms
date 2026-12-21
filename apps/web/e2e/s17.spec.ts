@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
-import { nextWeek, openToSchedule, showNextWeek } from './util/agenda';
+import { nextWeek, openToSchedule, showHour as showHourIn, showNextWeek } from './util/agenda';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -62,14 +62,8 @@ const gridY = (hour: number, minute = 0) => hour * hourPx + minute * (hourPx / 6
  * `hour` to a third of the way down that window (every row scrolls together),
  * so a hover aimed at it — and an hour or two below — is on screen.
  */
-async function showHour(page: Page, hour: number): Promise<void> {
-  await page.evaluate(
-    ([h, px]) => {
-      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - el.clientHeight / 3);
-    },
-    [hour, hourPx] as const,
-  );
-}
+const showHour = (page: Page, hour: number): Promise<void> => showHourIn(page, hour, hourPx, { aboveShare: 1 / 3 });
+
 /**
  * A held task is centred on the cursor, so to aim an hour-long one's TOP at a
  * time the pointer goes half an hour below it.

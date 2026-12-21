@@ -69,6 +69,41 @@ export const todayHead = (page: Page): Locator => page.locator('.px-cal-col-head
 export const dayBody = (page: Page, date: string): Locator =>
   page.locator(`[data-testid^="day-"][data-date="${date}"] > .px-cal-col-body`);
 
+/**
+ * Bring `hour` near the top of every hour grid: `above` px below the grid's top
+ * (default 20), or `aboveShare` of its height. Until the user has scrolled the
+ * hours themselves (a wheel, a touch, a press or a key in them), the Agenda
+ * re-opens them on now or the morning whenever the grid's height changes — and
+ * a script setting `scrollTop` is not the user, so a late height change used to
+ * undo it and leave a spec's drags in the edge zone that scrolls the hours. So
+ * it also says so the way a wheel does: a still one, which scrolls nothing (and
+ * moves no pointer, so a drag held across it carries on).
+ */
+export async function showHour(page: Page, hour: number, hourPx: number, opts: { above?: number; aboveShare?: number } = {}): Promise<void> {
+  await page.evaluate(
+    ([h, px, above, share]) => {
+      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) {
+        el.scrollTop = Math.max(0, h * px - (share > 0 ? el.clientHeight * share : above));
+        el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 0 }));
+      }
+    },
+    [hour, hourPx, opts.above ?? 20, opts.aboveShare ?? 0] as const,
+  );
+}
+
+/**
+ * Click a point of an hour grid (`position` from its top-left) where it is
+ * right now. Not `locator.click({ position })`: a click Playwright retries (the
+ * grid still settling a frame after `showHour`: "element is not stable") scrolls
+ * the target into view again with another alignment, which moved the hours out
+ * from under the spec — the draft then sat near the top of the view, in the edge
+ * zone that scrolls the hours while something is carried.
+ */
+export async function clickGrid(page: Page, grid: Locator, position: { x: number; y: number }): Promise<void> {
+  const box = (await grid.boundingBox())!;
+  await page.mouse.click(box.x + position.x, box.y + position.y);
+}
+
 /** Bring the To schedule list up over the rail (it slides away to the day otherwise). */
 export async function openToSchedule(page: Page): Promise<void> {
   const list = page.getByTestId('agenda-sched');

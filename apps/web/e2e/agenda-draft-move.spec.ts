@@ -5,20 +5,10 @@
  * saving makes it where (and as long as) it was left.
  * Requires the live stack.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import { dayBody, showNextWeek } from './util/agenda';
+import { clickGrid, dayBody, showHour, showNextWeek } from './util/agenda';
 import { goto } from './util/nav';
-
-/** Bring `hour` near the top of every calendar scroller. */
-async function showHour(page: Page, hour: number, hourPx: number): Promise<void> {
-  await page.evaluate(
-    ([h, px]) => {
-      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - 20);
-    },
-    [hour, hourPx] as const,
-  );
-}
 
 test('agenda: a draft being named can be dragged to another time and day', async ({ page }) => {
   await page.goto('/');
@@ -37,7 +27,7 @@ test('agenda: a draft being named can be dragged to another time and day', async
 
   // a one-hour draft at 11:00 on Tuesday, given a title
   const tue = dayBody(page, week[1]!);
-  await tue.click({ position: { x: 12, y: 11 * hourPx + 2 } });
+  await clickGrid(page, tue, { x: 12, y: 11 * hourPx + 2 });
   const draft = page.getByTestId('slot-draft');
   const card = page.getByTestId('timeblock-create-card');
   await expect(card).toBeVisible();
@@ -139,7 +129,7 @@ test('agenda: holding a new item, or a block’s bottom edge, at the foot of the
   };
 
   // 1. a placed block (made at 7:00 for an hour): its bottom edge dragged down and held at the foot
-  await tue.click({ position: { x: 12, y: 7 * hourPx + 2 } });
+  await clickGrid(page, tue, { x: 12, y: 7 * hourPx + 2 });
   await page.getByTestId('slot-draft-title').fill('Stretched Block');
   await page.getByTestId('slot-draft-title').press('Enter');
   const made = tue.locator('.px-cal-block', { hasText: 'Stretched Block' });
@@ -153,7 +143,7 @@ test('agenda: holding a new item, or a block’s bottom edge, at the foot of the
   // 2. a new item at 7:00 on Wednesday, carried down to the foot of the hours and held there
   await showHour(page, 6, hourPx);
   const wed = dayBody(page, week[2]!);
-  await wed.click({ position: { x: 12, y: 7 * hourPx + 2 } });
+  await clickGrid(page, wed, { x: 12, y: 7 * hourPx + 2 });
   const draft = page.getByTestId('slot-draft');
   await expect(page.getByTestId('timeblock-create-card')).toBeVisible();
   await page.getByTestId('slot-draft-title').fill('Scrolled Draft');
