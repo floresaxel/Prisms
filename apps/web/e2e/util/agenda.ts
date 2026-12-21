@@ -35,6 +35,16 @@ export function nextWeek(timeZone: string): string[] {
   return Array.from({ length: 7 }, (_, i) => addDaysIso(monday, i));
 }
 
+/**
+ * Wait for a week paged to to finish sliding in. The new dates are in the page
+ * from the slide's first frame, with their columns still on the move: a place
+ * measured before it lands (`clickGrid`, a drag) is another day's by the time
+ * the pointer gets there.
+ */
+async function weekLanded(page: Page): Promise<void> {
+  await expect(page.locator('.px-cal-days--moving')).toHaveCount(0);
+}
+
 /** Page the Week view on to next week (as `nextWeek` lists it), unless it is showing already. */
 export async function showNextWeek(page: Page, timeZone: string): Promise<string[]> {
   const week = nextWeek(timeZone);
@@ -42,6 +52,7 @@ export async function showNextWeek(page: Page, timeZone: string): Promise<string
   await expect(head).toHaveAttribute('data-date', /\d{4}-\d{2}-\d{2}/, { timeout: 30_000 });
   if ((await head.getAttribute('data-date')) !== week[0]) await page.getByTestId('week-next').click();
   await expect(page.getByTestId('day-head-0')).toHaveAttribute('data-date', week[0]!);
+  await weekLanded(page);
   return week;
 }
 
@@ -54,7 +65,10 @@ const headOf = (page: Page, date: string): Locator => page.locator(`.px-cal-col-
 export async function weekCol(page: Page, date: string): Promise<number> {
   for (let i = 0; i < 6; i++) {
     const head = headOf(page, date);
-    if ((await head.count()) === 1) return Number((await head.getAttribute('data-testid'))!.replace('day-head-', ''));
+    if ((await head.count()) === 1) {
+      await weekLanded(page);
+      return Number((await head.getAttribute('data-testid'))!.replace('day-head-', ''));
+    }
     const first = await page.getByTestId('day-head-0').getAttribute('data-date');
     await page.getByTestId(first !== null && first < date ? 'week-next' : 'week-prev').click();
     await expect(headOf(page, date).or(page.getByTestId('day-head-0'))).not.toHaveCount(0);
@@ -93,7 +107,8 @@ export async function showHour(page: Page, hour: number, hourPx: number, opts: {
 
 /**
  * Click a point of an hour grid (`position` from its top-left) where it is
- * right now. Not `locator.click({ position })`: a click Playwright retries (the
+ * right now — so only once the grid is where it will stay (`showNextWeek` and
+ * `weekCol` wait for that). Not `locator.click({ position })`: a click Playwright retries (the
  * grid still settling a frame after `showHour`: "element is not stable") scrolls
  * the target into view again with another alignment, which moved the hours out
  * from under the spec — the draft then sat near the top of the view, in the edge
