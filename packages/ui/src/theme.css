@@ -591,6 +591,16 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 ::view-transition-group(.px-keep) { animation: none; }
 ::view-transition-new(.px-keep) { animation: none; }
 ::view-transition-old(.px-keep) { display: none; }
+/* The sidebar stays on top through every switch. A View Transition draws what it
+   captured (the page, a tab panel, the kept pieces above) in an overlay over the
+   whole document, so a sidebar floating over the page (opened from the rail) was
+   drawn UNDER the switching page. Named, it gets its own place in that overlay,
+   raised over the rest, and only its live self is drawn, unanimated: it looks
+   and moves exactly as it does outside a switch. One sidebar, so one name. */
+.px-sidebar { view-transition-name: px-sidebar; }
+::view-transition-group(px-sidebar) { animation: none; z-index: 1; }
+::view-transition-new(px-sidebar) { animation: none; }
+::view-transition-old(px-sidebar) { display: none; }
 /* The Agenda's switch into and out of the month (apps/web/src/components/agendaUnfold.ts):
    an unfold, nothing scaled. Only the calendar is captured, inside its own box
    so nothing spills over the day rail. agendaUnfold sets the band the grid's
