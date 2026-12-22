@@ -5,9 +5,9 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import { dateIn, weekCol } from './util/agenda';
+import { dateIn, showHour, weekCol } from './util/agenda';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -19,15 +19,6 @@ const cmd = (name: string, payload: unknown) => ({
   schema_version: 1,
 });
 
-/** Bring `hour` near the top of every calendar scroller. */
-async function showHour(page: Page, hour: number, hourPx: number): Promise<void> {
-  await page.evaluate(
-    ([h, px]) => {
-      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - 20);
-    },
-    [hour, hourPx] as const,
-  );
-}
 
 test('agenda: a click on a block’s edge selects it; a drag there resizes it', async ({ page }) => {
   await page.goto('/');

@@ -7,10 +7,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
 
-import { nextWeek, openToSchedule, showNextWeek } from './util/agenda';
+import { clickGrid, nextWeek, openToSchedule, showHour, showNextWeek } from './util/agenda';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -25,15 +25,6 @@ const cmd = (name: string, payload: unknown) => ({
   schema_version: 1,
 });
 
-/** Bring `hour` near the top of every calendar scroller. */
-async function showHour(page: Page, hour: number, hourPx: number): Promise<void> {
-  await page.evaluate(
-    ([h, px]) => {
-      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - 20);
-    },
-    [hour, hourPx] as const,
-  );
-}
 
 interface BlockRow {
   all_day: boolean;
@@ -151,7 +142,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
 
     // 7. a new item drawn on the grid with "All day" on lands in the lane, not the hours
     await showHour(page, 7, hourPx);
-    await page.getByTestId('day-body-2').click({ position: { x: 12, y: 8 * hourPx + 2 } });
+    await clickGrid(page, page.getByTestId('day-body-2'), { x: 12, y: 8 * hourPx + 2 });
     const create = page.getByTestId('timeblock-create-card');
     await expect(create).toBeVisible();
     await page.getByTestId('slot-draft-title').fill('Offsite');

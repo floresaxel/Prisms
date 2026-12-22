@@ -7,9 +7,9 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import { dateIn, weekCol } from './util/agenda';
+import { clickGrid, dateIn, showHour, weekCol } from './util/agenda';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -21,15 +21,6 @@ const cmd = (name: string, payload: unknown) => ({
   schema_version: 1,
 });
 
-/** Bring `hour` near the top of every calendar scroller. */
-async function showHour(page: Page, hour: number, hourPx: number): Promise<void> {
-  await page.evaluate(
-    ([h, px]) => {
-      for (const el of document.querySelectorAll<HTMLElement>('.px-cal-scroll')) el.scrollTop = Math.max(0, h * px - 20);
-    },
-    [hour, hourPx] as const,
-  );
-}
 
 test('agenda: a block card and a create card are never open together', async ({ page }) => {
   await page.goto('/');
@@ -75,7 +66,7 @@ test('agenda: a block card and a create card are never open together', async ({ 
   // 1. a titled draft, then a click on the block: the block's card opens alone
   //    and the draft is kept as a scheduled task
   await showHour(page, 7, hourPx);
-  await column.click({ position: { x: 12, y: 8 * hourPx + 2 } });
+  await clickGrid(page, column, { x: 12, y: 8 * hourPx + 2 });
   await expect(createCard).toBeVisible();
   await page.getByTestId('slot-draft-title').fill('Kept Draft');
   await showHour(page, 13, hourPx);
@@ -88,19 +79,19 @@ test('agenda: a block card and a create card are never open together', async ({ 
   // 2. a press on empty grid only closes the block's card — no draft yet; the
   //    next press there opens the draft alone
   await showHour(page, 9, hourPx);
-  await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
+  await clickGrid(page, column, { x: 12, y: 10 * hourPx + 2 });
   await expect(blockCard).toHaveCount(0);
   await expect(createCard).toHaveCount(0);
   await expect(page.getByTestId('slot-draft')).toHaveCount(0);
-  await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
+  await clickGrid(page, column, { x: 12, y: 10 * hourPx + 2 });
   await expect(createCard).toBeVisible();
   await expect(blockCard).toHaveCount(0);
 
   // 2b. with a draft open, a press on empty grid closes it (empty: dropped) and starts no other
-  await column.click({ position: { x: 12, y: 11 * hourPx + 2 } });
+  await clickGrid(page, column, { x: 12, y: 11 * hourPx + 2 });
   await expect(createCard).toHaveCount(0);
   await expect(page.getByTestId('slot-draft')).toHaveCount(0);
-  await column.click({ position: { x: 12, y: 10 * hourPx + 2 } });
+  await clickGrid(page, column, { x: 12, y: 10 * hourPx + 2 });
   await expect(createCard).toBeVisible();
 
   // 3. an empty draft is dropped when a block is picked — nothing is made
