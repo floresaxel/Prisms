@@ -23,6 +23,9 @@ const AWAY = { x: 900, y: 400 };
  * Opening takes a render, so it gets this long before it counts as late.
  */
 const OPENS_WITHIN_MS = 250;
+/** On the rail, but short of its icons (`RAIL_EDGE_X` 40 to the 52px border): opens only after `EDGE_DELAY_MS`. */
+const EDGE = { x: 46, y: 400 };
+const EDGE_DELAY_MS = 1300;
 
 test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open', async ({ page }) => {
   const email = `e2e-sidebar-${Date.now()}@prisms.test`;
@@ -70,6 +73,28 @@ test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open
   expect(open! - enter!).toBeLessThan(OPENS_WITHIN_MS);
 
   // --- and it takes itself back when the pointer leaves ------------------
+  await page.mouse.move(AWAY.x, AWAY.y);
+  await expect(sidebar).toHaveAttribute('data-state', 'rail');
+
+  // --- the rail's edge, short of the icons, opens only for a pointer that stays
+  await sidebar.evaluate((el) => {
+    const marks: { enter?: number; open?: number; width?: number } = {};
+    (window as unknown as { __edge: typeof marks }).__edge = marks;
+    el.addEventListener('mouseenter', () => {
+      marks.enter ??= performance.now();
+      // well past the 160ms glide, well short of the wait: the CSS look must still be shut
+      setTimeout(() => (marks.width = el.getBoundingClientRect().width), 500);
+    }, { once: true });
+    new MutationObserver(() => {
+      if ((el as HTMLElement).dataset.state === 'peek') marks.open ??= performance.now();
+    }).observe(el, { attributes: true, attributeFilter: ['data-state'] });
+  });
+  await page.mouse.move(EDGE.x, EDGE.y);
+  await expect(sidebar).toHaveAttribute('data-state', 'peek', { timeout: 5000 });
+  const edge = await page.evaluate(() => (window as unknown as { __edge: { enter: number; open: number; width: number } }).__edge);
+  expect(edge.width).toBe(52);
+  expect(edge.open - edge.enter).toBeGreaterThanOrEqual(EDGE_DELAY_MS - 20);
+  await expect.poll(() => sidebar.evaluate((el) => el.getBoundingClientRect().width)).toBe(211);
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(sidebar).toHaveAttribute('data-state', 'rail');
 

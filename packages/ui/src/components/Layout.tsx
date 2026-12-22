@@ -134,11 +134,21 @@ const PIN_KEY = 'prisms.sidebar.pinned';
  *  narrow window costs more than it gives. */
 const RAIL_FORCE_W = 900;
 /**
- * How long the pointer must rest on the rail before it opens itself: not at all.
- * The rail opens in the frame the pointer arrives, exactly as the canvas mockup's
- * `:hover` does (its real position is still checked first).
+ * How long the pointer must rest on the rail's icons before it opens itself: not at
+ * all. The rail opens in the frame the pointer reaches them, exactly as the canvas
+ * mockup's `:hover` does (its real position is still checked first).
  */
 export const PEEK_DELAY_MS = 0;
+/** The rail's width (theme.css `.px-sidebar-slot--rail`). */
+const RAIL_W = 52;
+/**
+ * Where the icons' column starts for a pointer coming from the page: the icons end
+ * at 34px, and this is just before them. From here to the rail's right border is the
+ * EDGE, which a pointer working at the page's left side brushes without meaning to.
+ */
+export const RAIL_EDGE_X = 40;
+/** How long the pointer must stay on the edge before the rail opens for it anyway. */
+export const EDGE_DELAY_MS = 1300;
 
 const readFlag = (key: string): boolean => {
   try {
@@ -206,9 +216,9 @@ interface SidebarState {
  * The pin holds on every screen, the roadmap canvas included.
  *
  * On top of those sits the PEEK, which is the ONLY way back from a rail: it
- * carries no expand button, so the pointer arriving there is what opens it,
- * and leaving closes it again. One derived condition driving
- * one timer.
+ * carries no expand button, so the pointer reaching its icons is what opens it,
+ * and leaving closes it again. The strip between the icons and the right border
+ * (the edge) opens it only for a pointer that stays there (`EDGE_DELAY_MS`).
  *
  * Focus peeks too, and WITHOUT the delay: a keyboard has no way to rest on
  * anything, and with no button to tab to, a delayed focus-peek would leave the
@@ -278,18 +288,61 @@ function useSidebar(): SidebarState {
     const box = asideRef.current?.getBoundingClientRect();
     return !!at && !!box && box.width > 0 && (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom);
   };
+  const openableRef = useRef(openable);
+  openableRef.current = openable;
+  /** The wait of a pointer resting on the rail's edge; null when it is not there. */
+  const edgeWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Is the pointer between the icons and the rail's right border? Past the rail's own
+   * width it is on a sidebar still folding shut, which opens again at once.
+   */
+  const onEdge = (): boolean => {
+    const at = lastPointer.current;
+    const box = asideRef.current?.getBoundingClientRect();
+    if (!at || !box || box.width === 0) return false;
+    const x = at.x - box.left;
+    return x > RAIL_EDGE_X && x <= RAIL_W;
+  };
+  const endEdgeWait = () => {
+    if (edgeWait.current !== null) clearTimeout(edgeWait.current);
+    edgeWait.current = null;
+    asideRef.current?.removeAttribute('data-edge');
+  };
+  /** The pointer is on the sidebar for real: open it, or on the edge, wait first. */
+  const arrive = () => {
+    if (openableRef.current && onEdge()) {
+      if (edgeWait.current !== null) return;
+      // straight on the element, not through a render: the CSS `:hover` look would
+      // otherwise open for the frames before React caught up
+      asideRef.current?.setAttribute('data-edge', '');
+      edgeWait.current = setTimeout(() => {
+        endEdgeWait();
+        if (!pointerOff()) startTransition(() => setHovering(true));
+      }, EDGE_DELAY_MS);
+      return;
+    }
+    endEdgeWait();
+    startTransition(() => setHovering(true));
+  };
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       lastPointer.current = { x: e.clientX, y: e.clientY };
+      if (edgeWait.current !== null) {
+        if (pointerOff()) endEdgeWait();
+        else arrive(); // still on the edge: the wait runs on; on the icons: open
+      }
       if (hoveringRef.current && pointerOff()) startTransition(() => setHovering(false));
       if (!armedRef.current && pointerOff()) setArmed(true);
     };
     window.addEventListener('mousemove', onMove, { capture: true, passive: true });
-    return () => window.removeEventListener('mousemove', onMove, true);
+    return () => {
+      window.removeEventListener('mousemove', onMove, true);
+      endEdgeWait();
+    };
     // reads only refs, so one listener for the sidebar's life
   }, []);
   // The pointer peek is simply "the pointer is on a shut rail" (an entry from nowhere is
-  // turned away as it arrives, below). Its LOOK is CSS `:hover`, so it opens and shuts in
+  // turned away as it arrives, below, and one on the edge waits in `arrive`). Its LOOK is CSS `:hover`, so it opens and shuts in
   // the pointer's own frame as the canvas mockup's does; this state, rendered in the
   // background (a transition, never holding up a frame), brings the pin and the rest.
   const peeking = waiting;
@@ -315,6 +368,7 @@ function useSidebar(): SidebarState {
       // leaving; the next real entry re-arms it. Focus goes with it: the pin is
       // about to unmount, which fires no blur to clear it.
       if (pinned) {
+        endEdgeWait();
         setHovering(false);
         setFocused(false);
         setArmed(false);
@@ -329,9 +383,12 @@ function useSidebar(): SidebarState {
         // last recorded position is where it came FROM: take where this event says it is.
         if (at) lastPointer.current = at;
         if (pointerOff()) return; // an entry from nowhere: it was never really here
+        arrive();
+        return;
       }
-      startTransition(() => setHovering(on));
-      if (!on) setArmed(true); // a real leave: the next entry may open it
+      endEdgeWait();
+      startTransition(() => setHovering(false));
+      setArmed(true); // a real leave: the next entry may open it
     },
     setFocused,
     asideRef,
@@ -666,7 +723,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         className={`px-sidebar${rail ? ' px-sidebar--rail' : ''}${peeking ? ' px-sidebar--peek' : ''}${hoverable ? ' px-sidebar--hover' : ''}${pointerPeek ? ' px-sidebar--ptr' : ''}`}
         data-state={rail ? 'rail' : peeking ? 'peek' : 'open'}
         data-pinned={pinned ? 'true' : 'false'}
-        // the peek's whole input: resting here opens it, leaving closes it again
+        // the peek's whole input: reaching the icons opens it, leaving closes it again
         onMouseEnter={(e) => setHovering(true, { x: e.clientX, y: e.clientY })}
         onMouseLeave={() => setHovering(false)}
         // The brand mark is the one thing here that does NOT peek. It is the

@@ -125,16 +125,19 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
    and every rail rule below) is keyed in CSS on the pointer, as the canvas mockup's
    `.sb--rail:hover` is, so it opens and shuts in the pointer's own frame: a rail the
    pointer may open (`--hover`) looks open while hovered, and a pointer peek (`--ptr`)
-   looks shut the moment the pointer is off it, before React has caught up. */
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) { width: 52px; padding-left: 8px; padding-right: 8px; }
+   looks shut the moment the pointer is off it, before React has caught up. The strip
+   between the icons and the rail's right border does not open it at once: while the
+   pointer waits there the sidebar carries `data-edge` (Layout.tsx, `EDGE_DELAY_MS`),
+   and `:where` keeps that from adding weight to any of these rules. */
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) { width: 52px; padding-left: 8px; padding-right: 8px; }
 /* opened from the rail it is floating over the page for a moment, and says so */
-.px-sidebar--hover:hover, .px-sidebar--peek:not(.px-sidebar--ptr) { box-shadow: 12px 0 30px -18px rgba(16,24,40,.3); }
+.px-sidebar--hover:hover:not(:where([data-edge])), .px-sidebar--peek:not(.px-sidebar--ptr) { box-shadow: 12px 0 30px -18px rgba(16,24,40,.3); }
 
 /* `min-height` holds the row open across the pin coming and going (the rail and a
    folded screen render none). */
 .px-brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; min-height: 38px; white-space: nowrap; }
 /* 8px of rail gutter + 7 = the 22px mark centred in the 52px rail */
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-brand { padding: 2px 7px 12px; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-brand { padding: 2px 7px 12px; }
 
 /* The links' words fade as the column folds (160ms, a plain ease, as the mockup has
    it) and keep their place while they do, so nothing jumps sideways on the first
@@ -153,12 +156,12 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 }
 /* The rail's foot is its divider and Settings alone, as the canvas mockup draws it:
    the account goes with the words, avatar and all, and comes back as it opens. */
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-brand-lbl,
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-navlink-lbl,
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-badge,
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-user .px-avatar,
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-email,
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-actions {
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-brand-lbl,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-navlink-lbl,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-nav-badge,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-sidebar-user .px-avatar,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-sidebar-email,
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-sidebar-actions {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -244,13 +247,13 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
   opacity: 0; transform: scaleX(1.6);
   transition: opacity var(--px-rail-ms) ease, transform var(--px-rail-ms) var(--px-rail-ease);
 }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group { color: transparent; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-group::before { opacity: 1; transform: scaleX(1); }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-nav-group { color: transparent; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-nav-group::before { opacity: 1; transform: scaleX(1); }
 /* The first heading (above Vision) is a short row, open and folded alike, so the tabs
    sit a little higher and stay put as the column opens: its label sits just over Vision.
    On the rail it draws no hairline: the brand row already ends the top. */
 .px-nav-in > :first-child > .px-nav-group { height: 18px; padding-top: 2px; padding-bottom: 3px; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-in > :first-child > .px-nav-group::before { opacity: 0; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-nav-in > :first-child > .px-nav-group::before { opacity: 0; }
 .px-navlink { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; margin: 0 0 1px; border-radius: 8px; color: var(--px-text-dim); text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
 /* The press area reaches 8px past the row on either side (into the nav's gutter, out to the
    sidebar's edge on the rail) without changing what is drawn: the pill stays the same shape. */
@@ -262,15 +265,15 @@ input:not([type='button']):not([type='checkbox']):not([type='color']):not([type=
 .px-navlink--active, .px-navlink--active:hover { background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 560; }
 .px-navlink--active .px-ic { color: var(--px-blue); }
 /* rail: 10px either side of the glyph fills the 36px row exactly */
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-navlink { padding: 0 10px; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-navlink { padding: 0 10px; }
 .px-nav-badge { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--px-surface-2); color: var(--px-text-dim); font-size: 11px; font-weight: 600; }
 .px-navlink--active .px-nav-badge { background: #fff; }
 .px-nav-badge--alert { background: var(--px-red-bg); color: var(--px-red); }
 /* a counted item keeps a dot on the rail, where its count has folded away */
 .px-nav-dot { position: absolute; right: 4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--px-red); box-shadow: 0 0 0 2px var(--px-sb-bg); opacity: 0; pointer-events: none; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-nav-dot { opacity: 1; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-nav-dot { opacity: 1; }
 .px-sidebar-foot { border-top: 1px solid var(--px-border); margin: 8px -10px 0; padding: 8px 10px 0; display: flex; flex-direction: column; gap: 1px; }
-:is(.px-sidebar--rail:not(.px-sidebar--hover:hover), .px-sidebar--ptr:not(:hover)) .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
+:is(.px-sidebar--rail:not(.px-sidebar--hover:hover:not(:where([data-edge]))), .px-sidebar--ptr:not(:hover)) .px-sidebar-foot { margin: 8px -8px 0; padding: 8px 8px 0; }
 .px-sidebar-user { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--px-text); white-space: nowrap; }
 /* The account's picture is a REGULAR pentagon, point up, with its corners
    rounded (4px tangent arcs). `polygon()` cannot round a corner, so this is a
