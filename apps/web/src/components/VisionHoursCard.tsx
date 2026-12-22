@@ -8,7 +8,7 @@
  *    (dashed translucent frame + benchmark cap line), making under-budget vs
  *    over-budget immediately readable.
  */
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { formatDayLogDuration, type Instant, type Node, type TreeIndex } from '@prisms/core';
 import { useProjectLoggedMinutes, visionColorOf, visionHex } from '@prisms/ui';
@@ -23,6 +23,8 @@ import {
   type ProjectHoursRow,
   type VisionFilter,
 } from '../analytics-hours';
+import { attachChartPan, type ChartPan } from '../chart-pan';
+import { ChartGlassEnds, glassLen } from './ChartGlassEnds';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
 import { plural, tr } from '../terms';
 
@@ -30,8 +32,10 @@ const VISION_MARK_VIEWBOX = `${-PENTAGON_WIDTH / 2} -1 ${PENTAGON_WIDTH} ${PENTA
 const VISION_MARK_PATH = pentagonRing(1);
 
 const CHART_H = 248;
-const PAD_L = 48;
-const PAD_R = 16;
+/** The chart reaches out to the card's sides (over .px-vh-body's padding) so its glass ends sit at the card's edge. */
+const BLEED = 16;
+const PAD_L = 48 + BLEED;
+const PAD_R = 16 + BLEED;
 const PAD_T = 30;
 const PAD_B = 50;
 const INNER_H = CHART_H - PAD_T - PAD_B;
@@ -77,10 +81,64 @@ export function VisionHoursCard({
 
   const [showEstimated, setShowEstimated] = useState(false);
   const [visionFilter, setVisionFilter] = useState<VisionFilter>('all');
-  const [hover, setHover] = useState<{ row: ProjectHoursRow; x: number; y: number } | null>(null);
+  // The hovered bar shows its tip; a selected (clicked) bar keeps its tip pinned to it until deselected.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const plotRef = useRef<SVGGElement>(null);
+  const panRef = useRef<ChartPan | null>(null);
+  /** The chart's sideways scroll, px (set by chart-pan, never by React). */
+  const posRef = useRef(0);
+  const maxScrollRef = useRef(0);
+  /** The tip's bar, in chart px: x its centre, y just above it, half the column's half-width. */
+  const tipAtRef = useRef<{ x: number; y: number; half: number } | null>(null);
   const [hostWidth, setHostWidth] = useState(0);
+
+  /**
+   * Keep the tip inside the bar graph area, next to its bar as the chart scrolls:
+   * above the bar, slid sideways near an edge; beside the column when a tall bar
+   * leaves no room above; hidden while its bar is scrolled out of view.
+   */
+  const placeTip = () => {
+    const tip = tipRef.current;
+    const host = hostRef.current;
+    const at = tipAtRef.current;
+    if (!tip || !host || !at) return;
+    const hostW = host.clientWidth;
+    const hostH = host.clientHeight;
+    const x = at.x - posRef.current;
+    if (x < 0 || x > hostW) {
+      tip.style.visibility = 'hidden';
+      return;
+    }
+    tip.style.visibility = '';
+    // Measure from the left edge so the last spot doesn't squeeze (and wrap) the width
+    tip.style.left = '0px';
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    const GAP = 8;
+    const INSET = BLEED / 2;
+    const clampX = (v: number) => Math.max(INSET, Math.min(hostW - INSET - w, v));
+    let left: number;
+    let top: number;
+    if (at.y - GAP - h >= 0) {
+      left = clampX(x - w / 2);
+      top = at.y - GAP - h;
+    } else {
+      const right = x + at.half + GAP;
+      left = right + w <= hostW - INSET ? right : clampX(x - at.half - GAP - w);
+      top = Math.max(0, Math.min(hostH - h, at.y));
+    }
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  };
+  const placeTipRef = useRef(placeTip);
+  placeTipRef.current = placeTip;
+
   useLayoutEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -147,6 +205,99 @@ export function VisionHoursCard({
   const yOf = (minutes: number): number => {
     if (minutes <= 0 || scale.ceilingMinutes <= 0) return baseline;
     return baseline - (minutes / scale.ceilingMinutes) * INNER_H;
+  };
+
+  /** Where a column's drawing starts (the top of its bar or estimate frame). */
+  const colTopOf = (row: ProjectHoursRow): number => {
+    const loggedH = row.loggedMinutes > 0 ? Math.max(3, baseline - yOf(row.loggedMinutes)) : 0;
+    const drawLoggedY = baseline - loggedH;
+    if (!(showEstimated && row.estimatedMinutes > 0)) return drawLoggedY;
+    return Math.min(drawLoggedY, baseline - Math.max(3, baseline - yOf(row.estimatedMinutes)));
+  };
+
+  // The view is the plot host; the chart inside it scrolls sideways (chart-pan), no scrollbar.
+  const viewW = hostWidth || availableW;
+  const maxScroll = Math.max(0, Math.round(svgW - viewW));
+  maxScrollRef.current = maxScroll;
+  const hasChart = bars.length > 0;
+  const plotUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const plotId = `px-vh-plot-${plotUid}`;
+
+  const selectedIdx = selectedId ? bars.findIndex((b) => b.project.id === selectedId) : -1;
+  const hoverIdx = hoverId && !dragging ? bars.findIndex((b) => b.project.id === hoverId) : -1;
+  const tipIdx = selectedIdx >= 0 ? selectedIdx : hoverIdx;
+  const tipRow = tipIdx >= 0 ? bars[tipIdx] : null;
+  tipAtRef.current = tipRow
+    ? { x: PAD_L + (tipIdx + 0.5) * slotW, y: Math.max(0, colTopOf(tipRow) - 24), half: slotW / 2 - 4 }
+    : null;
+
+  /** Each end's glass shows while there is more of the chart past it. */
+  const showEnds = (pos: number) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const max = maxScrollRef.current;
+    svg.querySelector('.px-glass-end--l')?.setAttribute('data-on', pos > 0.5 ? '1' : '0');
+    svg.querySelector('.px-glass-end--r')?.setAttribute('data-on', pos < max - 0.5 ? '1' : '0');
+  };
+
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!hasChart || !svg) return;
+    const pan = attachChartPan(svg, {
+      max: () => maxScrollRef.current,
+      onMove: (pos) => {
+        posRef.current = pos;
+        plotRef.current?.setAttribute('transform', `translate(${-pos} 0)`);
+        showEnds(pos);
+        placeTipRef.current();
+      },
+      onDrag: setDragging,
+    });
+    panRef.current = pan;
+    return () => {
+      pan.destroy();
+      panRef.current = null;
+    };
+  }, [hasChart]);
+
+  // the chart or its card changed width: keep the scroll in range; re-place what follows it
+  useLayoutEffect(() => {
+    plotRef.current?.setAttribute('transform', `translate(${-posRef.current} 0)`);
+    panRef.current?.refresh();
+    showEnds(posRef.current);
+  });
+  useLayoutEffect(() => {
+    placeTip();
+  });
+
+  // a selected bar stays selected until it's clicked again, the chart's background
+  // or anything outside the chart is pressed, or Escape
+  useEffect(() => {
+    if (!selectedId) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Element && hostRef.current?.contains(e.target))) setSelectedId(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedId(null);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [selectedId]);
+
+  /** Bring a column fully into view (a bar focused by keyboard). */
+  const revealColumn = (i: number) => {
+    const pan = panRef.current;
+    if (!pan || maxScroll <= 0) return;
+    const left = PAD_L + i * slotW;
+    const right = left + slotW;
+    const pos = posRef.current;
+    const margin = glassLen(viewW);
+    if (left - pos < margin) pan.scrollTo(left - margin);
+    else if (right - pos > viewW - margin) pan.scrollTo(right - viewW + margin);
   };
 
   const hasEstimatedProjects = analytics.totalEstimatedMinutes > 0;
@@ -271,7 +422,7 @@ export function VisionHoursCard({
               <div
                 className="px-vh-plot-host"
                 ref={hostRef}
-                onMouseLeave={() => setHover(null)}
+                onMouseLeave={() => setHoverId(null)}
               >
                 {bars.length === 0 ? (
                   <div className="px-vh-chart-empty px-muted" data-testid="project-hours-empty">
@@ -284,10 +435,16 @@ export function VisionHoursCard({
                 ) : (
                   <div className="px-vh-scroll">
                     <svg
-                      className="px-vh-svg"
-                      width={svgW}
+                      ref={svgRef}
+                      className={`px-vh-svg${maxScroll > 0 ? ' px-vh-svg--pan' : ''}`}
+                      width={viewW}
                       height={CHART_H}
-                      viewBox={`0 0 ${svgW} ${CHART_H}`}
+                      viewBox={`0 0 ${viewW} ${CHART_H}`}
+                      data-scroll-max={maxScroll}
+                      onClick={(e) => {
+                        // the chart's background (not a bar): deselect
+                        if (!(e.target as Element).closest('.px-vh-col')) setSelectedId(null);
+                      }}
                       role="img"
                       aria-label={
                         showEstimated
@@ -302,6 +459,8 @@ export function VisionHoursCard({
                         </pattern>
                       </defs>
 
+                      {/* Everything that scrolls sideways (moved by chart-pan; the glass ends copy it) */}
+                      <g id={plotId} ref={plotRef} className="px-vh-plot">
                       {/* Horizontal gridlines + Y-axis labels */}
                       {scale.ticks.map((t) => {
                         const y = yOf(t);
@@ -340,7 +499,8 @@ export function VisionHoursCard({
 
                         const topY = hasEst ? Math.min(drawLoggedY, drawEstY) : drawLoggedY;
                         const [line1, line2] = wrapLabel(row.project.title || tr('Untitled project'), maxLabelChars);
-                        const isHovered = hover?.row.project.id === row.project.id;
+                        const isHovered = i === hoverIdx;
+                        const isSelected = i === selectedIdx;
 
                         const variance = estimateVarianceText(row.loggedMinutes, row.estimatedMinutes);
                         const aria = [
@@ -352,25 +512,32 @@ export function VisionHoursCard({
                           .filter(Boolean)
                           .join(', ');
 
-                        const showTip = () => {
-                          const host = hostRef.current;
-                          const scrollLeft = host?.querySelector('.px-vh-scroll')?.scrollLeft ?? 0;
-                          const tipY = Math.max(0, topY - 24);
-                          setHover({ row, x: cx - scrollLeft, y: tipY });
-                        };
+                        const id = row.project.id;
+                        const toggleSelected = () => setSelectedId((prev) => (prev === id ? null : id));
 
                         return (
                           <g
-                            key={row.project.id}
+                            key={id}
                             className="px-vh-col"
-                            data-testid={`project-hours-bar-${row.project.id}`}
+                            data-testid={`project-hours-bar-${id}`}
                             data-hovered={isHovered ? 'true' : undefined}
+                            data-selected={isSelected ? 'true' : undefined}
                             tabIndex={0}
                             role="graphics-symbol"
-                            aria-label={aria}
-                            onMouseEnter={showTip}
-                            onFocus={showTip}
-                            onBlur={() => setHover((prev) => (prev?.row.project.id === row.project.id ? null : prev))}
+                            aria-label={isSelected ? `${aria}, selected` : aria}
+                            onMouseEnter={() => setHoverId(id)}
+                            onFocus={() => {
+                              setHoverId(id);
+                              revealColumn(i);
+                            }}
+                            onBlur={() => setHoverId((prev) => (prev === id ? null : prev))}
+                            onClick={toggleSelected}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                toggleSelected();
+                              }
+                            }}
                           >
                             {/* Hover column highlight */}
                             <rect
@@ -461,50 +628,50 @@ export function VisionHoursCard({
                           </g>
                         );
                       })}
+                      </g>
+                      {maxScroll > 0 && <ChartGlassEnds uid={plotUid} href={plotId} width={viewW} height={CHART_H} />}
                     </svg>
                   </div>
                 )}
 
-                {hover && (
+                {tipRow && (
                   <div
-                    className="px-vh-tip"
+                    ref={tipRef}
+                    className={`px-vh-tip px-vh-tip--placed${selectedIdx >= 0 ? ' px-vh-tip--pinned' : ''}`}
                     role="tooltip"
                     data-testid="project-hours-tip"
-                    style={{
-                      left: Math.max(96, Math.min((hostWidth || 680) - 96, hover.x)),
-                      top: hover.y,
-                    }}
+                    data-pinned={selectedIdx >= 0 ? 'true' : undefined}
                   >
                     <div className="px-vh-tip-head">
-                      <span className="px-vh-tip-dot" style={{ background: visionColour(hover.row.vision) }} />
-                      <b>{hover.row.project.title || tr('Untitled project')}</b>
+                      <span className="px-vh-tip-dot" style={{ background: visionColour(tipRow.vision) }} />
+                      <b>{tipRow.project.title || tr('Untitled project')}</b>
                     </div>
-                    {hover.row.vision && <span className="px-vh-tip-vis">{hover.row.vision.title}</span>}
+                    {tipRow.vision && <span className="px-vh-tip-vis">{tipRow.vision.title}</span>}
                     <div className="px-vh-tip-row">
                       <span>Logged</span>
-                      <strong>{formatDayLogDuration(hover.row.loggedMinutes)}</strong>
+                      <strong>{formatDayLogDuration(tipRow.loggedMinutes)}</strong>
                     </div>
                     <div className="px-vh-tip-row">
                       <span>Estimated</span>
                       <strong>
-                        {hover.row.estimatedMinutes > 0 ? formatDayLogDuration(hover.row.estimatedMinutes) : 'None'}
+                        {tipRow.estimatedMinutes > 0 ? formatDayLogDuration(tipRow.estimatedMinutes) : 'None'}
                       </strong>
                     </div>
-                    {hover.row.estimatedMinutes > 0 && (
-                      <div className={`px-vh-tip-note${Math.round(hover.row.loggedMinutes) > Math.round(hover.row.estimatedMinutes) ? ' px-vh-tip-note--over' : ''}`}>
-                        {estimateVarianceText(hover.row.loggedMinutes, hover.row.estimatedMinutes)}
+                    {tipRow.estimatedMinutes > 0 && (
+                      <div className={`px-vh-tip-note${Math.round(tipRow.loggedMinutes) > Math.round(tipRow.estimatedMinutes) ? ' px-vh-tip-note--over' : ''}`}>
+                        {estimateVarianceText(tipRow.loggedMinutes, tipRow.estimatedMinutes)}
                       </div>
                     )}
-                    {hover.row.budgetMinutes > 0 && (
+                    {tipRow.budgetMinutes > 0 && (
                       <div className="px-vh-tip-sub" data-testid="project-hours-estimate-source">
-                        {hover.row.budgetMinutes >= hover.row.taskEstimateMinutes
-                          ? `Hours budget${hover.row.taskEstimateMinutes > 0 ? `${tr(' · tasks ')}${formatDayLogDuration(hover.row.taskEstimateMinutes)}` : ''}`
-                          : `${tr('Tasks · budget ')}${formatDayLogDuration(hover.row.budgetMinutes)}`}
+                        {tipRow.budgetMinutes >= tipRow.taskEstimateMinutes
+                          ? `Hours budget${tipRow.taskEstimateMinutes > 0 ? `${tr(' · tasks ')}${formatDayLogDuration(tipRow.taskEstimateMinutes)}` : ''}`
+                          : `${tr('Tasks · budget ')}${formatDayLogDuration(tipRow.budgetMinutes)}`}
                       </div>
                     )}
-                    {hover.row.unestimatedTaskCount > 0 && (
+                    {tipRow.unestimatedTaskCount > 0 && (
                       <div className="px-vh-tip-sub">
-                        {plural(hover.row.unestimatedTaskCount, 'task')} without estimate
+                        {plural(tipRow.unestimatedTaskCount, 'task')} without estimate
                       </div>
                     )}
                   </div>

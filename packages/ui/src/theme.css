@@ -3422,13 +3422,26 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-vh-leg-swatch--est { background: rgba(71, 85, 105, 0.12); border: 1.5px dashed var(--px-text-dim); }
 .px-vh-leg-swatch--over { width: 12px; height: 3px; border-radius: 2px; background: var(--px-amber); }
 
-.px-vh-plot-host { position: relative; width: 100%; min-width: 0; }
-.px-vh-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; }
-.px-vh-svg { display: block; }
+/* The chart reaches out to the card's sides (VisionHoursCard BLEED) so its glass ends sit at the card's edge;
+   it scrolls itself sideways (chart-pan.ts): no scrollbar */
+.px-vh-plot-host { position: relative; min-width: 0; margin: 0 -16px; }
+.px-vh-plot-host > .px-vh-chart-empty { margin: 0 16px; }
+.px-vh-scroll { width: 100%; overflow: hidden; }
+.px-vh-svg { display: block; touch-action: pan-y; }
+.px-vh-svg--pan { cursor: grab; user-select: none; -webkit-user-select: none; }
+.px-vh-svg--pan .px-vh-col { cursor: grab; }
+.px-vh-svg.is-grabbing, .px-vh-svg.is-grabbing .px-vh-col { cursor: grabbing; }
+.px-vh-col[data-selected='true'] .px-vh-col-bg { fill: var(--px-surface-2); stroke: var(--px-border-2); stroke-width: 1; }
+.px-vh-col[data-selected='true'] .px-vh-bar { fill-opacity: 1; }
+/* Glass ends (ChartGlassEnds.tsx): ease in as an end is left, out as it is reached (as the list glass) */
+.px-glass-end { opacity: 0; transition: opacity 240ms ease; }
+.px-glass-end[data-on='1'] { opacity: 1; }
+.px-glass-end-card { fill: var(--px-surface); }
+.px-glass-end-surf { stop-color: var(--px-surface); }
 .px-vh-axis { stroke: var(--px-border-2); stroke-width: 1; }
 .px-vh-grid { stroke: var(--px-border); stroke-width: 1; stroke-dasharray: 2 3; }
 .px-vh-ytick { fill: var(--px-faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.px-vh-col { outline: none; cursor: default; }
+.px-vh-col { outline: none; cursor: pointer; }
 .px-vh-col-bg { fill: transparent; transition: fill 120ms; }
 .px-vh-col:hover .px-vh-col-bg, .px-vh-col:focus-visible .px-vh-col-bg, .px-vh-col[data-hovered='true'] .px-vh-col-bg { fill: var(--px-surface-2); }
 .px-vh-bar { fill-opacity: 0.9; transition: y 240ms cubic-bezier(0.2, 0.7, 0.2, 1), height 240ms cubic-bezier(0.2, 0.7, 0.2, 1), fill-opacity 120ms; }
@@ -3447,6 +3460,8 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
   background: var(--px-ink); color: var(--px-surface); font-size: 11.5px;
   box-shadow: 0 6px 18px rgb(16 24 40 / 0.22);
 }
+/* Bar chart tip: placed by VisionHoursCard's layout effect (top-left, inside the plot host) */
+.px-vh-tip--placed { transform: none; left: 0; top: 0; max-width: 100%; box-sizing: border-box; }
 .px-vh-tip-head { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .px-vh-tip-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .px-vh-tip-vis { font-size: 10.5px; color: rgba(255, 255, 255, 0.65); margin-bottom: 2px; }
@@ -3457,7 +3472,7 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-vh-tip-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.6); }
 
 @media (prefers-reduced-motion: reduce) {
-  .px-vh-switch, .px-vh-switch::after, .px-vh-vbar > span, .px-vh-bar, .px-vh-est-fill, .px-vh-est-box, .px-vh-est-cap { transition: none; }
+  .px-vh-switch, .px-vh-switch::after, .px-vh-vbar > span, .px-vh-bar, .px-vh-est-fill, .px-vh-est-box, .px-vh-est-cap, .px-glass-end { transition: none; }
 }
 
 /* Analytics › Burndown & projection */
