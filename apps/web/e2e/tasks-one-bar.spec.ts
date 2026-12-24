@@ -1,6 +1,6 @@
 /**
  * Tasks' one bar (screens/Tasks.tsx TasksCaptureForm + components/TaskFind.tsx): the
- * capture bar only captures until its magnifier is pressed, then it searches every task.
+ * capture bar only captures until its switch is on, then it searches every task.
  * The unit tests cover what matches; here it is the real page: focus, the
  * details card opening over the search, the dialog's own Escape, a deleted task.
  */
@@ -13,7 +13,7 @@ import { goto } from './util/nav';
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({ id: randomUUID(), name, hlc: `${(++seq).toString(16).padStart(12, '0')}-0000-e2e`, payload, schema_version: 1 });
 
-test('the capture bar searches every task, only once its magnifier is pressed', async ({ page }) => {
+test('the capture bar searches every task, only once its switch is on', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
@@ -58,7 +58,7 @@ test('the capture bar searches every task, only once its magnifier is pressed', 
   await expect(bar).toHaveValue('');
   await expect(page.getByTestId('inbox')).toContainText('/call the plumber');
 
-  // ── the magnifier searches: the capture controls fold away, any word order, no accents needed ──
+  // ── the switch searches: the capture controls fold away, any word order, no accents needed ──
   await toggle.click();
   await expect(bar).toBeFocused();
   await page.keyboard.type('plumb');
@@ -105,7 +105,7 @@ test('the capture bar searches every task, only once its magnifier is pressed', 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('inbox')).toContainText('hang the curtains');
 
-  // ── the same button goes back to capturing, with the half-typed title; so does a click elsewhere ──
+  // ── switching off goes back to capturing, with the half-typed title; so does a click elsewhere ──
   await bar.fill('half a thought');
   await toggle.click();
   await expect(panel).toBeVisible();

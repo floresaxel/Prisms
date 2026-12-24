@@ -18,10 +18,10 @@
  * An Inbox row can be checked off without promoting it first: a dialog asks
  * whether to add it to a project and complete it, or complete it as an
  * unfocused task (no project behind it; Done today marks it so).
- * The capture bar finds tasks too (components/TaskFind.tsx), but only once its magnifier
- * is pressed: it then searches every task, open or closed, with the capture controls
- * folded away. The same button, now a to-do list, goes back to capturing (as do Escape
- * and a click elsewhere).
+ * The capture bar finds tasks too (components/TaskFind.tsx), but only once its switch
+ * (components/FindSwitch.tsx) is on: it then searches every task, open or closed, with
+ * the capture controls folded away. Switching it off goes back to capturing (as do
+ * Escape and a click elsewhere).
  * The bar can preselect a project: captures then land straight in it as
  * tasks (not in the Inbox), and the choice holds until you leave this screen.
  * Every row opens the task's details card when clicked (TaskDetail), and its
@@ -67,7 +67,7 @@ import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, dayLabel, fitByDateHeigh
 import { archivedTaskGroups, decisionArchiveGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
-import { FindSwitchIcon } from '../components/FindSwitchIcon';
+import { FindSwitch } from '../components/FindSwitch';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { CheckFace } from '../components/CheckFace';
 import { assignAndComplete, CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
@@ -183,7 +183,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   const captureButton = useRef<HTMLButtonElement>(null);
   // The same field finds tasks (TaskFind). `finding`: it holds a search, not a title; the
   // title typed so far waits in `title` and is back when the search closes. Only the
-  // magnifier starts a search: typing always captures.
+  // switch starts a search: typing always captures.
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
   const wrap = useRef<HTMLDivElement>(null);
@@ -302,17 +302,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
           onKeyDown={onFindKey}
         />
         {!finding && <TitleLimitRing text={title} testId="activity-title-limit" />}
-        <button
-          type="button"
-          className="px-capwrap-btn"
-          data-testid="task-find-toggle"
-          aria-label={finding ? 'Back to capture' : tr('Search tasks')}
-          title={finding ? 'Back to capture (Esc)' : tr('Search tasks')}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={finding ? stopFind : startFind}
-        >
-          <FindSwitchIcon list={finding} />
-        </button>
+        <FindSwitch on={finding} onToggle={finding ? stopFind : startFind} />
       </span>
       <div className="px-capture-side">
       <span className="px-capture-to">

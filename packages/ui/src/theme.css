@@ -2792,35 +2792,38 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 @media (prefers-reduced-motion: reduce) { .px-title-ring, .px-title-ring-fill { animation: none; transition: none; } }
 @media (max-width: 560px) { .px-capture { flex-wrap: wrap; } .px-capture-title { flex-basis: 100%; } .px-capture-to { flex: 1 1 0; } }
 /* ── Tasks' one bar: the capture bar that finds tasks too (components/TaskFind.tsx) ──
-   At rest it is the capture bar with a magnifier button inside. Searching, the capture
-   controls fold away to the right, the field takes their room, and the magnifier turns
-   into a to-do list: the way back. */
+   At rest it is the capture bar with a switch inside, a magnifier on its knob. Searching,
+   the capture controls fold away to the right, the field takes their room, and the knob
+   slides across as its magnifier turns into a to-do list: the way back. */
 .px-capwrap { position: relative; max-width: 900px; margin: 0 0 8px; }
 .px-capwrap > .px-capture { margin: 0; }
 .px-capture-side { display: flex; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 480px; white-space: nowrap; /* folding, nothing wraps: the bar keeps its height */ }
 .px-capture-side .px-ppick-empty { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.px-capwrap .px-capture-title input { padding-right: 44px; }
-/* near the title limit the ring sits beside the button, not in its place */
-.px-capwrap .px-title-ring { right: 43px; }
-.px-capwrap .px-capture-title--ring input { padding-right: 77px; }
-.px-capwrap .px-capture-title:has(.px-title-ring--far) input { padding-right: 91px; }
-.px-capwrap-btn { position: absolute; right: 5px; top: 50%; display: grid; place-items: center; width: 32px; height: 28px; margin-top: -14px; padding: 0; border: 1px solid color-mix(in srgb, var(--px-faint) 45%, var(--px-border)); border-radius: 7px; background: linear-gradient(var(--px-surface), var(--px-surface-2)); box-shadow: 0 1px 2px rgba(16,24,40,.10); color: var(--px-text); cursor: pointer; transition: border-color 120ms, color 120ms, box-shadow 120ms; }
-.px-capwrap-btn:hover { border-color: var(--px-blue); color: var(--px-blue); box-shadow: 0 1px 3px color-mix(in srgb, var(--px-blue) 28%, transparent); }
-.px-capwrap-btn:active { background: var(--px-surface-2); box-shadow: inset 0 1px 2px rgba(16,24,40,.14); }
-.px-capwrap-btn:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
-/* its icon (components/FindSwitchIcon.tsx): the lens is the middle bullet, the handle that row's line.
-   `non-scaling-stroke` reads the stroke in screen pixels, so theirs is the 1.8 the rows get, scaled to 16px */
-.px-findsw { width: 16px; height: 16px; overflow: visible; stroke-width: 1.8; }
-.px-findsw-lens, .px-findsw-handle { stroke-width: calc(1.8px * 16 / 24); }
+.px-capwrap .px-capture-title input { padding-right: 62px; }
+/* near the title limit the ring sits beside the switch, not in its place */
+.px-capwrap .px-title-ring { right: 60px; }
+.px-capwrap .px-capture-title--ring input { padding-right: 94px; }
+.px-capwrap .px-capture-title:has(.px-title-ring--far) input { padding-right: 108px; }
+/* the switch (components/FindSwitch.tsx): the app's `.px-switch-knob`, large enough for the knob to
+   carry the icon. Off it is a magnifier; on, the lens is the middle bullet and the handle that row's
+   line. `non-scaling-stroke` reads the stroke in screen pixels, so theirs is the 1.8 the rows get,
+   scaled to 14px */
+.px-findsw { position: absolute; right: 6px; top: 50%; width: 48px; height: 26px; margin-top: -13px; padding: 0; border: 1px solid var(--px-border-2); border-radius: 999px; background: var(--px-surface-2); cursor: pointer; }
+.px-findsw:hover { border-color: var(--px-accent); }
+.px-findsw:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 2px; }
+.px-findsw--on { background: var(--px-accent); border-color: var(--px-accent); }
+.px-findsw-knob { position: absolute; top: 2px; left: 2px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--px-surface); box-shadow: 0 1px 3px rgba(16,24,40,.24); color: var(--px-text); }
+.px-findsw--on .px-findsw-knob { transform: translateX(22px); color: var(--px-accent); }
+.px-findsw-ic { width: 14px; height: 14px; overflow: visible; stroke-width: 1.8; }
+.px-findsw-lens, .px-findsw-handle { stroke-width: calc(1.8px * 14 / 24); }
 .px-findsw-lens { transform: translate(11px, 11px) scale(7); }
 .px-findsw-handle { transform: translate(16.7px, 16.7px) rotate(45deg) scale(6.08, 1); }
 .px-findsw-row { opacity: 0; }
 .px-findsw-row--up { transform: translateY(6px); }
 .px-findsw-row--down { transform: translateY(-6px); }
-.px-findsw--list .px-findsw-lens { transform: translate(4px, 12px) scale(1.2); }
-.px-findsw--list .px-findsw-handle { transform: translate(9px, 12px) rotate(0deg) scale(12, 1); }
-.px-findsw--list .px-findsw-row { opacity: 1; transform: none; }
-.px-capwrap--find .px-capture-side { max-width: 0; margin-left: -8px; opacity: 0; visibility: hidden; overflow: hidden; }
+.px-findsw--on .px-findsw-lens { transform: translate(4px, 12px) scale(1.2); }
+.px-findsw--on .px-findsw-handle { transform: translate(9px, 12px) rotate(0deg) scale(12, 1); }
+.px-findsw--on .px-findsw-row { opacity: 1; transform: none; }.px-capwrap--find .px-capture-side { max-width: 0; margin-left: -8px; opacity: 0; visibility: hidden; overflow: hidden; }
 /* the panel under the bar: over the page rather than pushing it, since it comes and goes as you type */
 .px-tfind { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 16px 40px -12px rgba(16,24,40,.22); overflow: hidden; }
 .px-tfind--out { opacity: 0; transform: translateY(-4px); pointer-events: none; }
@@ -2842,9 +2845,11 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-tfind-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 8px 6px; font-size: 13px; color: var(--px-text-dim); }
 .px-tfind-none p { margin: 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
+  .px-findsw { transition: background-color 200ms, border-color 200ms; }
+  .px-findsw-knob { transition: transform 260ms cubic-bezier(.3, .7, .2, 1), color 200ms; }
   .px-findsw-lens, .px-findsw-handle { transition: transform 260ms cubic-bezier(.3, .7, .2, 1); }
   .px-findsw-row { transition: opacity 90ms, transform 200ms cubic-bezier(.3, .7, .2, 1); }
-  .px-findsw--list .px-findsw-row { transition: opacity 140ms 90ms, transform 200ms 70ms cubic-bezier(.3, .7, .2, 1); }
+  .px-findsw--on .px-findsw-row { transition: opacity 140ms 90ms, transform 200ms 70ms cubic-bezier(.3, .7, .2, 1); }
   .px-capture-side { transition: max-width 210ms cubic-bezier(.2, .7, .2, 1), margin 210ms cubic-bezier(.2, .7, .2, 1), opacity 120ms, visibility 0s; }
   .px-capwrap--find .px-capture-side { transition: max-width 210ms cubic-bezier(.2, .7, .2, 1), margin 210ms cubic-bezier(.2, .7, .2, 1), opacity 100ms, visibility 0s 210ms; }
   .px-tfind { animation: px-lpick-in 140ms ease-out; transition: height 130ms cubic-bezier(.2, .7, .2, 1), opacity 110ms, transform 140ms; }

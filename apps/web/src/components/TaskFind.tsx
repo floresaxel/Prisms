@@ -1,6 +1,6 @@
 /**
  * What drops out of Tasks' capture bar (screens/Tasks.tsx, TasksCaptureForm) once its
- * magnifier is pressed: every task whose title holds the words typed, open, done and
+ * switch is on: every task whose title holds the words typed, open, done and
  * recently deleted. The first one is picked, so Enter opens it. With nothing typed yet
  * it offers the newest open tasks. What matches is task-search.ts. A row opens the
  * task's details card, and carries the same check as every other list (or Restore, once

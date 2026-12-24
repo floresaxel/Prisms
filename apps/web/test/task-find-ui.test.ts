@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Tasks' one bar (screens/Tasks.tsx TasksCaptureForm + components/TaskFind.tsx): it
- * captures, and searches every task only once its magnifier is pressed. What matches is
+ * captures, and searches every task only once its switch is on. What matches is
  * task-search.test.ts; here it is the bar's behaviour.
  */
 import { createElement } from 'react';
@@ -194,25 +194,23 @@ describe('searching', () => {
     expect(panel()).toBeNull();
   });
 
-  it('the button switches to searching and back, and the half-typed title waits', () => {
+  it('the switch turns searching on and off, and the half-typed title waits', () => {
     show();
-    const label = () => screen.getByTestId('task-find-toggle').getAttribute('aria-label');
+    const on = () => screen.getByRole('switch').getAttribute('aria-checked');
     type('half a thought');
-    const before = label();
+    expect(on()).toBe('false');
     const field = bar().parentElement!;
     const icon = field.querySelector('svg');
     toggle();
     // one icon that changes shape, not a second magnifier
     expect([...field.querySelectorAll('svg')]).toEqual([icon]);
-    expect(icon!.classList.contains('px-findsw--list')).toBe(true);
-    expect(label()).toBe('Back to capture');
+    expect(on()).toBe('true');
     expect(bar().value).toBe('');
     expect(document.activeElement).toBe(bar());
     expect(rows().length).toBeGreaterThan(0); // the newest ones, before anything is typed
     expect(pickedRow()).toBeNull();
     toggle();
-    expect(label()).toBe(before);
-    expect(icon!.classList.contains('px-findsw--list')).toBe(false);
+    expect(on()).toBe('false');
     expect(bar().value).toBe('half a thought');
     expect(document.activeElement).toBe(bar());
     settle();
@@ -229,7 +227,7 @@ describe('searching', () => {
     expect(panel()).toBeNull();
   });
 
-  it('the button stays when the title is long enough to show its limit', () => {
+  it('the switch stays when the title is long enough to show its limit', () => {
     show();
     type('x'.repeat(5000));
     expect(screen.getByTestId('activity-title-limit')).toBeTruthy();
