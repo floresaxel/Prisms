@@ -36,6 +36,12 @@ vi.mock('../src/complete-sound', () => ({
   RISE_RING_S: 0.34,
 }));
 
+// the complete dialog lists projects under their visions, which it reads from the tree
+vi.mock('@prisms/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@prisms/ui')>()),
+  useNodeTree: () => ({ byId: new Map(), childrenByParent: new Map() }),
+}));
+
 const { ids } = shapeFixture();
 const v2: Node = {
   ...ids.v,

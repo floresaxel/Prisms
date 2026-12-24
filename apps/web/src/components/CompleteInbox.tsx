@@ -5,12 +5,13 @@
  * project yet: either give it one (promote, then check off — it becomes an
  * ordinary completed task) or complete it as it is, an unfocused task.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Node } from '@prisms/core';
-import { Modal, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
+import { Modal, useNodeTree, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
 
 import { primeCompleteSound } from '../complete-sound';
+import { projectPickGroups } from '../project-pick-groups';
 import { markCompleted } from '../row-exit';
 import { CheckFace } from './CheckFace';
 import { ProjectPicker } from './ProjectPicker';
@@ -42,6 +43,8 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
   const [parentId, setParentId] = useState('');
   const selected = targets.some((t) => t.id === parentId) ? parentId : '';
   const submittedRef = useRef(false);
+  const tree = useNodeTree();
+  const groups = useMemo(() => projectPickGroups(tree, targets), [tree, targets]);
 
   useEffect(() => {
     if (activity) submittedRef.current = false;
@@ -92,6 +95,7 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
           <span className="px-promote px-promote--field">
             <ProjectPicker
               variant="field"
+              groups={groups}
               targets={targets}
               value={selected}
               onChange={setParentId}

@@ -89,6 +89,11 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   await expect(page.getByTestId('inbox-complete-unfocused')).toBeVisible();
   await expect(page.getByTestId('inbox-complete-promote')).toHaveCount(0);
   await target.click();
+  // the list is as wide as its field, the projects are rows in it, and "New project" stays at its foot
+  const list = page.locator('.px-ppick-pop--rows');
+  await expect(list.getByRole('option')).toHaveText(['Launch', 'Offsite']);
+  await expect(list.getByTestId('inbox-complete-target-new-open')).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => Math.round((await list.boundingBox())!.width)).toBe(Math.round((await target.boundingBox())!.width));
   await page.getByTestId(`inbox-complete-target-opt-${ids.p}`).click();
   await expect(target).toHaveAttribute('data-value', ids.p);
   // …and becomes the blue "Assign & complete" once a project is picked
