@@ -2,7 +2,7 @@
  * M10 DoD e2e (Playwright) — the web review inbox + freshness:
  *   - a synced server rejection shows in the review inbox screen; resolving and
  *     dismissing items closes them (optimistically AND server-side, §7.13);
- *   - the "N items need review" banner links to the inbox;
+ *   - the sidebar's Review badge counts the open items (no notice above the screens);
  *   - the dashboard projection carries a freshness label from the server
  *     aggregate's computed_at (§7.4).
  *
@@ -67,12 +67,13 @@ test('review inbox: a synced rejection shows; resolve + dismiss close items (§7
     const idA = await seedRejection(page);
     const idB = await seedRejection(page);
 
-    // the banner points at the inbox once the items sync down.
-    const banner = page.getByTestId('review-banner');
-    await expect(banner).toContainText('2 items need review', { timeout: 30_000 });
+    // the Review tab's badge counts the items once they sync down; nothing is
+    // announced above the screen itself.
+    await expect(page.getByTestId('nav-review').locator('.px-nav-badge')).toHaveText('2', { timeout: 30_000 });
+    await expect(page.locator('.px-banner')).toHaveCount(0);
 
-    // --- DoD: the banner links to the review inbox ---
-    await banner.click();
+    // --- DoD: the Review tab opens the inbox ---
+    await goto(page, 'review');
     await expect(page.getByTestId('review-inbox')).toBeVisible();
     await expect(page.getByTestId(`review-item-${idA}`)).toBeVisible();
     await expect(page.getByTestId(`review-item-${idB}`)).toBeVisible();

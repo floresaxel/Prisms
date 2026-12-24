@@ -138,7 +138,7 @@ test('suggestion: accepting a stale (superseded) one surfaces the rejection + a 
     // --- DoD: accepting the stale suggestion is rejected (machine-readable) + a review item appears ---
     await page.getByTestId(`accept-${stale}`).click();
     await expect(page.getByTestId('rejection-toast')).toContainText('superseded by a newer plan', { timeout: 30_000 });
-    await expect(page.getByTestId('review-banner')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('nav-review').locator('.px-nav-badge')).toHaveText('1', { timeout: 30_000 });
     // the overlay rolled back → the block is suggested + superseded again.
     await expect(page.getByTestId(`superseded-${stale}`)).toBeVisible();
   } finally {

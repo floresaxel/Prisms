@@ -42,7 +42,7 @@ import { GlobalTimer } from './components/GlobalTimer';
 import { TaskDetailProvider } from './components/TaskDetail';
 import { TimersProvider } from './components/Timers';
 import { TaskStepsProvider } from './task-steps';
-import { ReviewBanner } from './components/ReviewBanner';
+import { SchemaUpgradeBanner } from './components/SchemaUpgradeBanner';
 import { SyncChip } from './components/SyncChip';
 import { TimezoneClock } from './components/TimezoneClock';
 import { isDesktop, osNotify } from './desktop';
@@ -356,7 +356,6 @@ function Shell({
     [inboxCount, reviewCount, terms],
   );
   const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
-  const openReview = useCallback(() => navigate('/review'), [navigate]);
 
   const screen = renderScreen(route, ctx, navigate);
 
@@ -396,7 +395,7 @@ function Shell({
         </>
       }
     >
-      <ReviewBanner onOpen={openReview} />
+      <SchemaUpgradeBanner />
       {rejections.length > 0 && (
         <div className="px-error" data-testid="rejection-toast" onClick={onClearRejections}>
           {rejections.map((r) => rejectionMessage(r.reject_code)).join(' ')}
