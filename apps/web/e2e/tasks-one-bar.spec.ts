@@ -58,14 +58,18 @@ test('the capture bar searches every task, only once its switch is on', async ({
   await expect(bar).toHaveValue('');
   await expect(page.getByTestId('inbox')).toContainText('/call the plumber');
 
-  // ── the switch searches: the capture controls fold away, any word order, no accents needed ──
+  // ── the switch searches: the bar keeps its length, any word order, no accents needed ──
+  const length = async () => (await bar.boundingBox())!.width;
+  const side = page.locator('.px-capture-side');
+  const before = await length();
   await toggle.click();
   await expect(bar).toBeFocused();
   await page.keyboard.type('plumb');
   await expect(found(plumber)).toBeVisible();
   await bar.fill('lena cafe');
   await expect(found(cafe)).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('activity-add')).toBeHidden();
+  expect(await length()).toBe(before);
+  await expect(side).toHaveAttribute('inert');
 
   // ── Enter opens it over the search; Escape closes the card, and only the card ──
   await page.keyboard.press('Enter');
@@ -101,7 +105,7 @@ test('the capture bar searches every task, only once its switch is on', async ({
   await page.getByTestId('task-find-capture').click();
   await expect(bar).toHaveValue('hang the curtains');
   await expect(bar).toBeFocused();
-  await expect(page.getByTestId('activity-add')).toBeVisible();
+  await expect(side).not.toHaveAttribute('inert');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('inbox')).toContainText('hang the curtains');
 
@@ -114,10 +118,10 @@ test('the capture bar searches every task, only once its switch is on', async ({
   await expect(panel).toHaveCount(0);
   await expect(bar).toHaveValue('half a thought');
   await expect(bar).toBeFocused();
-  await expect(page.getByTestId('activity-add')).toBeVisible();
+  await expect(side).not.toHaveAttribute('inert');
   await toggle.click();
   await expect(panel).toBeVisible();
   await page.locator('h1', { hasText: 'Tasks' }).click();
   await expect(panel).toHaveCount(0);
-  await expect(page.getByTestId('activity-add')).toBeVisible();
+  await expect(side).not.toHaveAttribute('inert');
 });

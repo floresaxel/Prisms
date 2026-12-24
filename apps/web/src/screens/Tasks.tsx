@@ -216,7 +216,9 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
     if (!finding) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      if (t && (wrap.current?.contains(t) || t.closest(IN_DIALOG))) return;
+      // the capture controls are inert while searching, so a press on them lands on the form: elsewhere
+      const inBar = wrap.current?.contains(t) && !t?.matches('.px-capture');
+      if (t && (inBar || t.closest(IN_DIALOG))) return;
       leaveFind();
     };
     document.addEventListener('mousedown', onDown, true);
@@ -304,7 +306,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
         {!finding && <TitleLimitRing text={title} testId="activity-title-limit" />}
         <FindSwitch on={finding} onToggle={finding ? stopFind : startFind} />
       </span>
-      <div className="px-capture-side">
+      <div className="px-capture-side" inert={finding || undefined}>
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"

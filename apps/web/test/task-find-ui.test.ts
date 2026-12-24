@@ -188,6 +188,15 @@ describe('searching', () => {
     fireEvent.mouseDown(scrim);
     expect(bar().value).toBe('plumber');
     scrim.remove();
+    // the capture controls stay in place, inert: a real press on them lands on the form behind
+    const controls = document.querySelector('.px-capture-side')!;
+    expect(controls.hasAttribute('inert')).toBe(true);
+    fireEvent.mouseDown(document.querySelector('.px-capture')!);
+    settle();
+    expect(panel()).toBeNull();
+    expect(controls.hasAttribute('inert')).toBe(false);
+    toggle();
+    expect(panel()).not.toBeNull();
     fireEvent.mouseDown(screen.getByTestId('elsewhere'));
     expect(bar().value).toBe('');
     settle();
