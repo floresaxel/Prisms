@@ -4227,6 +4227,40 @@ button.px-hb-hk:disabled { cursor: default; }
 .px-ppick-new-rm { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .px-ppick-new-lbl { font-size: 11px; color: var(--px-faint); margin-right: 2px; }
 .px-ppick-new-act { display: flex; justify-content: flex-end; gap: 6px; }
+/* the picker's list as rows (ProjectPicker `groups`, the complete-capture dialog): a search
+   field, the projects under their visions (the app dropdown's own rows, .px-sel-*), "+ New
+   project". Only the rows scroll; the popover is as wide as its field. */
+.px-ppick--rows { min-height: 40px; gap: 10px; padding: 0 12px; border-radius: 9px; }
+.px-ppick--rows:focus-visible, .px-ppick--rows[aria-expanded="true"] { border-radius: 9px; }
+.px-ppick--rows > .px-ic { width: 14px; height: 14px; transition: transform .2s ease; }
+.px-ppick--rows[aria-expanded="true"] > .px-ic { transform: rotate(180deg); }
+.px-ppick--rows .px-rsel-name { color: var(--px-text); }
+.px-ppick-pop--rows { max-height: 336px; border-radius: 12px; }
+.px-ppl-find { flex: none; display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--px-border); color: var(--px-faint); cursor: text; }
+.px-ppl-find .px-ic { flex: none; width: 14px; height: 14px; }
+.px-ppl-find input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13.5px; color: var(--px-text); }
+.px-ppl-find input::placeholder { color: var(--px-faint); opacity: 1; }
+.px-ppl-scroll { flex: 0 1 auto; min-height: 0; }
+.px-ppl-rows { padding: 6px; outline: none; }
+.px-ppl-rows .px-sel-group + .px-sel-group { margin-top: 6px; padding-top: 0; border-top: 0; }
+.px-ppl-rows .px-sel-opt { min-height: 32px; }
+.px-ppl-rows .px-ppl-child { padding-left: 22px; }
+.px-ppl-rows .px-sel-opt--in.px-ppl-child { padding-left: 42px; }
+.px-ppl-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--px-faint); }
+.px-ppl-none { margin: 0; padding: 9px 10px; font-size: 13px; color: var(--px-text-dim); overflow-wrap: anywhere; }
+.px-ppl-new { flex: none; display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 14px; border: 0; border-top: 1px solid var(--px-border); background: none; color: var(--px-text-dim); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
+.px-ppl-new > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-ppl-new .px-ic { flex: none; width: 14px; height: 14px; }
+.px-ppl-new:hover, .px-ppl-new:focus-visible { outline: none; background: var(--px-surface-2); color: var(--px-ink); }
+.px-ppick-pop--rows .px-ppick-new { padding: 12px; gap: 10px; }
+.px-ppick-pop--rows .px-ppick-new-rm { flex-direction: column; align-items: stretch; gap: 1px; }
+.px-ppick-pop--rows .px-ppick-new-lbl { margin: 0; padding: 2px 10px 4px; font-size: 12px; }
+.px-ppick-pop--rows .px-ppick-opt { min-height: 32px; padding: 0 10px; border-radius: 7px; background: none; box-shadow: none; opacity: 1; font-size: 13.5px; font-weight: 400; color: var(--px-text); }
+.px-ppick-pop--rows .px-ppick-opt:hover { background: var(--px-surface-2); }
+.px-ppick-pop--rows .px-ppick-opt--on { font-weight: 600; color: var(--px-ink); }
+.px-ppick-pop--rows .px-ppick-opt .px-ic { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--px-accent); }
+.px-ppick-pop--rows .px-ppick-opt:focus-visible { outline-offset: -2px; border-radius: 7px; }
+@media (prefers-reduced-motion: reduce) { .px-ppick--rows > .px-ic { transition: none; } }
 .px-list--stack .px-day-cols { flex-direction: column; align-items: stretch; gap: 0; }
 .px-list--stack .px-day-left { flex: none; width: 100%; }
 .px-list--stack .px-day-rail { width: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; margin-top: 18px; }
