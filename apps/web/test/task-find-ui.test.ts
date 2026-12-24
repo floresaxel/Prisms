@@ -200,10 +200,13 @@ describe('searching', () => {
     type('half a thought');
     expect(on()).toBe('false');
     const field = bar().parentElement!;
-    const icon = field.querySelector('svg');
+    const solid = () => [...field.querySelectorAll('svg:not(.px-findsw-ghost)')];
+    const icon = solid()[0];
     toggle();
-    // one icon that changes shape, not a second magnifier
-    expect([...field.querySelectorAll('svg')]).toEqual([icon]);
+    // one icon that changes shape, over a ghost of each: the stylesheet shows the one not in use
+    expect(icon).toBeDefined();
+    expect(solid()).toEqual([icon]);
+    expect([...field.querySelectorAll('.px-findsw-ghost use')].map((u) => u.getAttribute('href'))).toEqual(['#i-list', '#i-search']);
     expect(on()).toBe('true');
     expect(bar().value).toBe('');
     expect(document.activeElement).toBe(bar());
