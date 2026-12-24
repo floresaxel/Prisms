@@ -1,13 +1,8 @@
 /**
- * Finding tasks by title, for Tasks' one bar (components/TaskFind.tsx). The bar asks
- * two different questions:
- *   • find — "where is the task called…": every word typed has to be in the title, in any
- *     order, anywhere in it. Open tasks first, then done, then recently deleted.
- *   • similar — "is this already on my list?", while a new task is being typed: a
- *     task has to share at least two of the telling words (one, when only one is typed)
- *     and at least half of them, and only the closest tasks are kept. Deleted tasks
- *     don't count: they are off the list.
- * Case and accents never matter ("cafe" finds "Café").
+ * Finding tasks by title, for the search in Tasks' capture bar (components/TaskFind.tsx).
+ * Every word typed has to be in the title, in any order, anywhere in it. Open tasks come
+ * first, then done, then recently deleted. Case and accents never matter ("cafe" finds
+ * "Café").
  *
  * Pure: every title is folded once, when the index is built from the node tree, so a
  * keystroke is a plain text check over what is already in memory.
@@ -75,32 +70,6 @@ export function findTasks(index: readonly SearchRow[], query: string): Matches {
   return { rows, words };
 }
 
-/** Too common to say two tasks are alike. */
-const FILLER = new Set(['the', 'and', 'for', 'with', 'from', 'about', 'that', 'this', 'into', 'an', 'to', 'of', 'in', 'on', 'at', 'my', 'is', 'it', 'by', 'or']);
-
-/** Tasks already there that read like the title being typed, closest first. */
-export function similarTasks(index: readonly SearchRow[], title: string): Matches {
-  const words = [...new Set(spaced(foldText(title.normalize('NFC'))).split(' '))].filter((w) => w.length > 1 && !FILLER.has(w));
-  if (words.length === 0) return NOTHING;
-  const enough = Math.max(Math.min(2, words.length), Math.ceil(words.length / 2));
-  let best = enough;
-  const scored: { r: SearchRow; n: number }[] = [];
-  for (const r of index) {
-    if (r.state === 'deleted') continue;
-    let n = 0;
-    for (const w of words) if (r.words.includes(` ${w}`)) n++;
-    if (n < enough) continue;
-    if (n > best) best = n;
-    scored.push({ r, n });
-  }
-  // once a task shares three words, the ones sharing two are noise
-  const rows = scored
-    .filter((s) => s.n === best)
-    .map((s) => s.r)
-    .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
-  return { rows, words };
-}
-
 /** The latest open tasks, for a search nothing has been typed into yet. */
 export function newestOpen(index: readonly SearchRow[], count: number): SearchRow[] {
   return index
@@ -114,13 +83,12 @@ export interface TitlePart {
   hit: boolean;
 }
 
-/** A row's title cut into plain and matched pieces. `wordStarts` marks only where a word begins with the match. */
-export function titleParts(row: Pick<SearchRow, 'title' | 'folded'>, words: readonly string[], wordStarts = false): TitlePart[] {
+/** A row's title cut into plain and matched pieces. */
+export function titleParts(row: Pick<SearchRow, 'title' | 'folded'>, words: readonly string[]): TitlePart[] {
   const on = new Array<boolean>(row.title.length).fill(false);
   for (const w of words) {
     if (w === '') continue;
     for (let i = row.folded.indexOf(w); i >= 0; i = row.folded.indexOf(w, i + w.length)) {
-      if (wordStarts && i > 0 && /[\p{L}\p{N}]/u.test(row.folded[i - 1]!)) continue;
       on.fill(true, i, i + w.length);
     }
   }

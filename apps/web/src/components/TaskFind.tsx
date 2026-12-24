@@ -1,21 +1,16 @@
 /**
- * What drops out of Tasks' capture bar (screens/Tasks.tsx, TasksCaptureForm): the one
- * bar both captures and finds.
- *   • While a new title is typed, "Already on your list" shows the closest tasks, so a
- *     duplicate is seen before it is added. Nothing is picked until ↓ is pressed, so
- *     Enter still captures.
- *   • Searching ("/", or the magnifier in the bar), it lists every task whose title
- *     holds the words: open, done and recently deleted. The first one is picked, so
- *     Enter opens it. With nothing typed yet it offers the newest open tasks.
- * What matches is task-search.ts. A row opens the task's details card, and carries the
- * same check as every other list (or Restore, once deleted).
+ * What drops out of Tasks' capture bar (screens/Tasks.tsx, TasksCaptureForm) once its
+ * magnifier is pressed: every task whose title holds the words typed, open, done and
+ * recently deleted. The first one is picked, so Enter opens it. With nothing typed yet
+ * it offers the newest open tasks. What matches is task-search.ts. A row opens the
+ * task's details card, and carries the same check as every other list (or Restore, once
+ * deleted).
  *
- * Mounted only while the bar asks something, so an idle Tasks screen indexes nothing;
- * the rows are added a few at a time as the list is scrolled.
+ * Mounted only while the bar searches, so capturing indexes nothing; the rows are added
+ * a few at a time as the list is scrolled.
  *
- * Testids: task-find (the panel, `data-mode`), task-find-list, task-find-<id>,
- * task-find-check-<id>, task-find-reopen-<id>, task-find-restore-<id>, task-find-all,
- * task-find-none, task-find-capture.
+ * Testids: task-find (the panel), task-find-list, task-find-<id>, task-find-check-<id>,
+ * task-find-reopen-<id>, task-find-restore-<id>, task-find-none, task-find-capture.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
@@ -25,7 +20,7 @@ import { asEpochMillis, type Instant, type Node } from '@prisms/core';
 import { Ic, useBlockedTasks, useIsHydrated, useNodeTree, useRecentlyDeleted, type PrismsCommands, type StreamSubscriber } from '@prisms/ui';
 
 import { dayLabel } from '../all-tasks';
-import { findTasks, newestOpen, searchIndex, similarTasks, titleParts, type SearchRow } from '../task-search';
+import { findTasks, newestOpen, searchIndex, titleParts, type Matches, type SearchRow } from '../task-search';
 import { tr } from '../terms';
 import { CheckFace } from './CheckFace';
 import { InboxCheck } from './CompleteInbox';
@@ -33,8 +28,6 @@ import { PentagonTone } from './ProjectDot';
 import { useHistoryStream } from './useHistoryStream';
 import { useScrollFade } from './useScrollFade';
 
-/** How many tasks "Already on your list" shows; "See all" searches for the rest. */
-const SIMILAR_ROWS = 4;
 /** What an empty search offers. */
 const NEWEST_ROWS = 6;
 /** Rows drawn at first, and added each time the list nears its end. */
@@ -42,11 +35,6 @@ const FIRST_ROWS = 14;
 const MORE_ROWS = 40;
 /** The panel's way out (theme.css `.px-tfind--out`). */
 export const FIND_OUT_MS = 140;
-
-export interface TaskAsk {
-  mode: 'find' | 'similar';
-  text: string;
-}
 
 /** The keys the bar's field hands over: each says whether it was used. */
 export interface TaskFindKeys {
@@ -72,30 +60,24 @@ function HoldHistory() {
   return null;
 }
 
-interface Found {
-  rows: SearchRow[];
-  words: string[];
-}
-
 interface TaskFindProps {
-  ask: TaskAsk;
+  /** What to look for. */
+  text: string;
   /** On its way out: it keeps what it showed and takes no more keys or clicks. */
   leaving: boolean;
   id: string;
   keys: RefObject<TaskFindKeys | null>;
-  /** Whether anything is showing, and the picked row's element id. */
-  onShow: (open: boolean, picked: string | undefined) => void;
+  /** The picked row's element id, as it changes. */
+  onPicked: (picked: string | undefined) => void;
   commands: PrismsCommands;
   onOpen: (taskId: string) => void;
   onCheck: (taskId: string) => void;
   onReopen: (taskId: string) => void;
   onCompleteCapture: (capture: Node) => void;
-  onSeeAll: () => void;
   onCaptureInstead: () => void;
 }
 
-export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onCheck, onReopen, onCompleteCapture, onSeeAll, onCaptureInstead }: TaskFindProps) {
-  const find = ask.mode === 'find';
+export function TaskFind({ text, leaving, id, keys, onPicked, commands, onOpen, onCheck, onReopen, onCompleteCapture, onCaptureInstead }: TaskFindProps) {
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
   const tree = useNodeTree();
   const hydrated = useIsHydrated();
@@ -103,30 +85,23 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
   const blocked = useBlockedTasks(now);
   const blockedIds = useMemo(() => new Set(blocked.map((b) => b.task.id)), [blocked]);
   const index = useMemo(() => searchIndex(tree, deleted), [tree, deleted]);
-  const asked = ask.text.trim();
-  const live = useMemo<Found>(() => {
-    if (!find) return similarTasks(index, asked);
-    return asked === '' ? { rows: newestOpen(index, NEWEST_ROWS), words: [] } : findTasks(index, asked);
-  }, [index, find, asked]);
-  // Leaving, it stays as it was: the task just captured must not flash up as "already on your list".
-  const [kept, setKept] = useState(live);
-  if (!leaving && kept !== live) setKept(live);
-  const { rows, words } = leaving ? kept : live;
+  const asked = text.trim();
+  const { rows, words } = useMemo<Matches>(
+    () => (asked === '' ? { rows: newestOpen(index, NEWEST_ROWS), words: [] } : findTasks(index, asked)),
+    [index, asked],
+  );
 
   // The picked row and how many are drawn start over with every new question.
-  const question = `${ask.mode}:${asked}`;
-  const [place, setPlace] = useState<{ question: string; at: number | null; drawn: number }>({ question, at: null, drawn: FIRST_ROWS });
-  const here = place.question === question ? place : { question, at: null, drawn: FIRST_ROWS };
+  const [place, setPlace] = useState<{ asked: string; at: number | null; drawn: number }>({ asked, at: null, drawn: FIRST_ROWS });
+  const here = place.asked === asked ? place : { asked, at: null, drawn: FIRST_ROWS };
   const total = rows.length;
-  const reach = find ? total : Math.min(total, SIMILAR_ROWS);
-  const at = Math.min(here.at ?? (find && asked !== '' ? 0 : -1), reach - 1);
-  const drawn = Math.min(reach, Math.max(here.drawn, at + 1));
+  const at = Math.min(here.at ?? (asked !== '' ? 0 : -1), total - 1);
+  const drawn = Math.min(total, Math.max(here.drawn, at + 1));
 
-  const none = find && asked !== '' && total === 0;
-  const open = find || total > 0;
-  const picked = open && at >= 0 ? `${id}-${at}` : undefined;
-  useEffect(() => onShow(open && !leaving, leaving ? undefined : picked), [onShow, open, leaving, picked]);
-  useEffect(() => () => onShow(false, undefined), [onShow]);
+  const none = asked !== '' && total === 0;
+  const picked = at >= 0 && !leaving ? `${id}-${at}` : undefined;
+  useEffect(() => onPicked(picked), [onPicked, picked]);
+  useEffect(() => () => onPicked(undefined), [onPicked]);
 
   const [failed, setFailed] = useState<string | null>(null);
   async function restore(taskId: string) {
@@ -141,13 +116,10 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
 
   useImperativeHandle(keys, () => ({
     move: (by) => {
-      if (leaving || reach === 0) return false;
-      // while capturing, one step above the first row is "nothing picked": Enter captures again
-      const low = find ? 0 : -1;
-      const span = reach - low;
-      const from = at < low ? (by > 0 ? low - 1 : low) : at;
-      const next = low + ((((from - low + by) % span) + span) % span);
-      setPlace({ question, at: next, drawn: Math.max(drawn, Math.min(reach, next + MORE_ROWS / 4)) });
+      if (leaving || total === 0) return false;
+      const from = at < 0 && by < 0 ? 0 : at; // nothing picked yet: ↑ starts from the end
+      const next = (from + by + total) % total;
+      setPlace({ asked, at: next, drawn: Math.max(drawn, Math.min(total, next + MORE_ROWS / 4)) });
       return true;
     },
     enter: () => {
@@ -163,7 +135,7 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
   const inner = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = inner.current;
-    if (!open || !el) return;
+    if (!el) return;
     const fit = () => {
       if (el.offsetHeight > 0 && box.current) box.current.style.height = `${el.offsetHeight + 2}px`;
     };
@@ -172,9 +144,8 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [open]);
+  }, []);
 
-  if (!open) return null;
   const nowMs = Date.now();
   // a press in here never takes the caret out of the bar
   const hold = (e: MouseEvent) => e.preventDefault();
@@ -189,8 +160,8 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
   };
 
   return (
-    <div ref={box} id={id} className={`px-tfind${leaving ? ' px-tfind--out' : ''}`} data-testid="task-find" data-mode={ask.mode} onMouseDown={hold}>
-      {find && <HoldHistory />}
+    <div ref={box} id={id} className={`px-tfind${leaving ? ' px-tfind--out' : ''}`} data-testid="task-find" onMouseDown={hold}>
+      <HoldHistory />
       <div ref={inner} className="px-tfind-in">
         {failed && <p className="px-error" role="alert">{failed}</p>}
         {none ? (
@@ -201,9 +172,9 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
         ) : (
           <>
             <div className="px-tfind-h">
-              {!find ? <>Already on your list <span>{total}</span></> : asked === '' ? 'Newest' : <>Found <span>{total}</span></>}
+              {asked === '' ? 'Newest' : <>Found <span>{total}</span></>}
             </div>
-            <FindList key={ask.mode} id={id} question={question} label={find ? tr('Tasks found') : tr('Tasks already on your list')} picked={at} count={drawn} onNearEnd={() => drawn < reach && setPlace({ question, at: here.at, drawn: drawn + MORE_ROWS })}>
+            <FindList id={id} asked={asked} label={tr('Tasks found')} picked={at} count={drawn} onNearEnd={() => drawn < total && setPlace({ asked, at: here.at, drawn: drawn + MORE_ROWS })}>
               {rows.slice(0, drawn).map((r, i) => (
                 <li
                   key={r.task.id}
@@ -221,7 +192,7 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
                 >
                   {check(r)}
                   <span className="px-tfind-t">
-                    {titleParts(r, words, !find).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : p.text))}
+                    {titleParts(r, words).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : p.text))}
                   </span>
                   <span className="px-proj">
                     {r.projectTitle ? <><PentagonTone projectId={r.projectId} /><span>{r.projectTitle}</span></> : <span>Unassigned</span>}
@@ -231,11 +202,6 @@ export function TaskFind({ ask, leaving, id, keys, onShow, commands, onOpen, onC
                 </li>
               ))}
             </FindList>
-            {!find && total > reach && (
-              <div className="px-tfind-f">
-                <button type="button" className="px-chip px-chip--btn" data-testid="task-find-all" onClick={onSeeAll}><Ic name="search" /> See all</button>
-              </div>
-            )}
           </>
         )}
       </div>
@@ -253,13 +219,13 @@ function closedWhen(r: SearchRow, nowMs: number): string {
 }
 
 /** The rows, scrolling with no bar (the end with more behind it fades), the picked one kept in view. */
-function FindList({ id, question, label, picked, count, onNearEnd, children }: { id: string; question: string; label: string; picked: number; count: number; onNearEnd: () => void; children: ReactNode }) {
+function FindList({ id, asked, label, picked, count, onNearEnd, children }: { id: string; asked: string; label: string; picked: number; count: number; onNearEnd: () => void; children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const list = useScrollFade<HTMLUListElement>(28, host);
   // new words, a new list: from its top, wherever the last one was scrolled to
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-  }, [question, list]);
+  }, [asked, list]);
   useLayoutEffect(() => {
     if (picked < 0) return;
     list.current?.querySelector<HTMLElement>(`[data-i="${picked}"]`)?.scrollIntoView?.({ block: 'nearest' });

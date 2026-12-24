@@ -1,7 +1,7 @@
 import { buildTreeIndex, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
-import { findTasks, foldText, newestOpen, searchIndex, similarTasks, titleParts } from '../src/task-search';
+import { findTasks, foldText, newestOpen, searchIndex, titleParts } from '../src/task-search';
 import { shapeFixture } from './util/shape-fixture';
 
 const { ids } = shapeFixture();
@@ -62,42 +62,6 @@ describe('findTasks', () => {
   });
 });
 
-describe('similarTasks', () => {
-  const ix = index([
-    make('Call the plumber about the sink'),
-    make('Call the dentist'),
-    make('Recall the survey'),
-    make('Send the December invoices'),
-    make('Send the November invoices', DONE),
-  ], [make('Call the plumber again')]);
-
-  it('matches the start of words while one is still being typed', () => {
-    expect(titles(similarTasks(ix, 'call the plumb'))).toEqual(['Call the plumber about the sink']);
-  });
-
-  it('one word is enough on its own, and not inside another word', () => {
-    expect(titles(similarTasks(ix, 'call')).sort()).toEqual(['Call the dentist', 'Call the plumber about the sink']);
-  });
-
-  it('one shared word out of two is not a duplicate', () => {
-    expect(similarTasks(ix, 'call the zoo').rows).toEqual([]);
-  });
-
-  it('lists done ones after open ones, and never deleted ones', () => {
-    expect(titles(similarTasks(ix, 'send invoices'))).toEqual(['Send the December invoices', 'Send the November invoices']);
-    expect(titles(similarTasks(ix, 'plumber again'))).toEqual([]);
-  });
-
-  it('says nothing for filler words alone', () => {
-    expect(similarTasks(ix, 'the').rows).toEqual([]);
-  });
-
-  it('keeps only the closest', () => {
-    const two = index([make('Book the big room'), make('Book the big room in May')]);
-    expect(titles(similarTasks(two, 'book big room may'))).toEqual(['Book the big room in May']);
-  });
-});
-
 describe('newestOpen', () => {
   it('leaves done ones out, newest first even past a pinned one', () => {
     const pinned = make('Pinned', { attributes: { tasks_pinned: true } });
@@ -107,16 +71,12 @@ describe('newestOpen', () => {
 });
 
 describe('titleParts', () => {
-  const parts = (title: string, words: string[], starts?: boolean) =>
-    titleParts({ title, folded: foldText(title) }, words, starts).map((p) => (p.hit ? `[${p.text}]` : p.text)).join('');
+  const parts = (title: string, words: string[]) =>
+    titleParts({ title, folded: foldText(title) }, words).map((p) => (p.hit ? `[${p.text}]` : p.text)).join('');
 
   it('marks the letters as they are written, joining touching matches', () => {
     expect(parts('Café list for the CAFE', ['cafe'])).toBe('[Café] list for the [CAFE]');
     expect(parts('Invoices', ['inv', 'voi'])).toBe('[Invoi]ces');
     expect(parts('Plain', [])).toBe('Plain');
-  });
-
-  it('can mark only the starts of words', () => {
-    expect(parts('Call to recall', ['call'], true)).toBe('[Call] to recall');
   });
 });

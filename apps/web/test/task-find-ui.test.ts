@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Tasks' one bar (screens/Tasks.tsx TasksCaptureForm + components/TaskFind.tsx): it
- * captures as before, shows tasks like the title being typed, and searches every task
- * after "/". What matches is task-search.test.ts; here it is the bar's behaviour.
+ * captures, and searches every task only once its magnifier is pressed. What matches is
+ * task-search.test.ts; here it is the bar's behaviour.
  */
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -12,7 +12,7 @@ import type { PrismsCommands } from '@prisms/ui';
 
 import { FIND_OUT_MS } from '../src/components/TaskFind';
 import type { TaskDetailApi } from '../src/components/TaskDetail';
-import { clearDrafts, keepDraft } from '../src/drafts';
+import { clearDrafts } from '../src/drafts';
 import { TasksCaptureForm } from '../src/screens/Tasks';
 import { shapeFixture } from './util/shape-fixture';
 
@@ -76,6 +76,7 @@ const key = (k: string) => fireEvent.keyDown(bar(), { key: k });
 const rows = () => screen.queryAllByRole('option').map((r) => r.getAttribute('data-testid')!.replace('task-find-', ''));
 const pickedRow = () => screen.queryAllByRole('option').find((r) => r.getAttribute('aria-selected') === 'true')?.getAttribute('data-testid') ?? null;
 const panel = () => screen.queryByTestId('task-find');
+const toggle = () => fireEvent.click(screen.getByTestId('task-find-toggle'));
 const settle = () => act(() => void vi.advanceTimersByTime(FIND_OUT_MS + 10));
 
 beforeEach(() => {
@@ -92,87 +93,36 @@ afterEach(() => {
 });
 
 describe('capturing', () => {
-  it('shows tasks like the title being typed, and Enter still captures', async () => {
+  it('typing a title never searches, however close a task is, and Enter captures', async () => {
     show();
-    type('call the plumb');
-    expect(panel()!.dataset['mode']).toBe('similar');
-    expect(rows()).toEqual(['plumber']);
-    expect(pickedRow()).toBeNull();
+    type('call the plumber');
+    expect(panel()).toBeNull();
+    key('ArrowDown');
+    expect(panel()).toBeNull();
     expect(key('Enter')).toBe(true); // not taken: the form submits
     await act(async () => void fireEvent.submit(bar().form!));
-    expect(commands.createActivity).toHaveBeenCalledWith(expect.objectContaining({ title: 'call the plumb' }));
+    expect(commands.createActivity).toHaveBeenCalledWith(expect.objectContaining({ title: 'call the plumber' }));
     expect(detail.open).not.toHaveBeenCalled();
     expect(bar().value).toBe('');
   });
 
-  it('↓ picks a match and Enter opens it; ↑ goes back to capturing', () => {
-    show();
-    type('call the plumb');
-    key('ArrowDown');
-    expect(pickedRow()).toBe('task-find-plumber');
-    expect(bar().getAttribute('aria-activedescendant')).toBe(screen.getByTestId('task-find-plumber').id);
-    key('ArrowUp');
-    expect(pickedRow()).toBeNull();
-    key('ArrowDown');
-    act(() => bar().focus());
-    expect(key('Enter')).toBe(false);
-    expect(detail.open).toHaveBeenCalledWith('plumber', expect.any(Function));
-    // the card has the keyboard until it closes
-    expect(document.activeElement).not.toBe(bar());
-    act(() => detail.open.mock.calls[0]![1]());
-    expect(document.activeElement).toBe(bar());
-  });
-
-  it('stays quiet when nothing is close, and never lists deleted tasks', () => {
-    show();
-    type('buy new curtains');
-    expect(panel()).toBeNull();
-    type('try the invoice app');
-    expect(rows()).not.toContain('gone');
-  });
-
-  it('a new task never shows up as its own duplicate while it is being made', async () => {
-    let made: (id: string) => void = () => undefined;
-    commands.createActivity.mockImplementationOnce(() => new Promise<string>((resolve) => (made = resolve)));
-    show();
-    type('call the plumb');
-    fireEvent.submit(bar().form!);
-    // it is in the store before the title clears
-    state.tree = buildTreeIndex([ids.v, ids.r1, ids.p1, plumber, make('fresh', 'call the plumb')]);
-    act(() => void vi.advanceTimersByTime(20)); // the panel is still fading
-    fireEvent.blur(bar());
-    expect(rows()).toEqual(['plumber']);
-    settle();
-    expect(panel()).toBeNull();
-    await act(async () => made('fresh'));
-    expect(bar().value).toBe('');
-    expect(panel()).toBeNull();
-  });
-  it('a title kept from before asks nothing until it is typed in again', () => {
-    keepDraft('tasks.capture', 'call the plumber');
-    show();
-    expect(bar().value).toBe('call the plumber');
-    expect(panel()).toBeNull();
-    type('call the plumber n');
-    expect(rows()).toEqual(['plumber']);
-  });
-
-  it('Escape hides the matches and keeps the title', () => {
-    show();
-    type('call the plumb');
-    key('Escape');
-    settle();
-    expect(panel()).toBeNull();
-    expect(bar().value).toBe('call the plumb');
-  });
-});
-
-describe('searching', () => {
-  it('"/" in an empty bar searches every task: open, then done, then deleted', () => {
+  it('"/" is only text, in the bar or typed with no field focused', () => {
     show();
     type('/');
+    expect(bar().value).toBe('/');
+    expect(panel()).toBeNull();
+    act(() => bar().blur());
+    expect(fireEvent.keyDown(document.body, { key: '/' })).toBe(true); // left to the browser to type
+    expect(document.activeElement).toBe(bar());
+    expect(panel()).toBeNull();
+  });
+});
+describe('searching', () => {
+  it('lists every task: open, then done, then deleted', () => {
+    show();
+    toggle();
     expect(bar().value).toBe('');
-    expect(panel()!.dataset['mode']).toBe('find');
+    expect(panel()).not.toBeNull();
     type('invoice');
     expect(rows().slice(-2)).toEqual(['finished', 'gone']);
     expect(rows().slice(0, 3).sort()).toEqual(['capture', 'held', 'invoices']);
@@ -180,41 +130,24 @@ describe('searching', () => {
     expect([...screen.getByTestId('task-find-finished').querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['invoice']);
   });
 
-  it('"/" inside a title, or pasted with more, is only text', () => {
-    show();
-    type('Fix a');
-    type('Fix a/');
-    expect(bar().value).toBe('Fix a/');
-    type('');
-    type('/usr/bin cleanup');
-    expect(bar().value).toBe('/usr/bin cleanup');
-    expect(panel()).toBeNull();
-  });
-
-  it('"/" pressed with no field focused searches too, even over a half-typed title', () => {
-    show();
-    type('half a thought');
-    act(() => bar().blur());
-    fireEvent.keyDown(document.body, { key: '/' });
-    expect(bar().value).toBe('');
-    expect(document.activeElement).toBe(bar());
-    key('Escape');
-    expect(bar().value).toBe('half a thought');
-  });
-
   it('Enter opens the picked task and never captures', () => {
     show();
-    type('/');
+    toggle();
     type('plumber');
+    expect(bar().getAttribute('aria-activedescendant')).toBe(screen.getByTestId('task-find-plumber').id);
     expect(key('Enter')).toBe(false);
     expect(detail.open).toHaveBeenCalledWith('plumber', expect.any(Function));
+    // the card has the keyboard until it closes
+    expect(document.activeElement).not.toBe(bar());
+    act(() => detail.open.mock.calls[0]![1]());
+    expect(document.activeElement).toBe(bar());
     fireEvent.submit(bar().form!);
     expect(commands.createActivity).not.toHaveBeenCalled();
   });
 
   it('checks off, reopens, restores and hands a capture to its dialog from the row', () => {
     show();
-    type('/');
+    toggle();
     type('invoice');
     fireEvent.click(screen.getByTestId('task-find-check-invoices'));
     expect(commands.checkOff).toHaveBeenCalledWith('invoices');
@@ -232,7 +165,7 @@ describe('searching', () => {
 
   it('nothing found offers to capture it, and the words come along', () => {
     show();
-    type('/');
+    toggle();
     type('new curtains');
     expect(screen.getByTestId('task-find-none').textContent).toContain('“new curtains”');
     fireEvent.click(screen.getByTestId('task-find-capture'));
@@ -243,7 +176,7 @@ describe('searching', () => {
 
   it('a press elsewhere closes it, a press in a dialog does not', () => {
     show();
-    type('/');
+    toggle();
     type('plumber');
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
@@ -261,20 +194,62 @@ describe('searching', () => {
     expect(panel()).toBeNull();
   });
 
-  it('the magnifier opens it and turns into the way back', () => {
+  it('the button switches to searching and back, and the half-typed title waits', () => {
     show();
-    fireEvent.click(screen.getByTestId('task-find-toggle'));
-    expect(panel()!.dataset['mode']).toBe('find');
+    const label = () => screen.getByTestId('task-find-toggle').getAttribute('aria-label');
+    type('half a thought');
+    const before = label();
+    const field = bar().parentElement!;
+    const icon = field.querySelector('svg');
+    toggle();
+    // one icon that changes shape, not a second magnifier
+    expect([...field.querySelectorAll('svg')]).toEqual([icon]);
+    expect(icon!.classList.contains('px-findsw--list')).toBe(true);
+    expect(label()).toBe('Back to capture');
+    expect(bar().value).toBe('');
+    expect(document.activeElement).toBe(bar());
     expect(rows().length).toBeGreaterThan(0); // the newest ones, before anything is typed
-    fireEvent.click(screen.getByTestId('task-find-toggle'));
+    expect(pickedRow()).toBeNull();
+    toggle();
+    expect(label()).toBe(before);
+    expect(icon!.classList.contains('px-findsw--list')).toBe(false);
+    expect(bar().value).toBe('half a thought');
+    expect(document.activeElement).toBe(bar());
     settle();
     expect(panel()).toBeNull();
   });
 
+  it('Escape goes back to capturing too', () => {
+    show();
+    toggle();
+    type('plumber');
+    key('Escape');
+    expect(bar().value).toBe('');
+    settle();
+    expect(panel()).toBeNull();
+  });
+
+  it('the button stays when the title is long enough to show its limit', () => {
+    show();
+    type('x'.repeat(5000));
+    expect(screen.getByTestId('activity-title-limit')).toBeTruthy();
+    toggle();
+    expect(panel()).not.toBeNull();
+    expect(screen.queryByTestId('activity-title-limit')).toBeNull();
+  });
+
+  it('the arrows go round the list', () => {
+    show();
+    toggle();
+    key('ArrowUp');
+    expect(pickedRow()).toBe(`task-find-${rows().at(-1)}`);
+    key('ArrowDown');
+    expect(pickedRow()).toBe(`task-find-${rows()[0]}`);
+  });
   it('draws a long list a few rows at a time, and the arrows reach past them', () => {
     state.tree = buildTreeIndex([ids.v, ids.r1, ids.p1, ...Array.from({ length: 60 }, (_, i) => make(`n${i}`, `Note ${i}`))]);
     show();
-    type('/');
+    toggle();
     type('note');
     expect(rows()).toHaveLength(14);
     expect(panel()!.textContent).toContain('60');

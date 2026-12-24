@@ -1,7 +1,7 @@
 /**
  * Tasks' one bar (screens/Tasks.tsx TasksCaptureForm + components/TaskFind.tsx): the
- * capture bar shows tasks like the title being typed, and "/" turns it into a search of
- * every task. The unit tests cover what matches; here it is the real page: focus, the
+ * capture bar only captures until its magnifier is pressed, then it searches every task.
+ * The unit tests cover what matches; here it is the real page: focus, the
  * details card opening over the search, the dialog's own Escape, a deleted task.
  */
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,7 @@ import { goto } from './util/nav';
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({ id: randomUUID(), name, hlc: `${(++seq).toString(16).padStart(12, '0')}-0000-e2e`, payload, schema_version: 1 });
 
-test('the capture bar shows tasks like the one being typed, and "/" searches every task', async ({ page }) => {
+test('the capture bar searches every task, only once its magnifier is pressed', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
@@ -45,23 +45,25 @@ test('the capture bar shows tasks like the one being typed, and "/" searches eve
   await goto(page, 'tasks');
   const bar = page.getByTestId('activity-title');
   const panel = page.getByTestId('task-find');
+  const toggle = page.getByTestId('task-find-toggle');
   const found = (id: string) => page.getByTestId(`task-find-${id}`);
   await expect(page.getByTestId(`task-row-${gone}`)).toBeVisible({ timeout: 30_000 });
   await expect(bar).toBeFocused();
 
-  // ── capturing: a task like it shows, nothing is picked, and Enter still captures ──
-  await page.keyboard.type('call the plumber');
-  await expect(panel).toHaveAttribute('data-mode', 'similar');
-  await expect(found(plumber)).toHaveAttribute('aria-selected', 'false');
+  // ── capturing: typing never searches, "/" is only text, and Enter captures ──
+  await page.keyboard.type('/call the plumber');
+  await expect(bar).toHaveValue('/call the plumber');
+  await expect(panel).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(bar).toHaveValue('');
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByTestId('inbox')).toContainText('call the plumber');
+  await expect(page.getByTestId('inbox')).toContainText('/call the plumber');
 
-  // ── "/" searches: the capture controls fold away, any word order, no accents needed ──
-  await page.keyboard.type('/lena cafe');
-  await expect(bar).toHaveValue('lena cafe');
-  await expect(panel).toHaveAttribute('data-mode', 'find');
+  // ── the magnifier searches: the capture controls fold away, any word order, no accents needed ──
+  await toggle.click();
+  await expect(bar).toBeFocused();
+  await page.keyboard.type('plumb');
+  await expect(found(plumber)).toBeVisible();
+  await bar.fill('lena cafe');
   await expect(found(cafe)).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('activity-add')).toBeHidden();
 
@@ -103,11 +105,18 @@ test('the capture bar shows tasks like the one being typed, and "/" searches eve
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('inbox')).toContainText('hang the curtains');
 
-  // ── "/" after a click on the page searches as well; a click elsewhere ends it ──
-  await page.locator('h1', { hasText: 'Tasks' }).click();
-  await page.keyboard.press('/');
-  await expect(panel).toHaveAttribute('data-mode', 'find');
+  // ── the same button goes back to capturing, with the half-typed title; so does a click elsewhere ──
+  await bar.fill('half a thought');
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await expect(bar).toHaveValue('');
+  await toggle.click();
+  await expect(panel).toHaveCount(0);
+  await expect(bar).toHaveValue('half a thought');
   await expect(bar).toBeFocused();
+  await expect(page.getByTestId('activity-add')).toBeVisible();
+  await toggle.click();
+  await expect(panel).toBeVisible();
   await page.locator('h1', { hasText: 'Tasks' }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId('activity-add')).toBeVisible();
