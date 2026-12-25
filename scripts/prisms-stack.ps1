@@ -9,6 +9,11 @@ Opens a small status window and brings the local dev stack up in order,
 turning each part green as it answers:
 
   Project files > Docker (WSL) > Database > Migrations > PowerSync > API > Web app
+  > Phone app
+
+The last one is the gateway the Android app syncs through on your Wi-Fi; its row
+opens the page that puts the app on a phone. It is an extra: when it can't start,
+its row says why and the site comes up all the same.
 
 Once all of it is up the window says so and shows a clickable link to the
 site. It keeps watching after that, so a part that dies turns red instead of
@@ -356,21 +361,21 @@ $Engine = {
   # before there were two kinds has none, which reads as "not what is wanted".
   function Save-StackState {
     $o = $sync.Owned
-    $json = [ordered]@{ pin = $o.pin; api = $o.api; web = $o.web; webMode = $o.webMode; webSrc = $o.webSrc; apiCode = $o.apiCode; syncRules = $o.syncRules; compose = [bool]$o.compose } | ConvertTo-Json -Depth 3
+    $json = [ordered]@{ pin = $o.pin; api = $o.api; web = $o.web; webMode = $o.webMode; webSrc = $o.webSrc; apiCode = $o.apiCode; phone = $o.phone; phoneCode = $o.phoneCode; syncRules = $o.syncRules; compose = [bool]$o.compose } | ConvertTo-Json -Depth 3
     [IO.File]::WriteAllText($sync.StatePath, $json)
   }
 
   # What earlier launches left running — the state file is shared by every
   # launch (and by -Stop), so it is the truth rather than this process's memory.
   function Read-StackState {
-    $o = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; syncRules = $null; compose = $false }
+    $o = @{ pin = $null; api = $null; web = $null; phone = $null; webMode = $null; webSrc = $null; apiCode = $null; phoneCode = $null; syncRules = $null; compose = $false }
     try {
       $j = [IO.File]::ReadAllText($sync.StatePath) | ConvertFrom-Json -AsHashtable
-      foreach ($k in 'pin', 'api', 'web') {
+      foreach ($k in 'pin', 'api', 'web', 'phone') {
         if ($j[$k] -and $j[$k].Pid) { $o[$k] = @{ Pid = [int]$j[$k].Pid; Start = [int64]$j[$k].Start } }
       }
       # what the running servers were started from, so new code restarts them
-      foreach ($k in 'webMode', 'webSrc', 'apiCode', 'syncRules') { if ($j[$k]) { $o[$k] = [string]$j[$k] } }
+      foreach ($k in 'webMode', 'webSrc', 'apiCode', 'phoneCode', 'syncRules') { if ($j[$k]) { $o[$k] = [string]$j[$k] } }
       $o.compose = [bool]$j['compose']
     } catch { }
     $o
@@ -965,6 +970,55 @@ $Engine = {
     Set-Row $Key ok $up
   }
 
+  # The gateway the Android app talks to (scripts/phone-gateway.mjs): the API and
+  # PowerSync under one address that a phone on the same Wi-Fi can use.
+  function Get-PhoneCode {
+    $files = @('phone-gateway.mjs', 'phone-qr.mjs' | ForEach-Object { Join-Path $sync.Src "scripts\$_" })
+    if (-not (Test-Path -LiteralPath $files[0])) { return $null }
+    @(Get-FileHash -LiteralPath $files -Algorithm SHA256).Hash -join ','
+  }
+
+  function Test-PhoneReady {
+    try { (Invoke-RestMethod -Uri "http://127.0.0.1:$($sync.PhonePort)/phone/hello" -TimeoutSec 5 -NoProxy -ErrorAction Stop).app -eq 'prisms' } catch { $false }
+  }
+
+  # An extra: whatever goes wrong here is said on its row, never thrown.
+  function Step-Phone {
+    try {
+      $port = $sync.PhonePort
+      $code = Get-PhoneCode
+      if (-not $code) { Set-Row phone off 'not in this build'; return }
+      $mine = Test-Alive $sync.Owned.phone
+      if ($mine -and ($sync.Owned.phoneCode -ne $code -or -not (Test-Port $port))) {
+        Set-Row phone busy 'restarting…'
+        Stop-Tree $sync.Owned.phone.Pid
+        [void](Wait-Until { -not (Test-Port $port) } 10 200)
+      }
+      if (Test-Port $port) {
+        if (Test-PhoneReady) { Set-Row phone ok $sync.PhoneReady }
+        else { Set-Row phone warn "port $port is taken by $(Get-PortOwner $port)" }
+        return
+      }
+      Set-Row phone busy 'starting…'
+      $log = Join-Path $sync.LogDir 'phone.log'
+      $environment = @{ PRISMS_PHONE_PORT = "$port"; PRISMS_API_URL = "http://localhost:$($sync.ApiPort)"; PRISMS_SYNC_URL = $sync.SyncUrl; PRISMS_WEB_ORIGIN = $sync.Url }
+      $proc = Start-Hidden 'node scripts\phone-gateway.mjs' $log $environment $sync.Src
+      $sync.Owned.phone = Get-ProcessRecord $proc
+      $sync.Owned.phoneCode = $code
+      Save-StackState
+      if ((Wait-Until { $proc.HasExited -or (Test-PhoneReady) } 20 300) -and -not $proc.HasExited) { Set-Row phone ok $sync.PhoneReady; return }
+      if (-not $proc.HasExited) { Stop-Tree $proc.Id }
+      $sync.Owned.phone = $null
+      Save-StackState
+      Set-Row phone warn "didn't start: $(Get-FailureReason $log)"
+    } catch [OperationCanceledException] {
+      throw
+    } catch {
+      Write-StackLog "phone: $($_ | Out-String)"
+      Set-Row phone warn "didn't start: $($_.Exception.Message)"
+    }
+  }
+
   # ── update ────────────────────────────────────────────────────────────────
   # The window's Update button: bring the checkout to the newest main on
   # GitHub, reinstall packages if they changed, then start the stack as usual,
@@ -1142,6 +1196,7 @@ $Engine = {
       Step-Sync
       Step-Server api
       Step-Server web
+      Step-Phone
       $sync.UpAt = Get-Date
       # kept through later refreshes and failures: the last start that got all the way up
       $sync.BootedAt = $sync.UpAt
@@ -1165,8 +1220,9 @@ $Engine = {
     $sync.Cancel = $false
     $sync.Owned = Read-StackState
     Set-Phase stopping 'Stopping Prisms…'
-    foreach ($k in 'web', 'api') {
-      $port = $k -eq 'api' ? $sync.ApiPort : $sync.WebPort
+    $ports = @{ phone = $sync.PhonePort; web = $sync.WebPort; api = $sync.ApiPort }
+    foreach ($k in 'phone', 'web', 'api') {
+      $port = $ports[$k]
       if (Test-Alive $sync.Owned[$k]) {
         Set-Row $k busy 'stopping…'
         Stop-Tree $sync.Owned[$k].Pid
@@ -1216,6 +1272,9 @@ $Engine = {
           $k
         }
       })
+    # an extra: its own row says when it is gone, the site is not called broken for it
+    if ($sync.Rows['phone'].State -eq 'ok' -and -not (Test-Port $sync.PhonePort)) { Set-Row phone warn 'not responding' }
+    elseif ($sync.Rows['phone'].State -eq 'warn' -and (Test-PhoneReady)) { Set-Row phone ok $sync.PhoneReady }
     if (-not $down.Count) {
       if ($sync.Phase -ne 'up') { Set-Phase up 'Prisms is up and running' }
     } elseif ($down.Count -eq $watch.Count) {
@@ -1312,6 +1371,9 @@ function New-StackSync {
   $s.ApiPort = 3001
   $s.WebPort = 5173
   $s.Url = 'http://localhost:5173'
+  $s.PhonePort = 8787
+  $s.PhoneUrl = 'http://localhost:8787/phone'
+  $s.PhoneReady = 'ready · get it at localhost:8787/phone'
   # where the browser reaches PowerSync: read by the dev server, compiled into a build
   $s.SyncUrl = "http://localhost:$($s.SyncPort)"
   # 'build' = the bundle behind `vite preview` (fast loads); 'dev' = Vite's dev server
@@ -1339,10 +1401,10 @@ function New-StackSync {
   # files the servers never load: a merge conflict confined to these doesn't keep a branch off the site
   $s.InertPaths = '(^|/)(e2e|__tests__|tests?|docs|Blueprints)/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$'
   $s.ServerBins = @('apps\server\node_modules\.bin\tsx.cmd', 'apps\web\node_modules\.bin\vite.cmd', 'packages\db\node_modules\.bin\tsx.cmd')
-  $s.Order = @('files', 'code', 'wsl', 'db', 'migrate', 'sync', 'api', 'web')
+  $s.Order = @('files', 'code', 'wsl', 'db', 'migrate', 'sync', 'api', 'web', 'phone')
   $s.Labels = @{
     files = 'Project files'; code = 'Code'; wsl = 'Docker (WSL)'; db = 'Database'; migrate = 'Migrations'
-    sync = 'PowerSync'; api = 'API server'; web = 'Web app'
+    sync = 'PowerSync'; api = 'API server'; web = 'Web app'; phone = 'Phone app'
   }
   $s.Rows = [hashtable]::Synchronized(@{})
   foreach ($k in $s.Order) { $s.Rows[$k] = @{ State = 'pending'; Detail = '' } }
@@ -1353,7 +1415,7 @@ function New-StackSync {
   $s.Cancel = $false
   $s.StartedAt = $null
   $s.UpAt = $null
-  $s.Owned = @{ pin = $null; api = $null; web = $null; webMode = $null; webSrc = $null; apiCode = $null; syncRules = $null; compose = $false }
+  $s.Owned = @{ pin = $null; api = $null; web = $null; phone = $null; webMode = $null; webSrc = $null; apiCode = $null; phoneCode = $null; syncRules = $null; compose = $false }
   # the Update button: what it did (shown on the next "ready"), or why it didn't
   $s.UpdateNote = $null
   $s.Notice = $null
@@ -1631,6 +1693,8 @@ function New-StackWindow {
     $grid.Controls.AddRange(@($mark, $name, $detail))
     $rows[$key] = @{ Mark = $mark; Detail = $detail }
   }
+  # the phone's row opens the page that puts the app on a phone
+  $rows['phone'].Detail.Add_Click({ if ($sync.Rows['phone'].State -eq 'ok') { Start-Process $sync.PhoneUrl } })
   # What the build holds and when it last came up, under the parts, in the
   # same columns (no mark) and a step quieter.
   $info = @{}
@@ -1712,6 +1776,10 @@ function Update-StackWindow($Ui) {
     $row.Detail.Text = $r.Detail
     $row.Detail.ForeColor = $r.State -eq 'fail' ? $C.Red : $C.Dim
   }
+  $phone = $Ui.Rows['phone'].Detail
+  $canOpen = $sync.Rows['phone'].State -eq 'ok'
+  if ($canOpen) { $phone.ForeColor = $C.Blue }
+  $phone.Cursor = $canOpen ? [Windows.Forms.Cursors]::Hand : [Windows.Forms.Cursors]::Default
   $lines = Get-BuildLines
   foreach ($k in $lines.Keys) { $Ui.Info[$k].Text = $lines[$k] }
   # which branches the site is built from, on hover
@@ -1812,7 +1880,7 @@ function Show-StackWindow {
         $e.Cancel = $true
         return
       }
-      $ours = (Test-Alive $sync.Owned.api) -or (Test-Alive $sync.Owned.web) -or (Test-Alive $sync.Owned.pin)
+      $ours = (Test-Alive $sync.Owned.api) -or (Test-Alive $sync.Owned.web) -or (Test-Alive $sync.Owned.phone) -or (Test-Alive $sync.Owned.pin)
       if (-not $ours) { return }
       $answer = [Windows.Forms.MessageBox]::Show($script:Ui.Form,
         "Stop Prisms as well?`n`nYes: stop it now.`nNo: leave it running in the background. Open Prisms again to stop it later.",
