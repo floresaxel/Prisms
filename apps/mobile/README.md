@@ -1,136 +1,149 @@
 # @prisms/mobile
 
-Expo (React Native) client — the §12.1 mobile surface: worklist + timer + focus
-review, agenda with tap-to-place, kanban, habits + daily-target meters,
-dashboard, and a read-only navigate-on-tap graph view. It reuses the shared
-`@prisms/ui` reactive hooks + command bridge unchanged — only the SQLite driver
-(react-native-quick-sqlite via `@powersync/react-native`) and the UI chrome
-differ from web.
+Prisms on an Android phone. It is the same platform as the web app, cut to what
+you do with a phone in your hand: see what the day holds, time it, capture,
+check off, and see why it matters. It works with no network and syncs with your
+own computer whenever that can be reached.
 
-## Run on the Android emulator (this machine)
+## Put it on your phone
 
-One command builds in WSL, boots the `Pixel_10_Pro_XL` AVD, installs, starts
-Metro and launches the app:
+1. Start Prisms on the computer (`scripts/prisms-stack.ps1`, the desktop
+   shortcut). Its last row, **Phone app**, opens <http://localhost:8787/phone>.
+2. Join the same Wi-Fi with the phone, scan the code on that page, download the
+   app and open the file. Android asks once whether the browser may install apps.
+3. Open Prisms. It finds the computer by itself; sign in with your usual email
+   and password.
 
-```bash
+To build the app again after changing it:
+
+```powershell
+pwsh apps/mobile/scripts/build-apk.ps1
+```
+
+It is signed with a key of your own, made on the first run and kept in
+`~/.prisms/phone`. Keep that folder: Android only updates an app with one signed
+by the same key.
+
+**Away from home** the phone keeps working from its own database and syncs when
+you are back. To sync from anywhere, put both devices on a private VPN such as
+Tailscale, and type the computer's address there in *Settings → Your computer*.
+
+## What is on it
+
+| Tab | Holds |
+|---|---|
+| **Plan** | Visions, their roadmaps as a path from top to bottom (milestones, projects, outcomes, decisions), a project's tasks and hours, templates |
+| **Tasks** | By project, status and date, the closed ones, and search as its own mode |
+| **Today** | My Day (now, habits, what is due) and the Agenda: tap an hour to plan it, drag and stretch what is there |
+| **Habits** | Check-offs, time goals and skills, streaks, the consistency map |
+| **Journal** | A note a day with what the day held, tags, lock |
+
+The round **+** captures from anywhere and reads what you type (`Call the plumber
+tomorrow 2pm 30m #kitchen`). A running timer sits above the tabs and in the
+notification shade, where it keeps counting with the app closed. Review,
+Analytics, Automations and Settings are behind the avatar.
+
+Left to the web on purpose, because they need a big screen or are done once:
+drawing on the roadmap canvas and linking on it, the mind map, writing automation
+rules, scoring decisions, ranking by priority, editing templates and task
+defaults, importing and restoring, and making an account.
+
+## How it works
+
+- **Data.** `@prisms/ui` is shared with the web as it is: the same reactive hooks,
+  the same named commands, the same overlay of changes not yet confirmed. Only
+  the SQLite driver differs. Rules both apps need live in `packages/ui/src/model`
+  (pure, imported as `@prisms/ui/model/<name>`), so the two never disagree about
+  what "today", "late" or "level 3" means.
+- **One address.** The app talks to `scripts/phone-gateway.mjs` on the computer
+  (port 8787), which passes on to the API and PowerSync. It answers private
+  networks only and does not open accounts. The traffic is plain http, so use it
+  on networks you trust, or through a VPN. A server on the internet must be https;
+  the app refuses anything else.
+- **Finding the computer** (`src/session/server.ts`). A laptop's address changes with
+  the network. The app calls out on the Wi-Fi, and a computer that answers has to
+  prove it is the one this phone is paired with (it signs a challenge with a key
+  it made once) before the sign-in moves to the new address.
+- **Offline.** Screens only ever read the phone's own database. Changes queue on the
+  phone and go out in order; what the server turns down is undone and explained in
+  Review. If a sign-in ends (7 days without contact), the app says so and keeps
+  working; nothing is lost.
+- **Reminders** are set on the phone itself (`src/lib/reminders.tsx`), so they come
+  without a network too.
+
+Look and words come from the web as well: `src/theme.ts` repeats the web's colour
+tokens, `scripts/build-icons.mjs` turns the web's icon sprite into
+`src/ui/icon-data.ts` (a test fails when it is out of date), and texts go through
+the same language profiles (`tr()`).
+
+## Work on it
+
+```powershell
 pwsh apps/mobile/scripts/dev-android.ps1
 ```
 
-`-SkipBuild` reuses the last APK (edit → Fast Refresh needs no rebuild at all —
-only native/dependency changes do). `-Variant release -Cleartext` builds the
-embedded-bundle release APK that can still talk to the plain-http dev stack.
-The script sequences the whole machine: WSL pin, docker compose, the host API
-on :3001, the WSL gradle build, emulator boot (deliberately *after* the build —
-booting while gradle saturates the CPU wedges the emulator), `adb install`, and
-Metro on :8090 with `--offline` (without it Expo dies silently here).
+builds in WSL, boots the emulator, installs, starts the gateway and Metro, and
+opens the app. `-SkipBuild` reuses the last build: only changes to native code or
+dependencies need a new one. `-Variant release` runs it the way it ships, without
+Metro.
 
-Android Studio itself is only used as the SDK/AVD provider on this machine —
-its Run button would build natively on Windows, which hits the MAX_PATH wall
-below. Open it to manage AVDs, not to build.
-
-## Run (generic Expo flow, other machines)
-
-```bash
-pnpm --filter @prisms/mobile start      # Expo dev server
-pnpm --filter @prisms/mobile android    # or: ios
+```powershell
+pnpm --filter @prisms/mobile test
 ```
 
-On a device or emulator `localhost` is the device itself, so the endpoints have
-to be pointed at your machine. `src/config.ts` reads `EXPO_PUBLIC_API_URL` and
-`EXPO_PUBLIC_POWERSYNC_URL`, which Expo inlines at bundle time — set them on the
-**Metro process**, not on the app:
+runs the unit tests: reading a typed task, the address and pairing rules, the
+gateway end to end, reminders, hours per vision, habits, and the words for rules
+and refusals.
 
-```bash
-EXPO_PUBLIC_API_URL=http://10.0.2.2:3001 \
-EXPO_PUBLIC_POWERSYNC_URL=http://10.0.2.2:8081 \
-pnpm --filter @prisms/mobile android
+```powershell
+pnpm --filter @prisms/mobile test:device
 ```
 
-`10.0.2.2` is the Android emulator's alias for the host loopback. Use the host's
-LAN IP for a physical device. Don't reach for `adb reverse` here — the dev
-stack puts PowerSync on host port 8081, which collides with Metro's own default
-port.
+uses the installed app on a connected emulator the way a person does, and checks
+what it did at the server: finding the computer and signing in, work made on the
+web showing up, capture, finishing, a timer that survives a restart, planning an
+hour, habits, the journal, working offline and catching up both ways, a sign-in
+that has ended, following the computer to a new address, and signing out. It makes
+an account of its own.
+Name steps to run only those (`test:device offline moved`). It clears the app's
+data, so run it on an emulator rather than on your own phone.
 
-## Building on Windows (the MAX_PATH problem) — UNRESOLVED
+Three things that look odd but are needed:
 
-The Android native build **does not currently complete on Windows from this
-repo's default location**, and the cause is path length, not configuration.
+- **`patches/react-native-reanimated@3.17.5.patch`** (applied by pnpm). When a React
+  update lands in the same moment as an animation frame, that version can pause its
+  frames and never resume them; one sheet in five stopped halfway. The patch adds
+  the missing check to its catch-up commit. Drop it when moving to a version with
+  that fixed, and open the time log forty times to be sure.
+- **`src/lib/tidy.ts`** tells the app's two JavaScript engines when to clear up.
+  Neither knows how much layout its leftovers hold on to, so without it every sheet
+  you close stays in memory, about a megabyte each.
+- **`modules/prisms-native`** holds the few things no library offers: the notification
+  with a clock Android ticks by itself, text shared from other apps, the launcher
+  icon's shortcuts, and finding the computer.
 
-CMake bakes each source file's full path into its object filename, so any C++
-target that pulls sources from outside its own directory (React Native's Fabric
-codegen does this everywhere) pays the project path twice. Two symptoms, same
-root cause:
+## Building on Windows
+
+The native build does not complete on Windows from this repo's location, and the
+cause is path length, not configuration. CMake bakes each source file's full path
+into its object's name, so any C++ target that pulls sources from outside its own
+folder (React Native's codegen does this everywhere) pays the project path twice.
+Two symptoms, one cause:
 
 - `ninja: error: ... Filename longer than 260 characters`
-- `ninja: error: manifest 'build.ninja' still dirty after 100 tries` — CMake
-  cannot place the object files, so it regenerates the manifest forever
+- `ninja: error: manifest 'build.ninja' still dirty after 100 tries`
 
-`LongPathsEnabled` is already `1` on the affected machine and does **not** help:
-the ninja bundled with CMake 3.22.1 is not long-path aware.
+`LongPathsEnabled` does not help: the ninja that comes with CMake 3.22.1 is not
+long-path aware. Even with a very short repo root the paths only fit with
+`node-linker=hoisted`, because pnpm's `.pnpm` segment is about 75 characters and
+appears twice.
 
-Measured worst case (`expo-modules-core`'s fabric target), budget 250:
+So it is built in WSL, where the limit does not exist: SDK and NDK in
+`/opt/android-sdk`, JDK 17, and a copy of the checkout in `~/dev/prisms-android`
+(ext4). `scripts/wsl-android-build.sh` does that and the two scripts above call it.
+It copies what is on disk, uncommitted edits included, and it keeps the number of
+compilers in check: the database and PowerSync live in the same VM, and an
+unbounded build takes them down with it.
 
-| repo root | pnpm default (`.pnpm`) | `node-linker=hoisted` |
-|---|---|---|
-| `C:\Users\<u>\OneDrive\Documents\Claude\Projects\Prisms_alpha` | 393 | 307 |
-| `C:\dev\prisms` | 295 | **209** |
-| `C:\p` | 277 | **191** |
-
-So **both** changes are required — a short repo root *and* a hoisted node
-layout. Either alone is still over budget, because pnpm's
-`node_modules\.pnpm\<pkg>@<ver>\node_modules\<pkg>\` segment is ~75 characters
-and appears twice in every object path.
-
-Partial mitigations that helped but were not sufficient on their own:
-
-- `subst P: "<repo>"` — a 2-character root. pnpm's workspace symlinks are
-  relative so they follow it, but **library** packages resolve through the
-  `.pnpm` store to their real `C:\` path, so they do not benefit.
-- `buildStagingDirectory = file("C:/cx")` in `android/app/build.gradle` — fixed
-  the `:app` module (398 → 249) and is genuinely needed, but `android/` is
-  generated and gitignored, so `expo prebuild` erases it.
-- `-PreactNativeArchitectures=x86_64` — halves the native compile for an
-  emulator. Worth doing regardless.
-
-If the build root ever changes, delete every stale `.cxx` first — CMake caches
-absolute paths:
-
-```bash
-find . -type d -name .cxx -prune -exec rm -rf {} +
-```
-
-The option that sidesteps all of this — **now the working, scripted path** — is
-building in WSL, where the limit does not exist: SDK + NDK live at
-`/opt/android-sdk`, the repo is cloned to `~/dev/prisms` (ext4; its `origin` is
-this Windows checkout, so committed work builds without pushing anywhere), and
-the APK comes back over `/mnt/c` for `adb install` from Windows.
-`scripts/wsl-android-build.sh` is that recipe made repeatable —
-`scripts/dev-android.ps1` drives it end to end. Two traps it encodes: a WSL
-idle-out kills detached builds *and* the docker stack (the script pins WSL
-first), and release builds block cleartext HTTP by design (the `--cleartext`
-flag patches the WSL tree only, never the repo).
-
-## DoD flow (Maestro)
-
-`.maestro/worklist-offline.flow.yaml` mirrors S16's offline loop (clock in → out
-→ review with the network off) plus the local-notification check. Run with
-`maestro test apps/mobile/.maestro/worklist-offline.flow.yaml` against an
-emulator with a seeded `mobile-e2e@prisms.test` account.
-
-> Note: the app now runs on the `Pixel_10_Pro_XL` emulator via the WSL-built
-> APK (`scripts/dev-android.ps1`), so the Maestro flow is runnable in
-> principle; it still needs its seeded `mobile-e2e@prisms.test` account and has
-> not been wired into CI. The cheap no-device gate remains
-> `pnpm turbo lint typecheck test` plus a Metro bundle
-> (`expo export --platform android`), which catches babel/resolution breakage
-> that typecheck cannot.
-
-## Known follow-ups
-
-- The device id persists across launches via `expo-secure-store` (`src/device.ts`,
-  loaded at startup) so the §7.4 merge recognizes the same device after a
-  restart. The session is still fetched once per launch — persist it too for a
-  true offline cold-start.
-- Rules/blockers/decision editors are web-only for now (mobile is the
-  consumption + capture surface); add if needed.
-- Rings use a bar meter; swap to `react-native-svg` arcs for true rings.
+CMake caches absolute paths. If the build folder ever moves, delete every `.cxx`
+in it first.

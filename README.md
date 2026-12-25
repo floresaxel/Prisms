@@ -299,7 +299,7 @@ as you work:
 |---|---|---|
 | **Web** | Vite 8 + React 19, PowerSync on wa-sqlite/OPFS, installable code-split PWA | Full 12-screen surface (Vision, Roadmaps, Projects, Tasks, My Day, Agenda, Journal, Habits & Skills, Analytics, Review, Automations, Settings) |
 | **Desktop** | Tauri v2 shell around the web build (Windows NSIS/MSI, macOS app/DMG) | Full web feature set + native OS notifications + encrypted-by-default backups |
-| **Mobile** | Expo 53 / React Native, PowerSync on `react-native-quick-sqlite` | Today (itinerary, day map, split-focus multi-timers, Unassigned, Day Note, tags), Agenda (valid-window placement + 7-day Journal), Kanban, Habits (streaks, time quotas, skills), Dashboard, read-only Graph, Review, mandatory encrypted export, local notifications |
+| **Android** | Expo 53 / React Native, PowerSync on `react-native-quick-sqlite` | Plan (visions, roadmaps as a path, projects), Tasks, Today (My Day + Agenda), Habits & Skills and Journal, capture that reads what you type, timers that keep counting in the notification shade, reminders, Review, Analytics, Automations, Settings and encrypted backups. Canvas work stays on the web ([apps/mobile/README.md](apps/mobile/README.md)) |
 
 All three clients share `@prisms/core` and `@prisms/ui`, run offline against
 their own local SQLite replica, and converge against the same server.
@@ -349,11 +349,20 @@ the browser stays same-origin.
 > `/health`. The real API runs on the host via the command above; the
 > one-command deployment is `docker-compose.prod.yml`.
 
-### Mobile
+### On your phone (Android)
 
-```bash
-pnpm --filter @prisms/mobile start
+With the stack running, open <http://localhost:8787/phone> on the computer (the
+**Phone app** row in the launcher window does that), scan the code with the phone
+and install the app. On the same Wi-Fi it finds the computer by itself; without a
+network it keeps working and catches up later. After changing the app, build it
+again with:
+
+```powershell
+pwsh apps/mobile/scripts/build-apk.ps1
 ```
+
+What is on it, how it reaches the computer, and how to work on it is in
+[apps/mobile/README.md](apps/mobile/README.md).
 
 ### Desktop
 
@@ -383,7 +392,8 @@ and the containers restart automatically.
 
 `scripts/prisms-stack.ps1` runs the whole local stack in order — WSL (with
 automatic recovery if sleep-wedged), Windows-reserved port pre-flight checks,
-Postgres, migrations, PowerSync, the API, and the web app — with a status window
+Postgres, migrations, PowerSync, the API, the web app, and the gateway the phone
+app syncs through — with a status window
 displaying the newest merged PR, active branches, last commit, and boot time.
 Create the desktop shortcut once:
 
@@ -447,7 +457,7 @@ works over HTTPS (or `localhost`).
 | `packages/db` | `@prisms/db` | Drizzle schema (28 domain tables), forward-only SQL migrations, PowerSync Sync Streams (`sync-streams.yaml`) |
 | `packages/ui` | `@prisms/ui` | Shared platform-neutral React hooks, incremental `StatusIndex`, PowerSync replica + local overlay, encrypted portability |
 | `apps/web` | `@prisms/web` | Vite 8 + React 19 SPA / offline PWA |
-| `apps/mobile` | `@prisms/mobile` | Expo 53 / React Native client |
+| `apps/mobile` | `@prisms/mobile` | Android app (Expo 53 / React Native) |
 | `apps/desktop` | `@prisms/desktop` | Tauri v2 desktop shell |
 | `apps/server` | `@prisms/server` | Hono API, Better Auth, 78-verb command dispatcher, 10 `pg-boss` background jobs |
 | `docs/brand` | — | Unified **Threshold** brand marks, lockups, and wallpapers ([docs/brand/README.md](docs/brand/README.md)) |
@@ -495,6 +505,7 @@ Beyond the main gate:
 | `pnpm test:convergence` | 17 two-device offline convergence scenarios |
 | `pnpm test:perf` | 100k-node load & view-model performance budgets |
 | `pnpm test:e2e` | 55 Playwright end-to-end specs against a live stack (see [docs/E2E.md](docs/E2E.md)) |
+| `pnpm --filter @prisms/mobile test:device` | The Android app on an emulator or phone, from first launch to sign-out, checked against a live stack |
 
 The e2e suite needs the full stack running and the API started with
 `BETTER_AUTH_URL=http://localhost:5173`,

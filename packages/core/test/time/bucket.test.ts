@@ -7,7 +7,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { bucketDate } from '../../src/time/bucket';
+import { bucketDate, localParts } from '../../src/time/bucket';
 import { asEpochMillis } from '../../src/time/instant';
 
 const NY = 'America/New_York';
@@ -90,5 +90,53 @@ describe('bucketDate contract', () => {
         },
       ),
     );
+  });
+});
+
+describe('localParts reads the clock Intl would show, though it asks Intl once a day', () => {
+  /** The clock as Intl shows it, asked anew for every instant. */
+  const clocks = new Map<string, Intl.DateTimeFormat>();
+  const asked = (ms: number, timeZone: string): string => {
+    let clock = clocks.get(timeZone);
+    if (!clock) {
+      clock = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+      clocks.set(timeZone, clock);
+    }
+    const part = Object.fromEntries(clock.formatToParts(ms).map((p) => [p.type, Number(p.value)]));
+    return [part.year, part.month, part.day, part.hour, part.minute].join(' ');
+  };
+  const read = (ms: number, timeZone: string): string => {
+    const w = localParts(asEpochMillis(ms), timeZone);
+    return [w.year, w.month, w.day, w.hour, w.minute].join(' ');
+  };
+
+  it('in every zone, at any time of the last fifty years and the next ten', () => {
+    const from = Date.UTC(1973, 0, 1);
+    const span = Date.UTC(2037, 0, 1) - from;
+    // a fixed walk through the years: steps that share no factor with a day land at every hour
+    let ms = from;
+    for (const zone of Intl.supportedValuesOf('timeZone')) {
+      for (let i = 0; i < 40; i++) {
+        ms = from + ((ms - from + 51_234_567_891) % span);
+        expect(`${zone} ${read(ms, zone)}`).toBe(`${zone} ${asked(ms, zone)}`);
+      }
+    }
+  });
+
+  it.each([
+    ['America/New_York', '2026-03-08', 'an hour forward'],
+    ['America/New_York', '2026-11-01', 'an hour back'],
+    ['Australia/Lord_Howe', '2026-04-04', 'half an hour back'],
+    ['Asia/Kathmandu', '1985-12-31', 'a quarter of an hour forward, for good'],
+    ['Pacific/Apia', '2011-12-30', 'over the date line, a day skipped'],
+    ['Africa/Casablanca', '2026-02-15', 'for Ramadan'],
+  ])('%s around %s: %s', (zone, date) => {
+    const day = Date.parse(`${date}T00:00:00Z`);
+    for (let ms = day - 86_400_000; ms < day + 2 * 86_400_000; ms += 5 * 60_000 + 1) expect(read(ms, zone)).toBe(asked(ms, zone));
+  });
+
+  it('before the clocks kept whole minutes, too', () => {
+    const ms = Date.UTC(1971, 5, 1, 12, 0, 40);
+    expect(read(ms, 'Africa/Monrovia')).toBe(asked(ms, 'Africa/Monrovia'));
   });
 });

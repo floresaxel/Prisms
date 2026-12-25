@@ -23,7 +23,7 @@
  * overlay rollback are unchanged. A later §7.12 `StatusIndex` would live here as a
  * single session-scoped member (status is still computed live in selectors today).
  */
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useQuery, useStatus } from '@powersync/react';
 import {
@@ -523,6 +523,17 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
   );
 
   return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;
+}
+
+/**
+ * The same data a moment later, for a part of the app that is not the one being
+ * looked at: React works it out in time that is left over, so a change shows first
+ * where it was made. With `on` false the data is passed on as it is.
+ */
+export function PrismsDataLater({ on, children }: { on: boolean; children: ReactNode }) {
+  const live = usePrismsData();
+  const late = useDeferredValue(live);
+  return <PrismsDataContext.Provider value={on ? late : live}>{children}</PrismsDataContext.Provider>;
 }
 
 /** Read the warm session-scoped shared data (must be under `PrismsDataProvider`). */

@@ -13,6 +13,10 @@ allowBuilds:
 overrides:
   'drizzle-orm>kysely': '-'
   'drizzle-orm>pg': '-'
+# An animation could stop half-way and stay there (a sheet of the phone app that never
+# came up): the patch itself says why. Try without it after an update.
+patchedDependencies:
+  react-native-reanimated@3.17.5: patches/react-native-reanimated@3.17.5.patch
 # S9-F3: no workspace-wide `react` override. @prisms/ui declares react as a
 # PEER dependency, so each app supplies its own single React instance — web its
 # 19.2.x, mobile Expo 53's 19.0.x (the supported RN 0.79 pairing) — instead of

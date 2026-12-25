@@ -1,5 +1,9 @@
+// The order matters: gestures first, then what the shared code expects of a browser, then the app.
+import 'react-native-gesture-handler';
 import 'react-native-get-random-values';
-import './src/crypto-setup'; // S9-F2: install crypto.subtle (WebCrypto) before any export call
+import './src/boot/install';
+import './src/crypto-setup';
+
 import { registerRootComponent } from 'expo';
 
 import { App } from './App';

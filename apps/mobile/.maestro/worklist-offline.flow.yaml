@@ -1,3 +1,6 @@
+# SUPERSEDED: these are the screens of the first app. The same loop, and the rest
+# of the app, is covered by e2e/run.mjs, which does run. Kept for reference.
+#
 # S21 DoD flow (Maestro) — mirrors S16's offline worklist loop on a device.
 #
 # Prerequisites (this flow is written but UNRUN in CI here — no emulator in the

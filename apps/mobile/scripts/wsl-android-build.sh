@@ -2,78 +2,122 @@
 # Builds the Android APK inside WSL — the Windows-native build cannot complete
 # from this repo location (see ../README.md, "Building on Windows").
 #
-# Runs against the WSL clone at ~/dev/prisms, whose `origin` is the Windows
-# checkout, so it builds the LAST COMMITTED state of the given branch — never
-# uncommitted edits.
+# Copies the given Windows checkout to ~/dev/prisms-android (ext4) and builds
+# there. It is a file copy, not a git clone: a git worktree works too, and what
+# is built is exactly what is on disk, uncommitted edits included.
 #
-# Usage: wsl-android-build.sh <branch> <debug|release> [--cleartext] [out.apk]
+# Usage: wsl-android-build.sh <checkout under /mnt/c> <debug|release> [abis] [out.apk] [key folder]
 #
-#   --cleartext  release only: allow plain-http endpoints so a release APK can
-#                talk to the local dev stack. Android blocks cleartext in
-#                release builds by default and that default is CORRECT for
-#                production (prod is HTTPS) — this patches the WSL working
-#                tree only and is never committed.
+#   abis        comma-separated, or "default": x86_64 for debug (the emulator),
+#               and for release what phones run (64-bit, and the 32-bit Android
+#               of some budget ones), plus the emulator's, so that the very file
+#               that ships can be tested on one.
+#   key folder  release only: where the key it is signed with is kept. Made on
+#               first use. Android only updates an app with one signed by the
+#               same key, so keep it, and keep it out of the repo. Without a
+#               folder the app is signed with the public debug key.
+#
+# PRISMS_OFFLINE=1 builds from what earlier builds downloaded, without asking the
+# network for anything.
 set -euo pipefail
 
-BRANCH="${1:?usage: wsl-android-build.sh <branch> <debug|release> [--cleartext] [out.apk]}"
-VARIANT="${2:?usage: wsl-android-build.sh <branch> <debug|release> [--cleartext] [out.apk]}"
-CLEARTEXT=""
-OUT=""
-for arg in "${@:3}"; do
-  case "$arg" in
-    --cleartext) CLEARTEXT=1 ;;
-    *) OUT="$arg" ;;
-  esac
-done
+USAGE="usage: wsl-android-build.sh <checkout> <debug|release> [abis] [out.apk] [key folder]"
+SRC="${1:?$USAGE}"
+VARIANT="${2:?$USAGE}"
+case "$VARIANT" in
+  debug) DEFAULT_ABIS=x86_64 ;;
+  release) DEFAULT_ABIS=arm64-v8a,armeabi-v7a,x86_64 ;;
+  *) echo "variant must be debug or release" >&2; exit 2 ;;
+esac
+ABIS="${3:-default}"
+[ "$ABIS" = default ] && ABIS="$DEFAULT_ABIS"
+OUT="${4:-}"
+KEYS="${5:-}"
+WORK=~/dev/prisms-android
 
 # Self-contained: this script is launched with plain `bash -c`, which loads no
 # profile, so nothing can be inherited from the login environment.
 export ANDROID_HOME=/opt/android-sdk
 export ANDROID_SDK_ROOT=/opt/android-sdk
-# Inlined into the JS bundle at export time (debug reads them again from Metro,
-# but release has no Metro — the values baked here are all it will ever have).
-# 10.0.2.2 is the emulator's alias for the host loopback.
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://10.0.2.2:3001}"
-export EXPO_PUBLIC_POWERSYNC_URL="${EXPO_PUBLIC_POWERSYNC_URL:-http://10.0.2.2:8081}"
+export CI=1
 # The first build downloads the NDK; dl.google.com times out under that load.
 export GRADLE_OPTS="-Dorg.gradle.internal.http.socketTimeout=180000 -Dorg.gradle.internal.http.connectionTimeout=180000"
 
-cd ~/dev/prisms
-git fetch -q origin
-git reset --hard -q
-git clean -fdq -e node_modules -e android -e ios
-git checkout -q -B "$BRANCH" "origin/$BRANCH"
-echo "building $(git log --oneline -1)"
-pnpm install --frozen-lockfile
+mkdir -p "$WORK"
+# Only what the app needs: the other apps' node_modules and build output stay
+# behind, and generated native projects are regenerated here.
+rsync -a --delete \
+  --exclude node_modules --exclude .git --exclude .turbo --exclude dist --exclude dev-dist \
+  --exclude /apps/mobile/android --exclude /apps/mobile/ios --exclude .expo --exclude .cxx \
+  --exclude '/apps/mobile/modules/*/android/build' \
+  --exclude /.gated --exclude /docs --exclude /apps/web/e2e --exclude test-results --exclude playwright-report \
+  "$SRC/" "$WORK/"
+
+cd "$WORK"
+echo "== install"
+pnpm install --frozen-lockfile ${PRISMS_OFFLINE:+--offline} --filter @prisms/mobile...
 
 cd apps/mobile
-if [ "$VARIANT" = "release" ] && [ -n "$CLEARTEXT" ]; then
-  python3 - <<'EOF'
-import json
-with open('app.json') as f:
-    cfg = json.load(f)
-plugins = [p for p in cfg['expo'].get('plugins', [])
-           if not (isinstance(p, list) and p and p[0] == 'expo-build-properties')]
-plugins.append(['expo-build-properties', {'android': {'usesCleartextTraffic': True}}])
-cfg['expo']['plugins'] = plugins
-with open('app.json', 'w') as f:
-    json.dump(cfg, f, indent=2)
-print('app.json: cleartext allowed (uncommitted, this build only)')
-EOF
-fi
+echo "== prebuild"
+npx expo prebuild --platform android --no-install
 
-npx expo prebuild --platform android
 cd android
+echo "== gradle ($VARIANT, $ABIS)"
+# The dev stack (Postgres, PowerSync) lives in this same VM. Every native module
+# starts its own ninja, each with one compiler per core: unbounded, that fills
+# the memory and the swap and takes the stack down with it. So every compiler
+# goes through one gate that lets a few run at a time, and Gradle's own JVMs get
+# a ceiling.
+GATE="$HOME/bin/prisms-cc-gate"
+mkdir -p "$HOME/bin"
+cat > "$GATE" <<'GATE_EOF'
+#!/usr/bin/env bash
+while :; do
+  for i in $(seq 1 "${PRISMS_CC_JOBS:-5}"); do
+    exec 9>"/tmp/prisms-cc-$i.lock"
+    if flock -n 9; then "$@"; exit $?; fi
+  done
+  sleep 0.15
+done
+GATE_EOF
+chmod +x "$GATE"
+export CMAKE_C_COMPILER_LAUNCHER="$GATE" CMAKE_CXX_COMPILER_LAUNCHER="$GATE"
+if [ ! -e "$WORK/.gated" ]; then
+  # native folders configured before the gate existed would go around it
+  find "$WORK/node_modules" "$WORK/apps/mobile" -type d -name .cxx -prune -exec rm -rf {} + 2>/dev/null || true
+  touch "$WORK/.gated"
+fi
+COMMON=(
+  -PreactNativeArchitectures="$ABIS"
+  --max-workers="${PRISMS_GRADLE_WORKERS:-4}"
+  "-Dorg.gradle.jvmargs=-Xmx1792m -XX:MaxMetaspaceSize=640m"
+  -Pkotlin.daemon.jvmargs=-Xmx1024m
+  ${PRISMS_OFFLINE:+--offline}
+)
 if [ "$VARIANT" = "debug" ]; then
-  ./gradlew app:assembleDebug -PreactNativeArchitectures=x86_64 -PreactNativeDevServerPort=8090
+  nice -n 10 ./gradlew app:assembleDebug "${COMMON[@]}" -PreactNativeDevServerPort=8090
   APK=app/build/outputs/apk/debug/app-debug.apk
 else
-  ./gradlew app:assembleRelease -PreactNativeArchitectures=x86_64
+  nice -n 10 ./gradlew app:assembleRelease "${COMMON[@]}"
   APK=app/build/outputs/apk/release/app-release.apk
+  if [ -n "$KEYS" ]; then
+    echo "== sign"
+    mkdir -p "$KEYS"
+    if [ ! -s "$KEYS/prisms.keystore" ]; then
+      (umask 077 && head -c 30 /dev/urandom | base64 | tr -d '/+=\n' > "$KEYS/prisms.keystore.password")
+      keytool -genkeypair -keystore "$KEYS/prisms.keystore" -storetype PKCS12 -storepass:file "$KEYS/prisms.keystore.password" \
+        -alias prisms -keyalg RSA -keysize 3072 -validity 36500 -dname "CN=Prisms"
+    fi
+    APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+    "$APKSIGNER" sign --ks "$KEYS/prisms.keystore" --ks-pass "file:$KEYS/prisms.keystore.password" --ks-key-alias prisms --out "${APK%.apk}-signed.apk" "$APK"
+    APK="${APK%.apk}-signed.apk"
+    "$APKSIGNER" verify --print-certs "$APK"
+  fi
 fi
 
 if [ -n "$OUT" ]; then
   cp "$APK" "$OUT"
   echo "APK copied to $OUT"
 fi
+ls -la "$APK"
 echo "WSL_ANDROID_BUILD_OK $VARIANT"

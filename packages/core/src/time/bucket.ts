@@ -45,13 +45,8 @@ export interface LocalParts {
   minute: number;
 }
 
-/**
- * The instant's wall-clock components in `timeZone`. Exported so day-assignment
- * *display* (Annex L `formatDayLogTime`) reads the same Intl.DateTimeFormat this
- * module already caches — one timezone mechanism, and nothing from the Intl
- * surface Hermes lacks (see the mobile hermes-compat guard).
- */
-export function localParts(ms: EpochMillis, timeZone: string): LocalParts {
+/** What the clocks in `timeZone` show at an instant, asked of Intl. */
+function readParts(ms: EpochMillis, timeZone: string): LocalParts {
   const parts = tzFormatter(timeZone).formatToParts(new Date(ms));
   let year = -1;
   let month = -1;
@@ -82,6 +77,55 @@ export function localParts(ms: EpochMillis, timeZone: string): LocalParts {
     throw new TypeError('bucketDate: missing date/time part');
   }
   return { year, month, day, hour, minute };
+}
+
+/** Until January 1972 a zone (Monrovia) still kept its clocks by the second; since then every offset is whole minutes. */
+const WHOLE_MINUTES_SINCE = Date.UTC(1973, 0, 1);
+
+/** Per zone: how far its clocks are ahead of UTC at the start of a UTC day, in ms, by the day's number. */
+const dayOffsets = new Map<string, Map<number, number>>();
+
+function offsetAtDay(day: number, timeZone: string): number {
+  let days = dayOffsets.get(timeZone);
+  if (days === undefined) dayOffsets.set(timeZone, (days = new Map<number, number>()));
+  let offset = days.get(day);
+  if (offset === undefined) {
+    const ms = day * MS_PER_DAY;
+    const wall = readParts(ms as EpochMillis, timeZone);
+    offset = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) - ms;
+    days.set(day, offset);
+  }
+  return offset;
+}
+
+/**
+ * The instant's wall-clock components in `timeZone`. Exported so day-assignment
+ * *display* (Annex L `formatDayLogTime`) reads the same Intl.DateTimeFormat this
+ * module already caches — one timezone mechanism, and nothing from the Intl
+ * surface Hermes lacks (see the mobile hermes-compat guard).
+ *
+ * Intl is asked once per day, not once per instant: a UTC day that starts and
+ * ends with the same offset has it throughout, and only a day on which the clocks
+ * change is read instant by instant. On Android every question to Intl crosses
+ * into Java (0.7 ms), and one look at a year of tasks, sessions and check-offs
+ * asks thousands.
+ */
+export function localParts(ms: EpochMillis, timeZone: string): LocalParts {
+  if (ms >= WHOLE_MINUTES_SINCE) {
+    const day = Math.floor(ms / MS_PER_DAY);
+    const offset = offsetAtDay(day, timeZone);
+    if (offset === offsetAtDay(day + 1, timeZone)) {
+      const wall = new Date(ms + offset);
+      return {
+        year: wall.getUTCFullYear(),
+        month: wall.getUTCMonth() + 1,
+        day: wall.getUTCDate(),
+        hour: wall.getUTCHours(),
+        minute: wall.getUTCMinutes(),
+      };
+    }
+  }
+  return readParts(ms, timeZone);
 }
 
 function formatDate(year: number, month: number, day: number): IsoDate {
