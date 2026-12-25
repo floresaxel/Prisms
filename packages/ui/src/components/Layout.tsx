@@ -149,6 +149,11 @@ const RAIL_W = 52;
 export const RAIL_EDGE_X = 40;
 /** How long the pointer must stay on the edge before the rail opens for it anyway. */
 export const EDGE_DELAY_MS = 1300;
+/**
+ * The same, resting on one tab: its row reaches the border, so it is highlighted
+ * there, and a pointer that stays on a highlighted tab more likely means it.
+ */
+export const EDGE_LINK_DELAY_MS = 750;
 
 const readFlag = (key: string): boolean => {
   try {
@@ -218,7 +223,8 @@ interface SidebarState {
  * On top of those sits the PEEK, which is the ONLY way back from a rail: it
  * carries no expand button, so the pointer reaching its icons is what opens it,
  * and leaving closes it again. The strip between the icons and the right border
- * (the edge) opens it only for a pointer that stays there (`EDGE_DELAY_MS`).
+ * (the edge) opens it only for a pointer that stays there (`EDGE_DELAY_MS`, or
+ * the shorter `EDGE_LINK_DELAY_MS` on a highlighted tab).
  *
  * Focus peeks too, and WITHOUT the delay: a keyboard has no way to rest on
  * anything, and with no button to tab to, a delayed focus-peek would leave the
@@ -291,7 +297,7 @@ function useSidebar(): SidebarState {
   const openableRef = useRef(openable);
   openableRef.current = openable;
   /** The wait of a pointer resting on the rail's edge; null when it is not there. */
-  const edgeWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const edgeWait = useRef<{ timer: ReturnType<typeof setTimeout>; since: number; link: Element | null } | null>(null);
   /**
    * Is the pointer between the icons and the rail's right border? Past the rail's own
    * width it is on a sidebar still folding shut, which opens again at once.
@@ -304,21 +310,29 @@ function useSidebar(): SidebarState {
     return x > RAIL_EDGE_X && x <= RAIL_W;
   };
   const endEdgeWait = () => {
-    if (edgeWait.current !== null) clearTimeout(edgeWait.current);
+    if (edgeWait.current !== null) clearTimeout(edgeWait.current.timer);
     edgeWait.current = null;
     asideRef.current?.removeAttribute('data-edge');
   };
   /** The pointer is on the sidebar for real: open it, or on the edge, wait first. */
-  const arrive = () => {
+  const arrive = (target: EventTarget | null) => {
     if (openableRef.current && onEdge()) {
-      if (edgeWait.current !== null) return;
+      const link = target instanceof Element ? target.closest('.px-navlink') : null;
+      const was = edgeWait.current;
+      if (was !== null && was.link === link) return;
+      if (was !== null) clearTimeout(was.timer);
+      // each tab starts its own shorter wait; the edge's whole wait runs on underneath
+      const now = Date.now();
+      const since = was?.since ?? now;
+      const left = Math.max(0, since + EDGE_DELAY_MS - now);
       // straight on the element, not through a render: the CSS `:hover` look would
       // otherwise open for the frames before React caught up
       asideRef.current?.setAttribute('data-edge', '');
-      edgeWait.current = setTimeout(() => {
+      const timer = setTimeout(() => {
         endEdgeWait();
         if (!pointerOff()) startTransition(() => setHovering(true));
-      }, EDGE_DELAY_MS);
+      }, link ? Math.min(left, EDGE_LINK_DELAY_MS) : left);
+      edgeWait.current = { timer, since, link };
       return;
     }
     endEdgeWait();
@@ -329,7 +343,7 @@ function useSidebar(): SidebarState {
       lastPointer.current = { x: e.clientX, y: e.clientY };
       if (edgeWait.current !== null) {
         if (pointerOff()) endEdgeWait();
-        else arrive(); // still on the edge: the wait runs on; on the icons: open
+        else arrive(e.target); // still on the edge: the wait runs on; on the icons: open
       }
       if (hoveringRef.current && pointerOff()) startTransition(() => setHovering(false));
       if (!armedRef.current && pointerOff()) setArmed(true);
@@ -383,7 +397,8 @@ function useSidebar(): SidebarState {
         // last recorded position is where it came FROM: take where this event says it is.
         if (at) lastPointer.current = at;
         if (pointerOff()) return; // an entry from nowhere: it was never really here
-        arrive();
+        // the entry names no tab; the move that comes with it does
+        arrive(null);
         return;
       }
       endEdgeWait();

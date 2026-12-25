@@ -16,7 +16,7 @@
  */
 import { createElement } from 'react';
 
-import { EDGE_DELAY_MS, Layout, PEEK_DELAY_MS, RAIL_EDGE_X } from '@prisms/ui';
+import { EDGE_DELAY_MS, EDGE_LINK_DELAY_MS, Layout, PEEK_DELAY_MS, RAIL_EDGE_X } from '@prisms/ui';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -340,6 +340,45 @@ describe('the rail’s edge, between the icons and the right border', () => {
     wait(100);
     expect(state()).toBe('peek');
     expect(waiting()).toBe(false);
+  });
+
+  /** Move onto a tab's highlighted row, still on the edge. */
+  const onTab = (key: string) => fireEvent.mouseMove(screen.getByTestId(`nav-${key}`), { clientX: EDGE, clientY: 300 });
+
+  it('waits only 750 ms on a highlighted tab', () => {
+    expect(EDGE_LINK_DELAY_MS).toBe(750);
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(EDGE_LINK_DELAY_MS - 1);
+    expect(state()).toBe('rail');
+    wait(1);
+    expect(state()).toBe('peek');
+  });
+
+  it('goes back to the long wait off the tab, counted from the arrival', () => {
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(500);
+    fireEvent.mouseMove(aside(), { clientX: EDGE, clientY: 340 });
+    wait(EDGE_DELAY_MS - 501);
+    expect(state()).toBe('rail');
+    wait(1);
+    expect(state()).toBe('peek');
+  });
+
+  it('never waits longer than the long wait, however many tabs it crosses', () => {
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(600);
+    onTab('agenda');
+    wait(600);
+    expect(state()).toBe('rail'); // neither tab held the pointer for 750 ms
+    onTab('tasks');
+    wait(EDGE_DELAY_MS - 1200);
+    expect(state()).toBe('peek');
   });
 
   it('opens at once when the pointer goes on to the icons', () => {
