@@ -10,52 +10,9 @@
  * compositor mask layer, which scrolls out of step with the page.
  */
 import { PERSONAL_VISION_HEX } from '@prisms/ui';
+import { VISION_MARKS as MARKS, type PentagonCount } from '@prisms/ui/model/vision-mark';
 
-import { offsetRadius, PENTAGON_HEIGHT, PENTAGON_WIDTH, pentagonRing } from './pentagon';
-
-/** How many pentagons a mark nests, the solid one included. */
-export type PentagonCount = 1 | 2 | 3 | 4;
-
-interface MarkSpec {
-  /** The outermost pentagon's height, px: the mark's overall size. */
-  height: number;
-  /** Space between one pentagon's sides and the next one's, px. */
-  gap: number;
-}
-
-/** Each outline's thickness, px. */
-const LINE = 1.25;
-
-// More pentagons need more room to stay apart, so the mark grows a little with the count.
-const SPECS: Record<PentagonCount, MarkSpec> = {
-  1: { height: 14, gap: 0 },
-  2: { height: 18.15, gap: 2.25 },
-  3: { height: 22, gap: 1.75 },
-  4: { height: 26, gap: 1.65 },
-};
-
-function drawMark(count: PentagonCount) {
-  const { height: outer, gap } = SPECS[count];
-  const r = outer / PENTAGON_HEIGHT;
-  const width = r * PENTAGON_WIDTH;
-  // measured inward from the outermost, so the solid pentagon takes what is left
-  const rings: string[] = [];
-  let at = r;
-  for (let i = 1; i < count; i++) {
-    const inner = offsetRadius(at, -LINE);
-    rings.push(pentagonRing(at) + pentagonRing(inner));
-    at = offsetRadius(inner, -gap);
-  }
-  return {
-    width,
-    height: outer,
-    viewBox: `${(-width / 2).toFixed(4)} ${(-r).toFixed(4)} ${width.toFixed(4)} ${outer.toFixed(4)}`,
-    rings,
-    solid: pentagonRing(at),
-  };
-}
-
-const MARKS: Record<PentagonCount, ReturnType<typeof drawMark>> = { 1: drawMark(1), 2: drawMark(2), 3: drawMark(3), 4: drawMark(4) };
+export type { PentagonCount };
 
 /** A mark's width, px: what a column of marks leaves for its widest. */
 export const visionMarkWidth = (count: PentagonCount): number => MARKS[count].width;

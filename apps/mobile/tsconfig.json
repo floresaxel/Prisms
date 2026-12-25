@@ -5,7 +5,10 @@
     "lib": ["ES2022", "DOM"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": []
+    "types": [],
+    "paths": {
+      "expo-file-system/next": ["./src/types/expo-file-system-next.d.ts"]
+    }
   },
   "include": ["index.ts", "App.tsx", "src"]
 }

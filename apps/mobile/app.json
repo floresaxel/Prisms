@@ -2,7 +2,7 @@
   "expo": {
     "name": "Prisms",
     "slug": "prisms",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "prisms",
     "userInterfaceStyle": "light",
@@ -13,16 +13,49 @@
       "resizeMode": "contain",
       "backgroundColor": "#0E1726"
     },
+    "androidStatusBar": { "barStyle": "dark-content" },
+    "androidNavigationBar": { "barStyle": "dark-content" },
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.prisms.app" },
     "android": {
       "package": "com.prisms.app",
+      "versionCode": 1,
+      "allowBackup": false,
+      "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "resize",
+      "permissions": ["android.permission.USE_EXACT_ALARM"],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "intentFilters": [
+        { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] }
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "monochromeImage": "./assets/brand/adaptive-monochrome.png",
         "backgroundColor": "#0E1726"
       }
     },
-    "plugins": ["expo-notifications"]
+    "plugins": [
+      ["expo-notifications", { "icon": "./assets/brand/notification-icon.png", "color": "#2459e6" }],
+      ["react-native-edge-to-edge", { "android": { "parentTheme": "Light", "enforceNavigationBarContrast": false } }],
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+            "node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf",
+            "node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf",
+            "node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf",
+            "node_modules/@expo-google-fonts/space-grotesk/500Medium/SpaceGrotesk_500Medium.ttf",
+            "node_modules/@expo-google-fonts/space-grotesk/600SemiBold/SpaceGrotesk_600SemiBold.ttf",
+            "node_modules/@expo-google-fonts/jetbrains-mono/500Medium/JetBrainsMono_500Medium.ttf",
+            "node_modules/@expo-google-fonts/jetbrains-mono/600SemiBold/JetBrainsMono_600SemiBold.ttf"
+          ]
+        }
+      ]
+    ]
   }
 }

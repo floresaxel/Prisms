@@ -8,6 +8,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./model/*": "./src/model/*.ts",
+    "./model/task-steps": "./src/model/task-steps.tsx",
     "./theme.css": "./src/theme.css"
   },
   "scripts": {

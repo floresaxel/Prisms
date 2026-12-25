@@ -150,6 +150,9 @@ const mobileIcon = svg('0 0 1024 1024', `<rect width="1024" height="1024" fill="
 const mobileForeground = svg('0 0 1024 1024', placed(1024, TILE.adaptiveScale, reversed('simple')));
 const mobileMonochrome = svg('0 0 1024 1024', placed(1024, TILE.adaptiveScale, doors('simple', { line: WHITE, door: WHITE, w: TILE.w })));
 const mobileSplash = svg('0 0 1024 1024', placed(1024, 0.36, reversed('simple')));
+// Android draws the notification icon in one flat colour at ~24 dp: the compact
+// form, white on nothing.
+const mobileNotification = svg('0 0 96 96', placed(96, 0.96, doors('compact', { line: WHITE, door: WHITE, ...COMPACT })));
 
 const show = (p) => relative(repo, p).replaceAll('\\', '/');
 const log = (line) => stdout.write(`${line}\n`);
@@ -219,6 +222,7 @@ const pngs = [
   [join(dirs.mobile, 'adaptive-foreground.png'), mobileForeground, 1024, 1024],
   [join(dirs.mobile, 'adaptive-monochrome.png'), mobileMonochrome, 1024, 1024],
   [join(dirs.mobile, 'splash-icon.png'), mobileSplash, 1024, 1024],
+  [join(dirs.mobile, 'notification-icon.png'), mobileNotification, 96, 96],
 ];
 
 const browser = await chromium.launch();

@@ -196,8 +196,8 @@ local Postgres.
 Not exercised in this environment (no toolchain/hardware): the clean-VM
 one-command deploy was config-validated (`docker compose config`) but not run
 end-to-end; the web Playwright suite (v1.0 behavioural flows + the v1.4 `m9`/
-`m10`/`m13`/`v14` flows) needs the live browser stack; the mobile Maestro flow
-needs an emulator; the desktop tauri-driver flow needs the Rust toolchain. CI
+`m10`/`m13`/`v14` flows) needs the live browser stack; the phone's device
+test (`apps/mobile/e2e`) needs an emulator; the desktop tauri-driver flow needs the Rust toolchain. CI
 (`.github/workflows/ci.yml`) runs the unit + coverage + stack (DB/server/
 convergence) + web-e2e jobs; mobile/desktop device e2e are wired for dedicated
 runners.

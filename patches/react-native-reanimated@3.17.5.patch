@@ -1,0 +1,23 @@
+diff --git a/Common/cpp/reanimated/Fabric/ReanimatedMountHook.cpp b/Common/cpp/reanimated/Fabric/ReanimatedMountHook.cpp
+index 88cf5c67122c4c61da32b7358fd14a2a06b3842f..de2d151d290b6f30a2a6a7f8d120fb0cadea4b0c 100644
+--- a/Common/cpp/reanimated/Fabric/ReanimatedMountHook.cpp
++++ b/Common/cpp/reanimated/Fabric/ReanimatedMountHook.cpp
+@@ -50,6 +50,18 @@ void ReanimatedMountHook::shadowTreeDidMount(
+         shadowTree.commit(
+             [&](RootShadowNode const &oldRootShadowNode)
+                 -> RootShadowNode::Unshared {
++              // [Prisms patch] React Native may have started another commit
++              // since the pause was lifted above. If this commit went out on
++              // top of it, both would be mounted together and reported as one
++              // of Reanimated's, so nothing would ever lift the pause that the
++              // other one set, and every animation would stand still until the
++              // next React update. Let it go first; its own mount brings us
++              // back here.
++              if (propsRegistry_->shouldReanimatedSkipCommit()) {
++                propsRegistry_->pleaseCommitAfterPause();
++                return nullptr;
++              }
++
+               PropsMap propsMap;
+ 
+               RootShadowNode::Unshared rootNode =

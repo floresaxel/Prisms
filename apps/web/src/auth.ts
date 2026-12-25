@@ -1,12 +1,8 @@
 /** Better Auth client calls (§13) — plain fetch against the proxied API. */
 import { config } from './config';
-import type { SessionAnswer } from './session-boot';
+import type { SessionAnswer, SessionUser } from './session-boot';
 
-export interface SessionUser {
-  id: string;
-  email: string;
-  name: string;
-}
+export type { SessionUser };
 
 const api = config.apiBaseUrl;
 
