@@ -16,7 +16,7 @@
  */
 import { createElement } from 'react';
 
-import { Layout, PEEK_DELAY_MS } from '@prisms/ui';
+import { EDGE_DELAY_MS, EDGE_LINK_DELAY_MS, Layout, PEEK_DELAY_MS, RAIL_EDGE_X } from '@prisms/ui';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -298,6 +298,123 @@ describe('resting the pointer on the rail', () => {
     expect(state()).toBe('peek');
     fireEvent.mouseMove(window, { clientX: 900, clientY: 400 }); // no mouseLeave fired
     expect(state()).toBe('rail');
+  });
+});
+
+describe('the rail’s edge, between the icons and the right border', () => {
+  const EDGE = RAIL_EDGE_X + 6;
+  const ICON = 26;
+  const waiting = () => aside().hasAttribute('data-edge'); // what holds the CSS `:hover` look shut
+
+  /** A shut rail with a real box, and the pointer out on the page. */
+  function rail(width = 52) {
+    mount();
+    unpinAndLeave();
+    const box = { left: 0, top: 0, right: width, bottom: 800, width, height: 800, x: 0, y: 0 };
+    aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 300 });
+  }
+  const enterAt = (x: number) => {
+    fireEvent.mouseEnter(aside(), { clientX: x, clientY: 300 });
+    fireEvent.mouseMove(window, { clientX: x, clientY: 300 });
+  };
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  it('waits 1.3 s', () => {
+    expect(EDGE_DELAY_MS).toBe(1300);
+  });
+
+  it('does not open for a pointer that only reaches the edge', () => {
+    rail();
+    enterAt(EDGE);
+    expect(waiting()).toBe(true);
+    wait(EDGE_DELAY_MS - 1);
+    expect(state()).toBe('rail');
+  });
+
+  it('opens once the pointer has stayed there long enough, moving about or not', () => {
+    rail();
+    enterAt(EDGE);
+    wait(EDGE_DELAY_MS - 100);
+    fireEvent.mouseMove(window, { clientX: EDGE + 2, clientY: 340 }); // still on it: the same stay
+    wait(100);
+    expect(state()).toBe('peek');
+    expect(waiting()).toBe(false);
+  });
+
+  /** Move onto a tab's highlighted row, still on the edge. */
+  const onTab = (key: string) => fireEvent.mouseMove(screen.getByTestId(`nav-${key}`), { clientX: EDGE, clientY: 300 });
+
+  it('waits only 750 ms on a highlighted tab', () => {
+    expect(EDGE_LINK_DELAY_MS).toBe(750);
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(EDGE_LINK_DELAY_MS - 1);
+    expect(state()).toBe('rail');
+    wait(1);
+    expect(state()).toBe('peek');
+  });
+
+  it('goes back to the long wait off the tab, counted from the arrival', () => {
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(500);
+    fireEvent.mouseMove(aside(), { clientX: EDGE, clientY: 340 });
+    wait(EDGE_DELAY_MS - 501);
+    expect(state()).toBe('rail');
+    wait(1);
+    expect(state()).toBe('peek');
+  });
+
+  it('never waits longer than the long wait, however many tabs it crosses', () => {
+    rail();
+    enterAt(EDGE);
+    onTab('tasks');
+    wait(600);
+    onTab('agenda');
+    wait(600);
+    expect(state()).toBe('rail'); // neither tab held the pointer for 750 ms
+    onTab('tasks');
+    wait(EDGE_DELAY_MS - 1200);
+    expect(state()).toBe('peek');
+  });
+
+  it('opens at once when the pointer goes on to the icons', () => {
+    rail();
+    enterAt(EDGE);
+    fireEvent.mouseMove(window, { clientX: ICON, clientY: 300 });
+    expect(state()).toBe('peek');
+    expect(waiting()).toBe(false);
+  });
+
+  it('stays open as the pointer moves back over where the edge was', () => {
+    rail();
+    enterAt(ICON);
+    expect(state()).toBe('peek');
+    fireEvent.mouseMove(window, { clientX: EDGE, clientY: 300 });
+    expect(state()).toBe('peek');
+    expect(waiting()).toBe(false);
+  });
+
+  it('starts the wait over for a pointer that left', () => {
+    rail();
+    enterAt(EDGE);
+    wait(EDGE_DELAY_MS - 100);
+    fireEvent.mouseLeave(aside());
+    expect(waiting()).toBe(false);
+    wait(EDGE_DELAY_MS);
+    expect(state()).toBe('rail');
+    enterAt(EDGE);
+    wait(EDGE_DELAY_MS - 1);
+    expect(state()).toBe('rail');
+  });
+
+  it('opens at once for a pointer back on a sidebar still folding shut', () => {
+    rail(150);
+    enterAt(120);
+    expect(state()).toBe('peek');
   });
 });
 
