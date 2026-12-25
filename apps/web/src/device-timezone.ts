@@ -24,46 +24,13 @@ import { useEffect, useRef } from 'react';
 
 import { useCommands, useIsHydrated, useUserSettings, type CommandContext } from '@prisms/ui';
 
-import { deviceTimezone, isValidTimezone } from './timezones';
+import { decideDeviceTimezone, readLastSeenZone as readLastSeen, writeLastSeenZone as writeLastSeen } from '@prisms/ui/model/device-zone';
+
+import { deviceTimezone } from './timezones';
+
+export { decideDeviceTimezone, type DeviceTimezoneStep } from '@prisms/ui/model/device-zone';
 
 export const DEVICE_TZ_POLL_MS = 15_000;
-
-const keyFor = (userId: string) => `prisms.device-tz.${userId}`;
-
-/** What one check decided. */
-export type DeviceTimezoneStep =
-  | { kind: 'none' } // nothing usable to read, or nothing to do
-  | { kind: 'remember'; device: string } // note this device's zone; the account stays as it is
-  | { kind: 'follow'; device: string; from: string }; // move the account to the device's zone
-
-/**
- * Pure decision: the device's zone now, the zone this device last saw, the
- * account's zone, and whether the account follows the device → what to do.
- */
-export function decideDeviceTimezone(device: string | null, lastSeen: string | null, account: string, follow: boolean): DeviceTimezoneStep {
-  if (!device || !isValidTimezone(device)) return { kind: 'none' };
-  // a zone this device has already had (and pushed, if following): leave the account be
-  if (device === lastSeen) return { kind: 'none' };
-  if (!follow || device === account) return { kind: 'remember', device };
-  return { kind: 'follow', device, from: account };
-}
-
-function readLastSeen(userId: string): string | null {
-  try {
-    return localStorage.getItem(keyFor(userId));
-  } catch {
-    return null;
-  }
-}
-
-function writeLastSeen(userId: string, zone: string | null): void {
-  try {
-    if (zone === null) localStorage.removeItem(keyFor(userId));
-    else localStorage.setItem(keyFor(userId), zone);
-  } catch {
-    // private mode / quota: the next check simply sees a new zone again
-  }
-}
 
 /** Keep the account's timezone on the device's while "Use this device's timezone" is on. Mount once. */
 export function useFollowDeviceTimezone(ctx: CommandContext): void {
