@@ -300,8 +300,9 @@ as you work:
 | **Web** | Vite 8 + React 19, PowerSync on wa-sqlite/OPFS, installable code-split PWA | Full 12-screen surface (Vision, Roadmaps, Projects, Tasks, My Day, Agenda, Journal, Habits & Skills, Analytics, Review, Automations, Settings) |
 | **Desktop** | Tauri v2 shell around the web build (Windows NSIS/MSI, macOS app/DMG) | Full web feature set + native OS notifications + encrypted-by-default backups |
 | **Android** | Expo 53 / React Native, PowerSync on `react-native-quick-sqlite` | Plan (visions, roadmaps as a path, projects), Tasks, Today (My Day + Agenda), Habits & Skills and Journal, capture that reads what you type, timers that keep counting in the notification shade, reminders, Review, Analytics, Automations, Settings and encrypted backups. Canvas work stays on the web ([apps/mobile/README.md](apps/mobile/README.md)) |
+| **iPhone** | The Android app's code, with Swift for what iOS does its own way | The same, with the running timer on the Lock Screen and in the Dynamic Island. Built on a Mac, yours or GitHub's ([apps/mobile/README.md](apps/mobile/README.md#on-an-iphone)) |
 
-All three clients share `@prisms/core` and `@prisms/ui`, run offline against
+All clients share `@prisms/core` and `@prisms/ui`, run offline against
 their own local SQLite replica, and converge against the same server.
 
 ---
@@ -361,8 +362,8 @@ again with:
 pwsh apps/mobile/scripts/build-apk.ps1
 ```
 
-What is on it, how it reaches the computer, and how to work on it is in
-[apps/mobile/README.md](apps/mobile/README.md).
+What is on it, how it reaches the computer, how to work on it, and how to put it on
+an iPhone instead is in [apps/mobile/README.md](apps/mobile/README.md).
 
 ### Desktop
 
@@ -457,7 +458,7 @@ works over HTTPS (or `localhost`).
 | `packages/db` | `@prisms/db` | Drizzle schema (28 domain tables), forward-only SQL migrations, PowerSync Sync Streams (`sync-streams.yaml`) |
 | `packages/ui` | `@prisms/ui` | Shared platform-neutral React hooks, incremental `StatusIndex`, PowerSync replica + local overlay, encrypted portability |
 | `apps/web` | `@prisms/web` | Vite 8 + React 19 SPA / offline PWA |
-| `apps/mobile` | `@prisms/mobile` | Android app (Expo 53 / React Native) |
+| `apps/mobile` | `@prisms/mobile` | Android and iPhone app (Expo 53 / React Native) |
 | `apps/desktop` | `@prisms/desktop` | Tauri v2 desktop shell |
 | `apps/server` | `@prisms/server` | Hono API, Better Auth, 78-verb command dispatcher, 10 `pg-boss` background jobs |
 | `docs/brand` | — | Unified **Threshold** brand marks, lockups, and wallpapers ([docs/brand/README.md](docs/brand/README.md)) |
@@ -506,6 +507,7 @@ Beyond the main gate:
 | `pnpm test:perf` | 100k-node load & view-model performance budgets |
 | `pnpm test:e2e` | 55 Playwright end-to-end specs against a live stack (see [docs/E2E.md](docs/E2E.md)) |
 | `pnpm --filter @prisms/mobile test:device` | The Android app on an emulator or phone, from first launch to sign-out, checked against a live stack |
+| `pnpm --filter @prisms/mobile test:ios` | On a Mac: the iPhone app in the simulator, watched from the computer's side |
 
 The e2e suite needs the full stack running and the API started with
 `BETTER_AUTH_URL=http://localhost:5173`,

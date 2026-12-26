@@ -12,7 +12,7 @@ export interface Reminder {
   url: string;
 }
 
-/** Android keeps a limited number of alarms per app; the next couple of days are what matters. */
+/** A phone keeps a limited number of alarms per app (an iPhone 64); the next couple of days are what matters. */
 export const MOST = 40;
 export const HABITS_AT_HOUR = 20;
 

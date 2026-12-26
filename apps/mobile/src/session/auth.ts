@@ -1,9 +1,10 @@
 /**
  * Better Auth client calls (§13) — plain fetch against the paired server. The
- * session itself is a cookie in Android's own cookie store, never in JS.
+ * session itself is a cookie in the phone's own cookie store, never in JS.
  */
 import type { SessionAnswer, SessionUser } from '@prisms/ui/model/session-boot';
 
+import { MAY_BE_BARRED } from './barred';
 import { fetchWithin } from './server';
 
 export type { SessionUser };
@@ -42,7 +43,7 @@ async function post(origin: string, path: string, payload: unknown): Promise<Res
       body: JSON.stringify(payload),
     });
   } catch {
-    throw new Error("Can't reach your computer. Check that it is on, that Prisms is running there, and that this phone is on the same Wi-Fi.");
+    throw new Error(`Can't reach your computer. Check that it is on, that Prisms is running there, and that this phone is on the same Wi-Fi.${MAY_BE_BARRED}`);
   }
 }
 

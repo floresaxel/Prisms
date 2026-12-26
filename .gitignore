@@ -18,6 +18,8 @@ apps/mobile/android/
 apps/mobile/ios/
 # Scratch output from `expo export` bundle checks.
 apps/mobile/.expo-export/
+# What scripts/ios-build.sh makes.
+apps/mobile/.ios-build/
 
 .env
 .env.*

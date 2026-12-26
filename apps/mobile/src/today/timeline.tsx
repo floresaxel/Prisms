@@ -21,7 +21,7 @@ import { useCmd } from '../lib/app';
 import { attempt } from '../tasks/parts';
 import { C, F, R } from '../theme';
 import { useTimers } from '../timers/timers';
-import { Press } from '../ui/controls';
+import { HOLDS_OTHERS, Press } from '../ui/controls';
 import { haptic } from '../ui/haptics';
 import { Ic } from '../ui/icon';
 import { useDockSpace } from '../ui/page';
@@ -118,6 +118,7 @@ export function Timeline({ days, date, onSlot, onBlock, onEntry }: { days: Agend
           style={s.day}
           dim={1}
           accessibilityLabel="The day. Tap a time to add something"
+          {...HOLDS_OTHERS}
           testID="timeline-day"
           onPress={(e) => {
             const step = Math.max(15, snap);
@@ -324,7 +325,6 @@ const Placed = memo(function Placed({
     transform: [{ translateY: mode.value === 1 ? pull.value : 0 }, { scale: 1 + lift.value * 0.02 }],
     height: mode.value === 2 ? Math.max(MIN_H, h + pull.value) : h,
     zIndex: mode.value === 0 ? 2 : 20,
-    shadowOpacity: lift.value,
   }));
 
   const hex = blockHex(tree, b);

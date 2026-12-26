@@ -31,7 +31,8 @@ const START = '(?<=^|[\\s(])';
 
 const re = (body: string) => new RegExp(`${START}${body}${EDGE}`, 'i');
 
-const PROJECT = /(?<=^|\s)#(?:"([^"]+)"|([^\s#"]+))/;
+/** Curly quotes are what an iPhone makes of straight ones. */
+const PROJECT = /(?<=^|\s)#(?:["“”„]([^"“”„]+)["“”]|([^\s#"“”„]+))/;
 const CLOCK_12 = re('(?:(?:at|from|@)\\s*)?(1[0-2]|0?[1-9])(?::([0-5]\\d))?\\s?(am|pm|a\\.m\\.|p\\.m\\.)');
 const CLOCK_24 = re('(?:(?:at|from|@)\\s*)?([01]?\\d|2[0-3]):([0-5]\\d)');
 const CLOCK_AT = re('(?:at|@)\\s*(1[0-2]|[1-9])');

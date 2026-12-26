@@ -10,6 +10,8 @@ export function ChipStrip({ children, style, testID }: { children: ReactNode; st
       horizontal
       showsHorizontalScrollIndicator={false}
       overScrollMode="never"
+      // chips that all fit stay put, and a swipe over them turns the page
+      alwaysBounceHorizontal={false}
       keyboardShouldPersistTaps="handled"
       // it slides on its own, inside pages that slide too
       nestedScrollEnabled

@@ -1,9 +1,12 @@
 /**
- * The running timer, outside the app: a notification whose clock Android ticks
- * by itself, with Stop on it. On a break it counts down and offers to go back.
+ * The running timer, outside the app, with a clock the phone ticks by itself and
+ * Stop on it: a notification on Android, a Live Activity on an iPhone. On a break
+ * it counts down and offers to go back.
  */
 import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
 
+import { useIsHydrated } from '@prisms/ui';
 import { breakEndsAt } from '@prisms/ui/model/break';
 
 import { hideLive, showLive } from '../../modules/prisms-native';
@@ -13,11 +16,14 @@ import { askToNotifyOnce } from './notify';
 
 export function LiveTimer() {
   const { activeBreak } = useTimers();
+  const hydrated = useIsHydrated();
   const line = useTimerLine();
   const title = line?.title;
   const startedAt = line?.startedAt;
   const more = line?.more ?? 0;
   useEffect(() => {
+    // nothing has been read yet: what is still shown from last time may well be right
+    if (!hydrated && activeBreak === null && title === undefined) return;
     let live = true;
     const show = () => {
       if (activeBreak) {
@@ -36,11 +42,16 @@ export function LiveTimer() {
         hideLive();
       }
     };
-    if (activeBreak || title !== undefined) void askToNotifyOnce().then(() => live && show());
-    else show();
+    const running = activeBreak !== null || title !== undefined;
+    // an iPhone shows it without permission to notify; Android only with it
+    if (Platform.OS === 'ios' || !running) show();
+    if (running) void askToNotifyOnce().then(() => Platform.OS !== 'ios' && live && show());
+    // iOS takes it down after some hours, and starts none while the app is away: see to it on coming back
+    const sub = Platform.OS === 'ios' && running ? AppState.addEventListener('change', (state) => state === 'active' && show()) : undefined;
     return () => {
       live = false;
+      sub?.remove();
     };
-  }, [activeBreak, title, startedAt, more]);
+  }, [hydrated, activeBreak, title, startedAt, more]);
   return null;
 }

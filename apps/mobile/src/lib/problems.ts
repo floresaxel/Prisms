@@ -36,7 +36,7 @@ export function recordProblem(where: string, error: unknown): void {
 
 export const clearProblems = (): void => localStorage.removeItem(KEY);
 
-export const problemText = (list: readonly Problem[], version: string): string => [`Prisms for Android ${version}`, ...list.map((p) => `${p.at} · ${p.where}\n${p.message}\n${p.stack}`)].join('\n\n');
+export const problemText = (list: readonly Problem[], version: string, system: string): string => [`Prisms ${version} on ${system}`, ...list.map((p) => `${p.at} · ${p.where}\n${p.message}\n${p.stack}`)].join('\n\n');
 
 interface ErrorUtilsLike {
   getGlobalHandler: () => (error: unknown, fatal?: boolean) => void;
@@ -44,7 +44,7 @@ interface ErrorUtilsLike {
 }
 
 /**
- * Android ends the app at the first error nobody caught, even one in a tap. Once
+ * A phone ends the app at the first error nobody caught, even one in a tap. Once
  * the app is on screen such an error is noted and said instead, and the app
  * stays. In development the usual red screen is left alone.
  */
