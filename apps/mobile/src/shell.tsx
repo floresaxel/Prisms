@@ -13,6 +13,7 @@ import { forgetCachedUser, type SessionUser } from '@prisms/ui/model/session-boo
 import { TaskStepsProvider } from '@prisms/ui/model/task-steps';
 import { useLanguageProfile } from '@prisms/ui/model/terms';
 
+import { hideLive } from '../modules/prisms-native';
 import { AccountBubble } from './account/bubble';
 import { getDeviceId } from './device';
 import { Dock, PagePill, useDockHeight, usePillHeight } from './dock';
@@ -99,6 +100,8 @@ export function SignedIn({ user, origin, onSwitch, onSignedOut }: { user: Sessio
     await wipeAccount(user.id).catch(() => undefined);
     forgetCachedUser();
     await signOut(origin);
+    // the clock outside the app too: a break is this phone's own, and outlives the data
+    hideLive();
     onSignedOut();
   }, [stop, user.id, origin, onSignedOut]);
   const askToLeave = useCallback(async () => {

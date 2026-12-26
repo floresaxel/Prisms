@@ -1,5 +1,5 @@
 /**
- * The phone gateway: one address on this computer that the Android app uses for
+ * The phone gateway: one address on this computer that the phone app uses for
  * everything (sign-in, uploads and the sync stream), and a page that puts the
  * app on a phone.
  *
@@ -26,11 +26,12 @@
  * PRISMS_APK (the file /phone offers; default ~/.prisms/phone/prisms.apk).
  *
  * A computer's address changes with the network it is on. Phones find it again by
- * calling out on the network (UDP, same port), and know it by a key it made for
- * itself once (~/.prisms/phone/identity.pem): only then does a phone's sign-in
- * go to the new address.
+ * calling out on the network (Android: UDP, same port; iPhones: Bonjour, see
+ * phone-mdns.mjs), and know it by a key it made for itself once
+ * (~/.prisms/phone/identity.pem): only then does a phone's sign-in go to the new
+ * address.
  */
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { createReadStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -40,6 +41,7 @@ import { homedir, hostname, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { advertise } from './phone-mdns.mjs';
 import { qrSvg } from './phone-qr.mjs';
 
 // ── the rules (pure; tested in apps/mobile/test/gateway.test.ts) ─────────────
@@ -137,7 +139,9 @@ const CALL = 'prisms?';
 export function answerCalls(port, httpPort = port) {
   const socket = createSocket('udp4');
   socket.on('message', (message, from) => {
-    if (message.toString() === CALL && isPrivatePeer(from.address)) socket.send(JSON.stringify({ app: 'prisms', port: httpPort }), from.port, from.address);
+    if (from.port === 0 || message.toString() !== CALL || !isPrivatePeer(from.address)) return;
+    // with a callback, an answer that can't be sent is only that, and not an error that closes the socket
+    socket.send(JSON.stringify({ app: 'prisms', port: httpPort }), from.port, from.address, () => undefined);
   });
   socket.on('error', () => socket.close());
   socket.bind(port, '0.0.0.0');
@@ -148,22 +152,39 @@ export function answerCalls(port, httpPort = port) {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function page({ address, port, name, apk, onPhone }) {
+/** Which phone a page is opened on, if any: only an Android one can take the app straight from here. (An iPad says it is a Mac.) */
+export function phoneOf(userAgent) {
+  if (/android/i.test(userAgent ?? '')) return 'android';
+  return /iphone|ipad|ipod/i.test(userAgent ?? '') ? 'iphone' : null;
+}
+
+function page({ address, port, name, apk, phone, mayBeIpad }) {
   const origin = `http://${address ?? 'localhost'}:${port}`;
   const size = apk ? `${Math.round(apk.size / 1e6)} MB` : '';
-  const body = onPhone
-    ? `<h1>Prisms on this phone</h1>
+  const openHere = `<li><a class="btn${phone === 'iphone' ? '' : ' plain'}" href="prisms://connect?server=${encodeURIComponent(origin)}">Open it here</a><small>Then sign in with the email and password you use on ${esc(name)}.</small></li>`;
+  let body;
+  if (phone === 'iphone') {
+    body = `<h1>Prisms on this iPhone</h1>
+<ol>
+${openHere}
+</ol>
+<p class="dim">If nothing opens, the app is not on this iPhone yet. Apple lets no web page install one, so it is put on from a computer: <b>apps/mobile/README.md</b> says how.</p>`;
+  } else if (phone === 'android') {
+    body = `<h1>Prisms on this phone</h1>
 <ol>
 <li>${apk ? `<a class="btn" href="/phone/prisms.apk">Download the app</a><small>${size}. When it is done, open the file. Android asks once whether your browser may install apps: allow it.</small>` : 'The app has not been built on this computer yet.'}</li>
-<li><a class="btn plain" href="prisms://connect?server=${encodeURIComponent(origin)}">Open it here</a><small>Then sign in with the email and password you use on ${esc(name)}.</small></li>
-</ol>`
-    : address
-      ? `<h1>Prisms on your phone</h1>
+${openHere}
+</ol>`;
+  } else if (address) {
+    body = `<h1>Prisms on your phone</h1>
 <div class="qr">${qrSvg(`${origin}/phone`)}</div>
 <p>Join the same Wi-Fi as this computer and point the phone's camera here,<br>or open <b>${esc(address)}:${port}/phone</b> in its browser.</p>
 <p class="dim">Already have the app? The address it asks for is <b>${esc(address)}</b>.</p>
-${apk ? '' : '<p class="warn">The app has not been built on this computer yet.</p>'}`
-      : '<h1>Prisms on your phone</h1><p>This computer is not on a network a phone can join. Connect it to your Wi-Fi, then reload.</p>';
+${apk ? '' : '<p class="warn">The app has not been built on this computer yet.</p>'}
+${mayBeIpad ? `<p class="dim">On an iPad with the app? <a href="prisms://connect?server=${encodeURIComponent(origin)}">Open it here</a>.</p>` : ''}`;
+  } else {
+    body = '<h1>Prisms on your phone</h1><p>This computer is not on a network a phone can join. Connect it to your Wi-Fi, then reload.</p>';
+  }
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prisms on your phone</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;text-align:center;padding:32px 24px;box-sizing:border-box;background:#f4f5f7;color:#0e1726;font:17px/1.55 Inter,system-ui,sans-serif}
@@ -199,6 +220,8 @@ export function createGateway({
     headers['x-forwarded-for'] = peer;
     headers['x-forwarded-proto'] = 'http';
     delete headers['x-forwarded-host'];
+    // trailers are not passed on, and announcing them on a request that isn't sent in chunks makes Node throw
+    delete headers.trailer;
     const origin = originFor(req.headers, `http://${req.headers.host}`, webOrigin);
     if (origin === undefined) delete headers.origin;
     else headers.origin = origin;
@@ -263,7 +286,7 @@ export function createGateway({
         return;
       }
       case 'page':
-        text(res, 200, page({ address: lanAddresses()[0], port, name, apk: await apkFile(), onPhone: /android/i.test(req.headers['user-agent'] ?? '') }), 'text/html; charset=utf-8');
+        text(res, 200, page({ address: lanAddresses()[0], port, name, apk: await apkFile(), phone: phoneOf(req.headers['user-agent']), mayBeIpad: /macintosh/i.test(req.headers['user-agent'] ?? '') }), 'text/html; charset=utf-8');
         return;
       case 'home':
         res.writeHead(302, { location: '/phone' });
@@ -301,7 +324,7 @@ export function createGateway({
   // a sync stream stays open for as long as the app does
   server.requestTimeout = 0;
   server.timeout = 0;
-  return server;
+  return Object.assign(server, { computerId: identity.id });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -320,6 +343,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
   server.listen(port, '0.0.0.0', () => {
     answerCalls(port);
+    advertise({
+      // two gateways of one computer (a test starts a second one) are two different services
+      name: port === 8787 ? hostname() : `${hostname()} ${port}`,
+      host: `prisms-${createHash('sha256').update(server.computerId).digest('hex').slice(0, 12)}-${port}`,
+      port,
+      isPrivate: isPrivatePeer,
+    });
     const [address] = lanAddresses();
     console.log(`Phone gateway on :${port}${address ? `. On the phone, open http://${address}:${port}/phone` : ' (no network a phone can reach)'}`);
   });

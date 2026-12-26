@@ -18,6 +18,6 @@ export function clearShared(): void {
     const folder = new Directory(Paths.cache, FOLDER);
     if (folder.exists) folder.delete();
   } catch {
-    /* Android clears this folder by itself when it needs the room */
+    /* the phone clears this folder by itself when it needs the room */
   }
 }

@@ -1,8 +1,9 @@
 /**
  * Taking your data with you: everything as one encrypted file, or the journal as
  * a folder of Markdown. Both are asked of the server, which has all of it, and
- * handed to Android's share sheet, so where they go is up to you.
+ * handed to the phone's share sheet, so where they go is up to you.
  */
+import { Platform } from 'react-native';
 import * as Sharing from 'expo-sharing';
 
 import type { DayLogEntries, ExportManifest } from '@prisms/core';
@@ -25,17 +26,26 @@ async function ask<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+let tidying: ReturnType<typeof setTimeout> | undefined;
+/** For the file handed over last: the clock of one before it must not take this one away. */
+function tidyIn(ms: number): void {
+  clearTimeout(tidying);
+  tidying = setTimeout(clearShared, ms);
+}
+
 async function share(name: string, content: string | Uint8Array, mimeType: string): Promise<void> {
+  clearTimeout(tidying);
   clearShared();
   const file = sharedFile(name);
   file.create();
   file.write(content);
-  try {
-    await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: name });
-  } finally {
-    // the app it went to has its own copy by now; a backup should not lie around here
-    setTimeout(clearShared, 60_000);
-  }
+  if (Platform.OS === 'ios') tidyIn(15 * 60_000);
+  // the app it went to has its own copy by then; a backup should not lie around here
+  const handed = Sharing.shareAsync(file.uri, { mimeType, dialogTitle: name }).finally(() => tidyIn(60_000));
+  if (Platform.OS !== 'ios') return handed;
+  // iOS never says so when an app was picked and then left again: wait only long enough to hear that it did not open at all
+  handed.catch(() => undefined);
+  await Promise.race([handed, new Promise<void>((go) => setTimeout(go, 1_000))]);
 }
 
 /** Always encrypted from a phone: the file leaves it through other apps. */

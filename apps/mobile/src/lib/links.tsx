@@ -1,5 +1,5 @@
 /**
- * Ways into the app from outside it: the launcher icon's shortcuts, a tapped
+ * Ways into the app from outside it: the shortcuts of its icon, a tapped
  * notification, "Share → Prisms", and `prisms://` links (`link-target.ts` lists them).
  */
 import { useCallback, useEffect, useRef } from 'react';
@@ -9,14 +9,14 @@ import * as Notifications from 'expo-notifications';
 import { useFactContext, useIsHydrated } from '@prisms/ui';
 import { tr } from '@prisms/ui/model/terms';
 
-import { onShare, setShortcuts, takeSharedText } from '../../modules/prisms-native';
+import { onShare, onShortcut, setShortcuts, takeSharedText, takeShortcut } from '../../modules/prisms-native';
 import { goTab } from '../nav';
 import { displayAddress } from '../session/address';
 import { checkServer, getServer, pairWith } from '../session/server';
 import { openCapture } from '../tasks/capture';
 import { openTask } from '../tasks/sheet';
 import { useTimers } from '../timers/timers';
-import { closeSheets, showToast } from '../ui/overlay';
+import { anySheetOpen, closeSheets, showToast } from '../ui/overlay';
 import { askFirst } from '../ui/pickers';
 import { readLink, type LinkTarget } from './link-target';
 
@@ -106,12 +106,15 @@ export function Links() {
       followedFirst = true;
       void Linking.getInitialURL().then(open, () => undefined);
       tapped(Notifications.getLastNotificationResponse());
+      open(takeShortcut());
       const shared = takeSharedText();
       if (shared) follow({ kind: 'add', text: shared });
     }
     const link = Linking.addEventListener('url', (e) => open(e.url));
     const tap = Notifications.addNotificationResponseReceivedListener(tapped);
-    const share = onShare((text) => follow({ kind: 'add', text }));
+    // one that is still being written down is not pushed aside by the next
+    const share = onShare((text) => follow({ kind: 'add', text }), () => !anySheetOpen());
+    const shortcut = onShortcut(open);
     setShortcuts([
       { id: 'add', label: tr('Add a task'), url: 'prisms://add', icon: 'add' },
       { id: 'note', label: "Today's note", url: 'prisms://note', icon: 'note' },
@@ -121,6 +124,7 @@ export function Links() {
       link.remove();
       tap.remove();
       share();
+      shortcut();
     };
   }, [follow]);
   return null;

@@ -6,7 +6,7 @@
  * home network, and only typed when that fails.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { SessionUser } from '@prisms/ui/model/session-boot';
@@ -19,14 +19,32 @@ import { Ic } from '../ui/icon';
 import { Notice } from '../ui/layout';
 import { Mark } from '../ui/marks';
 import { Sheet, SheetHead, SheetScroll, useSheet, type SheetHandle } from '../ui/overlay';
+import { askFirst } from '../ui/pickers';
 import { Input, Txt } from '../ui/text';
 import { displayAddress, parseAddress } from './address';
 import { signIn } from './auth';
-import { checkServer, findServer, pairedId, pairWith, useServer, useServerName, type Computer } from './server';
+import { MAY_BE_BARRED } from './barred';
+import { checkServer, findServer, getServer, pairedId, pairWith, useServer, useServerName, type Computer, type ServerCheck } from './server';
 
 // ── finding the computer ─────────────────────────────────────────────────────
 
 const LOOK_AGAIN_MS = 5_000;
+
+/**
+ * Ask an address that was typed. The first time ever, iOS asks the user whether
+ * Prisms may use the local network, and turns everything down until they have
+ * answered: so there it is asked for a little longer.
+ */
+async function reach(origin: string): Promise<ServerCheck> {
+  // turned down at once, there is time for them to answer; a computer that is off is not waited for over and over
+  const until = Date.now() + 7_000;
+  let answer = await checkServer(origin);
+  while (Platform.OS === 'ios' && answer.kind === 'unreachable' && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 1500));
+    answer = await checkServer(origin);
+  }
+  return answer;
+}
 
 /**
  * Look around for as long as `on`, again and again: starting Prisms on the
@@ -87,7 +105,7 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
     }
     setBusy(true);
     setError(null);
-    const answer = await checkServer(parsed.origin);
+    const answer = await reach(parsed.origin);
     setBusy(false);
     if (answer.kind === 'ok') {
       haptic.bump();
@@ -97,7 +115,7 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
       setError(
         answer.kind === 'other'
           ? `Something answered at ${displayAddress(parsed.origin)}, but it isn't Prisms. Check the address on your computer.`
-          : `Nothing answered at ${displayAddress(parsed.origin)}. Check that Prisms is running on your computer and that this phone is on the same Wi-Fi.`,
+          : `Nothing answered at ${displayAddress(parsed.origin)}. Check that Prisms is running on your computer and that this phone is on the same Wi-Fi.${MAY_BE_BARRED}`,
       );
     }
   };
@@ -111,7 +129,7 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
           placeholder="192.168.1.20"
           autoCapitalize="none"
           autoCorrect={false}
-          keyboardType="url"
+          keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'url'}
           returnKeyType="go"
           onSubmitEditing={() => void connect()}
           accessibilityLabel="Your computer's address"
@@ -138,7 +156,15 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
           testID="find-server"
         />
       )}
-      {looking && missed && <Notice text="Not found yet. Is Prisms running on your computer, and is this phone on the same Wi-Fi? You can also type the address its phone page shows." tone="amber" icon="info" testID="not-found" />}
+      {looking && missed && (
+        <Notice
+          text={`Not found yet. Is Prisms running on your computer, and is this phone on the same Wi-Fi? You can also type the address its phone page shows.${MAY_BE_BARRED}`}
+          tone="amber"
+          icon="info"
+          testID="not-found"
+          action={MAY_BE_BARRED !== '' && <Btn title="Open Settings" small kind="ink" onPress={() => void Linking.openSettings()} testID="open-settings" />}
+        />
+      )}
     </View>
   );
 }
@@ -313,11 +339,18 @@ export function Welcome({ onSignedIn }: { onSignedIn: (user: SessionUser) => voi
     const open = (url: string | null) => {
       const target = url ? readLink(url) : null;
       if (target?.kind !== 'connect') return;
-      void checkServer(target.origin).then((r) => {
-        if (r.kind !== 'ok') return;
-        pairWith(r.computer);
-        setConnecting(false);
-      });
+      const { origin } = target;
+      const use = () =>
+        void checkServer(origin).then((r) => {
+          if (r.kind !== 'ok') return;
+          pairWith(r.computer);
+          setConnecting(false);
+        });
+      const now = getServer();
+      // the first computer, at home (http is only taken for those), or the one it has: that is what the phone page is for.
+      // Any web page can open such a link though, and what is typed next is a password
+      if (origin === now || (now === null && origin.startsWith('http://'))) use();
+      else askFirst({ title: `Use the computer at ${displayAddress(origin)}?`, text: 'Your email and password will go there. Only say yes if it is yours.', yes: 'Use it', onYes: use });
     };
     void Linking.getInitialURL().then(open, () => undefined);
     const sub = Linking.addEventListener('url', (e) => open(e.url));

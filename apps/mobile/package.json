@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:device": "node e2e/run.mjs"
+    "test:device": "node e2e/run.mjs",
+    "test:ios": "node e2e/ios.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",

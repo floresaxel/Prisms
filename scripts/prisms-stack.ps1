@@ -970,11 +970,11 @@ $Engine = {
     Set-Row $Key ok $up
   }
 
-  # The gateway the Android app talks to (scripts/phone-gateway.mjs): the API and
+  # The gateway the phone app talks to (scripts/phone-gateway.mjs): the API and
   # PowerSync under one address that a phone on the same Wi-Fi can use.
   function Get-PhoneCode {
-    $files = @('phone-gateway.mjs', 'phone-qr.mjs' | ForEach-Object { Join-Path $sync.Src "scripts\$_" })
-    if (-not (Test-Path -LiteralPath $files[0])) { return $null }
+    $files = @('phone-gateway.mjs', 'phone-qr.mjs', 'phone-mdns.mjs' | ForEach-Object { Join-Path $sync.Src "scripts\$_" } | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not $files -or $files[0] -notlike '*phone-gateway.mjs') { return $null }
     @(Get-FileHash -LiteralPath $files -Algorithm SHA256).Hash -join ','
   }
 

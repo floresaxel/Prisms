@@ -4,7 +4,7 @@
  * this phone's own.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, Linking, Share, StyleSheet, View } from 'react-native';
+import { AppState, Linking, Platform, Share, StyleSheet, View } from 'react-native';
 
 import { useUserSettings } from '@prisms/ui';
 import { setRangeFormatPref, useRangeFormatPref } from '@prisms/ui/model/agenda-range';
@@ -63,7 +63,7 @@ function Foot() {
     <View style={s.group}>
       {problems.length > 0 && (
         <View style={s.problems} testID="problems">
-          <Btn title={problems.length === 1 ? 'Share what went wrong' : `Share ${problems.length} problems`} small onPress={() => void Share.share({ message: problemText(problems, app.expo.version) }).catch(() => undefined)} testID="problems-share" />
+          <Btn title={problems.length === 1 ? 'Share what went wrong' : `Share ${problems.length} problems`} small onPress={() => void Share.share({ message: problemText(problems, app.expo.version, `${Platform.OS === 'ios' ? 'iOS' : 'Android'} ${Platform.Version}`) }).catch(() => undefined)} testID="problems-share" />
           <Btn title="Forget" small kind="plain" onPress={() => (clearProblems(), setProblems([]))} testID="problems-clear" />
         </View>
       )}
@@ -204,12 +204,12 @@ function Reminding() {
   useEffect(() => {
     const check = () => void mayNotify().then(setAllowed);
     check();
-    // Android's own settings page is where this changes too
+    // the phone's own settings page is where this changes too
     const sub = AppState.addEventListener('change', (state) => state === 'active' && check());
     return () => sub.remove();
   }, []);
   const allow = async () => {
-    // asked and refused before: Android shows nothing any more, only its settings page can change it
+    // asked and refused before: the phone asks no more, only its settings page can change it
     if (!(await askToNotify())) await Linking.openSettings();
     setAllowed(await mayNotify());
   };

@@ -3,13 +3,13 @@
  * tap on the page starts writing; the tools appear with the keyboard.
  */
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View, type NativeSyntheticEvent, type TextInput, type TextInputSelectionChangeEventData, type TextStyle } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View, type NativeSyntheticEvent, type TextInput, type TextInputSelectionChangeEventData, type TextStyle } from 'react-native';
 
 import { C, F, R, T } from '../theme';
-import { Press } from './controls';
+import { HOLDS_OTHERS, Press } from './controls';
 import { haptic } from './haptics';
 import { Ic, type IconName } from './icon';
-import { continueList, readMarkdown, toggleCheck, toolLine, toolWrap, type Block, type Edit, type LineTool, type Span } from './markdown';
+import { continueList, readMarkdown, threeDashes, toggleCheck, toolLine, toolWrap, type Block, type Edit, type LineTool, type Span } from './markdown';
 import { Input, MAX_SCALE, Txt } from './text';
 
 // ── the page ─────────────────────────────────────────────────────────────────
@@ -107,6 +107,8 @@ function BlockView({ block: b, body, onToggle }: { block: Block; body: TextStyle
 
 // ── writing ──────────────────────────────────────────────────────────────────
 
+const IOS = Platform.OS === 'ios';
+
 const TOOLS: readonly { key: LineTool | 'bold' | 'italic'; icon: IconName | null; label: string }[] = [
   { key: 'checklist', icon: 'tasklist', label: 'Checklist' },
   { key: 'list', icon: 'list', label: 'List' },
@@ -154,6 +156,8 @@ export function NoteField({
   const sel = useRef({ start: stored.length, end: stored.length });
   /** A caret position set by a tool or a carried-on list, for one render. */
   const [caret, setCaret] = useState<{ start: number; end: number } | undefined>(undefined);
+  /** iOS tells where the caret was before a text was changed in here, and nothing of where it was put: that word is passed over. */
+  const outdated = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ draft, stored, onSave });
   latest.current = { draft, stored, onSave };
@@ -186,12 +190,18 @@ export function NoteField({
     const before = latest.current.draft;
     // the caret after this key: where it was, moved by what was typed
     const at = sel.current.end + (next.length - before.length);
-    const carried = continueList(before, next, at);
+    const carried = continueList(before, next, at) ?? (IOS ? threeDashes(next, at) : null);
+    outdated.current = IOS && carried !== null;
     if (carried) apply(carried);
     else change(next);
   };
   const open = () => {
     if (!editable) return;
+    // the caret starts at the end; Android says so, iOS doesn't
+    const end = latest.current.draft.length;
+    sel.current = { start: end, end };
+    outdated.current = false;
+    setCaret(undefined);
     setEditing(true);
     onEditing?.(true);
     requestAnimationFrame(() => box.current?.focus());
@@ -210,7 +220,7 @@ export function NoteField({
 
   if (!editing) {
     return (
-      <Press onPress={open} dim={editable ? 0.8 : 1} disabled={false} style={{ minHeight }} testID={testID} accessibilityLabel={draft === '' ? placeholder : 'Edit the note'}>
+      <Press onPress={open} dim={editable ? 0.8 : 1} disabled={false} style={{ minHeight }} {...(/\[[ xX]\]/.test(draft) && HOLDS_OTHERS)} testID={testID} accessibilityLabel={draft === '' ? placeholder : 'Edit the note'}>
         {draft.trim() === '' ? (
           <Txt v="body" color={C.faint} style={BODY_LINE}>
             {placeholder}
@@ -235,9 +245,9 @@ export function NoteField({
   }
   return (
     <View>
-      <View style={s.tools}>
+      <View style={[s.tools, IOS && s.toolsWide]}>
         {TOOLS.map((t) => (
-          <Press key={t.key} style={s.tool} onPress={() => use(t.key)} accessibilityLabel={t.label} testID={`note-tool-${t.key}`}>
+          <Press key={t.key} style={[s.tool, IOS && s.toolWide]} onPress={() => use(t.key)} accessibilityLabel={t.label} testID={`note-tool-${t.key}`}>
             {t.icon ? (
               <Ic name={t.icon} size={19} color={C.dim} weight={2} />
             ) : (
@@ -247,6 +257,12 @@ export function NoteField({
             )}
           </Press>
         ))}
+        {/* Return makes a new line, and an iPhone has no key that puts the keyboard away */}
+        {IOS && (
+          <Press style={[s.tool, s.toolWide]} onPress={() => box.current?.blur()} accessibilityLabel="Done writing" testID="note-done">
+            <Ic name="check" size={20} color={C.accent} weight={2.4} />
+          </Press>
+        )}
       </View>
       <Input
         ref={box}
@@ -260,6 +276,10 @@ export function NoteField({
         style={[s.input, { minHeight }]}
         selection={caret}
         onSelectionChange={(e: NativeSyntheticEvent<TextInputSelectionChangeEventData>) => {
+          if (outdated.current) {
+            outdated.current = false;
+            return;
+          }
           sel.current = e.nativeEvent.selection;
           // the forced caret is used up: let the finger and the keyboard have it again
           if (caret) setCaret(undefined);
@@ -287,6 +307,9 @@ const s = StyleSheet.create({
   number: { color: C.dim },
   tools: { flexDirection: 'row', gap: 2, alignSelf: 'flex-start', backgroundColor: C.fillSoft, borderRadius: R.md, marginBottom: 10 },
   tool: { width: 46, height: 42, alignItems: 'center', justifyContent: 'center' },
+  // one more of them than fits the narrowest iPhone at full width: they share the line
+  toolsWide: { alignSelf: 'stretch' },
+  toolWide: { flex: 1, width: undefined },
   glyph: { color: C.dim, includeFontPadding: false },
   input: { fontSize: 16, lineHeight: 24 },
 });

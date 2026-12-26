@@ -148,6 +148,13 @@ export function toolWrap(text: string, from: number, to: number, mark: '**' | '*
   return { text: text.slice(0, from) + mark + inside + mark + text.slice(to), at: inside === '' ? from + n : to + 2 * n };
 }
 
+/** An iPhone turns the first two of three dashes into a long one. On a line of their own they were meant as a rule. */
+export function threeDashes(text: string, caret: number): Edit | null {
+  const start = text.lastIndexOf('\n', caret - 1) + 1;
+  if (!/^[ \t]*—-$/.test(text.slice(start, caret))) return null;
+  return { text: `${text.slice(0, caret - 2)}---${text.slice(caret)}`, at: caret + 1 };
+}
+
 /**
  * Return pressed inside a list carries the list on; on an empty item it ends it.
  * `before` is the text as it was; returns null when there is nothing to do.

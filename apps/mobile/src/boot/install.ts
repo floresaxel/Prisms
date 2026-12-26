@@ -5,12 +5,15 @@
  *  - `localStorage`, over a file in the app's own directory;
  *  - `window.addEventListener` & co. The shared preference stores listen for the
  *    `storage` event, which tells one browser TAB what another one changed. A
- *    phone app has one "tab", so there is never anything to hear.
+ *    phone app has one "tab", so there is never anything to hear;
+ *  - on an iPhone, dates that are right in every time zone (`zones.ts` says why).
  */
-import { AppState, LogBox } from 'react-native';
+import { AppState, LogBox, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system/next';
 
+import { zoneOffset } from '../../modules/prisms-native';
 import { createPersistedStorage, type PrefsFile } from './local-storage';
+import { anyZone } from './zones';
 
 // the development overlay sits on top of the dock; warnings are in the log all the same
 if (__DEV__) LogBox.ignoreAllLogs();
@@ -29,6 +32,8 @@ const prefs: PrefsFile = {
     new File(next.uri).move(file);
   },
 };
+
+if (Platform.OS === 'ios') Intl.DateTimeFormat = anyZone(Intl.DateTimeFormat, zoneOffset);
 
 const g = globalThis as unknown as Record<string, unknown>;
 

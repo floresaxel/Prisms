@@ -1,8 +1,10 @@
 /**
- * The app's own native bits (Android). Every call is safe where the module is
- * missing (iOS, tests): it does nothing and answers "no".
+ * The app's own native bits: Kotlin in `android`, Swift in `ios`, the same
+ * functions in both. Every call is safe where the module is missing (tests): it
+ * does nothing and answers "no".
  */
 import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
 
 export interface LiveOptions {
   title: string;
@@ -10,7 +12,7 @@ export interface LiveOptions {
   /** Epoch ms the clock counts up from, or down to with `countdown`. */
   at: number;
   countdown?: boolean;
-  /** Opened by tapping the notification. */
+  /** Opened by tapping it. */
   url: string;
   actionLabel?: string;
   actionUrl?: string;
@@ -33,29 +35,58 @@ interface NativeBits {
   knock(hosts: string[], port: number, ms: number): Promise<string[]>;
   verifyProof(key: string, message: string, proof: string): boolean;
   copyCookies(from: string, to: string): boolean;
+  /** iPhone only. */
+  takeShortcut?(): string | null;
+  zoneOffset?(zone: string, at: number): number | null;
+  /** Android: what was shared. */
   addListener(event: 'onShare', listener: (e: { text: string }) => void): { remove(): void };
+  /** iPhone: something may be waiting to be taken. */
+  addListener(event: 'onArrived', listener: () => void): { remove(): void };
 }
 
 const native = requireOptionalNativeModule<NativeBits>('PrismsNative');
 
-/** The running timer's notification: a clock Android ticks by itself. */
+/**
+ * The running timer outside the app, with a clock the phone ticks by itself: a
+ * notification on Android, a Live Activity on an iPhone (iOS 16.2 and later).
+ */
 export const showLive = (options: LiveOptions): boolean => native?.showLive(options) ?? false;
 export const hideLive = (): void => native?.hideLive();
 
-/** Text shared into the app when it was launched by "Share → Prisms" (read once). */
+/** Text shared into the app before it was running (read once). */
 export const takeSharedText = (): string | null => native?.takeSharedText() ?? null;
-/** …and while it was already open. Returns the unsubscribe. */
-export function onShare(listener: (text: string) => void): () => void {
+/** …and while it was already open. On an iPhone it waits for as long as `ready` says no. Returns the unsubscribe. */
+export function onShare(listener: (text: string) => void, ready: () => boolean): () => void {
+  if (Platform.OS === 'ios') return onArrived(() => (ready() ? takeSharedText() : null), listener);
   const sub = native?.addListener('onShare', (e) => listener(e.text));
   return () => sub?.remove();
 }
 
-/** The launcher icon's long-press menu. */
+/** The app icon's long-press menu. */
 export const setShortcuts = (items: ShortcutSpec[]): boolean => native?.setShortcuts(items) ?? false;
+/** iPhone: the link of the entry the app was started with (read once). Android opens the link itself. */
+export const takeShortcut = (): string | null => native?.takeShortcut?.() ?? null;
+/** …and while it was already running. Returns the unsubscribe. */
+export const onShortcut = (listener: (url: string) => void): (() => void) => (Platform.OS === 'ios' ? onArrived(takeShortcut, listener) : () => undefined);
+
+/** What comes in on an iPhone waits on the native side until it is taken, so nothing is lost before there is anyone to listen. */
+function onArrived(take: () => string | null, listener: (what: string) => void): () => void {
+  const sub = native?.addListener('onArrived', () => {
+    const what = take();
+    if (what !== null) listener(what);
+  });
+  return () => sub?.remove();
+}
+
+/**
+ * iPhone: how many seconds the clocks of a time zone are ahead of UTC at a moment
+ * (epoch ms). Null for a zone that doesn't exist, and where nobody can say.
+ */
+export const zoneOffset = (zone: string, at: number): number | null => native?.zoneOffset?.(zone, at) ?? null;
 
 /** The local networks this phone is on: its address there and the network's size, `192.168.1.24/24`. */
 export const lanAddresses = (): string[] => native?.lanAddresses() ?? [];
-/** Shout on them, and hear who answers: `192.168.1.20:8787`. */
+/** Ask there who has Prisms: `192.168.1.20:8787`. Android shouts `call` at `port`; an iPhone, which may not, looks for the service by its name (Bonjour). */
 export const discover = async (port: number, call: string, ms: number): Promise<string[]> => (await native?.discover(port, call, ms)) ?? [];
 /** Which of these addresses take a connection. Ends soon after the first does, so ask again about the others when that is not the one. */
 export const knock = async (hosts: string[], port: number, ms: number): Promise<string[]> => (await native?.knock(hosts, port, ms)) ?? [];

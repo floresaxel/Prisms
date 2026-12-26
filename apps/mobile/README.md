@@ -1,11 +1,14 @@
 # @prisms/mobile
 
-Prisms on an Android phone. It is the same platform as the web app, cut to what
-you do with a phone in your hand: see what the day holds, time it, capture,
+Prisms on a phone, Android or iPhone. It is the same platform as the web app, cut
+to what you do with a phone in your hand: see what the day holds, time it, capture,
 check off, and see why it matters. It works with no network and syncs with your
 own computer whenever that can be reached.
 
-## Put it on your phone
+Both phones run the same code. What an iPhone does its own way is under
+[On an iPhone](#on-an-iphone).
+
+## Put it on an Android phone
 
 1. Start Prisms on the computer (`scripts/prisms-stack.ps1`, the desktop
    shortcut). Its last row, **Phone app**, opens <http://localhost:8787/phone>.
@@ -24,9 +27,42 @@ It is signed with a key of your own, made on the first run and kept in
 `~/.prisms/phone`. Keep that folder: Android only updates an app with one signed
 by the same key.
 
-**Away from home** the phone keeps working from its own database and syncs when
-you are back. To sync from anywhere, put both devices on a private VPN such as
-Tailscale, and type the computer's address there in *Settings → Your computer*.
+## Put it on an iPhone
+
+Apple lets no web page install an app, and only a Mac can build one. So:
+
+- **With a Mac** (Xcode 16.4, or a 26; an app built from these versions with Xcode 27
+  does not start on iOS 17 and older; and CocoaPods): connect the iPhone and run
+
+  ```bash
+  pnpm install
+  cd apps/mobile
+  rm -rf ios   # the project of an earlier time would be used as it is
+  PRISMS_IOS_BUNDLE_ID=<an id of your own> npx expo run:ios --device --configuration Release
+  ```
+
+  Any Apple ID will do, but an app's id belongs to one Apple account in the world,
+  so take one nobody has, such as `com.<your name>.prisms`. Signed with a free
+  Apple ID the app opens for 7 days; run it again to renew. Your data stays.
+
+- **Without a Mac**, let GitHub build it: *Actions → iOS → Run workflow*. It leaves
+  `prisms-ipa-unsigned`, a zip with `Prisms.ipa` in it. A sideloading tool on your
+  computer signs that file with your Apple ID and puts it on the iPhone (the same 7
+  days with a free one). Such a tool may leave out the two extensions or their shared drawer; the app copes, it
+  only has no Lock Screen timer or no "Share → Prisms" then.
+
+- **TestFlight or the App Store** need a paid Apple account, and an app built with
+  Xcode 26. This version of React Native is not made for that: move to Expo SDK 54
+  or later first.
+
+Then open Prisms and allow it to use the local network when iOS asks. It finds the
+computer by itself; sign in with your usual email and password.
+
+## Away from home
+
+The phone keeps working from its own database and syncs when you are back. To sync
+from anywhere, put both devices on a private VPN such as Tailscale, and type the
+computer's address there in *Settings → Your computer*.
 
 ## What is on it
 
@@ -39,8 +75,9 @@ Tailscale, and type the computer's address there in *Settings → Your computer*
 | **Journal** | A note a day with what the day held, tags, lock |
 
 The round **+** captures from anywhere and reads what you type (`Call the plumber
-tomorrow 2pm 30m #kitchen`). A running timer sits above the tabs and in the
-notification shade, where it keeps counting with the app closed. Review,
+tomorrow 2pm 30m #kitchen`). A running timer sits above the tabs and outside the
+app (the notification shade, or an iPhone's Lock Screen and Dynamic Island), where
+it keeps counting with the app closed. Review,
 Analytics, Automations and Settings are behind the avatar.
 
 Left to the web on purpose, because they need a big screen or are done once:
@@ -71,12 +108,39 @@ defaults, importing and restoring, and making an account.
 - **Reminders** are set on the phone itself (`src/lib/reminders.tsx`), so they come
   without a network too.
 
-Look and words come from the web as well: `src/theme.ts` repeats the web's colour
+### On an iPhone
+
+- **The running timer** is a Live Activity (iOS 16.2 and later). iOS ends one after
+  eight hours (it leaves the Dynamic Island at once, the Lock Screen some hours
+  later) and lets an app start one only while it is on screen, so a longer timer is
+  shown anew when you next open Prisms.
+- **Finding the computer** goes by Bonjour: the gateway answers for `_prisms._tcp`
+  (`scripts/phone-mdns.mjs`), since iOS lets no app shout on the network the way the
+  Android one does. When that is not heard, both knock at every address in turn.
+- **Share → Prisms** opens the app with what was shared. iOS has no proper way for a
+  share sheet to do that and has broken the usual one before; if it does again, the
+  text is kept and Prisms asks about it the next time it is opened.
+- **Dates** do not go through the iPhone's own formatter where a day or an hour is
+  worked out: it knows only one of the names some time zones have, and follows the
+  *24-Hour Time* switch even when asked not to (`src/boot/zones.ts`).
+- **Backups.** The database, the preferences and the sign-in are marked to be left
+  out of iCloud and computer backups, as on Android: the computer has everything,
+  and two phones must not send the same changes.
+
+Its native parts: `modules/prisms-native/ios` (Swift), the two extensions in
+`targets`, and `plugins/with-ios-extensions.js`, which puts them into the Xcode
+project. That project (`ios`) is generated: don't edit it. `scripts/ios-build.sh` makes
+it anew every time, but `expo run:ios` uses the one that is there, so delete the folder
+after changing `app.json`, the plugin, `targets` or the id.
+
+### Look and words
+
+They come from the web as well: `src/theme.ts` repeats the web's colour
 tokens, `scripts/build-icons.mjs` turns the web's icon sprite into
 `src/ui/icon-data.ts` (a test fails when it is out of date), and texts go through
 the same language profiles (`tr()`).
 
-## Work on it
+## Work on the Android app
 
 ```powershell
 pwsh apps/mobile/scripts/dev-android.ps1
@@ -118,11 +182,34 @@ Three things that look odd but are needed:
 - **`src/lib/tidy.ts`** tells the app's two JavaScript engines when to clear up.
   Neither knows how much layout its leftovers hold on to, so without it every sheet
   you close stays in memory, about a megabyte each.
-- **`modules/prisms-native`** holds the few things no library offers: the notification
-  with a clock Android ticks by itself, text shared from other apps, the launcher
-  icon's shortcuts, and finding the computer.
+- **`modules/prisms-native`** holds the few things no library offers: the timer
+  outside the app with a clock the phone ticks by itself, text shared from other
+  apps, the icon's shortcuts, and finding the computer.
 
-## Building on Windows
+## Work on the iPhone app
+
+Everything but the Swift can be written and tested anywhere. Windows can do all of
+this in WSL, a Mac or Linux directly:
+
+```bash
+cd apps/mobile
+npx expo prebuild --platform ios --clean --no-install   # makes the Xcode project
+node scripts/check-ios-project.mjs              # says what is wrong with it
+npx expo export --platform ios --output-dir .expo-export   # bundles the JavaScript
+```
+
+(`expo prebuild` refuses iOS on Windows itself.) The Swift is compiled by
+`.github/workflows/ios.yml` on a Mac of GitHub's, on every change that touches the
+phone app. It then runs the app in the simulator, where `e2e/ios.mjs` watches it from
+the computer's side: it starts, finds the computer, checks its proof, opens the
+database and begins to sync. On a Mac:
+
+```bash
+pnpm --filter @prisms/mobile ios        # the simulator, with Metro
+bash apps/mobile/scripts/ios-build.sh simulator && pnpm --filter @prisms/mobile test:ios
+```
+
+## Building the Android app on Windows
 
 The native build does not complete on Windows from this repo's location, and the
 cause is path length, not configuration. CMake bakes each source file's full path
