@@ -21,7 +21,7 @@ import { attempt, dayWord, lasted, taskHex, useTaskFacts } from '../tasks/parts'
 import { FocusCard } from '../timers/sheets';
 import { clockOf, dateOf, shortClock } from '../today/time';
 import { C, GUTTER } from '../theme';
-import { Btn, IconBtn, Press, Stepper } from '../ui/controls';
+import { Btn, HOLDS_OTHERS, IconBtn, Press, Stepper } from '../ui/controls';
 import { haptic } from '../ui/haptics';
 import { Ic } from '../ui/icon';
 import { Card, Empty, SectionHead, Skeleton } from '../ui/layout';
@@ -109,6 +109,7 @@ function SessionRow({ session: x }: { session: LoggedSession }) {
       onPress={() => openSheet((p) => <SessionSheet {...p} session={x} />)}
       accessibilityLabel={`${x.taskTitle}, ${when(x.entry.started_at)}, ${hm(x.minutes)}`}
       accessibilityHint="Opens its review"
+      {...HOLDS_OTHERS}
       testID={`session-${x.entry.id}`}
     >
       <View style={s.mark}>

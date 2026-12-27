@@ -153,7 +153,7 @@ function Body({ task, block, date }: ScheduleSpec) {
         )}
         <View style={s.group}>
           <Txt v="section">Or choose</Txt>
-          <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={s.bleed} contentContainerStyle={s.strip}>
+          <ScrollView ref={strip} horizontal alwaysBounceHorizontal={false} showsHorizontalScrollIndicator={false} style={s.bleed} contentContainerStyle={s.strip}>
             {days.map((d) => (
               <View key={d} onLayout={d === start.date ? show : undefined}>
                 <Chip label={dayWord(d, today)} on={d === day} onPress={() => (haptic.tick(), setDay(d))} testID={`when-${d}`} />

@@ -3,6 +3,7 @@
  * open. They are set on the phone itself, so they come with the computer off.
  */
 import { useEffect, useMemo, useRef } from 'react';
+import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
 import { ancestorsOf, type Instant } from '@prisms/core';
@@ -66,9 +67,12 @@ async function setReminders(list: readonly Reminder[]): Promise<void> {
       if (list.length === 0 || !(await mayNotify())) return;
       await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Reminders', importance: Notifications.AndroidImportance.HIGH });
       for (const r of list) {
+        // its moment has passed while this was waiting its turn: iOS refuses such a one, and the rest with it
+        if (r.at <= Date.now()) continue;
         await Notifications.scheduleNotificationAsync({
           identifier: r.id,
-          content: { title: r.title, body: r.body, data: { url: r.url } },
+          // on Android the channel makes the sound
+          content: { title: r.title, body: r.body, data: { url: r.url }, ...(Platform.OS === 'ios' && { sound: true }) },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(r.at) as Date & Instant, channelId: CHANNEL },
         });
       }

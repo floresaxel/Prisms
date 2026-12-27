@@ -80,7 +80,7 @@ export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?
       onPick: (what) => {
         if (what === 'lock' && entry) void attempt(() => commands.setJournalLocked(entry.id, !locked));
         else if (what === 'untitle' && entry) void attempt(() => commands.setJournalTitle(entry.id, ''));
-        else if (what === 'share') void Share.share({ message: composeDayMarkdown(text, log, { timezone }), title: title || date }).catch(() => undefined);
+        else if (what === 'share') void Share.share({ message: composeDayMarkdown(text, log, { timezone }), title: title || date }, { subject: title || date }).catch(() => undefined);
         else if (what === 'delete' && entry) {
           askFirst({
             title: 'Delete this note?',

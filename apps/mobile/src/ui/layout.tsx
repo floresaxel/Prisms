@@ -1,6 +1,6 @@
 /** Cards, rows, headings and the other quiet structure of a screen. */
 import type { ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
@@ -168,7 +168,10 @@ export function Skeleton({ rows = 4, testID }: { rows?: number; testID?: string 
 }
 
 /** Android's three buttons are taller than its gesture bar. Text must not show between them, so a fade there ends early. */
-export const behindButtons = (inset: number): number => (inset > 30 ? inset - 6 : 0);
+export const behindButtons = (inset: number): number => (Platform.OS !== 'ios' && inset > 30 ? inset - 6 : 0);
+
+/** How far from the bottom of the screen the dock floats. An iPhone's own margin there is mostly air already. */
+export const dockGap = (inset: number): number => (Platform.OS === 'ios' && inset > 16 ? inset - 8 : Math.max(inset, 8) + 8);
 
 /** The soft edge a list runs under (never a scrollbar, never a hard line). `solid` is how much of it, at the very edge, shows nothing. */
 export function FadeEdge({ at, height = 26, solid = 0, color = C.bg, offset = 0 }: { at: 'top' | 'bottom'; height?: number; solid?: number; color?: string; offset?: number }) {

@@ -15,7 +15,39 @@
     },
     "androidStatusBar": { "barStyle": "dark-content" },
     "androidNavigationBar": { "barStyle": "dark-content" },
-    "ios": { "supportsTablet": true, "bundleIdentifier": "com.prisms.app" },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.prisms.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSSupportsLiveActivities": true,
+        "NSBonjourServices": ["_prisms._tcp"],
+        "NSLocalNetworkUsageDescription": "Prisms finds your own computer on this network and keeps this iPhone in step with it.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true,
+          "NSExceptionDomains": {
+            "10.0.0.0/8": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "172.16.0.0/12": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "192.168.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "169.254.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "100.64.0.0/10": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "127.0.0.0/8": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "ts.net": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true },
+            "lan": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true },
+            "home": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true }
+          }
+        }
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults", "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp", "NSPrivacyAccessedAPITypeReasons": ["C617.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime", "NSPrivacyAccessedAPITypeReasons": ["35F9.1"] },
+          { "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace", "NSPrivacyAccessedAPITypeReasons": ["E174.1"] }
+        ]
+      }
+    },
     "android": {
       "package": "com.prisms.app",
       "versionCode": 1,
@@ -38,7 +70,9 @@
       }
     },
     "plugins": [
+      "./plugins/with-ios-extensions",
       ["expo-notifications", { "icon": "./assets/brand/notification-icon.png", "color": "#2459e6" }],
+      ["expo-splash-screen", { "ios": { "image": "./assets/brand/splash-icon.png", "imageWidth": 220, "backgroundColor": "#0E1726" } }],
       ["react-native-edge-to-edge", { "android": { "parentTheme": "Light", "enforceNavigationBarContrast": false } }],
       ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
       [
@@ -53,7 +87,14 @@
             "node_modules/@expo-google-fonts/space-grotesk/600SemiBold/SpaceGrotesk_600SemiBold.ttf",
             "node_modules/@expo-google-fonts/jetbrains-mono/500Medium/JetBrainsMono_500Medium.ttf",
             "node_modules/@expo-google-fonts/jetbrains-mono/600SemiBold/JetBrainsMono_600SemiBold.ttf"
-          ]
+          ],
+          "ios": {
+            "fonts": [
+              "node_modules/@expo-google-fonts/inter/400Regular_Italic/Inter_400Regular_Italic.ttf",
+              "node_modules/@expo-google-fonts/inter/500Medium_Italic/Inter_500Medium_Italic.ttf",
+              "node_modules/@expo-google-fonts/inter/600SemiBold_Italic/Inter_600SemiBold_Italic.ttf"
+            ]
+          }
         }
       ]
     ]

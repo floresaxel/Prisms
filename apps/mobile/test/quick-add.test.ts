@@ -68,6 +68,8 @@ describe('reading a task the way it is said', () => {
   it('reads a project of several words', () => {
     expect(read('Pick tiles #kitchen-refresh').project).toBe('kitchen refresh');
     expect(read('Pick tiles #"Kitchen refresh" today')).toMatchObject({ title: 'Pick tiles', project: 'Kitchen refresh', due: TODAY });
+    // the quotes an iPhone's keyboard makes of them
+    expect(read('Pick tiles #“Kitchen refresh” today')).toMatchObject({ title: 'Pick tiles', project: 'Kitchen refresh', due: TODAY });
   });
 
   it('puts the words back when a part is taken off', () => {

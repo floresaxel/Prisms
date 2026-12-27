@@ -1,6 +1,6 @@
 /** Everything you press, pick or slide. */
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
@@ -9,6 +9,13 @@ import { haptic } from './haptics';
 import { Ic, type IconName } from './icon';
 import { screenIsMoving } from './moving';
 import { Txt } from './text';
+
+/**
+ * For something pressable that has other pressable things in it. VoiceOver takes such
+ * a one for a single thing and never gets to what is inside; with this it reads the
+ * parts, and a double tap on one still presses the whole. (Android goes into it.)
+ */
+export const HOLDS_OTHERS = Platform.OS === 'ios' ? ({ accessible: false } as const) : null;
 
 /** What every press goes through: one made while the screen still moves doesn't count. */
 export function Touch({ onPress, onLongPress, ...rest }: PressableProps) {
@@ -145,7 +152,7 @@ export function Chip({
 }) {
   const fg = on ? (tint?.fg ?? C.accent) : C.ink;
   return (
-    <Press onPress={onPress} testID={testID} accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={5} style={[s.chip, on && { backgroundColor: tint?.bg ?? C.blueBg }]}>
+    <Press onPress={onPress} testID={testID} accessibilityLabel={label} accessibilityState={{ selected: on }} {...(onClear && HOLDS_OTHERS)} hitSlop={5} style={[s.chip, on && { backgroundColor: tint?.bg ?? C.blueBg }]}>
       {lead}
       {icon && <Ic name={icon} size={16} color={on ? fg : C.dim} weight={2} />}
       <Txt v="smallMedium" color={fg} numberOfLines={1} style={s.shrink}>
@@ -355,6 +362,9 @@ export function Slider({
 /** A labelled box for text the app is waiting for (sign-in, a name). */
 /** The white box a text input sits in. With `say`, what is wrong with it stands under it. */
 export function FieldBox({ children, error = false, say, style }: { children: ReactNode; error?: boolean; say?: string | null; style?: StyleProp<ViewStyle> }) {
+  useEffect(() => {
+    if (say && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(say);
+  }, [say]);
   const box = <View style={[s.field, (error || !!say) && { borderColor: C.red }, style]}>{children}</View>;
   if (say === undefined) return box;
   return (

@@ -21,7 +21,7 @@ import { useTimers } from './timers/timers';
 import { Press } from './ui/controls';
 import { haptic } from './ui/haptics';
 import { Ic, type IconName } from './ui/icon';
-import { behindButtons, FadeEdge } from './ui/layout';
+import { behindButtons, dockGap, FadeEdge } from './ui/layout';
 import { Mark } from './ui/marks';
 import { useKeyboardShown } from './ui/overlay';
 import { Ticking, Txt } from './ui/text';
@@ -40,7 +40,7 @@ export function usePillHeight(): number {
 /** How much of the bottom all of it covers. */
 export function useDockHeight(): number {
   const insets = useSafeAreaInsets();
-  return Math.max(insets.bottom, 8) + 8 + DOCK_H + usePillHeight();
+  return dockGap(insets.bottom) + DOCK_H + usePillHeight();
 }
 
 const ICONS: Record<TabName, IconName | 'mark'> = { Plan: 'layers', Tasks: 'list', Today: 'mark', Habits: 'repeat', Journal: 'book' };
@@ -65,7 +65,7 @@ export function Dock({ state, navigation, onAdd, onRunning }: BottomTabBarProps 
   return (
     <View style={[s.wrap, { height }]} pointerEvents="box-none">
       <FadeEdge at="bottom" height={height + 10} solid={behindButtons(insets.bottom)} />
-      <View style={[s.stack, { paddingBottom: Math.max(insets.bottom, 8) + 8, width: wide }]} pointerEvents="box-none">
+      <View style={[s.stack, { paddingBottom: dockGap(insets.bottom), width: wide }]} pointerEvents="box-none">
         <NowPill onOpen={onRunning} />
         <View style={s.row} pointerEvents="box-none">
           <View style={s.dock} accessibilityRole="tablist">
@@ -114,7 +114,7 @@ export function PagePill({ onOpen }: { onOpen: () => void }) {
   const typing = useKeyboardShown();
   const pill = usePillHeight();
   if (typing || pill === 0) return null;
-  const under = Math.max(insets.bottom, 8) + 8;
+  const under = dockGap(insets.bottom);
   return (
     <View style={[s.wrap, { height: under + pill }]} pointerEvents="box-none">
       <FadeEdge at="bottom" height={under + pill + 10} solid={behindButtons(insets.bottom)} />

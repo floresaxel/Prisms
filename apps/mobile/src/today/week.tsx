@@ -42,7 +42,7 @@ export function WeekHead({ day, today, open, onOpen, onDay, load }: { day: strin
       </View>
       <Animated.View layout={LinearTransition.duration(220)}>
         {open && (
-          <View style={s.names} importantForAccessibility="no-hide-descendants">
+          <View style={s.names} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
             {weeks[0]!.map((d) => (
               <Txt key={d} v="tiny" color={C.faint} center style={s.name}>
                 {weekdayOf(d).slice(0, 2)}

@@ -47,6 +47,13 @@ describe('Hermes compatibility (J5/D6)', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Hermes on iOS has Collator, DateTimeFormat and NumberFormat.format, and nothing else of Intl
+  it('uses no Intl that an iPhone does not have', () => {
+    const missing = /Intl\.(PluralRules|RelativeTimeFormat|ListFormat|DisplayNames|Locale|DurationFormat)\b|\bTemporal\.|Intl\.NumberFormat\([^)]*\)\.formatToParts/;
+    const files = HERMES_DIRS.flatMap((rel) => sourceFiles(path.join(repoRoot, rel)));
+    expect(files.filter((f) => missing.test(readFileSync(f, 'utf8'))).map((f) => path.relative(repoRoot, f))).toEqual([]);
+  });
+
   it('exports nothing named `Commands` (RN codegen reserves it — breaks the bundle)', () => {
     const files = HERMES_DIRS.flatMap((rel) => sourceFiles(path.join(repoRoot, rel)));
     expect(files.length).toBeGreaterThan(50);

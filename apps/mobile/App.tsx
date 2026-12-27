@@ -1,5 +1,5 @@
 /**
- * Prisms for Android. Opens on the account it was last signed in as, from the
+ * Prisms on a phone. Opens on the account it was last signed in as, from the
  * phone's own database, without waiting for a network; the server is asked in
  * the background who is signed in (src/session/sync.ts).
  */

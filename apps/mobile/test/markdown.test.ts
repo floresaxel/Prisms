@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { continueList, plainText, readMarkdown, readSpans, toggleCheck, toolLine, toolWrap } from '../src/ui/markdown';
+import { continueList, plainText, readMarkdown, readSpans, threeDashes, toggleCheck, toolLine, toolWrap } from '../src/ui/markdown';
 
 describe('reading Markdown', () => {
   it('reads the blocks the web editor writes', () => {
@@ -60,5 +60,13 @@ describe('writing Markdown', () => {
     expect(continueList('- a\n- ', '- a\n- \n', 7)).toEqual({ text: '- a\n', at: 4 });
     expect(continueList('plain', 'plain\n', 6)).toBeNull();
     expect(continueList('- a', '- ab', 4)).toBeNull();
+  });
+
+  it('makes a rule of the dashes an iPhone joined', () => {
+    expect(threeDashes('one\n—-', 6)).toEqual({ text: 'one\n---', at: 7 });
+    expect(threeDashes('—-\ntwo', 2)).toEqual({ text: '---\ntwo', at: 3 });
+    expect(readMarkdown(threeDashes('—-', 2)!.text)).toEqual([{ kind: 'rule' }]);
+    // in a sentence, or not all there yet, they stay what they are
+    for (const [text, at] of [['so —-', 5], ['—', 1], ['—- ', 3], ['a', 1], ['', 0]] as const) expect(threeDashes(text, at), text).toBeNull();
   });
 });

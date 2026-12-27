@@ -8,7 +8,7 @@
  * The component draws `<Sheet {...p}>…</Sheet>` as its frame.
  */
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, Keyboard, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Easing, FadeInDown, FadeOutDown, interpolate, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -89,18 +89,26 @@ export function hideToast(): void {
 
 // ── the keyboard ─────────────────────────────────────────────────────────────
 
+const IOS = Platform.OS === 'ios';
+/** iOS says where the keyboard is going as it sets off, Android when it has got there. */
+const COMES = IOS ? 'keyboardWillShow' : 'keyboardDidShow';
+const GOES = IOS ? 'keyboardWillHide' : 'keyboardDidHide';
+
 /** How much of the window's bottom the keyboard covers, animated. */
 export function useKeyboardInset(): SharedValue<number> {
   const insets = useSafeAreaInsets();
   const inset = useSharedValue(0);
   const bottom = insets.bottom;
   useEffect(() => {
-    // Android reports the keyboard's height above the navigation bar
-    const up = Keyboard.addListener('keyboardDidShow', (e) => {
-      inset.value = withTiming(e.endCoordinates.height + bottom, { duration: 170, easing: Easing.out(Easing.cubic) });
+    // Android reports the keyboard's height above the navigation bar, iOS all of it
+    const under = IOS ? 0 : bottom;
+    // iOS says how long it takes too: what stands on the keyboard moves along with it
+    const along = (ms: number) => ({ duration: IOS && ms > 0 ? ms : 170, easing: Easing.out(Easing.cubic) });
+    const up = Keyboard.addListener(COMES, (e) => {
+      inset.value = withTiming(e.endCoordinates.height + under, along(e.duration));
     });
-    const down = Keyboard.addListener('keyboardDidHide', () => {
-      inset.value = withTiming(0, { duration: 170, easing: Easing.out(Easing.cubic) });
+    const down = Keyboard.addListener(GOES, (e) => {
+      inset.value = withTiming(0, along(e.duration));
     });
     return () => {
       up.remove();
@@ -113,8 +121,8 @@ export function useKeyboardInset(): SharedValue<number> {
 export function useKeyboardShown(): boolean {
   const [shown, setShown] = useState(() => Keyboard.isVisible());
   useEffect(() => {
-    const up = Keyboard.addListener('keyboardDidShow', () => setShown(true));
-    const down = Keyboard.addListener('keyboardDidHide', () => setShown(false));
+    const up = Keyboard.addListener(COMES, () => setShown(true));
+    const down = Keyboard.addListener(GOES, () => setShown(false));
     return () => {
       up.remove();
       down.remove();
@@ -127,6 +135,8 @@ export function useKeyboardShown(): boolean {
 
 interface SheetApi {
   close: () => void;
+  /** Put away without an answer: what a swipe, the backdrop, Back and the X do. */
+  dismiss: () => void;
   scrollY: SharedValue<number>;
   native: ReturnType<typeof Gesture.Native>;
 }
@@ -157,7 +167,7 @@ export function Sheet({
   /** Take the whole height even when the content is short (lists that filter). */
   tall?: boolean;
   testID?: string;
-  /** Told when it is dismissed by a swipe, the backdrop or Back (not by `close()`). */
+  /** Told when it is put away by a swipe, the backdrop, Back or its X (not by `close()`). */
   onDismiss?: () => void;
 }) {
   const id = useContext(SheetIdContext);
@@ -241,11 +251,11 @@ export function Sheet({
   // the space under the last row: the navigation bar's, until the keyboard covers it
   const foot = useAnimatedStyle(() => ({ height: Math.max(12, insets.bottom + 10 - keyboard.value) }));
 
-  const api = useMemo<SheetApi>(() => ({ close, scrollY, native }), [close, scrollY, native]);
+  const api = useMemo<SheetApi>(() => ({ close, dismiss, scrollY, native }), [close, dismiss, scrollY, native]);
 
   return (
     <SheetContext.Provider value={api}>
-      <View style={StyleSheet.absoluteFill} accessibilityViewIsModal accessibilityLabel={label}>
+      <View style={StyleSheet.absoluteFill} accessibilityViewIsModal accessibilityLabel={label} onAccessibilityEscape={dismiss}>
         <Animated.View style={[StyleSheet.absoluteFill, s.scrim, scrim]}>
           <Press style={StyleSheet.absoluteFill} dim={1} onPress={dismiss} accessibilityLabel="Close" testID={testID && `${testID}-backdrop`} />
         </Animated.View>
@@ -275,7 +285,7 @@ export function Sheet({
 
 /** A sheet's name and its way out. */
 export function SheetHead({ title, right, lead }: { title: string; right?: ReactNode; lead?: ReactNode }) {
-  const { close } = useSheet();
+  const { dismiss } = useSheet();
   return (
     <View style={s.head}>
       {lead}
@@ -283,7 +293,7 @@ export function SheetHead({ title, right, lead }: { title: string; right?: React
         {title}
       </Txt>
       {right}
-      <IconBtn name="x" label="Close" onPress={close} testID="sheet-close" style={s.headClose} />
+      <IconBtn name="x" label="Close" onPress={dismiss} testID="sheet-close" style={s.headClose} />
     </View>
   );
 }
@@ -291,15 +301,44 @@ export function SheetHead({ title, right, lead }: { title: string; right?: React
 /** The part of a sheet that scrolls; pulling it down from its top closes the sheet. */
 export function SheetScroll({ children, style, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
   const { scrollY, native } = useSheet();
+  const id = useContext(SheetIdContext);
+  const scroller = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!IOS) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // the keyboard has made the sheet shorter from below. Android's own scroll view then keeps the field in sight by itself
+    const up = Keyboard.addListener('keyboardDidShow', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const field = TextInput.State.currentlyFocusedInput();
+        const view = scroller.current as unknown as View | null;
+        if (!field || !view || sheets[sheets.length - 1]?.id !== id) return;
+        view.measureInWindow((_x, top, _w, height) =>
+          field.measureInWindow((_fx, y, _fw, h) => {
+            // of a long note, its first lines
+            const under = y + Math.min(h, 110) + 12 - (top + height);
+            if (under > 0) scroller.current?.scrollTo({ y: scrollY.value + under, animated: true });
+          }),
+        );
+      }, 60);
+    });
+    return () => {
+      clearTimeout(timer);
+      up.remove();
+    };
+  }, [id, scrollY]);
   return (
     <GestureDetector gesture={native}>
       <ScrollView
+        ref={scroller}
         testID={testID}
         style={s.scroll}
         contentContainerStyle={[s.scrollBody, style]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         overScrollMode="never"
+        // pulled down at its top the sheet moves, not what is in it as well
+        bounces={false}
         scrollEventThrottle={16}
         onScroll={(e) => {
           scrollY.value = e.nativeEvent.contentOffset.y;
@@ -336,7 +375,7 @@ const removeSheet = (id: number) => {
 export function Behind({ children }: { children: ReactNode }) {
   const covered = useSyncExternalStore(subscribe, anySheetOpen);
   return (
-    <View style={s.behind} collapsable={false} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
+    <View style={s.behind} collapsable={false} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
       {children}
     </View>
   );
@@ -365,6 +404,8 @@ function ToastView({ bottom, raised }: { bottom: number; raised: boolean }) {
   const insets = useSafeAreaInsets();
   useEffect(() => {
     if (t === null) return;
+    // Android reads a live region out by itself
+    if (IOS) AccessibilityInfo.announceForAccessibility(t.text);
     const timer = setTimeout(() => {
       if (toast?.id === t.id) hideToast();
     }, t.ms ?? (t.action ? 6000 : 3200));

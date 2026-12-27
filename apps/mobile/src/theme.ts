@@ -3,9 +3,11 @@
  * packages/ui/src/theme.css), so phone and browser read as one product; the
  * sizes are a phone's: nothing you press is smaller than 44 dp, body text is 16.
  */
-import { StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
 
 import type { DotTone } from '@prisms/ui';
+
+import { FONT_FILES, nameInside } from './fonts';
 
 export const C = {
   /** Brand ink: text, and the few controls that must be found first. */
@@ -48,16 +50,8 @@ export const C = {
 } as const;
 
 /** The embedded fonts (app.json). A family per weight: never set `fontWeight` next to these. */
-export const F = {
-  text: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semi: 'Inter_600SemiBold',
-  bold: 'Inter_700Bold',
-  display: 'SpaceGrotesk_500Medium',
-  displaySemi: 'SpaceGrotesk_600SemiBold',
-  mono: 'JetBrainsMono_500Medium',
-  monoSemi: 'JetBrainsMono_600SemiBold',
-} as const;
+export const F: Readonly<Record<keyof typeof FONT_FILES, string>> =
+  Platform.OS === 'ios' ? (Object.fromEntries(Object.entries(FONT_FILES).map(([k, file]) => [k, nameInside(file)])) as Record<keyof typeof FONT_FILES, string>) : FONT_FILES;
 
 const base: TextStyle = { color: C.ink, includeFontPadding: false };
 

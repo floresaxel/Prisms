@@ -1,6 +1,7 @@
 /** One habit: do it, see how it is going, plan a session, and change what it asks. */
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInput } from 'react-native';
+import Svg, { Line } from 'react-native-svg';
 
 import { addDays } from '@prisms/core';
 import { useFactContext, useHabitsHydrated } from '@prisms/ui';
@@ -209,7 +210,10 @@ function Periods({ entry: e, quota }: { entry: BoardEntry; quota: number }) {
               </View>
             ))}
           </View>
-          <View style={[s.goal, { bottom: (quota / most) * H }]} pointerEvents="none" />
+          {/* drawn, for iOS makes no dashed border on one side only */}
+          <Svg style={[s.goal, { bottom: (quota / most) * H }]} width="100%" height={2} pointerEvents="none">
+            <Line x1="0" y1="1" x2="100%" y2="1" stroke={C.dim} strokeWidth={1.4} strokeDasharray="4.2 4.2" />
+          </Svg>
         </View>
         <View style={s.barWords}>
           {list.map((p) => (
@@ -352,7 +356,7 @@ const s = StyleSheet.create({
   rungBar: { flexDirection: 'row' },
   bars: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   barCol: { flex: 1 },
-  goal: { position: 'absolute', left: 0, right: 0, borderTopWidth: 1.4, borderColor: C.dim, borderStyle: 'dashed' },
+  goal: { position: 'absolute', left: 0, right: 0 },
   barWords: { flexDirection: 'row', gap: 8, paddingTop: 6 },
   list: { paddingVertical: 4 },
   none: { paddingVertical: 11 },

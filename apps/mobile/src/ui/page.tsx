@@ -15,6 +15,13 @@ import { haptic } from './haptics';
 import { behindButtons, FadeEdge } from './layout';
 import { MAX_SCALE, Txt } from './text';
 
+/**
+ * For a page that can be written on: on an iPhone it makes room for the keyboard
+ * and brings what is written into view, and pulling the page down puts the keyboard
+ * away (there is no Back to do it with). Android does the first by itself.
+ */
+const WRITABLE = { automaticallyAdjustKeyboardInsets: true, keyboardDismissMode: 'interactive' } as const;
+
 /** How much of the bottom the dock (and the timer above it) covers: lists end above it. */
 export const DockSpace = createContext(0);
 export const useDockSpace = (): number => useContext(DockSpace);
@@ -171,6 +178,11 @@ export function PagedScreen({
       onMomentumEnd: (e) => {
         runOnJS(settle)(Math.round(e.contentOffset.x / width));
       },
+      // let go exactly on a page, there is no momentum and iOS says nothing more
+      onEndDrag: (e) => {
+        const at = e.contentOffset.x / width;
+        if (Math.abs(at - Math.round(at)) < 0.002) runOnJS(settle)(Math.round(at));
+      },
     },
     [width, settle],
   );
@@ -195,6 +207,7 @@ export function PagedScreen({
           ref={scroller}
           horizontal
           pagingEnabled
+          bounces={false}
           scrollEnabled={pages.length > 1}
           showsHorizontalScrollIndicator={false}
           overScrollMode="never"
@@ -220,6 +233,7 @@ export function PageScroll({ children, style, testID, refreshControl }: { childr
   const dock = useDockSpace();
   return (
     <ScrollView
+      {...WRITABLE}
       testID={testID}
       style={s.grow}
       contentContainerStyle={[s.body, { paddingBottom: dock + 20 }, style]}
@@ -321,6 +335,7 @@ export function PushedPage({ title, dim, lead, right, onBack, children, scroll =
       <View style={s.grow}>
         {scroll ? (
           <ScrollView
+            {...WRITABLE}
             style={s.grow}
             contentContainerStyle={[s.body, { paddingBottom: insets.bottom + 40 + foot.height }]}
             showsVerticalScrollIndicator={false}

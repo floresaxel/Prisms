@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // @ts-expect-error a plain script, no types
-import { answerCalls, createGateway, isPrivateHostHeader, isPrivatePeer, lanAddresses, loadIdentity, originFor, routeFor } from '../../../scripts/phone-gateway.mjs';
+import { answerCalls, createGateway, isPrivateHostHeader, isPrivatePeer, lanAddresses, loadIdentity, originFor, phoneOf, routeFor } from '../../../scripts/phone-gateway.mjs';
 
 describe('who gets an answer', () => {
   it('only machines on a private network', () => {
@@ -114,6 +114,20 @@ describe('the gateway at work', () => {
     expect(await page.text()).toContain('use on Homebox');
   });
 
+  it('gives each phone the page it can use', async () => {
+    const android = 'Mozilla/5.0 (Linux; Android 16; SM-S931B) AppleWebKit/537.36';
+    const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15';
+    expect([android, iPhone, 'Mozilla/5.0 (Windows NT 10.0)', undefined].map(phoneOf)).toEqual(['android', 'iphone', null, null]);
+    const pageOn = async (agent: string) => (await fetch(`${base}/phone`, { headers: { 'user-agent': agent } })).text();
+    // an iPhone can do nothing with an Android app
+    expect(await pageOn(iPhone)).not.toContain('prisms.apk');
+    expect(await pageOn(iPhone)).toContain('prisms://connect?server=');
+    expect(await pageOn(android)).toContain('prisms.apk');
+    expect(await pageOn('Mozilla/5.0 (Windows NT 10.0)')).not.toContain('prisms://');
+    // an iPad says it is a Mac, so a Mac is offered it as well
+    if (lanAddresses().length > 0) expect(await pageOn('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/18.0 Safari/605.1.15')).toContain('On an iPad');
+  });
+
   it('proves it, anew for every challenge', async () => {
     const hello = async (challenge: string) => (await (await fetch(`${base}/phone/hello?challenge=${challenge}`)).json()) as { id: string; proof?: string };
     const holds = (key: string, challenge: string, proof: string) => verify('sha256', Buffer.from(`prisms-phone\n${challenge}`), createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(proof, 'base64'));
@@ -154,6 +168,21 @@ describe('the gateway at work', () => {
     expect(headers['x-forwarded-host']).toBeUndefined();
     expect(headers['origin']).toBe('http://localhost:5173');
     expect(headers['cookie']).toBe('a=1');
+  });
+
+  it('is not brought down by an odd request', async () => {
+    // Node's own client won't send it; a stranger on the network does as they like
+    const said = async (lines: string) => {
+      const socket = connect(port, '127.0.0.1');
+      await once(socket, 'connect');
+      socket.write(`${lines}\r\nHost: 127.0.0.1\r\nTrailer: X\r\nConnection: close\r\n\r\n`);
+      const [bytes] = (await once(socket, 'data')) as [Buffer];
+      socket.destroy();
+      return bytes.toString().split('\r\n')[0];
+    };
+    expect(await said('GET /api/x HTTP/1.1')).toBe('HTTP/1.1 200 OK');
+    expect(await said('GET /powersync/x HTTP/1.1')).toBe('HTTP/1.1 200 OK');
+    expect((await fetch(`${base}/phone/hello`)).status).toBe(200);
   });
 
   it('refuses to open accounts', async () => {

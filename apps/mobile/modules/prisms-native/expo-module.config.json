@@ -1,5 +1,9 @@
 {
-  "platforms": ["android"],
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["PrismsNativeModule"],
+    "appDelegateSubscribers": ["PrismsAppDelegate"]
+  },
   "android": {
     "modules": ["com.prisms.nativebits.PrismsNativeModule"]
   }

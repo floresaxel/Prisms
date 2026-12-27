@@ -142,6 +142,7 @@ function Body({ date, minute }: SlotSpec) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           overScrollMode="never"
+          bounces={false}
           initialNumToRender={12}
           scrollEventThrottle={16}
           onScroll={(e) => {
