@@ -8,7 +8,7 @@
  * bar, nothing to pan. The tip is portalled to <body> so no card clips it.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 
 import { addDays, periodStart, weekStart, type IsoDate } from '@prisms/core';
 
@@ -30,6 +30,13 @@ function levelOf(progress: number): number {
   if (progress > 2 / 3) return 3;
   if (progress > 1 / 3) return 2;
   return 1;
+}
+
+/** Every map on screen, by its own way of reading its width again. */
+const maps = new Set<() => void>();
+/** Fit every map to its room now, rather than a frame after it changed (habitSheetSwap). */
+export function remeasureMaps(): void {
+  flushSync(() => maps.forEach((measure) => measure()));
 }
 
 interface Cell {
@@ -64,6 +71,10 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
     if (!el) return;
     let raf = 0;
     let pending = 0;
+    // at once the first time, so the map never shows a frame at another size
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    maps.add(measure);
     const ro = new ResizeObserver((e) => {
       pending = Math.floor(e[0]?.contentRect.width ?? 0);
       if (raf) return;
@@ -74,6 +85,7 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
     });
     ro.observe(el);
     return () => {
+      maps.delete(measure);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
     };
