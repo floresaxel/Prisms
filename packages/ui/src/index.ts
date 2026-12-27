@@ -187,6 +187,7 @@ export {
   useBlockTags,
   useJournalMonths,
   useJournalDay,
+  useAgendaPlans,
   useBreaks,
   useTimezoneChanges,
   useDayLog,

@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+/**
+ * The habits row of a journal day: what a press does today, on an earlier day, for a
+ * plain habit and for one that is clocked; and a card opened from inside another
+ * (`AnchorPop`), which must not close the one it came from.
+ */
+import { createElement, useRef, useState } from 'react';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const TODAY = '2026-06-20';
+const state = { habits: [] as unknown[], running: [] as unknown[] };
+const commands = { checkOffHabit: vi.fn(), uncheckHabit: vi.fn() };
+const clock = { start: vi.fn(), stop: vi.fn(), tasksFor: () => [{}], runningFor: () => state.running, onBreak: false };
+
+vi.mock('@prisms/ui', async (importOriginal) => ({ ...(await importOriginal<typeof import('@prisms/ui')>()), useCommands: () => commands }));
+vi.mock('../src/components/useBoardNow', () => ({ useBoardNow: () => 0 }));
+vi.mock('../src/components/useHabitBoard', () => ({ useDayHabits: () => state.habits }));
+vi.mock('../src/components/HabitCard', () => ({ useHabitClock: () => clock, nowText: () => 'now' }));
+
+import { AnchorPop } from '../src/components/AnchorPop';
+import { DayHabits } from '../src/components/DayHabits';
+
+const day = (date: string, x: object = {}) => ({ date, active: true, minutes: 0, done: false, checkedAt: null, progress: 0, ...x });
+const habit = (id: string, date: string, x: { met?: boolean; mode?: string; target?: number; days?: ReturnType<typeof day>[]; mark?: object } = {}) => {
+  const days = x.days ?? [day(date)];
+  return {
+    entry: { id, kind: 'habit', mode: x.mode ?? 'daily', target: x.target ?? null, quota: null, hex: '#123456', met: !!x.met, progress: 0, marks: [], history: { days }, view: { habit: { id, title: id }, streak: { current: 0 } } },
+    day: days.find((d) => d.date === date),
+    mark: x.mark ?? null,
+    met: !!x.met,
+    progress: x.met ? 1 : 0,
+  };
+};
+const onToast = vi.fn();
+const mount = (date: string) => render(createElement(DayHabits, { date, today: TODAY, ctx: {} as never, onToast }));
+const press = (id: string) => fireEvent.click(screen.getByTestId(`day-habit-${id}`));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  state.habits = [];
+  state.running = [];
+});
+
+describe('DayHabits', () => {
+  it('a plain habit is checked off for the open day, today or earlier', () => {
+    state.habits = [habit('read', '2026-06-18')];
+    mount('2026-06-18');
+    press('read');
+    expect(commands.checkOffHabit).toHaveBeenCalledWith({ habitId: 'read', occurrenceDate: '2026-06-18' });
+  });
+
+  it('today a clocked habit asks: start its timer, or count it as done', () => {
+    state.habits = [habit('guitar', TODAY, { target: 45 })];
+    mount(TODAY);
+    press('guitar');
+    expect(commands.checkOffHabit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('day-habit-clock'));
+    expect(clock.start).toHaveBeenCalled();
+    press('guitar');
+    fireEvent.click(screen.getByTestId('day-habit-check'));
+    expect(commands.checkOffHabit).toHaveBeenCalledWith({ habitId: 'guitar', occurrenceDate: TODAY });
+  });
+
+  it('while it runs, the same press offers to stop it', () => {
+    state.habits = [habit('guitar', TODAY, { target: 45 })];
+    state.running = [{}];
+    mount(TODAY);
+    press('guitar');
+    expect(screen.getByTestId('day-habit-clock').textContent).toBe('Stop');
+    fireEvent.click(screen.getByTestId('day-habit-clock'));
+    expect(clock.stop).toHaveBeenCalledWith(state.running);
+  });
+
+  it('takes back today’s check-off at once, an earlier one only after a yes', () => {
+    state.habits = [habit('read', TODAY, { met: true, days: [day(TODAY, { done: true, checkedAt: 'x' })] })];
+    const view = mount(TODAY);
+    press('read');
+    expect(commands.uncheckHabit).toHaveBeenCalledWith({ habitId: 'read', occurrenceDate: TODAY });
+    view.unmount();
+    commands.uncheckHabit.mockClear();
+
+    state.habits = [habit('read', '2026-06-18', { met: true, days: [day('2026-06-18', { done: true, checkedAt: 'x' })] })];
+    mount('2026-06-18');
+    press('read');
+    expect(commands.uncheckHabit).not.toHaveBeenCalled();
+    expect(screen.getByTestId('day-habit-pop').textContent).toContain('Thu 18 Jun');
+    fireEvent.click(screen.getByTestId('day-habit-undo'));
+    expect(commands.uncheckHabit).toHaveBeenCalledWith({ habitId: 'read', occurrenceDate: '2026-06-18' });
+  });
+
+  it('a weekly one takes back the day that met the week, whichever day is open', () => {
+    const days = [day('2026-06-15'), day('2026-06-16', { done: true, checkedAt: 'x' }), day('2026-06-17')];
+    state.habits = [habit('gym', '2026-06-17', { met: true, mode: 'weekly', days, mark: { start: '2026-06-15', end: '2026-06-17', doneOn: '2026-06-16', met: true } })];
+    mount('2026-06-17');
+    press('gym');
+    fireEvent.click(screen.getByTestId('day-habit-undo'));
+    expect(commands.uncheckHabit).toHaveBeenCalledTimes(1);
+    expect(commands.uncheckHabit).toHaveBeenCalledWith({ habitId: 'gym', occurrenceDate: '2026-06-16' });
+  });
+
+  it('one met by the clock has no check-off to take back, and says so', () => {
+    state.habits = [habit('run', '2026-06-18', { met: true, target: 30, days: [day('2026-06-18', { done: true, minutes: 40 })] })];
+    mount('2026-06-18');
+    press('run');
+    expect(commands.uncheckHabit).not.toHaveBeenCalled();
+    expect(onToast).toHaveBeenCalled();
+  });
+});
+
+describe('AnchorPop — a card opened from inside another', () => {
+  function Nested() {
+    const outer = useRef<HTMLButtonElement>(null);
+    const inner = useRef<HTMLButtonElement>(null);
+    const [a, setA] = useState(true);
+    const [b, setB] = useState(false);
+    return createElement(
+      'div',
+      null,
+      createElement('button', { ref: outer }, 'outer'),
+      a &&
+        createElement(AnchorPop, {
+          anchor: outer, onClose: () => setA(false), label: 'A', testId: 'a',
+          children: [
+            createElement('button', { ref: inner, key: 'i', onClick: () => setB(true) }, 'inner'),
+            b && createElement(AnchorPop, { key: 'b', anchor: inner, onClose: () => setB(false), label: 'B', testId: 'b', children: createElement('button', { 'data-testid': 'in-b' }, 'pick') }),
+          ],
+        }),
+    );
+  }
+
+  it('a press in the inner card keeps both; Escape closes them one at a time; outside closes both', () => {
+    render(createElement(Nested));
+    fireEvent.click(screen.getByText('inner'));
+    fireEvent.pointerDown(screen.getByTestId('in-b'));
+    expect(screen.queryByTestId('a')).toBeTruthy();
+    expect(screen.queryByTestId('b')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('b')).toBeNull();
+    expect(screen.queryByTestId('a')).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId('a')).toBeNull();
+  });
+});

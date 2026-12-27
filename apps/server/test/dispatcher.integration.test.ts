@@ -811,6 +811,61 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     expect(spawn!.table).toBe('nodes');
   });
 
+  describe('plan.* — the Agenda’s saved plans (0033)', () => {
+    const planOf = (id: string, task: string, over: object = {}) => ({
+      id,
+      letter: 'B',
+      name: 'Low energy',
+      dates: ['2027-01-13', '2027-01-14'],
+      slots: [{ task_id: task, block_id: null, starts_at: '2027-01-14T09:00:00.000Z', minutes: 90 }],
+      sort_order: 'a1',
+      ...over,
+    });
+
+    it('saves, changes and deletes a plan, and never touches the calendar', async () => {
+      const ids = await seedTree();
+      const id = randomUUID();
+      const [made] = await results([cmd('plan.create', planOf(id, ids.task))], ids.user);
+      expect(made!.result).toBe('applied');
+      const [row] = await sql`SELECT letter, name, dates, active_on, slots, source_kind FROM agenda_plans WHERE id = ${id}`;
+      expect(row).toMatchObject({ letter: 'B', name: 'Low energy', dates: ['2027-01-13', '2027-01-14'], active_on: [], source_kind: 'user' });
+      expect(row!['slots']).toEqual([{ task_id: ids.task, block_id: null, starts_at: '2027-01-14T09:00:00.000Z', minutes: 90 }]);
+
+      const put = [{ task_id: ids.task, block_id: null, starts_at: '2027-01-14T09:00:00.000Z', minutes: 90, put_at: null }];
+      await results([cmd('plan.update', { id, name: 'Rainy day', active_on: ['2027-01-14'], slots: put })], ids.user);
+      const [after] = await sql`SELECT name, dates, active_on, slots FROM agenda_plans WHERE id = ${id}`;
+      expect(after).toMatchObject({ name: 'Rainy day', dates: ['2027-01-13', '2027-01-14'], active_on: ['2027-01-14'], slots: put });
+
+      await results([cmd('plan.delete', { id })], ids.user);
+      const [gone] = await sql`SELECT deleted_at FROM agenda_plans WHERE id = ${id}`;
+      expect(gone!['deleted_at']).not.toBeNull();
+      expect(await sql`SELECT 1 FROM schedule_blocks WHERE user_id = ${ids.user}`).toHaveLength(0);
+    });
+
+    it('an older change that arrives late does not undo a newer one (LWW per field)', async () => {
+      const ids = await seedTree();
+      const id = randomUUID();
+      await results([cmd('plan.create', planOf(id, ids.task))], ids.user);
+      const older = cmd('plan.update', { id, name: 'Older' });
+      const newer = cmd('plan.update', { id, name: 'Newer' });
+      await results([newer], ids.user);
+      await results([older], ids.user);
+      const [row] = await sql`SELECT name FROM agenda_plans WHERE id = ${id}`;
+      expect(row!['name']).toBe('Newer');
+    });
+
+    it('rejects touching another user’s plan (E_OWNERSHIP), and a replayed create is a noop', async () => {
+      const ids = await seedTree();
+      const id = randomUUID();
+      const create = cmd('plan.create', planOf(id, ids.task));
+      await results([create], ids.user);
+      expect((await results([create], ids.user))[0]!.result).toBe('noop');
+      for (const c of [cmd('plan.update', { id, name: 'hijack' }), cmd('plan.delete', { id })]) {
+        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+      }
+    });
+  });
+
   describe('step.* — task checklist (W3/D4)', () => {
     it('add → toggle → rename → reorder persist through the real pipeline', async () => {
       const ids = await seedTree();

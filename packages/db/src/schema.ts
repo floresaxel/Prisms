@@ -47,6 +47,7 @@ import type {
   JsonObject,
   JsonValue,
   NodeType,
+  PlanSlot,
   ReviewItemType,
   ReviewSeverity,
   ReviewStatus,
@@ -870,6 +871,26 @@ export const push_subscriptions = pgTable(
   ],
 );
 
+/**
+ * A saved plan for the Agenda (migration 0033): another arrangement of a week's
+ * tasks, or of one day's. `slots` holds each task's time in it, `dates` the days it
+ * covers and `active_on` those that follow it now. Never a second schedule: using a
+ * plan moves the real `schedule_blocks` with the ordinary block commands.
+ */
+export const agenda_plans = pgTable(
+  'agenda_plans',
+  {
+    ...baseColumns,
+    letter: text('letter').notNull(),
+    name: text('name').notNull(),
+    dates: jsonb('dates').$type<string[]>().notNull(),
+    active_on: jsonb('active_on').$type<string[]>().notNull().default([]),
+    slots: jsonb('slots').$type<PlanSlot[]>().notNull().default([]),
+    sort_order: text('sort_order').notNull(),
+  },
+  (t) => [index('agenda_plans_user_idx').on(t.user_id).where(sql`${t.deleted_at} IS NULL`)],
+);
+
 /** Every table, keyed by SQL name — used by the seed, tests, and later the server. */
 export const tables = {
   nodes,
@@ -898,6 +919,7 @@ export const tables = {
   task_steps,
   breaks,
   timezone_changes,
+  agenda_plans,
   command_log,
   user_settings,
 } as const;

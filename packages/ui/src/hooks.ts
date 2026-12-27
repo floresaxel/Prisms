@@ -106,6 +106,7 @@ import { clearAllWarmQueryPools, rowsEqual, type WarmQueryPool, type WarmWatchSt
 import { createSqlOverlayStore, type SqlExecutor } from './powersync/overlay-store';
 import { createJournalMonthSubscriptions, type JournalMonthSubscriptions, type StreamSubscriber } from './powersync/streams';
 import { type ProvenanceFields } from './provenance';
+import type { AgendaPlan } from './model/agenda-plans';
 import { useHoldReady } from './readiness';
 import { buildDayMap, type DayMap } from './day-map';
 import { blocksForDay, buildItinerary, loggedMinutesByTask, type ItineraryRow } from './today-itinerary';
@@ -129,6 +130,7 @@ import {
   toTag,
   toTagAnswer,
   toTagPlacement,
+  toAgendaPlan,
   toTaskStep,
   toTimeEntry,
   toUserSettings,
@@ -2074,6 +2076,18 @@ export function useBreaks(): DayLogBreak[] {
         planned_minutes: Number(r['planned_minutes'] ?? 0),
         deleted_at: r['deleted_at'] == null ? null : String(r['deleted_at']),
       })),
+    [rows],
+  );
+}
+
+/** The saved plans of the Agenda (`agenda_plans`, migration 0033), in their order. Overlay-merged. */
+export function useAgendaPlans(): AgendaPlan[] {
+  const rows = useRows('SELECT * FROM agenda_plans WHERE deleted_at IS NULL');
+  return useMemo(
+    () =>
+      rows
+        .map(toAgendaPlan)
+        .sort((a, b) => (a.sortOrder < b.sortOrder ? -1 : a.sortOrder > b.sortOrder ? 1 : a.id < b.id ? -1 : 1)),
     [rows],
   );
 }

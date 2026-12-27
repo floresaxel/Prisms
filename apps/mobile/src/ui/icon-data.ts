@@ -73,6 +73,7 @@ export const ICONS = {
   "unfold": [["path",{"d":"M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16"}]],
   "archive": [["rect",{"x":3,"y":4,"width":18,"height":4,"rx":1}],["path",{"d":"M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"}],["path",{"d":"M10 12h4"}]],
   "swap": [["path",{"d":"m16 3 4 4-4 4"}],["path",{"d":"M20 7H4"}],["path",{"d":"m8 21-4-4 4-4"}],["path",{"d":"M4 17h16"}]],
+  "filter": [["path",{"d":"M4 6h16M7 12h10M10 18h4"}]],
   "ladder": [["path",{"d":"M7 2v20M17 2v20M7 6h10M7 11h10M7 16h10"}]],
   "wand": [["path",{"d":"m4 20 11-11"}],["path",{"d":"m13 7 2-2 2 2-2 2"}],["path",{"d":"M19 3v2M18 4h2M20 11v2M19 12h2M9 3v2M8 4h2"}]],
   "trend": [["path",{"d":"m3 17 6-6 4 4 8-8"}],["path",{"d":"M15 7h6v6"}]],

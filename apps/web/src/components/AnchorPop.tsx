@@ -73,13 +73,17 @@ export function AnchorPop({
   }, []); // only as it opens
 
   useEffect(() => {
+    /** The cards opened from inside this one (they come after it in <body>): what happens there is not outside. */
+    const inner = (): Element[] =>
+      [...document.querySelectorAll('.px-apop')].filter((p) => box.current !== null && (box.current.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     const away = (e: PointerEvent) => {
       const t = e.target as Node;
+      if (inner().some((p) => p.contains(t))) return;
       if (box.current?.contains(t) || anchor.current?.contains(t)) return;
       closeRef.current(false);
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || inner().length > 0) return;
       e.stopPropagation();
       closeRef.current(true);
     };

@@ -170,7 +170,7 @@ test('create → reload → edit → delete (WYSIWYG) with emoji; day Export .md
   // screen's default: the Journal screen opens on the day-reset day, which is
   // the PREVIOUS one between midnight and 4am, while the note above was filed
   // under the Agenda's calendar day. Selecting it is a no-op the rest of the day.
-  await page.getByTestId(`journal-day-${today}`).click();
+  await page.getByTestId(`journal-cal-${today}`).click();
   await expect(page.getByTestId(`journal-${today}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId(`journal-${today}`).getByTestId('journal-rich')).toContainText('Standup notes', {
     timeout: 30_000,
@@ -197,7 +197,7 @@ test('create → reload → edit → delete (WYSIWYG) with emoji; day Export .md
   await page.getByTestId('journal-rich').blur();
   await expect.poll(async () => (await serverDays(page)).length, { timeout: 30_000 }).toBe(1);
   await goto(page, 'journal');
-  await page.getByTestId(`journal-day-${today}`).click(); // the written day, not the screen's default
+  await page.getByTestId(`journal-cal-${today}`).click(); // the written day, not the screen's default
   await page.getByTestId(`journal-${today}`).getByTestId('journal-menu').click();
   await page.getByTestId(`journal-${today}`).getByTestId('journal-delete').click();
   await expect.poll(async () => (await serverDays(page)).length, { timeout: 30_000 }).toBe(0);
@@ -333,8 +333,9 @@ test('standalone Journal screen: lists the current month, opens a note, lazily l
 
   // the current month opens expanded → today's note syncs down and lists. It has no
   // title, so its row is the date alone.
-  await expect(page.getByTestId(`journal-day-${journalToday}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`journal-day-${journalToday}`)).toHaveText(/^\w{3} \d{1,2}$/);
+  await expect(page.getByTestId('journal-today-empty')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('journal-today')).toHaveText(/^Today, \w{3} \d{1,2}$/);
+  await expect(page.getByTestId(`journal-day-${journalToday}`)).toHaveCount(0);
 
   // the past month renders as a header but COLLAPSED — its day is not listed yet.
   await expect(page.getByTestId(`journal-month-${monthA}`)).toBeVisible();
@@ -344,7 +345,7 @@ test('standalone Journal screen: lists the current month, opens a note, lazily l
   // same reason as the past-month assertion below: the switch cross-fades, so a
   // bare `journal-rich` can match the panel being left as well as the one arrived
   // at, and a strict-mode violation is not something the retry can wait out.
-  await page.getByTestId(`journal-day-${journalToday}`).click();
+  await page.getByTestId('journal-today').click();
   await expect(page.getByTestId(`journal-${journalToday}`).getByTestId('journal-rich')).toContainText('standup notes', {
     timeout: 15_000,
   });
@@ -410,7 +411,7 @@ test('Journal: a pinned Today row opens an empty today and brings you back from 
   await expect(page.getByTestId('journal-today-empty')).toHaveCount(0, { timeout: 30_000 });
   await expect(row).not.toContainText('shipped the Today row');
   const title = page.getByTestId(`journal-${journalToday}`).getByTestId('journal-title');
-  await expect(title).toHaveAttribute('placeholder', 'Untitled');
+  await expect(title).toHaveAttribute('placeholder', 'How is today going?');
   await title.fill('Shipping day');
   await title.press('Enter');
   await expect(row).toContainText('Shipping day', { timeout: 30_000 });

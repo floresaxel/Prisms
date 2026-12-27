@@ -1,0 +1,334 @@
+// @vitest-environment jsdom
+/**
+ * The Journal's column and sheet, at the component level:
+ *  - the month calendar (weeks, written days, hours, filter) and how days open;
+ *  - the open note's date line, its way back after a delete, "Make a task";
+ *  - the tag picker, and a locked note's tags;
+ *  - the day log on the sheet: ticking, reopening, sessions in place, their focus.
+ *
+ * `@prisms/ui` data hooks are mocked (no PowerSync runtime); the day-log computation
+ * stays REAL.
+ */
+import { createElement } from 'react';
+
+import { computeDayLog, type DayLogEntries } from '@prisms/core';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+interface Entry {
+  id: string;
+  entry_date: string;
+  title: string;
+  content: string;
+  tags: string[];
+  locked: boolean;
+  deleted_at: null;
+}
+const TODAY = '2026-06-20';
+const node = (id: string, node_type: string, title: string, parent_id: string | null, extra: object = {}) => ({
+  id, node_type, title, parent_id, deleted_at: null, completed_at: null, completion_disposition: null, estimate_minutes: null, attributes: {}, ...extra,
+});
+const state = {
+  notes: [] as Entry[],
+  log: null as DayLogEntries | null,
+  logs: new Map<string, DayLogEntries>(),
+  nodes: [] as ReturnType<typeof node>[],
+  blocked: [] as string[],
+  held: [] as string[],
+};
+const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
+const command = (name: string) => {
+  if (!commandFns.has(name)) commandFns.set(name, vi.fn(async () => (name === 'createActivity' ? 'new-task' : undefined)));
+  return commandFns.get(name)!;
+};
+const commands = new Proxy({} as Record<string, unknown>, { get: (_t, p: string) => command(p) });
+let made: (text: string) => void = () => undefined;
+
+vi.mock('@prisms/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@prisms/ui')>();
+  return {
+    ...actual,
+    useNodeTree: () => ({ byId: new Map(state.nodes.map((n) => [n.id, n])), childrenByParent: new Map() }),
+    useCommands: () => commands,
+    useActivityInbox: () => [],
+    useBlockedTasks: () => state.blocked.map((id) => ({ task: { id } })),
+    useTaskLoggedMinutes: () => new Map([['t1', 30]]),
+    usePrismsData: () => ({ mappedTimeEntries: [] }),
+    useJournalDay: (date: string) => ({ entry: state.notes.find((n) => n.entry_date === date) ?? null, isLoading: false, isSettled: true }),
+    useJournalMonths: (months: string[]) => {
+      state.held = months;
+      return { entries: state.notes, isLoading: false, isSettled: true };
+    },
+    useDayLog: () => state.log,
+    useDayLogsByDate: () => state.logs,
+    useFactContext: () => ({ today: () => TODAY, timezone: 'UTC' }),
+    useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true }),
+  };
+});
+vi.mock('../src/components/RichJournalEditor', async () => {
+  const { createElement: h } = await import('react');
+  return {
+    RichJournalEditor: ({ value, locked, onMakeTask }: { value: string; locked?: boolean; onMakeTask?: (t: string) => void }) => {
+      made = onMakeTask ?? (() => undefined);
+      return h('div', { 'data-testid': 'journal-rich', 'data-locked': String(!!locked) }, value);
+    },
+  };
+});
+vi.mock('../src/components/DayHabits', () => ({ DayHabits: () => null }));
+
+import { monthWeeks } from '../src/components/JournalMonth';
+import { NoteTags } from '../src/components/NoteTags';
+import { dayLabel, longDate, sheetDate, stepMonth } from '../src/journal-dates';
+import { resetJournalFilterForTests } from '../src/journal-filter';
+import { Journal } from '../src/screens/Journal';
+import { installMemoryStorage } from './util/memory-storage';
+
+const store = installMemoryStorage();
+const CTX = { userId: 'u1', deviceId: 'web-1', now: () => `${TODAY}T00:00:00.000Z` };
+const note = (entry_date: string, extra: Partial<Entry> = {}): Entry => ({ id: `id-${entry_date}`, entry_date, title: '', content: `note ${entry_date}`, tags: [], locked: false, deleted_at: null, ...extra });
+const mount = () => render(createElement(Journal, { ctx: CTX }));
+const cal = (d: string) => screen.getByTestId(`journal-cal-${d}`);
+/** The live day's panel (not the one fading out). */
+const openDay = () => [...document.querySelectorAll('.px-note-layer:not([data-note-ghost]) [data-testid^="journal-20"]')].map((n) => n.getAttribute('data-testid')!.replace('journal-', ''))[0];
+
+beforeEach(() => {
+  resetJournalFilterForTests();
+  vi.useFakeTimers({ now: new Date(`${TODAY}T12:00:00Z`), toFake: ['Date'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], blocked: [], held: [] });
+  commandFns.clear();
+  store.clear();
+});
+
+describe('dates', () => {
+  it('lays a month out in whole weeks, starting where the week format says', () => {
+    const iso = monthWeeks('2026-06', 'iso'); // 1 June 2026 is a Monday
+    expect(iso[0]![0]).toBe('2026-06-01');
+    expect(iso.at(-1)!.at(-1)).toBe('2026-07-05');
+    expect(monthWeeks('2026-06', 'us')[0]![0]).toBe('2026-05-31');
+    expect(monthWeeks('2027-02', 'iso')).toHaveLength(4); // starts on a Monday, 28 days
+  });
+
+  it('steps months over the year, and writes days in full', () => {
+    expect(stepMonth('2026-12', 1)).toBe('2027-01');
+    expect(stepMonth('2026-01', -1)).toBe('2025-12');
+    expect(longDate('2026-12-21')).toBe('Monday 21 December');
+    expect(dayLabel('2026-12-21', true)).toBe('Mon 21 Dec');
+    expect(sheetDate('2026-12-21', 'long', '2026-12-21')).toBe('Monday 21 December, today');
+    expect(sheetDate('2025-12-21', 'long', '2026-12-21')).toBe('Sunday 21 December 2025');
+    expect(sheetDate('2026-12-21', 'iso', '2026-12-22')).toBe('2026-12-21'); // a format picked in Settings wins
+  });
+});
+
+describe('the column', () => {
+  it('opens any day from the calendar, written or not, and marks the written ones', () => {
+    state.notes = [note('2026-06-18')];
+    mount();
+    expect(cal('2026-06-18').className).toContain('px-jn-cal-d--has');
+    expect(cal('2026-06-09').className).not.toContain('px-jn-cal-d--has');
+    fireEvent.click(cal('2026-06-09'));
+    expect(openDay()).toBe('2026-06-09');
+    expect(cal('2026-06-09').getAttribute('aria-current')).toBe('date');
+  });
+
+  it('draws a bar under a day by the time clocked on it', () => {
+    const day = (clocked_minutes: number) => ({ v: 2, scheduled: [], clocked: [], completed: [], clocked_minutes }) as DayLogEntries;
+    state.logs = new Map([['2026-06-10', day(150)], ['2026-06-11', day(900)], ['2026-06-12', day(0)]]);
+    mount();
+    expect(cal('2026-06-10').querySelector('u')!.style.width).toBe('9px');
+    expect(cal('2026-06-11').querySelector('u')!.style.width).toBe('18px');
+    expect(cal('2026-06-12').querySelector('u')).toBeNull();
+  });
+
+  it('turning the calendar subscribes that month without opening it in the list', () => {
+    mount();
+    expect(state.held).toEqual(['2026-06']);
+    fireEvent.click(screen.getByTestId('journal-cal-prev'));
+    expect(screen.getByTestId('journal-cal-month').textContent).toBe('May 2026');
+    expect(state.held).toEqual(['2026-06', '2026-05']);
+    expect(screen.getByTestId('journal-month-2026-05').getAttribute('aria-expanded')).toBe('false');
+    expect(openDay()).toBe(TODAY); // looking around does not leave the open day
+  });
+
+  it('lists today once: in its own row, not again under its month', () => {
+    state.notes = [note(TODAY, { title: 'Today’s note' }), note('2026-06-19')];
+    mount();
+    expect(screen.getByTestId('journal-today').textContent).toContain('Today’s note');
+    expect(screen.queryByTestId(`journal-day-${TODAY}`)).toBeNull();
+    expect(screen.getByTestId('journal-month-2026-06').textContent).toContain('2 notes'); // still counted
+  });
+
+  it('a filter fades the days it leaves out; the same choice again turns it off', () => {
+    state.notes = [note('2026-06-18', { tags: ['work'] }), note('2026-06-17')];
+    mount();
+    const pick = () => {
+      fireEvent.click(screen.getByTestId('journal-filter'));
+      fireEvent.click(screen.getByTestId('journal-filter-tag-work'));
+    };
+    pick();
+    expect(screen.getByTestId('journal-filter').textContent).toBe('#work');
+    expect(cal('2026-06-17').className).toContain('px-jn-cal-d--dim');
+    expect(cal('2026-06-18').className).not.toContain('px-jn-cal-d--dim');
+    pick();
+    expect(screen.getByTestId('journal-filter').textContent).toBe('Filter');
+    expect(cal('2026-06-17').className).not.toContain('px-jn-cal-d--dim');
+  });
+});
+
+describe('by tag, filtered to one tag', () => {
+  it('shows that tag\u2019s group alone, not the other tags of its notes', () => {
+    state.notes = [note('2026-06-18', { tags: ['work', 'home'] })];
+    mount();
+    fireEvent.click(screen.getByTestId('journal-view-tag'));
+    expect(screen.getByTestId('journal-group-home')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('journal-filter'));
+    fireEvent.click(screen.getByTestId('journal-filter-tag-work'));
+    expect(screen.getByTestId('journal-group-work')).toBeTruthy();
+    expect(screen.queryByTestId('journal-group-home')).toBeNull();
+  });
+});
+
+describe('the sheet', () => {
+  it('steps by its arrows and by ← →, but not while a field has the focus', () => {
+    mount();
+    expect(screen.queryByTestId('journal-to-today')).toBeNull();
+    fireEvent.click(screen.getByTestId('journal-prev'));
+    expect(openDay()).toBe('2026-06-19');
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(openDay()).toBe('2026-06-18');
+    fireEvent.keyDown(document.querySelector('.px-note-layer:not([data-note-ghost]) [data-testid="journal-title"]')!, { key: 'ArrowLeft' });
+    expect(openDay()).toBe('2026-06-18');
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true }); // the browser's own Back / Forward
+    expect(openDay()).toBe('2026-06-18');
+    fireEvent.click(document.querySelector('.px-note-layer:not([data-note-ghost]) [data-testid="journal-to-today"]')!);
+    expect(openDay()).toBe(TODAY);
+  });
+
+  it('a deleted note can be put back as it was', async () => {
+    state.notes = [note(TODAY, { title: 'Plans', content: 'write', tags: ['work'], locked: true })];
+    mount();
+    fireEvent.click(screen.getByTestId('journal-menu'));
+    fireEvent.click(screen.getByTestId('journal-delete'));
+    expect(command('deleteJournal')).toHaveBeenCalledWith(`id-${TODAY}`);
+    fireEvent.click(screen.getByTestId('journal-toast-undo'));
+    await waitFor(() => expect(command('setJournalLocked')).toHaveBeenCalled());
+    const id = (command('writeJournal').mock.calls[0]![0] as { existingId: string }).existingId;
+    expect(id).not.toBe(`id-${TODAY}`);
+    expect(command('writeJournal')).toHaveBeenCalledWith({ existingId: id, entryDate: TODAY, content: 'write' });
+    expect(command('setJournalTitle')).toHaveBeenCalledWith(id, 'Plans');
+    expect(command('setJournalTags')).toHaveBeenCalledWith(id, ['work']);
+    expect(command('setJournalLocked')).toHaveBeenCalledWith(id, true);
+  });
+
+  it('a locked note says so where the tools were, and opens again from there', () => {
+    state.notes = [note(TODAY, { locked: true })];
+    mount();
+    expect(screen.getByTestId('journal-rich').dataset['locked']).toBe('true');
+    fireEvent.click(screen.getByTestId('journal-unlock'));
+    expect(command('setJournalLocked')).toHaveBeenCalledWith(`id-${TODAY}`, false);
+  });
+
+  it('makes an unassigned task from a line, with an undo; with no line it says what to do', async () => {
+    mount();
+    act(() => made(''));
+    expect(screen.getByTestId('journal-toast').textContent).toContain('Put the cursor on a line first');
+    expect(command('createActivity')).not.toHaveBeenCalled();
+    await act(async () => made('Send the beta list'));
+    expect(command('createActivity')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Send the beta list' }));
+    fireEvent.click(screen.getByTestId('journal-toast-undo'));
+    expect(command('softDelete')).toHaveBeenCalledWith('new-task');
+  });
+});
+
+describe('the tag picker', () => {
+  const setup = (props: Partial<Parameters<typeof NoteTags>[0]> = {}) => {
+    const onChange = vi.fn();
+    render(createElement(NoteTags, { tags: ['work'], readOnly: false, onChange, picker: true, suggestions: ['health', 'work', 'home'], ...props }));
+    return onChange;
+  };
+
+  it('offers the tags of other notes, narrows as you type, and names a new one last', () => {
+    const onChange = setup();
+    const input = screen.getByTestId('journal-tag-input');
+    expect(screen.queryByTestId('journal-tagpick')).toBeNull();
+    fireEvent.focus(input);
+    expect([...screen.getByTestId('journal-tagpick').children].map((n) => n.textContent)).toEqual(['#health', '#home']); // not "work": it has it
+    fireEvent.change(input, { target: { value: 'ho' } });
+    expect([...screen.getByTestId('journal-tagpick').children].map((n) => n.textContent)).toEqual(['#home', 'New tag #ho']);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith(['work', 'home']);
+  });
+
+  it('a locked note’s tags filter the journal', () => {
+    const onTag = vi.fn();
+    setup({ readOnly: true, onTag });
+    fireEvent.click(screen.getByTestId('journal-tagfilter-work'));
+    expect(onTag).toHaveBeenCalledWith('work');
+  });
+});
+
+describe('the day log on the sheet', () => {
+  const nodes = [
+    node('v1', 'vision', 'Health', null),
+    node('p1', 'project', 'Marathon', 'v1'),
+    node('t1', 'task', 'Long run', 'p1', { estimate_minutes: 60 }),
+    node('t2', 'task', 'Stretch', 'p1', { completed_at: `${TODAY}T10:00:00.000Z`, completion_disposition: 'completed' }),
+    node('t3', 'task', 'Race', 'p1'),
+  ];
+  const block = (id: string, task_id: string, h: number) => ({ id, task_id, status: 'committed', starts_at: `${TODAY}T0${h}:00:00.000Z`, ends_at: `${TODAY}T0${h}:30:00.000Z`, superseded_at: null, deleted_at: null });
+  const load = () => {
+    state.nodes = nodes;
+    state.blocked = ['t3'];
+    state.log = computeDayLog({
+      date: TODAY,
+      nodes: nodes as never,
+      blocks: [block('b1', 't1', 7), block('b2', 't2', 8), block('b3', 't3', 9)] as never,
+      timeEntries: [{ id: 'e1', task_id: 't1', started_at: `${TODAY}T07:00:00.000Z`, ended_at: `${TODAY}T08:00:00.000Z`, deleted_at: null }] as never,
+      dayResetHour: 0,
+      timezone: 'UTC',
+    });
+    mount();
+  };
+
+  it('ticks a scheduled task into its block, reopens a done one, and holds back a blocked one', () => {
+    load();
+    fireEvent.click(screen.getByTestId('daylog-check-b1'));
+    expect(command('checkOff')).toHaveBeenCalledWith('t1', { completedInBlockId: 'b1' });
+    fireEvent.click(screen.getByTestId('daylog-check-b2'));
+    expect(command('uncheck')).toHaveBeenCalledWith('t2');
+    expect((screen.getByTestId('daylog-check-b3') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('swaps tasks for sessions in place, and a session’s length sets its focus', () => {
+    load();
+    expect(screen.getByTestId('daylog-clock-task-t1')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    expect(screen.queryByTestId('daylog-clock-task-t1')).toBeNull();
+    expect(screen.queryByTestId('daylog-clock-popup')).toBeNull();
+    fireEvent.click(screen.getByTestId('daylog-focus-e1'));
+    expect(screen.getByTestId('daylog-focus-set-0.5').textContent).toContain('counts 30m');
+    fireEvent.click(screen.getByTestId('daylog-focus-set-0.5'));
+    expect(command('review')).toHaveBeenCalledWith({ entryId: 'e1', focusFactor: 0.5, completedSession: false });
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    expect(screen.getByTestId('daylog-clock-task-t1')).toBeTruthy();
+  });
+
+  it('deleting a session asks first', () => {
+    load();
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    fireEvent.click(screen.getByTestId('daylog-focus-e1'));
+    fireEvent.click(screen.getByTestId('daylog-session-delete'));
+    expect(command('deleteEntry')).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('daylog-session-delete-confirm'));
+    expect(command('deleteEntry')).toHaveBeenCalledWith('e1');
+  });
+
+  it('says when a day holds nothing', () => {
+    mount();
+    expect(screen.getByTestId('daylog-empty').textContent).toBe('Nothing recorded for this day.');
+  });
+});

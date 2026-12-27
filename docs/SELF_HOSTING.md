@@ -156,6 +156,12 @@ change, but the bootstrap stream's explicit `user_settings` column list in
 `packages/db/sync-streams.yaml` now names `reserved_hours`: **restart PowerSync** after this
 upgrade lands so it picks up the new query, or the setting saves but never reaches other devices.
 
+**Agenda plans (migration 0033).** Saved plans for the Agenda (another arrangement of a week or a
+day) live in a new `agenda_plans` table, synced always-on through the `active` tier, tombstones in
+`history`. Its migration (`packages/db/migrations/0033_agenda_plans.sql`) **also changes the
+publication** — `ALTER PUBLICATION powersync ADD TABLE agenda_plans` — so after this upgrade lands,
+**restart PowerSync**, or a plan saved on one device never reaches the others.
+
 **Journal day log (migration 0012).** The generated "Day log" footer adds **no
 table**, so — unlike 0010 and 0011 — its migration
 (`packages/db/migrations/0012_journal_day_log.sql`) makes **no publication

@@ -44,6 +44,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useCommands: () => commands,
     useJournalDay: () => ({ entry: state.entry, isLoading: state.loading, isSettled: state.settled }),
     useJournalMonths: () => ({ entries: state.months, isLoading: false, isSettled: true }),
+    useAgendaPlans: () => [],
     useAgenda: () => ({
       input: { tasks: [], committed: [], windows: [], timezone: 'UTC', horizon: { from: 0, to: 0 }, mode: 'greedy' },
       tasksById: new Map(),

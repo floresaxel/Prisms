@@ -6,6 +6,9 @@
 import {
   LEGACY_HLC,
   normalizeJournalTags,
+  planActiveSchema,
+  planDatesSchema,
+  planSlotsSchema,
   reservedHoursSchema,
   type AutomationRule,
   type BlockerRule,
@@ -32,6 +35,8 @@ import {
   type TimeEntry,
   type UserSettings,
 } from '@prisms/core';
+
+import type { AgendaPlan } from '../model/agenda-plans';
 
 const json = <T>(value: unknown, fallback: T): T => {
   if (typeof value !== 'string' || value.length === 0) return fallback;
@@ -98,6 +103,20 @@ export const toTaskStep = (r: Row): TaskStep => ({
   updated_at: String(r['updated_at'] ?? ''),
   deleted_at: str(r['deleted_at']),
   ...syncFields(r),
+});
+
+/** A list stored as JSON, or empty when it is absent or damaged. */
+const listOf = <T>(schema: { safeParse: (v: unknown) => { success: boolean; data?: T[] } }, v: unknown): T[] =>
+  schema.safeParse(typeof v === 'string' ? json(v, []) : v).data ?? [];
+
+export const toAgendaPlan = (r: Row): AgendaPlan => ({
+  id: String(r['id']),
+  letter: String(r['letter'] ?? 'A'),
+  name: String(r['name'] ?? ''),
+  dates: listOf(planDatesSchema, r['dates']),
+  activeOn: listOf(planActiveSchema, r['active_on']),
+  slots: listOf(planSlotsSchema, r['slots']),
+  sortOrder: String(r['sort_order'] ?? ''),
 });
 
 export const toEdge = (r: Row): Edge => ({

@@ -677,6 +677,48 @@ export const timezoneChangeSchema = z.strictObject({
 });
 export type TimezoneChange = z.infer<typeof timezoneChangeSchema>;
 
+// --- AGENDA PLANS (migration 0033) ----------------------------------------------------------------
+
+/**
+ * One task's time in a saved plan. `block_id` is the block it was copied from
+ * (null once that block is gone, or for a task the plan adds). `put_at` is where
+ * using the plan last put the task, which can differ from the saved time when that
+ * time had passed; null when there was no room for it, absent when the plan was
+ * never used. It tells a time the user changed on the calendar from one the plan
+ * itself moved.
+ */
+export const planSlotSchema = z.strictObject({
+  task_id: uuidSchema,
+  block_id: uuidSchema.nullable(),
+  starts_at: isoDateTimeSchema,
+  minutes: z.number().int().min(1).max(1440),
+  put_at: isoDateTimeSchema.nullable().optional(),
+});
+export type PlanSlot = z.infer<typeof planSlotSchema>;
+
+export const planLetterSchema = z.string().regex(/^[A-Z]$/, 'a plan is lettered A to Z');
+export const planNameSchema = z.string().trim().min(1).max(60);
+export const planDatesSchema = z.array(isoDateSchema).min(1).max(14);
+export const planActiveSchema = z.array(isoDateSchema).max(14);
+export const planSlotsSchema = z.array(planSlotSchema).max(400);
+
+/**
+ * A saved plan for the Agenda: another arrangement of the tasks of a week, or of
+ * one of its days. The blocks on the calendar stay the only schedule there is;
+ * using a plan moves them with the ordinary block commands. `dates` are the days
+ * the plan covers, `active_on` those of them that follow it now.
+ */
+export const agendaPlanSchema = z.strictObject({
+  ...baseRow,
+  letter: planLetterSchema,
+  name: planNameSchema,
+  dates: planDatesSchema,
+  active_on: planActiveSchema,
+  slots: planSlotsSchema,
+  sort_order: z.string(),
+});
+export type AgendaPlanRow = z.infer<typeof agendaPlanSchema>;
+
 // --- REGISTRY -------------------------------------------------------------------------------------
 
 /** Every §6.0 table, keyed by SQL table name (s03 asserts Drizzle parity against this). */

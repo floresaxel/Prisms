@@ -228,6 +228,23 @@ const breaks = new Table({
   deleted_at: column.text,
 });
 
+/** A saved plan for the Agenda (migration 0033). Always-on synced (the `active`
+ *  tier). `dates`, `active_on` and `slots` are JSON text here. */
+const agenda_plans = new Table({
+  user_id: column.text,
+  letter: column.text,
+  name: column.text,
+  dates: column.text,
+  active_on: column.text,
+  slots: column.text,
+  sort_order: column.text,
+  // stamped by the server; lets the overlay see its own write arrive (`reconcileConfirmed`)
+  last_modified_by_command_id: column.text,
+  created_at: column.text,
+  updated_at: column.text,
+  deleted_at: column.text,
+});
+
 /** A change of the account's timezone (migration 0021). Always-on synced (the
  *  `active` tier); the journal day log reads them. Written once by `timezone.change`. */
 const timezone_changes = new Table({
@@ -411,6 +428,7 @@ const syncedTables = {
   task_steps,
   breaks,
   timezone_changes,
+  agenda_plans,
   decision_boards,
   decision_criteria,
   decision_scores,

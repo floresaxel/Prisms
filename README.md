@@ -219,15 +219,18 @@ struggling targets and offers one-click adjustments.
 ### Journal — one markdown note per day, half written for you
 
 One CommonMark note per day in a TipTap WYSIWYG editor with working checkboxes,
-editable titles, `#tag` chips, and a synced read-only edit lock. Browse **By
-date** (with week headers and a sticky Today shortcut) or **By tag**, filter by
-vision or project, and export individual `.md` notes or a complete server-side
+editable titles, `#tag` chips, and a synced read-only edit lock. A month calendar
+(written days in bold, a bar for the hours clocked) opens any day; the list reads
+**By date** (with week headers and a pinned Today row) or **By tag**, and one
+filter narrows it by tag, vision and project. Turn a line of the note into a task
+with **Make a task**, and export individual `.md` notes or a complete server-side
 `.zip` archive.
 
-Each day carries a live-derived **Day log** footer — computed at render time and
-never stored in note text — showing scheduled items, collapsed **Clocked**
-totals beside a 24-hour timeline bar (plus an **All logs** modal with edited
-`*` restores and timezone changes), breaks, and completed tasks. Months load
+Each day carries a live-derived **Day log** — computed at render time and never
+stored in note text — showing the day's habits, scheduled tasks to tick, collapsed
+**Clocked** totals beside a 24-hour timeline bar (**All logs** lists every session,
+with its focus, edited `*` restores and timezone changes), breaks, and completed
+tasks. Months load
 lazily via a parameterized sync stream, so years of journaling never weigh down
 cold starts.
 

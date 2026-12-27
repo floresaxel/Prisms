@@ -167,6 +167,21 @@ describe('NoteSwap height animation', () => {
     expect(wrap.classList.contains('px-note-swap--anim')).toBe(false);
   });
 
+  it('takes the new height at once when told not to glide', () => {
+    const calls = installAnimateMock();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const h = this.querySelector('.px-note-layer:not([data-note-ghost]) [data-testid="day-2026-08-05"]') ? 420 : 180;
+      return { top: 0, left: 0, right: 300, bottom: h, width: 300, height: h, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const still = (day: string) => createElement(NoteSwap, { swapKey: day, glide: false }, createElement(Day, { key: day, day }));
+
+    const { container, rerender } = render(still('2026-08-05'));
+    act(() => { rerender(still('2026-08-06')); });
+    expect(calls).toHaveLength(0);
+    // the day on its way out is cut at the card's new edge
+    expect(container.querySelector('.px-note-swap')!.classList.contains('px-note-swap--clip')).toBe(true);
+  });
+
   it('skips height animation when prefers-reduced-motion: reduce is active', () => {
     const calls = installAnimateMock();
     const prevMatchMedia = window.matchMedia;

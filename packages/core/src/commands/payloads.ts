@@ -19,6 +19,11 @@ import {
   focusFactorSchema,
   MAX_TITLE_LENGTH,
   nodeTypeSchema,
+  planActiveSchema,
+  planDatesSchema,
+  planLetterSchema,
+  planNameSchema,
+  planSlotsSchema,
   streakModeSchema,
   tagAnswerValueSchema,
   timezoneChangeCauseSchema,
@@ -496,6 +501,30 @@ export const stepToggleSchema = z.strictObject({ id: uuidSchema, done: z.boolean
 export const stepReorderSchema = z.strictObject({ id: uuidSchema, sort_order: sortOrderSchema });
 export const stepRemoveSchema = idOnly; // step row id
 
+// --- agenda plans (another arrangement of a week or a day, 0033) -------------
+// Saving a plan never touches the calendar: using one is a handful of ordinary
+// block commands, plus `active_on` here to say which days follow it.
+export const planCreateSchema = z.strictObject({
+  id: uuidSchema,
+  letter: planLetterSchema,
+  name: planNameSchema,
+  dates: planDatesSchema,
+  active_on: planActiveSchema.optional(),
+  slots: planSlotsSchema,
+  sort_order: sortOrderSchema,
+});
+export const planUpdateSchema = z
+  .strictObject({
+    id: uuidSchema,
+    name: planNameSchema.optional(),
+    dates: planDatesSchema.optional(),
+    active_on: planActiveSchema.optional(),
+    slots: planSlotsSchema.optional(),
+    sort_order: sortOrderSchema.optional(),
+  })
+  .refine((p) => Object.keys(p).length > 1, { message: 'plan.update requires at least one field' });
+export const planDeleteSchema = idOnly;
+
 // --- automation & blocker rules ---------------------------------------------
 
 export const ruleCreateSchema = z.strictObject({
@@ -649,6 +678,9 @@ export const COMMAND_SCHEMAS = {
   'step.toggle': stepToggleSchema,
   'step.reorder': stepReorderSchema,
   'step.remove': stepRemoveSchema,
+  'plan.create': planCreateSchema,
+  'plan.update': planUpdateSchema,
+  'plan.delete': planDeleteSchema,
   'rule.create': ruleCreateSchema,
   'rule.update': ruleUpdateSchema,
   'rule.toggle': ruleToggleSchema,

@@ -370,7 +370,9 @@ function Shell({
       brandHref="/"
       // the roadmap is a canvas: the board runs edge to edge under the top bar (the
       // sidebar is wherever the pin keeps it, as on every screen)
-      bleed={route === '/roadmap'}
+      // the journal is a sheet in a frame, and scrolls inside itself
+      bleed={route === '/roadmap' || route === '/journal'}
+      frame={route === '/journal'}
       active={navRoute}
       onNavigate={navigate}
       breadcrumb={crumbFor(navRoute, terms)}

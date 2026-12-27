@@ -9,15 +9,17 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { asEpochMillis, type Instant, type IsoDate } from '@prisms/core';
-import { Ic, Modal, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
+import type { IsoDate } from '@prisms/core';
+import { Ic, Modal, useCommands, useHabitsHydrated, type CommandContext } from '@prisms/ui';
 
 import { HabitCard, useHabitClock, type CardActions } from '../components/HabitCard';
 import { HabitComposer, KIND_ICON, TEMPLATES, type ComposerOpen, type CreateHabitInput } from '../components/HabitComposer';
 import { HabitMap } from '../components/HabitMap';
 import { Delta, Flame, HabitPent, KIND_LABEL, Sparkline } from '../components/HabitMarks';
 import { HabitSheet } from '../components/HabitSheet';
+import { habitSheetSwap } from '../components/habitSheetSwap';
 import { PageActions, PageHead } from '../components/PageHead';
+import { useBoardNow } from '../components/useBoardNow';
 import { dayLabel, useCheckedLine } from '../components/useCheckedAt';
 import { mapWeeksFor, useHabitBoard, type BoardEntry } from '../components/useHabitBoard';
 import { VisionMark } from '../components/VisionMark';
@@ -26,31 +28,6 @@ import { attention, BOARD_RANGES, hm, PERIOD_NOUN, rruleFor, type Attention, typ
 type Filter = 'all' | 'todo' | 'done';
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
 const PER: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
-
-/** Ticks every minute, every 15 s while a timer runs (a card fills as it goes). */
-function useNow(): Instant {
-  const { mappedTimeEntries } = usePrismsData();
-  const running = useMemo(() => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null), [mappedTimeEntries]);
-  const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
-  useEffect(() => {
-    const tick = () => setNow(asEpochMillis(Date.now()));
-    if (running) {
-      tick();
-      const t = setInterval(tick, 15_000);
-      return () => clearInterval(t);
-    }
-    let interval: ReturnType<typeof setInterval> | undefined;
-    const first = setTimeout(() => {
-      tick();
-      interval = setInterval(tick, 60_000);
-    }, 60_000 - (Date.now() % 60_000) + 50);
-    return () => {
-      clearTimeout(first);
-      if (interval !== undefined) clearInterval(interval);
-    };
-  }, [running]);
-  return now;
-}
 
 /**
  * A card whose height follows its content's with a glide (the CSS transition on its
@@ -92,7 +69,7 @@ function GlideCard({ className, innerClassName, testId, children }: { className:
 }
 
 export function Habits({ ctx }: { ctx: CommandContext }) {
-  const now = useNow();
+  const now = useBoardNow();
   const [range, setRange] = useState<BoardRange>('4w');
   const { today, entries, summary, totalMinutesByDay } = useHabitBoard(now, range);
   const hydrated = useHabitsHydrated();
@@ -106,7 +83,10 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   const [composer, setComposer] = useState<ComposerOpen | null>(null);
   const [newMenu, setNewMenu] = useState(false);
   const newRef = useRef<HTMLSpanElement>(null);
-  const mainRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  /** The sheet as laid out: it follows `selId` through habitSheetSwap, which glides the page. */
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetGoal = useRef(false);
 
   const pick = entries.find((e) => e.id === pickId) ?? null;
   const sel = entries.find((e) => e.id === selId) ?? null;
@@ -133,12 +113,21 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selId]);
-  // the opened card stays in view once the sheet has taken its room
+  // open or close the sheet; the opened card stays in view, as part of the same movement
+  const selKey = sel?.id ?? null;
   useEffect(() => {
-    if (!selId) return;
-    const t = window.setTimeout(() => mainRef.current?.querySelector(`[data-testid="habit-card-${selId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 340);
-    return () => window.clearTimeout(t);
-  }, [selId]);
+    const show = (behavior: ScrollBehavior) => {
+      if (selKey) bodyRef.current?.querySelector(`[data-testid="habit-card-${selKey}"]`)?.scrollIntoView({ block: 'nearest', behavior });
+    };
+    const goal = selKey !== null;
+    if (goal === sheetGoal.current) {
+      show('smooth'); // another habit in the open sheet
+      return;
+    }
+    sheetGoal.current = goal;
+    // out of React's commit: the swap flushes its own
+    queueMicrotask(() => habitSheetSwap(bodyRef.current, () => setSheetOpen(goal), () => show('instant')));
+  }, [selKey]);
   useEffect(() => {
     if (!newMenu) return;
     const away = (ev: PointerEvent) => {
@@ -217,7 +206,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   const timeTotal = summary.byHabit.reduce((s, x) => s + x.minutes, 0) || 1;
 
   return (
-    <section className={`px-hb${sel ? ' px-hb--sheet' : ''}`}>
+    <section className={`px-hb${sheetOpen ? ' px-hb--sheet' : ''}`}>
       <PageHead>
         <h1>Habits &amp; Skills</h1>
         <span className="px-page-sub" data-testid="habit-summary">
@@ -262,8 +251,8 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
         </PageActions>
       </PageHead>
 
-      <div className="px-hb-body">
-        <div className="px-hb-main" ref={mainRef}>
+      <div className="px-hb-body" ref={bodyRef}>
+        <div className="px-hb-main">
           {entries.length === 0 ? (
             hydrated ? (
               <div className="px-hb-empty" data-testid="habits-empty">
