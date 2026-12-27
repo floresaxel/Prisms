@@ -1,7 +1,7 @@
 /**
  * Agenda (§12.2, §10 client mode): a day rail on the LEFT and one calendar sheet
- * beside it, running to the foot of the page. Day · 4 days · Week · Month pick
- * what the sheet shows; the arrows page through them (4 days: from today, four
+ * beside it, running to the foot of the page. Day · Next 4 · Week · Month pick
+ * what the sheet shows; the arrows page through them (Next 4: from today, four
  * at a time).
  *
  * The rail (components/AgendaRail.tsx) is the selected day — today unless a day
@@ -1223,7 +1223,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const today0 = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
   /**
    * The first day a grid page shows: the day itself (Day), today and the three
-   * after it (4 days), or the first day of the week (Week, by the Settings week
+   * after it (Next 4), or the first day of the week (Week, by the Settings week
    * format) — paged by what is shown. A
    * window too narrow for the whole week shows fewer days, from today.
    */
@@ -1367,7 +1367,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return () => document.removeEventListener('mousedown', onDown);
   }, [covering]);
   /**
-   * Switch to `next` (Day · 4 days · Week · Month). Pages are view-sized, so the
+   * Switch to `next` (Day · Next 4 · Week · Month). Pages are view-sized, so the
    * old offset means something else: it lands on `toPage` of the new view —
    * today's page unless told otherwise (a double-clicked day opens the Day view
    * ON that day). Between the grid views the columns grow and shrink
@@ -1431,11 +1431,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const railDay = selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
 
   /**
-   * 4 days always opens on today and the three after it, the rail back on
+   * Next 4 always opens on today and the three after it, the rail back on
    * today, and the motion goes there the way the sheet moves anyway. Days that
    * hold today grow and shrink into the four in place. Days that leave today
    * out (another day, another week) first slide to today as the Today button
-   * does, then grow into the four. A 4 days page elsewhere just slides back.
+   * does, then grow into the four. A Next 4 page elsewhere just slides back.
    */
   const openFourDays = () => {
     setSelectedDay(null);
@@ -2604,7 +2604,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   /**
    * The page a view would show `date` on: what Day · Week · Month open at.
-   * 4 days always opens on today and the three after it, whatever day is picked.
+   * Next 4 always opens on today and the three after it, whatever day is picked.
    */
   const pageFor = (v: AgendaView, date: string): number => {
     if (v === 'day') return daysBetween(todayDate, date);
@@ -2679,7 +2679,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 data-testid={`view-${o.value}`}
                 aria-pressed={pickedView === o.value}
                 // opens on the day the rail is showing, and the rail stays on it
-                // (4 days: on today, see openFourDays)
+                // (Next 4: on today, see openFourDays)
                 onClick={() => {
                   if (o.value === '4day') {
                     openFourDays();
