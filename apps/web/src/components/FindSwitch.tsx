@@ -1,13 +1,12 @@
 /**
- * The rocker switch in Tasks' capture bar between capturing (off) and searching (on). One
- * half is pressed in; the other stands up and wears the icon, so it is the half to press
- * next. The icon is one drawing, a magnifier when off and a to-do list when on, that
- * crosses over and turns from one into the other as the rocker tips: the lens shrinks into
- * the middle row's bullet, the handle swings flat into that row's line, and the rows above
- * and below open out of it (theme.css `.px-findsw`). The pressed-in half shows a ghost of
- * the icon not in use.
+ * The switch in Tasks' capture bar between capturing (off) and searching (on). It looks like
+ * the app's segmented controls, with icons for words: the pill sits on what the bar does now,
+ * a to-do list while capturing and a magnifier while searching, beside a ghost of the other.
+ * The solid icon is one drawing that rides on the pill and turns from one into the other as
+ * it slides: the middle row's bullet grows into the lens, that row's line swings down into the
+ * handle, and the rows above and below fold into it (theme.css `.px-findsw`).
  *
- * Both ends match the shared `search` and `list` icons. The lens and handle are a unit
+ * Both ends match the shared `list` and `search` icons. The lens and handle are a unit
  * circle and a unit line, placed by transforms, so `non-scaling-stroke` keeps their
  * stroke even as they stretch.
  */
