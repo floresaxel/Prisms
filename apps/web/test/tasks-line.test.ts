@@ -217,6 +217,21 @@ describe('the days beside a task', () => {
     expect(screen.getByTestId('task-day-pop')).toBeTruthy();
   });
 
+  it('the calendar Later opens waits for its mark: a scroll before the date is in does not close it', () => {
+    const undated = { ...task, due_date: null };
+    const { rerender } = show({ days: true, task: undated });
+    fireEvent.click(day('later'));
+    fireEvent.scroll(document); // the mark it hangs from is not drawn yet
+    expect(screen.getByTestId('task-day-pop')).toBeTruthy();
+    rerender(createElement('ul', null, createElement(TaskLine, propsOf({ days: true, task: { ...task, due_date: '2027-01-04' } }))));
+    fireEvent.scroll(document);
+    expect(screen.getByTestId('task-day-pop')).toBeTruthy();
+    // once it hangs from the mark, it goes when the mark leaves the window
+    vi.spyOn(screen.getByTestId('task-mark-task-1'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, window.innerHeight + 50, 60, 23));
+    fireEvent.scroll(document);
+    expect(screen.queryByTestId('task-day-pop')).toBeNull();
+  });
+
   it('adds up each day over the list, and picks one', () => {
     const pick = vi.fn();
     const tasks = [task, { ...task, id: 'b', estimate_minutes: 60 }, { ...task, id: 'c', due_date: '2026-12-01', estimate_minutes: 30 }, { ...task, id: 'd', due_date: null }];

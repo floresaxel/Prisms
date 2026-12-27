@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent 
 
 import type { Node } from '@prisms/core';
 
+import { ignoreReleaseClick } from '../release-click';
+
 const START_PX = 5;
 const EDGE_PX = 64;
 const MAX_STEP = 14;
@@ -96,18 +98,12 @@ export function useRowDrag(onDrop: (task: Node, projectId: string) => void): (e:
       document.documentElement.classList.remove('px-tl-dragging');
       abort.current = null;
     };
-    const end = (keep: boolean) => {
+    const end = (keep: boolean, held = false) => {
       const was = ghost !== null;
       const to = over?.dataset.dropProject;
       stop();
       if (!was) return;
-      // the release also fires a click, which would open the row
-      const swallow = (c: MouseEvent) => {
-        c.preventDefault();
-        c.stopPropagation();
-      };
-      window.addEventListener('click', swallow, { capture: true, once: true });
-      window.setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 60);
+      ignoreReleaseClick(held); // it would open the row
       if (keep && to) drop.current(task, to);
     };
     const up = () => end(true);
@@ -116,7 +112,7 @@ export function useRowDrag(onDrop: (task: Node, projectId: string) => void): (e:
       if (k.key !== 'Escape' || !ghost) return;
       k.preventDefault();
       k.stopPropagation();
-      end(false);
+      end(false, true);
     };
     abort.current = stop;
     window.addEventListener('pointermove', move);

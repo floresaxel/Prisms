@@ -14,6 +14,7 @@ import type { IsoDate, Node } from '@prisms/core';
 import type { RunningTimer } from '@prisms/ui';
 
 import { formatDueDate, useDueDateFormatPref } from '../due-date-format';
+import { ignoreReleaseClick } from '../release-click';
 import { dateOfDay, DAY_KEYS, dayHead, dayKeyOf, daysLate, shortMinutes, type DayKey } from '../tasks-page';
 import { RunningClock } from './RunningClock';
 import { DayPop } from './TaskPlanPops';
@@ -40,7 +41,6 @@ export const TaskDayTrack = memo(function TaskDayTrack({ task, todayDate, timer,
   const [picking, setPicking] = useState(false);
   /** Where the mark was when the task was given another day: it slides from there. */
   const from = useRef<number | null>(null);
-  const dragged = useRef(false);
   const settle = useRef(0);
   const cleanup = useRef<(() => void) | null>(null);
 
@@ -99,11 +99,10 @@ export const TaskDayTrack = memo(function TaskDayTrack({ task, todayDate, timer,
       delete el.dataset.held;
       el.removeAttribute('data-off');
     };
-    const end = (keep: boolean) => {
+    const end = (keep: boolean, held = false) => {
       stop();
       if (!moved) return;
-      dragged.current = true; // the click this release fires is not a press on the mark
-      window.setTimeout(() => { dragged.current = false; }, 0);
+      ignoreReleaseClick(held); // it is not a press on the mark, or on the row
       const to = over?.key ?? null;
       light(null);
       if (!keep || (!off && to === key && to !== 'later')) {
@@ -121,7 +120,7 @@ export const TaskDayTrack = memo(function TaskDayTrack({ task, todayDate, timer,
       if (k.key !== 'Escape') return;
       k.preventDefault();
       k.stopPropagation();
-      end(false);
+      end(false, true);
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
@@ -158,7 +157,6 @@ export const TaskDayTrack = memo(function TaskDayTrack({ task, todayDate, timer,
             title={k === key ? 'Drag to another day, or click to change' : `Plan for ${k === 0 ? 'today' : k === 'later' ? 'later' : dayHead(k, todayDate)}`}
             onClick={(e) => {
               e.stopPropagation();
-              if (dragged.current) return;
               if (k === key) setPicking((p) => !p);
               else plan(k);
             }}

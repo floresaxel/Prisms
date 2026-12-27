@@ -155,8 +155,9 @@ test('Date draws the days beside each task: press one, drag the mark, drag it of
   await page.mouse.up();
   await expect(day(id.loose, 5).getByTestId(`task-mark-${id.loose}`)).toBeVisible();
 
-  // off the days: no date
+  // off the days: no date (and letting go after that Escape was not a press on the row)
   const at = await centre(mark(id.loose));
+  await expect(page.getByTestId(`task-open-${id.loose}`)).toHaveCount(0);
   await drag(page, at, { x: at.x - 500, y: at.y });
   await page.mouse.up();
   await expect(mark(id.loose)).toHaveCount(0);
@@ -201,6 +202,17 @@ test('a long project shows its first few; a row drags onto another project; a ca
   expect(await kitchen.evaluate((ul) => ul.scrollHeight - ul.clientHeight)).toBeLessThanOrEqual(1);
   await page.getByTestId(`tasks-more-${id.p1}`).click();
   await expect(rows).toHaveCount(5);
+
+  // Escape puts a carried row back, and letting go of the button after that is not a press on it
+  const title = await centre(page.getByTestId(`title-${id.soon}`));
+  await drag(page, title, { x: title.x + 60, y: title.y });
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(0);
+  await page.waitForTimeout(150); // people let go a moment later
+  await page.mouse.up();
+  await centre(page.getByTestId(`title-${id.soon}`));
+  await expect(page.getByTestId(`task-open-${id.soon}`)).toHaveCount(0);
 
   // drag, taken by its title
   await drag(page, await centre(page.getByTestId(`title-${id.soon}`)), await centre(garden));

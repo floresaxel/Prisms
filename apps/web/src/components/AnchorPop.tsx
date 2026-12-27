@@ -35,6 +35,8 @@ export function AnchorPop({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  /** It has hung from its anchor: until then the anchor may simply not be drawn yet. */
+  const placed = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -44,6 +46,7 @@ export function AnchorPop({
     if (!a) return false;
     const r = a.getBoundingClientRect();
     if (r.bottom < 0 || r.top > window.innerHeight) return false;
+    placed.current = true;
     const w = Math.min(width, window.innerWidth - 16);
     const h = box.current?.offsetHeight ?? 0;
     let top = r.bottom + 6;
@@ -82,7 +85,7 @@ export function AnchorPop({
     };
     const follow = (e: Event) => {
       if (e.type === 'scroll' && box.current?.contains(e.target as Node)) return;
-      if (!placeRef.current()) closeRef.current(false);
+      if (!placeRef.current() && placed.current) closeRef.current(false);
     };
     document.addEventListener('pointerdown', away, true);
     window.addEventListener('keydown', esc, true);
