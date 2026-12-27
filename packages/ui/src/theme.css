@@ -645,6 +645,25 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* the names keep their own size as they glide (the two are drawn alike), so no stretch */
 .px-vt-unfold::view-transition-old(.px-ag-w),
 .px-vt-unfold::view-transition-new(.px-ag-w) { block-size: 100%; inline-size: auto; }
+/* The Habits sheet opening or closing (apps/web/src/components/habitSheetSwap.ts):
+   the board is laid out once and its parts glide from their old boxes to their new
+   ones, the sheet sliding beside them at the same pace. Nothing is stretched: each
+   picture keeps its own size and the gliding box, drawn as the card it stands for,
+   shows more or less of it. The rest of the page stays live. */
+:root.px-vt-habit, .px-vt-habit .px-sidebar { view-transition-name: none; }
+.px-vt-habit::view-transition { clip-path: var(--px-habit-clip, none); pointer-events: none; }
+.px-vt-habit::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
+.px-vt-habit::view-transition-group(.px-hb-box) { overflow: clip; border-radius: 10px; background: var(--px-surface); outline: 1px solid var(--px-border); outline-offset: -1px; }
+.px-vt-habit::view-transition-group(.px-hb-part) { overflow: clip; }
+.px-vt-habit::view-transition-old(*),
+.px-vt-habit::view-transition-new(*) { inline-size: auto; block-size: auto; animation-duration: 200ms; }
+@keyframes px-hb-sheet-in { from { transform: translateX(456px); } }
+@keyframes px-hb-sheet-out { to { transform: translateX(480px); } }
+.px-vt-habit::view-transition-new(px-hb-sheet):only-child { animation: px-hb-sheet-in 340ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.px-vt-habit::view-transition-old(px-hb-sheet):only-child { animation: px-hb-sheet-out 340ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+/* what eases by itself on the board is already at its end: only the glide moves */
+.px-vt-habit .px-hb-cons-card { height: auto !important; transition: none !important; }
+.px-vt-habit :is(.px-hr-cell, .px-hr-days, .px-hr-days > span, .px-hr-months, .px-hr-months > span, .px-hr-grid, .px-hr-col) { transition: none !important; }
 /* no View Transitions: the incoming view unfolds alone */
 .px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 .px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px; outline: 1px solid #e7eaf0; outline-offset: -1px; }
@@ -3708,13 +3727,13 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-lt-rtot { text-align: right; font-variant-numeric: tabular-nums; color: var(--px-text-dim); }
 @media (max-width: 760px) { .px-lt { grid-template-columns: 1fr; } .px-lt-day { border-right: none; border-bottom: 1px solid var(--px-border); } }
 /* habits & skills — the scoreboard: numbers first, then the habits as cards; a habit
-   opens in a sheet that takes its room from the page (its width eases open and the
-   board reflows), never a scroll bar — the sheet's edges fade instead */
+   opens in a sheet that takes its room from the page (laid out once, then glided to:
+   habitSheetSwap.ts), never a scroll bar — the sheet's edges fade instead */
 .px-hb-body { display: flex; align-items: flex-start; min-width: 0; }
 .px-hb-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
 /* From its place under the top bar to 14px above the window's bottom; the negative
    bottom margin keeps it inside the page's padding, so a short page never scrolls for it. */
-.px-hb-sheet { position: sticky; top: 12px; flex: none; width: 0; margin-left: 0; height: calc(100dvh - 42px - 20px - 14px); margin-bottom: -26px; overflow: clip; transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1), margin-left 320ms cubic-bezier(0.4, 0, 0.2, 1); }
+.px-hb-sheet { position: sticky; top: 12px; flex: none; width: 0; margin-left: 0; height: calc(100dvh - 42px - 20px - 14px); margin-bottom: -26px; overflow: clip; }
 .px-hb--sheet .px-hb-sheet { width: 440px; margin-left: 16px; }
 .px-hb-sheet-in { width: 440px; height: 100%; display: flex; flex-direction: column; overflow: clip; }
 .px-hb-sheet-scroll {
@@ -4007,7 +4026,6 @@ button.px-hb-hk:disabled { cursor: default; }
   .px-hb-kinds { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
   .px-hb-kind-ring { width: 100%; height: calc((100% - 16px) / 3); transform: translateY(calc((100% + 8px) * var(--at))); }
 }
-@media (prefers-reduced-motion: reduce) { .px-hb-sheet { transition: none; } }
 /* the consistency card grows and shrinks: its height glides to its content's (set by
    GlideCard), the map's cells, gaps and labels ease to their new size */
 .px-hb-cons-card { box-sizing: content-box; overflow: clip; }
