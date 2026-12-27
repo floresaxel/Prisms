@@ -399,9 +399,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    its content rides on its lower edge (column, flex-end; what is above the edge
    is clipped), so the tab slides down rather than unrolling. */
 /* The tab's height and bottom corner, shared with its flare. Its content is a line on the
-   tab's lower edge: at 36px that line's middle is the 42px bar's, so the timer's text is
-   level with the title and the clock. */
-.px-timer-wrap { --px-tab-h: 36px; --px-tab-line: 28.5px; --px-tab-br: 14px; }
+   tab's lower edge, so the height sets where the text sits: at 33px, 3px above the title's
+   and the clock's line (36px would be level with them; 30px sat too high). */
+.px-timer-wrap { --px-tab-h: 33px; --px-tab-line: 28.5px; --px-tab-br: 14px; }
 .px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 var(--px-tab-br) var(--px-tab-br); font-size: 13px; color: #fff; height: var(--px-tab-h); }
 .px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: var(--px-tab-line); box-sizing: border-box; padding: 0 4px 0 12px; }
 .px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
@@ -453,7 +453,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    curvature is zero where each meets a straight edge AND where the flare hands over
    to the corner: each side is one smooth S, with no joins to show. The flare hangs from
    the shape's top and the corner from its bottom, with a straight side between them. The
-   shape stays 36px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
+   shape stays 33px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
    slides down out of the bar's edge (the wrap clips what is above it) and slides
    back up on the way out. The points sample each quintic at 20 steps. The placement's 28px gap
    keeps the flare clear of the bar's other content. */

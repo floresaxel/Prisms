@@ -194,7 +194,7 @@ const header = (page: Page) =>
     };
   });
 
-test('the timer tab’s text is on the bar’s centre line, and the Journal keeps the bar of the other tabs', async ({ page }) => {
+test('the timer tab’s text sits just above the bar’s centre line, and the Journal keeps the bar of the other tabs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Bar User');
@@ -225,7 +225,7 @@ test('the timer tab’s text is on the bar’s centre line, and the Journal keep
   await expect.poll(async () => { const was = other; other = await header(page); return JSON.stringify(was) === JSON.stringify(other); }).toBe(true);
 
   expect(other.tab[1]).toBe(0); // out of the top edge…
-  expect(other.textOff).toBe(0); // …with its text level with the clock
+  expect(other.textOff).toBe(-3); // …with its text a little above the clock's line
 
   await goto(page, 'journal');
   await expect(page.locator('.px-topbar h1')).toHaveText('Journal');
