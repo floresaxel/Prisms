@@ -115,24 +115,25 @@ test('a scheduled + completed task shows in both sections; unchecking removes it
 
   await openToday(page);
   await expect(footer(page)).toBeVisible({ timeout: 30_000 });
-  // Scheduled: the box is filled (done) and the block's local time range renders.
+  // Scheduled: its mark is ticked (done) and the block's local time range renders.
   const scheduled = page.getByTestId('daylog-scheduled');
   await expect(scheduled).toContainText('Write the release notes 🚀');
   await expect(scheduled).toContainText('11:00–12:30'); // the block's local range, as seeded
-  await expect(scheduled.locator('.px-daylog-box--on')).toHaveCount(1);
+  const mark = page.getByTestId(`daylog-check-${block}`);
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
   // Completed: the same task, marked planned (no "unplanned" chip).
   const completed = page.getByTestId('daylog-completed');
   await expect(completed).toContainText('12:20');
   await expect(completed.getByTestId('daylog-unplanned')).toHaveCount(0);
 
-  // The footer is NOT EDITABLE: nothing in it can be typed into, and the only thing
-  // to click is a task's name — which opens that task's details card.
+  // The log is computed, not stored: nothing in it can be typed into. What can be
+  // pressed acts on the task itself — tick or reopen it, or open its details card.
   expect(await footer(page).evaluate((el) => el.querySelectorAll('input,textarea,select,a,[contenteditable]').length)).toBe(0);
   expect(
     await footer(page).evaluate((el) =>
       [...el.querySelectorAll('button,[tabindex]')].map((b) => b.getAttribute('data-testid') ?? b.outerHTML.slice(0, 60)),
     ),
-  ).toEqual([`daylog-sched-open-${block}`]);
+  ).toEqual([`daylog-check-${block}`, `daylog-sched-open-${block}`, `daylog-reopen-${task}`, `daylog-done-open-${task}`]);
   await page.getByTestId(`daylog-sched-open-${block}`).click();
   await expect(page.getByTestId('td-title')).toHaveValue('Write the release notes 🚀');
   await page.getByTestId('td-done').click();
@@ -142,8 +143,13 @@ test('a scheduled + completed task shows in both sections; unchecking removes it
   // feature: the log is a snapshot of current facts, never history.
   await upload(page, [cmd('node.uncheck', { id: task })]);
   await expect(page.getByTestId('daylog-completed')).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByTestId('daylog-scheduled').locator('.px-daylog-box--on')).toHaveCount(0);
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('daylog-scheduled')).toContainText('Write the release notes 🚀');
+
+  // …and ticking it here completes the task, on the server too.
+  await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('daylog-completed')).toContainText('Write the release notes 🚀');
 });
 
 test('offline: a completion updates the footer instantly, and NO day-log rows exist locally', async ({ page, context }) => {

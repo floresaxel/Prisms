@@ -6,6 +6,9 @@
  * chip. Enter or a comma commits what you typed; Backspace on an empty field
  * removes the last chip. `readOnly` (a locked note) keeps the chips and drops the
  * controls, so a locked note still shows how it is filed.
+ *
+ * On the Journal screen (`picker`) the field opens a list of the tags used on other
+ * notes, and a locked note's tags are buttons that filter the journal (`onTag`).
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -22,14 +25,23 @@ export function NoteTags({
   readOnly,
   onChange,
   suggestions = [],
+  picker = false,
+  onTag,
 }: {
   tags: readonly string[];
   readOnly: boolean;
   onChange: (next: string[]) => void | Promise<unknown>;
   /** Tags used on other notes, offered as completions. */
   suggestions?: readonly string[];
+  /** Offer them in a list of the app's own under the field, with "New tag" last. */
+  picker?: boolean;
+  /** What pressing a read-only note's tag does. */
+  onTag?: (tag: string) => void;
 }) {
   const [draft, setDraft] = useState('');
+  /** The picker's list: open while the field has focus, with the option the arrows are on (-1: the field). */
+  const [picking, setPicking] = useState(false);
+  const [at, setAt] = useState(-1);
   /**
    * The list the user has ASKED for but the row has not caught up to yet, or null.
    *
@@ -69,15 +81,32 @@ export function NoteTags({
     if (next.length !== tags.length) apply(next);
   }
 
+  // a label in the picker, so a press on its icon reaches the field
+  const Field = picker ? 'label' : 'span';
   if (readOnly && tags.length === 0) return null;
   const offered = suggestions.filter((s) => !tags.includes(s));
+  const typed = normalizeJournalTag(draft);
+  const hits = picker ? offered.filter((s) => typed === null || s.includes(typed)).slice(0, 8) : [];
+  const options = typed !== null && !hits.includes(typed) && !tags.includes(typed) ? [...hits, typed] : hits;
+  const take = (tag: string) => {
+    commit(tag);
+    setAt(-1);
+  };
 
   return (
     <div className="px-jn-tags" data-testid="journal-tags" aria-label="note tags">
       {tags.map((t) => (
         <span key={t} className="px-jn-tag" data-testid={`journal-tag-${t}`}>
-          <span aria-hidden="true">#</span>
-          {t}
+          {readOnly && onTag ? (
+            <button type="button" className="px-jn-tag-f" data-testid={`journal-tagfilter-${t}`} title="Show days with this tag" onClick={() => onTag(t)}>
+              #{t}
+            </button>
+          ) : (
+            <>
+              <span aria-hidden="true">#</span>
+              {t}
+            </>
+          )}
           {!readOnly && (
             <button
               type="button"
@@ -92,38 +121,70 @@ export function NoteTags({
         </span>
       ))}
       {!readOnly && !full && (
-        <>
+        <Field className={picker ? 'px-jn-tag-add' : undefined}>
+          {picker && <Ic name="tag" />}
           <input
             className="px-jn-tag-input"
             data-testid="journal-tag-input"
             aria-label="add a tag"
-            placeholder={tags.length === 0 ? 'Add tag' : '+ tag'}
+            placeholder={picker ? 'Tag' : tags.length === 0 ? 'Add tag' : '+ tag'}
             maxLength={MAX_JOURNAL_TAG_LENGTH + 1}
-            list="px-jn-tag-suggestions"
+            list={picker ? undefined : 'px-jn-tag-suggestions'}
+            {...(picker && { role: 'combobox', 'aria-expanded': picking && options.length > 0, 'aria-controls': 'px-jn-tag-picker', autoComplete: 'off' })}
             value={draft}
+            onFocus={() => setPicking(true)}
             onChange={(e) => {
+              setAt(-1);
               // a comma ends a tag as you type it
               if (e.target.value.includes(',')) commit(e.target.value);
               else setDraft(e.target.value);
             }}
-            onBlur={() => commit(draft)}
+            onBlur={() => {
+              setPicking(false);
+              commit(draft);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                commit(draft);
+                take(options[at] ?? draft);
+              } else if (picker && options.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault();
+                setAt((i) => (e.key === 'ArrowDown' ? (i + 1) % options.length : i <= 0 ? options.length - 1 : i - 1));
               } else if (e.key === 'Backspace' && draft === '' && tags.length > 0) {
                 apply(tags.slice(0, -1));
               } else if (e.key === 'Escape') {
                 setDraft('');
+                if (picker) e.currentTarget.blur();
               }
             }}
           />
-          <datalist id="px-jn-tag-suggestions">
-            {offered.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-        </>
+          {!picker && (
+            <datalist id="px-jn-tag-suggestions">
+              {offered.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          )}
+          {picker && picking && options.length > 0 && (
+            <div className="px-jn-tagpick" id="px-jn-tag-picker" role="listbox" aria-label="Tags" data-testid="journal-tagpick">
+              {options.map((s, i) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={i === at}
+                  className="px-jn-opt"
+                  data-testid={`journal-tagpick-${s}`}
+                  onMouseDown={(e) => e.preventDefault()} // the field keeps the focus, for the next tag
+                  onClick={() => take(s)}
+                >
+                  <span>{hits.includes(s) ? `#${s}` : `New tag #${s}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Field>
       )}
     </div>
   );

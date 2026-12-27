@@ -9,8 +9,8 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { asEpochMillis, type Instant, type IsoDate } from '@prisms/core';
-import { Ic, Modal, useCommands, useHabitsHydrated, usePrismsData, type CommandContext } from '@prisms/ui';
+import type { IsoDate } from '@prisms/core';
+import { Ic, Modal, useCommands, useHabitsHydrated, type CommandContext } from '@prisms/ui';
 
 import { HabitCard, useHabitClock, type CardActions } from '../components/HabitCard';
 import { HabitComposer, KIND_ICON, TEMPLATES, type ComposerOpen, type CreateHabitInput } from '../components/HabitComposer';
@@ -18,6 +18,7 @@ import { HabitMap } from '../components/HabitMap';
 import { Delta, Flame, HabitPent, KIND_LABEL, Sparkline } from '../components/HabitMarks';
 import { HabitSheet } from '../components/HabitSheet';
 import { PageActions, PageHead } from '../components/PageHead';
+import { useBoardNow } from '../components/useBoardNow';
 import { dayLabel, useCheckedLine } from '../components/useCheckedAt';
 import { mapWeeksFor, useHabitBoard, type BoardEntry } from '../components/useHabitBoard';
 import { VisionMark } from '../components/VisionMark';
@@ -26,31 +27,6 @@ import { attention, BOARD_RANGES, hm, PERIOD_NOUN, rruleFor, type Attention, typ
 type Filter = 'all' | 'todo' | 'done';
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
 const PER: Record<string, string> = { day: 'a day', week: 'a week', month: 'a month', quarter: 'a quarter', year: 'a year' };
-
-/** Ticks every minute, every 15 s while a timer runs (a card fills as it goes). */
-function useNow(): Instant {
-  const { mappedTimeEntries } = usePrismsData();
-  const running = useMemo(() => mappedTimeEntries.some((e) => e.ended_at === null && e.deleted_at === null), [mappedTimeEntries]);
-  const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
-  useEffect(() => {
-    const tick = () => setNow(asEpochMillis(Date.now()));
-    if (running) {
-      tick();
-      const t = setInterval(tick, 15_000);
-      return () => clearInterval(t);
-    }
-    let interval: ReturnType<typeof setInterval> | undefined;
-    const first = setTimeout(() => {
-      tick();
-      interval = setInterval(tick, 60_000);
-    }, 60_000 - (Date.now() % 60_000) + 50);
-    return () => {
-      clearTimeout(first);
-      if (interval !== undefined) clearInterval(interval);
-    };
-  }, [running]);
-  return now;
-}
 
 /**
  * A card whose height follows its content's with a glide (the CSS transition on its
@@ -92,7 +68,7 @@ function GlideCard({ className, innerClassName, testId, children }: { className:
 }
 
 export function Habits({ ctx }: { ctx: CommandContext }) {
-  const now = useNow();
+  const now = useBoardNow();
   const [range, setRange] = useState<BoardRange>('4w');
   const { today, entries, summary, totalMinutesByDay } = useHabitBoard(now, range);
   const hydrated = useHabitsHydrated();

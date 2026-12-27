@@ -1,47 +1,63 @@
 /**
- * Journal (web redesign W6) — a standalone month browser around the existing
- * day-note editor. The month list is LAZY: a month subscribes its rows only
- * when expanded (the ref-counted `useJournalMonths` manager, shared with the
- * Agenda's day panel), so years of journaling never weigh down sync — collapsed
- * months show no note count precisely because they were never pulled. The
- * current month opens expanded; picking any day loads it in the `DayJournalPanel`
- * editor. The .zip archive download lives only in Settings › Data & portability
- * (server-sourced: every month, even ones never synced to this device).
+ * Journal: a column to find a day by, and the open day's sheet.
  *
- * Two ways to read the list — BY DATE (months, newest first) or BY TAG (one group
- * per tag, a note listed under each tag it carries) — and a filter on tag, project
- * and vision. The project / vision filter narrows to days whose generated day log
- * touches that project or vision (clocked time, scheduled or completed work), and
- * is the same filter the day-log footer under an open note uses.
+ * The column is a month calendar (JournalMonth), one Filter button, and the notes —
+ * BY DATE (months, newest first) or BY TAG (one group per tag, a note listed under
+ * each tag it carries). The sheet is the day's note and its log (DayJournalPanel with
+ * `sheet`). Each scrolls on its own, inside the frame the Layout draws for this
+ * screen. In a narrow window the column folds into a calendar button in the top bar.
  *
- * Reading by tag needs every month's notes, so that mode holds the last
- * MONTHS_SHOWN months' subscriptions while it is open; by-date mode still only
- * holds the months you have expanded.
+ * The month list is LAZY: a month subscribes its rows only while it is expanded or on
+ * the calendar (the ref-counted `useJournalMonths` manager, shared with the Agenda's
+ * day panel), so years of journaling never weigh down sync. Reading by tag needs every
+ * month's notes, so that mode holds the last MONTHS_SHOWN months while it is open.
+ *
+ * The filter is on tag, project and vision together. The project / vision part keeps
+ * days whose generated day log touches that project or vision (clocked time, scheduled
+ * or completed work), and narrows the open day's log too.
+ *
+ * ← and → step a day while no field has the focus. The .zip archive download lives only
+ * in Settings › Data & portability (server-sourced: every month, even ones never synced
+ * to this device).
  */
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { asEpochMillis, dayLogRefs, filterDayLog, type DayLogRef, type Instant, type JournalEntry } from '@prisms/core';
+import { addDays, ancestorsOf, asEpochMillis, dayLogRefs, filterDayLog, initialSortOrder, MAX_TITLE_LENGTH, sortOrderBetween, type DayLogRef, type Instant, type JournalEntry } from '@prisms/core';
 import {
   Ic,
   isJournalContentEmpty,
+  useActivityInbox,
+  useCommands,
   useDayLogsByDate,
   useFactContext,
   useJournalMonths,
+  useNodeTree,
   type CommandContext,
 } from '@prisms/ui';
-import { PageHead } from '../components/PageHead';
+import { PageActions, PageHead } from '../components/PageHead';
 
 import { prefersReducedMotion } from '../agenda-motion';
-import { DayJournalPanel } from '../components/DayJournal';
+import { AnchorPop } from '../components/AnchorPop';
+import { DayJournalPanel, type JournalSheet } from '../components/DayJournal';
+import { Fading } from '../components/Fading';
+import { GlassToast, type GlassToastAction } from '../components/GlassToast';
+import { JournalFilterMenu } from '../components/JournalFilterMenu';
+import { JournalMonth } from '../components/JournalMonth';
 import { NoteSwap } from '../components/NoteSwap';
 import { useTabSwap } from '../components/tabSwap';
+import { useScrollFade } from '../components/useScrollFade';
+import { dayLabel, monthLabel, stepMonth } from '../journal-dates';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
-import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 import { tr } from '../terms';
-import { Select } from '../components/Select';
+import { useVisionHex } from '../vision-colour';
+import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 
 const MONTHS_SHOWN = 12;
-const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+/** How long the lists' fades are, and how long a toast stays. */
+const FADE_PX = 40;
+const TOAST_MS = 4500;
+/** Below this the column folds into the top bar's calendar button. */
+const NARROW = '(max-width: 760px)';
 const MONTH_ANIM_MS = 194;
 const MONTH_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
@@ -72,16 +88,6 @@ function monthsBack(fromMonth: string, count: number): string[] {
   return out;
 }
 
-/** 'YYYY-MM' → 'July 2026' (parsed as UTC so the label never drifts a day). */
-function monthLabel(month: string): string {
-  return new Date(`${month}-01T00:00:00Z`).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-}
-
-/** 'YYYY-MM-DD' → 'Sun 5'. */
-function dayLabel(date: string): string {
-  return `${DAY_LABEL[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${Number(date.slice(8))}`;
-}
-
 /** A stored row counts as a note on its own when it has text or a title. */
 const isNoteRow = (e: JournalEntry): boolean => !isJournalContentEmpty(e.content) || e.title.trim() !== '';
 
@@ -102,7 +108,7 @@ interface JournalItem {
 const titleOf = (entry: JournalEntry | null): string => entry?.title.trim() ?? '';
 
 /** A day's row in either list: date, title, and the note's tags as quiet chips. */
-function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boolean; onSelect: () => void }) {
+function DayRow({ item, selected, withMonth = false, onSelect }: { item: JournalItem; selected: boolean; withMonth?: boolean; onSelect: () => void }) {
   const { date, entry } = item;
   const tags = entry?.tags ?? [];
   const title = titleOf(entry);
@@ -113,12 +119,12 @@ function DayRow({ item, selected, onSelect }: { item: JournalItem; selected: boo
       aria-current={selected}
       onClick={onSelect}
     >
-      <span className="px-jn-d-date">{dayLabel(date)}</span>
+      <span className="px-jn-d-date">{dayLabel(date, withMonth)}</span>
       {title && <span className="px-jn-d-title">{title}</span>}
       {tags.length > 0 && (
         <span className="px-jn-d-tags" data-testid={`journal-day-tags-${date}`}>
           {tags.map((t) => (
-            <span key={t} className="px-jn-d-tag">#{t}</span>
+            <span key={t}>#{t}</span>
           ))}
         </span>
       )}
@@ -155,7 +161,7 @@ function TodayRow({
         title={`Open today (${date})`}
         onClick={onSelect}
       >
-        <span className="px-jn-d-date">Today · {dayLabel(date)}</span>
+        <span className="px-jn-d-date">Today, {dayLabel(date)}</span>
         {title && <span className="px-jn-d-title">{title}</span>}
         {!entry && !active && (
           <span className="px-jn-d-title px-jn-today-empty" data-testid="journal-today-empty">No note yet</span>
@@ -163,7 +169,7 @@ function TodayRow({
         {entry && entry.tags.length > 0 && (
           <span className="px-jn-d-tags">
             {entry.tags.map((t) => (
-              <span key={t} className="px-jn-d-tag">#{t}</span>
+              <span key={t}>#{t}</span>
             ))}
           </span>
         )}
@@ -176,6 +182,7 @@ function MonthSection({
   month,
   isOpen,
   days,
+  pinned,
   selectedDay,
   filterOn,
   weekFormat,
@@ -185,12 +192,15 @@ function MonthSection({
   month: string;
   isOpen: boolean;
   days: JournalItem[];
+  /** Today, which has its own row at the top of the list: counted here, not listed twice. */
+  pinned: string;
   selectedDay: string;
   filterOn: boolean;
   weekFormat: WeekFormat;
   onToggle: () => void;
   onSelectDay: (date: string) => void;
 }) {
+  const rows = useMemo(() => days.filter((d) => d.date !== pinned), [days, pinned]);
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const daysRef = useRef<HTMLDivElement | null>(null);
   const animRef = useRef<Animation | null>(null);
@@ -330,16 +340,16 @@ function MonthSection({
       >
         <Ic name="chevd" className="px-ic px-jn-mh-chev" />
         <span className="px-jn-mh-label">{monthLabel(month)}</span>
-        {isOpen && <span className="px-tag px-tag--grey">{days.length} note{days.length === 1 ? '' : 's'}</span>}
+        {isOpen && <span className="px-jn-mh-n">{days.length} note{days.length === 1 ? '' : 's'}</span>}
       </button>
       {isOpen && (
         <div ref={daysRef} className="px-jn-days">
           {days.length === 0 && (
             <p className="px-muted px-jn-empty">{filterOn ? 'No notes match these filters.' : 'No notes this month.'}</p>
           )}
-          {days.map((e, i) => {
+          {rows.map((e, i) => {
             const cur = weekNumberOf(e.date, weekFormat);
-            const prev = i > 0 ? weekNumberOf(days[i - 1]!.date, weekFormat) : null;
+            const prev = i > 0 ? weekNumberOf(rows[i - 1]!.date, weekFormat) : null;
             const showWeek = cur.week > 0 && (!prev || prev.year !== cur.year || prev.week !== cur.week);
             return (
               <Fragment key={e.date}>
@@ -358,6 +368,23 @@ function MonthSection({
   );
 }
 
+function useNarrow(): boolean {
+  const query = useMemo(() => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null), []);
+  const [narrow, setNarrow] = useState(query?.matches ?? false);
+  useEffect(() => {
+    if (!query) return;
+    const on = () => setNarrow(query.matches);
+    query.addEventListener('change', on);
+    return () => query.removeEventListener('change', on);
+  }, [query]);
+  return narrow;
+}
+
+/** Keys that belong to something else: a field, a dialog, a menu. */
+const keysTaken = (target: EventTarget | null): boolean =>
+  (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="listbox"], [role="menu"]') !== null)) ||
+  document.querySelector('.px-scrim, .px-apop, .px-menu-pop') !== null;
+
 export function Journal({ ctx }: { ctx: CommandContext }) {
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
   const fc = useFactContext();
@@ -367,6 +394,8 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const monthList = useMemo(() => monthsBack(curMonth, MONTHS_SHOWN), [curMonth]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([curMonth]));
   const [selectedDay, setSelectedDay] = useState<string>(today);
+  /** The month the calendar shows: it follows the open day, and its arrows move it alone. */
+  const [calMonth, setCalMonth] = useState(curMonth);
   const [view, setViewState] = useState<View>('date');
   // The note list blurs out and back in when the grouping changes (tabSwap.ts).
   const [listRef, swapList] = useTabSwap();
@@ -374,14 +403,17 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     if (v !== view) swapList(() => setViewState(v));
   };
   const { filter, patch, clear } = useJournalFilter();
+  const narrow = useNarrow();
+  const findRef = useRef<HTMLButtonElement>(null);
+  const [finding, setFinding] = useState(false);
   const weekFormat = useWeekFormatPref();
 
   // By date holds only the expanded months (lazy); by tag needs them all. The
   // current month is always held, so the Today row can show today's note even
   // while that month is collapsed (it is the month the app is already syncing).
   const heldMonths = useMemo(
-    () => (view === 'tag' ? monthList : [...new Set([...expanded, curMonth])]),
-    [view, monthList, expanded, curMonth],
+    () => [...new Set([...(view === 'tag' ? monthList : expanded), curMonth, calMonth])],
+    [view, monthList, expanded, curMonth, calMonth],
   );
   const { entries } = useJournalMonths(heldMonths);
   const todayNote = useMemo(
@@ -459,6 +491,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     for (const n of visible) {
       const tags = n.entry?.tags ?? [];
       for (const t of tags.length > 0 ? tags : [UNTAGGED]) {
+        if (filter.tag !== null && t !== filter.tag) continue; // filtered to one tag: just its group
         let list = groups.get(t);
         if (!list) { list = []; groups.set(t, list); }
         list.push(n);
@@ -466,7 +499,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     }
     for (const list of groups.values()) list.sort((a, b) => (a.date < b.date ? 1 : -1));
     return [...groups.entries()].sort(([a], [b]) => (a === UNTAGGED ? 1 : b === UNTAGGED ? -1 : a.localeCompare(b)));
-  }, [visible]);
+  }, [visible, filter.tag]);
 
   function toggle(month: string) {
     setExpanded((prev) => {
@@ -477,94 +510,133 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     });
   }
 
-  /** Back to today: open its note and make sure its month is expanded in the list. */
-  function goToday() {
-    setSelectedDay(today);
-    setExpanded((prev) => (prev.has(curMonth) ? prev : new Set(prev).add(curMonth)));
-  }
+  /** Open a day, from anywhere: the calendar turns to its month and the list opens it. */
+  const openDay = useCallback((date: string) => {
+    const month = date.slice(0, 7);
+    setSelectedDay(date);
+    setCalMonth(month);
+    setExpanded((prev) => (prev.has(month) ? prev : new Set(prev).add(month)));
+    setFinding(false);
+  }, []);
+
+  // the open day's row stays in view when the day was picked somewhere else
+  const columnRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    columnRef.current?.querySelector('.px-jn-d--sel')?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedDay]);
+
+  // each day starts at the top of its sheet
+  const sheetHost = useRef<HTMLDivElement>(null);
+  const sheetRef = useScrollFade<HTMLDivElement>(FADE_PX, sheetHost);
+  useLayoutEffect(() => {
+    if (sheetRef.current) sheetRef.current.scrollTop = 0;
+  }, [selectedDay, sheetRef]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || keysTaken(e.target)) return;
+      e.preventDefault();
+      openDay(addDays(selectedDay, e.key === 'ArrowLeft' ? -1 : 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedDay, openDay]);
+
+  // ── what just happened, with a way back where there is one ──
+  const [toast, setToast] = useState<{ message: ReactNode; action?: GlassToastAction } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showToast = useCallback((message: ReactNode, undo?: () => void) => {
+    clearTimeout(toastTimer.current);
+    const hide = () => {
+      clearTimeout(toastTimer.current);
+      setToast(null);
+    };
+    setToast({ message, action: undo && { label: 'Undo', testId: 'journal-toast-undo', onClick: () => { hide(); undo(); } } });
+    toastTimer.current = setTimeout(hide, TOAST_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  // ── a line of the note, as an unassigned task ──
+  const commands = useCommands(ctx);
+  const activities = useActivityInbox();
+  const makeRef = useRef({ commands, last: activities.at(-1)?.sort_order ?? null });
+  makeRef.current = { commands, last: activities.at(-1)?.sort_order ?? null };
+  const makeTask = useCallback(
+    (text: string) => {
+      const title = text.slice(0, MAX_TITLE_LENGTH).trim();
+      if (title === '') return showToast('Put the cursor on a line first');
+      const { commands: run, last } = makeRef.current;
+      void run
+        .createActivity({ title, sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null) })
+        .then((id) => showToast(tr('Added to your unassigned tasks'), () => void run.softDelete(id)));
+    },
+    [showToast],
+  );
 
   const filterOn = isJournalFilterActive(filter);
-  const pickRef = (list: DayLogRef[], id: string): DayLogRef | null => list.find((r) => r.id === id) ?? null;
+  const written = useMemo(() => new Set(entries.filter(isNoteRow).map((e) => e.entry_date as string)), [entries]);
+  const fits = useMemo(() => (filterOn ? new Set(visible.map((v) => v.date)) : null), [filterOn, visible]);
+  const minutesOf = useCallback((d: string) => dayLogs.get(d)?.clocked_minutes ?? 0, [dayLogs]);
+  const turnMonth = useCallback((n: 1 | -1) => setCalMonth((m) => stepMonth(m, n)), []);
+  const visionHex = useVisionHex();
+  const tree = useNodeTree();
+  const hexOfProject = (id: string) => (tree.byId.has(id) ? visionHex(ancestorsOf(tree, id).find((a) => a.node_type === 'vision')?.id) : null);
 
-  return (
-    <section className="px-journal-view">
-      <PageHead>
-        <h1>Journal</h1>
-      </PageHead>
+  const suggestions = useMemo(() => tagCounts.map(([t]) => t), [tagCounts]);
+  const patchRef = useRef(patch);
+  patchRef.current = patch;
+  const tagOn = useRef(filter.tag);
+  tagOn.current = filter.tag;
+  const sheet = useMemo<JournalSheet>(
+    () => ({
+      suggestions,
+      onDay: openDay,
+      onTag: (t) => patchRef.current({ tag: tagOn.current === t ? null : t }),
+      onToast: showToast,
+      onMakeTask: makeTask,
+    }),
+    [suggestions, openDay, showToast, makeTask],
+  );
 
+  const column = (
+    <div className="px-jn-col" ref={columnRef}>
+      <JournalMonth
+        month={calMonth}
+        selected={selectedDay}
+        today={today}
+        weekFormat={weekFormat}
+        written={written}
+        minutesOf={minutesOf}
+        fits={fits}
+        onMonth={turnMonth}
+        onPick={openDay}
+      />
       <div className="px-jn-bar" data-testid="journal-bar" role="toolbar" aria-label="Journal view and filters">
-        <div className="px-seg" role="group" aria-label="Group notes by">
-          <button
-            className={`px-seg-btn${view === 'date' ? ' px-seg-btn--on' : ''}`}
-            data-testid="journal-view-date"
-            aria-pressed={view === 'date'}
-            onClick={() => setView('date')}
-          >
-            By date
-          </button>
-          <button
-            className={`px-seg-btn${view === 'tag' ? ' px-seg-btn--on' : ''}`}
-            data-testid="journal-view-tag"
-            aria-pressed={view === 'tag'}
-            onClick={() => setView('tag')}
-          >
-            By tag
-          </button>
+        <div className="px-jn-seg" role="group" aria-label="Group notes by">
+          <button type="button" data-testid="journal-view-date" aria-pressed={view === 'date'} onClick={() => setView('date')}>By date</button>
+          <button type="button" data-testid="journal-view-tag" aria-pressed={view === 'tag'} onClick={() => setView('tag')}>By tag</button>
         </div>
-        <Select
-          className="px-select px-jn-sel"
-          data-testid="journal-filter-tag"
-          aria-label="filter by tag"
-          value={filter.tag ?? ''}
-          onChange={(e) => patch({ tag: e.target.value || null })}
-        >
-          <option value="">All tags</option>
-          {tagCounts.map(([t, n]) => (
-            <option key={t} value={t}>#{t} ({n})</option>
-          ))}
-        </Select>
-        <Select
-          className="px-select px-jn-sel"
-          data-testid="journal-filter-vision"
-          aria-label={tr('filter by vision')}
-          value={filter.vision?.id ?? ''}
-          onChange={(e) => patch({ vision: pickRef(refs.visions, e.target.value) })}
-        >
-          <option value="">{tr('All visions')}</option>
-          {refs.visions.map((v) => (
-            <option key={v.id} value={v.id}>{v.title || '(untitled)'}</option>
-          ))}
-        </Select>
-        <Select
-          className="px-select px-jn-sel"
-          data-testid="journal-filter-project"
-          aria-label={tr('filter by project')}
-          value={filter.project?.id ?? ''}
-          onChange={(e) => patch({ project: pickRef(refs.projects, e.target.value) })}
-        >
-          <option value="">{tr('All projects')}</option>
-          {refs.projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.title || '(untitled)'}</option>
-          ))}
-        </Select>
-        {filterOn && (
-          <button className="px-btn" data-testid="journal-filter-clear" onClick={clear}>
-            Clear filters
-          </button>
-        )}
+        <JournalFilterMenu
+          filter={filter}
+          tags={tagCounts}
+          visions={refs.visions}
+          projects={refs.projects}
+          hexOf={visionHex}
+          hexOfProject={hexOfProject}
+          patch={patch}
+          clear={clear}
+        />
       </div>
-
-      <div className="px-jn-cols">
-        <div className="px-jn-months" data-testid="journal-months" ref={listRef}>
-          {/* First in the list in both views, and independent of the
-              filters: it is a way BACK, not a note, so it stays even when today has
-              nothing written and no note row exists. */}
-          <TodayRow date={today} entry={todayNote} active={dayLogs.has(today)} selected={selectedDay === today} onSelect={goToday} />
+      <Fading className="px-jn-list" fadePx={FADE_PX}>
+        <div data-testid="journal-months" ref={listRef}>
+          {/* First in the list in both views, and independent of the filters: it is a
+              way BACK, not a note, so it stays even when today has nothing written and
+              no note row exists. */}
+          <TodayRow date={today} entry={todayNote} active={dayLogs.has(today)} selected={selectedDay === today} onSelect={() => openDay(today)} />
           {view === 'tag' ? (
             <div data-testid="journal-tag-groups">
-              <p className="px-muted px-jn-empty">Notes from the last {MONTHS_SHOWN} months.</p>
               {tagGroups.length === 0 && (
-                <p className="px-muted px-jn-empty" data-testid="journal-empty">
+                <p className="px-jn-empty" data-testid="journal-empty">
                   {filterOn ? 'No notes match these filters.' : 'No notes yet.'}
                 </p>
               )}
@@ -572,15 +644,16 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
                 <div key={tag} className="px-jn-m" data-testid={`journal-group-${tag === UNTAGGED ? 'untagged' : tag}`}>
                   <div className="px-jn-mh px-jn-mh--static">
                     <span className="px-jn-mh-label">{tag === UNTAGGED ? 'Untagged' : `#${tag}`}</span>
-                    <span className="px-tag px-tag--grey">{list.length} note{list.length === 1 ? '' : 's'}</span>
+                    <span className="px-jn-mh-n">{list.length} note{list.length === 1 ? '' : 's'}</span>
                   </div>
                   <div className="px-jn-days">
                     {list.map((e) => (
-                      <DayRow key={e.date} item={e} selected={selectedDay === e.date} onSelect={() => setSelectedDay(e.date)} />
+                      <DayRow key={e.date} item={e} withMonth selected={selectedDay === e.date} onSelect={() => openDay(e.date)} />
                     ))}
                   </div>
                 </div>
               ))}
+              <p className="px-jn-empty">Notes from the last {MONTHS_SHOWN} months.</p>
             </div>
           ) : (
             monthList.map((month) => (
@@ -589,24 +662,51 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
                 month={month}
                 isOpen={expanded.has(month)}
                 days={daysByMonth.get(month) ?? []}
+                pinned={today}
                 selectedDay={selectedDay}
                 filterOn={filterOn}
                 weekFormat={weekFormat}
                 onToggle={() => toggle(month)}
-                onSelectDay={setSelectedDay}
+                onSelectDay={openDay}
               />
             ))
           )}
         </div>
+      </Fading>
+    </div>
+  );
 
-        <div className="px-jn-editor">
-          {/* key by day so the editor re-initializes per day (J4/D3); NoteSwap
-              holds the outgoing day on screen long enough to fade it out. */}
-          <NoteSwap swapKey={selectedDay}>
-            <DayJournalPanel key={selectedDay} date={selectedDay} ctx={ctx} />
-          </NoteSwap>
+  return (
+    <section className={`px-journal-view${narrow ? ' px-journal-view--narrow' : ''}`}>
+      <PageHead>
+        <h1>Journal</h1>
+        {narrow && (
+          <PageActions>
+            <button ref={findRef} type="button" className="px-btn px-btn--icon" data-testid="journal-find-day" aria-label="Find a day" title="Find a day" aria-expanded={finding} onClick={() => setFinding((o) => !o)}>
+              <Ic name="cal" />
+            </button>
+          </PageActions>
+        )}
+      </PageHead>
+      {!narrow && column}
+      {narrow && finding && (
+        <AnchorPop anchor={findRef} onClose={() => setFinding(false)} width={310} label="Find a day" className="px-pjf-pop px-jn-findpop" noFocus>
+          {column}
+        </AnchorPop>
+      )}
+
+      <div className="px-td-fade px-jn-sheet" ref={sheetHost}>
+        <div className="px-td-fade-in px-jn-page" ref={sheetRef} data-testid="journal-sheet">
+          <div className="px-jn-editor">
+            {/* key by day so the editor re-initializes per day (J4/D3); NoteSwap
+                holds the outgoing day on screen long enough to fade it out. */}
+            <NoteSwap swapKey={selectedDay}>
+              <DayJournalPanel key={selectedDay} date={selectedDay} ctx={ctx} sheet={sheet} />
+            </NoteSwap>
+          </div>
         </div>
       </div>
+      <GlassToast message={toast?.message ?? null} action={toast?.action} className="px-rf-toast px-ag-toast" role="status" data-testid="journal-toast" />
     </section>
   );
 }

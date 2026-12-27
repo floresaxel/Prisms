@@ -21,7 +21,7 @@ import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Selection } from '@tiptap/pm/state';
-import { EditorContent, Extension, InputRule, useEditor, type Editor } from '@tiptap/react';
+import { EditorContent, Extension, InputRule, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 
@@ -71,6 +71,27 @@ const TOOLBAR: ToolItem[] = [
   { key: 'code', label: '‹›', title: 'Inline code', run: (e) => e.chain().focus().toggleCode().run() },
   { key: 'codeBlock', label: '{ }', title: 'Code block', run: (e) => e.chain().focus().toggleCodeBlock().run() },
 ];
+
+/** Which tools are on where the caret is, by toolbar key. */
+const TOOL_STATE: Record<string, [string, object?]> = {
+  bold: ['bold'],
+  italic: ['italic'],
+  strike: ['strike'],
+  h2: ['heading', { level: 2 }],
+  bullet: ['bulletList'],
+  ordered: ['orderedList'],
+  task: ['taskList'],
+  quote: ['blockquote'],
+  code: ['code'],
+  codeBlock: ['codeBlock'],
+};
+
+/** What "Make a task" takes: the selected text, or the line the caret is on. */
+function lineText(editor: Editor): string {
+  const { from, to, empty, $from } = editor.state.selection;
+  const text = empty ? $from.parent.textContent : editor.state.doc.textBetween(from, to, ' ');
+  return text.replace(/\s+/g, ' ').trim();
+}
 
 /**
  * `- [ ] ` as it is typed. The `- ` makes a bullet before the brackets arrive,
@@ -163,6 +184,7 @@ export const RichJournalEditor = memo(function RichJournalEditor({
   animate = false,
   typeAnywhere = false,
   renderLocked,
+  onMakeTask,
 }: {
   value: string;
   onChange: (markdown: string) => void;
@@ -190,6 +212,12 @@ export const RichJournalEditor = memo(function RichJournalEditor({
    * no opinion about how locked markdown is drawn.
    */
   renderLocked?: (markdown: string) => ReactNode;
+  /**
+   * The Journal screen: a "Make a task" button at the end of the tools, given the
+   * line the caret is on (or what is selected; '' when there is neither). With it
+   * the tools also show which of them are on at the caret.
+   */
+  onMakeTask?: (text: string) => void;
 }) {
   // the note's box grows down as lines are added (editor-grow.ts)
   const grow = useGrow();
@@ -229,6 +257,18 @@ export const RichJournalEditor = memo(function RichJournalEditor({
       if (fn) fn(getMd(editor));
     },
   });
+
+  const marked = onMakeTask !== undefined;
+  const toolsOn = useEditorState({
+    editor,
+    selector: ({ editor: e }) =>
+      marked && e?.isFocused
+        ? Object.keys(TOOL_STATE)
+            .filter((k) => e.isActive(...TOOL_STATE[k]!))
+            .join(' ')
+        : '',
+  });
+  const isOn = (key: string) => (toolsOn ?? '').split(' ').includes(key);
 
   useEffect(() => {
     if (!editor || editor.isFocused || value === lastEmittedRef.current) return;
@@ -291,6 +331,7 @@ export const RichJournalEditor = memo(function RichJournalEditor({
               data-testid={`rt-${t.key}`}
               title={t.title}
               aria-label={t.title}
+              aria-pressed={marked && t.key in TOOL_STATE ? isOn(t.key) : undefined}
               // Inert while locked, in every sense: not clickable, not hoverable
               // (the clip drops pointer-events), and out of the tab order.
               disabled={!editor || locked}
@@ -300,6 +341,21 @@ export const RichJournalEditor = memo(function RichJournalEditor({
               {t.label}
             </button>
           ))}
+          {onMakeTask && (
+            <button
+              type="button"
+              className="px-btn px-md-totask"
+              data-testid="rt-make-task"
+              title={tr('Turn the line you are on into a task')}
+              disabled={!editor || locked}
+              onMouseDown={(e) => e.preventDefault()}
+              // a caret left behind in an unfocused note is not "the line you are on"
+              onClick={() => editor && onMakeTask(editor.isFocused || !editor.state.selection.empty ? lineText(editor) : '')}
+            >
+              <Ic name="plus" />
+              {tr('Make a task')}
+            </button>
+          )}
         </div>
       </div>
       {/* The field's own min-height lives HERE, on the one element that survives

@@ -1,7 +1,7 @@
 /**
- * The day log's Clocked section against the live stack: collapsed per-task rows
- * beside a day bar, the "All logs" popup, and the hover / click highlighting
- * across rows and bar regions.
+ * The day log's Clocked section on the Journal, against the live stack: per-task rows
+ * beside a day bar, "All logs" swapping them for the sessions in place, the hover /
+ * click highlighting across rows and bar regions, and a session's focus.
  *
  * Set CLOCKED_SHOTS=<dir> to also save screenshots of each state there.
  */
@@ -91,7 +91,8 @@ test('Clocked collapses to tasks + a day bar; hover follows a task, click single
   await expect(page.getByTestId('daylog-clocked-total')).toHaveText('3h 15m');
   // let the note itself land first: its arrival re-lays out the panel, and a
   // hover started before that would be measured against a moving target
-  await expect(page.getByTestId(`journal-day-${today}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('journal-today-empty')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId(`journal-${today}`).getByTestId('journal-rich')).toContainText('a good day');
 
   // --- collapsed: one row per task with its total, and the bar ---
   const rows = clocked.locator('[data-testid^="daylog-clock-task-"]');
@@ -128,41 +129,46 @@ test('Clocked collapses to tasks + a day bar; hover follows a task, click single
   await page.mouse.move(5, 5);
   await expect(novelRow).toHaveAttribute('data-state', 'none');
 
-  // --- the popup: every session, a taller bar ---
+  // --- all logs: every session, in place of the task rows ---
   await page.getByTestId('daylog-clock-all').click();
-  const pop = page.getByTestId('daylog-clock-popup');
-  await expect(pop).toBeVisible();
-  await expect(page.getByRole('dialog')).toContainText('3h 15m total · 3 sessions · 2 tasks');
-  const logs = pop.locator('[data-testid^="daylog-clock-"][aria-pressed]');
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const logs = clocked.locator('.px-clk-log');
   await expect(logs).toHaveCount(3);
   await expect(page.getByTestId(`daylog-clock-${a1.entry}`)).toContainText('07:00–08:30');
-  await expect(page.getByTestId(`daylog-clock-${a1.entry}`)).toContainText('1h 30m');
-  await shot(page, '3-popup');
+  await expect(page.getByTestId(`daylog-focus-${a1.entry}`)).toHaveText('1h 30m');
+  await shot(page, '3-all-logs');
 
   // hover one log → every log of that task lights, in the list and on the bar
   await page.getByTestId(`daylog-clock-${a1.entry}`).hover();
   await expect(page.getByTestId(`daylog-clock-${a2.entry}`)).toHaveAttribute('data-state', 'on');
   await expect(page.getByTestId(`daylog-clock-${b1.entry}`)).toHaveAttribute('data-state', 'dim');
-  await expect(page.getByTestId(`daylog-popup-seg-${a2.entry}`)).toHaveAttribute('data-state', 'on');
-  await expect(page.getByTestId(`daylog-popup-seg-${b1.entry}`)).toHaveAttribute('data-state', 'dim');
-  await shot(page, '4-popup-hover');
+  await expect(page.getByTestId(`daylog-seg-${a2.entry}`)).toHaveAttribute('data-state', 'on');
+  await expect(page.getByTestId(`daylog-seg-${b1.entry}`)).toHaveAttribute('data-state', 'dim');
+  await shot(page, '4-logs-hover');
 
   // click it → only that session and its region; the same task's other session greys
   await page.getByTestId(`daylog-clock-${a1.entry}`).click();
   await expect(page.getByTestId(`daylog-clock-${a1.entry}`)).toHaveAttribute('data-state', 'on');
   await expect(page.getByTestId(`daylog-clock-${a2.entry}`)).toHaveAttribute('data-state', 'dim');
-  await expect(page.getByTestId(`daylog-popup-seg-${a1.entry}`)).toHaveAttribute('data-state', 'on');
-  await expect(page.getByTestId(`daylog-popup-seg-${a2.entry}`)).toHaveAttribute('data-state', 'dim');
-  await shot(page, '5-popup-click');
+  await expect(page.getByTestId(`daylog-seg-${a1.entry}`)).toHaveAttribute('data-state', 'on');
+  await expect(page.getByTestId(`daylog-seg-${a2.entry}`)).toHaveAttribute('data-state', 'dim');
+  await shot(page, '5-logs-click');
 
   // clicking a region on the bar picks that session instead
-  await page.getByTestId(`daylog-popup-seg-${b1.entry}`).click();
+  await page.getByTestId(`daylog-seg-${b1.entry}`).click();
   await expect(page.getByTestId(`daylog-clock-${b1.entry}`)).toHaveAttribute('data-state', 'on');
   await expect(page.getByTestId(`daylog-clock-${a1.entry}`)).toHaveAttribute('data-state', 'dim');
 
-  await page.keyboard.press('Escape');
-  await expect(pop).toHaveCount(0);
+  // --- a session's focus: its length is a button, and the day's total follows ---
+  await page.getByTestId(`daylog-focus-${a2.entry}`).click();
+  await page.getByTestId('daylog-focus-set-0.5').click();
+  await expect(page.getByTestId(`daylog-focus-${a2.entry}`)).toHaveText('30m');
+  await expect(page.getByTestId('daylog-clocked-total')).toHaveText('2h 45m');
 
-  // nothing in the day log can be edited
+  await page.getByTestId('daylog-clock-all').click();
+  await expect(rows).toHaveCount(2);
+
+  // there is nothing in the day log to type into
   expect(await page.getByTestId('daylog').evaluate((el) => el.querySelectorAll('input,textarea,select,[contenteditable]').length)).toBe(0);
 });

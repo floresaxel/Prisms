@@ -6,7 +6,7 @@
  */
 import { useMemo } from 'react';
 
-import { addDays, weekStart, type HabitHistory, type Instant, type IsoDate } from '@prisms/core';
+import { addDays, periodStart, weekStart, type HabitDay, type HabitHistory, type Instant, type IsoDate } from '@prisms/core';
 import { useFactContext, useHabitHistory, type HabitView } from '../index';
 
 import {
@@ -25,7 +25,7 @@ import {
   type PeriodMark,
   type StreakMode,
 } from './habit-board';
-import { useVisionHex } from './vision-colour';
+import { useVisionHex, type VisionHexOf } from './vision-colour';
 
 export interface BoardEntry {
   id: string;
@@ -68,6 +68,68 @@ export interface BoardSummary {
 /** The map's weeks: half a year, the whole year for the Year range. */
 export const mapWeeksFor = (range: BoardRange): number => (range === 'year' ? 52 : 26);
 
+function boardEntry(view: HabitView, history: HabitHistory, today: IsoDate, hexOf: VisionHexOf): BoardEntry {
+  const h = view.habit;
+  const quota = h.quota_node_id && h.quota_minutes ? h.quota_minutes : null;
+  const marks = periodMarks(history, h.streak_mode, today, quota);
+  const cur = marks.at(-1);
+  const met = view.quota ? view.quota.met : view.checkedThisPeriod || view.doneToday || (cur?.current === true && cur.met);
+  const progress = met ? 1 : view.quota ? view.quota.fill : (view.ringFill ?? 0);
+  return {
+    id: h.id,
+    view,
+    history,
+    kind: kindOf(h),
+    mode: h.streak_mode,
+    marks,
+    hex: hexOf(h.vision_id) ?? 'var(--px-accent)',
+    met,
+    progress,
+    target: quota === null ? h.daily_target_minutes : null,
+    quota,
+  };
+}
+
+export interface DayHabit {
+  entry: BoardEntry;
+  day: HabitDay;
+  /** The period (day, week, month…) the day is in. */
+  mark: PeriodMark | null;
+  met: boolean;
+  /** 0…1 of that period's goal. */
+  progress: number;
+}
+
+/**
+ * The habits as they stood on one day, for the journal's day log: a daily habit by
+ * the day itself, a longer one by the period the day is in. Only habits that
+ * existed then; none for a day still to come.
+ */
+export function useDayHabits(now: Instant, date: IsoDate): DayHabit[] {
+  const today = useFactContext().today(now);
+  const hexOf = useVisionHex();
+  // wide enough for the longest period the day can be in, and for a week over New Year
+  const from = [periodStart(date, 'yearly'), weekStart(date)].sort()[0]!;
+  const to = [today, [`${date.slice(0, 4)}-12-31`, addDays(weekStart(date), 6)].sort()[1]!].sort()[0]!;
+  const { histories } = useHabitHistory(now, from, to);
+  return useMemo(() => {
+    if (date > today) return [];
+    const out: DayHabit[] = [];
+    for (const { view, history } of histories) {
+      const day = history.days.find((d) => d.date === date);
+      if (!day?.active) continue;
+      const entry = boardEntry(view, history, today, hexOf);
+      const mark = entry.marks.find((m) => date >= m.start && date <= m.end) ?? null;
+      const daily = isDailyMode(entry.mode);
+      // today's own numbers include the running timer
+      const live = date === today;
+      const met = live ? entry.met : daily ? day.done : (mark?.met ?? false);
+      out.push({ entry, day, mark, met, progress: met ? 1 : live ? entry.progress : daily ? day.progress : (mark?.progress ?? 0) });
+    }
+    return out;
+  }, [histories, date, today, hexOf]);
+}
+
 export function useHabitBoard(now: Instant, range: BoardRange) {
   const fact = useFactContext();
   const today = fact.today(now);
@@ -79,27 +141,7 @@ export function useHabitBoard(now: Instant, range: BoardRange) {
 
   const entries = useMemo<BoardEntry[]>(
     () =>
-      histories.map(({ view, history }) => {
-        const h = view.habit;
-        const quota = h.quota_node_id && h.quota_minutes ? h.quota_minutes : null;
-        const marks = periodMarks(history, h.streak_mode, today, quota);
-        const cur = marks.at(-1);
-        const met = view.quota ? view.quota.met : view.checkedThisPeriod || view.doneToday || (cur?.current === true && cur.met);
-        const progress = met ? 1 : view.quota ? view.quota.fill : (view.ringFill ?? 0);
-        return {
-          id: h.id,
-          view,
-          history,
-          kind: kindOf(h),
-          mode: h.streak_mode,
-          marks,
-          hex: hexOf(h.vision_id) ?? 'var(--px-accent)',
-          met,
-          progress,
-          target: quota === null ? h.daily_target_minutes : null,
-          quota,
-        };
-      }),
+      histories.map(({ view, history }) => boardEntry(view, history, today, hexOf)),
     [histories, today, hexOf],
   );
 

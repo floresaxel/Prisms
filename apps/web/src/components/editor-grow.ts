@@ -151,7 +151,7 @@ let pinned: HTMLElement | null = null;
 
 /** How long a fading scroller's (useScrollFade) fade is; 0 for a plain one. */
 function fadeLen(scroller: HTMLElement): number {
-  if (!scroller.classList.contains('px-rows-scroll')) return 0;
+  if (!scroller.classList.contains('px-rows-scroll') && !scroller.classList.contains('px-jn-page')) return 0;
   const v = parseFloat(getComputedStyle(scroller).getPropertyValue('--px-edge-len'));
   return Number.isFinite(v) ? v : 0;
 }

@@ -65,6 +65,12 @@ function branch(visionTitle: string, projectTitle: string, taskTitle: string) {
   };
 }
 
+/** Pick something in the Journal's one Filter button. */
+async function pickFilter(page: Page, name: string): Promise<void> {
+  await page.getByTestId('journal-filter').click();
+  await page.getByTestId('journal-filter-pop').getByRole('option', { name }).click();
+}
+
 const clock = (task: string, from: string, to: string) => {
   const entry = randomUUID();
   return [cmd('timer.clock_in', { entry_id: entry, task_id: task, started_at: from }), cmd('timer.clock_out', { entry_id: entry, ended_at: to })];
@@ -106,21 +112,20 @@ test('tag a note, sort the journal by tag, and filter the day log by project and
   await expect(footer).toContainText('Long run');
   await expect(footer).toContainText('Health › Marathon');
   await expect(footer).toContainText('Craft › Novel');
-  // …and nothing in the footer can be EDITED: the filter's selects live outside
-  // it, and the Clocked section's buttons only change what is in view.
+  // …and there is nothing in the log to type into: it is computed, not stored.
   expect(await footer.evaluate((el) => el.querySelectorAll('input,textarea,select,[contenteditable]').length)).toBe(0);
 
   // --- filter the log by project, then by vision (a view only) ---
-  await page.getByTestId('daylog-filter-project').selectOption({ label: 'Novel' });
+  await pickFilter(page, 'Novel');
   await expect(page.getByTestId('daylog-clocked-total')).toHaveText('45m');
   await expect(footer).toContainText('Draft chapter');
   await expect(footer).not.toContainText('Long run');
-  await page.getByTestId('daylog-filter-clear').click();
+  await page.getByTestId('journal-filter-clear').click();
   await expect(page.getByTestId('daylog-clocked-total')).toHaveText('2h 15m');
-  await page.getByTestId('daylog-filter-vision').selectOption({ label: 'Health' });
+  await pickFilter(page, 'Health');
   await expect(page.getByTestId('daylog-clocked-total')).toHaveText('1h 30m');
   await expect(footer).not.toContainText('Draft chapter');
-  await page.getByTestId('daylog-filter-clear').click();
+  await page.getByTestId('journal-filter-clear').click();
 
   // --- tag the note; it persists across a reload (synced, not local state) ---
   const input = panel.getByTestId('journal-tag-input');
@@ -153,9 +158,9 @@ test('tag a note, sort the journal by tag, and filter the day log by project and
   await expect(groups.getByTestId('journal-group-travel').getByTestId(`journal-day-${remoteDay}`)).toBeVisible();
 
   // --- filter the list by tag ---
-  await page.getByTestId('journal-filter-tag').selectOption('work');
+  await pickFilter(page, '#work');
   await expect(page.getByTestId(`journal-day-${otherDay}`)).toHaveCount(0);
-  await expect(page.getByTestId(`journal-day-${today}`).first()).toBeVisible();
+  await expect(groups.getByTestId(`journal-day-${today}`).first()).toBeVisible();
   await page.getByTestId('journal-filter-clear').click();
 
   // --- filter the list by project / vision: only days whose log touches it ---
@@ -163,8 +168,10 @@ test('tag a note, sort the journal by tag, and filter the day log by project and
   // the list blurs between views, so the switch lands a frame after the click; until it
   // does the by-tag list is still up, with today under every tag (more than one match)
   await expect(page.getByTestId('journal-view-date')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('journal-filter-project').selectOption({ label: 'Marathon' });
-  await expect(page.getByTestId(`journal-day-${today}`)).toBeVisible();
+  await pickFilter(page, 'Marathon');
+  // today keeps its place on the calendar and in the pinned row; a day the filter leaves out fades
+  await expect(page.getByTestId(`journal-cal-${today}`)).not.toHaveClass(/--dim/);
+  await expect(page.getByTestId(`journal-cal-${otherDay}`)).toHaveClass(/--dim/);
   await expect(page.getByTestId(`journal-day-${otherDay}`)).toHaveCount(0); // that day has no clocked time at all
   // the choice is shared with the footer under the open note
   await expect(page.getByTestId('daylog-clocked-total')).toHaveText('1h 30m');

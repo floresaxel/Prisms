@@ -16,9 +16,13 @@
  * Clicking a task row on the card opens that task's details card (outside a
  * `TaskDetailProvider` it pins the task instead).
  *
- * Nothing here edits anything. The controls only change what is in view.
+ * On the Journal screen (`inline`) there is no popup: "All logs" swaps the task rows
+ * for the sessions, beside the same bar, and "By task" swaps them back.
+ *
+ * Nothing here edits anything. The controls only change what is in view. (What a
+ * session's own button does, `sessionTool`, is the caller's.)
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { formatDayLogDuration, formatDayLogTime, type DayLogClockedEntry, type DayLogTimezoneChangeEntry } from '@prisms/core';
@@ -197,6 +201,8 @@ export function ClockedSection({
   timezoneChanges = [],
   onRestoreEntry,
   visionHex,
+  inline = false,
+  sessionTool,
 }: {
   entries: DayLogClockedEntry[];
   totalMinutes: number;
@@ -211,6 +217,10 @@ export function ClockedSection({
   onRestoreEntry?: (entryId: string) => Promise<void>;
   /** A vision's colour by id (see `useVisionHex`); without it tasks keep their own tones. */
   visionHex?: (visionId: string | null | undefined) => string | null;
+  /** Sessions open in place of the task rows, not in a popup. */
+  inline?: boolean;
+  /** Stands where a finished session's duration does (inline only). */
+  sessionTool?: (entry: DayLogClockedEntry) => ReactNode;
 }) {
   const nowMs = useNow();
   const zone = useMemo(() => usableZone(timezone), [timezone]);
@@ -259,6 +269,88 @@ export function ClockedSection({
     pop.clear();
   }
 
+  /** Every session (and timezone change) in the order they happened, highlighted through `f0`. */
+  const logList = (f0: ReturnType<typeof useClockFocus>) => (
+    <ul className="px-clk-logs">
+      {timeline.map((item) => {
+        if (item.kind === 'tz') return <TimezoneChangeRow key={`tz-${item.c.change_id}`} c={item.c} at={at} />;
+        const e = item.e;
+        const tool = inline && e.minutes !== null ? sessionTool?.(e) : null;
+        const f: ClockFocus = { kind: 'entry', entryId: e.entry_id, taskId: e.task_id };
+        return (
+          <li key={e.entry_id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <button
+              type="button"
+              className="px-clk-log"
+              data-testid={`daylog-clock-${e.entry_id}`}
+              data-state={focusState(f0.focus, { taskId: e.task_id, entryId: e.entry_id })}
+              aria-pressed={sameFocus(f0.pinned, f)}
+              onMouseEnter={() => f0.hover({ kind: 'task', taskId: e.task_id })}
+              onMouseLeave={() => f0.hover(null)}
+              onFocus={() => f0.hover({ kind: 'task', taskId: e.task_id })}
+              onBlur={() => f0.hover(null)}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                f0.toggle(f);
+              }}
+            >
+              <span className={`px-clk-sw px-ctone-${toneOf.get(e.task_id) ?? 'slate'}`} style={ctStyle(hexOfTask.get(e.task_id))} aria-hidden="true" />
+              <span className="px-daylog-time px-num">{rangeOf(e)}</span>
+              <span className="px-clk-main">
+                <span className="px-daylog-title">{e.title || '(untitled)'}</span>
+                <DayLogContext project={e.project} vision={e.vision} />
+              </span>
+              {e.minutes === null ? (
+                <span className="px-daylog-mark px-daylog-mark--live" data-testid="daylog-running">
+                  running
+                </span>
+              ) : (
+                <>
+                  {e.split && (
+                    <span
+                      className="px-daylog-mark"
+                      data-testid="daylog-split"
+                      title={tr('Overlapped with another task — shared time was split')}
+                    >
+                      split
+                    </span>
+                  )}
+                  {!tool && <span className="px-daylog-dur px-num" data-testid="daylog-duration">{formatDayLogDuration(e.minutes)}</span>}
+                </>
+              )}
+            </button>
+            {tool}
+            {e.edited && (
+              <EditedAsterisk
+                testId={`daylog-edited-${e.entry_id}`}
+                onClick={
+                  restoreHandler
+                    ? () =>
+                        setRestoreTarget({
+                          entryId: e.entry_id,
+                          startedAt: e.started_at,
+                          endedAt: e.ended_at,
+                          originalStartedAt: e.original_started_at ?? null,
+                          originalEndedAt: e.original_ended_at ?? null,
+                          timezone,
+                          onRestore: () => restoreHandler(e.entry_id),
+                        })
+                    : undefined
+                }
+              />
+            )}
+          </li>
+        );
+      })}
+      {truncated > 0 && (
+        <li className="px-daylog-row px-daylog-more" data-testid="daylog-clock-more">
+          +{truncated} more not shown
+        </li>
+      )}
+    </ul>
+  );
+  const sessions = inline && open;
+
   return (
     <div className="px-daylog-sec" data-testid="daylog-clocked">
       <div className="px-daylog-lbl px-clk-head">
@@ -268,8 +360,17 @@ export function ClockedSection({
             {formatDayLogDuration(totalMinutes)}
           </span>
         </span>
-        <button type="button" className="px-btn px-clk-all" data-testid="daylog-clock-all" onClick={() => setOpen(true)}>
-          <Ic name="list" /> All logs ({entries.length + truncated})
+        <button
+          type="button"
+          className="px-btn px-clk-all"
+          data-testid="daylog-clock-all"
+          aria-pressed={inline ? open : undefined}
+          onClick={() => {
+            card.clear();
+            setOpen((o) => !inline || !o);
+          }}
+        >
+          <Ic name="list" /> {sessions ? tr('By task') : `All logs (${entries.length + truncated})`}
         </button>
       </div>
 
@@ -286,7 +387,7 @@ export function ClockedSection({
           onHover={card.hover}
           onPick={card.toggle}
         />
-        <ul className="px-clk-tasks">
+        {sessions ? logList(card) : <ul className="px-clk-tasks">
           {day.tasks.map((t) => {
             const f: ClockFocus = { kind: 'task', taskId: t.taskId };
             return (
@@ -339,11 +440,11 @@ export function ClockedSection({
               </li>
             );
           })}
-        </ul>
+        </ul>}
       </div>
 
       {/* always mounted, so closing can play the Modal's blur-out */}
-      {createPortal(
+      {!inline && createPortal(
           <Modal
             open={open}
             size="card"
@@ -372,83 +473,7 @@ export function ClockedSection({
                   onHover={pop.hover}
                   onPick={pop.toggle}
                 />
-                <ul className="px-clk-logs">
-                  {timeline.map((item) => {
-                    if (item.kind === 'tz') return <TimezoneChangeRow key={`tz-${item.c.change_id}`} c={item.c} at={at} />;
-                    const e = item.e;
-                    const f: ClockFocus = { kind: 'entry', entryId: e.entry_id, taskId: e.task_id };
-                    return (
-                      <li key={e.entry_id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        <button
-                          type="button"
-                          className="px-clk-log"
-                          data-testid={`daylog-clock-${e.entry_id}`}
-                          data-state={focusState(pop.focus, { taskId: e.task_id, entryId: e.entry_id })}
-                          aria-pressed={sameFocus(pop.pinned, f)}
-                          onMouseEnter={() => pop.hover({ kind: 'task', taskId: e.task_id })}
-                          onMouseLeave={() => pop.hover(null)}
-                          onFocus={() => pop.hover({ kind: 'task', taskId: e.task_id })}
-                          onBlur={() => pop.hover(null)}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            pop.toggle(f);
-                          }}
-                        >
-                          <span className={`px-clk-sw px-ctone-${toneOf.get(e.task_id) ?? 'slate'}`} style={ctStyle(hexOfTask.get(e.task_id))} aria-hidden="true" />
-                          <span className="px-daylog-time px-num">{rangeOf(e)}</span>
-                          <span className="px-clk-main">
-                            <span className="px-daylog-title">{e.title || '(untitled)'}</span>
-                            <DayLogContext project={e.project} vision={e.vision} />
-                          </span>
-                          {e.minutes === null ? (
-                            <span className="px-daylog-mark px-daylog-mark--live" data-testid="daylog-running">
-                              running
-                            </span>
-                          ) : (
-                            <>
-                              {e.split && (
-                                <span
-                                  className="px-daylog-mark"
-                                  data-testid="daylog-split"
-                                  title={tr('Overlapped with another task — shared time was split')}
-                                >
-                                  split
-                                </span>
-                              )}
-                              <span className="px-daylog-dur px-num" data-testid="daylog-duration">
-                                {formatDayLogDuration(e.minutes)}
-                              </span>
-                            </>
-                          )}
-                        </button>
-                        {e.edited && (
-                          <EditedAsterisk
-                            testId={`daylog-edited-${e.entry_id}`}
-                            onClick={
-                              restoreHandler
-                                ? () =>
-                                    setRestoreTarget({
-                                      entryId: e.entry_id,
-                                      startedAt: e.started_at,
-                                      endedAt: e.ended_at,
-                                      originalStartedAt: e.original_started_at ?? null,
-                                      originalEndedAt: e.original_ended_at ?? null,
-                                      timezone,
-                                      onRestore: () => restoreHandler(e.entry_id),
-                                    })
-                                : undefined
-                            }
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                  {truncated > 0 && (
-                    <li className="px-daylog-row px-daylog-more" data-testid="daylog-clock-more">
-                      +{truncated} more not shown
-                    </li>
-                  )}
-                </ul>
+                {logList(pop)}
               </div>
             </div>
           </Modal>,

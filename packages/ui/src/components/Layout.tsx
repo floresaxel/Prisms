@@ -63,6 +63,11 @@ export interface LayoutProps {
 
   /** The page runs edge to edge under the top bar: no padding, no page scroll. */
   bleed?: boolean;
+  /**
+   * The sidebar and the top bar share one quiet ground and the page is a white
+   * sheet set into it (the Journal). Pair it with `bleed`.
+   */
+  frame?: boolean;
   children: ReactNode;
 }
 
@@ -698,7 +703,7 @@ function useRailSlide(slotRef: RefObject<HTMLDivElement | null>, shellRef: RefOb
   }, [slotRef, shellRef, railSlot, forced]);
 }
 
-export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, bleed = false, children }: LayoutProps) {
+export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, bleed = false, frame = false, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
   const { rail, railSlot, forced, pinned, peeking, pointerPeek, hoverable, togglePin, setHovering, setFocused, asideRef } = useSidebar();
   // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
@@ -725,7 +730,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
     ? undefined
     : [...groups.flatMap((g) => g.items), ...(foot ?? [])].find((i) => i.href === brandHref);
   return (
-    <div className={`px-app${rail ? ' px-app--rail' : ''}`}>
+    <div className={`px-app${rail ? ' px-app--rail' : ''}${frame ? ' px-app--frame' : ''}`}>
       <IconSprite />
       {/* The slot is what the page sees: a rail's width whenever the sidebar is
           shut, so opening it from there (a peek) floats it over the page instead

@@ -44,6 +44,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     ...actual,
     useNodeTree: () => ({ byId: new Map(), childrenByParent: new Map() }), // the day log colours its pentagons from the tree
     useCommands: () => commands,
+    useActivityInbox: () => [],
     useJournalDay: () => ({ entry: state.entry, isLoading: false, isSettled: true }),
     useJournalMonths: (months: string[]) => {
       state.heldMonths = months;
@@ -265,6 +266,11 @@ describe('Journal screen — sort by tag and filters', () => {
     ];
   };
   const mount = () => render(createElement(Journal, { ctx: CTX }));
+  /** Pick (or un-pick) something in the one Filter button's list: 'tag-health', 'project-p1'… */
+  const pickFilter = (key: string) => {
+    fireEvent.click(screen.getByTestId('journal-filter'));
+    fireEvent.click(screen.getByTestId(`journal-filter-${key}`));
+  };
 
   it('by date (default) lists days under their month, with tag chips', () => {
     load();
@@ -319,7 +325,7 @@ describe('Journal screen — sort by tag and filters', () => {
     mount();
     fireEvent.click(screen.getByTestId('journal-view-tag'));
     expect(screen.getByTestId('journal-months').querySelector('button')?.getAttribute('data-testid')).toBe('journal-today');
-    fireEvent.change(screen.getByTestId('journal-filter-tag'), { target: { value: 'health' } });
+    pickFilter('tag-health');
     expect(screen.getByTestId('journal-today')).toBeTruthy(); // a way back, not a note: never filtered out
     expect(screen.queryByTestId('journal-day-2026-06-18')).toBeNull(); // while the notes ARE
     fireEvent.click(screen.getAllByTestId('journal-day-2026-06-19')[0]!); // listed under each of its tags
@@ -353,7 +359,7 @@ describe('Journal screen — sort by tag and filters', () => {
   it('a tag filter narrows both views', () => {
     load();
     mount();
-    fireEvent.change(screen.getByTestId('journal-filter-tag'), { target: { value: 'health' } });
+    pickFilter('tag-health');
     expect(screen.getByTestId('journal-day-2026-06-19')).toBeTruthy();
     expect(screen.queryByTestId('journal-day-2026-06-18')).toBeNull();
     fireEvent.click(screen.getByTestId('journal-filter-clear'));
@@ -422,7 +428,7 @@ describe('Journal screen — sort by tag and filters', () => {
       state.logs = new Map([['2026-06-20', busy()]]);
       mount();
       expect(screen.queryByTestId('journal-today-empty')).toBeNull();
-      expect(screen.getByTestId('journal-today').textContent).toBe('Today · Sat 20');
+      expect(screen.getByTestId('journal-today').textContent).toBe('Today, Sat 20');
     });
 
     it('a collapsed or older month does not pull in its activity-only days', () => {
@@ -458,7 +464,7 @@ describe('Journal screen — sort by tag and filters', () => {
       ['2026-06-18', entries({ id: 'p2', title: 'Novel' })],
     ]);
     mount();
-    fireEvent.change(screen.getByTestId('journal-filter-project'), { target: { value: 'p1' } });
+    pickFilter('project-p1');
     expect(screen.getByTestId('journal-day-2026-06-19')).toBeTruthy();
     expect(screen.queryByTestId('journal-day-2026-06-18')).toBeNull(); // Novel's day
     expect(screen.queryByTestId('journal-day-2026-06-17')).toBeNull(); // no log at all
@@ -492,8 +498,8 @@ describe('Journal screen — sort by tag and filters', () => {
     ]);
     mount();
     fireEvent.click(screen.getByTestId('journal-view-tag'));
-    fireEvent.change(screen.getByTestId('journal-filter-tag'), { target: { value: 'work' } });
-    fireEvent.change(screen.getByTestId('journal-filter-project'), { target: { value: 'p1' } });
+    pickFilter('tag-work');
+    pickFilter('project-p1');
     expect(screen.getByTestId('journal-empty').textContent).toContain('No notes match');
   });
 
