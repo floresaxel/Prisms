@@ -1079,9 +1079,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
   );
 });
 
-const AgendaJournal = memo(function AgendaJournal({ date, ctx }: { date: string; ctx: CommandContext }) {
+const AgendaJournal = memo(function AgendaJournal({ date, glide, ctx }: { date: string; glide: boolean; ctx: CommandContext }) {
   return (
-    <NoteSwap swapKey={date}>
+    <NoteSwap swapKey={date} glide={glide}>
       <DayJournalPanel key={date} date={date} ctx={ctx} actions="lock" showDayLog={false} typeAnywhere />
     </NoteSwap>
   );
@@ -2841,7 +2841,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                    buttons and the lock show only while the note is hovered or written
                    in (theme.css, "the Agenda's note at rest"). */
                 <div className="px-agenda-journal" ref={journalRef}>
-                  <AgendaJournal date={journalDay} ctx={ctx} />
+                  {/* in the month the card changes size at once: days are clicked through there */}
+                  <AgendaJournal date={journalDay} glide={!isMonth} ctx={ctx} />
                 </div>
               }
             />

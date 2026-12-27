@@ -1200,6 +1200,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    the same offset by construction, since both ARE that element. */
 .px-note-swap { position: relative; }
 .px-note-swap--anim { overflow-y: clip; }
+/* no resize to glide through (NoteSwap `glide={false}`): a longer note on its way out
+   is cut at the card's new edge rather than fading over what is below it */
+.px-note-swap--clip { overflow-y: clip; }
 .px-note-layer { padding-top: 16px; }
 @keyframes px-note-out { from { opacity: 1; } to { opacity: 0; } }
 /* `top/left/right` rather than `inset: 0`: with `bottom` also pinned the ghost's
