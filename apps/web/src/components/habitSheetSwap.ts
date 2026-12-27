@@ -23,6 +23,8 @@ type DocWithVT = Document & {
 };
 
 const ROOT_CLASS = 'px-vt-habit';
+/** Once laid out anew: the cards leave drawing their edges to the gliding boxes. */
+const GLIDE_CLASS = 'px-vt-habit--glide';
 const CLIP_VAR = '--px-habit-clip';
 /** What travels: the tiles, the consistency card, the section heads and every card. */
 const PARTS = '.px-hb-tile, .px-hb-cons-card, .px-hb-sec, .px-hb-grid > li';
@@ -49,7 +51,7 @@ export function habitSheetSwap(body: HTMLElement | null, update: () => void, set
   const sheet = body.querySelector<HTMLElement>('.px-hb-sheet-in');
   const name = (el: HTMLElement, i: number) => {
     el.style.setProperty('view-transition-name', `px-hb-${i}`);
-    el.style.setProperty('view-transition-class', el.matches('.px-card') ? 'px-hb-box' : 'px-hb-part');
+    el.style.setProperty('view-transition-class', el.matches('.px-hb-card--sel') ? 'px-hb-box px-hb-box-sel' : el.matches('.px-card') ? 'px-hb-box' : 'px-hb-part');
   };
   const nameSheet = () => {
     // closed, it has no room of its own and is not there to be pictured
@@ -63,7 +65,7 @@ export function habitSheetSwap(body: HTMLElement | null, update: () => void, set
       el.style.removeProperty('view-transition-class');
     }
     sheet?.style.removeProperty('view-transition-name');
-    root.classList.remove(ROOT_CLASS);
+    root.classList.remove(ROOT_CLASS, GLIDE_CLASS);
     root.style.removeProperty(CLIP_VAR);
   };
 
@@ -74,6 +76,7 @@ export function habitSheetSwap(body: HTMLElement | null, update: () => void, set
   // the pictures are drawn over the whole window: keep them inside the page's own scroll box
   const b = visibleBounds(body);
   if (Number.isFinite(b.top)) root.style.setProperty(CLIP_VAR, `inset(${b.top}px ${window.innerWidth - b.right}px ${window.innerHeight - b.bottom}px ${b.left}px)`);
+  root.classList.remove(GLIDE_CLASS);
   root.classList.add(ROOT_CLASS);
   try {
     const transition = doc.startViewTransition(() => {
@@ -84,6 +87,7 @@ export function habitSheetSwap(body: HTMLElement | null, update: () => void, set
         if (near(el)) name(el, i);
       });
       nameSheet();
+      root.classList.add(GLIDE_CLASS);
     });
     transition.ready?.catch(() => undefined);
     transition.finished.then(done, done);

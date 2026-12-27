@@ -653,7 +653,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 :root.px-vt-habit, .px-vt-habit .px-sidebar { view-transition-name: none; }
 .px-vt-habit::view-transition { clip-path: var(--px-habit-clip, none); pointer-events: none; }
 .px-vt-habit::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
-.px-vt-habit::view-transition-group(.px-hb-box) { overflow: clip; border-radius: 10px; background: var(--px-surface); outline: 1px solid var(--px-border); outline-offset: -1px; }
+.px-vt-habit::view-transition-group(.px-hb-box) { overflow: clip; border-radius: 10px; background: var(--px-surface); outline: 1px solid var(--px-border); outline-offset: -1px; box-shadow: var(--px-shadow); }
+.px-vt-habit::view-transition-group(.px-hb-box-sel) { outline-color: var(--px-accent); box-shadow: 0 0 0 3px var(--px-blue-bg); }
 .px-vt-habit::view-transition-group(.px-hb-part) { overflow: clip; }
 .px-vt-habit::view-transition-old(*),
 .px-vt-habit::view-transition-new(*) { inline-size: auto; block-size: auto; animation-duration: 200ms; }
@@ -661,6 +662,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-hb-sheet-out { to { transform: translateX(480px); } }
 .px-vt-habit::view-transition-new(px-hb-sheet):only-child { animation: px-hb-sheet-in 340ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 .px-vt-habit::view-transition-old(px-hb-sheet):only-child { animation: px-hb-sheet-out 340ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+/* (the box draws the edge: the card's own, at its final size, would show as a second one inside it) */
+.px-vt-habit--glide .px-hb-main .px-card { border-color: transparent; box-shadow: none; transition: none; }
 /* what eases by itself on the board is already at its end: only the glide moves */
 .px-vt-habit .px-hb-cons-card { height: auto !important; transition: none !important; }
 .px-vt-habit :is(.px-hr-cell, .px-hr-days, .px-hr-days > span, .px-hr-months, .px-hr-months > span, .px-hr-grid, .px-hr-col) { transition: none !important; }
