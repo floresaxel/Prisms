@@ -398,10 +398,12 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    grows DOWN out of the edge and shrinks back up into it — its height moves, and
    its content rides on its lower edge (column, flex-end; what is above the edge
    is clipped), so the tab slides down rather than unrolling. */
-/* the tab's height and bottom corner, shared with its flare; --px-tab-drop is extra height ABOVE its text (see the frame) */
-.px-timer-wrap { --px-tab-drop: 0px; --px-tab-h: calc(30px + var(--px-tab-drop)); --px-tab-br: 14px; }
+/* The tab's height and bottom corner, shared with its flare. Its content is a line on the
+   tab's lower edge: at 36px that line's middle is the 42px bar's, so the timer's text is
+   level with the title and the clock. */
+.px-timer-wrap { --px-tab-h: 36px; --px-tab-line: 28.5px; --px-tab-br: 14px; }
 .px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 var(--px-tab-br) var(--px-tab-br); font-size: 13px; color: #fff; height: var(--px-tab-h); }
-.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: calc(var(--px-tab-h) - var(--px-tab-drop) - 1.5px); box-sizing: border-box; padding: 0 4px 0 12px; }
+.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: var(--px-tab-line); box-sizing: border-box; padding: 0 4px 0 12px; }
 .px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
@@ -423,7 +425,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-pill .px-run-mark, .px-timer-pill .px-ic { width: 14px; height: 14px; }
 .px-timer-pill .px-timer-stop .px-ic, .px-timer-pill .px-timer-caret { width: 11px; height: 11px; }
 @keyframes px-pulse { 50% { opacity: 0.35; } }
-.px-timer-pill-task { font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* padding: its 16px line, centred, sat half a pixel under the counter's and the button's (17 and 15) */
+.px-timer-pill-task { padding-bottom: 1px; font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-timer-pill-elapsed { font-family: var(--px-font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
 .px-timer-stop { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 560; color: #fff; cursor: pointer; }
 .px-timer-stop:hover { background: rgba(255,255,255,.26); }
@@ -448,8 +451,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    it), a convex bottom corner (14px), the bottom, and the same turned on the right.
    Both curves are G2 quintics (three control points on each line they join), so the
    curvature is zero where each meets a straight edge AND where the flare hands over
-   to the corner: each side is one smooth S, with no joins to show. The shape stays
-   30px tall (more with --px-tab-drop: longer sides, same curves) and rides the wrap's bottom, so as the tab's height grows from 0 it
+   to the corner: each side is one smooth S, with no joins to show. The flare hangs from
+   the shape's top and the corner from its bottom, with a straight side between them. The
+   shape stays 36px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
    slides down out of the bar's edge (the wrap clips what is above it) and slides
    back up on the way out. The points sample each quintic at 20 steps. The placement's 28px gap
    keeps the flare clear of the bar's other content. */
@@ -467,9 +471,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 @media (prefers-reduced-motion: no-preference) {
   .px-topbar .px-timer-wrap { transition: --px-tab-c 260ms ease; }
-  /* to and from the frame, where the tab is taller: the shape on the pill's own clock */
-  .px-topbar .px-timer-wrap::before { transition: height 260ms cubic-bezier(0.4, 0, 0.2, 1); }
-  .px-topbar[data-tab-motion='page'] .px-timer-wrap::before { transition-duration: 165ms; transition-timing-function: ease-out; }
 }
 /* Too little room between the page's title and its controls: the tab gives up
    width (Layout's fitTab) — first the task's name shortens, then "Clock out"
@@ -7287,7 +7288,7 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 /* ── the frame: the Journal's shell (Layout `frame`) ─────────────────────────────
    The sidebar and the top bar share one quiet ground and the page is a white sheet
    set into it. The open tab is a white tile on that ground, in ink; blue is left to
-   what is happening now: the running timer, today. Colours change, not places (the timer tab alone is a little longer),
+   what is happening now: the running timer, today. Only colours change, never sizes,
    so arriving from another tab moves nothing. */
 .px-app--frame { --px-ground: #edf0f5; --px-ground-2: rgba(14, 23, 38, .055); --px-hair: rgba(14, 23, 38, .09); --px-sb-bg: var(--px-ground); background: var(--px-ground); }
 .px-app--frame .px-sidebar { border-right-color: transparent; }
@@ -7299,9 +7300,6 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-app--frame .px-topbar { background: var(--px-ground); border-bottom-color: transparent; }
 .px-app--frame .px-sync-chip { border-color: transparent; background: none; }
 .px-app--frame button.px-now-clock:is(:hover, [aria-expanded='true']) { background: var(--px-ground-2); border-color: transparent; }
-/* the timer tab hangs from the top edge as everywhere, 6px longer: that puts its text on
-   the bar's centre line, level with the title and the clock */
-.px-app--frame .px-timer-wrap { --px-tab-drop: 6px; }
 @media (prefers-reduced-motion: no-preference) {
   .px-app :is(.px-sidebar, .px-topbar) { transition-property: width, padding, background-color, border-color; transition-duration: var(--px-rail-ms); transition-timing-function: var(--px-rail-ease); }
 }

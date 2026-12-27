@@ -186,7 +186,7 @@ const header = (page: Page) =>
     const tab = getComputedStyle(document.querySelector('.px-timer-wrap')!, '::before');
     return {
       title: at('.px-topbar h1').slice(0, 1),
-      tab: at('.px-timer-wrap').slice(0, 3),
+      tab: at('.px-timer-wrap'),
       outline: [tab.left, tab.right, tab.clipPath],
       textOff: Math.round(middle('.px-pill-inner') - middle('.px-now-clock')),
       clock: at('.px-now-clock'),
@@ -194,7 +194,7 @@ const header = (page: Page) =>
     };
   });
 
-test('the Journal keeps the bar of the other tabs: same places, and a timer tab from the top edge with its text on the bar’s line', async ({ page }) => {
+test('the timer tab’s text is on the bar’s centre line, and the Journal keeps the bar of the other tabs', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Bar User');
@@ -224,8 +224,10 @@ test('the Journal keeps the bar of the other tabs: same places, and a timer tab 
   let other = await header(page);
   await expect.poll(async () => { const was = other; other = await header(page); return JSON.stringify(was) === JSON.stringify(other); }).toBe(true);
 
+  expect(other.tab[1]).toBe(0); // out of the top edge…
+  expect(other.textOff).toBe(0); // …with its text level with the clock
+
   await goto(page, 'journal');
   await expect(page.locator('.px-topbar h1')).toHaveText('Journal');
-  // the one difference: the tab is longer here, so its text is level with the title and the clock
-  await expect.poll(() => header(page)).toEqual({ ...other, textOff: 0 }); // (polled: the tab glides into place)
+  await expect.poll(() => header(page)).toEqual(other); // (polled: the tab glides into place)
 });
