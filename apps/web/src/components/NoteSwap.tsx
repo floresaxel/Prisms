@@ -9,6 +9,11 @@
  * the two overlap and neither has to wait for the other, while the container
  * height glides to the incoming day's size (including once TipTap or async
  * day data settles) instead of snapping.
+ *
+ * glide={false} leaves the resize out: the card takes the incoming day's height at
+ * once and only the text cross-fades. The Agenda's month asks for it: there days are
+ * clicked through one after another, and a card easing a little taller or shorter on
+ * every click read as the rail jittering.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -33,7 +38,9 @@ const canAnimate = (el: HTMLElement): boolean =>
 
 const measureHeight = (el: HTMLElement): number => el.getBoundingClientRect().height;
 
-export function NoteSwap({ swapKey, children }: { swapKey: string; children: ReactNode }) {
+export function NoteSwap({ swapKey, glide = true, children }: { swapKey: string; glide?: boolean; children: ReactNode }) {
+  const glideRef = useRef(glide);
+  glideRef.current = glide;
   /**
    * The element rendered for the CURRENT key, captured at the moment the key last
    * changed. Kept so the outgoing layer has something to draw; a day's panel takes
@@ -76,7 +83,7 @@ export function NoteSwap({ swapKey, children }: { swapKey: string; children: Rea
   };
 
   const animateHeight = (wrap: HTMLElement, from: number | null, to: number) => {
-    if (from === null || Math.abs(to - from) < 1 || !canAnimate(wrap)) {
+    if (!glideRef.current || from === null || Math.abs(to - from) < 1 || !canAnimate(wrap)) {
       wrap.classList.remove(ANIM_CLASS);
       return;
     }
@@ -197,7 +204,7 @@ export function NoteSwap({ swapKey, children }: { swapKey: string; children: Rea
   const layers: Layer[] = ghost ? [ghost, { key: swapKey, node: children }] : [{ key: swapKey, node: children }];
 
   return (
-    <div className="px-note-swap" ref={wrapRef}>
+    <div className={`px-note-swap${ghost && !glide ? ' px-note-swap--clip' : ''}`} ref={wrapRef}>
       {layers.map((l) => {
         const isGhost = ghost !== null && l.key === ghost.key;
         /* For the length of the fade the page really does hold TWO note panels,
