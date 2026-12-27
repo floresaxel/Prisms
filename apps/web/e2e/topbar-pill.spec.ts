@@ -16,6 +16,8 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { goto } from './util/nav';
+
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
   id: randomUUID(),
@@ -168,4 +170,62 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
   const start = gone[0]!.h;
   expect(between(gone.map((x) => x.h), 0, start).length).toBeGreaterThanOrEqual(2); // shrank through in-between heights
   await expect(page.locator('.px-timer-pill')).toHaveCount(0, { timeout: 5000 });
+});
+
+/** Where the bar's pieces stand, the timer tab's outline, and how far its text is off the clock's line. */
+const header = (page: Page) =>
+  page.evaluate(() => {
+    const at = (sel: string) => {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].map(Math.round);
+    };
+    const middle = (sel: string) => {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+    const tab = getComputedStyle(document.querySelector('.px-timer-wrap')!, '::before');
+    return {
+      title: at('.px-topbar h1').slice(0, 1),
+      tab: at('.px-timer-wrap').slice(0, 3),
+      outline: [tab.left, tab.right, tab.clipPath],
+      textOff: Math.round(middle('.px-pill-inner') - middle('.px-now-clock')),
+      clock: at('.px-now-clock'),
+      sync: at('.px-sync-chip'),
+    };
+  });
+
+test('the Journal keeps the bar of the other tabs: same places, and a timer tab from the top edge with its text on the bar’s line', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.locator('input[autocomplete="name"]').fill('Bar User');
+  await page.getByTestId('email').fill(`e2e-bar-${Date.now()}@prisms.test`);
+  await page.getByTestId('password').fill('e2e-password-123');
+  await page.getByTestId('submit').click();
+  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
+  const [v, r, p, task] = Array.from({ length: 4 }, () => randomUUID());
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: v, node_type: 'vision', title: 'V', sort_order: 'a0' }),
+        cmd('node.create', { id: r, node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: v }),
+        cmd('node.create', { id: p, node_type: 'project', title: 'P', sort_order: 'a0', parent_id: r }),
+        cmd('node.create', { id: task, node_type: 'task', title: 'Answer email', sort_order: 'a0', parent_id: p, estimate_minutes: 30 }),
+        cmd('timer.clock_in', { entry_id: randomUUID(), task_id: task, started_at: new Date(Date.now() - 5 * 60_000).toISOString() }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+  await expect(page.getByTestId('running-timer')).toBeVisible({ timeout: 30_000 });
+
+  // Analytics: a page with a plain title row
+  await goto(page, 'dashboard');
+  await expect(page.locator('.px-topbar h1')).toHaveText('Analytics');
+  let other = await header(page);
+  await expect.poll(async () => { const was = other; other = await header(page); return JSON.stringify(was) === JSON.stringify(other); }).toBe(true);
+
+  await goto(page, 'journal');
+  await expect(page.locator('.px-topbar h1')).toHaveText('Journal');
+  // the one difference: the tab is longer here, so its text is level with the title and the clock
+  await expect.poll(() => header(page)).toEqual({ ...other, textOff: 0 }); // (polled: the tab glides into place)
 });
