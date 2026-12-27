@@ -487,22 +487,34 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     sharedRange.selectNodeContents(node);
     const rects = [...sharedRange.getClientRects()].filter((r) => r.width > 0);
     const at = (str: string, r: DOMRect) => c.fillText(str, r.left - ox, r.top - oy + (r.height - (asc + desc)) / 2 + asc);
-    if (rects.length === 1) {
-      let str = s;
-      // ellipsised: cut it where the browser did
-      const clip = clipOf(parent);
-      if (clip && cs.textOverflow === 'ellipsis' && rects[0]!.right > clip.right + 0.5) {
-        const room = clip.right - rects[0]!.left;
+    // Text cut with an ellipsis comes back from Chromium as two boxes at the same
+    // spot: the whole line as if it were not cut, then the part shown before the "…".
+    // Taken for a wrapped line, it was drawn whole and chopped off with no "…".
+    const [full, shown] = rects;
+    const cut = rects.length === 2 && Math.abs(full!.top - shown!.top) < 1 && Math.abs(full!.left - shown!.left) < 0.5 && shown!.width < full!.width;
+    if (rects.length === 1 || cut) {
+      // the longest start of the text that passes `fits`, and its "…"
+      const ellipsised = (fits: (start: string) => boolean) => {
         let lo = 0;
         let hi = s.length;
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1;
-          if (c.measureText(`${s.slice(0, mid).trimEnd()}…`).width <= room) lo = mid;
+          if (fits(s.slice(0, mid))) lo = mid;
           else hi = mid - 1;
         }
-        str = `${s.slice(0, lo).trimEnd()}…`;
+        return `${s.slice(0, lo)}…`;
+      };
+      let str = s;
+      const clip = clipOf(parent);
+      if (cut) {
+        // cut it where the browser did
+        str = ellipsised((start) => c.measureText(start).width <= shown!.width + 0.5);
+      } else if (clip && cs.textOverflow === 'ellipsis' && full!.right > clip.right + 0.5) {
+        // a browser that gives the whole line only: cut it where the "…" still fits
+        const room = clip.right - full!.left;
+        str = ellipsised((start) => c.measureText(`${start}…`).width <= room);
       }
-      withClip(parent, () => at(str, rects[0]!));
+      withClip(parent, () => at(str, full!));
     } else if (rects.length > 1) {
       // wrapped: each word where it landed
       withClip(parent, () => {
