@@ -13,6 +13,7 @@ import {
   EDGE_EASE_MS,
   easeAmount,
   GLASS_CLASS,
+  isBeingScaled,
   isLowResourceMode,
   LITE_CLASS,
   resetLowResourceMode,
@@ -115,5 +116,33 @@ describe('without WebGL', () => {
       else delete (navigator as { hardwareConcurrency?: number }).hardwareConcurrency;
       resetLowResourceMode();
     }
+  });
+});
+
+describe('isBeingScaled', () => {
+  /** A 700×800 list inside a sheet drawn at `scale`, the sheet's animations as given. */
+  const inSheet = (scale: number, animations: Partial<Animation>[]) => {
+    const sheet = document.createElement('div');
+    const list = document.createElement('div');
+    sheet.appendChild(list);
+    Object.defineProperties(list, { offsetWidth: { value: 700 }, offsetHeight: { value: 800 } });
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 700 * scale, 800 * scale);
+    list.getAnimations = () => [];
+    sheet.getAnimations = () => animations as Animation[];
+    return list;
+  };
+
+  it('holds the picture while the sheet zooms, and no longer', () => {
+    expect(isBeingScaled(inSheet(0.5, [{ playState: 'running' }]))).toBe(true);
+    // its last frames are all but full size: a picture already waited for waits them out
+    expect(isBeingScaled(inSheet(0.9995, [{ playState: 'running' }]), true)).toBe(true);
+    expect(isBeingScaled(inSheet(1, [{ playState: 'finished' }]), true)).toBe(false);
+  });
+
+  it('does not wait on an animation that leaves the size alone, nor on a size that is there to stay', () => {
+    expect(isBeingScaled(inSheet(1, [{ playState: 'running' }]))).toBe(false);
+    expect(isBeingScaled(inSheet(0.98, []))).toBe(false);
+    const forever = { playState: 'running', effect: { getComputedTiming: () => ({ iterations: Infinity }) } } as unknown as Animation;
+    expect(isBeingScaled(inSheet(0.98, [forever]), true)).toBe(false);
   });
 });

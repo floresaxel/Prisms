@@ -391,6 +391,24 @@ function directChild(list: HTMLElement, node: Node | null): HTMLElement | null {
 }
 
 /**
+ * Whether `list` is drawn at another size right now because something it is in is
+ * being animated (the Agenda's sheet zooming out of a plan's card). The picture is
+ * taken from where things are on screen, so one taken now would keep that size.
+ * Already `waiting` for it, the animation has to be over: its last frames are too
+ * close to full size to tell apart, but not there yet.
+ */
+export function isBeingScaled(list: HTMLElement, waiting = false): boolean {
+  const { offsetWidth: w, offsetHeight: h } = list;
+  if (!(w > 0 && h > 0)) return false;
+  const r = list.getBoundingClientRect();
+  if (!waiting && Math.abs(r.width - w) <= 1 && Math.abs(r.height - h) <= 1) return false;
+  for (let el: HTMLElement | null = list; el; el = el.parentElement) {
+    if (el.getAnimations?.().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity)) return true;
+  }
+  return false;
+}
+
+/**
  * Give `list` (the scroller inside `card`) glass ends. Does nothing without
  * WebGL; sets nothing up until the list first has something to scroll. Returns
  * what takes it all down again. Falls back to a lightweight CSS fade + native
@@ -429,6 +447,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   const amt = { top: 0, bot: 0 };
   const stale = { top: true, bot: true }; // each end's part of the picture is out of date
   let drawn = false; // something is on the canvas
+  let waiting = false; // a repaint is due once the list is back at its own size (isBeingScaled)
   let raf = 0;
   let resizeRaf = 0;
   let last = 0;
@@ -611,6 +630,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   };
 
   const draw = () => {
+    const waited = waiting;
+    waiting = false;
     if (!surf || !on) return;
     const { cv, ctx } = surf;
     const top = smooth(amt.top);
@@ -635,7 +656,12 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     }
     const pt = top >= 0.001 && stale.top;
     const pb = bot >= 0.001 && stale.bot;
-    if (pt || pb || !pic) paint(pt || !pic, pb || !pic);
+    if (pt || pb || !pic) {
+      waiting = isBeingScaled(list, waited);
+      if (!waiting) paint(pt || !pic, pb || !pic);
+      // until then the last picture, which the zoom scales with the list — if there is one this size
+      else if (!pic || pic.width !== Math.round(W * dpr)) return;
+    }
     if (!pic || !(W > 0 && H > 0)) return;
 
     const cw = cv.width;
@@ -821,7 +847,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
       slowFrames = 0;
     }
 
-    if (moving) kick();
+    if (moving || waiting) kick();
     else last = 0;
   };
   const kick = () => {

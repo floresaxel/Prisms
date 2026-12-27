@@ -164,3 +164,54 @@ test('agenda plans: a word that starts with p still goes into the day’s note',
   await expect(page.getByTestId('plans-overview')).toBeVisible();
   await expect(editor).toHaveText('plan the trip');
 });
+
+/**
+ * The glass over the hours' ends, and the same glass painted afresh: how many of
+ * its pixels differ. Only the left of it, clear of today's pulsing now mark.
+ * Null where the ends are the CSS fade (no WebGL, or a slow machine).
+ */
+const glassDrift = (page: Page): Promise<number | null> =>
+  page.evaluate(async () => {
+    const list = document.querySelector<HTMLElement>('[data-testid="cal-scroll-0"]')!;
+    const cv = list.parentElement!.querySelector<HTMLCanvasElement>('canvas.px-rows-glass');
+    if (!cv || cv.style.display === 'none') return null;
+    const read = () => cv.getContext('2d')!.getImageData(0, 0, Math.floor(cv.width * 0.3), cv.height).data;
+    const was = read();
+    list.firstElementChild!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); // repaints both ends
+    await new Promise((r) => setTimeout(r, 300));
+    const now = read();
+    let drawn = 0;
+    let off = 0;
+    for (let i = 0; i < now.length; i += 4) {
+      if (now[i + 3]! > 0) drawn++;
+      if ([0, 1, 2, 3].some((k) => Math.abs(now[i + k]! - was[i + k]!) > 8)) off++;
+    }
+    return drawn === 0 ? null : off;
+  });
+
+test('agenda plans: the glass at the hours’ ends lines up with the days once a plan has zoomed in, and back', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openWeek(page);
+  let glass = await glassDrift(page);
+  for (let i = 0; glass === null && i < 10; i++) {
+    await page.waitForTimeout(500); // the page may still be settling
+    glass = await glassDrift(page);
+  }
+  test.skip(glass === null, 'the ends are not glass here');
+
+  // into a plan
+  await page.getByTestId('agenda-plans').click();
+  await page.getByTestId('plan-new-left').click();
+  await expect(page.getByTestId('plan-bar')).toBeVisible();
+  await page.waitForTimeout(1200); // the zoom (440 ms), and the glass easing in
+  expect(await glassDrift(page)).toBe(0);
+
+  // out to the cards, and back to the calendar
+  await page.getByTestId('plan-all').click();
+  await expect(page.getByTestId('plans-overview')).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('plans-overview')).toHaveCount(0);
+  await page.waitForTimeout(1200);
+  expect(await glassDrift(page)).toBe(0);
+});
