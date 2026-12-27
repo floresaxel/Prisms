@@ -86,6 +86,16 @@ export function fitByDateHeightPx(availPx: number, chromePx = 0, minPx = BY_DATE
   return Math.max(minPx, Math.floor(availPx - c));
 }
 
+/** A day heading for an ISO instant, in local time: "Today", "Yesterday", else "Mon 17 Nov". */
+export function dayLabel(iso: string, nowMs: number): string {
+  const d = new Date(iso);
+  const key = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  const today = new Date(nowMs);
+  const yesterday = new Date(nowMs - 24 * 60 * 60 * 1000);
+  if (key(d) === key(today)) return 'Today';
+  if (key(d) === key(yesterday)) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+}
 /** What `mode` lists, in order: pinned first, then the rest; newest first in each. */
 export function byDateRows(tree: TreeIndex, deleted: readonly DeletedLike[], mode: ByDateMode): ByDateRow[] {
   const out: ByDateRow[] = [];

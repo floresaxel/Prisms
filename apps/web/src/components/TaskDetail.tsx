@@ -122,8 +122,8 @@ import { Select } from './Select';
 // --- the shared controller ------------------------------------------------------
 
 export interface TaskDetailApi {
-  /** Open the details card on a task (or Inbox capture). */
-  open: (taskId: string) => void;
+  /** Open the details card on a task (or Inbox capture). `onClosed` runs once it closes: a field that lent it the keyboard takes it back. */
+  open: (taskId: string, onClosed?: () => void) => void;
   /** Restore an edited time entry back to its original recorded timestamps. */
   restoreEntry?: (entryId: string) => Promise<void>;
   /**
@@ -224,7 +224,12 @@ function selectsTextIn(row: HTMLElement): boolean {
 export function TaskDetailProvider({ ctx, children }: { ctx: CommandContext; children: ReactNode }) {
   const commands = useCommands(ctx);
   const [taskId, setTaskId] = useState<string | null>(null);
-  const open = useCallback((id: string) => setTaskId(id), []);
+  const afterClose = useRef<(() => void) | null>(null);
+  const open = useCallback((id: string, onClosed?: () => void) => {
+    // (moving on to another task from inside the card keeps what the first opening asked for)
+    if (onClosed) afterClose.current = onClosed;
+    setTaskId(id);
+  }, []);
   const restoreEntry = useCallback((entryId: string) => commands.restoreEntry(entryId), [commands]);
   /**
    * Where the last press on a row landed, and whether it was on one of the
@@ -239,6 +244,9 @@ export function TaskDetailProvider({ ctx, children }: { ctx: CommandContext; chi
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest('[data-testid="td-dialog"]')) active.blur();
     setTaskId(null);
+    const after = afterClose.current;
+    afterClose.current = null;
+    after?.();
   }, []);
 
   const api = useMemo<TaskDetailApi>(

@@ -18,7 +18,11 @@
  * An Inbox row can be checked off without promoting it first: a dialog asks
  * whether to add it to a project and complete it, or complete it as an
  * unfocused task (no project behind it; Done today marks it so).
- * The capture bar can preselect a project: captures then land straight in it as
+ * The capture bar finds tasks too (components/TaskFind.tsx), but only once its switch
+ * (components/FindSwitch.tsx) is on: it then searches every task, open or closed, with
+ * the capture controls folded away. Switching it off goes back to capturing (as do
+ * Escape and a click elsewhere).
+ * The bar can preselect a project: captures then land straight in it as
  * tasks (not in the Inbox), and the choice holds until you leave this screen.
  * Every row opens the task's details card when clicked (TaskDetail), and its
  * title renames in place when the title text itself is clicked.
@@ -26,7 +30,7 @@
  * Load-bearing testids preserved from the old Inbox: activity-title, activity-add,
  * inbox (with <li> rows), promote-target-*, promote-* (D8).
  */
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import { createPortal } from 'react-dom';
 
@@ -59,10 +63,11 @@ import {
 import { PageHead } from '../components/PageHead';
 import { Term } from '../components/Term';
 
-import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
+import { BY_DATE_MODE_LABEL, BY_DATE_MODES, byDateRows, dayLabel, fitByDateHeightPx, isByDateMode, isPinnedOnAllTasks, withAllTasksPin, type ByDateMode, type ByDateRow, type DeletedLike } from '../all-tasks';
 import { archivedTaskGroups, decisionArchiveGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
+import { FindSwitch } from '../components/FindSwitch';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { CheckFace } from '../components/CheckFace';
 import { assignAndComplete, CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
@@ -74,6 +79,7 @@ import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { ProjectPicker } from '../components/ProjectPicker';
 import { ScrollRows } from '../components/ScrollRows';
 import { StepsToggle, SubstepPanel } from '../components/Substeps';
+import { FIND_OUT_MS, TaskFind, useHeld, type TaskFindKeys } from '../components/TaskFind';
 import { EditableTitle, locationOf, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { TasksByProjectView, type RowDragBindings } from '../components/TasksByProjectView';
 import { useTabSwap } from '../components/tabSwap';
@@ -138,7 +144,10 @@ function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
   return ref;
 }
 
-const TasksCaptureForm = memo(function TasksCaptureForm({
+/** A dialog opened from the search (a task's card, "Complete…") is not leaving it. */
+const IN_DIALOG = '[role="dialog"], .px-scrim, .px-ppick-pop';
+
+export const TasksCaptureForm = memo(function TasksCaptureForm({
   targets,
   captureTargets,
   newProject,
@@ -147,6 +156,8 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
   commands,
   onExpandProject,
   timersApi,
+  detail,
+  onCompleteCapture,
 }: {
   targets: ReturnType<typeof usePromoteTargets>;
   captureTargets: ReturnType<typeof useCaptureTargets>;
@@ -156,6 +167,8 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
   commands: PrismsCommands;
   onExpandProject: (projectId: string) => void;
   timersApi: ReturnType<typeof useTimers>;
+  detail: TaskDetailApi;
+  onCompleteCapture: (capture: Node) => void;
 }) {
   // kept when you leave Tasks mid-sentence (see drafts.ts)
   const [title, setTitle] = usePersistedText('tasks.capture');
@@ -168,6 +181,49 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
   // title is typed, else back to the title field to type one first.
   const captureInput = useRef<HTMLInputElement>(null);
   const captureButton = useRef<HTMLButtonElement>(null);
+  // The same field finds tasks (TaskFind). `finding`: it holds a search, not a title; the
+  // title typed so far waits in `title` and is back when the search closes. Only the
+  // switch starts a search: typing always captures.
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrap = useRef<HTMLDivElement>(null);
+  const findKeys = useRef<TaskFindKeys | null>(null);
+  const findId = useId();
+  const [picked, setPicked] = useState<string | undefined>(undefined); // the picked result's element id
+  const held = useHeld(finding ? query : null, FIND_OUT_MS);
+  const startFind = () => {
+    setFinding(true);
+    captureInput.current?.focus({ preventScroll: true });
+  };
+  const leaveFind = () => {
+    setFinding(false);
+    setQuery('');
+  };
+  const stopFind = () => {
+    leaveFind();
+    captureInput.current?.focus({ preventScroll: true });
+  };
+  // A dialog opened from the results gets the keyboard: with the caret left in the bar behind
+  // it, Escape would close the search instead of the dialog.
+  const openFound = (taskId: string) => {
+    const input = captureInput.current;
+    const typing = input !== null && document.activeElement === input;
+    input?.blur();
+    detail.open(taskId, typing ? () => input.focus({ preventScroll: true }) : undefined);
+  };
+  // a press anywhere else closes it (the focus may not move, so blur alone isn't enough)
+  useEffect(() => {
+    if (!finding) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      // the capture controls are inert while searching, so a press on them lands on the form: elsewhere
+      const inBar = wrap.current?.contains(t) && !t?.matches('.px-capture');
+      if (t && (inBar || t.closest(IN_DIALOG))) return;
+      leaveFind();
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [finding]);
   // typing anywhere on Tasks goes into the capture bar, unless another field has focus
   useTypeToCapture(captureInput);
   const focusAfter = useFocusAfterRender();
@@ -184,6 +240,7 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
 
   async function capture(e: FormEvent) {
     e.preventDefault();
+    if (finding) return; // Enter belongs to the results
     const t = title.trim();
     if (t === '' || overLimit) return;
     if (captureTarget) {
@@ -201,19 +258,55 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
     setTitle('');
   }
 
+  /** The search's keys: arrows pick a result, Enter opens it, Escape goes back to capturing. */
+  function onFindKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (!finding || e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (findKeys.current?.move(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+    } else if (e.key === 'Enter') {
+      if (findKeys.current?.enter()) e.preventDefault();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      stopFind();
+    }
+  }
+
+  const ringShown = !finding && titleRingShown(title);
   return (
+    <div
+      ref={wrap}
+      className={`px-capwrap${finding ? ' px-capwrap--find' : ''}`}
+      onBlur={(e) => {
+        const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+        if (!to || to.closest(IN_DIALOG)) return;
+        if (!wrap.current?.contains(to)) leaveFind(); // Tab out of the bar closes a search
+      }}
+    >
     <form className="px-capture" onSubmit={capture}>
-      <span className={`px-capture-title${titleRingShown(title) ? ' px-capture-title--ring' : ''}`}>
+      <span className={`px-capture-title${ringShown ? ' px-capture-title--ring' : ''}`}>
         <input
           ref={captureInput}
           data-testid="activity-title"
-          placeholder={tr('Capture task')}
-          aria-invalid={overLimit || undefined}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          {...(finding && {
+            role: 'combobox',
+            'aria-autocomplete': 'list' as const,
+            'aria-expanded': true,
+            'aria-controls': `${findId}-list`,
+            'aria-activedescendant': picked,
+          })}
+          aria-label={finding ? tr('Search tasks by title') : tr('Capture task')}
+          autoComplete="off"
+          placeholder={finding ? tr('Search all tasks by title') : tr('Capture task')}
+          aria-invalid={(!finding && overLimit) || undefined}
+          value={finding ? query : title}
+          onChange={(e) => (finding ? setQuery : setTitle)(e.target.value)}
+          onKeyDown={onFindKey}
         />
-        <TitleLimitRing text={title} testId="activity-title-limit" />
+        {!finding && <TitleLimitRing text={title} testId="activity-title-limit" />}
+        <FindSwitch on={finding} onToggle={finding ? stopFind : startFind} />
       </span>
+      <div className="px-capture-side" inert={finding || undefined}>
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"
@@ -230,7 +323,30 @@ const TasksCaptureForm = memo(function TasksCaptureForm({
       </span>
       <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="activity-add" disabled={overLimit}>Capture</button>
       <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="capture-clockin" />
+      </div>
     </form>
+      {held.value !== null && (
+        <TaskFind
+          text={held.value}
+          leaving={held.leaving}
+          id={findId}
+          keys={findKeys}
+          onPicked={setPicked}
+          commands={commands}
+          onOpen={openFound}
+          onCheck={(id) => checkOffDone(commands, id)}
+          onReopen={(id) => reopenDone(commands, id)}
+          onCompleteCapture={(capture) => {
+            captureInput.current?.blur();
+            onCompleteCapture(capture);
+          }}
+          onCaptureInstead={() => {
+            setTitle(query.trim());
+            stopFind();
+          }}
+        />
+      )}
+    </div>
   );
 });
 
@@ -487,6 +603,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         commands={commands}
         onExpandProject={projectFolds.expand}
         timersApi={timersApi}
+        detail={detail}
+        onCompleteCapture={setCompleting}
       />
 
       <div className="px-tabs-row">
@@ -552,16 +670,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   );
 }
 
-/** A day heading for an ISO instant, in local time: "Today", "Yesterday", else "Mon 17 Nov". */
-function dayLabel(iso: string, nowMs: number): string {
-  const d = new Date(iso);
-  const key = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
-  const today = new Date(nowMs);
-  const yesterday = new Date(nowMs - 24 * 60 * 60 * 1000);
-  if (key(d) === key(today)) return 'Today';
-  if (key(d) === key(yesterday)) return 'Yesterday';
-  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
-}
 
 /** Consecutive runs of `items` sharing a day label, in order. */
 function byDay<T>(items: readonly T[], isoOf: (item: T) => string, nowMs: number): { label: string; items: T[] }[] {
