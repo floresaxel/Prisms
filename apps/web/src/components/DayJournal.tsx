@@ -14,12 +14,12 @@
  * (and on unmount) via `journal.write`; an explicit Delete soft-deletes; empty
  * saves are allowed.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { asEpochMillis, bucketDate, composeDayMarkdown, isDayLogEmpty } from '@prisms/core';
+import { addDays, asEpochMillis, bucketDate, composeDayMarkdown, isDayLogEmpty } from '@prisms/core';
 import {
   Ic,
   isJournalContentEmpty,
@@ -32,10 +32,12 @@ import {
   type CommandContext,
 } from '@prisms/ui';
 
+import { sheetDate } from '../journal-dates';
 import { readJournalLocked, writeJournalLocked } from '../journal-lock-cache';
 import { formatNoteDate, UNTITLED_NOTE, useNoteDateFormatPref } from '../note-date-format';
 
 import { DayLogSection } from './DayLogSection';
+import { JournalDayLog } from './JournalDayLog';
 import { NoteTags } from './NoteTags';
 import { RichJournalEditor } from './RichJournalEditor';
 
@@ -84,6 +86,19 @@ export const MarkdownView = memo(function MarkdownView({ markdown }: { markdown:
   );
 });
 
+/** What the Journal screen gives the panel when it is the open sheet. */
+export interface JournalSheet {
+  /** Tags used on other notes, for the tag picker. */
+  suggestions: readonly string[];
+  /** Open another day. */
+  onDay: (date: string) => void;
+  /** Filter the journal by a tag (pressing one on a locked note). */
+  onTag: (tag: string) => void;
+  onToast: (message: ReactNode, undo?: () => void) => void;
+  /** "Make a task" from a line of the note ('' when the caret is on none). */
+  onMakeTask: (text: string) => void;
+}
+
 /**
  * Editor for one day. Mounted with `key={date}` by the Agenda so it re-initializes
  * per day; the draft adopts the synced content when it first loads but never
@@ -96,6 +111,7 @@ export function DayJournalPanel({
   actions = 'menu',
   showDayLog = true,
   typeAnywhere = false,
+  sheet,
 }: {
   date: string;
   ctx: CommandContext;
@@ -115,6 +131,12 @@ export function DayJournalPanel({
    *   click away on the Journal screen.
    */
   actions?: 'menu' | 'lock';
+  /**
+   * The Journal screen's own layout: the day over the title with a way to the days
+   * around it, the menu on that line, "Make a task" among the tools, and the day log
+   * with its habits and actions. Without it the panel is the Agenda's.
+   */
+  sheet?: JournalSheet;
 }) {
   const { entry, isLoading, isSettled } = useJournalDay(date);
   /**
@@ -128,7 +150,7 @@ export function DayJournalPanel({
   // Annex L: derived at render from the warm provider — null when the built-in
   // automation is off or the day holds nothing.
   const dayLog = useDayLog(date);
-  const { timezone, dayResetHour } = useUserSettings();
+  const { timezone, dayResetHour, journalDayLog } = useUserSettings();
   const [draft, setDraft] = useState(entry?.content ?? '');
   const [menuOpen, setMenuOpen] = useState(false);
   const dirty = useRef(false);
@@ -463,9 +485,29 @@ export function DayJournalPanel({
     URL.revokeObjectURL(url);
   }
 
+  function copyText() {
+    void navigator.clipboard?.writeText([storedTitle, draft.trim()].filter(Boolean).join('\n\n')).then(
+      () => sheet?.onToast('Copied'),
+      () => sheet?.onToast("Couldn't copy the note"),
+    );
+  }
+
+  /** Write a deleted note again, as it was: text, title, tags and lock. */
+  function putBack(was: { content: string; title: string; tags: readonly string[]; locked: boolean }) {
+    const id = newId();
+    void (async () => {
+      await commands.writeJournal({ existingId: id, entryDate: date, content: was.content });
+      if (was.title !== '') await commands.setJournalTitle(id, was.title);
+      if (was.tags.length > 0) await commands.setJournalTags(id, was.tags);
+      if (was.locked) await commands.setJournalLocked(id, true);
+    })();
+  }
+
   function remove() {
     const rowId = knownRowId();
     if (!rowId) return;
+    const was = { content: draft, title: storedTitle, tags: entry?.tags ?? [], locked: syncedLocked };
+    sheet?.onToast('Note deleted', () => putBack(was));
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     void commands.deleteJournal(rowId);
     mintedId.current = null;
@@ -474,6 +516,95 @@ export function DayJournalPanel({
   }
 
   const renderLocked = useCallback((markdown: string) => <MarkdownView markdown={markdown} />, []);
+
+  /* Lock/edit, export and delete all live in this corner menu so the note itself is
+     the only thing competing for the panel. */
+  const menu = (
+    <div className="px-menu" ref={menuRef}>
+      <button
+        className="px-btn px-menu-btn"
+        data-testid="journal-menu"
+        aria-label="note options"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((o) => !o)}
+      >
+        <Ic name="dots" />
+      </button>
+      {menuOpen && (
+        <div className="px-menu-pop" role="menu" data-testid="journal-menu-pop">
+          <button
+            className="px-menu-item"
+            role="menuitem"
+            data-testid="journal-preview-toggle"
+            aria-pressed={preview}
+            disabled={!hasNote}
+            onClick={() => {
+              toggleLock();
+              setMenuOpen(false);
+            }}
+          >
+            <Ic name={preview ? 'pen' : 'lock'} />
+            {preview ? 'Edit' : 'Lock edit'}
+          </button>
+          {sheet && (
+            <button
+              className="px-menu-item"
+              role="menuitem"
+              data-testid="journal-copy"
+              disabled={isJournalContentEmpty(draft)}
+              onClick={() => {
+                copyText();
+                setMenuOpen(false);
+              }}
+            >
+              <Ic name="layers" />
+              Copy the text
+            </button>
+          )}
+          <button
+            className="px-menu-item"
+            role="menuitem"
+            data-testid="journal-export"
+            // Exporting mid-load wrote the file from an empty `draft` — a
+            // silently blank .md for a note that has text. A day-log-only day
+            // exports fine; it is the LOADING window that must be refused.
+            disabled={isLoading}
+            title={isLoading ? 'Still loading this day' : undefined}
+            onClick={() => {
+              exportDay();
+              setMenuOpen(false);
+            }}
+          >
+            <Ic name="down" />
+            Export .md
+          </button>
+          {existingId && (
+            <>
+              <div className="px-menu-sep" />
+              <button
+                className="px-menu-item px-menu-item--danger"
+                role="menuitem"
+                data-testid="journal-delete"
+                onClick={() => {
+                  remove();
+                  setMenuOpen(false);
+                }}
+              >
+                <Ic name="trash" />
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  const step = (n: 1 | -1, name: string) => (
+    <button type="button" className="px-jn-ib" data-testid={n < 0 ? 'journal-prev' : 'journal-next'} aria-label={name} title={name} onClick={() => sheet?.onDay(addDays(date, n))}>
+      <Ic name={n < 0 ? 'chevl' : 'chevr'} />
+    </button>
+  );
 
   return (
     /* `--ready` marks the day as READ, not merely mounted — the Agenda fades the
@@ -498,6 +629,18 @@ export function DayJournalPanel({
           line (not the block's top edge) — the date underneath is a caption, and
           top-aligning against it left the button floating above the title. */}
       <div className="px-jn-head">
+        {sheet && (
+          <div className="px-jn-dateline">
+            <span className="px-jn-date" data-testid="journal-date">{sheetDate(date, dateFormat, today)}</span>
+            {step(-1, 'The day before')}
+            {step(1, 'The day after')}
+            {date !== today && (
+              <button type="button" className="px-jn-btn" data-testid="journal-to-today" onClick={() => sheet.onDay(today)}>Today</button>
+            )}
+            <span className="px-jn-gap" />
+            {menu}
+          </div>
+        )}
         <div className="px-jn-titlerow">
           {/* Blank until we KNOW what to put here (see `ghostTitle`): an untitled
               note — or a day with nothing written yet — reads "Untitled",
@@ -512,7 +655,7 @@ export function DayJournalPanel({
             // vanishes at the first keystroke and only what the user types is
             // recorded. Emptying the field brings it back.
             value={titleDraft ?? storedTitle}
-            placeholder={ghostTitle}
+            placeholder={sheet && date === today && ghostTitle !== '' ? 'How is today going?' : ghostTitle}
             disabled={!titleable || preview}
             title={titleable ? storedTitle || undefined : 'Write something first — an empty day is not saved'}
             onChange={(e) => setTitleDraft(e.target.value)}
@@ -553,75 +696,10 @@ export function DayJournalPanel({
               </span>
             </button>
           ) : (
-        /* Lock/edit, export and delete all live in this corner menu so the note
-           itself is the only thing competing for the panel. */
-        <div className="px-menu" ref={menuRef}>
-          <button
-            className="px-btn px-menu-btn"
-            data-testid="journal-menu"
-            aria-label="note options"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            <Ic name="dots" />
-          </button>
-          {menuOpen && (
-            <div className="px-menu-pop" role="menu" data-testid="journal-menu-pop">
-              <button
-                className="px-menu-item"
-                role="menuitem"
-                data-testid="journal-preview-toggle"
-                aria-pressed={preview}
-                disabled={!hasNote}
-                onClick={() => {
-                  toggleLock();
-                  setMenuOpen(false);
-                }}
-              >
-                <Ic name={preview ? 'pen' : 'lock'} />
-                {preview ? 'Edit' : 'Lock edit'}
-              </button>
-              <button
-                className="px-menu-item"
-                role="menuitem"
-                data-testid="journal-export"
-                // Exporting mid-load wrote the file from an empty `draft` — a
-                // silently blank .md for a note that has text. A day-log-only day
-                // exports fine; it is the LOADING window that must be refused.
-                disabled={isLoading}
-                title={isLoading ? 'Still loading this day' : undefined}
-                onClick={() => {
-                  exportDay();
-                  setMenuOpen(false);
-                }}
-              >
-                <Ic name="down" />
-                Export .md
-              </button>
-              {existingId && (
-                <>
-                  <div className="px-menu-sep" />
-                  <button
-                    className="px-menu-item px-menu-item--danger"
-                    role="menuitem"
-                    data-testid="journal-delete"
-                    onClick={() => {
-                      remove();
-                      setMenuOpen(false);
-                    }}
-                  >
-                    <Ic name="trash" />
-                    Delete
-                  </button>
-                </>
-              )}
-            </div>
+            !sheet && menu
           )}
         </div>
-          )}
-        </div>
-        <span className="px-jn-date" data-testid="journal-date">{formatNoteDate(date, dateFormat)}</span>
+        {!sheet && <span className="px-jn-date" data-testid="journal-date">{formatNoteDate(date, dateFormat)}</span>}
         {/* Tags belong to a note that exists (an empty day has no row to tag), and
             go read-only with the lock like everything else about the note.
             The row appears as you START writing, i.e. above the line you are
@@ -637,11 +715,21 @@ export function DayJournalPanel({
             <NoteTags
               tags={entry?.tags ?? []}
               readOnly={preview}
+              suggestions={sheet?.suggestions}
+              picker={sheet !== undefined}
+              onTag={sheet?.onTag}
               onChange={(next) => (existingId ? commands.setJournalTags(existingId, next) : undefined)}
             />
           </div>
         </div>
       </div>
+
+      {sheet && preview && (
+        <button type="button" className="px-jn-unlock" data-testid="journal-unlock" onClick={toggleLock}>
+          <Ic name="lock" />
+          Locked. Edit again
+        </button>
+      )}
 
       {/* One body in both states, rather than swapping the editor out for the
           read-only render: locking now FOLDS the editing chrome away — the
@@ -657,11 +745,15 @@ export function DayJournalPanel({
         animate={lockWorked}
         typeAnywhere={typeAnywhere}
         renderLocked={renderLocked}
+        onMakeTask={sheet?.onMakeTask}
       />
 
       {/* OUTSIDE the editor and the preview, in both modes — never part of the
           document the user types into. */}
-      {showDayLog && !isLoading && <DayLogSection entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} />}
+      {sheet && journalDayLog && !isLoading && (
+        <JournalDayLog entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} ctx={ctx} onToast={sheet.onToast} />
+      )}
+      {!sheet && showDayLog && !isLoading && <DayLogSection entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} />}
     </div>
   );
 }

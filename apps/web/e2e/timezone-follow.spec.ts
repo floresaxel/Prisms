@@ -103,17 +103,15 @@ test('the account follows the device’s timezone mid-session; logged time stays
   await goto(page, 'journal');
   await expect(page.getByTestId('daylog-clocked')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('daylog-clock-all').click();
-  const pop = page.getByTestId('daylog-clock-popup');
-  await expect(pop.getByTestId(`daylog-clock-${entry}`)).toContainText('1h 30m');
-  const zone = pop.locator('[data-testid^="daylog-tz-"]');
+  const log = page.getByTestId('daylog-clocked'); // the sessions open in place, under the day bar
+  await expect(log.getByTestId(`daylog-clock-${entry}`)).toContainText('Write the report');
+  await expect(log.getByTestId(`daylog-focus-${entry}`)).toHaveText('1h 30m');
+  const zone = log.locator('[data-testid^="daylog-tz-"]');
   await expect(zone).toHaveCount(1);
   await expect(zone).toContainText('Timezone changed · New York → Los Angeles');
   await expect(zone).toContainText('this device moved');
   // in time order: the change came after the session started
-  const order = await pop.locator('[data-testid^="daylog-clock-"], [data-testid^="daylog-tz-"]').evaluateAll((els) =>
-    els.map((el) => el.getAttribute('data-testid') ?? '').filter((id) => id !== 'daylog-clock-popup' && id !== 'daylog-clock-popup-bar' && !id.startsWith('daylog-clock-close')),
-  );
-  expect(order.indexOf(`daylog-clock-${entry}`)).toBeLessThan(order.findIndex((id) => id.startsWith('daylog-tz-')));
-  await expect(page.getByRole('dialog')).toContainText('1 timezone change');
+  const order = await log.getByRole('listitem').locator('[data-testid^="daylog-clock-"]').or(zone).evaluateAll((els) => els.map((el) => el.getAttribute('data-testid') ?? ''));
+  expect(order).toEqual([`daylog-clock-${entry}`, expect.stringMatching(/^daylog-tz-/)]);
   await context.close();
 });
