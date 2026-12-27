@@ -1,5 +1,5 @@
 /**
- * The Agenda's switch between its time grid (Day · 4 days · Week) and the month:
+ * The Agenda's switch between its time grid (Day · Next 4 · Week) and the month:
  * an unfold, not a zoom. Nothing is scaled — everything stays the size it is
  * drawn at — and what changes is how much of each view shows.
  *

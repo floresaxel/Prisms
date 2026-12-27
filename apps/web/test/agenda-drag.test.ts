@@ -811,6 +811,17 @@ describe('adding a task by clicking an empty slot', () => {
   const body = (n: number) => screen.getByTestId(`day-body-${n}`);
   const draft = () => screen.queryByTestId('slot-draft');
 
+  it('no hover text about clicking or dragging: empty time, the all-day lane, a block and the draft', () => {
+    mount();
+    const hints = () => [...document.querySelectorAll<HTMLElement>('.px-cal-col-body, .px-cal-allday, .px-cal-grip, .px-cal-resize, .px-cal-draft')].map((el) => el.title).filter(Boolean);
+    expect(screen.getByTestId('move-b1').title).toBe('');
+    expect(hints()).toEqual([]);
+    fireEvent.mouseDown(body(FREE_COL), { clientY: px(9, 40), button: 0 });
+    fireEvent.mouseUp(window);
+    expect(screen.getByTestId('slot-draft-resize')).toBeTruthy();
+    expect(hints()).toEqual([]);
+  });
+
   it('opens a title field on the slot that was clicked, an hour long', () => {
     mount();
     fireEvent.mouseDown(body(FREE_COL), { clientY: px(9, 40), button: 0 });

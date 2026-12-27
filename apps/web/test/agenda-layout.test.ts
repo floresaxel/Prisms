@@ -168,9 +168,9 @@ describe('text on a placed item is made small or left out, never cut through', (
 });
 
 describe('the views', () => {
-  it('offers Day, 4 days, Week and Month', () => {
+  it('offers Day, Next 4, Week and Month', () => {
     expect(AGENDA_VIEWS.map((v) => v.value)).toEqual(['day', '4day', 'week', 'month']);
-    expect(AGENDA_VIEWS.map((v) => v.label)).toEqual(['Day', '4 days', 'Week', 'Month']);
+    expect(AGENDA_VIEWS.map((v) => v.label)).toEqual(['Day', 'Next 4', 'Week', 'Month']);
     expect(viewDays('day')).toBe(1);
     expect(viewDays('4day')).toBe(4);
     expect(viewDays('week')).toBe(7);

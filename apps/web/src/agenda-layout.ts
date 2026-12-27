@@ -28,7 +28,7 @@ export type AgendaView = 'day' | '4day' | 'week' | 'month';
 
 export const AGENDA_VIEWS: readonly { value: AgendaView; label: string }[] = [
   { value: 'day', label: 'Day' },
-  { value: '4day', label: '4 days' },
+  { value: '4day', label: 'Next 4' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
 ];
@@ -94,7 +94,7 @@ export function agendaLayout(width: number, days: number): AgendaLayout {
 
 /** An hour's height on the grid before the window is measured (and in tests). The day scrolls. */
 export const HOUR_PX = 44;
-/** How many hours of the day the Day / 4 days / Week window shows at once. */
+/** How many hours of the day the Day / Next 4 / Week window shows at once. */
 export const HOURS_IN_VIEW = 16;
 /** However short or tall the window, an hour is no shorter than this (a 30-minute block keeps a line of text)… */
 export const MIN_HOUR_PX = 28;

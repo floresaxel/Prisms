@@ -1,7 +1,7 @@
 /**
  * Agenda (§12.2, §10 client mode): a day rail on the LEFT and one calendar sheet
- * beside it, running to the foot of the page. Day · 4 days · Week · Month pick
- * what the sheet shows; the arrows page through them (4 days: from today, four
+ * beside it, running to the foot of the page. Day · Next 4 · Week · Month pick
+ * what the sheet shows; the arrows page through them (Next 4: from today, four
  * at a time).
  *
  * The rail (components/AgendaRail.tsx) is the selected day — today unless a day
@@ -704,7 +704,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
   blockedRegions,
   previewMin,
   held,
-  busyTitle,
   actionsRef,
   colorOf,
   fillGap,
@@ -737,7 +736,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
   blockedRegions: readonly DayRegion[];
   previewMin: number | null;
   held: HeldPreview | null;
-  busyTitle: boolean;
   actionsRef: RefObject<DayColActions>;
   /** What a task block wears: its picked colour, else its vision's when it counts toward one (null: the no-vision grey). */
   colorOf: (b: AgendaBlock) => string | null;
@@ -768,7 +766,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
         data-testid={tid(`day-body-${col}`)}
         style={{ height: bodyHeight }}
         data-draft-col={live ? col : undefined}
-        title={busyTitle ? undefined : tr('Click or drag to add a task here')}
         onMouseDown={live ? (e) => actionsRef.current.startDraft(e, col, date) : undefined}
       >
         {/* hour grid lines */}
@@ -927,7 +924,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
               }}
             >
               {movable && (
-                <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
+                <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} aria-hidden="true" />
               )}
               {clash && (
                 <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
@@ -968,7 +965,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 <div
                   className="px-cal-resize"
                   data-testid={tid(`resize-${b.id}`)}
-                  title="Drag to change how long"
                   onMouseDown={(e) => {
                     if (e.button !== 0) return;
                     e.stopPropagation();
@@ -991,7 +987,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
-            title={draft.phase === 'naming' ? 'Drag to move' : undefined}
             // being named, it can be carried to another time or day (the card follows it)
             onMouseDown={draft.phase === 'naming' && live ? (e) => actionsRef.current.startDraftMove(e) : undefined}
             style={{
@@ -1021,7 +1016,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
               <div
                 className="px-cal-resize"
                 data-testid="slot-draft-resize"
-                title="Drag to change how long"
                 onMouseDown={(e) => actionsRef.current.startDraftResize(e)}
               />
             )}
@@ -1229,7 +1223,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const today0 = useMemo(() => bucketDate(now, 0, tz), [now, tz]);
   /**
    * The first day a grid page shows: the day itself (Day), today and the three
-   * after it (4 days), or the first day of the week (Week, by the Settings week
+   * after it (Next 4), or the first day of the week (Week, by the Settings week
    * format) — paged by what is shown. A
    * window too narrow for the whole week shows fewer days, from today.
    */
@@ -1373,7 +1367,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     return () => document.removeEventListener('mousedown', onDown);
   }, [covering]);
   /**
-   * Switch to `next` (Day · 4 days · Week · Month). Pages are view-sized, so the
+   * Switch to `next` (Day · Next 4 · Week · Month). Pages are view-sized, so the
    * old offset means something else: it lands on `toPage` of the new view —
    * today's page unless told otherwise (a double-clicked day opens the Day view
    * ON that day). Between the grid views the columns grow and shrink
@@ -1437,11 +1431,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const railDay = selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
 
   /**
-   * 4 days always opens on today and the three after it, the rail back on
+   * Next 4 always opens on today and the three after it, the rail back on
    * today, and the motion goes there the way the sheet moves anyway. Days that
    * hold today grow and shrink into the four in place. Days that leave today
    * out (another day, another week) first slide to today as the Today button
-   * does, then grow into the four. A 4 days page elsewhere just slides back.
+   * does, then grow into the four. A Next 4 page elsewhere just slides back.
    */
   const openFourDays = () => {
     setSelectedDay(null);
@@ -2610,7 +2604,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   /**
    * The page a view would show `date` on: what Day · Week · Month open at.
-   * 4 days always opens on today and the three after it, whatever day is picked.
+   * Next 4 always opens on today and the three after it, whatever day is picked.
    */
   const pageFor = (v: AgendaView, date: string): number => {
     if (v === 'day') return daysBetween(todayDate, date);
@@ -2685,7 +2679,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 data-testid={`view-${o.value}`}
                 aria-pressed={pickedView === o.value}
                 // opens on the day the rail is showing, and the rail stays on it
-                // (4 days: on today, see openFourDays)
+                // (Next 4: on today, see openFourDays)
                 onClick={() => {
                   if (o.value === '4day') {
                     openFourDays();
@@ -2970,10 +2964,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 onDoubleClick={(e) => {
                   if (col >= 0 && span > 1 && headZone(e) === 'day') openDay(date);
                 }}
-                // the tooltip follows the zone under the pointer (set on the node: no re-render per move)
+                // the day's tooltip shows inside the U only, not over the empty corners (set on the node: no re-render per move)
                 onMouseMove={(e) => {
                   if (col < 0) return;
-                  const tip = headZone(e) === 'day' ? dayTitle : 'Click to schedule an all-day task';
+                  const tip = headZone(e) === 'day' ? dayTitle : '';
                   if (e.currentTarget.title !== tip) e.currentTarget.title = tip;
                 }}
                 onKeyDown={(e) => {
@@ -3003,7 +2997,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 className={`px-cal-allday${col >= 0 ? ' px-cal-allday--open' : ''}`}
                 data-testid={tid(`allday-${col}`)}
                 style={{ height: allDayPx }}
-                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
                 // the free part of the lane, under the day's number: a new all-day item
                 onClick={col >= 0 ? (e) => openAllDayDraft(e, col, date) : undefined}
               >
@@ -3149,7 +3142,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 blockedRegions={(live && blockedRegions?.[col]) || EMPTY_REGIONS}
                 previewMin={hasPreview ? previewMin : null}
                 held={hasPreview ? held : null}
-                busyTitle={!live || drag !== null || resize !== null || draft !== null}
                 actionsRef={colActionsRef}
                 colorOf={shownHexOf}
                 fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
