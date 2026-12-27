@@ -37,6 +37,7 @@ import {
   type DecisionBranch,
   type IsoDate,
   type Node,
+  type PlanSlot,
   type ReservedHours,
 } from '@prisms/core';
 
@@ -1020,6 +1021,34 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     },
     async removeStep(id: string): Promise<void> {
       await run('step.remove', { id });
+    },
+    // --- agenda plans (0033) -------------------------------------------------
+    /** Save a plan: another arrangement of a week's tasks, or of a day's. The calendar itself does not change. */
+    async createPlan(input: { id?: string; letter: string; name: string; dates: readonly string[]; activeOn?: readonly string[]; slots: readonly PlanSlot[]; sortOrder: string }): Promise<string> {
+      const id = input.id ?? newId();
+      await run('plan.create', {
+        id,
+        letter: input.letter,
+        name: input.name,
+        dates: [...input.dates],
+        active_on: [...(input.activeOn ?? [])],
+        slots: [...input.slots],
+        sort_order: input.sortOrder,
+      });
+      return id;
+    },
+    async updatePlan(id: string, patch: { name?: string; dates?: readonly string[]; activeOn?: readonly string[]; slots?: readonly PlanSlot[]; sortOrder?: string }): Promise<void> {
+      const payload: Record<string, unknown> = { id };
+      if (patch.name !== undefined) payload['name'] = patch.name;
+      if (patch.dates !== undefined) payload['dates'] = [...patch.dates];
+      if (patch.activeOn !== undefined) payload['active_on'] = [...patch.activeOn];
+      if (patch.slots !== undefined) payload['slots'] = [...patch.slots];
+      if (patch.sortOrder !== undefined) payload['sort_order'] = patch.sortOrder;
+      if (Object.keys(payload).length === 1) return;
+      await run('plan.update', payload);
+    },
+    async deletePlan(id: string): Promise<void> {
+      await run('plan.delete', { id });
     },
 
     // --- edges (the dependency graph, §6.7 I4) ------------------------------

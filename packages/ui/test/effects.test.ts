@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { COMMAND_SCHEMAS, mergeTable, type CommandName, type OverlayEffect } from '@prisms/core';
 
 import { buildAcceptSuggestionEffects, buildOptimisticEffects, type AcceptSuggestionBlock, type EffectSpec } from '../src/powersync/effects';
-import { toAutomationRule, toNode, toTaskStep, toTimeEntry } from '../src/powersync/rows';
+import { toAutomationRule, toNode, toAgendaPlan, toTaskStep, toTimeEntry } from '../src/powersync/rows';
 
 const ctx = { userId: 'u1', deviceId: 'dev-1', now: '2026-06-28T00:00:00.000Z' };
 
@@ -121,6 +121,18 @@ describe('buildOptimisticEffects — special cases', () => {
     expect(effs).toEqual([
       { table: 'schedule_blocks', row_id: 'b1', op: 'update', fields: { status: 'committed', suggestion_reason: null, suggestion_batch_id: null, replaces_block_id: null, superseded_at: null } },
     ]);
+  });
+
+  it('plan.* — the lists travel as JSON text and read back as a plan (0033)', () => {
+    const slots = [{ task_id: '01900000-0000-7000-8000-000000000001', block_id: null, starts_at: '2027-01-14T09:00:00.000Z', minutes: 90 }];
+    const add = buildOptimisticEffects('plan.create', { id: 'p1', letter: 'B', name: 'Low energy', dates: ['2027-01-14'], slots, sort_order: 'a1' }, ctx);
+    expect(add[0]).toMatchObject({ table: 'agenda_plans', row_id: 'p1', op: 'insert', fields: { dates: '["2027-01-14"]', active_on: '[]' } });
+    expect(buildOptimisticEffects('plan.update', { id: 'p1', active_on: ['2027-01-14'] }, ctx)).toEqual([{ table: 'agenda_plans', row_id: 'p1', op: 'update', fields: { active_on: '["2027-01-14"]' } }]);
+    expect(buildOptimisticEffects('plan.delete', { id: 'p1' }, ctx)).toEqual([{ table: 'agenda_plans', row_id: 'p1', op: 'delete', fields: {} }]);
+    const merged = mergeTable([], stamp(add));
+    expect(toAgendaPlan(merged[0]!)).toEqual({ id: 'p1', letter: 'B', name: 'Low energy', dates: ['2027-01-14'], activeOn: [], slots, sortOrder: 'a1' });
+    // a damaged list reads as none, not as a crash
+    expect(toAgendaPlan({ ...merged[0]!, slots: '{oops' }).slots).toEqual([]);
   });
 
   it('step.* — checklist: add seeds done=0, toggle→done=1, rename minimal, remove→delete; round-trips to toTaskStep (W3/D4)', () => {

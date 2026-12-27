@@ -386,6 +386,27 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
     case 'step.remove':
       return [del('task_steps', id)];
 
+    // --- agenda plans (0033): the lists are JSON text on the device -----------
+    case 'plan.create':
+      return [
+        ins('agenda_plans', p['id'], {
+          letter: p['letter'],
+          name: p['name'],
+          dates: j(p['dates']),
+          active_on: j(p['active_on'] ?? []),
+          slots: j(p['slots']),
+          sort_order: p['sort_order'],
+        }),
+      ];
+    case 'plan.update': {
+      const f: Record<string, unknown> = {};
+      for (const k of ['name', 'sort_order']) if (k in p) f[k] = p[k];
+      for (const k of ['dates', 'active_on', 'slots']) if (k in p) f[k] = j(p[k]);
+      return Object.keys(f).length > 0 ? [upd('agenda_plans', id, f)] : [];
+    }
+    case 'plan.delete':
+      return [del('agenda_plans', id)];
+
     // --- automation & blocker rules ----------------------------------------
     case 'rule.create':
       return [

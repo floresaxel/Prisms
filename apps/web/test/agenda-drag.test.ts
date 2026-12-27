@@ -153,6 +153,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     ...actual,
     useRunningTimers: () => ({ timers: [], splitWays: 0 }), // the lists' running dot reads the open timers
     useAgenda: () => agendaData(),
+    useAgendaPlans: () => [],
     // the side list's other choices (Available now, the project lists) — not this test's business
     useMyDayAvailable: () => [],
     useNodeTree: () => tree,
