@@ -212,7 +212,7 @@ describe('searching', () => {
     const solid = () => [...field.querySelectorAll('svg:not(.px-findsw-ghost)')];
     const icon = solid()[0];
     toggle();
-    // one icon that changes shape, over a ghost of each: the stylesheet shows the one not in use
+    // one icon that changes shape, over a ghost of each: the pill covers the one in use
     expect(icon).toBeDefined();
     expect(solid()).toEqual([icon]);
     expect([...field.querySelectorAll('.px-findsw-ghost use')].map((u) => u.getAttribute('href'))).toEqual(['#i-list', '#i-search']);
