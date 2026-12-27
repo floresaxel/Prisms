@@ -28,7 +28,6 @@ export function FindSwitch({ on, onToggle }: { on: boolean; onToggle: () => void
       onMouseDown={(e) => e.preventDefault()} // the caret stays in the bar
       onClick={onToggle}
     >
-      <span className="px-findsw-plate" />
       <Ic name="list" className="px-findsw-ghost px-findsw-ghost--list" />
       <Ic name="search" className="px-findsw-ghost px-findsw-ghost--search" />
       <span className="px-findsw-face">
