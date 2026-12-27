@@ -2432,8 +2432,10 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
 @keyframes px-ckb-face-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes px-ckb-unmorph { from { d: var(--px-ckb-pent); } to { d: var(--px-ckb-circle); } }
 @keyframes px-ckb-erase { to { stroke-dashoffset: 24; } }
-/* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows */
-.px-row-in { overflow: hidden; box-sizing: border-box; }
+/* a row opening into a list it was just added to (row-exit.ts): clipped while its height grows.
+   `clip`, not `hidden`: a hidden box still scrolls when something in it is brought into view, and
+   scrolling back as it grew shut the project list just opened from the row. */
+.px-row-in { overflow: clip; box-sizing: border-box; }
 /* a row sliding to a new rank on pin/unpin (row-flip.ts): opaque paper so neighbors don't bleed through */
 .px-trow--flipping { position: relative; z-index: 1; background: var(--px-surface); will-change: transform; }
 .px-trow--flip-lead { position: relative; z-index: 2; background: var(--px-surface); box-shadow: 0 4px 14px rgba(16, 24, 40, 0.08); will-change: transform; }
