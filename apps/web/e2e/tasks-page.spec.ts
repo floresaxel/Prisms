@@ -1,0 +1,277 @@
+/**
+ * The Tasks page as it is used: a task opens under its own line and into its details, Date
+ * draws the days beside every task (press one, drag the mark, drag it off), a long project
+ * shows its first few, a row drags onto another project, and the views, late tasks and one
+ * day alone narrow the list. The rules are in test/tasks-page.test.ts.
+ *
+ * Requires the live stack (see playwright.config.ts).
+ */
+import { randomUUID } from 'node:crypto';
+
+import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import { goto } from './util/nav';
+import { settled } from './util/tasks';
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+let seq = 0;
+const cmd = (name: string, payload: unknown) => ({ id: randomUUID(), name, hlc: `${(++seq).toString(16).padStart(12, '0')}-0000-e2e`, payload, schema_version: 1 });
+
+interface Seeded {
+  p1: string;
+  p2: string;
+  soon: string;
+  loose: string;
+  late: string;
+  other: string;
+  capture: string;
+  many: string[];
+}
+
+/** An account with a project of nine tasks and one of one, and a capture. Dates are set from the app's own today. */
+async function setUp(page: Page): Promise<Seeded> {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Register' }).click();
+  await page.locator('input[autocomplete="name"]').fill('Page User');
+  await page.getByTestId('email').fill(`e2e-tasks-page-${Date.now()}-${Math.floor(Math.random() * 1e6)}@prisms.test`);
+  await page.getByTestId('password').fill('e2e-password-123');
+  await page.getByTestId('submit').click();
+  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 60_000 });
+  const id = { v: randomUUID(), r: randomUUID(), p1: randomUUID(), p2: randomUUID(), soon: randomUUID(), loose: randomUUID(), late: randomUUID(), other: randomUUID(), capture: randomUUID() };
+  const many = Array.from({ length: 6 }, () => randomUUID());
+  const today = bucketDate(asEpochMillis(Date.now()), 0, 'America/New_York'); // the browser's timezone (playwright.config.ts)
+  const task = (tid: string, title: string, sort: string, parent: string, extra: object = {}) => cmd('node.create', { id: tid, node_type: 'task', title, sort_order: sort, parent_id: parent, ...extra });
+  const seed = await page.request.post('/sync/upload', {
+    data: {
+      device_id: 'e2e-seed',
+      commands: [
+        cmd('node.create', { id: id.v, node_type: 'vision', title: 'Home', sort_order: 'a0', attributes: { color: 'teal' } }),
+        cmd('node.create', { id: id.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: id.v }),
+        cmd('node.create', { id: id.p1, node_type: 'project', title: 'Kitchen', sort_order: 'a0', parent_id: id.r }),
+        cmd('node.create', { id: id.p2, node_type: 'project', title: 'Garden', sort_order: 'a1', parent_id: id.r }),
+        task(id.soon, 'Order tile samples', 'a0', id.p1, { estimate_minutes: 45, due_date: addDays(today, 3) }),
+        task(id.late, 'Call the plumber', 'a1', id.p1, { estimate_minutes: 10, due_date: '2020-01-02' }),
+        task(id.loose, 'Pick a paint colour', 'a2', id.p1, { estimate_minutes: 30 }),
+        ...many.map((m, i) => task(m, `Cupboard ${i + 1}`, `b${i}`, id.p1)),
+        task(id.other, 'Cut back the roses', 'a0', id.p2, { estimate_minutes: 60 }),
+        cmd('node.create', { id: id.capture, node_type: 'activity', title: 'Return the drill', sort_order: 'a0' }),
+        cmd('node.set_description', { id: id.soon, description: 'Ask for matt ones.' }),
+      ],
+    },
+  });
+  expect(seed.ok()).toBeTruthy();
+  await goto(page, 'tasks');
+  await expect(page.getByTestId(`task-row-${id.other}`)).toBeVisible({ timeout: 30_000 });
+  return { ...id, many };
+}
+
+/** Its middle, once it stands still: a row slides to its new place when its task is planned. */
+const centre = async (l: Locator) => {
+  await settled(l.page());
+  await expect.poll(async () => { const was = await l.boundingBox(); await l.page().waitForTimeout(80); const now = await l.boundingBox(); return was !== null && now !== null && was.x === now.x && was.y === now.y; }).toBe(true);
+  const b = (await l.boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 8, from.y + 4);
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+}
+
+test('a task opens under its own line, without its note; Open details opens the card, note and all', async ({ page }) => {
+  const id = await setUp(page);
+  const row = page.getByTestId(`task-row-${id.soon}`);
+  const panel = page.getByTestId(`task-open-${id.soon}`);
+  await expect(row).toContainText('45m');
+  const closed = (await row.boundingBox())!.height;
+
+  await row.getByTestId(`title-${id.soon}`).click();
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await row.boundingBox())!.height).toBeGreaterThan(closed + 60);
+  await expect(panel).not.toContainText('Ask for matt ones.');
+  await expect(page.getByTestId('td-dialog')).toHaveCount(0);
+  // one at a time
+  await page.getByTestId(`title-${id.late}`).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId(`task-open-${id.late}`)).toBeVisible();
+
+  // a step and a duration, right there
+  await page.getByTestId(`title-${id.soon}`).click();
+  await page.getByTestId(`step-add-${id.soon}`).fill('Pick two');
+  await page.getByTestId(`step-add-${id.soon}`).press('Enter');
+  await expect(page.getByTestId(`steps-count-${id.soon}`)).toHaveText('0/1');
+  await page.getByTestId(`task-estimate-${id.soon}`).click();
+  await page.getByTestId('task-duration-pop').getByRole('button', { name: '1h 30m' }).click();
+  await expect(page.getByTestId(`task-estimate-${id.soon}`)).toContainText('1h 30m');
+
+  // the details card, with the note; closed, the task is still open behind it
+  await page.getByTestId(`task-details-${id.soon}`).click();
+  const card = page.getByTestId('td-dialog');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Ask for matt ones.');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  // …and straight from the line, without opening it
+  await row.getByTestId(`title-${id.soon}`).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByTestId(`task-row-${id.other}`).hover();
+  await page.getByTestId(`open-details-${id.other}`).click();
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('td-title')).toHaveValue('Cut back the roses');
+});
+
+test('Date draws the days beside each task: press one, drag the mark, drag it off, ask for a later one', async ({ page }) => {
+  const id = await setUp(page);
+  await page.getByTestId('tasks-tab-bydate').click();
+  const day = (task: string, key: number | 'later') => page.getByTestId(`task-days-${task}`).locator(`[data-day="${key}"]`);
+  const mark = (task: string) => page.getByTestId(`task-mark-${task}`);
+  await expect(day(id.soon, 3).getByTestId(`task-mark-${id.soon}`)).toHaveText('45m');
+  await expect(day(id.late, 0)).toContainText('late');
+
+  // the marks stand under their day's heading
+  const head = await centre(page.getByTestId('tasks-day-3'));
+  expect(Math.abs((await centre(mark(id.soon))).x - head.x)).toBeLessThan(2);
+
+  // press a day: planned, and the row stayed shut (it has no date yet, so it may be past the first few)
+  await page.getByTestId(`tasks-more-${id.p1}`).click();
+  await expect(mark(id.loose)).toHaveCount(0);
+  await day(id.loose, 2).click();
+  await expect(day(id.loose, 2).getByTestId(`task-mark-${id.loose}`)).toHaveText('30m');
+  await expect(page.getByTestId(`task-open-${id.loose}`)).toHaveCount(0);
+  await expect(page.getByTestId('tasks-day-2')).toContainText('30m');
+
+  // drag the mark to another day: the heading lights up on the way
+  await drag(page, await centre(mark(id.loose)), await centre(day(id.loose, 5)));
+  await expect(page.getByTestId('tasks-day-5')).toHaveAttribute('data-aim', '');
+  await page.mouse.up();
+  await expect(day(id.loose, 5).getByTestId(`task-mark-${id.loose}`)).toBeVisible();
+  await expect(page.getByTestId('tasks-day-5')).not.toHaveAttribute('data-aim', '');
+
+  // Escape while dragging changes nothing
+  await drag(page, await centre(mark(id.loose)), await centre(day(id.loose, 1)));
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(day(id.loose, 5).getByTestId(`task-mark-${id.loose}`)).toBeVisible();
+
+  // off the days: no date (and letting go after that Escape was not a press on the row)
+  const at = await centre(mark(id.loose));
+  await expect(page.getByTestId(`task-open-${id.loose}`)).toHaveCount(0);
+  await drag(page, at, { x: at.x - 500, y: at.y });
+  await page.mouse.up();
+  await expect(mark(id.loose)).toHaveCount(0);
+
+  // Later asks which day
+  await day(id.loose, 'later').click();
+  await expect(page.getByTestId('task-day-pop')).toBeVisible();
+  await page.getByTestId('task-day-pop').getByRole('button', { name: 'Tomorrow' }).click();
+  await expect(day(id.loose, 1).getByTestId(`task-mark-${id.loose}`)).toBeVisible();
+
+  // one day alone
+  await page.getByTestId('tasks-day-1').click();
+  await expect(page.getByTestId('tasks-panel').locator('li.px-tl-row')).toHaveCount(1);
+  await page.getByTestId('tasks-day-1').click();
+  await expect(page.getByTestId(`task-row-${id.other}`)).toBeVisible();
+
+  // it was saved, not only shown
+  await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
+  await page.reload();
+  await goto(page, 'tasks');
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(day(id.loose, 1).getByTestId(`task-mark-${id.loose}`)).toBeVisible({ timeout: 30_000 });
+
+  // names and titles keep their columns from one view to the other
+  const x = async () => (await page.getByTestId(`title-${id.other}`).boundingBox())!.x;
+  const onDate = await x();
+  await page.getByTestId('tasks-tab-byproject').click();
+  await expect(page.getByTestId(`task-days-${id.other}`)).toHaveCount(0);
+  expect(Math.abs((await x()) - onDate)).toBeLessThan(1);
+});
+
+test('a long project shows its first few; a row drags onto another project; a capture is assigned from its line', async ({ page }) => {
+  const id = await setUp(page);
+  const kitchen = page.getByTestId(`project-group-${id.p1}`);
+  const garden = page.getByTestId(`project-group-${id.p2}`);
+  const rows = kitchen.locator('li.px-tl-row:not(.px-row-ghost)');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText('Call the plumber'); // the late one leads
+  await page.getByTestId(`tasks-more-${id.p1}`).click();
+  await expect(rows).toHaveCount(9);
+  // the page scrolls, not the project
+  expect(await kitchen.evaluate((ul) => ul.scrollHeight - ul.clientHeight)).toBeLessThanOrEqual(1);
+  await page.getByTestId(`tasks-more-${id.p1}`).click();
+  await expect(rows).toHaveCount(5);
+
+  // Escape puts a carried row back, and letting go of the button after that is not a press on it
+  const title = await centre(page.getByTestId(`title-${id.soon}`));
+  await drag(page, title, { x: title.x + 60, y: title.y });
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(0);
+  await page.waitForTimeout(150); // people let go a moment later
+  await page.mouse.up();
+  await centre(page.getByTestId(`title-${id.soon}`));
+  await expect(page.getByTestId(`task-open-${id.soon}`)).toHaveCount(0);
+
+  // drag, taken by its title
+  await drag(page, await centre(page.getByTestId(`title-${id.soon}`)), await centre(garden));
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(garden).toContainText('Order tile samples');
+  await expect(kitchen).not.toContainText('Order tile samples');
+  await expect(page.locator('.px-tl-ghost')).toHaveCount(0);
+  await expect(page.getByTestId(`task-open-${id.soon}`)).toHaveCount(0); // the drop is not a press
+
+  // Unassigned: pick a project on the line and it is there
+  await page.getByTestId(`inbox-row-${id.capture}`).hover();
+  await page.getByTestId(`promote-target-${id.capture}`).click();
+  await page.getByTestId(`promote-target-${id.capture}-opt-${id.p2}`).click();
+  await expect(garden).toContainText('Return the drill');
+  await expect(page.getByTestId('inbox')).toContainText('Nothing unassigned.');
+
+  // "Add" beside a project aims the bar at it
+  await garden.hover();
+  await page.getByTestId(`tasks-add-${id.p2}`).click();
+  await expect(page.getByTestId('capture-project')).toHaveAttribute('data-value', id.p2);
+  await expect(page.getByTestId('activity-title')).toBeFocused();
+});
+
+test('late tasks alone, one project alone, and Undo after a check-off', async ({ page }) => {
+  const id = await setUp(page);
+  const rows = page.getByTestId('tasks-panel').locator('li.px-tl-row:not(.px-row-ghost)');
+  const late = page.getByTestId('tasks-late');
+  await expect(late).toHaveText('1 late');
+  await late.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Call the plumber');
+  await late.click();
+
+  await page.getByTestId('byproject-filter-btn').click();
+  await page.getByTestId(`byproject-filter-proj-${id.p2}`).click();
+  await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId('tasks-total')).toHaveText('1 open1h');
+  await page.getByTestId('byproject-filter-clear').click();
+  await expect(page.getByTestId('tasks-total')).toContainText('11 open');
+
+  await page.getByTestId(`task-check-${id.late}`).click();
+  await expect(page.getByTestId(`task-row-${id.late}`)).toHaveCount(0);
+  await page.getByTestId('tasks-undo').click();
+  await expect(page.getByTestId(`task-row-${id.late}`)).toBeVisible();
+  await expect(page.getByTestId('tasks-total')).toContainText('11 open');
+});
+
+test('without room for the days, Date groups by day; a phone-wide window has no sideways scroll', async ({ page }) => {
+  const id = await setUp(page);
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page.getByTestId('tasks-tab-bydate').click();
+  await expect(page.getByTestId('day-group-late')).toContainText('Call the plumber');
+  await expect(page.getByTestId('day-group-week')).toContainText('Order tile samples');
+  await expect(page.getByTestId(`task-days-${id.soon}`)).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId('day-group-late')).toBeVisible();
+  expect(await page.locator('.px-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});

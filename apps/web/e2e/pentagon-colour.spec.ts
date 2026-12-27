@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { openDetails } from './util/tasks';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -53,7 +54,7 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   await goto(page, 'tasks');
   const row = page.getByTestId(`task-row-${ids.t}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.px-t-meta').click();
+  await openDetails(row);
   const card = page.getByTestId('td-dialog');
   await expect(card).toBeVisible();
   expect(await style(card.locator('.px-td-crumb .px-pdot'), 'fill')).toBe(RED);

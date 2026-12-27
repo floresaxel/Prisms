@@ -179,17 +179,20 @@ quick captures into **Unassigned** (Inbox) without forcing a parent — promote
 them into a project later, assign & complete in one click, or complete directly
 as an unfocused task.
 
-- **By project** switches between **List** (with a scroll-tracked **Projects**
-  legend rail and vision/project filters) and a drag-and-drop **Columns** board
-  with a sticky Unassigned column.
-- **By status** groups tasks into Available, Blocked, Unassigned, and Done
-  today; **By date** lists tasks newest-first (**Open** or **All**); and
-  **Closed** folds **Completed**, local-first 30-day **Recently deleted**
-  (with one-click Restore), and **Archived** (roadmaps & decision paths) into
-  one tab.
-- Clicking any task opens the universal **Task Details** modal with a live
-  Markdown WYSIWYG editor, foldable **Steps** checklist, `Waits on` / `Blocks`
-  dependencies, editable time logs, and universal pinning.
+- One page, one line per task, the project names in the margin. **Project** groups
+  tasks under their visions; drag a task onto another project to move it.
+- **Date** draws the next week beside every task: click a day to plan the task for
+  it, drag its mark to move it, or pull the mark off the days to clear the date.
+  Each day adds up what is planned on it, and shows alone when clicked.
+- **Status** groups tasks into Available, Blocked, Unassigned, and Done today;
+  **Closed** lists finished and recently deleted tasks by day (the tick reopens,
+  **Restore** brings a deleted one back for 30 days), and **Archived** ones
+  (roadmaps & decision paths). *N late* and the vision/project filter narrow
+  every view.
+- Clicking a task opens it in place: its **Steps**, date, duration, project and
+  timer. **Open details** opens the universal **Task Details** modal with a live
+  Markdown WYSIWYG editor, `Waits on` / `Blocks` dependencies, editable time
+  logs, and universal pinning.
 
 ![Tasks](docs/screenshots/tasks.png)
 

@@ -17,7 +17,7 @@ export type IconName =
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
   | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap'
-  | 'filter' | 'ladder' | 'wand' | 'trend' | 'decision';
+  | 'filter' | 'ladder' | 'wand' | 'trend' | 'decision' | 'expand';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -124,6 +124,7 @@ export function IconSprite() {
       <symbol id="i-scatter" viewBox="0 0 24 24"><path d="M4 4v16h16" /><circle cx="9.5" cy="14.5" r="2" /><circle cx="15" cy="9" r="2.5" /><circle cx="18" cy="15.5" r="1.5" /><circle cx="9" cy="8.5" r="1.4" /></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7.1-7.1L11.5 5.3" /><path d="M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7.1 7.1l1.4-1.4" /></symbol>
       <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></symbol>
       {/* a decision: a diamond with a question in it, as a flowchart draws one */}
       <symbol id="i-decision" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12Z" /><path d="M10 9.6a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.5" /><path d="M12 15.6v.1" /></symbol>
       <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 3v18" /><path d="M5 4h11l-2.5 4.5L16 13H5" /></symbol>

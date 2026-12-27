@@ -3,54 +3,15 @@ import { buildTreeIndex, type Node } from '@prisms/core';
 import {
   allLiveProjects,
   buildProjectGroups,
-  BY_PROJECT_LAYOUT_KEY,
-  centredScrollTop,
   filterProjectGroups,
   legendSectionsForGroups,
   projectFilterLabel,
   projectVision,
-  readByProjectLayout,
-  readUnassignedPinned,
-  saveByProjectLayout,
-  saveUnassignedPinned,
-  UNASSIGNED_PINNED_KEY,
   visionOptionsForProjects,
   type ProjectGroup,
 } from '../src/tasks-by-project';
 import { UNIVERSAL_PIN_ATTR } from '../src/myday-lists';
 import { shapeFixture } from './util/shape-fixture';
-
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() { return map.size; },
-    clear: () => map.clear(),
-    getItem: (k: string) => map.get(k) ?? null,
-    key: (i: number) => [...map.keys()][i] ?? null,
-    removeItem: (k: string) => { map.delete(k); },
-    setItem: (k: string, v: string) => { map.set(k, v); },
-  };
-}
-
-describe('tasks-by-project persistence', () => {
-  it('defaults to vertical layout and unpinned Unassigned, and persists toggles', () => {
-    const storage = memoryStorage();
-    expect(readByProjectLayout(storage)).toBe('vertical');
-    expect(readUnassignedPinned(storage)).toBe(false);
-
-    saveByProjectLayout('horizontal', storage);
-    saveUnassignedPinned(true, storage);
-    expect(storage.getItem(BY_PROJECT_LAYOUT_KEY)).toBe('horizontal');
-    expect(storage.getItem(UNASSIGNED_PINNED_KEY)).toBe('1');
-    expect(readByProjectLayout(storage)).toBe('horizontal');
-    expect(readUnassignedPinned(storage)).toBe(true);
-
-    saveByProjectLayout('vertical', storage);
-    saveUnassignedPinned(false, storage);
-    expect(readByProjectLayout(storage)).toBe('vertical');
-    expect(readUnassignedPinned(storage)).toBe(false);
-  });
-});
 
 describe('tasks-by-project grouping, filtering, and legend', () => {
   const { ids } = shapeFixture();
@@ -148,19 +109,6 @@ describe('tasks-by-project grouping, filtering, and legend', () => {
     const legend = legendSectionsForGroups(tree, built).flatMap((s) => s.groups.map((g) => g.project.id));
     expect(built.map((g) => g.project.id)).toEqual([ids.p1.id, p3.id]);
     expect(built.map((g) => g.project.id)).toEqual(legend);
-  });
-
-  it('centres a section in the view, or tops a tall one, within the scroll range', () => {
-    const view = { top: 100, bottom: 700 };
-    // already on screen, but low: still brought to the middle
-    expect(centredScrollTop({ top: 560, bottom: 660 }, view, 500, 5000)).toBe(500 + 210);
-    // above the view: brought down to the middle
-    expect(centredScrollTop({ top: -300, bottom: -200 }, view, 1000, 5000)).toBe(1000 - 650);
-    // taller than the view: its heading just under the top bar
-    expect(centredScrollTop({ top: 900, bottom: 1900 }, view, 0, 5000)).toBe(900 - 124);
-    // near the ends: as far as the page goes
-    expect(centredScrollTop({ top: 120, bottom: 200 }, view, 50, 5000)).toBe(0);
-    expect(centredScrollTop({ top: 900, bottom: 1000 }, view, 4900, 5000)).toBe(5000);
   });
 
   it('computes vision options, grouped legend sections, and filter labels', () => {

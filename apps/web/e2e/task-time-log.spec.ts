@@ -13,6 +13,7 @@ import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { goto } from './util/nav';
+import { openDetails } from './util/tasks';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 const TZ = 'America/New_York';
@@ -66,7 +67,7 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   await goto(page, 'tasks');
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.px-t-meta').click();
+  await openDetails(row);
   await expect(page.getByTestId('td-dialog')).toBeVisible();
 
   // ── the note is a button that opens the log, newest session first ──
@@ -147,7 +148,7 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   // ── and come back after a reload ──
   await page.reload();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.px-t-meta').click();
+  await openDetails(row);
   await page.getByTestId('td-logged').click();
   await expect(page.getByTestId('td-timelog').locator('.px-td-log-row')).toHaveCount(1);
   await expect(page.getByTestId(`td-log-start-${ids.a}`)).toHaveValue(/^(8:30 AM|08:30)$/);
@@ -185,7 +186,7 @@ test('a long time log scrolls in place and clicking the emphasized logged pill c
   await goto(page, 'tasks');
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.px-t-meta').click();
+  await openDetails(row);
   await expect(page.getByTestId('td-dialog')).toBeVisible();
 
   const logged = page.getByTestId('td-logged');

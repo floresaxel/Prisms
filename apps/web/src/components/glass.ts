@@ -1,5 +1,13 @@
 import { refractionMap, shapeRefractionMap } from '../glass-refract';
-import { svgBackdrop } from './useLegendLens';
+
+/**
+ * Chromium draws an SVG filter as a backdrop-filter (the bend
+ * at a pane's rim); other engines get the plain softening in theme.css.
+ */
+export const svgBackdrop = (): boolean => {
+  const brands = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
+  return !!brands?.some((b) => /Chromium/i.test(b.brand)) && typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'url(#x)');
+};
 
 /** How wide the rim's bend is (px), and the most it shifts what is behind (px, green; red a little more, blue a little less). */
 const BEVEL = 11;

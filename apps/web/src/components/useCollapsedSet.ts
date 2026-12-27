@@ -1,5 +1,5 @@
 /**
- * A set of collapsed ids (the project groups on Tasks › By project), remembered
+ * A set of collapsed ids (the groups on Tasks), remembered
  * per device in localStorage under `key`. Everything starts EXPANDED — a task
  * list hides nothing until you fold it — and only the folded ids are stored, so
  * a new project is open by default. Storage can be missing or throw (private

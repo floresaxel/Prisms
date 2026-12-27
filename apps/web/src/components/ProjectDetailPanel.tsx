@@ -62,8 +62,9 @@ import { PROJECT_SIZES, reaches, readOutcomes, type ProjectSize } from '../roadm
 import { AnchorPop } from './AnchorPop';
 import { ProjectEmblem } from './ProjectEmblem';
 import { CommitField, Field, hoursText, HoursInput, readHours, StepsField } from './ProjectFields';
+import { MonthGrid } from './MonthGrid';
 import { TemplateRef, templateSummary, type TemplateTools } from './TaskTemplates';
-import { dayText, monthCells, monthTitle, parseDay, shiftMonth } from './project-detail-dates';
+import { dayText, parseDay, shiftMonth } from './project-detail-dates';
 import { RunMark } from './RunMark';
 import { article, lower, useTerms, type Noun, type Terms, tr } from '../terms';
 import { SearchPick, type SearchPickOption } from './SearchPick';
@@ -184,92 +185,6 @@ function DateInput({
   );
 }
 
-/** A month of days, Monday first. The project's run is tinted behind its days; today has a small pentagon under it. */
-function MonthGrid({
-  ym,
-  value,
-  start,
-  due,
-  todayDate,
-  hideOther,
-  prev = true,
-  next = true,
-  onMonth,
-  onPick,
-}: {
-  ym: string;
-  value: string | null;
-  start: string | null;
-  due: string | null;
-  todayDate: string;
-  /** Leave the days of the months either side blank (two months side by side). */
-  hideOther?: boolean;
-  prev?: boolean;
-  next?: boolean;
-  onMonth: (step: number) => void;
-  onPick: (iso: string) => void;
-}) {
-  return (
-    <div className="px-pjf-cal">
-      <div className="px-pjf-cal-h">
-        <button
-          type="button"
-          className="px-pjf-ib"
-          aria-label="Previous month"
-          style={prev ? undefined : { visibility: 'hidden' }}
-          tabIndex={prev ? undefined : -1}
-          onClick={() => onMonth(-1)}
-        >
-          <Ic name="chevl" />
-        </button>
-        <b>{monthTitle(ym)}</b>
-        <button
-          type="button"
-          className="px-pjf-ib"
-          aria-label="Next month"
-          style={next ? undefined : { visibility: 'hidden' }}
-          tabIndex={next ? undefined : -1}
-          onClick={() => onMonth(1)}
-        >
-          <Ic name="chevr" />
-        </button>
-      </div>
-      <div className="px-pjf-cal-g">
-        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-          <i key={i}>{d}</i>
-        ))}
-        {monthCells(ym).map(({ iso, inMonth }) => {
-          const inRun = start !== null && due !== null && iso >= start && iso <= due;
-          const cls = [
-            'px-pjf-day',
-            !inMonth && (hideOther ? 'px-pjf-day--gone' : 'px-pjf-day--off'),
-            inRun && 'px-pjf-day--run',
-            iso === start && 'px-pjf-day--a',
-            iso === due && 'px-pjf-day--b',
-            iso === value && 'px-pjf-day--on',
-            iso === todayDate && 'px-pjf-day--now',
-          ]
-            .filter(Boolean)
-            .join(' ');
-          return (
-            <button
-              key={iso}
-              type="button"
-              className={cls}
-              aria-label={dayText(iso, todayDate)}
-              aria-pressed={iso === value}
-              data-day={iso}
-              tabIndex={!inMonth && hideOther ? -1 : undefined}
-              onClick={() => onPick(iso)}
-            >
-              {Number(iso.slice(8))}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 function nextSortOrder(tree: TreeIndex, parentId: string): string {
   const last = childrenOf(tree, parentId).at(-1)?.sort_order ?? null;

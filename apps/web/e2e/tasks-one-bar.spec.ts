@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { settled } from './util/tasks';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({ id: randomUUID(), name, hlc: `${(++seq).toString(16).padStart(12, '0')}-0000-e2e`, payload, schema_version: 1 });
@@ -61,6 +62,8 @@ test('the capture bar searches every task, only once its switch is on', async ({
   // ── the switch searches: the bar keeps its length, any word order, no accents needed ──
   const length = async () => (await bar.boundingBox())!.width;
   const side = page.locator('.px-capture-side');
+  // Capture slides away once the title is sent: measure when it has
+  await settled(page);
   const before = await length();
   await toggle.click();
   await expect(bar).toBeFocused();
