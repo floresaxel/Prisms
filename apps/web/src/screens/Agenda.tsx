@@ -704,7 +704,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
   blockedRegions,
   previewMin,
   held,
-  busyTitle,
   actionsRef,
   colorOf,
   fillGap,
@@ -737,7 +736,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
   blockedRegions: readonly DayRegion[];
   previewMin: number | null;
   held: HeldPreview | null;
-  busyTitle: boolean;
   actionsRef: RefObject<DayColActions>;
   /** What a task block wears: its picked colour, else its vision's when it counts toward one (null: the no-vision grey). */
   colorOf: (b: AgendaBlock) => string | null;
@@ -768,7 +766,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
         data-testid={tid(`day-body-${col}`)}
         style={{ height: bodyHeight }}
         data-draft-col={live ? col : undefined}
-        title={busyTitle ? undefined : tr('Click or drag to add a task here')}
         onMouseDown={live ? (e) => actionsRef.current.startDraft(e, col, date) : undefined}
       >
         {/* hour grid lines */}
@@ -927,7 +924,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
               }}
             >
               {movable && (
-                <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} title="Drag to move" aria-hidden="true" />
+                <div className="px-cal-grip" data-testid={tid(`move-${b.id}`)} aria-hidden="true" />
               )}
               {clash && (
                 <span className="px-cal-warn" data-testid={tid(`conflict-${b.id}`)} data-problems={problems.join(' ')}>
@@ -968,7 +965,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 <div
                   className="px-cal-resize"
                   data-testid={tid(`resize-${b.id}`)}
-                  title="Drag to change how long"
                   onMouseDown={(e) => {
                     if (e.button !== 0) return;
                     e.stopPropagation();
@@ -991,7 +987,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
-            title={draft.phase === 'naming' ? 'Drag to move' : undefined}
             // being named, it can be carried to another time or day (the card follows it)
             onMouseDown={draft.phase === 'naming' && live ? (e) => actionsRef.current.startDraftMove(e) : undefined}
             style={{
@@ -1021,7 +1016,6 @@ const AgendaDayBody = memo(function AgendaDayBody({
               <div
                 className="px-cal-resize"
                 data-testid="slot-draft-resize"
-                title="Drag to change how long"
                 onMouseDown={(e) => actionsRef.current.startDraftResize(e)}
               />
             )}
@@ -2970,10 +2964,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 onDoubleClick={(e) => {
                   if (col >= 0 && span > 1 && headZone(e) === 'day') openDay(date);
                 }}
-                // the tooltip follows the zone under the pointer (set on the node: no re-render per move)
+                // the day's tooltip shows inside the U only, not over the empty corners (set on the node: no re-render per move)
                 onMouseMove={(e) => {
                   if (col < 0) return;
-                  const tip = headZone(e) === 'day' ? dayTitle : 'Click to schedule an all-day task';
+                  const tip = headZone(e) === 'day' ? dayTitle : '';
                   if (e.currentTarget.title !== tip) e.currentTarget.title = tip;
                 }}
                 onKeyDown={(e) => {
@@ -3003,7 +2997,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 className={`px-cal-allday${col >= 0 ? ' px-cal-allday--open' : ''}`}
                 data-testid={tid(`allday-${col}`)}
                 style={{ height: allDayPx }}
-                title={col >= 0 ? 'Click to schedule an all-day task' : undefined}
                 // the free part of the lane, under the day's number: a new all-day item
                 onClick={col >= 0 ? (e) => openAllDayDraft(e, col, date) : undefined}
               >
@@ -3149,7 +3142,6 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 blockedRegions={(live && blockedRegions?.[col]) || EMPTY_REGIONS}
                 previewMin={hasPreview ? previewMin : null}
                 held={hasPreview ? held : null}
-                busyTitle={!live || drag !== null || resize !== null || draft !== null}
                 actionsRef={colActionsRef}
                 colorOf={shownHexOf}
                 fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
