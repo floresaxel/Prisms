@@ -459,8 +459,9 @@ test('substeps: a synced step renders, and a UI-added + toggled step survives re
   await expect(panel2.getByText('Measure the runs twice')).toBeVisible({ timeout: 30_000 });
   await expect(panel2.locator('.px-sstep', { hasText: 'Cut tubing to length' })).toHaveClass(/px-sstep--done/);
 
-  // the small x on a step deletes it without opening the task
-  await panel2.getByTestId(`step-delete-${ids.seededStep}`).click({ force: true });
+  // the small x on a step deletes it (never a forced click: the task is still sliding open, and the
+  // press has to wait until the x is there)
+  await panel2.getByTestId(`step-delete-${ids.seededStep}`).click();
   await expect(panel2.getByText('Measure the runs twice')).toHaveCount(0);
   await expect(panel2.getByText('Cut tubing to length')).toBeVisible();
 });
