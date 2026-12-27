@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds the iPhone app. Only a Mac can: Xcode 16.4 or later, and CocoaPods.
-# Without one, GitHub's do it (.github/workflows/ios.yml).
+# Builds the iPhone app. Only a Mac can: Xcode 16.4 or a 26, and CocoaPods.
 #
 #   ios-build.sh simulator [folder]   Prisms.app, for the simulator
 #   ios-build.sh device [folder]      Prisms.ipa, for an iPhone. It is not signed:

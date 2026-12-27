@@ -300,7 +300,7 @@ as you work:
 | **Web** | Vite 8 + React 19, PowerSync on wa-sqlite/OPFS, installable code-split PWA | Full 12-screen surface (Vision, Roadmaps, Projects, Tasks, My Day, Agenda, Journal, Habits & Skills, Analytics, Review, Automations, Settings) |
 | **Desktop** | Tauri v2 shell around the web build (Windows NSIS/MSI, macOS app/DMG) | Full web feature set + native OS notifications + encrypted-by-default backups |
 | **Android** | Expo 53 / React Native, PowerSync on `react-native-quick-sqlite` | Plan (visions, roadmaps as a path, projects), Tasks, Today (My Day + Agenda), Habits & Skills and Journal, capture that reads what you type, timers that keep counting in the notification shade, reminders, Review, Analytics, Automations, Settings and encrypted backups. Canvas work stays on the web ([apps/mobile/README.md](apps/mobile/README.md)) |
-| **iPhone** | The Android app's code, with Swift for what iOS does its own way | The same, with the running timer on the Lock Screen and in the Dynamic Island. Built on a Mac, yours or GitHub's ([apps/mobile/README.md](apps/mobile/README.md#on-an-iphone)) |
+| **iPhone** | The Android app's code, with Swift for what iOS does its own way | The same, with the running timer on the Lock Screen and in the Dynamic Island. Not built or run yet, which takes a Mac ([apps/mobile/README.md](apps/mobile/README.md#on-an-iphone)) |
 
 All clients share `@prisms/core` and `@prisms/ui`, run offline against
 their own local SQLite replica, and converge against the same server.

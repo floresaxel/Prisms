@@ -74,10 +74,18 @@ describe('a time zone by any of its names', () => {
   });
 });
 
+/** One per zone: making one takes far longer than asking it, and they are asked tens of thousands of times. */
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
+const wallClock = (timeZone: string): Intl.DateTimeFormat => {
+  const made = wallClocks.get(timeZone) ?? new Real('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  wallClocks.set(timeZone, made);
+  return made;
+};
+
 /** What iOS says of a zone, here worked out from Node's own data. */
 const offsetOf: OffsetOf = (zone, at) => {
   try {
-    const p = Object.fromEntries(new Real('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(at).map((x) => [x.type, Number(x.value)]));
+    const p = Object.fromEntries(wallClock(zone).formatToParts(at).map((x) => [x.type, Number(x.value)]));
     return (Date.UTC(p['year']!, p['month']! - 1, p['day'], p['hour'], p['minute'], p['second']) - Math.floor(at / 1000) * 1000) / 1000;
   } catch {
     return null;

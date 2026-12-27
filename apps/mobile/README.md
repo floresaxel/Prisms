@@ -29,6 +29,9 @@ by the same key.
 
 ## Put it on an iPhone
 
+**The iPhone app has not been built or run yet.** Its Swift has never been through a
+compiler, so the first build may well need repairs.
+
 Apple lets no web page install an app, and only a Mac can build one. So:
 
 - **With a Mac** (Xcode 16.4, or a 26; an app built from these versions with Xcode 27
@@ -45,11 +48,11 @@ Apple lets no web page install an app, and only a Mac can build one. So:
   so take one nobody has, such as `com.<your name>.prisms`. Signed with a free
   Apple ID the app opens for 7 days; run it again to renew. Your data stays.
 
-- **Without a Mac**, let GitHub build it: *Actions → iOS → Run workflow*. It leaves
-  `prisms-ipa-unsigned`, a zip with `Prisms.ipa` in it. A sideloading tool on your
-  computer signs that file with your Apple ID and puts it on the iPhone (the same 7
-  days with a free one). Such a tool may leave out the two extensions or their shared drawer; the app copes, it
-  only has no Lock Screen timer or no "Share → Prisms" then.
+- **From another computer**, with a file someone built on a Mac
+  (`scripts/ios-build.sh device` makes `Prisms.ipa`): a sideloading tool signs it with
+  your Apple ID and puts it on the iPhone, for the same 7 days with a free one. Such a
+  tool may leave out the two extensions or their shared drawer. The app copes: it only
+  has no Lock Screen timer or no "Share → Prisms" then.
 
 - **TestFlight or the App Store** need a paid Apple account, and an app built with
   Xcode 26. This version of React Native is not made for that: move to Expo SDK 54
@@ -193,21 +196,23 @@ this in WSL, a Mac or Linux directly:
 
 ```bash
 cd apps/mobile
-npx expo prebuild --platform ios --clean --no-install   # makes the Xcode project
-node scripts/check-ios-project.mjs              # says what is wrong with it
+npx expo prebuild --platform ios --clean --no-install      # makes the Xcode project
+node scripts/check-ios-project.mjs                         # says what is wrong with it
 npx expo export --platform ios --output-dir .expo-export   # bundles the JavaScript
 ```
 
-(`expo prebuild` refuses iOS on Windows itself.) The Swift is compiled by
-`.github/workflows/ios.yml` on a Mac of GitHub's, on every change that touches the
-phone app. It then runs the app in the simulator, where `e2e/ios.mjs` watches it from
-the computer's side: it starts, finds the computer, checks its proof, opens the
-database and begins to sync. On a Mac:
+(`expo prebuild` refuses iOS on Windows itself.) The Swift compiles only on a Mac, and
+nothing in CI does that: a change to it is unproven until someone has built it. On a
+Mac:
 
 ```bash
 pnpm --filter @prisms/mobile ios        # the simulator, with Metro
 bash apps/mobile/scripts/ios-build.sh simulator && pnpm --filter @prisms/mobile test:ios
 ```
+
+The second line builds the app as it ships and runs it in the simulator, where
+`e2e/ios.mjs` watches it from the computer's side: it starts, finds the computer,
+checks its proof, opens the database and begins to sync.
 
 ## Building the Android app on Windows
 

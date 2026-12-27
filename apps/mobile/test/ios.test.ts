@@ -1,7 +1,7 @@
 /**
  * What can be known about the iPhone app without a Mac. The compiler has the last
- * word on the Swift (`.github/workflows/ios.yml`); these are the mistakes it does
- * not see, because each half is right on its own.
+ * word on the Swift (`scripts/ios-build.sh`); these are the mistakes it does not
+ * see, because each half is right on its own.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
