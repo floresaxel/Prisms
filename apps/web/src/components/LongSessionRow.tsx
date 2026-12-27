@@ -9,9 +9,9 @@
  * Load-bearing testids: long-session-<id>, ls-confirm-<id>, ls-edit-<id>,
  * ls-hours-<id>, ls-minutes-<id>, ls-end-<id>, ls-save-<id>, ls-error-<id>.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { isoToEpochMillis } from '@prisms/core';
+import { isoToEpochMillis, longSessionHeadline } from '@prisms/core';
 import { Ic, type LongSessionView, type ReviewItemView } from '@prisms/ui';
 
 import { endError, endFromDuration, formatDuration, fromLocalInput, splitDuration, toLocalInput } from '../long-session-edit';
@@ -38,6 +38,13 @@ export function LongSessionRow({ item, session, timezone, onResolve, onDismiss, 
   const startMs = isoToEpochMillis(entry?.started_at ?? detail.started_at);
   const endedIso = entry ? entry.ended_at : detail.ended_at;
   const running = entry !== null && entry.ended_at === null;
+  // the amount in the headline keeps counting while the timer runs
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, [running]);
   const nowMs = Date.now();
   const currentEndMs = endedIso ? isoToEpochMillis(endedIso) : nowMs;
   const auto = detail.kind === 'auto_clock_out';
@@ -92,9 +99,13 @@ export function LongSessionRow({ item, session, timezone, onResolve, onDismiss, 
     }
   }
 
+  // the headline says how long it ran; an automatic clock-out's says only its cap
+  const headline = longSessionHeadline(session, nowMs);
   const status = running
-    ? `still running · ${formatDuration(nowMs - startMs)} so far`
-    : `ran ${formatDuration(currentEndMs - startMs)} · ended ${stamp(currentEndMs, timezone)}${auto ? ' (automatic clock-out)' : ''}`;
+    ? 'still running'
+    : endedIso === null
+      ? null
+      : `${auto ? `ran ${formatDuration(currentEndMs - startMs)} · ` : ''}ended ${stamp(currentEndMs, timezone)}${auto ? ' (automatic clock-out)' : ''}`;
 
   return (
     <li className="px-trow" style={{ flexWrap: 'wrap' }} data-testid={`long-session-${item.id}`}>
@@ -103,11 +114,12 @@ export function LongSessionRow({ item, session, timezone, onResolve, onDismiss, 
       </span>
       <div className="px-t-main">
         <div className="px-t-title">
-          {item.title || `Long session on ${taskTitle}`}
+          <span data-testid={`ls-title-${item.id}`}>{headline ?? (item.title || `Long session on ${taskTitle}`)}</span>
           <span className="px-muted" style={{ fontWeight: 400 }} data-testid={`review-type-${item.id}`}>Long session</span>
         </div>
         <div className="px-t-meta" data-testid={`ls-status-${item.id}`}>
-          Started {stamp(startMs, timezone)} · {status}
+          Started {stamp(startMs, timezone)}
+          {status !== null && ` · ${status}`}
         </div>
       </div>
       {!editing && (

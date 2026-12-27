@@ -125,11 +125,42 @@ export function planLongSessionScan(entries: readonly ScanEntry[], items: readon
   return plan;
 }
 
-/** The review-item title for a flagged session. */
+/**
+ * The review-item title stored when a session is flagged. A snapshot: the amount
+ * is not in it, because the session may still be running, or its clock-out may
+ * not have reached the server yet. Screens show `longSessionHeadline` instead.
+ */
 export function longSessionTitle(kind: LongSessionKind, taskTitle: string): string {
   return kind === 'auto_clock_out'
     ? `Clocked out of "${taskTitle}" automatically after ${AUTO_CLOCK_OUT_HOURS} hours`
     : `Clocked in to "${taskTitle}" for over 6 hours — was that intentional?`;
+}
+
+/** An amount of time in whole minutes: "7h 05m", or "26m" under an hour. */
+function amountOfTime(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 60_000));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return hours === 0 ? `${minutes}m` : `${hours}h ${String(minutes).padStart(2, '0')}m`;
+}
+
+/**
+ * The headline of an `over_6h` warning, with the time spent clocked in as the
+ * LIVE entry has it (up to now while it runs). A session that turns out not to be
+ * long after all — the clock-out synced after it was flagged, or was corrected
+ * since — is only asked to be confirmed. null when the stored title says it best:
+ * an automatic clock-out (it names its hours), or a length that isn't known.
+ */
+export function longSessionHeadline(
+  session: { detail: LongSessionDetail; entry: { started_at: IsoDateTime; ended_at: IsoDateTime | null } | null; taskTitle: string },
+  nowMs: number,
+): string | null {
+  const { detail, entry, taskTitle } = session;
+  if (detail.kind !== 'over_6h') return null;
+  const { started_at, ended_at } = entry ?? detail;
+  if (entry === null && ended_at === null) return null;
+  const ms = (ended_at === null ? nowMs : isoToEpochMillis(ended_at)) - isoToEpochMillis(started_at);
+  return `Clocked in to "${taskTitle}" for ${amountOfTime(ms)} — ${ms > LONG_SESSION_WARN_MS ? 'was that intentional?' : 'is that right?'}`;
 }
 
 /** A time entry as the timer.adjust / timer.delete checks read it. */

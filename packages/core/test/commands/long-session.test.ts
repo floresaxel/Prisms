@@ -11,6 +11,7 @@ import {
   COMMAND_SCHEMAS,
   isTimeEntryEdited,
   isoToEpochMillis,
+  longSessionHeadline,
   parseLongSessionDetail,
   planLongSessionScan,
   resolveAdjustFields,
@@ -89,6 +90,36 @@ describe('planLongSessionScan', () => {
   it('an auto-closed session (now closed at 12 h) is not flagged again as over_6h', () => {
     const e = entry('a', 14, 2); // closed by a previous scan at start + 12 h
     expect(planLongSessionScan([e], [item('i24', e, 'auto_clock_out')], NOW).flag).toEqual([]);
+  });
+});
+
+describe('longSessionHeadline', () => {
+  const view = (flagged: ScanEntry, live: ScanEntry | null, kind: LongSessionDetail['kind'] = 'over_6h') => ({
+    detail: item('i', flagged, kind).detail,
+    entry: live,
+    taskTitle: 'Write report',
+  });
+
+  it('says how long a running session has been going, up to now', () => {
+    const e = entry('a', 7.2);
+    expect(longSessionHeadline(view(e, e), NOW)).toBe('Clocked in to "Write report" for 7h 12m — was that intentional?');
+    expect(longSessionHeadline(view(e, e), NOW + H)).toBe('Clocked in to "Write report" for 8h 12m — was that intentional?');
+  });
+
+  it('goes by the live entry: a clock-out that synced after the flag', () => {
+    const flagged = entry('a', 10);
+    expect(longSessionHeadline(view(flagged, entry('a', 10, 1)), NOW)).toBe('Clocked in to "Write report" for 9h 00m — was that intentional?');
+    expect(longSessionHeadline(view(flagged, entry('a', 10, 9.5)), NOW)).toBe('Clocked in to "Write report" for 30m — is that right?');
+  });
+
+  it('without the entry, uses the end the server saw, and claims nothing when there was none', () => {
+    expect(longSessionHeadline(view(entry('a', 10, 3), null), NOW)).toBe('Clocked in to "Write report" for 7h 00m — was that intentional?');
+    expect(longSessionHeadline(view(entry('a', 10), null), NOW)).toBeNull();
+  });
+
+  it('leaves an automatic clock-out to its stored title', () => {
+    const e = entry('a', 20, 8);
+    expect(longSessionHeadline(view(e, e, 'auto_clock_out'), NOW)).toBeNull();
   });
 });
 

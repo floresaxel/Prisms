@@ -71,10 +71,18 @@ describe('long-session review card', () => {
   it('a running 7 h session: "Yes, still working" just confirms it', () => {
     longItem('a', 'over_6h', NOW - 7 * H, null);
     renderReview();
-    expect(screen.getByTestId('ls-status-a').textContent).toContain('still running · 7h 00m so far');
+    expect(screen.getByTestId('ls-title-a').textContent).toBe('Clocked in to "Write report" for 7h 00m — was that intentional?');
+    expect(screen.getByTestId('ls-status-a').textContent).toContain('still running');
     fireEvent.click(screen.getByTestId('ls-confirm-a'));
     expect(command('resolveReviewItem')).toHaveBeenCalledWith('a');
     expect(command('clockOut')).not.toHaveBeenCalled();
+  });
+
+  it('a clock-out that synced after the flag: the headline has the real amount, not "over 6 hours"', () => {
+    longItem('a', 'over_6h', NOW - 10 * H, NOW - 10 * H + 26 * 60_000);
+    renderReview();
+    expect(screen.getByTestId('ls-title-a').textContent).toBe('Clocked in to "Write report" for 26m — is that right?');
+    expect(screen.getByTestId('ls-status-a').textContent).toMatch(/^Started .+ · ended /);
   });
 
   it('a running session: clock out by time actually spent', async () => {
@@ -96,6 +104,7 @@ describe('long-session review card', () => {
     const start = NOW - 30 * H;
     longItem('b', 'auto_clock_out', start, start + 12 * H);
     renderReview();
+    expect(screen.getByTestId('ls-title-b').textContent).toBe('Long b');
     expect(screen.getByTestId('ls-status-b').textContent).toContain('ran 12h 00m');
     expect(screen.getByTestId('ls-status-b').textContent).toContain('automatic clock-out');
     fireEvent.click(screen.getByTestId('ls-edit-b'));
