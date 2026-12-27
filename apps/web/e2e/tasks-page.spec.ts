@@ -12,6 +12,7 @@ import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { settled } from './util/tasks';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -68,6 +69,7 @@ async function setUp(page: Page): Promise<Seeded> {
 
 /** Its middle, once it stands still: a row slides to its new place when its task is planned. */
 const centre = async (l: Locator) => {
+  await settled(l.page());
   await expect.poll(async () => { const was = await l.boundingBox(); await l.page().waitForTimeout(80); const now = await l.boundingBox(); return was !== null && now !== null && was.x === now.x && was.y === now.y; }).toBe(true);
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
