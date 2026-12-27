@@ -57,7 +57,9 @@ test('typing on Tasks goes into the capture bar, unless another field has focus'
   // 4. renaming a task title keeps its own typing
   await page.getByTestId('tasks-tab-byproject').click();
   const title = page.getByTestId(`title-${a}`);
-  await title.click();
+  await title.click(); // opens the task…
+  await expect(page.getByTestId(`task-open-${a}`)).toBeVisible();
+  await title.click(); // …where its title renames
   await page.keyboard.type('X');
   await expect(bar).toHaveValue('Water beds');
   await expect(page.getByTestId(`title-input-${a}`)).toHaveValue(/X/);
@@ -65,9 +67,7 @@ test('typing on Tasks goes into the capture bar, unless another field has focus'
   await expect(page.getByTestId(`title-input-${a}`)).toHaveCount(0);
 
   // 5. the details card's fields keep theirs
-  const row = page.getByTestId(`task-row-${a}`);
-  const box = (await row.boundingBox())!;
-  await row.click({ position: { x: box.width * 0.6, y: box.height / 2 } });
+  await page.getByTestId(`task-details-${a}`).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.type('zz');
   await expect(bar).toHaveValue('Water beds');

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The folded-project memory behind Tasks › By project: everything starts open,
+ * The folded-project memory behind Tasks: everything starts open,
  * a toggle folds and unfolds, only folded ids are stored (so a new project is
  * open), a reload keeps the folds, and missing / broken storage never breaks it.
  */

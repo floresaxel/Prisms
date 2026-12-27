@@ -6,9 +6,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 
-import { Ic } from '@prisms/ui';
+import { Ic, type IconName } from '@prisms/ui';
 
-export function InboxDelete({ title, testId, onDelete }: { title: string; testId?: string; onDelete: () => void }) {
+export function InboxDelete({ title, testId, icon = 'x', onDelete }: { title: string; testId?: string; icon?: IconName; onDelete: () => void }) {
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
 
@@ -39,7 +39,7 @@ export function InboxDelete({ title, testId, onDelete }: { title: string; testId
         data-testid={testId}
         onClick={() => setAsking((a) => !a)}
       >
-        <Ic name="x" />
+        <Ic name={icon} />
       </button>
       {asking && (
         <span className="px-xpop" role="group" aria-label="Confirm delete" data-testid="inbox-delete-confirm">

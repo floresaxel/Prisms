@@ -61,6 +61,8 @@ test('the capture bar searches every task, only once its switch is on', async ({
   // ── the switch searches: the bar keeps its length, any word order, no accents needed ──
   const length = async () => (await bar.boundingBox())!.width;
   const side = page.locator('.px-capture-side');
+  // Capture slides away once the title is sent: measure when it has
+  await expect.poll(async () => { const was = await length(); await page.waitForTimeout(100); return (await length()) - was; }).toBe(0);
   const before = await length();
   await toggle.click();
   await expect(bar).toBeFocused();

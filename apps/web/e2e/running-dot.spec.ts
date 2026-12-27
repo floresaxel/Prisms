@@ -1,6 +1,6 @@
 /**
  * A task with a live timer wears the pulsing dot in front of its title in the task
- * lists: Tasks (By project and By status) and Agenda (its side list, as To schedule and as All tasks).
+ * lists: Tasks (Project and Status) and Agenda (its side list, as To schedule and as All tasks).
  * Other tasks have none, and it goes when the timer stops. On the Agenda's grid the
  * running session is drawn up to now with the dot, and so is today's block of its task.
  *
@@ -48,14 +48,14 @@ test('the pulsing dot marks the clocked-in task in the Tasks and Agenda lists', 
   expect(seed.ok()).toBeTruthy();
   const dot = '[data-testid="running-dot"]';
 
-  // ── Tasks › By project ──
+  // ── Tasks › Project ──
   await goto(page, 'tasks');
   const rowA = page.getByTestId(`task-row-${ids.a}`);
   await expect(rowA).toBeVisible({ timeout: 30_000 });
   await expect(rowA.locator(dot)).toHaveCount(1);
   await expect(page.getByTestId(`task-row-${ids.b}`).locator(dot)).toHaveCount(0);
 
-  // ── Tasks › By status ──
+  // ── Tasks › Status ──
   await page.getByTestId('tasks-tab-bystatus').click();
   const statusA = page.getByTestId('status-available').locator('li', { hasText: 'Write the note' });
   await expect(statusA.locator(dot)).toHaveCount(1);
@@ -80,7 +80,7 @@ test('the pulsing dot marks the clocked-in task in the Tasks and Agenda lists', 
   await expect(todoA.locator(dot)).toHaveCount(0, { timeout: 30_000 });
 });
 
-test('the dot sits left of a title that wraps onto several rows, level with the completion circle', async ({ page }) => {
+test('the dot sits left of a long title, level with the completion circle', async ({ page }) => {
   await register(page);
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), t: randomUUID(), entry: randomUUID() };
   const long =
@@ -110,10 +110,10 @@ test('the dot sits left of a title that wraps onto several rows, level with the 
   expect(d).not.toBeNull();
   expect(t).not.toBeNull();
   expect(c).not.toBeNull();
-  expect(t!.height).toBeGreaterThan(30); // the title really takes several rows
+  expect(t!.height).toBeLessThan(30); // however long, the title takes one line
   expect(d!.x).toBeGreaterThanOrEqual(c!.x + c!.width - 1); // right of the completion circle…
   expect(d!.x + d!.width).toBeLessThanOrEqual(t!.x + 1); // …and to the LEFT of the title, not above it
-  // level with the completion circle (the row's middle), not riding on the title's first row
+  // level with the completion circle
   const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
   expect(Math.abs(mid(d!) - mid(c!))).toBeLessThanOrEqual(1);
 });

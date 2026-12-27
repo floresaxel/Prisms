@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { openDetails } from './util/tasks';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -54,7 +55,9 @@ test('rename a task in place, then edit every detail in its card — all of it s
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
 
-  // ── click the title: it becomes an input right there; no card opens ──
+  // ── open the task, click its title: it becomes an input right there; no card opens ──
+  await page.getByTestId(`title-${ids.task}`).click();
+  await expect(page.getByTestId(`task-open-${ids.task}`)).toBeVisible();
   await page.getByTestId(`title-${ids.task}`).click();
   const inline = page.getByTestId(`title-input-${ids.task}`);
   await expect(inline).toBeFocused();
@@ -64,14 +67,6 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await inline.press('Enter');
   await expect(page.getByTestId(`title-${ids.task}`)).toHaveText('Write the launch note');
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
-
-  // ── a drag across the title that ends on the row opens nothing ──
-  await page.getByTestId(`title-${ids.task}`).hover({ position: { x: 4, y: 6 } });
-  await page.mouse.down();
-  await row.locator('.px-t-meta').hover();
-  await page.mouse.up();
-  await expect(page.getByTestId('td-dialog')).toHaveCount(0);
-  await expect(page.getByTestId(`title-input-${ids.task}`)).toHaveCount(0);
 
   // ── a text cursor (a click renames), and the title is selectable even when
   //    not being edited: a drag within it highlights text and opens nothing ──
@@ -89,15 +84,8 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
-  // ── a long press on the row (to start selecting) opens nothing either ──
-  await row.locator('.px-t-meta').hover();
-  await page.mouse.down();
-  await page.waitForTimeout(700);
-  await page.mouse.up();
-  await expect(page.getByTestId('td-dialog')).toHaveCount(0);
-
-  // ── click elsewhere on the row: the details card ──
-  await row.locator('.px-t-meta').click();
+  // ── Open details: the card ──
+  await page.getByTestId(`task-details-${ids.task}`).click();
   const card = page.getByTestId('td-dialog');
   await expect(card).toBeVisible();
   await expect(page.getByTestId('td-title')).toHaveValue('Write the launch note');
@@ -169,7 +157,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await goto(page, 'tasks');
   const back = page.getByTestId(`project-group-${ids.p2}`).getByTestId(`task-row-${ids.task}`);
   await expect(back).toContainText('Write the launch note', { timeout: 30_000 });
-  await back.locator('.px-t-meta').click();
+  await openDetails(back);
   await expect(page.getByTestId('td-dialog')).toBeVisible();
   await expect(details).toHaveText('Quote the mayor. Embargo until 9am.');
   // ── markdown renders AS IT IS TYPED: a heading on "# ", a list on "- ", bold the
@@ -211,7 +199,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await page.reload();
   await goto(page, 'tasks');
   await expect(back).toContainText('Write the launch note', { timeout: 30_000 });
-  await back.locator('.px-t-meta').click();
+  await openDetails(back);
   await expect(details.locator('h1')).toHaveText('Brief', { timeout: 30_000 });
   await expect(details.locator('li strong')).toHaveText('Quote');
   await expect(details.locator('li em')).toHaveText('Embargo');

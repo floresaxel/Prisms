@@ -14,11 +14,6 @@ export interface ProjectGroup {
   tasks: ProjectTaskItem[];
 }
 
-export type ByProjectLayout = 'vertical' | 'horizontal';
-
-export const BY_PROJECT_LAYOUT_KEY = 'prisms.tasks.byproject-layout';
-export const UNASSIGNED_PINNED_KEY = 'prisms.tasks.unassigned-pinned';
-
 export type ProjectFilter =
   | { kind: 'all' }
   | { kind: 'vision'; visionId: string }
@@ -36,46 +31,6 @@ export interface LegendSection {
   visionTitle: string | null;
   hex: string | null;
   groups: ProjectGroup[];
-}
-
-function defaultStorage(): Storage | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-export function readByProjectLayout(storage: Storage | null = defaultStorage()): ByProjectLayout {
-  try {
-    return storage?.getItem(BY_PROJECT_LAYOUT_KEY) === 'horizontal' ? 'horizontal' : 'vertical';
-  } catch {
-    return 'vertical';
-  }
-}
-
-export function saveByProjectLayout(layout: ByProjectLayout, storage: Storage | null = defaultStorage()): void {
-  try {
-    storage?.setItem(BY_PROJECT_LAYOUT_KEY, layout);
-  } catch {
-    // private browsing / quota
-  }
-}
-
-export function readUnassignedPinned(storage: Storage | null = defaultStorage()): boolean {
-  try {
-    return storage?.getItem(UNASSIGNED_PINNED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function saveUnassignedPinned(pinned: boolean, storage: Storage | null = defaultStorage()): void {
-  try {
-    storage?.setItem(UNASSIGNED_PINNED_KEY, pinned ? '1' : '0');
-  } catch {
-    // private browsing / quota
-  }
 }
 
 function bySortOrder(a: Node, b: Node): number {
@@ -137,10 +92,9 @@ export function filterProjectGroups(
 }
 
 /**
- * Build the displayed ProjectGroups for Tasks > By project.
+ * Build the displayed ProjectGroups for Tasks > Project (and Date).
  * - Sorts universally pinned tasks to the top of each group.
- * - When `includeEmpty` is true (horizontal columns), includes all live projects so
- *   every project is immediately available as a drop target.
+ * - When `includeEmpty` is true, includes all live projects.
  * - When `filter.kind === 'projects'`, also includes explicitly selected live projects
  *   even if they currently have 0 open tasks.
  */
@@ -180,30 +134,9 @@ export function buildProjectGroups(
 }
 
 /**
- * Where to scroll a list so a block lands in the middle of what can be seen,
- * whenever it can: a block taller than the view is put at its top (plus
- * `margin`) instead, so its heading shows. Clamped to the scroll range.
- * All spans are in the scroller's viewport px (getBoundingClientRect).
- */
-export function centredScrollTop(
-  block: { top: number; bottom: number },
-  view: { top: number; bottom: number },
-  scrollTop: number,
-  maxScroll: number,
-  margin = 24,
-): number {
-  const viewH = view.bottom - view.top;
-  const blockH = block.bottom - block.top;
-  const delta = blockH + 2 * margin <= viewH
-    ? (block.top + block.bottom) / 2 - (view.top + view.bottom) / 2
-    : block.top - (view.top + margin);
-  return Math.max(0, Math.min(Math.max(0, maxScroll), scrollTop + delta));
-}
-
-/**
- * Group visible project groups by Vision for the Project Legend.
+ * Group visible project groups by Vision, for the names over them.
  * When fewer than 2 distinct visions are present, returns a single flat section
- * so the legend stays uncluttered.
+ * so nothing repeats one vision over every project.
  */
 export function legendSectionsForGroups(tree: TreeIndex, groups: readonly ProjectGroup[]): LegendSection[] {
   if (groups.length === 0) return [];

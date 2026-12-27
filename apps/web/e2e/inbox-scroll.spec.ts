@@ -1,5 +1,5 @@
 /**
- * Tasks › Unassigned (and every other ScrollRows list) is height-limited: room for
+ * A ScrollRows list (My Day › Available now) is height-limited: room for
  * 10 two-line rows in a maximised window and proportionally fewer as the window
  * shrinks (never under 3) — a height, so one-line rows fit more than 10 and the
  * card keeps its size whatever rows are in it. It scrolls the rest with NO scroll
@@ -51,7 +51,7 @@ async function register(page: Page): Promise<void> {
  * What the list shows right now: whole rows in view, scroll metrics, the fade and
  * blur amounts. "Rows" are task rows (`li.px-trow`): a steps panel under one is not.
  */
-const listState = (page: Page, testId = 'inbox') =>
+const listState = (page: Page, testId = 'worklist') =>
   page.getByTestId(testId).evaluate((ul) => {
     const box = ul.getBoundingClientRect();
     const rows = (Array.from(ul.children) as HTMLElement[]).filter((r) => r.classList.contains('px-trow') && !r.classList.contains('px-row-ghost'));
@@ -103,7 +103,7 @@ const listState = (page: Page, testId = 'inbox') =>
  * show the two ends.
  */
 const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
-  page.getByTestId('inbox').evaluate(
+  page.getByTestId('worklist').evaluate(
     (ul, to) =>
       new Promise<number[]>((resolve) => {
         const card = ul.parentElement as HTMLElement;
@@ -123,106 +123,6 @@ const sampleBottomFade = (page: Page, scrollTo: 'end' | 'start') =>
       }),
     scrollTo,
   );
-
-test('Unassigned has room for 10 two-line rows maximised, less as the window shrinks, with a fade and no scroll bar', async ({ page }) => {
-  await register(page);
-  const v = randomUUID();
-  const items = Array.from({ length: 20 }, (_, i) => `Item ${String(i + 1).padStart(2, '0')}`);
-  const seed = await page.request.post('/sync/upload', {
-    data: {
-      device_id: 'e2e-seed',
-      commands: [
-        cmd('node.create', { id: v, node_type: 'vision', title: 'Unused vision', sort_order: 'a0' }),
-        ...items.map((title, i) => cmd('node.create', { id: randomUUID(), node_type: 'activity', title, sort_order: `b${String.fromCharCode(97 + i)}` })),
-      ],
-    },
-  });
-  expect(seed.ok()).toBeTruthy();
-
-  await goto(page, 'tasks');
-  await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(20);
-
-  // ── maximised: one-line rows, so MORE than 10 fit in the room for 10 two-line
-  // ones; the card is exactly that tall, the rest scrolled, no bar, a fade below only ──
-  await expect.poll(async () => (await listState(page)).whole).toBeGreaterThan(10);
-  let s = await listState(page);
-  const maxH = s.maxH;
-  expect(s.client).toBe(maxH);
-  expect(s.scroll).toBeGreaterThan(s.client);
-  expect(s.barWidth).toBe(0);
-  if (s.glass) {
-    // glass ends: a canvas over the whole list, and no CSS mask or strips under it
-    expect(s.listMask).toBe('none');
-    expect(s.glassLen).toBe(s.client);
-  } else {
-    expect(s.listMask).toContain('linear-gradient');
-    expect(parseFloat(s.stripHeight)).toBeGreaterThan(40); // a fade longer than a row
-  }
-  // the fade shows below (more there) and not above (the top is reached)…
-  await expect.poll(async () => (await listState(page)).edgeBot).toBe(1);
-  expect((await listState(page)).edgeTop).toBe(0);
-  // …and the bottom edge is drawn out of focus with it; the top edge, nothing behind it, is not
-  await expect.poll(async () => (await listState(page)).drawnBot).toBe(1);
-  await expect.poll(async () => (await listState(page)).drawnTop).toBe(0);
-  // the card is the bubble: it keeps its border and is not itself masked
-  expect(s.cardMask).toBe('none');
-  expect(s.cardBorder).toBe('1px');
-
-  // ── scrolled to the end: the bottom fade EASES out (it does not snap) ──
-  const out = await sampleBottomFade(page, 'end');
-  expect(out[0]).toBe(1);
-  expect(out.at(-1)).toBe(0);
-  expect(out.some((v) => v > 0.05 && v < 0.95)).toBe(true); // seen part-way
-  expect(out.every((v, i) => i === 0 || v <= out[i - 1]! + 1e-6)).toBe(true); // …and only ever down
-  // the fade moved to the top, the bottom is crisp and unblurred
-  await expect.poll(async () => (await listState(page)).edgeTop).toBe(1);
-  s = await listState(page);
-  expect(s.wantBot).toBe('0');
-  await expect.poll(async () => (await listState(page)).drawnTop).toBe(1); // the blur follows the fade to the top…
-  expect((await listState(page)).drawnBot).toBe(0); // …and leaves the end that was reached sharp
-  await expect(page.getByTestId('inbox').locator('li', { hasText: 'Item 01' })).toBeVisible(); // still there, just scrolled
-
-  // ── and back to the top: the bottom fade EASES back in ──
-  const back = await sampleBottomFade(page, 'start');
-  expect(back[0]).toBe(0);
-  expect(back.at(-1)).toBe(1);
-  expect(back.some((v) => v > 0.05 && v < 0.95)).toBe(true);
-  expect(back.every((v, i) => i === 0 || v >= back[i - 1]! - 1e-6)).toBe(true); // only ever up
-
-  // ── half the height: half the room (5 two-line rows' worth) ──
-  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page)).maxH).toBeCloseTo(maxH / 2, -0.5);
-  expect((await listState(page)).client).toBe((await listState(page)).maxH);
-  expect((await listState(page)).barWidth).toBe(0);
-
-  // ── a very short window: never less than 3 rows' worth ──
-  await page.setViewportSize({ width: 1280, height: 200 });
-  await expect.poll(async () => (await listState(page)).maxH).toBeCloseTo((maxH * 3) / 10, -0.5);
-
-  // ── and back to maximised ──
-  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page)).maxH).toBe(maxH);
-});
-
-test('a short Unassigned list is not clamped and has no fade', async ({ page }) => {
-  await register(page);
-  const seed = await page.request.post('/sync/upload', {
-    data: {
-      device_id: 'e2e-seed',
-      commands: ['One', 'Two'].map((title, i) => cmd('node.create', { id: randomUUID(), node_type: 'activity', title, sort_order: `a${i}` })),
-    },
-  });
-  expect(seed.ok()).toBeTruthy();
-  await goto(page, 'tasks');
-  await expect.poll(async () => (await listState(page)).rows, { timeout: 30_000 }).toBe(2);
-  const s = await listState(page);
-  expect(s.whole).toBe(2);
-  expect(s.scroll).toBe(s.client); // nothing to scroll
-  expect(s.edgeTop).toBe(0);
-  expect(s.edgeBot).toBe(0);
-  expect(s.drawnTop).toBe(0);
-  expect(s.drawnBot).toBe(0);
-});
 
 test('My Day › Available now is limited, scrolls and fades the same way — and keeps its size when a steps panel opens', async ({ page }) => {
   await register(page);
@@ -272,6 +172,16 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   expect(s.cardMask).toBe('none'); // the card keeps its border; only the rows fade
   expect(s.cardBorder).toBe('1px');
 
+  // ── scrolled to the end and back: the bottom fade EASES out and in (it does not snap) ──
+  const out = await sampleBottomFade(page, 'end');
+  expect(out[0]).toBe(1);
+  expect(out.at(-1)).toBe(0);
+  expect(out.some((v) => v > 0.05 && v < 0.95)).toBe(true); // seen part-way
+  expect(out.every((v, i) => i === 0 || v <= out[i - 1]! + 1e-6)).toBe(true); // …and only ever down
+  const back = await sampleBottomFade(page, 'start');
+  expect(back[0]).toBe(0);
+  expect(back.at(-1)).toBe(1);
+
   // ── an open steps panel scrolls with the rows: the card keeps its size ──
   await page.getByTestId(`steps-toggle-${tasks[1]!.id}`).click();
   await expect(page.getByTestId(`substeps-${tasks[1]!.id}`)).toBeVisible();
@@ -320,73 +230,3 @@ test('My Day › Available now is limited, scrolls and fades the same way — an
   await expect(page.getByTestId('worklist').locator('li', { hasText: 'Task 15' })).toBeVisible();
 });
 
-test('every Tasks list scrolls and fades the same way, one size whatever its rows: a project group, Available, a fold', async ({ page }) => {
-  await register(page);
-  const ids = { v: randomUUID(), r: randomUUID(), big: randomUUID(), small: randomUUID() };
-  // a few titles long enough to wrap onto several lines: fewer rows fit, the card is no taller
-  const long = 'Write up every decision from the planning week, with the reasons behind each one and who agreed to it, so that nobody has to ask again and again later on';
-  const tasks = Array.from({ length: 15 }, (_, i) => ({ id: randomUUID(), title: i % 5 === 1 ? `${long} (${i + 1})` : `Task ${String(i + 1).padStart(2, '0')}` }));
-  const seed = await page.request.post('/sync/upload', {
-    data: {
-      device_id: 'e2e-seed',
-      commands: [
-        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Vision', sort_order: 'a0' }),
-        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
-        cmd('node.create', { id: ids.big, node_type: 'project', title: 'Big project', sort_order: 'a0', parent_id: ids.r }),
-        cmd('node.create', { id: ids.small, node_type: 'project', title: 'Small project', sort_order: 'a1', parent_id: ids.r }),
-        ...tasks.map((t, i) => cmd('node.create', { id: t.id, node_type: 'task', title: t.title, sort_order: `b${String.fromCharCode(97 + i)}`, parent_id: ids.big, estimate_minutes: 30 })),
-        cmd('node.create', { id: randomUUID(), node_type: 'task', title: 'Only task', sort_order: 'a0', parent_id: ids.small, estimate_minutes: 30 }),
-        // and Unassigned, whose one-line rows are shorter still
-        ...Array.from({ length: 20 }, (_, i) => cmd('node.create', { id: randomUUID(), node_type: 'activity', title: `Item ${i + 1}`, sort_order: `c${String.fromCharCode(97 + i)}` })),
-      ],
-    },
-  });
-  expect(seed.ok()).toBeTruthy();
-  await goto(page, 'tasks');
-  const big = `project-group-${ids.big}`;
-  const small = `project-group-${ids.small}`;
-
-  // ── By project: the big group is limited, fades below, no bar; the one-task group has no fade ──
-  await expect.poll(async () => (await listState(page, big)).rows, { timeout: 30_000 }).toBe(15);
-  await expect.poll(async () => (await listState(page, 'inbox')).rows).toBe(20);
-  let s = await listState(page, big);
-  const maxH = s.maxH;
-  expect(maxH).toBeGreaterThan(0);
-  expect(s.client).toBe(maxH);
-  expect(s.whole).toBeLessThan(10); // its wrapping rows take more than two lines' room
-  // Unassigned's rows are all one line, so more than 10 fit in its room for 10 two-line ones
-  const inbox = await listState(page, 'inbox');
-  expect(inbox.client).toBe(inbox.maxH);
-  expect(inbox.whole).toBeGreaterThan(10);
-  expect(s.scroll).toBeGreaterThan(s.client);
-  expect(s.barWidth).toBe(0);
-  await expect.poll(async () => (await listState(page, big)).edgeBot).toBe(1);
-  expect((await listState(page, big)).edgeTop).toBe(0);
-  await expect.poll(async () => (await listState(page, big)).drawnBot).toBe(1);
-  const one = await listState(page, small);
-  expect(one.scroll).toBe(one.client);
-  expect(one.edgeTop).toBe(0);
-  expect(one.edgeBot).toBe(0);
-  expect(one.drawnBot).toBe(0);
-
-  // ── folding hides the group; unfolding brings it back still limited ──
-  await page.getByTestId(`project-toggle-${ids.big}`).click();
-  await expect(page.getByTestId(big)).toBeHidden();
-  await page.getByTestId(`project-toggle-${ids.big}`).click();
-  await expect(page.getByTestId(big)).toBeVisible();
-  await expect.poll(async () => (await listState(page, big)).client).toBe(maxH);
-
-  // ── half the height: half the room ──
-  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT / 2 });
-  await expect.poll(async () => (await listState(page, big)).maxH).toBeCloseTo(maxH / 2, -0.5);
-  await page.setViewportSize({ width: 1280, height: MAXIMISED_HEIGHT });
-  await expect.poll(async () => (await listState(page, big)).maxH).toBe(maxH);
-
-  // ── By status › Available: the same room ──
-  await page.getByTestId('tasks-tab-bystatus').click();
-  await expect.poll(async () => (await listState(page, 'status-available')).client, { timeout: 30_000 }).toBe(maxH);
-  s = await listState(page, 'status-available');
-  expect(s.barWidth).toBe(0);
-  await expect.poll(async () => (await listState(page, 'status-available')).drawnBot).toBe(1);
-  expect((await listState(page, 'status-available')).drawnTop).toBe(0);
-});

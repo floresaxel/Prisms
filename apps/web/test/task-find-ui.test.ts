@@ -208,7 +208,7 @@ describe('searching', () => {
     const on = () => screen.getByRole('switch').getAttribute('aria-checked');
     type('half a thought');
     expect(on()).toBe('false');
-    const field = bar().parentElement!;
+    const field = screen.getByRole('switch');
     const solid = () => [...field.querySelectorAll('svg:not(.px-findsw-ghost)')];
     const icon = solid()[0];
     toggle();

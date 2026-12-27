@@ -1,0 +1,163 @@
+/**
+ * Which projects a list shows: all of them, a vision's, or some picked by hand. A
+ * button in the top bar with its menu under it, and × beside it while it filters.
+ */
+import { useEffect, useRef, useState } from 'react';
+
+import type { Node, TreeIndex } from '@prisms/core';
+import { Ic } from '@prisms/ui';
+
+import { projectFilterLabel, visionOptionsForProjects, type ProjectFilter } from '../tasks-by-project';
+import { tr } from '../terms';
+import { ProjectDot } from './ProjectDot';
+
+export function ProjectFilterPicker({
+  tree,
+  liveProjects,
+  visions,
+  filter,
+  onChange,
+}: {
+  tree: TreeIndex;
+  liveProjects: readonly Node[];
+  visions: readonly ReturnType<typeof visionOptionsForProjects>[number][];
+  filter: ProjectFilter;
+  onChange: (next: ProjectFilter) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as globalThis.Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const selectedIds = filter.kind === 'projects' ? new Set(filter.projectIds) : new Set<string>();
+  const label = projectFilterLabel(filter, tree, liveProjects);
+
+  const toggleProject = (projectId: string) => {
+    const next = new Set(selectedIds);
+    if (next.has(projectId)) next.delete(projectId);
+    else next.add(projectId);
+    if (next.size === 0) onChange({ kind: 'all' });
+    else onChange({ kind: 'projects', projectIds: [...next] });
+  };
+
+  return (
+    <div ref={wrapRef} className="px-pfilter">
+      <button
+        type="button"
+        className={`px-pfilter-btn${filter.kind !== 'all' ? ' px-pfilter-btn--on' : ''}`}
+        data-testid="byproject-filter-btn"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Ic name="sliders" />
+        <span className="px-pfilter-lbl">{label}</span>
+        <Ic name="chevd" className="px-ic px-pfilter-chev" />
+      </button>
+      {filter.kind !== 'all' && (
+        <button
+          type="button"
+          className="px-pfilter-clr"
+          data-testid="byproject-filter-clear"
+          aria-label={tr('Show all projects')}
+          title={tr('Show all projects')}
+          onClick={() => onChange({ kind: 'all' })}
+        >
+          <Ic name="x" />
+        </button>
+      )}
+      {open && (
+        <div
+          className="px-pfilter-pop"
+          role="dialog"
+          aria-label={tr('Filter projects')}
+          data-testid="byproject-filter-menu"
+        >
+          <button
+            type="button"
+            className={`px-pfilter-opt${filter.kind === 'all' ? ' px-pfilter-opt--on' : ''}`}
+            data-testid="byproject-filter-all"
+            onClick={() => {
+              onChange({ kind: 'all' });
+              setOpen(false);
+            }}
+          >
+            <span>{tr('All projects')}</span>
+            <span className="px-sec-cnt">{liveProjects.length}</span>
+          </button>
+
+          {visions.length > 0 && (
+            <div className="px-pfilter-grp">
+              <div className="px-pfilter-hd">{tr('By vision')}</div>
+              <div className="px-pfilter-chips">
+                {visions.map((v) => {
+                  const active = filter.kind === 'vision' && filter.visionId === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className={`px-fchip${active ? ' px-fchip--on' : ''}`}
+                      data-testid={`byproject-filter-vision-${v.id}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        onChange(active ? { kind: 'all' } : { kind: 'vision', visionId: v.id });
+                        setOpen(false);
+                      }}
+                    >
+                      <span className="px-pfilter-vdot" style={{ background: v.hex }} aria-hidden="true" />
+                      {v.title}
+                      <span className="px-sec-cnt">{v.projectCount}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {liveProjects.length > 0 && (
+            <div className="px-pfilter-grp">
+              <div className="px-pfilter-hd">{tr('Specific projects')}</div>
+              <div className="px-pfilter-list">
+                {liveProjects.map((p) => {
+                  const checked = selectedIds.has(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`px-pfilter-opt${checked ? ' px-pfilter-opt--on' : ''}`}
+                      data-testid={`byproject-filter-proj-${p.id}`}
+                      aria-pressed={checked}
+                      onClick={() => toggleProject(p.id)}
+                    >
+                      <span className="px-pfilter-chk" aria-hidden="true">
+                        {checked && <Ic name="check" />}
+                      </span>
+                      <ProjectDot tree={tree} projectId={p.id} testId={`filter-dot-${p.id}`} />
+                      <span className="px-pfilter-name">{p.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

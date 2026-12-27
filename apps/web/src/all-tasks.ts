@@ -1,40 +1,22 @@
 /**
- * Tasks › By date: tasks and captures newest first (by when each was made), in
- * one long list, under a mode picked at the top of the tab:
- *   • Open tasks (the default) — only what is still to do: nothing done,
- *     nothing deleted; each row can be checked off.
- *   • All tasks — every one: open, done, and the ones deleted recently (those come
- *     from Recently deleted's read and carry Restore instead of pin / delete).
+ * Every task there is, newest first by when each was made: what the capture bar's
+ * search looks through (task-search.ts). `open` leaves out what is done or deleted.
  *
- * A task can be pinned here: pinned tasks sit above the rest, newest first among
- * themselves. The pin is stored ON THE TASK (`attributes.tasks_pinned`), like the
- * My Day pins, so it syncs to every device and goes away with the task. It is a
- * separate key from `myday_pins`: pinning here moves nothing on My Day. A deleted
- * task is never pinned.
+ * And the pin of the Tasks screen: a task pinned there sits on top of its group. The pin
+ * is stored ON THE TASK (`attributes.tasks_pinned`), like the My Day pins, so it syncs to
+ * every device and goes away with the task. It is a separate key from `myday_pins`:
+ * pinning here moves nothing on My Day. A deleted task is never pinned.
  *
- * Pure: it takes the node tree (and the deleted items), so what each mode holds
- * is unit-tested without a store.
+ * Pure: it takes the node tree (and the deleted items), so it is unit-tested without a store.
  */
 import { ancestorsOf, type Node, type TreeIndex } from '@prisms/core';
 
 import { isUniversallyPinned, newestFirst, UNIVERSAL_PIN_ATTR } from './myday-lists';
-import { tr } from './terms';
 
-/** The task attribute that marks a task pinned on Tasks › By date. */
+/** The task attribute that marks a task pinned on Tasks. */
 export const ALL_TASKS_PIN_ATTR = 'tasks_pinned';
 
 export type ByDateMode = 'all' | 'open';
-export const BY_DATE_MODES: readonly ByDateMode[] = ['open', 'all'];
-export const BY_DATE_MODE_LABEL: Record<ByDateMode, string> = { get open() {
-    return tr('Open tasks');
-  }, get all() {
-    return tr('All tasks');
-  } };
-
-export function isByDateMode(v: unknown): v is ByDateMode {
-  return typeof v === 'string' && (BY_DATE_MODES as readonly string[]).includes(v);
-}
-
 export type ByDateState = 'open' | 'done' | 'deleted';
 
 export interface ByDateRow {
@@ -69,21 +51,6 @@ export function withAllTasksPin(task: Node, pinned: boolean): Record<string, unk
     delete next[UNIVERSAL_PIN_ATTR];
   }
   return next;
-}
-
-/** Least height (px) for the dynamic Tasks › By date list card. */
-export const BY_DATE_MIN_HEIGHT_PX = 180;
-
-/**
- * Dynamic max-height (px) for the Tasks › By date list's scrolling `<ul>` so
- * the bottom of the list card fits cleanly on screen and scales proportionally
- * with the viewport/container. Returns `undefined` when nothing can be measured
- * (jsdom / unlaid-out mount) so ScrollRows falls back to its row count limit.
- */
-export function fitByDateHeightPx(availPx: number, chromePx = 0, minPx = BY_DATE_MIN_HEIGHT_PX): number | undefined {
-  if (!(availPx > 0) || !Number.isFinite(availPx)) return undefined;
-  const c = Number.isFinite(chromePx) && chromePx > 0 ? chromePx : 0;
-  return Math.max(minPx, Math.floor(availPx - c));
 }
 
 /** A day heading for an ISO instant, in local time: "Today", "Yesterday", else "Mon 17 Nov". */

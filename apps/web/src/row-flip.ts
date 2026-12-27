@@ -1,7 +1,7 @@
 /**
  * FLIP (First, Last, Invert, Play) transition for task rows that change order
  * within a list — notably when a task is pinned to the top or unpinned in My Day
- * and Tasks > By date.
+ * and Tasks.
  *
  * Keyed purely on the rendered row order (`orderIds`) and `data-flip-id`
  * attributes on rows, so it works identically regardless of which underlying
