@@ -232,6 +232,13 @@
       "when": 1797800000000,
       "tag": "0032_personal_projects_roadmap",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0033_agenda_plans",
+      "breakpoints": true
     }
   ]
 }

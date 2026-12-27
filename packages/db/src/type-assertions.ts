@@ -7,6 +7,7 @@
  * typechecks, the schema and §6.0-derived core types agree exactly.
  */
 import type {
+  AgendaPlanRow,
   AutomationRule,
   BlockerRule,
   BreakEntry,
@@ -73,6 +74,7 @@ export type AssertJournalEntries = Assert<Equal<Row<'journal_entries'>, JournalE
 export type AssertTaskSteps = Assert<Equal<Row<'task_steps'>, TaskStep>>;
 export type AssertBreaks = Assert<Equal<Row<'breaks'>, BreakEntry>>;
 export type AssertTimezoneChanges = Assert<Equal<Row<'timezone_changes'>, TimezoneChange>>;
+export type AssertAgendaPlans = Assert<Equal<Row<'agenda_plans'>, AgendaPlanRow>>;
 
 // New 1.3 synced tables (not yet in the `tables` registry — M4 wires sync).
 export type AssertSuggestionBatches = Assert<Equal<typeof schedule_suggestion_batches.$inferSelect, ScheduleSuggestionBatch>>;

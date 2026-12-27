@@ -75,6 +75,7 @@ import {
 import {
   automation_rules,
   blocker_rules,
+  agenda_plans,
   breaks,
   command_field_versions,
   command_log,
@@ -206,6 +207,10 @@ const CONTEXT_WRITES: Partial<Record<CommandName, readonly ContextTable[]>> = {
   'step.toggle': [],
   'step.reorder': [],
   'step.remove': [],
+  // a saved plan is no fact any check reads (using it is block commands)
+  'plan.create': [],
+  'plan.update': [],
+  'plan.delete': [],
 };
 
 /** Map a rejection code to the review-item it produces (§7.13). */
@@ -258,6 +263,7 @@ export function createDispatcher(
   };
   const loadNodeRow = (tx: Tx, id: string) => one(tx.select().from(nodes).where(eq(nodes.id, id)).limit(1));
   const loadStepRow = (tx: Tx, id: string) => one(tx.select().from(task_steps).where(eq(task_steps.id, id)).limit(1));
+  const loadPlanRow = (tx: Tx, id: string) => one(tx.select().from(agenda_plans).where(eq(agenda_plans.id, id)).limit(1));
   const loadDecisionScoreByPair = (tx: Tx, criterionId: string, projectId: string) =>
     one(
       tx
@@ -1717,6 +1723,49 @@ export function createDispatcher(
         if (bad) return bad;
         await tx.update(task_steps).set({ deleted_at: now, ...sys }).where(eq(task_steps.id, p.id));
         rec('task_steps', p.id, 'delete');
+        return applied();
+      }
+
+      // --- agenda plans (0033) ----------------------------------------------
+      // The slots name tasks and blocks by id but nothing is read through them here:
+      // a task or block that is gone is skipped by the client, and using a plan goes
+      // through block.move / block.create, which check ownership themselves.
+      case 'plan.create': {
+        const p = payload as Payload<'plan.create'>;
+        const conv = convergeOrOwn(await loadPlanRow(tx, p.id), 'plan', p.id);
+        if (conv) return conv;
+        await tx.insert(agenda_plans).values({
+          id: p.id,
+          user_id: userId,
+          letter: p.letter,
+          name: p.name,
+          dates: p.dates,
+          active_on: p.active_on ?? [],
+          slots: p.slots,
+          sort_order: p.sort_order,
+          ...born,
+        });
+        rec('agenda_plans', p.id, 'insert');
+        return applied();
+      }
+      case 'plan.update': {
+        const { id, ...patch } = payload as Payload<'plan.update'>;
+        const own = ownershipReject('plan', id, await loadPlanRow(tx, id), userId);
+        if (own) return own;
+        const win = await lwwFields(tx, hlc, userId, 'agenda_plans', id, patch);
+        const changed = Object.keys(win);
+        if (changed.length > 0) {
+          await tx.update(agenda_plans).set({ ...win, ...sys }).where(eq(agenda_plans.id, id));
+          rec('agenda_plans', id, 'update', changed);
+        }
+        return applied();
+      }
+      case 'plan.delete': {
+        const p = payload as Payload<'plan.delete'>;
+        const own = ownershipReject('plan', p.id, await loadPlanRow(tx, p.id), userId);
+        if (own) return own;
+        await tx.update(agenda_plans).set({ deleted_at: now, ...sys }).where(eq(agenda_plans.id, p.id));
+        rec('agenda_plans', p.id, 'delete');
         return applied();
       }
 
