@@ -372,7 +372,8 @@ function Shell({
       // sidebar is wherever the pin keeps it, as on every screen)
       // the journal is a sheet in a frame, and scrolls inside itself
       bleed={route === '/roadmap' || route === '/journal'}
-      frame={route === '/journal'}
+      // the agenda too, though its page still scrolls (the rail goes under the calendar in a small window)
+      frame={route === '/journal' || route === '/agenda'}
       active={navRoute}
       onNavigate={navigate}
       breadcrumb={crumbFor(navRoute, terms)}
