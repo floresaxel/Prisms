@@ -215,3 +215,20 @@ test('agenda plans: the glass at the hours’ ends lines up with the days once a
   await page.waitForTimeout(1200);
   expect(await glassDrift(page)).toBe(0);
 });
+
+test('agenda plans: a button in the bar is not lost while the plan’s name is still being typed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openWeek(page);
+  await page.getByTestId('agenda-plans').click();
+  await page.getByTestId('plan-new-left').click();
+  await page.getByTestId('plan-name').fill('Low');
+  await page.waitForTimeout(700); // the bar has slid in
+  // near its right edge, where the bar shrinking on the press would leave the pointer beside it
+  const b = (await page.getByTestId('plan-all').boundingBox())!;
+  await page.mouse.move(b.x + b.width - 5, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await expect(page.getByTestId('plans-overview')).toBeVisible();
+  await expect(page.getByTestId('plan-card-B')).toContainText('Low'); // and what was typed is kept
+});
