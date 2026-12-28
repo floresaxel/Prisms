@@ -15,7 +15,7 @@ import type { RunningTimer } from '@prisms/ui';
 
 import { formatDueDate, useDueDateFormatPref } from '../due-date-format';
 import { ignoreReleaseClick } from '../release-click';
-import { dateOfDay, DAY_KEYS, dayHead, dayKeyOf, daysLate, shortMinutes, type DayKey } from '../tasks-page';
+import { dateOfDay, DAY_KEYS, dayHead, dayParts, dayKeyOf, daysLate, shortMinutes, type DayKey } from '../tasks-page';
 import { RunningClock } from './RunningClock';
 import { DayPop } from './TaskPlanPops';
 
@@ -175,6 +175,9 @@ export const TaskDayTrack = memo(function TaskDayTrack({ task, todayDate, timer,
   );
 });
 
+/** The rules between the days, down the whole list, and today's column. */
+export const TaskDayRules = () => <div className="px-tl-rules" aria-hidden="true">{DAY_KEYS.map((k) => <i key={k} />)}</div>;
+
 /** The days over the list: how much is planned on each. Pressing one shows only its tasks; pressing it again shows them all. */
 export function TaskDayHeads({ tasks, todayDate, picked, onPick }: { tasks: readonly Node[]; todayDate: IsoDate; picked: DayKey | null; onPick: (key: DayKey | null) => void }) {
   const minutes = new Map<DayKey, number>();
@@ -187,10 +190,13 @@ export function TaskDayHeads({ tasks, todayDate, picked, onPick }: { tasks: read
       {DAY_KEYS.map((k) => {
         const on = picked === k;
         const name = dayHead(k, todayDate);
+        const { week, day } = dayParts(k, todayDate);
+        const planned = minutes.get(k) ? shortMinutes(minutes.get(k)!) : null;
         return (
-          <button key={k} type="button" className={`px-tl-dhb${k === 0 ? ' px-tl-dhb--today' : ''}${on ? ' px-tl-dhb--on' : ''}`} data-day={k} data-testid={`tasks-day-${k}`} aria-pressed={on} title={on ? 'Show every day' : `Show only ${name}`} onClick={() => onPick(on ? null : k)}>
-            {name}
-            <small>{minutes.get(k) ? shortMinutes(minutes.get(k)!) : '–'}</small>
+          <button key={k} type="button" className={`px-tl-dhb${k === 0 ? ' px-tl-dhb--today' : ''}${on ? ' px-tl-dhb--on' : ''}`} data-day={k} data-testid={`tasks-day-${k}`} aria-pressed={on} aria-label={planned ? `${name}, ${planned}` : name} title={on ? 'Show every day' : `Show only ${name}`} onClick={() => onPick(on ? null : k)}>
+            <i>{week}</i>
+            {day !== null && <b>{day}</b>}
+            <small>{planned ?? '–'}</small>
           </button>
         );
       })}

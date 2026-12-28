@@ -488,8 +488,8 @@ test('Closed lists finished tasks by day (the tick reopens), and restores a dele
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toBeVisible({ timeout: 30_000 });
 
-  // ── Closed: the finished task, under Today, with its project; the tick reopens it ──
-  await page.getByTestId('tasks-tab-closed').click();
+  // ── Closed tasks, from the foot of the page: the finished task, under Today, with its project; the tick reopens it ──
+  await page.getByTestId('tasks-closed-open').click();
   const done = page.getByTestId(`completed-${ids.done}`);
   await expect(done).toBeVisible({ timeout: 30_000 });
   await expect(done).toContainText('Garden');
@@ -505,7 +505,7 @@ test('Closed lists finished tasks by day (the tick reopens), and restores a dele
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toHaveCount(0);
 
   // ── …it waits in Closed; Restore brings it back with its step ──
-  await page.getByTestId('tasks-tab-closed').click();
+  await page.getByTestId('tasks-closed-open').click();
   const gone = page.getByTestId(`deleted-${ids.doomed}`);
   await expect(gone).toBeVisible({ timeout: 30_000 });
   await expect(gone).toContainText('Garden');

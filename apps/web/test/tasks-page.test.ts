@@ -2,7 +2,7 @@
 import { buildEdgeIndex, buildTreeIndex, type Edge, type Node } from '@prisms/core';
 import { describe, expect, it } from 'vitest';
 
-import { BAR_TABS_W, byUrgency, dateOfDay, dayHead, dayKeyOf, DAYS_MIN_W, daysLate, dueWord, NARROW_W, nodeSnapshots, openNote, passesFilter, projectOf, shortMinutes, shownRows, sortOrderAtEnd, tasksLayout, TIGHT_W, waitsOn } from '../src/tasks-page';
+import { BAR_TABS_W, byUrgency, dateOfDay, dayHead, dayKeyOf, dayParts, DAYS_MIN_W, daysLate, dueWord, NARROW_W, nodeSnapshots, openNote, passesFilter, projectOf, shortMinutes, shownRows, sortOrderAtEnd, tasksLayout, TIGHT_W, waitsOn } from '../src/tasks-page';
 import { shapeFixture } from './util/shape-fixture';
 
 const TODAY = '2026-12-21'; // a Monday
@@ -39,6 +39,10 @@ describe('days', () => {
     expect(dayHead(1, TODAY)).toBe('Tue 22');
     expect(dayHead(7, '2026-12-26')).toBe('Sat 2');
     expect(dayHead('later', TODAY)).toBe('Later');
+    // in two parts for its heading, today by its own name too
+    expect(dayParts(0, TODAY)).toEqual({ week: 'Mon', day: '21' });
+    expect(dayParts(7, '2026-12-26')).toEqual({ week: 'Sat', day: '02' });
+    expect(dayParts('later', TODAY)).toEqual({ week: 'Later', day: null });
   });
   it('counts late days, and says near dates in words', () => {
     expect(daysLate('2026-12-18', TODAY)).toBe(3);

@@ -72,9 +72,12 @@ export interface TabSize {
   width: number;
 }
 
+/** Less of the task's name than this says nothing ("D"), so it goes altogether. */
+const NAME_MIN_PX = 30;
+
 export function fitTab({ room, natural, task, stopSaving }: TabParts): TabSize {
   if (natural <= room) return { taskMax: null, tight: false, width: natural };
   const over = natural - room;
-  if (over <= task) return { taskMax: Math.floor(task - over), tight: false, width: room };
+  if (task - over >= NAME_MIN_PX) return { taskMax: Math.floor(task - over), tight: false, width: room };
   return { taskMax: 0, tight: true, width: natural - task - stopSaving };
 }

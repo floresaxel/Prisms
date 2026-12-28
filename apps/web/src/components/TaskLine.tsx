@@ -12,6 +12,9 @@
  * plan, so a press opens its details at once. On a grouped list the line also drags
  * onto another project (useRowDrag).
  *
+ * All at once (TasksOnce) draws the line short: the check, the title, and one thing at its
+ * end (`end`). Opening it, dragging it and checking it off are the same.
+ *
  * Rows are `li.px-trow`, so they leave, enter and check off with the app's own
  * animations (row-exit.ts).
  *
@@ -82,6 +85,10 @@ export interface TaskLineProps {
   days: boolean;
   draggable: boolean;
   open: boolean;
+  /** Drawn short, with only this at its end. */
+  end?: string;
+  /** More classes for the row (how heavy it is, dimmed). */
+  tone?: string;
   blocked: boolean;
   blockedBy: string;
   steps: readonly TaskStep[];
@@ -117,6 +124,7 @@ function clockOf(p: TaskLineProps): { running: boolean; reason: string | undefin
 
 export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
   const { task, state, projectId, todayDate, act, steps, blocked, open } = p;
+  const short = p.end !== undefined;
   const capture = task.node_type === 'activity';
   const pinned = state === 'open' && isPinnedOnAllTasks(task);
   const row = useRef<HTMLLIElement>(null);
@@ -154,7 +162,7 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
     act.toggle(task.id);
   };
 
-  const cls = `px-trow px-tl-row${open ? ' px-tl-row--open' : ''}${blocked ? ' px-tl-row--blocked' : ''}${state === 'done' ? ' px-tl-row--done' : ''}${state === 'deleted' ? ' px-trow--deleted' : ''}${pinned ? ' px-trow--pinned' : ''}`;
+  const cls = `px-trow px-tl-row${open ? ' px-tl-row--open' : ''}${blocked ? ' px-tl-row--blocked' : ''}${state === 'done' ? ' px-tl-row--done' : ''}${state === 'deleted' ? ' px-trow--deleted' : ''}${pinned ? ' px-trow--pinned' : ''}${p.tone ? ` ${p.tone}` : ''}`;
   return (
     <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} onKeyDown={onKeyDown}>
       <div className="px-tl-line" onClick={onClick} onPointerDown={p.draggable && live ? (e) => act.drag(e, task) : undefined}>
@@ -185,45 +193,51 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
           {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name={isUniversallyPinned(task) ? 'pinned' : 'pin'} /></span>}
           {steps.length > 0 && <span className="px-tl-aft" data-testid={`steps-count-${task.id}`} title={`${doneSteps} of ${steps.length} steps done`}>{doneSteps}/{steps.length}</span>}
           {p.days && live && task.due_date === null && task.estimate_minutes !== null && <span className="px-tl-aft">{shortMinutes(task.estimate_minutes)}</span>}
-          {location !== '' && <span className="px-tl-aft px-t-loc" title={location}><Ic name="needle" />{location}</span>}
-          {blocked && <span className="px-tl-wait" title={p.blockedBy || undefined}>{p.blockedBy || 'blocked'}</span>}
+          {location !== '' && !short && <span className="px-tl-aft px-t-loc" title={location}><Ic name="needle" />{location}</span>}
+          {blocked && !short && <span className="px-tl-wait" title={p.blockedBy || undefined}>{p.blockedBy || 'blocked'}</span>}
           {p.unfocused && <UnfocusedTag />}
           {state === 'done' && task.completion_disposition === 'obsolete' && <span className="px-tl-aft">obsolete</span>}
         </span>
 
-        <span className={`px-tl-tools${capture && live ? ' px-tl-tools--assign' : ''}${state === 'deleted' ? ' px-tl-tools--on' : ''}`}>
-          {state === 'deleted' ? (
-            <button type="button" className="px-tl-b px-tl-b--go" data-testid={`restore-${task.id}`} onClick={() => act.restore(task.id)}>Restore</button>
-          ) : (
-            <button type="button" className="px-tl-ib" data-testid={`open-details-${task.id}`} aria-label={tr('Open task details')} title={tr('Open task details')} onClick={() => act.openDetails(task.id)}><Ic name="expand" /></button>
-          )}
-          {live && !capture && <PinButton id={task.id} pinned={pinned} universal={isUniversallyPinned(task)} onToggle={() => act.pin(task)} />}
-          {clock && !blocked && (
-            <button type="button" className="px-tl-ib" aria-label={clock.running ? 'Clock out' : 'Clock in'} title={clock.reason ?? (clock.running ? 'Clock out' : 'Clock in')} disabled={clock.reason !== undefined} onClick={clock.press}>
-              <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" />
-            </button>
-          )}
-          {live && capture && <ProjectPicker targets={p.targets} value="" onChange={(id) => id !== '' && act.assign(task, id)} testId={`promote-target-${task.id}`} newProject={p.newProject} />}
-        </span>
-
-        {p.withProject && (
-          <span className="px-tl-who">
-            {projectId !== null ? (
-              <>
-                <ProjectMark projectId={projectId} />
-                <span>{p.projectTitle}</span>
-              </>
-            ) : (
-              state !== 'open' && <span>Unassigned</span>
-            )}
-          </span>
-        )}
-        {p.days && live ? (
-          <TaskDayTrack task={task} todayDate={todayDate} timer={p.timer} onPlan={act.plan} />
+        {short ? (
+          <span className={`px-tl-end-w${p.timer ? ' px-tl-est--now' : ''}`} title={p.blockedBy || undefined}>{p.timer ? <RunningClock timer={p.timer} /> : p.end}</span>
         ) : (
           <>
-            <span className="px-tl-due">{state === 'deleted' ? 'Deleted' : live && <DueText due={task.due_date} todayDate={todayDate} state={state} />}</span>
-            <span className={`px-tl-est${p.timer ? ' px-tl-est--now' : ''}`}>{p.timer ? <RunningClock timer={p.timer} /> : live && task.estimate_minutes ? shortMinutes(task.estimate_minutes) : null}</span>
+            <span className={`px-tl-tools${capture && live ? ' px-tl-tools--assign' : ''}${state === 'deleted' ? ' px-tl-tools--on' : ''}`}>
+              {state === 'deleted' ? (
+                <button type="button" className="px-tl-b px-tl-b--go" data-testid={`restore-${task.id}`} onClick={() => act.restore(task.id)}>Restore</button>
+              ) : (
+                <button type="button" className="px-tl-ib" data-testid={`open-details-${task.id}`} aria-label={tr('Open task details')} title={tr('Open task details')} onClick={() => act.openDetails(task.id)}><Ic name="expand" /></button>
+              )}
+              {live && !capture && <PinButton id={task.id} pinned={pinned} universal={isUniversallyPinned(task)} onToggle={() => act.pin(task)} />}
+              {clock && !blocked && (
+                <button type="button" className="px-tl-ib" aria-label={clock.running ? 'Clock out' : 'Clock in'} title={clock.reason ?? (clock.running ? 'Clock out' : 'Clock in')} disabled={clock.reason !== undefined} onClick={clock.press}>
+                  <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" />
+                </button>
+              )}
+              {live && capture && <ProjectPicker targets={p.targets} value="" onChange={(id) => id !== '' && act.assign(task, id)} testId={`promote-target-${task.id}`} newProject={p.newProject} />}
+            </span>
+
+            {p.withProject && (
+              <span className="px-tl-who">
+                {projectId !== null ? (
+                  <>
+                    <ProjectMark projectId={projectId} />
+                    <span>{p.projectTitle}</span>
+                  </>
+                ) : (
+                  state !== 'open' && <span>Unassigned</span>
+                )}
+              </span>
+            )}
+            {p.days && live ? (
+              <TaskDayTrack task={task} todayDate={todayDate} timer={p.timer} onPlan={act.plan} />
+            ) : (
+              <>
+                <span className="px-tl-due">{state === 'deleted' ? 'Deleted' : live && <DueText due={task.due_date} todayDate={todayDate} state={state} />}</span>
+                <span className={`px-tl-est${p.timer ? ' px-tl-est--now' : ''}`}>{p.timer ? <RunningClock timer={p.timer} /> : live && task.estimate_minutes ? shortMinutes(task.estimate_minutes) : null}</span>
+              </>
+            )}
           </>
         )}
       </div>
