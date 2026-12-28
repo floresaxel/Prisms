@@ -382,7 +382,22 @@ export function PlanBar({ planner, onShowMoved, onShowOut }: { planner: AgendaPl
   if (!look) return null;
   const { plan, projection: p } = look;
   return (
-    <div className="px-pl-bar" data-testid="plan-bar" role="toolbar" aria-label={plan.name}>
+    <div
+      className="px-pl-bar"
+      data-testid="plan-bar"
+      role="toolbar"
+      aria-label={plan.name}
+      // A press on a button while the name is being typed leaves the field be until the
+      // click has landed: ended on the press, the bar would shrink to the name and slide
+      // the button out from under the pointer, and the click would be lost.
+      onMouseDown={(e) => {
+        if (e.target instanceof Element && e.target.closest('button')) e.preventDefault();
+      }}
+      onClickCapture={(e) => {
+        const typing = document.activeElement;
+        if (typing instanceof HTMLInputElement && typing !== e.target && e.currentTarget.contains(typing)) typing.blur();
+      }}
+    >
       <span className="px-pl-bar-n">
         <PlanMark letter={plan.letter} on={false} size={22} />
         <PlanName plan={plan} planner={planner} />
