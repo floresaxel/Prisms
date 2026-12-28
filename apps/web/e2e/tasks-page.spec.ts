@@ -2,7 +2,8 @@
  * The Tasks page as it is used: a task opens under its own line and into its details, Date
  * draws the days beside every task (press one, drag the mark, drag it off), a long project
  * shows its first few, a row drags onto another project, and the views, late tasks and one
- * day alone narrow the list. The rules are in test/tasks-page.test.ts.
+ * day alone narrow the list. All at once has every task on one sheet that fits the window.
+ * The rules are in test/tasks-page.test.ts and test/tasks-once.test.ts.
  *
  * Requires the live stack (see playwright.config.ts).
  */
@@ -289,4 +290,52 @@ test('without room for the days, Date groups by day; a phone-wide window has no 
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByTestId('day-group-late')).toBeVisible();
   expect(await page.locator('.px-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('All at once fits every task in the window; its lights dim and move nothing; Done and Closed tasks', async ({ page }) => {
+  const id = await setUp(page);
+  // four views in the top bar; closed tasks are not one of them
+  await expect(page.getByRole('tablist').getByRole('tab')).toHaveText(['Project', 'Status', 'Date', 'All at once']);
+  await page.getByTestId('tasks-tab-once').click();
+  const sheet = page.getByTestId('tasks-once');
+  const rows = sheet.locator('li.px-tl-row:not(.px-row-ghost)');
+  await expect(rows).toHaveCount(11); // no "more": all ten tasks and the capture
+  await settled(page);
+  const spare = () => page.locator('.px-content').evaluate((e) => e.scrollHeight - e.clientHeight);
+  expect(await spare()).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId(`task-row-${id.late}`)).toContainText('d late');
+
+  // a light dims the rest where they stand
+  const places = () => rows.evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.flipId, Math.round(b.x), Math.round(b.y)].join(' '); }));
+  const before = await places();
+  await page.getByTestId('once-light-late').click();
+  await expect(sheet.locator('li.px-tl-row:not(.px-ao-dim)')).toHaveCount(1);
+  await expect(page.getByTestId('tasks-late')).toHaveAttribute('aria-pressed', 'true'); // one switch with the top bar's
+  await settled(page);
+  expect(await places()).toEqual(before);
+  await page.getByTestId('tasks-late').click();
+  await expect(sheet.locator('.px-ao-dim')).toHaveCount(0);
+
+  // a task opens in place, and drags onto another project
+  await page.getByTestId(`title-${id.soon}`).click();
+  await expect(page.getByTestId(`task-open-${id.soon}`)).toBeVisible();
+  await page.getByTestId(`task-row-${id.soon}`).locator('.px-tl-end-w').click(); // its title would rename it now
+  await expect(page.locator('.px-tl-open')).toHaveCount(0);
+  const garden = page.getByTestId(`project-group-${id.p2}`);
+  await drag(page, await centre(page.getByTestId(`title-${id.soon}`)), await centre(garden));
+  await page.mouse.up();
+  await expect(garden).toContainText('Order tile samples');
+
+  // checked off, it leaves; Done has it, in its project
+  await page.getByTestId(`task-check-${id.other}`).click();
+  await expect(page.getByTestId(`task-row-${id.other}`)).toHaveCount(0);
+  await page.getByTestId('once-done').click();
+  await expect(garden.getByTestId(`done-${id.other}`)).toContainText('Today');
+
+  // the way to closed tasks is at the foot of the page, and back is where you came from
+  await page.getByTestId('tasks-closed-open').click();
+  await expect(page.getByTestId(`completed-${id.other}`)).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('closed-back').click();
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId('tasks-tab-once')).toHaveAttribute('aria-selected', 'true');
 });

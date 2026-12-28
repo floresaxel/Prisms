@@ -51,6 +51,13 @@ describe('fitTab', () => {
     expect(fitTab({ ...parts, room: 300 })).toEqual({ taskMax: 120, tight: false, width: 300 });
   });
 
+  it('drops the name rather than leaving a letter of it', () => {
+    const left = (room: number) => fitTab({ ...parts, room }).taskMax;
+    const none = 360 - parts.task; // the width with the whole name gone
+    expect(left(none + 30)).toBe(30);
+    expect(fitTab({ ...parts, room: none + 29 })).toMatchObject({ taskMax: 0, tight: true });
+  });
+
   it('then drops the name and shows Clock out as its icon', () => {
     expect(fitTab({ ...parts, room: 150 })).toEqual({ taskMax: 0, tight: true, width: 120 });
   });

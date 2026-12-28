@@ -11,9 +11,14 @@
  *     press a day to plan the task for it, drag its mark to move it. The days' headings
  *     add up what is planned, and show one day alone when pressed. Without the room for
  *     the days (tasks-page.ts), a group per day instead.
- *   • Closed — what is finished or was deleted lately, by day, and, while there are any,
- *     the tasks of archived roadmaps.
+ *   • All at once — every open task on one sheet, in columns that fit the window
+ *     (TasksOnce). Its lights dim what they do not pick out, and move nothing.
+ * "Closed tasks", at the foot of the page, opens what is finished or was deleted lately,
+ * by day, and, while there are any, the tasks of archived roadmaps.
  * "N late" and the project filter, at the top bar's right, narrow every view.
+ *
+ * The screen is in the Journal's and the Agenda's frame (Layout `frame`): the names are on
+ * the grey ground, the tasks on the white sheet.
  *
  * A task opens under its own line (TaskLine): steps, date, duration, project. "Open
  * details" there, or the icon on the line, opens its details card (TaskDetail).
@@ -71,11 +76,12 @@ import { ProjectDot, projectVisionHex } from '../components/ProjectDot';
 import { ProjectFilterPicker } from '../components/ProjectFilterPicker';
 import { ProjectPicker } from '../components/ProjectPicker';
 import { useTabSwap } from '../components/tabSwap';
-import { TaskDayHeads } from '../components/TaskDayTrack';
+import { TaskDayHeads, TaskDayRules } from '../components/TaskDayTrack';
 import { useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
 import { FIND_OUT_MS, TaskFind, useHeld, type TaskFindKeys } from '../components/TaskFind';
 import { TaskGroup } from '../components/TaskGroup';
 import { TaskLine, type LineActions, type LineState } from '../components/TaskLine';
+import { TasksOnce } from '../components/TasksOnce';
 import { Term } from '../components/Term';
 import { useTimers } from '../components/Timers';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
@@ -92,6 +98,7 @@ import { formatShortDate } from '../projects-model';
 import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { markCompleted, markReopened } from '../row-exit';
 import { allLiveProjects, buildProjectGroups, legendSectionsForGroups, visionOptionsForProjects, type ProjectFilter, type ProjectGroup } from '../tasks-by-project';
+import type { LightKey } from '../tasks-once';
 import { AVAILABLE_ROWS, byUrgency, dayKeyOf, daysLate, GROUP_ROWS, minutesOf, nodeSnapshots, openNote, passesFilter, projectOf, shortMinutes, shownRows, sortOrderAtEnd, tasksLayout, waitsOn, type DayKey } from '../tasks-page';
 import { tr } from '../terms';
 import { useTypeToCapture } from '../type-to-capture';
@@ -365,12 +372,13 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
 
 // ── the list ──
 
-type View = 'byproject' | 'bystatus' | 'bydate' | 'closed';
+type View = 'byproject' | 'bystatus' | 'bydate' | 'once' | 'closed';
+/** The views in the top bar; `closed` is reached from the foot of the page. */
 const VIEWS: readonly { key: View; label: () => string }[] = [
   { key: 'byproject', label: () => tr('Project') },
   { key: 'bystatus', label: () => 'Status' },
   { key: 'bydate', label: () => 'Date' },
-  { key: 'closed', label: () => 'Closed' },
+  { key: 'once', label: () => 'All at once' },
 ];
 
 const EMPTY_STEPS: TaskStep[] = [];
@@ -384,6 +392,9 @@ interface LineOptions {
   state?: LineState;
   project?: { id: string; title: string } | null;
   unfocused?: boolean;
+  /** All at once: drawn short, with this at its end. */
+  end?: string;
+  tone?: string;
 }
 
 /** What every view draws its rows and groups with. */
@@ -564,26 +575,32 @@ interface ClosedItem {
 }
 
 /**
- * Tasks › Closed: everything no longer open. Finished and deleted tasks together, newest
- * first, a group per day: the tick reopens one, Restore brings a deleted one back with its
+ * Closed tasks (from the foot of the page): everything no longer open. Finished and deleted
+ * tasks together, newest first, a group per day: the tick reopens one, Restore brings a deleted one back with its
  * steps. Archived — the tasks of archived roadmaps and of paths a decision didn't take — is
  * a list of its own, offered while there are any.
  */
-function ClosedList({ tools, now, commands }: { tools: ListTools; now: Instant; commands: PrismsCommands }) {
+function ClosedList({ tools, now, commands, onBack }: { tools: ListTools; now: Instant; commands: PrismsCommands; onBack: () => void }) {
   const anyArchived = useArchivedNodeIds().size > 0;
   const [mode, setMode] = useState<ClosedMode>('closed');
   const shown = mode === 'archived' && anyArchived ? 'archived' : 'closed';
   return (
     <div data-testid="closed" data-view={shown}>
-      {anyArchived && (
-        <div className="px-seg px-tl-closed-seg" role="radiogroup" aria-label={tr('Closed tasks')}>
-          {CLOSED_MODES.map((m) => (
-            <button key={m.key} type="button" role="radio" aria-checked={shown === m.key} data-testid={`closed-view-${m.key}`} className={`px-seg-btn${shown === m.key ? ' px-seg-btn--on' : ''}`} onClick={() => setMode(m.key)}>
-              {m.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="px-tl-closed-top">
+        <button type="button" className="px-tl-b" data-testid="closed-back" onClick={onBack}>
+          <Ic name="chevl" />
+          {tr('Open tasks')}
+        </button>
+        {anyArchived && (
+          <div className="px-seg px-tl-closed-seg" role="radiogroup" aria-label={tr('Closed tasks')}>
+            {CLOSED_MODES.map((m) => (
+              <button key={m.key} type="button" role="radio" aria-checked={shown === m.key} data-testid={`closed-view-${m.key}`} className={`px-seg-btn${shown === m.key ? ' px-seg-btn--on' : ''}`} onClick={() => setMode(m.key)}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {shown === 'archived' ? <ArchivedList commands={commands} /> : <ClosedDays tools={tools} now={now} />}
     </div>
   );
@@ -739,10 +756,14 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [lateOnly, setLateOnly] = useState(false);
   const [dayOnly, setDayOnly] = useState<DayKey | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [light, setLight] = useState<LightKey>('all');
   const showsDays = view === 'bydate' && layout.days;
+  /** The view Closed goes back to. */
+  const cameFrom = useRef<View>('byproject');
 
   const pickView = (next: View) => {
     if (next === view) return;
+    if (next === 'closed') cameFrom.current = view;
     swap(() => {
       setView(next);
       setOpenId(null);
@@ -838,7 +859,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
 
   // the rows get copies: the live nodes are patched in place, and a row skips what looks unchanged
   const [snapshot] = useState(nodeSnapshots);
-  const line = (task: Node, { testId, state = 'open', project = null, unfocused }: LineOptions = {}) => (
+  const line = (task: Node, { testId, state = 'open', project = null, unfocused, end, tone }: LineOptions = {}) => (
     <TaskLine
       key={task.id}
       task={snapshot(task)}
@@ -846,9 +867,11 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       testId={testId ?? `${task.node_type === 'activity' ? 'inbox' : 'task'}-row-${task.id}`}
       projectId={project?.id ?? null}
       projectTitle={project?.title ?? ''}
+      end={end}
+      tone={tone}
       withProject={view !== 'byproject' && !showsDays}
       days={showsDays}
-      draggable={view === 'byproject' || showsDays}
+      draggable={view === 'byproject' || view === 'once' || showsDays}
       open={openId === task.id}
       blocked={state === 'open' && blockedBy.has(task.id)}
       blockedBy={blockedBy.get(task.id) ?? ''}
@@ -862,6 +885,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       act={act}
     />
   );
+  const addTo = (projectId: string | null) => setAim({ projectId, at: Date.now() });
   const filtering = lateOnly || (showsDays && dayOnly !== null);
   const tools: ListTools = {
     tree,
@@ -921,7 +945,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   );
 
   return (
-    <section ref={viewRef} className={`px-tl${layout.className}${showsDays ? ' px-tl--days' : ''}`}>
+    <section ref={viewRef} className={`px-tl${layout.className}${showsDays ? ' px-tl--days' : ''}${view === 'once' ? ' px-tl--once' : ''}`}>
       <PageHead>
         <h1>
           <Term of={(t) => t.task.many} />
@@ -938,42 +962,55 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
             {filters}
           </div>
         )}
-        <div className="px-tl-bar">
-          <div className="px-tl-total" data-testid="tasks-total">
-            {open.length} open{minutesOf(open) > 0 && <small>{shortMinutes(minutesOf(open))}</small>}
+        <div className="px-tl-head">
+          <div className="px-tl-bar">
+            <div className="px-tl-total" data-testid="tasks-total">
+              {open.length} open{minutesOf(open) > 0 && <small>{shortMinutes(minutesOf(open))}</small>}
+            </div>
+            <TasksCaptureForm
+              targets={targets}
+              captureTargets={captureTargets}
+              newProject={newProject}
+              tree={tree}
+              activities={activities}
+              commands={commands}
+              onExpandProject={expandProject}
+              onCaptured={captured}
+              aim={aim}
+              timersApi={timersApi}
+              detail={detail}
+              onCompleteCapture={setCompleting}
+            />
           </div>
-          <TasksCaptureForm
-            targets={targets}
-            captureTargets={captureTargets}
-            newProject={newProject}
-            tree={tree}
-            activities={activities}
-            commands={commands}
-            onExpandProject={expandProject}
-            onCaptured={captured}
-            aim={aim}
-            timersApi={timersApi}
-            detail={detail}
-            onCompleteCapture={setCompleting}
-          />
-        </div>
-        <div ref={headsRef} className="px-tl-heads">
-          {showsDays && <TaskDayHeads tasks={open} todayDate={todayDate} picked={dayOnly} onPick={setDayOnly} />}
+          <div ref={headsRef} className="px-tl-heads">
+            {showsDays && <TaskDayHeads tasks={open} todayDate={todayDate} picked={dayOnly} onPick={setDayOnly} />}
+          </div>
         </div>
       </div>
 
       {error && <p className="px-error" role="alert" data-testid="tasks-error">{error}</p>}
       <div ref={panelRef} role="tabpanel" className="px-tl-panel" data-testid="tasks-panel" data-view={view}>
+        {showsDays && <TaskDayRules />}
         {view === 'closed' ? (
-          <ClosedList tools={tools} now={now} commands={commands} />
+          <ClosedList tools={tools} now={now} commands={commands} onBack={() => pickView(cameFrom.current)} />
+        ) : view === 'once' ? (
+          // "N late" in the top bar and the Late light are one switch
+          <TasksOnce tree={tree} hydrated={hydrated} todayDate={todayDate} filter={filter} groups={groups} activities={activities} isBlocked={tools.isBlocked} line={line} light={lateOnly ? 'late' : light} onLight={(next) => { setLateOnly(next === 'late'); setLight(next === 'late' ? 'all' : next); }} onAdd={addTo} />
         ) : view === 'bystatus' ? (
           <StatusList tools={tools} now={now} activities={activities} projects={projects} />
         ) : view === 'bydate' && !layout.days ? (
           <DayList tools={tools} tasks={open} projects={projects} />
         ) : (
-          <ProjectList tools={tools} groups={groups} activities={activities} onAdd={(projectId) => setAim({ projectId, at: Date.now() })} />
+          <ProjectList tools={tools} groups={groups} activities={activities} onAdd={addTo} />
         )}
       </div>
+      {view !== 'closed' && (
+        <div className="px-tl-end">
+          <button type="button" className="px-tl-b" data-testid="tasks-closed-open" title={tr('Tasks that are done, deleted or archived')} onClick={() => pickView('closed')}>
+            {tr('Closed tasks')}
+          </button>
+        </div>
+      )}
 
       <CompleteInboxDialog activity={completing} targets={targets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
       <GlassToast

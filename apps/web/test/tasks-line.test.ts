@@ -130,6 +130,17 @@ describe('TaskLine', () => {
     expect(within(row()).queryByLabelText('Clock in')).toBeNull();
   });
 
+  it('is drawn short for All at once: only what it is given at its end, and it still opens', () => {
+    show({ end: '3d late', tone: 'px-ao-w0 px-ao-dim', blocked: true, blockedBy: 'waits on Compare quotes' });
+    expect(row().className).toContain('px-ao-dim');
+    expect(row().querySelector('.px-tl-end-w')!.textContent).toBe('3d late');
+    expect(row().querySelector('.px-tl-end-w')!.getAttribute('title')).toBe('waits on Compare quotes');
+    expect(screen.queryByTestId('open-details-task-1')).toBeNull();
+    expect(screen.queryByTestId('due-date')).toBeNull();
+    fireEvent.click(screen.getByTestId('title-task-1'));
+    expect(act.toggle).toHaveBeenCalledWith('task-1');
+  });
+
   it('clocks in, and out of a running timer; not on a break', () => {
     const api = timersApi();
     show({ timersApi: api });
@@ -236,9 +247,10 @@ describe('the days beside a task', () => {
     const pick = vi.fn();
     const tasks = [task, { ...task, id: 'b', estimate_minutes: 60 }, { ...task, id: 'c', due_date: '2026-12-01', estimate_minutes: 30 }, { ...task, id: 'd', due_date: null }];
     const { rerender } = render(createElement(TaskDayHeads, { tasks, todayDate: TODAY, picked: null, onPick: pick }));
-    expect(screen.getByTestId('tasks-day-0').textContent).toBe('Today30m'); // late work waits today
-    expect(screen.getByTestId('tasks-day-1').textContent).toBe('Tue 221h 45m');
-    expect(screen.getByTestId('tasks-day-2').textContent).toBe('Wed 23–');
+    expect(screen.getByTestId('tasks-day-0').textContent).toBe('Mon2130m'); // late work waits today
+    expect(screen.getByTestId('tasks-day-0').getAttribute('aria-label')).toBe('Today, 30m');
+    expect(screen.getByTestId('tasks-day-1').textContent).toBe('Tue221h 45m');
+    expect(screen.getByTestId('tasks-day-2').textContent).toBe('Wed23–');
     fireEvent.click(screen.getByTestId('tasks-day-1'));
     expect(pick).toHaveBeenLastCalledWith(1);
     rerender(createElement(TaskDayHeads, { tasks, todayDate: TODAY, picked: 1, onPick: pick }));

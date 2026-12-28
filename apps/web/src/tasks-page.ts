@@ -64,6 +64,13 @@ export function dayHead(key: DayKey, today: IsoDate): string {
   return `${weekday(date)} ${Number(date.slice(8))}`;
 }
 
+/** The same in two parts, for a heading of two lines: today by its own name too ("Sun", "27"); Later has one. */
+export function dayParts(key: DayKey, today: IsoDate): { week: string; day: string | null } {
+  if (key === 'later') return { week: 'Later', day: null };
+  const date = addDays(today, key);
+  return { week: weekday(date), day: date.slice(8) };
+}
+
 /** Days past due, 0 when it is not. */
 export const daysLate = (due: IsoDate | null, today: IsoDate): number => (due !== null && due < today ? daysBetween(due, today) : 0);
 
