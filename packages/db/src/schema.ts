@@ -199,6 +199,8 @@ export const schedule_blocks = pgTable(
     planned_minutes: smallint('planned_minutes'),
     // all-day item: spans local midnight → next midnight, never busy time (0027)
     all_day: boolean('all_day').notNull().default(false),
+    // the colour picked for a timeblock, a vision palette id (0035)
+    color: text('color'),
     // recurrence (habit-generated blocks)
     rrule: text('rrule'),
     status: text('status').$type<BlockStatus>().notNull().default('committed'),

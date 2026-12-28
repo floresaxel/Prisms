@@ -1413,6 +1413,7 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
 /* the lane's free part takes a click: a new all-day item (the create card opens beside its bar); no hover tint */
 .px-cal-allday--open { cursor: pointer; }
 .px-cal-allday-item--draft { border-radius: 2px; border-style: dashed; border-color: var(--px-blue); background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 550; }
+.px-cal-allday-item--colored { border-color: var(--px-vc); background: color-mix(in srgb, var(--px-vc) 14%, var(--px-surface)); color: color-mix(in srgb, var(--px-vc) 70%, var(--px-text)); }
 /* while something is carried, every day's header is a drop target: the one under the hand lights up */
 .px-cal-days--dropping .px-cal-col:hover .px-cal-allday { background: var(--px-blue-bg); box-shadow: inset 0 0 0 1.5px var(--px-blue-brd); }
 .px-cal-days--dropping .px-cal-col:hover .px-cal-col-head { color: var(--px-blue-deep); background: var(--px-blue-bg); }
@@ -1504,6 +1505,10 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
   color: var(--px-ink);
 }
 .px-cal-block--vc:not(.px-cal-block--clash):not(.px-cal-block--anchored) { border-top-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); border-right-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); border-bottom-color: color-mix(in srgb, var(--px-vc) 22%, var(--px-surface)); }
+/* blocked time keeps its stripes under the colour picked for it */
+.px-cal-block--vc.px-cal-block--blocked-off:not(.px-cal-block--suggested):not(.px-cal-block--superseded) {
+  background: repeating-linear-gradient(-45deg, transparent, transparent 6px, color-mix(in srgb, var(--px-vc) 14%, transparent) 6px, color-mix(in srgb, var(--px-vc) 14%, transparent) 12px), color-mix(in srgb, var(--px-vc) 9%, var(--px-surface));
+}
 /* a suggestion: white, dashed, its colour bar still solid */
 .px-cal-block--vc.px-cal-block--suggested { background: var(--px-surface); border-left-style: solid; color: var(--px-ink); }
 .px-cal-block--live { box-shadow: 0 0 0 2px color-mix(in srgb, var(--px-vc, var(--px-door)) 30%, transparent); }
@@ -1780,7 +1785,22 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
 }
 .px-tb-hint { font-size: 11.5px; color: var(--px-text-dim); line-height: 1.35; }
 .px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.px-tb-dates input { min-width: 0; font-size: 12px; }
+/* an all-day item's days: From and Until in one field, its calendar opening under them inside the same frame */
+.px-tb-range { flex: none; border: 1px solid var(--px-border-2); border-radius: 10px; background: var(--px-surface); overflow: hidden; }
+.px-tb-range--open { border-color: var(--px-blue); }
+.px-tb-range-f { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: none; font: inherit; color: var(--px-text); text-align: left; cursor: pointer; }
+.px-tb-range-f:hover:not(:disabled) { background: var(--px-surface-2); }
+.px-tb-range-f:disabled { cursor: default; color: var(--px-text-dim); }
+.px-tb-range-f > span { display: grid; gap: 1px; white-space: nowrap; }
+.px-tb-range-f small { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
+.px-tb-range-f b { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.px-tb-range--open .px-tb-range-to b { color: var(--px-blue); }
+.px-tb-range-f .px-ic { flex: none; width: 12px; height: 12px; color: var(--px-text-dim); }
+.px-tb-range-f em { margin-left: auto; font-style: normal; font-size: 11.5px; white-space: nowrap; color: var(--px-text-dim); }
+.px-tb-range-cal { padding: 6px 8px 8px; border-top: 1px solid var(--px-border); font-size: 12.5px; }
+.px-tb-range-cal .px-pjf-day { height: 28px; font-size: 12.5px; }
+.px-tb-range-cal .px-pjf-day:disabled { background: none; color: var(--px-text-dim); opacity: 0.45; cursor: default; }
+.px-tb-range-cal .px-pjf-day--a, .px-tb-range-cal .px-pjf-day--a:hover { background: var(--px-blue); color: #fff; font-weight: 600; }
 .px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
 .px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
 /* a task's Agenda colour: Auto (its vision's) + the palette, small chips that wrap to the card's width */

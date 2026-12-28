@@ -1127,33 +1127,58 @@ describe('an all-day item over several days', () => {
     expect(screen.getByTestId(`allday-block-trip-${DAYS[3]}`).parentElement!.style.getPropertyValue('--px-at')).toBe('2');
   });
 
+  const cell = (day: string) => screen.getByTestId('tb-range-cal').querySelector<HTMLButtonElement>(`[data-day="${day}"]`)!;
+  /** Pick its last day on the card's calendar. */
+  const until = (day: string) => {
+    fireEvent.click(screen.getByTestId('tb-days'));
+    fireEvent.click(cell(day));
+  };
+
   it('is drafted for as many days as the card says', async () => {
     extraBlocks = [];
     mount();
     fireEvent.click(screen.getByTestId('allday-3'));
     fireEvent.click(screen.getByTestId('tb-toggle-task'));
     fireEvent.change(screen.getByTestId('slot-draft-title'), { target: { value: 'Sanse' } });
-    fireEvent.click(screen.getByTestId('tb-days-2'));
-    expect((screen.getByTestId('tb-last-day') as HTMLInputElement).value).toBe(DAYS[4]);
-    fireEvent.change(screen.getByTestId('tb-last-day'), { target: { value: DAYS[5] } });
+    fireEvent.click(screen.getByTestId('tb-color-teal'));
+    expect(screen.getByTestId('allday-draft').style.getPropertyValue('--px-vc')).not.toBe('');
+    until(DAYS[4]!);
+    expect(screen.queryByTestId('tb-range-cal')).toBeNull(); // picked: the calendar closes
+    until(DAYS[5]!);
     expect(screen.getByTestId(`allday-draft-${DAYS[5]}`)).toBeTruthy(); // the bar runs on as it is set
-    fireEvent.change(screen.getByTestId('tb-last-day'), { target: { value: DAYS[1] } }); // before it starts: not taken
+    fireEvent.click(screen.getByTestId('tb-days'));
+    expect(cell(DAYS[1]!).disabled).toBe(true); // before it starts
+    fireEvent.pointerEnter(cell(DAYS[6]!)); // pointed at, not picked
+    expect(screen.getByTestId('tb-days').textContent).toContain('4 days');
+    fireEvent.keyDown(cell(DAYS[6]!), { key: 'Escape' }); // closes the calendar, not the card
+    expect(screen.queryByTestId('tb-range-cal')).toBeNull();
+    expect(screen.getByTestId('tb-days').textContent).toContain('3 days');
     await act(async () => {
       fireEvent.click(screen.getByTestId('tb-save'));
     });
-    expect(command('createBlock')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sanse', startsAt: `${DAYS[3]}T00:00:00.000Z`, endsAt: `${DAYS[6]}T00:00:00.000Z`, allDay: true }));
+    expect(command('createBlock')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sanse', color: 'teal', startsAt: `${DAYS[3]}T00:00:00.000Z`, endsAt: `${DAYS[6]}T00:00:00.000Z`, allDay: true }));
   });
 
-  it('its card changes its last day, its length and its first day', async () => {
+  it('its card gives it a colour, and takes it off again', async () => {
+    extraBlocks = [{ ...TRIP, color: 'rose' }];
+    mount();
+    expect(screen.getByTestId('allday-block-trip').className).toContain('px-cal-allday-item--fill');
+    await act(async () => clickOn(screen.getByTestId('allday-block-trip')));
+    expect(screen.getByTestId('tb-color-rose').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('tb-color-sky'));
+    expect(command('updateBlock')).toHaveBeenLastCalledWith({ id: 'trip', color: 'sky' });
+    fireEvent.click(screen.getByTestId('tb-color-auto'));
+    expect(command('updateBlock')).toHaveBeenLastCalledWith({ id: 'trip', color: null });
+  });
+
+  it('its card shows its first day and changes its last', async () => {
     mount();
     await act(async () => clickOn(screen.getByTestId('allday-block-trip')));
-    expect(screen.getByTestId('tb-allday-meta').textContent).toContain('3 days');
-    fireEvent.change(screen.getByTestId('tb-last-day'), { target: { value: DAYS[5] } });
+    expect(screen.getByTestId('tb-days').textContent).toContain('3 days');
+    until(DAYS[5]!);
     expect(command('moveBlock')).toHaveBeenLastCalledWith('trip', `${DAYS[1]}T00:00:00.000Z`, `${DAYS[6]}T00:00:00.000Z`, true);
-    fireEvent.click(screen.getByTestId('tb-days-1'));
+    until(DAYS[1]!);
     expect(command('moveBlock')).toHaveBeenLastCalledWith('trip', `${DAYS[1]}T00:00:00.000Z`, `${DAYS[2]}T00:00:00.000Z`, true);
-    fireEvent.change(screen.getByTestId('tb-first-day'), { target: { value: DAYS[2] } }); // moved whole
-    expect(command('moveBlock')).toHaveBeenLastCalledWith('trip', `${DAYS[2]}T00:00:00.000Z`, `${DAYS[5]}T00:00:00.000Z`, true);
   });
 
   it('stretches by its right end, never shorter than a day, and opens nothing', async () => {

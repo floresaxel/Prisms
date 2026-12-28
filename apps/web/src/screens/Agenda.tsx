@@ -93,6 +93,7 @@ import {
   type BlockTagView,
   type CommandContext,
   type PrismsCommands,
+  visionHex,
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
@@ -115,8 +116,8 @@ import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '.
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
 import { projectVisionHex } from '../components/ProjectDot';
-import { AgendaTaskColor } from '../components/AgendaTaskColor';
-import { agendaHexOf } from '../agenda-color';
+import { AgendaEventColor, AgendaTaskColor } from '../components/AgendaTaskColor';
+import { agendaHexOf, blockColorOf, blockHexOf } from '../agenda-color';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
@@ -488,6 +489,7 @@ const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
   linkedTaskId: null,
   allDay: false,
   allDayDays: 1,
+  color: null,
 };
 /**
  * A day's head splits along a U under its name and number: inside the U picks
@@ -890,8 +892,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
           const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
           const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
           // a task block wears its picked colour or its vision's, as the mockup's do — the
-          // mockup's grey for a task under no vision (a timeblock and a break keep their own look)
-          const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : null;
+          // mockup's grey for a task under no vision (an event wears the one picked for it, if any; a break keeps its own look)
+          const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : colorOf(b);
           const cls = [
             'px-cal-block',
             vc ? 'px-cal-block--vc' : '',
@@ -1639,29 +1641,31 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   // --- the day rail, the loads, the colours ---------------------------------
   const tree = useNodeTree();
-  /** The colour picked for a task block on the Agenda (its card's Colour row), or null. */
+  /** The colour picked for a block on the Agenda (its card's Colour row), or null: a task's own, or an event's. */
   const pickedHexOf = useCallback(
-    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : null),
+    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : blockHexOf(b)),
     [tree],
   );
   /**
    * A block's colour: the one picked for its task on the Agenda, else its task's
-   * vision (null for a timeblock, a break, or a task under no vision).
+   * vision (null for a break, an event with none picked, or a task under no vision).
    */
   const colorOf = useCallback(
     (b: AgendaBlock): string | null =>
-      b.blockKind === 'task' && b.taskId !== null ? (pickedHexOf(b) ?? projectVisionHex(tree, b.taskId)) : null,
+      b.blockKind === 'task' && b.taskId !== null ? (pickedHexOf(b) ?? projectVisionHex(tree, b.taskId)) : pickedHexOf(b),
     [tree, pickedHexOf],
   );
   /**
    * What a task block wears on the sheet: its picked colour, else its vision's
-   * when it counts toward one, else the no-vision grey (null for anything but a task).
+   * when it counts toward one, else the no-vision grey; an event, the one picked for it (null for none, and for a break).
    */
   const shownHexOf = useCallback(
     (b: AgendaBlock): string | null =>
-      b.blockKind === 'task' ? (pickedHexOf(b) ?? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX) : null,
+      b.blockKind === 'task' ? (pickedHexOf(b) ?? (b.justified ? colorOf(b) : null) ?? NO_VISION_HEX) : pickedHexOf(b),
     [pickedHexOf, colorOf],
   );
+  /** The colour picked for a new event being named. */
+  const draftHex = !draftFields.isTask && draftFields.color ? visionHex(draftFields.color) : null;
   /** The task behind the clicked block, for its card's Colour row. */
   const selectedTask =
     selectedBlock?.blockKind === 'task' && selectedBlock.taskId !== null ? (tree.byId.get(selectedBlock.taskId) ?? null) : null;
@@ -1872,7 +1876,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           : durationMs / MS_PER_MIN / 2,
       ghostW: blockW >= 40 && !block.allDay ? blockW : dayColumnWidth(),
       grey: !block.justified && pickedHexOf(block) === null,
-      hex: block.blockKind === 'task' ? colorOf(block) : null,
+      hex: colorOf(block),
     });
   }
 
@@ -2224,6 +2228,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       blocksOthers: b.blocksOthers,
       ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
       ...(b.allDay ? { allDay: true } : null),
+      ...(b.color ? { color: b.color } : null),
       ...(b.anchored ? { anchorType: 'both' as const } : null),
     });
   }
@@ -2328,6 +2333,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       endsAt,
       ...(anchorType ? { anchorType } : {}),
       blocksOthers: f.blocksOthers,
+      ...(f.color ? { color: f.color } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
       ...allDay,
     });
@@ -3092,6 +3098,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           {selectedBlock && (
             <TimeblockEditCard
               block={selectedBlock}
+              todayDate={todayDate}
               allTasks={agenda.allTasks}
               commands={commands}
               dateOf={(inst) => bucketDate(inst, 0, tz)}
@@ -3108,6 +3115,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                   autoHex={(selectedBlock.justified ? projectVisionHex(tree, selectedTask.id) : null) ?? NO_VISION_HEX}
                   commands={commands}
                 />
+              )}
+              {selectedBlock.blockKind === 'timeblock' && (
+                <AgendaEventColor picked={blockColorOf(selectedBlock)} onPick={(color) => void commands.updateBlock({ id: selectedBlock.id, color })} />
               )}
               <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
@@ -3265,7 +3275,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     // a new all-day item being named: its bar, with the create card by its first day
                     return (
                       <div key="draft" className={runClass} style={runStyle}>
-                        <div className="px-cal-allday-item px-cal-allday-item--draft" data-testid={lead ? 'allday-draft' : `allday-draft-${date}`}>
+                        <div
+                          className={`px-cal-allday-item px-cal-allday-item--draft${draftHex ? ' px-cal-allday-item--colored' : ''}`}
+                          data-testid={lead ? 'allday-draft' : `allday-draft-${date}`}
+                          style={draftHex ? ({ '--px-vc': draftHex } as CSSProperties) : undefined}
+                        >
                           {draftFields.title.trim() || tr('New all-day task')}
                           {end && (
                             <span
@@ -3280,6 +3294,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                         {date === allDayDraft.date && (
                           <TimeblockCreateCard
                             date={allDayDraft.date}
+                            todayDate={todayDate}
                             startMinOfDay={GRID_START_HOUR * 60 + allDayDraft.startMin}
                             endMinOfDay={GRID_START_HOUR * 60 + allDayDraft.endMin}
                             fields={draftFields}
@@ -3296,7 +3311,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     );
                   }
                   const b = slot.block;
-                  // a task is a solid bar in its colour, as in the month (picked, else its vision's, else the no-vision grey)
+                  // a task is a solid bar in its colour, as in the month (picked, else its vision's, else the no-vision grey); so is an event with one
                   const fill = shownHexOf(b);
                   return (
                   <div key={b.id} className={runClass} style={runStyle}>

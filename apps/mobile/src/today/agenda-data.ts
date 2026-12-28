@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import { allDayDates, type Node, type TreeIndex } from '@prisms/core';
 import { useAgenda, type Agenda, type AgendaBlock, type AgendaEntry } from '@prisms/ui';
-import { agendaHexOf } from '@prisms/ui/model/agenda-color';
+import { agendaHexOf, blockHexOf } from '@prisms/ui/model/agenda-color';
 import { dayBounds, dayLoad, type DayLoad } from '@prisms/ui/model/agenda-days';
 import { useClockFormatPref, type ClockFormat } from '@prisms/ui/model/clock-format';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
@@ -14,9 +14,9 @@ import { dateOf } from './time';
 /** What a task under no vision wears (the web's gray for it). */
 export const NO_VISION = '#8a94a6';
 
-/** The colour of a block: the one picked for its task, else its vision's. Null for blocked time and breaks. */
+/** The colour of a block: the one picked for its task, else its vision's; an event's own. Null for an event without one, and for breaks. */
 export function blockHex(tree: TreeIndex, b: AgendaBlock): string | null {
-  if (b.blockKind !== 'task' || b.taskId === null) return null;
+  if (b.blockKind !== 'task' || b.taskId === null) return blockHexOf(b);
   return agendaHexOf(tree.byId.get(b.taskId)) ?? (b.justified ? projectVisionHex(tree, b.taskId) : null) ?? NO_VISION;
 }
 

@@ -11,9 +11,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { createPortal } from 'react-dom';
 
 import { addDays, allDayLength, daysBetween, type Instant } from '@prisms/core';
-import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
+import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands, type VisionColor } from '@prisms/ui';
 
 import { breakTakenText } from '../break';
+import { AgendaEventColor } from './AgendaTaskColor';
+import { MonthGrid } from './MonthGrid';
+import { shiftMonth } from './project-detail-dates';
 import { tr } from '../terms';
 import { Select } from './Select';
 
@@ -24,14 +27,7 @@ const QUICK_DURATIONS = [
   { label: '2h', minutes: 120 },
 ] as const;
 
-const QUICK_DAYS = [
-  { label: '1 day', days: 1 },
-  { label: '2 days', days: 2 },
-  { label: '3 days', days: 3 },
-  { label: '1 week', days: 7 },
-] as const;
-
-/** The longest an all-day item runs: a year (a mistyped year is not taken for a date). */
+/** The longest an all-day item runs: a year at most. */
 const MAX_ALL_DAY_DAYS = 366;
 
 const QUICK_REASONS = ['Appointment', 'Commute', 'Lunch', 'Focus buffer'] as const;
@@ -45,73 +41,82 @@ function fmtDayHeading(date: string): string {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-/** "Thu 10 Dec", or "Thu 10 Dec – Sat 12 Dec · 3 days". */
-function fmtDaySpan(date: string, days: number): string {
-  return days > 1 ? `${fmtDayHeading(date)} – ${fmtDayHeading(addDays(date, days - 1))} · ${days} days` : fmtDayHeading(date);
-}
-
-/** A date field: what is typed shows as typed, and counts once it is a date within bounds. */
-function DayInput({ value, min, max, disabled, testId, onPick }: { value: string; min: string; max: string; disabled?: boolean; testId: string; onPick: (date: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  return (
-    <input
-      type="date"
-      className="px-input px-num"
-      data-testid={testId}
-      value={text}
-      min={min}
-      max={max}
-      disabled={disabled}
-      onChange={(e) => {
-        const next = e.target.value;
-        setText(next);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(next) && next >= min && next <= max && next !== value) onPick(next);
-      }}
-      onBlur={() => setText(value)}
-    />
-  );
-}
-
 /**
- * The days an all-day item runs over: its last day (its first too, once it is
- * placed), and the usual lengths a click away.
+ * The days an all-day item runs over, picked as a stay or a flight is: From is
+ * the day it is on, Until is chosen on a calendar that opens under the two, the
+ * days between them tinted as the pointer goes. (Its first day moves with its bar.)
  */
-function AllDaySpan({ date, days, disabled, onDays, onStart }: { date: string; days: number; disabled?: boolean; onDays: (days: number) => void; onStart?: (date: string) => void }) {
+function AllDaySpan({ date, days, todayDate, disabled, onDays }: { date: string; days: number; todayDate: string; disabled?: boolean; onDays: (days: number) => void }) {
+  const end = addDays(date, days - 1);
+  /** The month on show while the calendar is open. */
+  const [ym, setYm] = useState<string | null>(null);
+  const [aim, setAim] = useState<string | null>(null);
+  const field = useRef<HTMLButtonElement | null>(null);
+  const cal = useRef<HTMLDivElement | null>(null);
+  const open = ym !== null && !disabled;
+  const close = () => {
+    setYm(null);
+    setAim(null);
+    field.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (open) cal.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open]);
+  const until = open && aim !== null && aim >= date ? aim : end;
+  const count = daysBetween(date, until) + 1;
   return (
-    <>
-      <div className="px-tb-times px-tb-dates">
-        {onStart && (
-          <label className="px-tb-time-field">
-            <span className="px-tb-lbl">First day</span>
-            <DayInput testId="tb-first-day" value={date} min="2000-01-01" max="2100-12-31" disabled={disabled} onPick={onStart} />
-          </label>
-        )}
-        <label className="px-tb-time-field">
-          <span className="px-tb-lbl">Until</span>
-          <DayInput testId="tb-last-day" value={addDays(date, days - 1)} min={date} max={addDays(date, MAX_ALL_DAY_DAYS - 1)} disabled={disabled} onPick={(d) => onDays(daysBetween(date, d) + 1)} />
-        </label>
-      </div>
-      {!disabled && (
-        <div className="px-tb-chips" aria-label="How many days">
-          {QUICK_DAYS.map((d) => (
-            <button
-              key={d.days}
-              type="button"
-              className={`px-tb-chip${days === d.days ? ' px-tb-chip--on' : ''}`}
-              data-testid={`tb-days-${d.days}`}
-              aria-pressed={days === d.days}
-              onClick={() => onDays(d.days)}
-            >
-              {d.label}
-            </button>
-          ))}
+    <div
+      className={`px-tb-range${open ? ' px-tb-range--open' : ''}`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        e.preventDefault();
+        e.stopPropagation(); // the calendar only, not the card
+        close();
+      }}
+    >
+      <button
+        ref={field}
+        type="button"
+        className="px-tb-range-f"
+        data-testid="tb-days"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => (open ? close() : setYm(end.slice(0, 7)))}
+      >
+        <span>
+          <small>From</small>
+          <b data-testid="tb-from">{fmtDayHeading(date)}</b>
+        </span>
+        <Ic name="chevr" />
+        <span className="px-tb-range-to">
+          <small>Until</small>
+          <b data-testid="tb-until">{fmtDayHeading(until)}</b>
+        </span>
+        <em>{count === 1 ? '1 day' : `${count} days`}</em>
+      </button>
+      {open && (
+        <div ref={cal} className="px-tb-range-cal" data-testid="tb-range-cal">
+          <MonthGrid
+            ym={ym}
+            value={until}
+            start={date}
+            due={until}
+            todayDate={todayDate}
+            min={date}
+            max={addDays(date, MAX_ALL_DAY_DAYS - 1)}
+            prev={ym > date.slice(0, 7)}
+            onMonth={(step) => setYm(shiftMonth(ym, step))}
+            onAim={setAim}
+            onPick={(day) => {
+              close();
+              if (day !== end) onDays(daysBetween(date, day) + 1);
+            }}
+          />
         </div>
       )}
-    </>
+    </div>
   );
 }
-
 /** Format minutes-from-midnight (0..1439) as "HH:MM" for `<input type="time">`. */
 export function minsToTimeInput(mins: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
@@ -141,11 +146,15 @@ export interface CreateDraftFields {
   allDay: boolean;
   /** …and for how many days, from the drafted one on. */
   allDayDays: number;
+  /** An event's colour (a task has its vision's, or its own). */
+  color: VisionColor | null;
 }
 
 export interface TimeblockCreateCardProps {
   /** The day it is drafted on. */
   date: string;
+  /** Marked in the all-day item's calendar. */
+  todayDate?: string;
   /** Minutes from midnight for start and end. */
   startMinOfDay: number;
   endMinOfDay: number;
@@ -270,6 +279,7 @@ function useExitCopy(card: RefObject<HTMLDivElement | null>, outClass: string): 
  */
 export function TimeblockCreateCard({
   date,
+  todayDate = '',
   startMinOfDay,
   endMinOfDay,
   fields,
@@ -452,8 +462,10 @@ export function TimeblockCreateCard({
       </div>
       <div className="px-tb-hint">{summary}</div>
 
+      {!fields.isTask && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
+
       {fields.allDay ? (
-        <AllDaySpan date={date} days={fields.allDayDays} onDays={(allDayDays) => onChangeFields({ allDayDays })} />
+        <AllDaySpan date={date} days={fields.allDayDays} todayDate={todayDate} onDays={(allDayDays) => onChangeFields({ allDayDays })} />
       ) : (
       <>
       <div className="px-tb-times">
@@ -539,6 +551,8 @@ export function TimeblockCreateCard({
 
 export interface TimeblockEditCardProps {
   block: AgendaBlock;
+  /** Marked in the all-day item's calendar. */
+  todayDate: string;
   allTasks: readonly AgendaTask[];
   commands: PrismsCommands;
   dateOf: (instant: Instant) => string;
@@ -562,6 +576,7 @@ export interface TimeblockEditCardProps {
  */
 export function TimeblockEditCard({
   block,
+  todayDate,
   allTasks,
   commands,
   dateOf,
@@ -800,8 +815,7 @@ export function TimeblockEditCard({
 
       {block.allDay ? (
         <>
-          <div className="px-tb-hint" data-testid="tb-allday-meta">All day · {fmtDaySpan(date, days)}</div>
-          <AllDaySpan date={date} days={days} disabled={timesFixed} onDays={(n) => applyDays(date, n)} onStart={(first) => applyDays(first, days)} />
+          <AllDaySpan key={block.id} date={date} days={days} todayDate={todayDate} disabled={timesFixed} onDays={(n) => applyDays(date, n)} />
           {block.anchored && <div className="px-tb-hint">Its days are locked. Unlock above to change them.</div>}
         </>
       ) : (

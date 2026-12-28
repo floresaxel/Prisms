@@ -735,6 +735,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       plannedMinutes?: number | null;
       /** An all-day item: give its day's local midnight → next midnight. */
       allDay?: boolean;
+      /** A timeblock's own colour, a vision palette id. */
+      color?: string | null;
     }): Promise<string> {
       const id = input.id ?? newId();
       const taskId = input.taskId ?? null;
@@ -751,6 +753,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.blocksOthers !== undefined ? { blocks_others: input.blocksOthers } : {}),
         ...(input.plannedMinutes !== undefined ? { planned_minutes: input.plannedMinutes } : {}),
         ...(input.allDay ? { all_day: true } : {}),
+        ...(input.color ? { color: input.color } : {}),
       });
       return id;
     },
@@ -768,6 +771,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       startsAt?: string;
       endsAt?: string;
       anchorType?: 'none' | 'start' | 'end' | 'both';
+      /** Null takes the colour off again. */
+      color?: string | null;
     }): Promise<void> {
       await run('block.update', {
         id: input.id,
@@ -779,6 +784,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.startsAt !== undefined ? { starts_at: input.startsAt } : {}),
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
+        ...(input.color !== undefined ? { color: input.color } : {}),
       });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {

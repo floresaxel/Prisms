@@ -179,8 +179,8 @@ export const AgendaMonth = memo(function AgendaMonth({
     const cls = [
       'px-ag-mi',
       b.allDay ? 'px-ag-mi--allday' : '',
-      // an all-day task is a solid bar in its colour
-      b.allDay && b.blockKind === 'task' ? 'px-ag-mi--fill' : '',
+      // an all-day task, or an event with a colour, is a solid bar in it
+      b.allDay && (b.blockKind === 'task' || color) ? 'px-ag-mi--fill' : '',
       `px-ag-mi--${b.blockKind}`,
       b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-mi--blocked' : '',
       b.status === 'suggested' ? 'px-ag-mi--suggested' : '',

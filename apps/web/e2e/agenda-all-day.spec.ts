@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import postgres from 'postgres';
 
 import { clickGrid, nextWeek, openToSchedule, showHour, showNextWeek } from './util/agenda';
@@ -98,7 +98,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await lane1.locator('.px-cal-allday-item', { hasText: 'Whole Day Task' }).click();
     const card = page.getByTestId('timeblock-card');
     await expect(card).toBeVisible();
-    await expect(card.getByTestId('tb-allday-meta')).toContainText('All day');
+    await expect(card.getByTestId('tb-toggle-allday')).toHaveAttribute('aria-pressed', 'true');
     await expect(card.getByTestId('tb-start')).toHaveCount(0);
     await expect(card.getByTestId('tb-toggle-allday')).toHaveAttribute('aria-pressed', 'true');
 
@@ -174,6 +174,17 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
   }
 });
 
+/** Pick an all-day item's last day on its card's calendar, which opens on the month it ends in now. */
+async function pickUntil(card: Locator, day: string): Promise<void> {
+  await card.getByTestId('tb-days').click();
+  const cal = card.getByTestId('tb-range-cal');
+  const cell = cal.locator(`[data-day="${day}"]`);
+  if ((await cell.count()) === 0) await cal.getByRole('button', { name: 'Next month' }).click();
+  await cell.click();
+  await expect(cal).toHaveCount(0);
+  await expect(card.getByTestId('tb-until')).toContainText(String(Number(day.slice(8))));
+}
+
 test('agenda: an all-day item runs over several days, as one bar across them', async ({ page }) => {
   const sql = postgres(DB_URL);
   try {
@@ -207,8 +218,8 @@ test('agenda: an all-day item runs over several days, as one bar across them', a
     const card = page.getByTestId('timeblock-create-card');
     await card.getByTestId('tb-toggle-task').click();
     await page.getByTestId('slot-draft-title').fill('Sanse');
-    await card.getByTestId('tb-days-3').click();
-    await expect(card.getByLabel('Until')).toHaveValue(week[3]!);
+    await card.getByTestId('tb-color-teal').click();
+    await pickUntil(card, week[3]!);
     expect(await cols()).toEqual([1, 2, 3]);
     expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(lane.y + lane.height);
     await card.getByTestId('tb-save').click();
@@ -243,12 +254,16 @@ test('agenda: an all-day item runs over several days, as one bar across them', a
 
     // 5. its card shortens it, and what synced back says the same after a reload
     await page.locator('.px-cal-days--head .px-cal-allday-item', { hasText: 'Sanse' }).first().click({ position: { x: 20, y: 6 } });
-    await page.getByTestId('timeblock-card').getByTestId('tb-days-2').click();
+    const placed = page.getByTestId('timeblock-card');
+    await expect(placed.getByTestId('tb-color-teal')).toHaveAttribute('aria-checked', 'true');
+    await placed.getByTestId('tb-color-rose').click();
+    await pickUntil(placed, week[1]!);
     await expect.poll(cols).toEqual([0, 1]);
     await expect.poll(stored, { timeout: 30_000 }).toEqual(through(0, 2));
     await page.reload();
     await showNextWeek(page, TZ);
     await expect.poll(cols, { timeout: 30_000 }).toEqual([0, 1]);
+    await expect(pieces.first()).toHaveCSS('background-color', 'rgb(225, 29, 72)'); // rose
   } finally {
     await sql.end({ timeout: 5 });
   }

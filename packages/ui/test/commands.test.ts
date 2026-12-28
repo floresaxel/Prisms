@@ -212,6 +212,18 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
       fields: { blocks_others: 0, note: 'Rescheduled' },
     });
   });
+  it('createBlock / updateBlock carry an event\'s colour; null takes it off, and an edit without one leaves it alone', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const id = await api.createBlock({ taskId: null, title: 'Trip', startsAt: '2026-06-28T04:00:00.000Z', endsAt: '2026-06-30T04:00:00.000Z', allDay: true, color: 'teal' });
+    expect(commands[0]).toMatchObject({ name: 'block.create', payload: { id, color: 'teal' } });
+    expect(effects[0]).toMatchObject({ op: 'insert', fields: expect.objectContaining({ color: 'teal' }) });
+    await api.updateBlock({ id, color: null });
+    expect(commands[1]!.payload).toEqual({ id, color: null });
+    expect(effects[1]).toMatchObject({ op: 'update', fields: { color: null } });
+    await api.updateBlock({ id, note: 'x' });
+    expect(commands[2]!.payload).not.toHaveProperty('color');
+  });
   it('createBlock / moveBlock carry all_day to the server and the overlay (0/1); a plain move leaves it alone', async () => {
     const { store, commands, effects } = captureStore();
     const api = createCommands(store, ctx, deps());

@@ -13,8 +13,11 @@ export function MonthGrid({
   hideOther,
   prev = true,
   next = true,
+  min,
+  max,
   onMonth,
   onPick,
+  onAim,
 }: {
   ym: string;
   value: string | null;
@@ -25,8 +28,13 @@ export function MonthGrid({
   hideOther?: boolean;
   prev?: boolean;
   next?: boolean;
+  /** The first and last day that can be picked. */
+  min?: string;
+  max?: string;
   onMonth: (step: number) => void;
   onPick: (iso: string) => void;
+  /** The day under the pointer or the focus, or null once it has left the days. */
+  onAim?: (iso: string | null) => void;
 }) {
   return (
     <div className="px-pjf-cal">
@@ -53,7 +61,7 @@ export function MonthGrid({
           <Ic name="chevr" />
         </button>
       </div>
-      <div className="px-pjf-cal-g">
+      <div className="px-pjf-cal-g" onPointerLeave={onAim && (() => onAim(null))} onBlur={onAim && (() => onAim(null))}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
           <i key={i}>{d}</i>
         ))}
@@ -78,6 +86,9 @@ export function MonthGrid({
               aria-label={dayText(iso, todayDate)}
               aria-pressed={iso === value}
               data-day={iso}
+              disabled={(min !== undefined && iso < min) || (max !== undefined && iso > max)}
+              onPointerEnter={onAim && (() => onAim(iso))}
+              onFocus={onAim && (() => onAim(iso))}
               tabIndex={!inMonth && hideOther ? -1 : undefined}
               onClick={() => onPick(iso)}
             >

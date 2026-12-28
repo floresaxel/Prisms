@@ -881,6 +881,8 @@ export interface AgendaBlock {
   plannedMinutes: number | null;
   /** An all-day item: shown in the day's header row, never busy time (0027). */
   allDay: boolean;
+  /** A timeblock's picked colour, a vision palette id (blockHexOf reads it). */
+  color?: string | null;
   startsAt: Instant;
   endsAt: Instant;
   status: 'committed' | 'suggested';
@@ -1002,6 +1004,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
         blocksOthers: b.blocks_others,
         plannedMinutes: b.planned_minutes,
         allDay: b.all_day,
+        color: b.color,
         startsAt: isoToEpochMillis(b.starts_at),
         endsAt: isoToEpochMillis(b.ends_at),
         status: b.status,

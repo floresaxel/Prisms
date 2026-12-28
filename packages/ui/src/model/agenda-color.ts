@@ -10,10 +10,22 @@ export const AGENDA_COLOR_KEY = 'agenda_color';
 
 type WithAttributes = { attributes?: Record<string, unknown> | null } | null | undefined;
 
+const paletteId = (v: unknown): VisionColor | null => (typeof v === 'string' && (VISION_COLORS as readonly string[]).includes(v) ? (v as VisionColor) : null);
+
+/** The colour picked for an event (a timeblock keeps its own, on the block), or null for none. */
+export function blockColorOf(b: { blockKind: string; color?: string | null }): VisionColor | null {
+  return b.blockKind === 'timeblock' ? paletteId(b.color) : null;
+}
+
+/** Its hex, or null when none is picked. */
+export function blockHexOf(b: { blockKind: string; color?: string | null }): string | null {
+  const c = blockColorOf(b);
+  return c ? visionHex(c) : null;
+}
+
 /** The colour picked for this task on the Agenda, or null when it follows its vision. */
 export function agendaColorOf(task: WithAttributes): VisionColor | null {
-  const v = task?.attributes?.[AGENDA_COLOR_KEY];
-  return typeof v === 'string' && (VISION_COLORS as readonly string[]).includes(v) ? (v as VisionColor) : null;
+  return paletteId(task?.attributes?.[AGENDA_COLOR_KEY]);
 }
 
 /** Its hex, or null when none is picked. */

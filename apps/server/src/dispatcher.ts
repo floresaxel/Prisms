@@ -885,6 +885,7 @@ export function createDispatcher(
           blocks_others: p.blocks_others ?? false,
           planned_minutes: p.planned_minutes ?? null,
           all_day: p.all_day ?? false,
+          color: p.color ?? null,
           status: 'committed',
           ...born,
         });
@@ -943,6 +944,7 @@ export function createDispatcher(
         if (p.starts_at !== undefined) candidate['starts_at'] = p.starts_at;
         if (p.ends_at !== undefined) candidate['ends_at'] = p.ends_at;
         if (p.anchor_type !== undefined) candidate['anchor_type'] = p.anchor_type;
+        if (p.color !== undefined) candidate['color'] = p.color;
         const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, candidate);
         if (Object.keys(win).length > 0) {
           await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));
