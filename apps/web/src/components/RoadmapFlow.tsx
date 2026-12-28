@@ -4,7 +4,8 @@
  *
  * Two layouts over the same roadmap (see roadmap-flow.ts), switched in place:
  *
- *   Structured  one row per outcome, one column per phase. Drag a card up or
+ *   Structured  one row per outcome, one column per phase, with what is finished folded
+ *               away until it is asked for (roadmap-board.ts). Drag a card up or
  *               down to change its outcome, or drag its dot onto an outcome; drag
  *               a card's dot onto another card to say which comes first.
  *               Columns follow from the links. A card
@@ -20,9 +21,10 @@
  * Dragging a dot never opens the details sheet; dragging anything near the canvas's
  * edge pans the board that way.
  *
- * Every link in both is one smooth S-curve, edge to edge, and switching between them
- * glides: each card eases from where it was to where the other layout puts it (340ms,
- * ease-out cubic), its links redrawn from it every frame, as the canvas mockup does.
+ * Free flow's links are smooth S-curves, Structured's run square between the columns, never
+ * behind a card. Switching between them glides: each card eases from where it was to where the
+ * other layout puts it (340ms, ease-out cubic), its links redrawn from it every frame. Folding
+ * and unfolding glide the same way.
  *
  * It lays out the whole roadmap screen as a canvas (mockup A): the board runs
  * edge to edge, and small islands float over it — which roadmap and how far
@@ -103,8 +105,6 @@ import {
   outcomeSdf,
   linkKey,
   NONE_LANE,
-  PIN_CLEAR,
-  pinnedDecor,
   PROJECT_SIZES,
   reaches,
   readFlowLayout,
@@ -132,6 +132,7 @@ import {
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
+import { B, foldOf, impliedLinks, PIN_CLEAR, placeBoard, planBoard, readFolded, writeFolded, type BoardDecision } from '../roadmap-board';
 import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapDecisionModel, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
@@ -165,6 +166,7 @@ const INSET = { T: 64, B: 76, SHEET: 400 } as const;
 /** The band between the phase headers and the first row that milestone flags stand in; one more per stacked flag. */
 const GATE_BAND = 34;
 const GATE_STACK = 24;
+const NOTHING: ReadonlySet<string> = new Set();
 /** Structured <-> Free flow: how long the cards glide, as the canvas mockup has it. */
 const GLIDE_MS = 340;
 /** How long a drop glides to its spot, and a project taken in melts up through its group (theme.css px-rf-*--settle, px-rf-fcard--absorb). */
@@ -295,14 +297,14 @@ function Chevron({ t }: { t: number }) {
  * has just split). Once, from here: a CSS animation would run again every time the
  * links are re-stacked to bring the lit ones to the front.
  */
-function Route({ id, kind, crit, children }: { id: string; kind: LinkKind; crit?: boolean; children: ReactNode }) {
+function Route({ id, kind, crit, implied, children }: { id: string; kind: LinkKind; crit?: boolean; implied?: boolean; children: ReactNode }) {
   const ref = useRef<SVGGElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && typeof el.animate === 'function' && !prefersReducedMotion()) el.animate({ opacity: [0, 1] }, OPEN.FADE_MS);
   }, []);
   return (
-    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind} data-crit={crit || undefined}>
+    <g ref={ref} className="px-rf-route" data-testid={`rf-link-${id}`} data-kind={kind} data-crit={crit || undefined} data-implied={implied || undefined}>
       {children}
     </g>
   );
@@ -407,7 +409,13 @@ export function RoadmapFlow({
   const driverMap = useMemo(() => drivers ?? new Map<string, OutcomeDriver>(), [drivers]);
   /** Personal Projects (the Personal vision's built-in roadmap) draws no vision: no door, no arrows into it. */
   const noVision = isImplicitDefaultRoadmap(roadmap) && isPersonalVision(vision);
-  const flow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, 0, driverMap), [model, outcomes, driverMap]);
+  const flow = useMemo(() => buildFlow(model, outcomes, 0, driverMap), [model, outcomes, driverMap]);
+
+  // What is finished folds away in Structured (roadmap-board.ts) until it is unfolded: remembered per
+  // roadmap on this device. Null when there is nothing to fold.
+  const foldable = useMemo(() => foldOf(flow), [flow]);
+  const [folded, setFoldedState] = useState(() => readFolded(roadmap.id));
+  const fold = folded ? foldable : null;
 
   // Structured's cards open in place: which ones is remembered per roadmap on this device.
   const openable = useMemo(() => openableIds(model), [model]);
@@ -416,19 +424,32 @@ export function RoadmapFlow({
   /** Parents whose "+N more" has been asked for; forgotten with the screen. */
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(() => new Set());
   /** How open each one is right now, 0–1, easing toward `openSet`. */
-  const openness = useOpenness(openSet.ids);
+  // (one folded into a tick shows nothing, and is open again when it unfolds)
+  const openIds = useMemo((): ReadonlySet<string> => (fold ? new Set([...openSet.ids].filter((id) => !fold.ticks.has(id))) : openSet.ids), [fold, openSet.ids]);
+  const openness = useOpenness(openIds);
   // What is closing keeps its rows until it has closed. The same set for every frame in between,
-  // so only the geometry (sflow) is worked out per frame.
-  const displayKey = [...new Set([...openSet.ids, ...openness.keys()])].sort().join(' ');
+  // so only the geometry (sboard) is worked out per frame.
+  const displayKey = [...new Set([...openIds, ...openness.keys()])].sort().join(' ');
   const displayed = useMemo(() => new Set(displayKey === '' ? [] : displayKey.split(' ')), [displayKey]);
-  const openModel = useMemo(() => buildOpen(model, openSet.ids, displayed, showAll), [model, openSet.ids, displayed, showAll]);
+  const openModel = useMemo(() => buildOpen(model, openIds, displayed, showAll), [model, openIds, displayed, showAll]);
   /** The board Structured draws. Free flow, the gaps and the panels read `flow`, where every card is closed. */
   // The canvas's room (its content box) and padding, measured below, so the board can fill it.
   const [room, setRoom] = useState({ w: 0, h: 0, pl: 0, pr: 0, pb: 0 });
   // Its width at 100% without the details sheet: Structured spreads to it, so the vision stands at
   // the right edge on a regular view and nothing re-lays out when the sheet opens or you zoom.
   const fullW = room.w + room.pr - Math.min(room.pr, 24);
-  const sflow = useMemo(() => buildFlow(model, outcomes, openModel, openness, fullW, driverMap), [model, outcomes, openModel, openness, fullW, driverMap]);
+  const shut = useMemo(() => planBoard(flow, buildOpen(model, NOTHING, NOTHING, NOTHING), NOTHING, { fold, foldable, minW: fullW }), [flow, model, fold, foldable, fullW]);
+  const planned = useMemo(() => (displayed.size === 0 ? shut : planBoard(flow, openModel, openIds, { fold, foldable, minW: fullW, base: shut })), [shut, displayed, flow, openModel, openIds, fold, foldable, fullW]);
+  /** How many phases each milestone stands after: a gate needs its own room between the columns. */
+  const gateAfter = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const ms of model.milestones) {
+      const steps = ms.projectIds.map((id) => flow.byId.get(id)?.step).filter((s): s is number => typeof s === 'number');
+      if (steps.length > 0) m.set(ms.id, Math.max(...steps));
+    }
+    return m;
+  }, [model.milestones, flow]);
+  const sboard = useMemo(() => placeBoard(planned, openness, new Set(gateAfter.values())), [planned, openness, gateAfter]);
 
   const [storedView, setViewState] = useState<RoadmapView>(() => readRoadmapView(true));
   const view: RoadmapView = renderView ? storedView : 'flow';
@@ -438,6 +459,8 @@ export function RoadmapFlow({
   const [sel, setSel] = useState<Sel>({ kind: 'none' });
   const [multi, setMulti] = useState<string[]>([]);
   const [chain, setChain] = useState(false);
+  /** Structured: also draw the links a longer way round already says. */
+  const [implied, setImplied] = useState(false);
   /** The link tool (L): pick the project that comes first, then the one that waits on it. */
   const [linkMode, setLinkModeState] = useState(false);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
@@ -513,11 +536,11 @@ export function RoadmapFlow({
 
   // While cards open and close on a board that has been scrolled, it stays as tall as it gets:
   // shrinking under the scroll would drag what you are looking at along with it.
-  const settled = openness.size === openSet.ids.size && [...openSet.ids].every((id) => openness.get(id) === 1);
+  const settled = openness.size === openIds.size && [...openIds].every((id) => openness.get(id) === 1);
   const heldH = useRef(0);
   if (settled) heldH.current = 0;
-  else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sflow.boardH);
-  const sBoardH = Math.max(sflow.boardH, heldH.current);
+  else if (heldH.current > 0 || (scrollRef.current?.scrollTop ?? 0) > 0) heldH.current = Math.max(heldH.current, sboard.boardH);
+  const sBoardH = Math.max(sboard.boardH, heldH.current);
 
   // The canvas's room (its content box) and padding, so the board can fill it whatever the zoom.
   useEffect(() => {
@@ -564,8 +587,8 @@ export function RoadmapFlow({
   const viewRight = useViewRight(scrollRef, zoom);
   /** For the pinned column's clip path (useId's punctuation doesn't belong in a url(#…)). */
   const pinId = `rf-pin${useId().replace(/[^\w-]/g, '')}`;
-  /** Structured: how far right of where buildFlow stood them the outcomes and the vision are, pinned to that edge. */
-  const sPinDx = (right: number) => (Number.isFinite(right) ? right - sflow.boardW : 0);
+  /** Structured: how far right of where placeBoard stood them the outcomes and the vision are, pinned to that edge. */
+  const sPinDx = (right: number) => (Number.isFinite(right) ? right - sboard.boardW : 0);
 
   // A pending spot is dropped once the synced row agrees with it.
   useEffect(() => {
@@ -616,7 +639,7 @@ export function RoadmapFlow({
   }, [layouts, pending, flow]);
   // Free flow's untouched cards sit near where Structured shows them, so its columns spread
   // with the canvas the same way; every card closed, as free flow draws them.
-  const wideFlow = useMemo(() => buildFlow(model, outcomes, undefined, undefined, fullW, driverMap), [model, outcomes, fullW, driverMap]);
+  const wideFlow = useMemo(() => buildFlow(model, outcomes, fullW, driverMap), [model, outcomes, fullW, driverMap]);
   /** Outcome pentagons just dropped in free flow: held here until the roadmap's synced attributes agree. */
   const [pendingOut, setPendingOut] = useState<ReadonlyMap<string, Point>>(new Map());
   useEffect(() => {
@@ -1396,7 +1419,7 @@ export function RoadmapFlow({
     endGlide();
     if (view === 'flow' && !skipMotion()) {
       glideFrom.current = { rects: snapshot(), hy: layout === 'structured' ? S.H / 2 : F.H / 2 };
-      setGliding(true);
+      setGliding('layout');
       setLayoutState(l);
       setDrag(null);
     } else
@@ -1409,24 +1432,37 @@ export function RoadmapFlow({
     say(l === 'free' ? tr('Free flow: milestones are the glass groups, outcomes the pentagons. Move anything; the order still comes from the links.') : 'Structured: one row per outcome, one column per phase. Your free-flow spots are kept.');
   };
 
+  /** Fold what is finished away, or back out: the cards glide, everything else makes room with them. */
+  const setFolded = (on: boolean) => {
+    if (on === folded) return;
+    commitEdit();
+    endGlide();
+    if (view === 'flow' && layout === 'structured' && foldable && !skipMotion()) {
+      glideFrom.current = { rects: snapshot(), hy: S.H / 2 };
+      setGliding('fold');
+    }
+    setFoldedState(on);
+    writeFolded(roadmap.id, on);
+  };
+
   // --- milestones as gates (Structured) ------------------------------------------------------
   // A milestone stands between phases: after the last phase any of its projects is in. Its
   // flag waits in a band between the phase headers and the first row; the rows move down
   // to make room (`offY`), and flags at the same gate stack.
   const gates = useMemo(() => {
-    const out: { m: RoadmapMilestoneModel; x: number; stack: number }[] = [];
+    /** `past`: among the folded phases (its flag is only a mark there), or at their edge. */
+    const out: { m: RoadmapMilestoneModel; x: number; stack: number; past: 'in' | 'edge' | null }[] = [];
     const seen = new Map<number, number>();
     for (const m of model.milestones) {
-      const steps = m.projectIds.map((id) => sflow.byId.get(id)?.step).filter((s): s is number => typeof s === 'number');
-      if (steps.length === 0) continue;
-      const after = Math.max(...steps);
-      const x = after >= sflow.maxStep ? sflow.capX - 14 : S.X0 + after * sflow.pitch - (sflow.pitch - S.W) / 2;
+      const after = gateAfter.get(m.id);
+      if (after === undefined) continue;
+      const x = sboard.gateX(after);
       const stack = seen.get(x) ?? 0;
       seen.set(x, stack + 1);
-      out.push({ m, x, stack });
+      out.push({ m, x, stack, past: after < sboard.first ? 'in' : after === sboard.first ? 'edge' : null });
     }
     return out;
-  }, [model.milestones, sflow]);
+  }, [model.milestones, gateAfter, sboard]);
   const offY = layout === 'structured' && gates.length > 0 ? GATE_BAND + GATE_STACK * (Math.max(...gates.map((g) => g.stack)) || 0) : 0;
 
   // --- the glide between layouts (the canvas mockup's) --------------------------------------
@@ -1440,7 +1476,7 @@ export function RoadmapFlow({
   const glideSvg = useRef<SVGSVGElement | null>(null);
   const glideFrom = useRef<{ rects: Map<string, DOMRect>; hy: number } | null>(null);
   const glideEnd = useRef<(() => void) | null>(null);
-  const [gliding, setGliding] = useState(false);
+  const [gliding, setGliding] = useState<false | 'layout' | 'fold'>(false);
   /** Finish a glide now: everything to where it is going (a press on the board, another switch). */
   const endGlide = () => glideEnd.current?.();
   const snapshot = () => {
@@ -1451,23 +1487,27 @@ export function RoadmapFlow({
   /** One frame's links, drawn from where the cards are right now (board units). */
   const glideLinks = (at: ReadonlyMap<string, Box>, hy: number): string => {
     let out = '';
+    // folding, the lines wait for the cards and fade in where they end up
+    if (gliding === 'fold') return out;
+    const quiet = layout === 'structured' ? impliedLinks(flow.links) : null; // not drawn there, so not on the way there either
     for (const l of flow.links) {
+      if (quiet?.has(linkKey(l))) continue;
       const a = at.get(l.from);
       const b = at.get(l.to);
       if (!a || !b) continue;
-      const c = curve(a.x + a.w, a.y + hy, b.x, b.y + hy);
+      const c = curve(a.x + a.w, a.y + Math.min(hy, a.h / 2), b.x, b.y + Math.min(hy, b.h / 2));
       const ink = flow.crit.links.has(linkKey(l)) ? 'var(--px-rf-crit)' : 'var(--px-rf-link)';
       out += `<path d="${c.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"${l.kind === 'SS' ? ' stroke-dasharray="5 4"' : ''}/><path d="${c.head}" fill="${ink}"/>`;
     }
     if (layout === 'structured') {
-      const capX = sflow.capX + sPinDx(viewRight.get());
-      for (const r of sflow.decor) {
+      const capX = sboard.capX + sPinDx(viewRight.get());
+      for (const r of sboard.decor(0)) {
         const a = r.from ? at.get(r.from) : undefined;
-        const cap = r.from ? sflow.caps.find((c) => c.outcome.id === r.capId) : undefined;
+        const cap = r.from ? sboard.caps.find((c) => c.outcome.id === r.capId) : undefined;
         // (none from a card that lands under the pinned outcomes)
-        if (!a || !cap || sflow.byId.get(r.from!)!.x + S.W > capX - PIN_CLEAR) continue;
+        if (!a || !cap || sboard.byId.get(r.from!)!.x + sboard.byId.get(r.from!)!.w > capX - PIN_CLEAR) continue;
         const ink = flow.crit.outcomes.has(cap.outcome.id) ? 'var(--px-rf-crit)' : 'var(--px-rf-deliver)';
-        const k = curve(a.x + a.w, a.y + hy, capX + CAP_INSET, cap.cy + offY);
+        const k = curve(a.x + a.w, a.y + Math.min(hy, a.h / 2), capX + (cap.thin ? S.CAPW / 2 - 12 : CAP_INSET), cap.cy + offY);
         out += `<path d="${k.d}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path class="px-rf-chevrons" d="${chevronsAlong(k.pts)}" stroke="${ink}"/><path d="${k.head}" fill="${ink}"/>`;
       }
     }
@@ -1497,7 +1537,8 @@ export function RoadmapFlow({
     let raf = 0;
     const done = () => {
       cancelAnimationFrame(raf);
-      for (const it of items) [it.el.style.transform, it.el.style.width, it.el.style.height] = it.style;
+      // (a card may have opened or closed on the way: its height is what the board says now, not what it was)
+      for (const it of items) [it.el.style.transform, it.el.style.width, it.el.style.height] = [it.style[0], it.style[1], it.el.dataset['h'] ?? it.style[2]];
       glideEnd.current = null;
       setGliding(false);
     };
@@ -1525,8 +1566,8 @@ export function RoadmapFlow({
     };
     glideEnd.current = done;
     frame(); // the first frame before the browser paints: nothing flashes at its new spot
-    // runs for the commit that switched layouts; the refs carry the rest
-  }, [layout]);
+    // runs for the commit that switched layouts, or folded; the refs carry the rest
+  }, [layout, folded]);
   useEffect(() => () => glideEnd.current?.(), []);
   /** The glide's own layer of links, where the layout's own links lie (over the rows and groups,
    *  under the cards) while those wait. `top` lifts it to the board's origin from inside
@@ -1576,7 +1617,7 @@ export function RoadmapFlow({
   const rightOf = (boxes: readonly Box[]) => boxes.reduce((r, b) => Math.max(r, b.x + b.w), -Infinity);
   const carried = carriedBoxes(drag);
   /** What the roadmap itself takes (Fit goes by this)… */
-  const needSize = layout === 'free' ? freeBoardSize(free, drag, [...stretchedGlass(), ...carried]) : { w: sflow.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
+  const needSize = layout === 'free' ? freeBoardSize(free, drag, [...stretchedGlass(), ...carried]) : { w: sboard.boardW, h: sBoardH + offY, vx: 0, vh: 0 };
   /**
    * …with the room a drag to the right has added. That room stays, through the rest of the drag
    * and after it, until something is pulled over to the left half of the canvas (closeRoom, in
@@ -1669,9 +1710,9 @@ export function RoadmapFlow({
     }
     return false;
   };
-  const sCardAt = (p: Point) => sflow.cards.find((c) => p.x >= c.x && p.x <= c.x + S.W && p.y >= c.y && p.y <= c.y + c.h);
+  const sCardAt = (p: Point) => sboard.cards.find((c) => p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h);
   /** The decision whose diamond is under `p` (Structured, then Free flow). */
-  const sDecAt = (p: Point) => sflow.decisions.find((d) => p.x >= d.x && p.x <= d.x + S.W && p.y >= d.y && p.y <= d.y + S.H)?.id ?? null;
+  const sDecAt = (p: Point) => sboard.decisions.find((d) => p.x >= d.x && p.x <= d.x + d.w && p.y >= d.y && p.y <= d.y + d.h)?.id ?? null;
   const fDecAt = (p: Point) => [...free.dec].find(([, q]) => p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0] ?? null;
   /** A path's dot pressed on decision `id`'s diamond: dragged onto a project it starts the path; a click adds one. */
   const decPortDown = (e: ReactPointerEvent, id: string, branch: DecisionBranch) => {
@@ -1690,7 +1731,7 @@ export function RoadmapFlow({
     capture(e);
     begin({ kind: 'fdec', id, start: pt(e), dx: 0, dy: 0, moved: false, over: null });
   };
-  const sLaneAt = (p: Point) => sflow.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sflow.capX + sPinDx(viewRight.get()) - 8);
+  const sLaneAt = (p: Point) => sboard.lanes.find((l) => p.y >= l.top && p.y < l.top + l.h && p.x <= sboard.capX + sPinDx(viewRight.get()) - 8);
   const fCardAt = (p: Point, except: string) =>
     [...free.proj].find(([id, q]) => id !== except && p.x >= q.x && p.x <= q.x + F.W && p.y >= q.y && p.y <= q.y + F.H)?.[0];
   /** Free flow: each milestone's glass round its projects and decisions (stretched as it was), leaving out what is being dragged. */
@@ -1705,7 +1746,8 @@ export function RoadmapFlow({
   /** Structured: the outcome whose cap (right of the rows) is under `p`. */
   const sCapAt = (p: Point) => {
     const dx = sPinDx(viewRight.get());
-    return sflow.caps.find((c) => p.x >= c.x + dx && p.x <= c.x + dx + S.CAPW && p.y >= c.y && p.y <= c.y + S.H)?.outcome.id ?? null;
+    // (one that is true is a thin row: its name, left of a small pentagon)
+    return sboard.caps.find((c) => p.x >= c.x + dx - (c.thin ? S.CAPW : 0) && p.x <= c.x + dx + S.CAPW && Math.abs(p.y - c.cy) <= (c.thin ? 17 : S.H / 2))?.outcome.id ?? null;
   };
   /** Free flow: the outcome whose pentagon is under `p`. */
   const fOutAt = (p: Point) => {
@@ -1725,8 +1767,9 @@ export function RoadmapFlow({
     commitEdit();
     capture(e);
     const p = pt(e);
-    const c = sflow.byId.get(id)!;
-    begin({ kind: 'scard', id, start: p, off: { x: p.x - c.x, y: p.y - c.y }, moved: false, shift: e.shiftKey });
+    const c = sboard.byId.get(id)!;
+    // a tick is carried as the card it is, held by its middle
+    begin({ kind: 'scard', id, start: p, off: c.tick ? { x: S.W / 2, y: S.H / 2 } : { x: p.x - c.x, y: p.y - c.y }, moved: false, shift: e.shiftKey });
   };
   const portDown = (e: ReactPointerEvent, id: string, side: 'l' | 'r', kind: 'slink' | 'flink') => {
     if (e.button !== 0) return;
@@ -2472,6 +2515,55 @@ export function RoadmapFlow({
       </div>
     );
   };
+  /** A decision made in a folded phase: a small mark, ticked, that opens its details. */
+  const decisionTick = (q: BoardDecision) => {
+    const isSel = sel.kind === 'decision' && sel.id === q.id;
+    const name = `${q.model.question || 'Untitled decision'} → ${branchName(q.model, q.model.chosen!)}`;
+    return (
+      <button
+        key={`dec-${q.id}`}
+        type="button"
+        className={`px-rf-dectick${isSel ? ' px-rf-dectick--sel' : ''}${selP && !multiOn && !inDecision(q.model, selP.id) ? ' px-rf-card--dim' : ''}`}
+        data-testid={`rf-dec-${q.id}`}
+        data-chosen={q.model.chosen ?? undefined}
+        style={{ left: q.x, top: q.y }}
+        aria-pressed={isSel}
+        aria-label={`Decision: ${name}`}
+        title={name}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => pickDecision(q.id)}
+      >
+        <Ic name="decision" />
+      </button>
+    );
+  };
+  /** Folds what is finished away, and back out: over the folded phases, or beside the first phase's name. */
+  const foldButton = () => {
+    const n = foldable!.ticks.size;
+    const past = foldable!.first;
+    const what = past === 0 ? 'what is finished' : past === 1 ? 'phase 1' : `phases 1 to ${past}`;
+    const wide = !!fold && past > 0;
+    return (
+      <button
+        type="button"
+        className={`px-rf-fold${wide ? ' px-rf-fold--wide' : ''}`}
+        data-testid="rf-fold"
+        aria-expanded={!fold}
+        aria-label={fold ? `Unfold ${what}, ${plural(n, 'project')} done` : `Fold ${what} away`}
+        title={fold ? `Unfold ${what}` : `Fold ${what} away`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => setFolded(!folded)}
+      >
+        {wide && (
+          <>
+            <b>{past === 1 ? 'Phase 1' : `Phases 1–${past}`}</b>
+            <span>{n} done</span>
+          </>
+        )}
+        <Chevron t={fold ? 0 : 2} />
+      </button>
+    );
+  };
   /** Where a decision's lines are drawn and how: what leads in like a link, each path in its own ink, a point back dashed. */
   const decLineEls = (lines: readonly DecisionLine[]) =>
     lines.map((l) => {
@@ -2509,51 +2601,57 @@ export function RoadmapFlow({
   const structured = () => {
     const d = drag;
     let preview: { d: string; head: string } | null = null;
-    const toCap = d && d.kind === 'slink' && d.moved && d.outcome ? sflow.caps.find((c) => c.outcome.id === d.outcome) : undefined;
+    const toCap = d && d.kind === 'slink' && d.moved && d.outcome ? sboard.caps.find((c) => c.outcome.id === d.outcome) : undefined;
     if (d && d.kind === 'slink' && d.moved) {
-      const a = sflow.byId.get(d.id)!;
-      const b = d.over ? sflow.byId.get(d.over) : undefined;
-      const ax = d.side === 'r' ? a.x + S.W : a.x;
-      const bx = b ? (d.side === 'r' ? b.x : b.x + S.W) : d.x;
+      const a = sboard.byId.get(d.id)!;
+      const b = d.over ? sboard.byId.get(d.over) : undefined;
+      const ax = d.side === 'r' ? a.x + a.w : a.x;
+      const bx = b ? (d.side === 'r' ? b.x : b.x + b.w) : d.x;
       const by = b ? b.cy : d.y;
       // into an outcome the arrow always runs from the card's right edge, whichever dot it left from
-      preview = toCap ? curve(a.x + S.W, a.cy, toCap.x + sPinDx(viewRight.get()) + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
+      preview = toCap ? curve(a.x + a.w, a.cy, toCap.x + sPinDx(viewRight.get()) + CAP_INSET, toCap.cy) : d.side === 'r' ? curve(ax, a.cy, bx, by) : curve(bx, by, ax, a.cy);
     }
     const sDecBox = (id: string): Box | undefined => {
-      const q = sflow.decisionById.get(id);
-      return q && { x: q.x, y: q.y, w: S.W, h: S.H };
+      const q = sboard.decisionById.get(id);
+      return q && { x: q.x, y: q.y, w: q.w, h: q.h };
     };
     const sCardBox = (id: string): Box | undefined => {
-      const q = sflow.byId.get(id);
-      return q && { x: q.x, y: q.y, w: S.W, h: S.H };
+      const q = sboard.byId.get(id);
+      return q && { x: q.x, y: q.y, w: q.w, h: q.tick ? q.h : S.H };
     };
     preview = decPreview(sDecBox, sCardBox) ?? preview;
     // A link is as thick as the dependencies behind it are many; what is selected or pointed at sets its colour.
-    const routed = sflow.routed
+    // One a longer way round already says is drawn, dashed, only when it is asked for: all of them (the
+    // display menu), or those of the project you point at, pick, or whose link you picked.
+    const about = selP && !multiOn ? selP.id : trace && traceId !== null && sboard.byId.has(traceId) ? traceId : null;
+    const routed = sboard.lines
+      .filter((r) => !r.implied || implied || r.link.from === about || r.link.to === about || (sel.kind === 'link' && sel.key === linkKey(r.link)))
       .map((r) => {
         const look = trace
           ? r.item.edges.some((e) => trace.edges.has(e.id))
             ? { stroke: 'var(--px-rf-ink)', w: 2, z: 3 }
             : { stroke: 'var(--px-border)', w: 1.5, z: 1 }
           : linkStyle(linkKey(r.link), r.link);
+        if (r.implied) return { ...r, ...look, stroke: sel.kind === 'link' && sel.key === linkKey(r.link) ? look.stroke : 'var(--px-rf-implied)', w: 1.25, z: 1.5 };
         return { ...r, ...look, w: Math.max(look.w, weightOf(r.n)) };
       })
       .sort((a, b) => a.z - b.z);
     const lifted = d && d.kind === 'scard' && d.moved ? d : null;
     // The vision stands from its first outcome down to the board's foot, however short the roadmap.
-    const thH = Math.max(sflow.thH, boardSize.h - offY - sflow.thTop - 18);
+    const thH = Math.max(sboard.thH, boardSize.h - offY - sboard.thTop - 18);
     /** A project → outcome line, or an outcome → vision arrow; `bare` for the copy drawn over the pinned column's glass (no test ids). */
     const decorEl = (r: FlowDecor, bare = false) => {
       const hot = r.capId !== undefined && ((sel.kind === 'outcome' && sel.id === r.capId) || idle);
       // a critical outcome: the arrows into it and its arrow into the vision glow
-      const lit = r.capId !== undefined && sflow.crit.outcomes.has(r.capId);
+      const lit = r.capId !== undefined && flow.crit.outcomes.has(r.capId);
       // pointing at a project: the path to its right lights, out to the vision, and the rest steps back
       const traced = trace ? (r.from ? trace.ahead.has(r.from) : r.capId !== undefined && trace.outcomes.has(r.capId)) : undefined;
       const stroke = lit ? 'var(--px-rf-crit)' : traced ? 'var(--px-rf-ink)' : traced === false ? 'var(--px-border)' : r.chev !== undefined ? 'var(--px-rf-deliver)' : hot ? 'var(--px-rf-ink)' : 'var(--px-rf-link)';
+      const line = lit || traced ? r.d : (r.rest ?? r.d); // its way out of the card is already drawn by the links it shares it with
       return (
         <g key={r.key} className="px-rf-decor" data-testid={bare ? undefined : r.from ? `rf-deliver-${r.from}` : `rf-tovision-${r.capId}`} data-crit={lit || undefined} data-trace-lit={traced || undefined}>
-          {lit && <path className="px-rf-crit-glow" d={r.d} />}
-          <path d={r.d} fill="none" stroke={stroke} strokeWidth={traced ? 2 : 1.5} strokeLinecap="round" />
+          {lit && <path className="px-rf-crit-glow" d={line} />}
+          <path d={line} fill="none" stroke={stroke} strokeWidth={traced ? 2 : 1.5} strokeLinecap="round" />
           {r.chev && <path className="px-rf-chevrons" d={r.chev} stroke={stroke} />}
           {r.head && <path d={r.head} fill={stroke} />}
         </g>
@@ -2563,9 +2661,9 @@ export function RoadmapFlow({
      *  so they stand over the rows, they sit on a strip of glass the rows pass under. */
     const pinnedFront = (right: number) => {
       const dx = sPinDx(right);
-      const capX = sflow.capX + dx;
+      const capX = sboard.capX + dx;
       const glassX = capX - PIN_CLEAR;
-      const lines = pinnedDecor(sflow, dx);
+      const lines = sboard.decor(dx);
       return (
         <div className="px-rf-pin" data-testid="rf-pin" data-dx={Math.round(dx)}>
           {dx < 0 && (
@@ -2586,7 +2684,7 @@ export function RoadmapFlow({
           <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
             {noVision ? null : lines.filter((r) => !r.from).map((r) => decorEl(r))}
           </svg>
-          {sflow.caps.length > 0 && (
+          {sboard.caps.length > 0 && (
             <div className="px-rf-step-h" style={{ left: capX, top: 14 - offY }}>
               {tr('Outcomes')}
               <span>
@@ -2594,16 +2692,18 @@ export function RoadmapFlow({
               </span>
             </div>
           )}
-          {sflow.caps.map((c) => (
+          {sboard.caps.map((c, i) => (
             <button
               key={`cap-${c.outcome.id}`}
               type="button"
               className={[
                 'px-rf-cap',
+                c.thin && 'px-rf-cap--thin',
+                c.thin && i % 2 === 1 && 'px-rf-cap--alt',
                 sel.kind === 'outcome' && sel.id === c.outcome.id && 'px-rf-cap--sel',
                 outcomeGap(c) && 'px-rf-cap--warn',
                 c.driver && 'px-rf-cap--driven',
-                sflow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
+                flow.crit.outcomes.has(c.outcome.id) && 'px-rf-cap--crit',
                 toCap?.outcome.id === c.outcome.id && 'px-rf-cap--target',
                 ((selP && !chain && !multiOn && selP.outcomeId !== c.outcome.id) || (selO && selO.id !== c.outcome.id) || (trace && !trace.outcomes.has(c.outcome.id))) && 'px-rf-cap--dim',
                 trace?.outcomes.has(c.outcome.id) && 'px-rf-cap--trace',
@@ -2611,28 +2711,35 @@ export function RoadmapFlow({
                 .filter(Boolean)
                 .join(' ')}
               data-testid={`rf-cap-${c.outcome.id}`}
-              data-crit={sflow.crit.outcomes.has(c.outcome.id) || undefined}
+              data-crit={flow.crit.outcomes.has(c.outcome.id) || undefined}
               data-met={c.met || undefined}
               data-driven={c.driver?.visionId}
               data-trace={`${OUTCOME_TRACE}${c.outcome.id}`}
-              style={{ left: c.x + dx, top: c.y }}
+              style={c.thin ? { left: c.x + dx + S.CAPW / 2 + 10, top: c.cy - 13 } : { left: c.x + dx, top: c.y }}
+              title={c.thin ? capMeta(c) : undefined}
               onClick={() => {
                 setSel({ kind: 'outcome', id: c.outcome.id });
                 setMulti([]);
               }}
             >
-              <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
-                <path className="px-rf-cap-halo" d={CAP_SHAPE} />
-                <path className="px-rf-cap-edge" d={CAP_SHAPE} />
-              </svg>
+              {!c.thin && (
+                <svg className="px-rf-cap-shape" width={S.CAPW} height={S.H} viewBox={`0 0 ${S.CAPW} ${S.H}`} aria-hidden="true">
+                  <path className="px-rf-cap-halo" d={CAP_SHAPE} />
+                  <path className="px-rf-cap-edge" d={CAP_SHAPE} />
+                </svg>
+              )}
               <span className="px-rf-cap-title">{c.outcome.statement || c.outcome.name || tr('Untitled outcome')}</span>
-              <span className="px-rf-cap-meta">
-                {outcomeGap(c) && <Warn size={11} />}
-                {c.driver && <VisionDoor size={11} />}
-                <span className="px-rf-cap-metat" title={c.driver ? capMeta(c) : undefined}>
-                  {capMeta(c)}
+              {c.thin ? (
+                <ORing frac={capFrac(c)} size={17} />
+              ) : (
+                <span className="px-rf-cap-meta">
+                  {outcomeGap(c) && <Warn size={11} />}
+                  {c.driver && <VisionDoor size={11} />}
+                  <span className="px-rf-cap-metat" title={c.driver ? capMeta(c) : undefined}>
+                    {capMeta(c)}
+                  </span>
                 </span>
-              </span>
+              )}
             </button>
           ))}
           {!noVision && <button
@@ -2640,7 +2747,8 @@ export function RoadmapFlow({
             className={`px-rf-threshold${sel.kind === 'roadmap' && !multiOn ? ' px-rf-threshold--sel' : ''}`}
             data-testid="rf-vision"
             data-glide="vision"
-            style={{ left: sflow.thX + dx, top: sflow.thTop, height: thH }}
+            data-h={`${thH}px`}
+            style={{ left: sboard.thX + dx, top: sboard.thTop, height: thH }}
             aria-label={`${tr('The vision: ')}${vision?.title ?? ''}`}
             onClick={openRoadmap}
           >
@@ -2657,8 +2765,9 @@ export function RoadmapFlow({
           <div className="px-rf-wrap" style={{ width: boardSize.w * zoom, height: boardSize.h * zoom }}>
             <div
               ref={boardRef}
-              className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}`}
+              className={`px-rf-board${d?.moved ? ' px-rf-board--drag' : ''}${d && d.kind === 'slink' ? ' px-rf-board--linking' : ''}${linkMode ? ' px-rf-board--picking' : ''}${gliding === 'fold' ? ' px-rf-board--folding' : ''}`}
               data-testid="rf-board"
+              data-folded={fold ? true : undefined}
               data-fit-w={contentSize.w}
               data-fit-h={contentSize.h}
               style={{ width: boardSize.w, height: boardSize.h, transform: `scale(${zoom})`, ['--px-cv-bl' as string]: `-${bleed.l}px`, ['--px-cv-br' as string]: `-${bleed.r}px` }}
@@ -2668,11 +2777,15 @@ export function RoadmapFlow({
               onPointerOver={onHover}
               onPointerLeave={() => hoverAt(null)}
             >
-              {Array.from({ length: sflow.maxStep }, (_, i) => {
-                const n = sflow.cards.filter((c) => c.step !== null && c.col === i).length;
-                const k = sflow.decisions.filter((q) => q.col === i).length;
+              {foldable && foldButton()}
+              {sboard.columns.slice(sboard.first).map((col, j) => {
+                const i = sboard.first + j;
+                // past the last phase there are only projects nothing links
+                if (i >= flow.maxStep) return i === sboard.first && sboard.first > 0 ? <div key={`st${i}`} className="px-rf-step-h" style={{ left: col.x }}>Any time</div> : null;
+                const n = sboard.cards.filter((c) => c.step !== null && c.col === i).length;
+                const k = sboard.decisions.filter((q) => q.col === i).length;
                 return (
-                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: S.X0 + i * sflow.pitch }}>
+                  <div key={`st${i}`} className="px-rf-step-h" style={{ left: i === 0 && foldable ? col.x + 28 : col.x }}>
                     Phase {i + 1}
                     <span>{n === 0 && k > 0 ? plural(k, 'decision') : plural(n, 'project')}</span>
                   </div>
@@ -2687,7 +2800,7 @@ export function RoadmapFlow({
                 <button
                   key={`flag-${g.m.id}`}
                   type="button"
-                  className={`px-rf-gate-flag${sel.kind === 'milestone' && sel.id === g.m.id ? ' px-rf-gate-flag--sel' : ''}${g.m.currentlyBlocking ? ' px-rf-gate-flag--block' : ''}${g.m.satisfied ? ' px-rf-gate-flag--done' : ''}`}
+                  className={`px-rf-gate-flag${g.past === 'in' ? ' px-rf-gate-flag--mark' : g.past === 'edge' && fold ? ' px-rf-gate-flag--edge' : ''}${sel.kind === 'milestone' && sel.id === g.m.id ? ' px-rf-gate-flag--sel' : ''}${g.m.currentlyBlocking ? ' px-rf-gate-flag--block' : ''}${g.m.satisfied ? ' px-rf-gate-flag--done' : ''}`}
                   data-testid={`rf-gate-${g.m.id}`}
                   style={{ left: g.x, top: 34 + g.stack * GATE_STACK - offY }}
                   title={`${g.m.name || tr('Untitled milestone')} · ${g.m.totalCount ? `${g.m.completedCount}/${g.m.totalCount} done` : tr('no projects')}${g.m.blocking ? ' · blocks what comes after' : ' · checkpoint'}`}
@@ -2698,17 +2811,17 @@ export function RoadmapFlow({
                   }}
                 >
                   <Ic name="flag" />
-                  <span>{g.m.name || tr('Untitled milestone')}</span>
+                  <span className={g.past === 'in' ? 'px-sr-only' : undefined}>{g.m.name || tr('Untitled milestone')}</span>
                 </button>
               ))}
-              {sflow.lanes.map((l) => (
+              {sboard.lanes.map((l) => (
                 <div
                   key={`lane-${l.id}`}
-                  className={`px-rf-lane${l.index % 2 ? ' px-rf-lane--alt' : ''}${lifted?.lane === l.id ? ' px-rf-lane--drop' : ''}`}
+                  className={`px-rf-lane${l.index % 2 ? ' px-rf-lane--alt' : ''}${l.thin ? ' px-rf-lane--thin' : ''}${lifted?.lane === l.id ? ' px-rf-lane--drop' : ''}`}
                   data-testid={`rf-lane-${l.id}`}
-                  style={{ top: l.top, height: l.index === sflow.lanes.length - 1 ? boardSize.h - offY - l.top + bleed.b : l.h }}
+                  style={{ top: l.top, height: l.index === sboard.lanes.length - 1 ? boardSize.h - offY - l.top + bleed.b : l.h }}
                 >
-                  <span className={`px-rf-lane-label${!l.outcome && hasOutcomes ? ' px-rf-lane-label--warn' : ''}`}>
+                  {!l.thin && <span className={`px-rf-lane-label${!l.outcome && hasOutcomes ? ' px-rf-lane-label--warn' : ''}`} style={{ left: `calc(${l.nameX}px - var(--px-cv-bl, 0px))` }}>
                     {l.outcome ? (
                       <svg width="10" height="10" viewBox="6 0 188 188" aria-hidden="true" className="px-rf-outline-door">
                         <polygon points={DOOR} />
@@ -2717,18 +2830,23 @@ export function RoadmapFlow({
                       hasOutcomes && <Warn size={11} />
                     )}
                     {l.outcome ? l.outcome.name || tr('Outcome') : hasOutcomes ? tr('Not delivering an outcome') : tr('Projects')}
-                  </span>
+                  </span>}
                 </div>
+              ))}
+              {/* cards that share every link stand on one tray, with one line in and one out */}
+              {sboard.trays.map((q) => (
+                // (it glides with its cards; the same key either way)
+                <div key={q.key} className={`px-rf-tray${q.tick ? ' px-rf-tray--tick' : ''}`} data-testid={`rf-tray-${q.ids[0]}`} data-glide={q.key} data-h={`${q.h}px`} style={{ left: q.x, top: q.y, width: q.w, height: q.h }} />
               ))}
               {glideLayer(boardSize.w, boardSize.h, -offY)}
               <svg className="px-rf-edges" width={boardSize.w} height={boardSize.h - offY} aria-hidden="true">
                 {/* each project the rows end on, into its outcome: redrawn as the outcomes stay pinned */}
-                <Pinned at={viewRight}>{(right) => (gliding ? null : pinnedDecor(sflow, sPinDx(right)).filter((r) => r.from).map((r) => decorEl(r)))}</Pinned>
-                {!gliding && decLineEls(sflow.decisionLines)}
+                <Pinned at={viewRight}>{(right) => (gliding ? null : sboard.decor(sPinDx(right)).filter((r) => r.from).map((r) => decorEl(r)))}</Pinned>
+                {!gliding && decLineEls(sboard.decisionLines)}
                 {!gliding && routed.map((r) => (
-                  <Route key={r.key} id={r.key} kind={r.item.kind} crit={sflow.crit.links.has(linkKey(r.link))}>
-                    {sflow.crit.links.has(linkKey(r.link)) && <path className="px-rf-crit-glow" d={r.d} />}
-                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+                  <Route key={r.key} id={r.key} kind={r.item.kind} crit={!r.implied && flow.crit.links.has(linkKey(r.link))} implied={r.implied}>
+                    {!r.implied && flow.crit.links.has(linkKey(r.link)) && <path className="px-rf-crit-glow" d={r.d} />}
+                    <path d={r.d} fill="none" stroke={r.stroke} strokeWidth={r.w} strokeDasharray={r.implied ? '3 4' : r.item.kind === 'SS' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={r.head} fill={r.stroke} />
                   </Route>
                 ))}
@@ -2739,7 +2857,7 @@ export function RoadmapFlow({
                   </g>
                 )}
               </svg>
-              {sflow.caps
+              {sboard.caps
                 .filter((c) => c.count === 0)
                 .map((c) => (
                   <button
@@ -2747,23 +2865,24 @@ export function RoadmapFlow({
                     type="button"
                     className={`px-rf-ghost${c.driver ? ' px-rf-ghost--quiet' : ''}`}
                     data-testid={`rf-ghost-${c.outcome.id}`}
-                    style={{ left: S.X0, top: c.y, width: sflow.pitch + S.W }}
+                    style={{ left: sboard.columns[Math.min(sboard.first, sboard.columns.length - 1)]!.x, top: c.y, width: S.PITCH + S.W }}
                     onClick={() => void addProject({ outcomeId: c.outcome.id })}
                   >
                     <Ic name="plus" /> {c.driver ? tr('Add a project for this outcome too (optional)') : tr('Add the first project for this outcome')}
                   </button>
                 ))}
-              {sflow.cards.map((c) => (
+              {sboard.cards.map((c) => (
                 <div
                   key={c.id}
                   className={[
                     'px-rf-card',
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                     (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
-                    chain && sflow.onChain.has(c.id) && 'px-rf-card--chain',
+                    chain && flow.onChain.has(c.id) && 'px-rf-card--chain',
                     c.critical && 'px-rf-card--crit-flag',
                     c.state === 'done' && 'px-rf-card--done',
-                    opens(c) && 'px-rf-card--opens',
+                    c.tick && 'px-rf-card--tick',
+                    !c.tick && opens(c) && 'px-rf-card--opens',
                     d && d.kind === 'slink' && d.over === c.id && 'px-rf-card--target',
                     lifted?.id === c.id && 'px-rf-card--lifted',
                     (linkFrom === c.id || (d && d.kind === 'slink' && d.moved && d.id === c.id)) && 'px-rf-card--from',
@@ -2773,12 +2892,15 @@ export function RoadmapFlow({
                     .join(' ')}
                   data-testid={`rf-card-${c.id}`}
                   data-glide={c.id}
+                  data-h={c.h > S.H ? `${c.h}px` : ''}
                   data-trace={c.id}
                   data-state={c.state}
                   data-step={c.step ?? 'any'}
                   data-lane={c.lane}
                   data-ms={msState(c.id) ?? undefined}
-                  data-crit={sflow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
+                  data-tick={c.tick || undefined}
+                  title={c.tick ? c.title : undefined}
+                  data-crit={flow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
                   style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
                 >
                   {msTick(c.id)}
@@ -2792,12 +2914,12 @@ export function RoadmapFlow({
                       if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id); // keyboard; pointer picks on release
                     }}
                     onKeyDown={(e) => {
-                      if (opens(c)) arrowKey(e, c.id);
+                      if (!c.tick && opens(c)) arrowKey(e, c.id);
                     }}
                   >
-                    <CardFace c={c} warn={cardWarn(c)} />
+                    {c.tick ? <Door state={c.state} pct={c.pct} size={B.TICK} /> : <CardFace c={c} warn={cardWarn(c)} />}
                   </button>
-                  {opens(c) && (
+                  {!c.tick && opens(c) && (
                     <button
                       type="button"
                       className="px-rf-open"
@@ -2814,11 +2936,16 @@ export function RoadmapFlow({
                       {c.rows.map((r) => flowRow(r, !trace || trace.lit.has(c.id)))}
                     </div>
                   )}
-                  <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'l', 'slink')} />
-                  <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
+                  {/* (a tick has no room for its dots: the link tool, or unfolding it, links it) */}
+                  {!c.tick && (
+                    <>
+                      <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'l', 'slink')} />
+                      <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
+                    </>
+                  )}
                 </div>
               ))}
-              {!gliding && sflow.decisions.map((q) => diamondEl(q.model, { x: q.x, y: q.y, w: S.W, h: S.H }, false))}
+              {!gliding && sboard.decisions.map((q) => (q.tick ? decisionTick(q) : diamondEl(q.model, { x: q.x, y: q.y, w: q.w, h: q.h }, false)))}
               <Pinned at={viewRight}>{pinnedFront}</Pinned>
               {lifted && lifted.x !== undefined && (
                 <div className={`px-rf-card px-rf-card--ghost${opens(card(lifted.id)!) ? ' px-rf-card--opens' : ''}`} style={{ left: lifted.x, top: lifted.y }}>
@@ -3279,8 +3406,8 @@ export function RoadmapFlow({
       const q = free.proj.get(id);
       if (q) r = { x: q.x, y: q.y, w: F.W, h: F.H };
     } else {
-      const c = sflow.byId.get(id);
-      if (c) r = { x: c.x, y: c.y + offY, w: S.W, h: Math.min(c.h, 200) };
+      const c = sboard.byId.get(id);
+      if (c) r = { x: c.x, y: c.y + offY, w: c.w, h: Math.min(c.h, 200) };
     }
     if (!r) return;
     const cs = getComputedStyle(vp);
@@ -3292,7 +3419,8 @@ export function RoadmapFlow({
     const y1 = padT + r.y * zoom;
     const y2 = padT + (r.y + r.h) * zoom;
     const vx1 = vp.scrollLeft + gap;
-    const vx2 = vp.scrollLeft + vp.clientWidth - INSET.SHEET - gap;
+    // (Structured's outcomes and vision stand over the right end of the canvas)
+    const vx2 = vp.scrollLeft + vp.clientWidth - INSET.SHEET - gap - (layout === 'structured' ? (sboard.boardW - sboard.capX) * zoom : 0);
     const vy1 = vp.scrollTop + INSET.T;
     const vy2 = vp.scrollTop + vp.clientHeight - INSET.B;
     let left = vp.scrollLeft;
@@ -3338,10 +3466,10 @@ export function RoadmapFlow({
       }
       if (!noVision) rects.push(<rect key="door" x={contentSize.vx * sc} y={F.VY * sc} width={F.VW * sc} height={contentSize.vh * sc} rx={2} fill="var(--px-rf-ink)" />);
     } else {
-      sflow.lanes.forEach((l, i) => rects.push(<rect key={`l${l.id}`} x={0} y={(l.top + offY) * sc} width={W * sc} height={l.h * sc} fill={i % 2 ? '#eef0f4' : '#f7f8fa'} />));
-      for (const c of sflow.cards) rects.push(<rect key={c.id} x={c.x * sc} y={(c.y + offY) * sc} width={S.W * sc} height={c.h * sc} rx={1.5} fill={fill(c.state)} />);
-      for (const c of sflow.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.y + offY) * sc} width={S.CAPW * sc} height={S.H * sc} rx={1.5} fill="#d5dae3" />);
-      if (!noVision) rects.push(<rect key="door" x={sflow.thX * sc} y={(sflow.thTop + offY) * sc} width={S.THW * sc} height={sflow.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
+      sboard.lanes.forEach((l, i) => rects.push(<rect key={`l${l.id}`} x={0} y={(l.top + offY) * sc} width={W * sc} height={l.h * sc} fill={i % 2 ? '#eef0f4' : '#f7f8fa'} />));
+      for (const c of sboard.cards) rects.push(<rect key={c.id} x={c.x * sc} y={(c.y + offY) * sc} width={c.w * sc} height={c.h * sc} rx={1.5} fill={fill(c.state)} />);
+      for (const c of sboard.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.cy - (c.thin ? 6 : S.H / 2) + offY) * sc} width={S.CAPW * sc} height={(c.thin ? 12 : S.H) * sc} rx={1.5} fill="#d5dae3" />);
+      if (!noVision) rects.push(<rect key="door" x={sboard.thX * sc} y={(sboard.thTop + offY) * sc} width={S.THW * sc} height={sboard.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
     }
     return (
       <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={sc} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
@@ -3588,8 +3716,29 @@ export function RoadmapFlow({
               label: 'Open all cards',
               pressed: allOpen && openable.length > 0,
               disabled: view !== 'flow' || layout !== 'structured' || openable.length === 0,
-              onClick: () => (allOpen ? openSet.clear() : openSet.setAll(openable)),
+              onClick: () => {
+                if (allOpen) return openSet.clear();
+                openSet.setAll(openable);
+                setFolded(false);
+              },
               note: layout === 'structured' ? tr('Show every project’s task groups and tasks in place.') : 'Only in Structured.',
+            })}
+            {menuItem({
+              id: 'rf-fold-done',
+              icon: 'check',
+              label: 'Fold what is done',
+              pressed: folded && foldable !== null,
+              disabled: view !== 'flow' || layout !== 'structured' || foldable === null,
+              onClick: () => setFolded(!folded),
+            })}
+            {menuItem({
+              id: 'rf-implied',
+              icon: 'link',
+              label: 'Implied links',
+              pressed: implied,
+              disabled: view !== 'flow' || layout !== 'structured' || !sboard.lines.some((l) => l.implied),
+              onClick: () => setImplied(!implied),
+              note: layout === 'structured' ? 'Links a longer way round already says. Point at a project to see its own.' : undefined,
             })}
             {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: tr('Line it all up like Structured: a row per outcome, a column per phase.') })}
             <div className="px-cv-msep" />
@@ -3816,7 +3965,7 @@ export function RoadmapFlow({
             key={linkKey(pL)}
             l={pL}
             flow={flow}
-            behind={flow.routed.find((r) => linkKey(r.link) === linkKey(pL))?.item.edges ?? []}
+            behind={flow.bundles.find((b) => b.key === linkKey(pL))?.edges ?? []}
             titleOf={(id) => model.tree.byId.get(id)?.title ?? 'Untitled'}
             onPick={pick}
             onClose={clearSel}
