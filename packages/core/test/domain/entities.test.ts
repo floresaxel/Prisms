@@ -114,12 +114,13 @@ const validRows: { [K in EntityTable]: unknown } = {
   tags: { ...base, label: 'on time?', habit_id: ID_B },
   tag_placements: { ...base, block_id: ID_B, tag_id: ID_C },
   tag_answers: { ...base, placement_id: ID_B, value: 'yes', answered_at: T1 },
-  decision_boards: { ...base, title: 'Q3 priorities' },
+  decision_boards: { ...base, title: 'Q3 priorities', plan: { hours: 12 } },
   decision_criteria: {
     ...base,
     board_id: ID_B,
     label: 'Impact',
     weight: 2.5,
+    source: null,
   },
   decision_scores: {
     ...base,

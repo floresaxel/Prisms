@@ -46,6 +46,11 @@ const SWITCH: Row[] = [
   { command_id: 'c2', hlc: '000000000002-0000-dev', table_name: 'nodes', row_id: 'rb', op: 'update', fields: JSON.stringify({ attributes: '{}' }), seq: 1 },
 ];
 
+// setting pa aside: only what is under it leaves
+const ASIDE: Row[] = [
+  { command_id: 'c3', hlc: '000000000003-0000-dev', table_name: 'nodes', row_id: 'pa', op: 'update', fields: JSON.stringify({ attributes: JSON.stringify({ aside_at: '2026-12-28T10:00:00.000Z' }) }), seq: 0 },
+];
+
 vi.mock('@powersync/react', () => ({
   useQuery: (sql: string) => {
     const data = /overlay_effects/i.test(sql) ? OVERLAY : /from\s+nodes\b/i.test(sql) ? NODES : EMPTY;
@@ -90,6 +95,8 @@ function Harness() {
     Fragment,
     null,
     createElement('button', { 'data-testid': 'switch', onClick: () => { OVERLAY = SWITCH; force((x) => x + 1); } }, 'switch'),
+    createElement('button', { 'data-testid': 'aside', onClick: () => { OVERLAY = ASIDE; force((x) => x + 1); } }, 'aside'),
+    createElement('button', { 'data-testid': 'back', onClick: () => { OVERLAY = []; force((x) => x + 1); } }, 'back'),
     createElement(PrismsDataProvider, null, createElement(Screen)),
   );
 }
@@ -107,6 +114,16 @@ describe('archived roadmaps in the read layer', () => {
     expect(screen.getByTestId('full').textContent).toBe('pa,pb,ra,rb,ta,tb,v');
     expect(screen.getByTestId('archived').textContent).toBe('pb,rb,tb');
     expect(screen.getByTestId('facts').textContent).toBe('ta');
+  });
+
+  it('leaves out what is under a project set aside, but not the project, and brings it back', () => {
+    render(createElement(Harness));
+    fireEvent.click(screen.getByTestId('aside'));
+    expect(screen.getByTestId('live').textContent).toBe('pa,ra,v');
+    expect(screen.getByTestId('facts').textContent).toBe('');
+    expect(screen.getByTestId('full').textContent).toBe('pa,pb,ra,rb,ta,tb,v');
+    fireEvent.click(screen.getByTestId('back'));
+    expect(screen.getByTestId('live').textContent).toBe('pa,ra,ta,v');
   });
 
   it('applies a switch made through the overlay incrementally: one roadmap leaves, the other comes back', () => {

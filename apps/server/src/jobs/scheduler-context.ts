@@ -8,6 +8,7 @@
  * default 20:00 → 08:00, i.e. an 08:00–20:00 day).
  */
 import {
+  archivedSubtreeIds,
   asEpochMillis,
   bucketDate,
   type CommittedBlock,
@@ -70,8 +71,11 @@ export async function loadSchedulerInput(
     depsBySuccessor.set(edge.successor_id, list);
   }
 
+  // work that is archived, or set aside for now, is off every list: nothing suggests a time for it
+  const hidden = archivedSubtreeIds(nodeRows);
   const tasks: SchedulableTask[] = [];
   for (const node of nodeRows) {
+    if (hidden.has(node.id)) continue;
     if (node.node_type !== 'task' || node.completed_at !== null) continue;
     if (node.estimate_minutes === null || node.estimate_minutes <= 0) continue;
     tasks.push({

@@ -12,7 +12,9 @@
 import {
   ancestorsOf,
   childrenOf,
+  isAsideProject,
   isProjectComplete,
+  projectAsideUntil,
   projectPhase,
   type Edge,
   type FactContext,
@@ -58,6 +60,8 @@ export interface ProjectLink {
 export interface ProjectDetails extends ProjectExtras {
   /** Short live pulse / current focus note ("API locked, building v1"). */
   readonly statusNote: string;
+  /** Why it matters, in a line: written where projects are weighed (Projects › Decisions). */
+  readonly why: string;
   /** Short normalized tags for visual categorization & filtering. */
   readonly tags: readonly string[];
   /** Key external links (Figma, repo, spec, live URL). */
@@ -104,6 +108,7 @@ export function readProjectDetails(attributes: unknown): ProjectDetails {
   const base = readExtras(attributes);
   const a = attributes && typeof attributes === 'object' ? (attributes as Attrs) : {};
   const statusNote = typeof a['status_note'] === 'string' ? a['status_note'].slice(0, MAX_NOTE) : '';
+  const why = typeof a['why'] === 'string' ? a['why'].slice(0, MAX_NOTE) : '';
   const rawTags = Array.isArray(a['tags']) ? a['tags'].filter((t): t is string => typeof t === 'string') : [];
   const tags = normalizeProjectTags(rawTags);
   const rawLinks = Array.isArray(a['links']) ? a['links'] : [];
@@ -128,7 +133,7 @@ export function readProjectDetails(attributes: unknown): ProjectDetails {
     })();
     links.push({ id, label: labelRaw || fallbackLabel, url });
   }
-  return { ...base, statusNote, tags, links };
+  return { ...base, statusNote, why, tags, links };
 }
 
 /** Patch project details onto `attributes` while preserving every other key. */
@@ -138,6 +143,11 @@ export function withProjectDetails(attributes: Attrs, patch: Partial<ProjectDeta
     const v = (patch.statusNote ?? '').trim().slice(0, MAX_NOTE);
     if (v) next['status_note'] = v;
     else delete next['status_note'];
+  }
+  if ('why' in patch) {
+    const v = (patch.why ?? '').trim().slice(0, MAX_NOTE);
+    if (v) next['why'] = v;
+    else delete next['why'];
   }
   if ('tags' in patch) {
     const tags = normalizeProjectTags(patch.tags ?? []);
@@ -164,7 +174,7 @@ export function withProjectDetails(attributes: Attrs, patch: Partial<ProjectDeta
 // --- portfolio rollup --------------------------------------------------------
 
 /** High-level standing of a project: drives cards, filters, badges, and colours. */
-export type ProjectStanding = 'active' | 'blocked' | 'ready' | 'empty' | 'done';
+export type ProjectStanding = 'active' | 'blocked' | 'ready' | 'empty' | 'done' | 'aside';
 
 export type ScheduleHealth = 'done' | 'overdue' | 'due_soon' | 'behind' | 'on_track' | 'undated';
 
@@ -197,6 +207,8 @@ export interface ProjectOverview {
   readonly outcome: FlowOutcome | null;
   readonly details: ProjectDetails;
   readonly standing: ProjectStanding;
+  /** Set aside: the day it is back; null when it waits to be brought back, or is not set aside. */
+  readonly asideUntil: string | null;
   readonly phase: ProjectPhase;
   readonly pct: number;
   readonly exactPct: number;
@@ -252,6 +264,7 @@ export interface ProjectsPortfolio {
     readonly ready: number;
     readonly empty: number;
     readonly done: number;
+    readonly aside: number;
     readonly loggedMinutes: number;
     readonly openMinutes: number;
     readonly pct: number;
@@ -340,15 +353,20 @@ function computeScheduleHealth(
 
 export function buildProjectsPortfolio(input: {
   tree: TreeIndex;
+  /** The tree with nothing hidden: where the tasks of a project set aside still are. */
+  full?: TreeIndex;
   edges: readonly Edge[];
   loggedMinutes?: ReadonlyMap<string, number>;
   runningTaskIds?: ReadonlySet<string>;
-  priorityScores?: ReadonlyMap<string, number>;
+  /** Each project's score on the decision board (`useProjectPriorities`). */
+  priorities?: ReadonlyMap<string, { readonly priority: number | null }>;
   todayDate: string;
   factContext?: FactContext;
   now?: Instant;
 }): ProjectsPortfolio {
-  const { tree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate, factContext, now } = input;
+  const { tree, full = tree, edges, loggedMinutes, runningTaskIds, priorities, todayDate, factContext, now } = input;
+  /** Where a project's own tasks are read: its card still says how far it got while it is set aside. */
+  const treeOf = (p: Node) => (isAsideProject(p) ? full : tree);
 
   const visions = [...tree.byId.values()]
     .filter((n) => n.node_type === 'vision')
@@ -391,7 +409,7 @@ export function buildProjectsPortfolio(input: {
   const finished = new Map<string, boolean>();
   const started = new Map<string, boolean>();
   for (const p of rawProjects) {
-    const shape = buildShape(tree, p.id)!;
+    const shape = buildShape(treeOf(p), p.id) ?? buildShape(tree, p.id)!;
     shapeById.set(p.id, shape);
     // Never completed by hand: done once every task is, unless reopened since.
     const isDone = isProjectComplete(tree, p.id);
@@ -478,8 +496,11 @@ export function buildProjectsPortfolio(input: {
             ? 'executing'
             : 'idle';
 
+    const aside = isAsideProject(node);
     const standing: ProjectStanding = isDone
       ? 'done'
+      : aside
+      ? 'aside'
       : blockedBy.length > 0
         ? 'blocked'
         : shape.tasks - shape.openTasks > 0 || logged > 0 || isRunning || phase === 'executing'
@@ -493,14 +514,14 @@ export function buildProjectsPortfolio(input: {
     const durationEstimate = readDurationEstimate(node.attributes);
     const span = inferSpan(node, shape, durationEstimate);
     const scheduleHealth = computeScheduleHealth(isDone, span, pct, todayDate);
-    const taskEstimateMinutes = taskEstimateTotals(tree, node.id).estimatedMinutes;
+    const taskEstimateMinutes = taskEstimateTotals(treeOf(node), node.id).estimatedMinutes;
     const budgetStrict = readBudgetStrict(node.attributes);
 
     // Direct milestone children (structural checkpoints, not tasks)
-    const milestones: ProjectMilestone[] = childrenOf(tree, node.id)
+    const milestones: ProjectMilestone[] = childrenOf(treeOf(node), node.id)
       .filter((c) => c.node_type === 'milestone')
       .map((mNode) => {
-        const mShape = shape.children.find((s) => s.node.id === mNode.id) ?? buildShape(tree, mNode.id)!;
+        const mShape = shape.children.find((s) => s.node.id === mNode.id) ?? buildShape(treeOf(node), mNode.id)!;
         const mDone = mNode.completed_at !== null || (mShape.tasks > 0 && mShape.openTasks === 0);
         return {
           id: mNode.id,
@@ -518,7 +539,7 @@ export function buildProjectsPortfolio(input: {
     totalDoneWeight += shape.doneWeight;
     totalWeight += shape.totalWeight;
     totalLogged += logged;
-    if (!isDone) totalOpenMin += shape.openMinutes;
+    if (!isDone && !aside) totalOpenMin += shape.openMinutes;
 
     return {
       id: node.id,
@@ -530,6 +551,7 @@ export function buildProjectsPortfolio(input: {
       outcome,
       details,
       standing,
+      asideUntil: projectAsideUntil(node),
       phase,
       pct,
       exactPct,
@@ -551,7 +573,7 @@ export function buildProjectsPortfolio(input: {
       unblocks: unblocksList,
       directInEdges: directIn.get(node.id) ?? [],
       directOutEdges: directOut.get(node.id) ?? [],
-      priorityScore: priorityScores?.get(node.id) ?? null,
+      priorityScore: priorities?.get(node.id)?.priority ?? null,
       isRunning,
       span,
       scheduleHealth,
@@ -589,6 +611,7 @@ export function buildProjectsPortfolio(input: {
       ready: projects.filter((p) => p.standing === 'ready').length,
       empty: projects.filter((p) => p.standing === 'empty').length,
       done: projects.filter((p) => p.standing === 'done').length,
+      aside: projects.filter((p) => p.standing === 'aside').length,
       loggedMinutes: totalLogged,
       openMinutes: totalOpenMin,
       pct: openCount > 0 ? Math.min(99, rawPct) : rawPct,
@@ -611,7 +634,7 @@ export function filterProjects(projects: readonly ProjectOverview[], filter: Pro
     if (filter.visionId && p.vision?.id !== filter.visionId) return false;
     if (filter.standing && filter.standing !== 'all') {
       if (filter.standing === 'open') {
-        if (p.standing === 'done') return false;
+        if (p.standing === 'done' || p.standing === 'aside') return false;
       } else if (p.standing !== filter.standing) {
         return false;
       }
@@ -655,9 +678,12 @@ const STANDING_META: Record<ProjectStanding, { label: string; subtitle: string; 
   empty: { get label() {
     return tr('No tasks yet');
   }, subtitle: 'Defined, not broken down yet', order: 3 },
+  aside: { label: 'Set aside', get subtitle() {
+    return tr('Not now: their tasks are off your lists');
+  }, order: 4 },
   done: { label: 'Finished', get subtitle() {
     return tr('Completed projects');
-  }, order: 4 },
+  }, order: 5 },
 };
 
 export const STANDING_LABEL: Record<ProjectStanding, string> = {
@@ -668,7 +694,12 @@ export const STANDING_LABEL: Record<ProjectStanding, string> = {
     return tr('No tasks yet');
   },
   done: 'Finished',
+  aside: 'Set aside',
 };
+
+/** What a project's state reads as in full: one set aside says until when ("Set aside until 1 Mar"). */
+export const standingText = (p: Pick<ProjectOverview, 'standing' | 'asideUntil'>): string =>
+  p.standing === 'aside' && p.asideUntil !== null ? `Set aside until ${formatShortDate(p.asideUntil)}` : STANDING_LABEL[p.standing];
 
 export function groupProjectsByVision(
   projects: readonly ProjectOverview[],
@@ -706,7 +737,7 @@ export function groupProjectsByVision(
 }
 
 export function groupProjectsByStanding(projects: readonly ProjectOverview[]): ProjectGroup[] {
-  const order: ProjectStanding[] = ['active', 'blocked', 'ready', 'empty', 'done'];
+  const order: ProjectStanding[] = ['active', 'blocked', 'ready', 'empty', 'aside', 'done'];
   const groups: ProjectGroup[] = [];
   for (const s of order) {
     const items = projects.filter((p) => p.standing === s);

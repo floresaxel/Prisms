@@ -7,9 +7,11 @@ import {
   ancestorsOf,
   descendantsOf,
   isArchivedRoadmap,
+  isAsideProject,
   otherBranch,
   projectArchivedAt,
   projectArchivedBy,
+  projectAsideUntil,
   readRoadmapDecisions,
   roadmapArchivedAt,
   type Node,
@@ -76,6 +78,29 @@ export function decisionArchiveGroups(full: TreeIndex): DecisionArchiveGroup[] {
   const out = [...groups.values()];
   for (const g of out) g.tasks.sort((a, b) => Number(a.task.completed_at !== null) - Number(b.task.completed_at !== null));
   return out.sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : a.archivedAt > b.archivedAt ? -1 : 0));
+}
+
+/** A project set aside (Projects › Decisions), with the tasks that left the lists with it. */
+export interface AsideGroup {
+  project: Node;
+  /** The day it is back; null when it waits to be brought back. */
+  until: string | null;
+  tasks: Node[];
+}
+
+/** Every project set aside that holds tasks, the one back soonest first. */
+export function asideGroups(full: TreeIndex): AsideGroup[] {
+  return [...full.byId.values()]
+    .filter((p) => isAsideProject(p) && !ancestorsOf(full, p.id).some((a) => isArchivedRoadmap(a)))
+    .map((project) => ({
+      project,
+      until: projectAsideUntil(project),
+      tasks: descendantsOf(full, project.id)
+        .filter((n) => n.node_type === 'task')
+        .sort((a, b) => Number(a.completed_at !== null) - Number(b.completed_at !== null)),
+    }))
+    .filter((g) => g.tasks.length > 0)
+    .sort((a, b) => ((a.until ?? '~') < (b.until ?? '~') ? -1 : (a.until ?? '~') > (b.until ?? '~') ? 1 : a.project.title < b.project.title ? -1 : 1));
 }
 
 export function archivedTaskGroups(full: TreeIndex): ArchivedRoadmapGroup[] {

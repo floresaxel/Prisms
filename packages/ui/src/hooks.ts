@@ -30,6 +30,8 @@ import {
   canonicalProgress,
   canonicalStreak,
   consumedMinutesByTask,
+  decisionFacts,
+  DEFAULT_PLAN_HOURS,
   loggedMinutesByProject,
   loggedTimeByDay,
   type LoggedDay,
@@ -45,18 +47,26 @@ import {
   expandWindows,
   habitTaskIds,
   habitTodayMinutes,
+  isAsideProject,
+  isCriterionSource,
   isJustified,
   isTimeEntryEdited,
+  isoDateToUtcMs,
   isoToEpochMillis,
   localInstant,
+  MAX_PLAN_HOURS,
   mergeTable,
   minutesLeftInDay,
   minutesUntilNextBlock,
   parseLongSessionDetail,
   progressFromConsumed,
-  rankProjects,
+  projectAsideUntil,
+  projectScores,
   rawMinutes,
+  readDecisionPlan,
   resolveOpenTimeEntries,
+  returningProjectIds,
+  scoreKey,
   splitEntrySummaries,
   taskStatus,
   topologicalOrder,
@@ -70,6 +80,7 @@ import {
   type DayLogEntries,
   type DecisionBoard,
   type DecisionCriterion,
+  type DecisionPlan,
   type DiagramGroup,
   type Edge,
   type EdgeIndex,
@@ -84,6 +95,8 @@ import {
   type PracticeValue,
   type BlockKind,
   type ProgressValue,
+  type ProjectFacts,
+  type ScoringInput,
   type ScheduleBlock,
   type SchedulableTask,
   type SchedulerDependency,
@@ -372,7 +385,8 @@ export function useNodeTree(): TreeIndex {
   return usePrismsData().tree;
 }
 /**
- * Ids of every archived roadmap and every node under it (graph/archive.ts). They are left out
+ * Ids of every archived roadmap and every node under it, and of everything under a project set
+ * aside (graph/archive.ts). They are left out
  * of `useNodeTree` and every list built on it; the archive views read them here.
  */
 export function useArchivedNodeIds(): ReadonlySet<string> {
@@ -386,8 +400,15 @@ export function useArchivedNodeIds(): ReadonlySet<string> {
  */
 export function useFullNodeTree(): TreeIndex {
   const { tree, archived, rows } = usePrismsData();
-  return useMemo(() => (archived.size === 0 ? tree : buildTreeIndex(rows.nodes.map(toNode))), [tree, archived, rows.nodes]);
+  return useMemo(() => {
+    if (archived.size === 0) return tree;
+    // built once per change of the rows, however many screens and cards read it
+    let full = FULL_TREES.get(rows.nodes);
+    if (!full) FULL_TREES.set(rows.nodes, (full = buildTreeIndex(rows.nodes.map(toNode))));
+    return full;
+  }, [tree, archived, rows.nodes]);
 }
+const FULL_TREES = new WeakMap<object, TreeIndex>();
 
 /**
  * Every live dependency edge (predecessor → successor), warm from the session
@@ -841,7 +862,8 @@ export function usePromoteTargets(keepId?: string | null): PromoteTarget[] {
     for (const n of tree.byId.values()) {
       if (n.node_type !== 'project' && n.node_type !== 'milestone') continue;
       const project = n.node_type === 'project' ? n : ancestorsOf(tree, n.id).find((a) => a.node_type === 'project');
-      if (n.id !== keepId && project && isComplete(project.id)) continue;
+      // nor to a project set aside: a task added there would vanish from the lists at once
+      if (n.id !== keepId && project && (isComplete(project.id) || isAsideProject(project))) continue;
       out.push({ id: n.id, title: n.title, type: n.node_type });
     }
     return out.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1));
@@ -1365,6 +1387,14 @@ export function useRoadmapExpiry(ctx: CommandContext): void {
       return true;
     });
     if (due.length > 0) void commands.expireRoadmaps();
+    // and the other way: a project set aside until today is back
+    const back = returningProjectIds(factContext.tree.byId.values(), today).filter((id) => {
+      const key = `${id}|back|${projectAsideUntil(factContext.tree.byId.get(id))}`;
+      if (swept.current.has(key)) return false;
+      swept.current.add(key);
+      return true;
+    });
+    if (back.length > 0) void commands.returnProjects();
   }, [hydrated, fresh, factContext, today, commands]);
 }
 
@@ -1444,28 +1474,80 @@ export function useKanban(now: Instant, projectId?: string | null, dayCount = 5)
 
 export interface DecisionBoardView {
   board: DecisionBoard;
+  /** What was chosen on it (core aggregates/decision-plan.ts). */
+  plan: DecisionPlan;
   criteria: DecisionCriterion[];
-  /** All scoreable projects (rows of the grid). */
-  projects: Node[];
-  /** key `${criterionId}:${projectId}` → the score row's id + value. */
+  /** key `${criterionId}:${projectId}` → the score row's id + value (scores given by hand). */
   scores: ReadonlyMap<string, { id: string; score: number }>;
-  /** Live weighted ranking, highest priority first (§6.0). */
-  ranking: { project: Node; priority: number }[];
+  /** Everything the board is worked out from: criteria, scores, the open projects' facts. */
+  input: ScoringInput;
+  /** Each open project's score, 0 to 10; null while nothing is known about it. */
+  priorities: ReadonlyMap<string, number | null>;
 }
 
-/** Decision boards with their criteria, score grid, and live ranking (§6.0). */
+/**
+ * The last day each task was clocked into, and the hours of a usual week (the last four).
+ * `idle` skips the walk over the entries: most accounts have no board to use it.
+ */
+function useWorkRhythm(idle: boolean): { lastDayByTask: ReadonlyMap<string, IsoDate>; usualHours: number } {
+  const { factContext: ctx, mappedTimeEntries } = usePrismsData();
+  const today = useToday();
+  const { dayResetHour, timezone } = ctx;
+  return useMemo(() => {
+    if (idle) return { lastDayByTask: new Map<string, IsoDate>(), usualHours: DEFAULT_PLAN_HOURS };
+    const from = isoDateToUtcMs(addDays(today, -28));
+    const spans: [number, number][] = [];
+    const lastStart = new Map<string, Instant>();
+    for (const e of mappedTimeEntries) {
+      if (e.deleted_at !== null) continue;
+      const start = isoToEpochMillis(e.started_at);
+      const last = lastStart.get(e.task_id);
+      if (last === undefined || start > last) lastStart.set(e.task_id, start);
+      if (e.ended_at !== null && start >= from) spans.push([start, isoToEpochMillis(e.ended_at)]);
+    }
+    // an instant's day is the costly part: worked out once a task, not once an entry
+    const lastDayByTask = new Map([...lastStart].map(([id, start]) => [id, bucketDate(start, dayResetHour, timezone)]));
+    // timers side by side are one hour of work, not two
+    spans.sort((a, b) => a[0] - b[0]);
+    let worked = 0;
+    let end = 0;
+    for (const [a, b] of spans) {
+      worked += Math.max(0, b - Math.max(a, end));
+      end = Math.max(end, b);
+    }
+    const hours = Math.round(worked / 3_600_000 / 4);
+    return { lastDayByTask, usualHours: hours >= 1 ? Math.min(MAX_PLAN_HOURS, hours) : DEFAULT_PLAN_HOURS };
+  }, [idle, mappedTimeEntries, dayResetHour, timezone, today]);
+}
+
+/** Decision boards with their criteria, scores, and every open project scored on them (§6.0). */
 export function useDecisionBoards(): DecisionBoardView[] {
-  const tree = useNodeTree();
+  const { factContext: ctx, consumedByTask } = usePrismsData();
+  const edges = useDependencyEdges();
+  const steps = useTaskStepsByTask();
+  const today = useToday();
   const boardRows = useRows(Q_DECISION_BOARDS);
+  const none = boardRows.length === 0; // most accounts: nothing to work out, whatever changes
+  const { lastDayByTask, usualHours } = useWorkRhythm(none);
   const criterionRows = useRows('SELECT * FROM decision_criteria WHERE deleted_at IS NULL');
   const scoreRows = useRows('SELECT * FROM decision_scores WHERE deleted_at IS NULL');
 
+  const facts = useMemo(
+    () =>
+      none
+        ? new Map<string, ProjectFacts>()
+        : decisionFacts({
+            tree: ctx.tree,
+            edges,
+            loggedByTask: consumedByTask,
+            lastDayByTask,
+            steps,
+            dayOf: (iso) => bucketDate(isoToEpochMillis(iso), ctx.dayResetHour, ctx.timezone),
+          }),
+    [none, ctx, edges, consumedByTask, lastDayByTask, steps],
+  );
+
   return useMemo(() => {
-    const projects = [...tree.byId.values()]
-      .filter((n) => n.node_type === 'project')
-      .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : 1));
-    const projectIds = projects.map((p) => p.id);
-    const projectById = new Map(projects.map((p) => [p.id, p]));
     const allCriteria = criterionRows.map(toDecisionCriterion);
     const allScores = scoreRows.map(toDecisionScore);
 
@@ -1476,34 +1558,62 @@ export function useDecisionBoards(): DecisionBoardView[] {
           .filter((c) => c.board_id === board.id)
           .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1));
         const critIds = new Set(criteria.map((c) => c.id));
-        const scores = allScores.filter((s) => critIds.has(s.criterion_id));
-        const scoreMap = new Map<string, { id: string; score: number }>();
-        for (const s of scores) scoreMap.set(`${s.criterion_id}:${s.project_id}`, { id: s.id, score: s.score });
-        const ranking = rankProjects(criteria, scores, projectIds)
-          .map((r) => ({ project: projectById.get(r.projectId) as Node, priority: r.priority }))
-          .filter((r) => r.project !== undefined);
-        return { board, criteria, projects, scores: scoreMap, ranking };
+        const scores = new Map<string, { id: string; score: number }>();
+        for (const s of allScores) if (critIds.has(s.criterion_id)) scores.set(scoreKey(s.criterion_id, s.project_id), { id: s.id, score: s.score });
+        const input: ScoringInput = {
+          criteria: criteria.map((c) => ({ id: c.id, weight: c.weight, source: isCriterionSource(c.source) ? c.source : null })),
+          given: new Map([...scores].map(([k, s]) => [k, s.score])),
+          facts,
+          today,
+          usualHours,
+        };
+        return { board, plan: readDecisionPlan(board.plan), criteria, scores, input, priorities: projectScores(input) };
       })
       .sort((a, b) => (a.board.created_at < b.board.created_at ? -1 : a.board.created_at > b.board.created_at ? 1 : 0));
-  }, [tree, boardRows, criterionRows, scoreRows]);
+  }, [facts, today, usualHours, boardRows, criterionRows, scoreRows]);
+}
+
+export interface RankedProject {
+  project: Node;
+  /** Its score on the board, 0 to 10; null while nothing is known about it. */
+  priority: number | null;
 }
 
 /**
- * Parent-project priority for My Day ordering (W2/D5). Uses the FIRST decision
- * board (earliest created — useDecisionBoards sorts boards by created_at) as the
- * canonical priority source; its live weighted ranking maps each project →
- * {priority, rank} (rank 1 = highest). Empty when there is no board. A weight or
- * score edit reorders it (and My Day) instantly and offline.
+ * The open projects in the order the priority lists follow (Tasks › Status, My Day ›
+ * By priority, Analytics). It is the order last put to use on a board (Projects ›
+ * Decisions, "Use this order"), and it holds until another one is: trying things out
+ * on the board moves nothing. A project made since then comes after, by score. Until
+ * an order has been used, the first board's scores rank them as they change.
+ * `inUse` says which of the two it is. Empty without a board.
  */
-export function useProjectPriorities(): Map<string, { priority: number; rank: number }> {
+export function useProjectRanking(): { ranking: RankedProject[]; inUse: boolean } {
   const boards = useDecisionBoards();
+  const tree = useNodeTree();
   return useMemo(() => {
-    const map = new Map<string, { priority: number; rank: number }>();
-    const board = boards[0];
-    if (!board) return map;
-    board.ranking.forEach((r, i) => map.set(r.project.id, { priority: r.priority, rank: i + 1 }));
-    return map;
-  }, [boards]);
+    const used = boards.filter((b) => b.plan.used !== null).sort((a, b) => (a.plan.used!.at < b.plan.used!.at ? 1 : -1))[0];
+    const view = used ?? boards[0];
+    if (!view) return { ranking: [], inUse: false };
+    const at = new Map((used?.plan.used?.ids ?? []).map((id, i) => [id, i]));
+    const ranking = [...view.priorities]
+      .flatMap(([id, priority]) => {
+        const project = tree.byId.get(id);
+        return project ? [{ project, priority }] : [];
+      })
+      .sort(
+        (a, b) =>
+          (at.get(a.project.id) ?? at.size) - (at.get(b.project.id) ?? at.size) ||
+          (b.priority ?? -1) - (a.priority ?? -1) ||
+          (a.project.id < b.project.id ? -1 : 1),
+      );
+    return { ranking, inUse: used !== undefined };
+  }, [boards, tree]);
+}
+
+/** Each open project's score, and its place (1 = first) once an order is in use. */
+export function useProjectPriorities(): Map<string, { priority: number | null; rank: number | null }> {
+  const { ranking, inUse } = useProjectRanking();
+  return useMemo(() => new Map(ranking.map((r, i) => [r.project.id, { priority: r.priority, rank: inUse ? i + 1 : null }])), [ranking, inUse]);
 }
 
 export interface MyDayItem extends WorklistItem {
@@ -1511,12 +1621,15 @@ export interface MyDayItem extends WorklistItem {
   projectTitle: string | null;
   /** Parent-project priority from the decision board, or null when unscored. */
   priority: number | null;
+  /** The project's place in the order in use (1 = first); null until one is, or without a project. */
+  rank: number | null;
 }
 
 /**
  * The My Day "Available now" list (W2/D5): the actionable worklist enriched with
- * each task's parent project + its decision-board priority, sorted by priority
- * DESC, tie-broken by due date (earliest first, undated last) then sort_order.
+ * each task's parent project + its decision-board priority, in the order in use
+ * (useProjectRanking), else by priority DESC; tie-broken by due date (earliest
+ * first, undated last) then sort_order.
  */
 export function useMyDayAvailable(now: Instant): MyDayItem[] {
   const items = useWorklist(now);
@@ -1526,9 +1639,12 @@ export function useMyDayAvailable(now: Instant): MyDayItem[] {
     const enriched: MyDayItem[] = items.map((it) => {
       const project = ancestorsOf(ctx.tree, it.task.id).find((a) => a.node_type === 'project') ?? null;
       const p = project ? priorities.get(project.id) : undefined;
-      return { ...it, projectId: project?.id ?? null, projectTitle: project?.title ?? null, priority: p?.priority ?? null };
+      return { ...it, projectId: project?.id ?? null, projectTitle: project?.title ?? null, priority: p?.priority ?? null, rank: p?.rank ?? null };
     });
     return enriched.sort((a, b) => {
+      const ra = a.rank ?? Infinity;
+      const rb = b.rank ?? Infinity;
+      if (ra !== rb) return ra - rb;
       const pa = a.priority ?? -Infinity;
       const pb = b.priority ?? -Infinity;
       if (pb !== pa) return pb - pa;

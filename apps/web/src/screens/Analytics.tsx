@@ -17,7 +17,7 @@ import { useEffect, useState } from 'react';
 import { asEpochMillis, type BurndownValue, type Instant, type IsoDate } from '@prisms/core';
 import {
   useDashboard,
-  useDecisionBoards,
+  useProjectRanking,
   useDecisionsHydrated,
   useIsHydrated,
   useNodeTree,
@@ -118,9 +118,8 @@ export function Analytics() {
   }, []);
 
   const data = useDashboard(now);
-  const boards = useDecisionBoards();
   const tree = useNodeTree();
-  const priority = boards[0]?.ranking ?? [];
+  const { ranking: priority } = useProjectRanking();
   // §7.15: each panel gates its own empty branch — completion on the shared base
   // tables, priority on the decision-board read.
   const sessionHydrated = useIsHydrated();
@@ -190,7 +189,7 @@ export function Analytics() {
                     <span className={`px-pli-rank${i === 0 ? ' px-pli-rank--1' : ''}`}>{i + 1}</span>
                     <ProjectDot tree={tree} projectId={r.project.id} />
                     <span className="px-an-pname" data-testid={`priority-${r.project.id}`}>{r.project.title}</span>
-                    <span className="px-pli-prio">{r.priority.toFixed(1)}</span>
+                    <span className="px-pli-prio">{r.priority?.toFixed(1) ?? '–'}</span>
                   </li>
                 ))}
               </ul>

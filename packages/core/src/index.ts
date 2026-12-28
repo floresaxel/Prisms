@@ -80,7 +80,7 @@ export * from './aggregates/habit-history';
 export * from './aggregates/burndown';
 export * from './aggregates/timeleft';
 export * from './aggregates/today';
-export * from './aggregates/decision';
+export * from './aggregates/decision-plan';
 export * from './journal/day-log';
 export * from './journal/tags';
 export * from './journal/append';

@@ -3,6 +3,9 @@
  * All Available (the default), Blocked, Bottlenecks and Overdue.
  *
  * - All Available — every task you could clock into now.
+ * - By priority — the same tasks in the order in use on Projects › Decisions (by the
+ *   projects' scores until one is), what is due soonest first inside a project. Offered
+ *   only once a decision board has something to say.
  * - Started — open tasks you have begun: time logged on them, a step ticked
  *   off, or both. The one clocked into last on top; started only by steps
  *   (never clocked into) come after, newest first.
@@ -11,7 +14,7 @@
  *   most tasks first (counted all the way down the chain, not just the next link).
  * - Overdue — open tasks whose due date has passed, blocked or not.
  *
- * Every list but Bottlenecks and Started reads newest first (the task added last
+ * Every list but By priority, Bottlenecks and Started reads newest first (the task added last
  * on top); Bottlenecks falls back to newest first between tasks that hold up as
  * many. Tasks with a timer running are left out of every list — they have their
  * own run cards above the list.
@@ -29,13 +32,14 @@ import { ancestorsOf, outgoingEdges, type EdgeIndex, type Node, type TreeIndex }
 import type { BlockedTask, MyDayItem } from '../index';
 import { tr } from './terms';
 
-export type MyDayListKey = 'available' | 'started' | 'blocked' | 'bottlenecks' | 'overdue';
+export type MyDayListKey = 'available' | 'priority' | 'started' | 'blocked' | 'bottlenecks' | 'overdue';
 
-export const MYDAY_LIST_KEYS: readonly MyDayListKey[] = ['available', 'started', 'blocked', 'bottlenecks', 'overdue'];
+export const MYDAY_LIST_KEYS: readonly MyDayListKey[] = ['available', 'priority', 'started', 'blocked', 'bottlenecks', 'overdue'];
 export const DEFAULT_MYDAY_LIST: MyDayListKey = 'available';
 
 export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
   available: 'All Available',
+  priority: 'By priority',
   started: 'Started',
   blocked: 'Blocked',
   bottlenecks: 'Bottlenecks',
@@ -44,6 +48,7 @@ export const MYDAY_LIST_LABEL: Record<MyDayListKey, string> = {
 
 const EMPTY: Record<MyDayListKey, string> = {
   available: 'Nothing available — everything is done, blocked, or filtered out.',
+  priority: 'Nothing available — everything is done, blocked, or filtered out.',
   get started() {
     return tr('Nothing started — clock into a task or tick off one of its steps.');
   },
@@ -159,10 +164,13 @@ export function buildMyDayLists({
     open.push({ task: b.task, item: null, blocked: b, projectId: p?.id ?? null, projectTitle: p?.title ?? null });
   }
   const byNewest = (a: MyDayRow, b: MyDayRow) => newestFirst(a.task, b.task);
+  const byPriority = open.filter((r) => r.item !== null); // as `useMyDayAvailable` has them
+  const ranked = byPriority.some((r) => r.item!.rank != null || r.item!.priority != null);
   open.sort(byNewest);
 
   const lists: Record<MyDayListKey, MyDayRow[]> = {
     available: open.filter((r) => r.item !== null),
+    priority: byPriority,
     started: open
       .filter((r) => lastClockIn.has(r.task.id) || stepsDone.has(r.task.id))
       .sort((a, b) => {
@@ -181,7 +189,7 @@ export function buildMyDayLists({
   };
 
   return {
-    options: MYDAY_LIST_KEYS.map((key) => ({ key, label: MYDAY_LIST_LABEL[key], count: lists[key].length })),
+    options: MYDAY_LIST_KEYS.filter((key) => key !== 'priority' || ranked).map((key) => ({ key, label: MYDAY_LIST_LABEL[key], count: lists[key].length })),
     rows: (key) => lists[key],
   };
 }

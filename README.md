@@ -100,7 +100,7 @@ five views:
 |---|---|
 | ![Projects Gallery](docs/screenshots/projects-gallery.png) | ![Projects Timeline](docs/screenshots/projects-timeline.png) |
 
-| Outline — vision → roadmap → outcome → projects | Decisions — weighted priority matrix |
+| Outline — vision → roadmap → outcome → projects | Decisions — what first, and what that does to the dates |
 |---|---|
 | ![Projects Outline](docs/screenshots/projects-outline.png) | ![Projects Decisions](docs/screenshots/projects-decisions.png) |
 
@@ -114,9 +114,13 @@ five views:
   Projects`) and tabular portfolio view; expand any project row inline to view
   its tasks, check status, save a task as a template, or instantiate from a
   template.
-- **Decisions** — weighted decision matrices (`Σ weight × score / Σ weight`)
-  with editable criteria weights and `0–10` project scores. The live ranking
-  recomputes offline and orders your task list on My Day.
+- **Decisions** — what to work on first. Open projects are scored on weighted
+  criteria (`Σ weight × score / Σ weight`): some you give (`0–10`), some Prisms
+  reads off the plan (deadline, what waits on it, hours left). At so many hours a
+  week the order becomes end dates, with a line where the hours reach; a panel says
+  what is worth a look, and compares two. **Use this order** puts it to use: Tasks ›
+  Status, My Day › By priority and Analytics follow it. A project can be **set
+  aside** until a day: its tasks leave your lists, and it stays on its roadmap.
 - **Project details & Task templates** — a side-by-side details modal manages
   natural-language schedule dates, strict hours budgets, project dependencies
   (`FS`/`SS`), auto-completion + manual reopen, and **Task defaults** applied to

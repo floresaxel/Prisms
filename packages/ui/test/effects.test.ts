@@ -103,6 +103,18 @@ describe('buildOptimisticEffects — special cases', () => {
     expect(eff!.fields).toMatchObject({ id: 's1', criterion_id: 'c1', project_id: 'pr1', score: 3 });
   });
 
+  it('board.update writes only what it names, the plan as JSON text; a criterion carries its source', () => {
+    const [plan] = buildOptimisticEffects('board.update', { id: 'b1', plan: { hours: 12 } }, ctx);
+    expect(plan).toMatchObject({ table: 'decision_boards', row_id: 'b1', op: 'update' });
+    expect(plan!.fields).toMatchObject({ plan: '{"hours":12}' });
+    expect(plan!.fields).not.toHaveProperty('title');
+    const [own] = buildOptimisticEffects('criterion.create', { id: 'c1', board_id: 'b1', label: 'Impact', weight: 3 }, ctx);
+    expect(own!.fields).toMatchObject({ source: null });
+    const [auto] = buildOptimisticEffects('criterion.create', { id: 'c2', board_id: 'b1', label: 'Deadline', weight: 2, source: 'deadline' }, ctx);
+    expect(auto!.fields).toMatchObject({ source: 'deadline' });
+    expect(buildOptimisticEffects('criterion.delete', { id: 'c1' }, ctx)).toMatchObject([{ table: 'decision_criteria', row_id: 'c1', op: 'delete' }]);
+  });
+
   it('review.resolve / review.dismiss → flip status so the closed item leaves the open inbox (§7.13)', () => {
     expect(buildOptimisticEffects('review.resolve', { id: 'ri1' }, ctx)).toEqual([
       { table: 'sync_review_items', row_id: 'ri1', op: 'update', fields: { status: 'resolved' } },

@@ -866,6 +866,68 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     });
   });
 
+  describe('board.update, criterion.* — Projects › Decisions (0034)', () => {
+    const seedBoard = async () => {
+      const ids = await seedTree();
+      const [board, own, auto] = [randomUUID(), randomUUID(), randomUUID()];
+      const made = await results(
+        [
+          cmd('board.create', { id: board, title: 'Priorities' }),
+          cmd('criterion.create', { id: own, board_id: board, label: 'Impact', weight: 3 }),
+          cmd('criterion.create', { id: auto, board_id: board, label: 'Deadline', weight: 2, source: 'deadline' }),
+        ],
+        ids.user,
+      );
+      expect(made.every((r) => r.result === 'applied')).toBe(true);
+      return { ...ids, board, own, auto };
+    };
+
+    it('stores the plan whole, replaces it, and leaves the title alone', async () => {
+      const ids = await seedBoard();
+      const [fresh] = await sql`SELECT title, plan FROM decision_boards WHERE id = ${ids.board}`;
+      expect(fresh).toMatchObject({ title: 'Priorities', plan: {} });
+      const used = { at: '2026-12-28T09:00:00.000Z', ids: [ids.project] };
+      await results([cmd('board.update', { id: ids.board, plan: { hours: 12, used } })], ids.user);
+      await results([cmd('board.update', { id: ids.board, plan: { by: 'date' } })], ids.user);
+      const [row] = await sql`SELECT title, plan FROM decision_boards WHERE id = ${ids.board}`;
+      expect(row).toMatchObject({ title: 'Priorities', plan: { by: 'date' } });
+      expect(row!['plan']).not.toHaveProperty('hours');
+      const sources = await sql`SELECT source FROM decision_criteria WHERE board_id = ${ids.board} ORDER BY weight DESC`;
+      expect(sources.map((r) => r['source'])).toEqual([null, 'deadline']);
+    });
+
+    it('an older plan that arrives late does not undo a newer one', async () => {
+      const ids = await seedBoard();
+      const older = cmd('board.update', { id: ids.board, plan: { hours: 5 } });
+      const newer = cmd('board.update', { id: ids.board, plan: { hours: 15 } });
+      await results([newer], ids.user);
+      await results([older], ids.user);
+      const [row] = await sql`SELECT plan FROM decision_boards WHERE id = ${ids.board}`;
+      expect(row!['plan']).toEqual({ hours: 15 });
+    });
+
+    it('takes a criterion off with its scores, and refuses a score that comes for it later', async () => {
+      const ids = await seedBoard();
+      const score = randomUUID();
+      await results([cmd('score.set', { id: score, criterion_id: ids.own, project_id: ids.project, score: 7 })], ids.user);
+      await results([cmd('criterion.rename', { id: ids.own, label: 'Value' })], ids.user);
+      await results([cmd('criterion.delete', { id: ids.own })], ids.user);
+      const [criterion] = await sql`SELECT label, deleted_at FROM decision_criteria WHERE id = ${ids.own}`;
+      expect(criterion!['label']).toBe('Value');
+      expect(criterion!['deleted_at']).not.toBeNull();
+      expect((await sql`SELECT deleted_at FROM decision_scores WHERE id = ${score}`)[0]!['deleted_at']).not.toBeNull();
+      const [late] = await results([cmd('score.set', { id: randomUUID(), criterion_id: ids.own, project_id: ids.project, score: 3 })], ids.user);
+      expect(late).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
+    });
+
+    it('rejects touching another user’s board or criterion (E_OWNERSHIP)', async () => {
+      const ids = await seedBoard();
+      for (const c of [cmd('board.update', { id: ids.board, title: 'mine' }), cmd('criterion.rename', { id: ids.own, label: 'mine' }), cmd('criterion.delete', { id: ids.own })]) {
+        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+      }
+    });
+  });
+
   describe('step.* — task checklist (W3/D4)', () => {
     it('add → toggle → rename → reorder persist through the real pipeline', async () => {
       const ids = await seedTree();

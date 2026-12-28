@@ -9,7 +9,7 @@
  * started, then the ones with no tasks yet. Finished projects leave the groups
  * and are listed once, at the bottom.
  */
-import { ancestorsOf, childrenOf, isProjectComplete, type Node, type StepsByTask, type TreeIndex } from '@prisms/core';
+import { ancestorsOf, childrenOf, isAsideProject, isProjectComplete, type Node, type StepsByTask, type TreeIndex } from '@prisms/core';
 
 import { buildShape, donePercent, donePercentLabel } from './vision-shape';
 
@@ -98,7 +98,7 @@ export function projectProgress(tree: TreeIndex, project: Node, steps?: StepsByT
 }
 
 export function completionOverview(tree: TreeIndex, steps?: StepsByTask): CompletionOverview {
-  const all = [...tree.byId.values()].filter((n) => n.node_type === 'project').map((p) => projectProgress(tree, p, steps));
+  const all = [...tree.byId.values()].filter((n) => n.node_type === 'project' && !isAsideProject(n)).map((p) => projectProgress(tree, p, steps));
 
   const open = all.filter((p) => p.state !== 'done');
   const done = all.filter((p) => p.state === 'done').sort(byTitle);

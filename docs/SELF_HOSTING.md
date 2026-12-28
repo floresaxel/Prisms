@@ -162,6 +162,11 @@ day) live in a new `agenda_plans` table, synced always-on through the `active` t
 publication** — `ALTER PUBLICATION powersync ADD TABLE agenda_plans` — so after this upgrade lands,
 **restart PowerSync**, or a plan saved on one device never reaches the others.
 
+**Decisions (migration 0034).** Adds `decision_boards.plan jsonb NOT NULL DEFAULT '{}'` (hours a
+week, the order in use) and `decision_criteria.source text` (what Prisms scores a criterion from;
+NULL = by hand, as every criterion made before is). Two new columns on already-published tables
+whose streams select every column, so there is no publication or `sync-streams.yaml` change.
+
 **Journal day log (migration 0012).** The generated "Day log" footer adds **no
 table**, so — unlike 0010 and 0011 — its migration
 (`packages/db/migrations/0012_journal_day_log.sql`) makes **no publication
