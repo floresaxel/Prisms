@@ -124,6 +124,21 @@ test('a task opens under its own line, without its note; Open details opens the 
   await expect(page.getByTestId('td-title')).toHaveValue('Cut back the roses');
 });
 
+test('an opened line and its panel are one piece, with steps under it or none', async ({ page }) => {
+  const id = await setUp(page);
+  for (const task of [id.capture, id.soon]) {
+    await page.getByTestId(`title-${task}`).click();
+    const panel = page.getByTestId(`task-open-${task}`);
+    await expect(panel).toBeVisible();
+    await settled(page);
+    const gap = await panel.evaluate((el) => {
+      const slide = el.closest('.px-tl-slide')!;
+      return slide.getBoundingClientRect().top - slide.parentElement!.querySelector('.px-tl-line')!.getBoundingClientRect().bottom;
+    });
+    expect(Math.abs(gap)).toBeLessThan(0.5);
+  }
+});
+
 test('Date draws the days beside each task: press one, drag the mark, drag it off, ask for a later one', async ({ page }) => {
   const id = await setUp(page);
   await page.getByTestId('tasks-tab-bydate').click();
