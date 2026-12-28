@@ -12,9 +12,8 @@
  *     add up what is planned, and show one day alone when pressed. Without the room for
  *     the days (tasks-page.ts), a group per day instead.
  *   • All at once — every open task on one sheet, in columns that fit the window
- *     (TasksOnce). Its lights dim what they do not pick out, and move nothing.
- * "Closed tasks", at the foot of the page, opens what is finished or was deleted lately,
- * by day, and, while there are any, the tasks of archived roadmaps.
+ *     (TasksOnce). Its lights dim what they do not pick out, and move nothing. Done,
+ *     Deleted and Archived add closed tasks to it, or show them alone.
  * "N late" and the project filter, at the top bar's right, narrow every view.
  *
  * The screen is in the Journal's and the Agenda's frame (Layout `frame`): the names are on
@@ -37,35 +36,26 @@
  */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
-import { usePowerSync, useStatus } from '@powersync/react';
-
 import { asEpochMillis, initialSortOrder, sortOrderBetween, type Instant, type Node, type TaskStep, type TreeIndex } from '@prisms/core';
 import {
   Ic,
-  RECENTLY_DELETED_DAYS,
   useActivityInbox,
-  useArchivedNodeIds,
   useBlockedTasks,
   useCommands,
-  useCompletedTasks,
   useDoneToday,
   useFactContext,
-  useFullNodeTree,
   useIsHydrated,
   useMyDayAvailable,
   useNodeTree,
   usePromoteTargets,
-  useRecentlyDeleted,
   useRunningTimers,
   useTaskStepsByTask,
   useTasksByProject,
   type CommandContext,
   type PrismsCommands,
-  type StreamSubscriber,
 } from '@prisms/ui';
 
-import { dayLabel, isPinnedOnAllTasks, withAllTasksPin } from '../all-tasks';
-import { archivedTaskGroups, asideGroups, decisionArchiveGroups } from '../archive-lists';
+import { isPinnedOnAllTasks, withAllTasksPin } from '../all-tasks';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { CompleteInboxDialog } from '../components/CompleteInbox';
@@ -87,18 +77,15 @@ import { useTimers } from '../components/Timers';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
 import { useCollapsedSet } from '../components/useCollapsedSet';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
-import { historyNotice, useHistoryStream } from '../components/useHistoryStream';
 import { useNewProject, type NewProjectApi } from '../components/useNewProject';
 import { useRowDrag } from '../components/useRowDrag';
 import { usePersistedText } from '../drafts';
-import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
+import { useLinger } from '../linger';
 import { pinnedNodesFirst } from '../myday-lists';
 import { useCaptureTargets } from '../recent-projects';
-import { formatShortDate } from '../projects-model';
-import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { markCompleted, markReopened } from '../row-exit';
 import { allLiveProjects, buildProjectGroups, legendSectionsForGroups, visionOptionsForProjects, type ProjectFilter, type ProjectGroup } from '../tasks-by-project';
-import type { LightKey } from '../tasks-once';
+import { leaveOnlyClosed, NO_CLOSED, type ClosedShown, type LightKey } from '../tasks-once';
 import { AVAILABLE_ROWS, byUrgency, dayKeyOf, daysLate, GROUP_ROWS, minutesOf, nodeSnapshots, openNote, passesFilter, projectOf, shortMinutes, shownRows, sortOrderAtEnd, tasksLayout, waitsOn, type DayKey } from '../tasks-page';
 import { tr } from '../terms';
 import { useTypeToCapture } from '../type-to-capture';
@@ -372,8 +359,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
 
 // ── the list ──
 
-type View = 'byproject' | 'bystatus' | 'bydate' | 'once' | 'closed';
-/** The views in the top bar; `closed` is reached from the foot of the page. */
+type View = 'byproject' | 'bystatus' | 'bydate' | 'once';
 const VIEWS: readonly { key: View; label: () => string }[] = [
   { key: 'byproject', label: () => tr('Project') },
   { key: 'bystatus', label: () => 'Status' },
@@ -555,184 +541,6 @@ function StatusList({ tools, now, activities, projects }: { tools: ListTools; no
   );
 }
 
-// ── closed ──
-
-type ClosedMode = 'closed' | 'archived';
-const CLOSED_MODES: readonly { key: ClosedMode; label: string }[] = [
-  { key: 'closed', label: 'Done and deleted' },
-  { key: 'archived', label: 'Archived' },
-];
-/** How many days of finished work Closed shows at first, and how many more each time. */
-const CLOSED_DAYS = 14;
-
-interface ClosedItem {
-  task: Node;
-  at: string;
-  state: 'done' | 'deleted';
-  projectId: string | null;
-  projectTitle: string | null;
-  unfocused: boolean;
-}
-
-/**
- * Closed tasks (from the foot of the page): everything no longer open. Finished and deleted
- * tasks together, newest first, a group per day: the tick reopens one, Restore brings a deleted one back with its
- * steps. Archived — the tasks of archived roadmaps and of paths a decision didn't take — is
- * a list of its own, offered while there are any.
- */
-function ClosedList({ tools, now, commands, onBack }: { tools: ListTools; now: Instant; commands: PrismsCommands; onBack: () => void }) {
-  const anyArchived = useArchivedNodeIds().size > 0;
-  const [mode, setMode] = useState<ClosedMode>('closed');
-  const shown = mode === 'archived' && anyArchived ? 'archived' : 'closed';
-  return (
-    <div data-testid="closed" data-view={shown}>
-      <div className="px-tl-closed-top">
-        <button type="button" className="px-tl-b" data-testid="closed-back" onClick={onBack}>
-          <Ic name="chevl" />
-          {tr('Open tasks')}
-        </button>
-        {anyArchived && (
-          <div className="px-seg px-tl-closed-seg" role="radiogroup" aria-label={tr('Closed tasks')}>
-            {CLOSED_MODES.map((m) => (
-              <button key={m.key} type="button" role="radio" aria-checked={shown === m.key} data-testid={`closed-view-${m.key}`} className={`px-seg-btn${shown === m.key ? ' px-seg-btn--on' : ''}`} onClick={() => setMode(m.key)}>
-                {m.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {shown === 'archived' ? <ArchivedList commands={commands} /> : <ClosedDays tools={tools} now={now} />}
-    </div>
-  );
-}
-
-/** Consecutive runs of `items` sharing a day label, in order. */
-function byDay<T>(items: readonly T[], isoOf: (item: T) => string, nowMs: number): { label: string; items: T[] }[] {
-  const out: { label: string; items: T[] }[] = [];
-  for (const item of items) {
-    const label = dayLabel(isoOf(item), nowMs);
-    const last = out.at(-1);
-    if (last && last.label === label) last.items.push(item);
-    else out.push({ label, items: [item] });
-  }
-  return out;
-}
-
-function ClosedDays({ tools, now }: { tools: ListTools; now: Instant }) {
-  // deleted rows only reach this device through the lazy `history` stream: held open while this shows
-  const db = usePowerSync();
-  const status = useStatus();
-  const history = useHistoryStream(db as unknown as StreamSubscriber);
-  const completed = useCompletedTasks();
-  const deleted = useRecentlyDeleted(now);
-  const [dayCount, setDayCount] = useState(CLOSED_DAYS);
-  const { tree, filter } = tools;
-  const nowMs = Date.now();
-  const items = useMemo(() => {
-    const all: ClosedItem[] = [
-      ...completed.map((d) => ({ task: d.task, at: d.task.completed_at ?? '', state: 'done' as const, projectId: d.projectId, projectTitle: d.projectTitle, unfocused: d.unfocused })),
-      ...deleted.map((d) => ({ task: d.task, at: d.deletedAt, state: 'deleted' as const, projectId: d.projectId, projectTitle: d.projectTitle, unfocused: false })),
-    ];
-    return all.filter((i) => passesFilter(tree, i.projectId, filter)).sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [completed, deleted, tree, filter]);
-  // a day whose last row was reopened stays a moment, so that row still drains and closes
-  const days = useLingerGroups(byDay(items, (i) => i.at, nowMs), (d) => d.label, (label) => ({ label, items: [] }));
-  const any = useLinger(items.length > 0, LINGER_MS);
-  const notice = historyNotice(history, status.connected);
-  return (
-    <div data-testid="completed-list" data-history={history}>
-      {!any && <Nothing>{tools.hydrated ? 'Nothing finished or deleted yet.' : 'Loading…'}</Nothing>}
-      {days.slice(0, dayCount).map((day, i) => {
-        const { shown, tail } = tools.rows(`closed:${day.label}`, day.items.map((x) => x.task), 10);
-        const of = new Map(day.items.map((x) => [x.task.id, x]));
-        return (
-          <TaskGroup key={day.label} listTestId={`closed-day-${day.label}`} title={day.label} cut={i > 0} note={`${day.items.length} closed`} order={ids(shown)} tail={tail}>
-            {shown.map((t) => {
-              const x = of.get(t.id)!;
-              return tools.line(t, { state: x.state, testId: `${x.state === 'done' ? 'completed' : 'deleted'}-${t.id}`, project: x.projectId ? { id: x.projectId, title: x.projectTitle ?? '' } : null, unfocused: x.unfocused });
-            })}
-          </TaskGroup>
-        );
-      })}
-      {days.length > dayCount && (
-        <button type="button" className="px-tl-more px-tl-more--days" data-testid="closed-older" onClick={() => setDayCount((n) => n + CLOSED_DAYS)}>
-          Show older days
-        </button>
-      )}
-      {any && <p className="px-tl-foot">{tr('Deleted tasks can be restored for')} {RECENTLY_DELETED_DAYS} days.{notice ? ` ${notice}` : ''}</p>}
-    </div>
-  );
-}
-
-/** The tasks of projects set aside, of the paths a roadmap decision didn't take, and of archived roadmaps (archive-lists.ts): only what they were, until they are back. */
-function ArchivedList({ commands }: { commands: PrismsCommands }) {
-  const full = useFullNodeTree();
-  const today = useTodayDate();
-  const groups = useMemo(() => archivedTaskGroups(full), [full]);
-  const decided = useMemo(() => decisionArchiveGroups(full), [full]);
-  const aside = useMemo(() => asideGroups(full), [full]);
-  const row = ({ task, project }: { task: Node; project: Node | null }) => (
-    <li className={`px-trow px-tl-row px-trow--archived${task.completed_at !== null ? ' px-tl-row--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
-      <div className="px-tl-line">
-        <span className="px-deleted-ic"><Ic name={task.completed_at !== null ? 'check' : 'archive'} /></span>
-        <span className="px-tl-tt px-t-title"><span className="px-tl-name">{task.title}</span></span>
-        <span className="px-tl-tools" />
-        <span className="px-tl-who">{project && <span>{project.title}</span>}</span>
-        <span className="px-tl-due">{task.completed_at !== null ? 'Done' : ''}</span>
-        <span className="px-tl-est" />
-      </div>
-    </li>
-  );
-  const count = (projects: number, tasks: number) => `${projects} ${tr(projects === 1 ? 'project' : 'projects')}, ${tasks} ${tr(tasks === 1 ? 'task' : 'tasks')}`;
-  if (groups.length === 0 && decided.length === 0 && aside.length === 0) return <Nothing>Nothing archived.</Nothing>;
-  return (
-    <div data-testid="archived-list">
-      {aside.map((g, i) => (
-        <TaskGroup
-          key={g.project.id}
-          listTestId={`archived-aside-${g.project.id}`}
-          title={g.project.title}
-          cut={i > 0}
-          note={<>set aside{g.until ? ` until ${formatShortDate(g.until)}` : ''}<br />{`${g.tasks.length} ${tr(g.tasks.length === 1 ? 'task' : 'tasks')}`}</>}
-          action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-back-${g.project.id}`} onClick={() => void commands.bringProjectBack(g.project.id)}>Bring back</button>}
-          order={ids(g.tasks)}
-        >
-          {g.tasks.map((task) => row({ task, project: null }))}
-        </TaskGroup>
-      ))}
-      {decided.map((g, i) => (
-        <TaskGroup
-          key={`${g.roadmap.id}:${g.decisionId}`}
-          listTestId={`archived-decision-tasks-${g.decisionId}`}
-          title={g.path}
-          cut={i > 0 || aside.length > 0}
-          note={<>not taken at “{g.question}”, {g.roadmap.title}<br />{count(g.projects.length, g.tasks.length)}</>}
-          action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>Reopen decision</button>}
-          order={ids(g.tasks.map((t) => t.task))}
-        >
-          {g.tasks.length === 0 && <Empty>{tr('No tasks.')}</Empty>}
-          {g.tasks.map(row)}
-        </TaskGroup>
-      ))}
-      {groups.map((g, i) => (
-        <TaskGroup
-          key={g.roadmap.id}
-          listTestId={`archived-tasks-${g.roadmap.id}`}
-          title={g.roadmap.title}
-          cut={i > 0 || decided.length + aside.length > 0}
-          note={<>{g.vision ? `${g.vision.title}, ` : ''}{archivedLabel(g.roadmap, today)}<br />{count(g.projects, g.tasks.length)}</>}
-          action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>{restoreLabel(g.roadmap, today, tr('Restore roadmap'))}</button>}
-          order={ids(g.tasks.map((t) => t.task))}
-        >
-          {g.tasks.length === 0 && <Empty>{tr('No tasks.')}</Empty>}
-          {g.tasks.map(row)}
-        </TaskGroup>
-      ))}
-      <p className="px-tl-foot">{tr('They stay out of your lists, and their projects out of the ones you can assign tasks to, until their roadmap is restored, the decision reopened, or the project brought back.')}</p>
-    </div>
-  );
-}
-
 // ── the screen ──
 
 export function Tasks({ ctx }: { ctx: CommandContext }) {
@@ -757,19 +565,26 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const [dayOnly, setDayOnly] = useState<DayKey | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [light, setLight] = useState<LightKey>('all');
+  const [closed, setClosed] = useState<ClosedShown>(NO_CLOSED);
   const showsDays = view === 'bydate' && layout.days;
-  /** The view Closed goes back to. */
-  const cameFrom = useRef<View>('byproject');
 
   const pickView = (next: View) => {
     if (next === view) return;
-    if (next === 'closed') cameFrom.current = view;
     swap(() => {
       setView(next);
       setOpenId(null);
       setDayOnly(null);
     });
     viewRef.current?.closest('.px-content')?.scrollTo?.({ top: 0 });
+  };
+
+  /** All at once: closed tasks beside the open ones, or alone (a page of its own, so it swaps like one). */
+  const showClosed = (next: ClosedShown) => {
+    if (next.only === closed.only) setClosed(next);
+    else swap(() => {
+      setClosed(next);
+      setOpenId(null);
+    });
   };
 
   const groups = useTasksByProject(now);
@@ -934,8 +749,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
 
   const filters = (
     <>
-      {view !== 'closed' && (lateCount > 0 || lateOnly) && (
-        <button type="button" className={`px-tl-late${lateOnly ? ' px-tl-late--on' : ''}`} data-testid="tasks-late" aria-pressed={lateOnly} title={lateOnly ? tr('Show every task') : 'Show only what is late'} onClick={() => setLateOnly(!lateOnly)}>
+      {(lateCount > 0 || lateOnly) && (
+        <button type="button" className={`px-tl-late${lateOnly ? ' px-tl-late--on' : ''}`} data-testid="tasks-late" aria-pressed={lateOnly} title={lateOnly ? tr('Show every task') : 'Show only what is late'} onClick={() => { setLateOnly(!lateOnly); showClosed(leaveOnlyClosed(closed)); }}>
           {lateCount} late
           {lateOnly && <Ic name="x" />}
         </button>
@@ -991,11 +806,25 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       {error && <p className="px-error" role="alert" data-testid="tasks-error">{error}</p>}
       <div ref={panelRef} role="tabpanel" className="px-tl-panel" data-testid="tasks-panel" data-view={view}>
         {showsDays && <TaskDayRules />}
-        {view === 'closed' ? (
-          <ClosedList tools={tools} now={now} commands={commands} onBack={() => pickView(cameFrom.current)} />
-        ) : view === 'once' ? (
+        {view === 'once' ? (
           // "N late" in the top bar and the Late light are one switch
-          <TasksOnce tree={tree} hydrated={hydrated} todayDate={todayDate} filter={filter} groups={groups} activities={activities} isBlocked={tools.isBlocked} line={line} light={lateOnly ? 'late' : light} onLight={(next) => { setLateOnly(next === 'late'); setLight(next === 'late' ? 'all' : next); }} onAdd={addTo} />
+          <TasksOnce
+            tree={tree}
+            hydrated={hydrated}
+            now={now}
+            todayDate={todayDate}
+            filter={filter}
+            groups={groups}
+            activities={activities}
+            commands={commands}
+            isBlocked={tools.isBlocked}
+            line={line}
+            light={lateOnly ? 'late' : light}
+            onLight={(next) => { setLateOnly(next === 'late'); setLight(next === 'late' ? 'all' : next); showClosed(leaveOnlyClosed(closed)); }}
+            closed={closed}
+            onClosed={showClosed}
+            onAdd={addTo}
+          />
         ) : view === 'bystatus' ? (
           <StatusList tools={tools} now={now} activities={activities} projects={projects} />
         ) : view === 'bydate' && !layout.days ? (
@@ -1004,13 +833,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
           <ProjectList tools={tools} groups={groups} activities={activities} onAdd={addTo} />
         )}
       </div>
-      {view !== 'closed' && (
-        <div className="px-tl-end">
-          <button type="button" className="px-tl-b" data-testid="tasks-closed-open" title={tr('Tasks that are done, deleted or archived')} onClick={() => pickView('closed')}>
-            {tr('Closed tasks')}
-          </button>
-        </div>
-      )}
 
       <CompleteInboxDialog activity={completing} targets={targets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
       <GlassToast

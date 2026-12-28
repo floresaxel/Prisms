@@ -13,8 +13,9 @@ import { dayKeyOf, daysLate, dueWord, shortMinutes } from './tasks-page';
 export type LightKey = 'all' | 'late' | 'today' | 'tomorrow' | 'week' | 'later' | 'none' | 'blocked' | 'short';
 /** "15m or less" */
 export const SHORT_MINUTES = 15;
-/** How far back "Done" goes. */
+/** How far back "Done" goes, and how much further "Show older" takes it each time. */
 export const DONE_DAYS = 7;
+export const OLDER_DAYS = 28;
 
 type Lit = (task: Node, today: IsoDate, blocked: boolean) => boolean;
 const onDay = (test: (key: ReturnType<typeof dayKeyOf>) => boolean): Lit => (t, today) => test(dayKeyOf(t.due_date, today));
@@ -34,6 +35,34 @@ export const LIGHTS: readonly { key: LightKey; label: string; lit: Lit }[] = [
 
 export const litBy = (key: LightKey): Lit => (LIGHTS.find((l) => l.key === key) ?? LIGHTS[0]!).lit;
 
+// ── closed tasks ──
+
+export type ClosedKey = 'done' | 'deleted' | 'archived';
+
+/** The closed sections that are on, and whether the open tasks are put away for them. */
+export interface ClosedShown {
+  on: readonly ClosedKey[];
+  only: boolean;
+  /** "Only closed" turned them on itself, so they go when it does. */
+  lent: boolean;
+}
+export const NO_CLOSED: ClosedShown = { on: [], only: false, lent: false };
+
+/** A section pressed. With the last one off there is nothing left to show alone. */
+export function toggleClosed(was: ClosedShown, key: ClosedKey): ClosedShown {
+  const on = was.on.includes(key) ? was.on.filter((k) => k !== key) : [...was.on, key];
+  return { on, only: was.only && on.length > 0, lent: false };
+}
+
+/** Back to the open tasks, if they were put away. */
+export const leaveOnlyClosed = (was: ClosedShown): ClosedShown => (!was.only ? was : was.lent ? NO_CLOSED : { ...was, only: false });
+
+/** The line over the sections pressed: only closed tasks, all of them unless some are picked; and back. */
+export function toggleOnlyClosed(was: ClosedShown, all: readonly ClosedKey[]): ClosedShown {
+  if (was.only) return leaveOnlyClosed(was);
+  return was.on.length > 0 ? { ...was, only: true } : { on: all, only: true, lent: true };
+}
+
 // ── a row ──
 
 /** How heavy a title is, 0 (due now, or late) to 4 (no date). */
@@ -52,7 +81,10 @@ export function endWord(task: Node, today: IsoDate, format: DueDateFormat, light
 }
 
 /** Whether a task finished at `at` is still shown by "Done". */
-export const doneLately = (at: string | null, nowMs: number): boolean => at !== null && nowMs - new Date(at).getTime() < DONE_DAYS * 86_400_000;
+export const doneLately = (at: string | null, nowMs: number, days: number = DONE_DAYS): boolean => at !== null && nowMs - new Date(at).getTime() < days * 86_400_000;
+
+/** "3 done, 1 deleted" */
+export const closedNote = (done: number, deleted: number): string => [done > 0 && `${done} done`, deleted > 0 && `${deleted} deleted`].filter(Boolean).join(', ');
 
 // ── the columns ──
 

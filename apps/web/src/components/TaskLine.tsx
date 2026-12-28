@@ -13,7 +13,8 @@
  * onto another project (useRowDrag).
  *
  * All at once (TasksOnce) draws the line short: the check, the title, and one thing at its
- * end (`end`). Opening it, dragging it and checking it off are the same.
+ * end (`end`): for a deleted task, what brings it back. Opening it, dragging it and checking
+ * it off are the same.
  *
  * Rows are `li.px-trow`, so they leave, enter and check off with the app's own
  * animations (row-exit.ts).
@@ -85,7 +86,7 @@ export interface TaskLineProps {
   days: boolean;
   draggable: boolean;
   open: boolean;
-  /** Drawn short, with only this at its end. */
+  /** Drawn short, with only this at its end (a deleted task: the day it went). */
   end?: string;
   /** More classes for the row (how heavy it is, dimmed). */
   tone?: string;
@@ -199,16 +200,14 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
           {state === 'done' && task.completion_disposition === 'obsolete' && <span className="px-tl-aft">obsolete</span>}
         </span>
 
-        {short ? (
+        {state === 'deleted' ? (
+          <button type="button" className="px-tl-b px-tl-b--go" data-testid={`restore-${task.id}`} title={p.end ? `Deleted ${p.end}` : undefined} onClick={() => act.restore(task.id)}>Restore</button>
+        ) : short ? (
           <span className={`px-tl-end-w${p.timer ? ' px-tl-est--now' : ''}`} title={p.blockedBy || undefined}>{p.timer ? <RunningClock timer={p.timer} /> : p.end}</span>
         ) : (
           <>
-            <span className={`px-tl-tools${capture && live ? ' px-tl-tools--assign' : ''}${state === 'deleted' ? ' px-tl-tools--on' : ''}`}>
-              {state === 'deleted' ? (
-                <button type="button" className="px-tl-b px-tl-b--go" data-testid={`restore-${task.id}`} onClick={() => act.restore(task.id)}>Restore</button>
-              ) : (
-                <button type="button" className="px-tl-ib" data-testid={`open-details-${task.id}`} aria-label={tr('Open task details')} title={tr('Open task details')} onClick={() => act.openDetails(task.id)}><Ic name="expand" /></button>
-              )}
+            <span className={`px-tl-tools${capture && live ? ' px-tl-tools--assign' : ''}`}>
+              <button type="button" className="px-tl-ib" data-testid={`open-details-${task.id}`} aria-label={tr('Open task details')} title={tr('Open task details')} onClick={() => act.openDetails(task.id)}><Ic name="expand" /></button>
               {live && !capture && <PinButton id={task.id} pinned={pinned} universal={isUniversallyPinned(task)} onToggle={() => act.pin(task)} />}
               {clock && !blocked && (
                 <button type="button" className="px-tl-ib" aria-label={clock.running ? 'Clock out' : 'Clock in'} title={clock.reason ?? (clock.running ? 'Clock out' : 'Clock in')} disabled={clock.reason !== undefined} onClick={clock.press}>
@@ -234,7 +233,7 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
               <TaskDayTrack task={task} todayDate={todayDate} timer={p.timer} onPlan={act.plan} />
             ) : (
               <>
-                <span className="px-tl-due">{state === 'deleted' ? 'Deleted' : live && <DueText due={task.due_date} todayDate={todayDate} state={state} />}</span>
+                <span className="px-tl-due">{live && <DueText due={task.due_date} todayDate={todayDate} state={state} />}</span>
                 <span className={`px-tl-est${p.timer ? ' px-tl-est--now' : ''}`}>{p.timer ? <RunningClock timer={p.timer} /> : live && task.estimate_minutes ? shortMinutes(task.estimate_minutes) : null}</span>
               </>
             )}

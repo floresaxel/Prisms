@@ -76,4 +76,16 @@ describe('useLingerGroups', () => {
     act(() => void vi.advanceTimersByTime(LINGER_MS));
     expect(result.current).toEqual([]);
   });
+
+  it('groups put away by a switch (another scope) go at once, and one that empties after it stays', () => {
+    const { result, rerender } = renderHook(({ groups, scope }: { groups: G[]; scope: string }) => useLingerGroups(groups, (x) => x.label, (label): G => ({ label, items: [] }), { scope }), {
+      initialProps: { groups: [{ label: 'a', items: [1] }, { label: 'b', items: [2] }] as G[], scope: 'done' },
+    });
+    rerender({ groups: [{ label: 'a', items: [1] }] as G[], scope: 'none' });
+    expect(result.current.map((g) => g.label)).toEqual(['a']);
+    rerender({ groups: [], scope: 'none' });
+    expect(result.current).toEqual([{ label: 'a', items: [] }]);
+    act(() => void vi.advanceTimersByTime(LINGER_MS + 1));
+    expect(result.current).toEqual([]);
+  });
 });

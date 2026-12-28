@@ -27,18 +27,25 @@ export function useLinger(active: boolean, ms = LINGER_MS): boolean {
 
 /**
  * Groups (by `key`), each kept a moment after it has gone, in its old place with
- * no items: a day of Tasks › Completed whose last row was reopened.
+ * no items: a project on Tasks › All at once whose last closed task was reopened. Only
+ * within one `scope` (what the list is showing): groups put away by a switch or a filter go
+ * at once.
  */
-export function useLingerGroups<G extends { items: unknown[] }>(groups: G[], key: (g: G) => string, empty: (k: string) => G, ms = LINGER_MS): G[] {
-  const last = useRef<string[]>([]);
+export function useLingerGroups<G extends { items: unknown[] }>(groups: G[], key: (g: G) => string, empty: (k: string) => G, { scope = '', ms = LINGER_MS }: { scope?: string; ms?: number } = {}): G[] {
+  const last = useRef<{ scope: string; keys: string[] }>({ scope, keys: [] });
   const [gone, setGone] = useState<Map<string, number>>(() => new Map());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const keys = groups.map(key);
   const sig = keys.join('\u0000');
   useEffect(() => {
-    const prev = last.current;
-    last.current = sig === '' ? [] : sig.split('\u0000');
-    const vanished = prev.filter((k) => !last.current.includes(k));
+    const { scope: was, keys: prev } = last.current;
+    const next = sig === '' ? [] : sig.split('\u0000');
+    last.current = { scope, keys: next };
+    if (was !== scope) {
+      setGone((m) => (m.size === 0 ? m : new Map()));
+      return;
+    }
+    const vanished = prev.filter((k) => !next.includes(k));
     if (vanished.length === 0) return;
     setGone((m) => {
       const next = new Map(m);
@@ -55,15 +62,16 @@ export function useLingerGroups<G extends { items: unknown[] }>(groups: G[], key
       });
     }, ms);
     timers.current.add(t);
-  }, [sig, ms]);
+  }, [sig, scope, ms]);
   useEffect(() => {
     const all = timers.current;
     return () => all.forEach(clearTimeout);
   }, []);
   // a group that has only just gone (the effect above hasn't run yet) is kept in this
   // very render: a render without it would unmount its list before the row could leave
+  if (last.current.scope !== scope) return groups;
   const held = new Map(gone);
-  last.current.forEach((k, at) => {
+  last.current.keys.forEach((k, at) => {
     if (!keys.includes(k) && !held.has(k)) held.set(k, at);
   });
   if (held.size === 0) return groups;
