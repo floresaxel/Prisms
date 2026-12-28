@@ -174,6 +174,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           blocks_others: b(p['blocks_others'] ?? false),
           planned_minutes: p['planned_minutes'] ?? null,
           ...(p['all_day'] !== undefined ? { all_day: b(p['all_day']) } : {}),
+          ...(p['color'] !== undefined ? { color: p['color'] } : {}),
           status: 'committed',
         }),
       ];
@@ -201,6 +202,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       if ('starts_at' in p) fields['starts_at'] = p['starts_at'];
       if ('ends_at' in p) fields['ends_at'] = p['ends_at'];
       if ('anchor_type' in p) fields['anchor_type'] = p['anchor_type'];
+      if ('color' in p) fields['color'] = p['color'];
       return Object.keys(fields).length > 0 ? [upd('schedule_blocks', id, fields)] : [];
     }
     case 'block.set_anchor':

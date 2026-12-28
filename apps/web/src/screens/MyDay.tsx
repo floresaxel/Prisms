@@ -19,6 +19,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import {
   ancestorsOf,
   asEpochMillis,
+  allDayDates,
   bucketDate,
   initialSortOrder,
   isImplicitDefaultRoadmap,
@@ -766,7 +767,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
 
   const doneReady = fit === null || fit.doneOpen === doneOpen;
 
-  const plannedMin = useMemo(() => timeBlocks.reduce((sum, b) => sum + (b.endsAt - b.startsAt) / 60_000, 0), [timeBlocks]);
+  const plannedMin = useMemo(() => timeBlocks.reduce((sum, b) => sum + (b.allDay ? 0 : (b.endsAt - b.startsAt) / 60_000), 0), [timeBlocks]);
   const dateLabel = useMemo(() => new Date(nowMin).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), [nowMin]);
 
   // ── check-off: straight from the row, as on Tasks (the row leaves with the completion flourish) ──
@@ -1068,7 +1069,13 @@ const TodayPlan = memo(function TodayPlan({
   const blocks = useMemo(
     () =>
       allBlocks
-        .filter((b) => !b.superseded && bucketDate(b.startsAt, b.allDay ? 0 : ctxFacts.dayResetHour, ctxFacts.timezone) === today)
+        .filter(
+          (b) =>
+            !b.superseded &&
+            (b.allDay
+              ? allDayDates(b.startsAt, b.endsAt, ctxFacts.timezone).includes(today)
+              : bucketDate(b.startsAt, ctxFacts.dayResetHour, ctxFacts.timezone) === today),
+        )
         .sort((a, b) => a.startsAt - b.startsAt),
     [allBlocks, ctxFacts.dayResetHour, ctxFacts.timezone, today],
   );

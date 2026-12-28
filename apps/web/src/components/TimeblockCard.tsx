@@ -10,10 +10,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { Instant } from '@prisms/core';
-import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
+import { addDays, allDayLength, daysBetween, type Instant } from '@prisms/core';
+import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands, type VisionColor } from '@prisms/ui';
 
 import { breakTakenText } from '../break';
+import { AgendaEventColor } from './AgendaTaskColor';
+import { MonthGrid } from './MonthGrid';
+import { shiftMonth } from './project-detail-dates';
 import { tr } from '../terms';
 import { Select } from './Select';
 
@@ -23,6 +26,9 @@ const QUICK_DURATIONS = [
   { label: '1h', minutes: 60 },
   { label: '2h', minutes: 120 },
 ] as const;
+
+/** The longest an all-day item runs: a year at most. */
+const MAX_ALL_DAY_DAYS = 366;
 
 const QUICK_REASONS = ['Appointment', 'Commute', 'Lunch', 'Focus buffer'] as const;
 
@@ -35,6 +41,82 @@ function fmtDayHeading(date: string): string {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
+/**
+ * The days an all-day item runs over, picked as a stay or a flight is: From is
+ * the day it is on, Until is chosen on a calendar that opens under the two, the
+ * days between them tinted as the pointer goes. (Its first day moves with its bar.)
+ */
+function AllDaySpan({ date, days, todayDate, disabled, onDays }: { date: string; days: number; todayDate: string; disabled?: boolean; onDays: (days: number) => void }) {
+  const end = addDays(date, days - 1);
+  /** The month on show while the calendar is open. */
+  const [ym, setYm] = useState<string | null>(null);
+  const [aim, setAim] = useState<string | null>(null);
+  const field = useRef<HTMLButtonElement | null>(null);
+  const cal = useRef<HTMLDivElement | null>(null);
+  const open = ym !== null && !disabled;
+  const close = () => {
+    setYm(null);
+    setAim(null);
+    field.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (open) cal.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open]);
+  const until = open && aim !== null && aim >= date ? aim : end;
+  const count = daysBetween(date, until) + 1;
+  return (
+    <div
+      className={`px-tb-range${open ? ' px-tb-range--open' : ''}`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        e.preventDefault();
+        e.stopPropagation(); // the calendar only, not the card
+        close();
+      }}
+    >
+      <button
+        ref={field}
+        type="button"
+        className="px-tb-range-f"
+        data-testid="tb-days"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => (open ? close() : setYm(end.slice(0, 7)))}
+      >
+        <span>
+          <small>From</small>
+          <b data-testid="tb-from">{fmtDayHeading(date)}</b>
+        </span>
+        <Ic name="chevr" />
+        <span className="px-tb-range-to">
+          <small>Until</small>
+          <b data-testid="tb-until">{fmtDayHeading(until)}</b>
+        </span>
+        <em>{count === 1 ? '1 day' : `${count} days`}</em>
+      </button>
+      {open && (
+        <div ref={cal} className="px-tb-range-cal" data-testid="tb-range-cal">
+          <MonthGrid
+            ym={ym}
+            value={until}
+            start={date}
+            due={until}
+            todayDate={todayDate}
+            min={date}
+            max={addDays(date, MAX_ALL_DAY_DAYS - 1)}
+            prev={ym > date.slice(0, 7)}
+            onMonth={(step) => setYm(shiftMonth(ym, step))}
+            onAim={setAim}
+            onPick={(day) => {
+              close();
+              if (day !== end) onDays(daysBetween(date, day) + 1);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 /** Format minutes-from-midnight (0..1439) as "HH:MM" for `<input type="time">`. */
 export function minsToTimeInput(mins: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
@@ -62,9 +144,17 @@ export interface CreateDraftFields {
   linkedTaskId: string | null;
   /** Scheduled for the whole day (the header's all-day lane), not a stretch of hours. */
   allDay: boolean;
+  /** …and for how many days, from the drafted one on. */
+  allDayDays: number;
+  /** An event's colour (a task has its vision's, or its own). */
+  color: VisionColor | null;
 }
 
 export interface TimeblockCreateCardProps {
+  /** The day it is drafted on. */
+  date: string;
+  /** Marked in the all-day item's calendar. */
+  todayDate?: string;
   /** Minutes from midnight for start and end. */
   startMinOfDay: number;
   endMinOfDay: number;
@@ -96,10 +186,13 @@ function usePinnedBeside(
   placement: 'right' | 'left',
   /** Changes when the slot moves (a draft carried to another time): the card goes with it. */
   follow?: number,
+  /** An all-day slot: under the foot of its day's lane, so its bar stays in view over the days it runs on to. */
+  below = false,
 ): void {
   useLayoutEffect(() => {
+    const slotOf = () => (below ? anchor.current?.closest<HTMLElement>('.px-cal-allday') : null) ?? anchor.current?.parentElement;
     const place = () => {
-      const slot = anchor.current?.parentElement;
+      const slot = slotOf();
       const el = card.current;
       if (!slot || !el) return;
       const r = slot.getBoundingClientRect();
@@ -113,7 +206,7 @@ function usePinnedBeside(
       const fitsLeft = leftX >= POP_MARGIN;
       let x = placement === 'right' ? (fitsRight || !fitsLeft ? rightX : leftX) : fitsLeft || !fitsRight ? leftX : rightX;
       x = Math.max(POP_MARGIN, Math.min(x, vw - POP_MARGIN - w));
-      const y = Math.max(POP_MARGIN, Math.min(r.top, vh - POP_MARGIN - h));
+      const y = Math.max(POP_MARGIN, Math.min(below ? r.bottom + POP_GAP : r.top, vh - POP_MARGIN - h));
       el.style.left = `${Math.round(x)}px`;
       el.style.top = `${Math.round(y)}px`;
       // which side of the slot it opened on: it grows out of (and back into) that edge
@@ -125,14 +218,14 @@ function usePinnedBeside(
     window.addEventListener('resize', place);
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     if (ro && card.current) ro.observe(card.current);
-    const slot = anchor.current?.parentElement;
+    const slot = slotOf();
     if (ro && slot) ro.observe(slot);
     return () => {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       ro?.disconnect();
     };
-  }, [anchor, card, placement, follow]);
+  }, [anchor, card, placement, follow, below]);
 }
 
 /**
@@ -185,6 +278,8 @@ function useExitCopy(card: RefObject<HTMLDivElement | null>, outClass: string): 
  * while making Blocked-off time and Task timeblock parameters 1 click away.
  */
 export function TimeblockCreateCard({
+  date,
+  todayDate = '',
   startMinOfDay,
   endMinOfDay,
   fields,
@@ -204,7 +299,7 @@ export function TimeblockCreateCard({
     : fields.blocksOthers
       ? 'Blocked-off time · marks this window unavailable'
       : 'Timeblock · note on schedule (non-blocking)';
-  const summary = fields.allDay ? `All day · ${fields.isTask ? tr('scheduled task') : 'timeblock'} for the whole day` : modeSummary;
+  const summary = fields.allDay ? `All day · ${fields.isTask ? tr('scheduled task') : 'timeblock'} for ${fields.allDayDays > 1 ? `${fields.allDayDays} days` : 'the whole day'}` : modeSummary;
 
   const handleToggleTask = () => {
     const nextIsTask = !fields.isTask;
@@ -218,7 +313,7 @@ export function TimeblockCreateCard({
   };
 
   const anchorRef = useRef<HTMLSpanElement | null>(null);
-  usePinnedBeside(anchorRef, cardRef, placement, startMinOfDay);
+  usePinnedBeside(anchorRef, cardRef, placement, startMinOfDay, fields.allDay);
   useExitCopy(cardRef, 'px-tb-popover--out');
 
   return (
@@ -367,7 +462,11 @@ export function TimeblockCreateCard({
       </div>
       <div className="px-tb-hint">{summary}</div>
 
-      {!fields.allDay && (
+      {!fields.isTask && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
+
+      {fields.allDay ? (
+        <AllDaySpan date={date} days={fields.allDayDays} todayDate={todayDate} onDays={(allDayDays) => onChangeFields({ allDayDays })} />
+      ) : (
       <>
       <div className="px-tb-times">
         <label className="px-tb-time-field">
@@ -452,13 +551,15 @@ export function TimeblockCreateCard({
 
 export interface TimeblockEditCardProps {
   block: AgendaBlock;
+  /** Marked in the all-day item's calendar. */
+  todayDate: string;
   allTasks: readonly AgendaTask[];
   commands: PrismsCommands;
   dateOf: (instant: Instant) => string;
   minutesOf: (instant: Instant) => number;
   toIso: (date: string, minutesFromMidnight: number) => string;
-  /** A date's whole day as an all-day item's span: its local midnight → the next one. */
-  dayBounds: (date: string) => { startsAt: string; endsAt: string };
+  /** An all-day item's span: `date`'s local midnight → the one `days` later. */
+  dayBounds: (date: string, days: number) => { startsAt: string; endsAt: string };
   onOpenTask: (taskId: string) => void;
   onClose: () => void;
   /** Unschedule / Delete, when the screen does it itself (the Agenda: with an Undo); else the card deletes and closes. */
@@ -475,6 +576,7 @@ export interface TimeblockEditCardProps {
  */
 export function TimeblockEditCard({
   block,
+  todayDate,
   allTasks,
   commands,
   dateOf,
@@ -540,6 +642,14 @@ export function TimeblockEditCard({
     void commands.moveBlock(block.id, toIso(date, nextStart), toIso(date, nextEnd));
   };
 
+  /** How many days an all-day item runs over. */
+  const days = allDayLength(block.startsAt, block.endsAt);
+  const applyDays = (first: string, count: number) => {
+    if (timesFixed) return;
+    const { startsAt, endsAt } = dayBounds(first, count);
+    void commands.moveBlock(block.id, startsAt, endsAt, true);
+  };
+
   /**
    * All day on: the item moves to its day's header lane. Off: it takes a
    * morning slot as long as the task's estimate (an hour without one), to be
@@ -553,8 +663,7 @@ export function TimeblockEditCard({
       const end = Math.min(24 * 60 - 1, start + (estimate && estimate > 0 ? estimate : 60));
       void commands.moveBlock(block.id, toIso(date, start), toIso(date, end), false);
     } else {
-      const { startsAt, endsAt } = dayBounds(date);
-      void commands.moveBlock(block.id, startsAt, endsAt, true);
+      applyDays(date, 1);
     }
   };
 
@@ -705,7 +814,10 @@ export function TimeblockEditCard({
       )}
 
       {block.allDay ? (
-        <div className="px-tb-hint" data-testid="tb-allday-meta">All day · {fmtDayHeading(date)}</div>
+        <>
+          <AllDaySpan key={block.id} date={date} days={days} todayDate={todayDate} disabled={timesFixed} onDays={(n) => applyDays(date, n)} />
+          {block.anchored && <div className="px-tb-hint">Its days are locked. Unlock above to change them.</div>}
+        </>
       ) : (
       <>
       <div className="px-tb-times">

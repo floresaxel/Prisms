@@ -38,6 +38,7 @@ export * from './time/rng';
 export * from './time/duration';
 export * from './time/hlc';
 export * from './time/bucket';
+export * from './time/all-day';
 export * from './graph/tree';
 export * from './graph/order';
 export * from './graph/hierarchy';

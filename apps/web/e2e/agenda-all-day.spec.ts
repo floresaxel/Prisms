@@ -3,11 +3,12 @@
  * scheduled for that whole day (its local midnight → the next), shown in the
  * header's all-day lane, never on the hour grid. It can be carried back into
  * the hours, a timed block can be carried up into the lane, and the cards'
- * "All day" toggle does the same. Requires the live stack.
+ * "All day" toggle does the same. An item may run over several days: one bar
+ * across them, set from its card or by dragging its right end. Requires the live stack.
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import postgres from 'postgres';
 
 import { clickGrid, nextWeek, openToSchedule, showHour, showNextWeek } from './util/agenda';
@@ -97,7 +98,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await lane1.locator('.px-cal-allday-item', { hasText: 'Whole Day Task' }).click();
     const card = page.getByTestId('timeblock-card');
     await expect(card).toBeVisible();
-    await expect(card.getByTestId('tb-allday-meta')).toContainText('All day');
+    await expect(card.getByTestId('tb-toggle-allday')).toHaveAttribute('aria-pressed', 'true');
     await expect(card.getByTestId('tb-start')).toHaveCount(0);
     await expect(card.getByTestId('tb-toggle-allday')).toHaveAttribute('aria-pressed', 'true');
 
@@ -168,6 +169,101 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     await expect(page.getByTestId('allday-2').locator('.px-cal-allday-item', { hasText: 'Offsite' })).toBeVisible();
     await expect(page.locator('.px-cal-block', { hasText: 'Whole Day Task' })).toBeVisible();
     await expect(page.locator('.px-cal-block', { hasText: 'Timed Task' })).toHaveCount(0);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+});
+
+/** Pick an all-day item's last day on its card's calendar, which opens on the month it ends in now. */
+async function pickUntil(card: Locator, day: string): Promise<void> {
+  await card.getByTestId('tb-days').click();
+  const cal = card.getByTestId('tb-range-cal');
+  const cell = cal.locator(`[data-day="${day}"]`);
+  if ((await cell.count()) === 0) await cal.getByRole('button', { name: 'Next month' }).click();
+  await cell.click();
+  await expect(cal).toHaveCount(0);
+  await expect(card.getByTestId('tb-until')).toContainText(String(Number(day.slice(8))));
+}
+
+test('agenda: an all-day item runs over several days, as one bar across them', async ({ page }) => {
+  const sql = postgres(DB_URL);
+  try {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Register' }).click();
+    await page.locator('input[autocomplete="name"]').fill('Many Days');
+    const email = `e2e-many-days-${Date.now()}@prisms.test`;
+    await page.getByTestId('email').fill(email);
+    await page.getByTestId('password').fill('e2e-password-123');
+    await page.getByTestId('submit').click();
+    await expect(page.getByTestId('sync-state')).toBeVisible();
+    await goto(page, 'agenda');
+    const week = await showNextWeek(page, TZ);
+
+    /** The dates it is stored as, New York time: its first day, and the midnight it ends at. */
+    const stored = async () =>
+      (
+        await sql<{ span: string }[]>`
+          SELECT to_char(starts_at AT TIME ZONE ${TZ}, 'YYYY-MM-DD HH24:MI') || ' > ' || to_char(ends_at AT TIME ZONE ${TZ}, 'YYYY-MM-DD HH24:MI') AS span
+          FROM schedule_blocks WHERE title = 'Sanse' AND all_day AND deleted_at IS NULL
+            AND user_id::text = (SELECT id FROM "user" WHERE email = ${email})`
+      ).map((r) => r.span);
+    const through = (first: number, after: number) => [`${week[first]} 00:00 > ${week[after]} 00:00`];
+    /** Which columns hold a piece of it. */
+    const cols = () =>
+      page.evaluate(() => [0, 1, 2, 3, 4, 5, 6].filter((i) => [...document.querySelectorAll(`[data-testid="allday-${i}"] .px-cal-allday-item`)].some((e) => e.textContent?.includes('Sanse'))));
+
+    // 1. named on Tuesday, for three days: the bar runs on as the card is set, and the card leaves it in view
+    const lane = (await page.getByTestId('allday-1').boundingBox())!;
+    await page.mouse.click(lane.x + lane.width / 2, lane.y + lane.height / 2);
+    const card = page.getByTestId('timeblock-create-card');
+    await card.getByTestId('tb-toggle-task').click();
+    await page.getByTestId('slot-draft-title').fill('Sanse');
+    await card.getByTestId('tb-color-teal').click();
+    await pickUntil(card, week[3]!);
+    expect(await cols()).toEqual([1, 2, 3]);
+    expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(lane.y + lane.height);
+    await card.getByTestId('tb-save').click();
+    await expect.poll(cols).toEqual([1, 2, 3]);
+    await expect.poll(stored, { timeout: 30_000 }).toEqual(through(1, 4));
+
+    // 2. the pieces meet: every one draws the same bar in the same place
+    const pieces = page.locator('.px-cal-days--head .px-cal-allday-item', { hasText: 'Sanse' });
+    const boxes = await pieces.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.right, r.top]));
+    for (const b of boxes) for (const i of [0, 1, 2]) expect(Math.abs(b[i]! - boxes[0]![i]!)).toBeLessThan(1);
+
+    // 3. its right end dragged to Saturday
+    const grip = page.locator('.px-cal-days--head .px-cal-allday-grip').last();
+    const g = (await grip.boundingBox())!;
+    const sat = (await page.getByTestId('allday-5').boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sat.x + sat.width / 2, g.y + 60, { steps: 6 });
+    await expect.poll(cols).toEqual([1, 2, 3, 4, 5]);
+    await page.mouse.up();
+    await expect.poll(stored, { timeout: 30_000 }).toEqual(through(1, 6));
+
+    // 4. carried a day earlier by its middle: as long as it was
+    const wed = (await page.getByTestId('allday-2').boundingBox())!;
+    await page.mouse.move(wed.x + wed.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await expect(page.locator('.px-cal-drop').first()).toBeVisible({ timeout: 5000 });
+    await page.getByTestId('day-head-1').hover();
+    await page.mouse.up();
+    await expect.poll(cols).toEqual([0, 1, 2, 3, 4]);
+    await expect.poll(stored, { timeout: 30_000 }).toEqual(through(0, 5));
+
+    // 5. its card shortens it, and what synced back says the same after a reload
+    await page.locator('.px-cal-days--head .px-cal-allday-item', { hasText: 'Sanse' }).first().click({ position: { x: 20, y: 6 } });
+    const placed = page.getByTestId('timeblock-card');
+    await expect(placed.getByTestId('tb-color-teal')).toHaveAttribute('aria-checked', 'true');
+    await placed.getByTestId('tb-color-rose').click();
+    await pickUntil(placed, week[1]!);
+    await expect.poll(cols).toEqual([0, 1]);
+    await expect.poll(stored, { timeout: 30_000 }).toEqual(through(0, 2));
+    await page.reload();
+    await showNextWeek(page, TZ);
+    await expect.poll(cols, { timeout: 30_000 }).toEqual([0, 1]);
+    await expect(pieces.first()).toHaveCSS('background-color', 'rgb(225, 29, 72)'); // rose
   } finally {
     await sql.end({ timeout: 5 });
   }

@@ -954,4 +954,11 @@ describe('unified timeblocks & breaks in day log', () => {
     expect(renderDayLogMarkdown(log, { timezone: NY })).toContain('- All day Conference');
     expect(computeDayLog({ date: '2026-05-07', nodes: [], blocks: [allDay], ...settings })?.scheduled ?? []).toHaveLength(0);
   });
+
+  it('files an all-day item under every day it runs over', () => {
+    const trip = makeBlock({ id: idOf(9004), task_id: null, block_kind: 'timeblock', title: 'Trip', starts_at: '2026-05-08T04:00:00.000Z', ends_at: '2026-05-11T04:00:00.000Z', all_day: true });
+    const on = (date: string) => (computeDayLog({ date, nodes: [], blocks: [trip], ...settings })?.scheduled ?? []).map((s) => s.title);
+    expect(['2026-05-07', '2026-05-08', '2026-05-09', '2026-05-10', '2026-05-11'].map(on)).toEqual([[], ['Trip'], ['Trip'], ['Trip'], []]);
+    expect([...computeDayLogsByDate({ nodes: [], blocks: [trip] }, settings).keys()].sort()).toEqual(['2026-05-08', '2026-05-09', '2026-05-10']);
+  });
 });

@@ -1,9 +1,9 @@
 /** The agenda by day: its blocks, what they are coloured, and how full each day is. */
 import { useMemo } from 'react';
 
-import type { Node, TreeIndex } from '@prisms/core';
+import { allDayDates, type Node, type TreeIndex } from '@prisms/core';
 import { useAgenda, type Agenda, type AgendaBlock, type AgendaEntry } from '@prisms/ui';
-import { agendaHexOf } from '@prisms/ui/model/agenda-color';
+import { agendaHexOf, blockHexOf } from '@prisms/ui/model/agenda-color';
 import { dayBounds, dayLoad, type DayLoad } from '@prisms/ui/model/agenda-days';
 import { useClockFormatPref, type ClockFormat } from '@prisms/ui/model/clock-format';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
@@ -14,9 +14,9 @@ import { dateOf } from './time';
 /** What a task under no vision wears (the web's gray for it). */
 export const NO_VISION = '#8a94a6';
 
-/** The colour of a block: the one picked for its task, else its vision's. Null for blocked time and breaks. */
+/** The colour of a block: the one picked for its task, else its vision's; an event's own. Null for an event without one, and for breaks. */
 export function blockHex(tree: TreeIndex, b: AgendaBlock): string | null {
-  if (b.blockKind !== 'task' || b.taskId === null) return null;
+  if (b.blockKind !== 'task' || b.taskId === null) return blockHexOf(b);
   return agendaHexOf(tree.byId.get(b.taskId)) ?? (b.justified ? projectVisionHex(tree, b.taskId) : null) ?? NO_VISION;
 }
 
@@ -40,16 +40,19 @@ export interface AgendaDays {
   taskOf: (b: AgendaBlock) => Node | null;
 }
 
-function group<T>(items: readonly T[], keyOf: (t: T) => string): Map<string, T[]> {
+function groupAll<T>(items: readonly T[], keysOf: (t: T) => readonly string[]): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const x of items) {
-    const key = keyOf(x);
-    const list = out.get(key);
-    if (list) list.push(x);
-    else out.set(key, [x]);
+    for (const key of keysOf(x)) {
+      const list = out.get(key);
+      if (list) list.push(x);
+      else out.set(key, [x]);
+    }
   }
   return out;
 }
+
+const group = <T,>(items: readonly T[], keyOf: (t: T) => string): Map<string, T[]> => groupAll(items, (x) => [keyOf(x)]);
 
 export function useAgendaDays(): AgendaDays {
   const { now, facts, tree } = useTaskFacts();
@@ -65,9 +68,10 @@ export function useAgendaDays(): AgendaDays {
         live.filter((b) => !b.allDay),
         (b) => dateOf(b.startsAt, tz),
       ),
-      allDay: group(
+      // on every day it runs over
+      allDay: groupAll(
         live.filter((b) => b.allDay),
-        (b) => dateOf(b.startsAt, tz),
+        (b) => allDayDates(b.startsAt, b.endsAt, tz),
       ),
       logged: group(entries, (e) => dateOf(e.startsAt, tz)),
     };

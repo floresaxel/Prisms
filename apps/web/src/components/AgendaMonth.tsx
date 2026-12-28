@@ -5,7 +5,8 @@
  * Each day is tinted by how full it is (its planned work against its hours) and
  * underlined amber when it runs over; a day off is hatched. A day lists its
  * items — all-day first, then by time — as many as fit, then "N more", which
- * opens the whole day's list over the cell.
+ * opens the whole day's list over the cell. An all-day item over several days is
+ * one bar across them, in the same line of each.
  *
  * A click picks the day (the rail beside the sheet shows it); a double-click
  * opens it on its own. Anything carried onto a day lands there: a task in the
@@ -16,7 +17,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { fmtDuration, MONTHS_SHORT, type DayLoad } from '../agenda-days';
+import { allDayRun, daySpanText, fmtDuration, MONTHS_SHORT, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { weekNumberOf, type WeekFormat } from '../week-format';
 import { LoadPentagon, loadText } from './AgendaRail';
 import { RunningDot } from './RunningDot';
@@ -74,8 +75,19 @@ function useItemsFit(grid: RefObject<HTMLDivElement | null>, deps: unknown): num
 }
 
 export interface MonthDay {
-  allDay: readonly AgendaBlock[];
+  /** By row (agenda-days.ts allDayRows): null where a row is empty on this day. */
+  allDay: readonly (AllDaySlot | null)[];
   timed: readonly AgendaBlock[];
+}
+
+/**
+ * A cell's lines, in order: its all-day items each in its own row, its timed
+ * ones in the rows left free between them, then the rest.
+ */
+function cellLines({ allDay, timed }: MonthDay): (AllDaySlot | AgendaBlock | null)[] {
+  const rest = [...timed];
+  const lines = allDay.map((s) => s ?? rest.shift() ?? null);
+  return [...lines, ...rest];
 }
 
 export const AgendaMonth = memo(function AgendaMonth({
@@ -130,7 +142,8 @@ export const AgendaMonth = memo(function AgendaMonth({
   onSelectDay: (date: string) => void;
   onOpenDay: (date: string) => void;
   onDropDay: (date: string) => void;
-  onPressBlock: (b: AgendaBlock, e: ReactMouseEvent) => void;
+  /** `date`: the day of it that was pressed. */
+  onPressBlock: (b: AgendaBlock, e: ReactMouseEvent, date: string) => void;
   onClickBlock: (b: AgendaBlock) => void;
 }) {
   const root = useRef<HTMLDivElement | null>(null);
@@ -159,14 +172,15 @@ export const AgendaMonth = memo(function AgendaMonth({
     };
   }, [more]);
 
-  const item = (b: AgendaBlock, date: string) => {
+  /** An item's line. `slot`: an all-day item's days, for its bar and what it says on hover; `testId` when it is not the item's first piece. */
+  const item = (b: AgendaBlock, date: string, slot?: AllDaySlot, testId = `month-block-${b.id}`) => {
     const color = colorOf(b);
-    const live = date === todayDate && b.taskId !== null && running.has(b.taskId) && b.startsAt <= now && now < b.endsAt;
+    const live = (slot ? slot.first <= todayDate && todayDate <= slot.last : date === todayDate) && b.taskId !== null && running.has(b.taskId) && b.startsAt <= now && now < b.endsAt;
     const cls = [
       'px-ag-mi',
       b.allDay ? 'px-ag-mi--allday' : '',
-      // an all-day task is a solid bar in its colour
-      b.allDay && b.blockKind === 'task' ? 'px-ag-mi--fill' : '',
+      // an all-day task, or an event with a colour, is a solid bar in it
+      b.allDay && (b.blockKind === 'task' || color) ? 'px-ag-mi--fill' : '',
       `px-ag-mi--${b.blockKind}`,
       b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-mi--blocked' : '',
       b.status === 'suggested' ? 'px-ag-mi--suggested' : '',
@@ -179,14 +193,14 @@ export const AgendaMonth = memo(function AgendaMonth({
         className={cls}
         role="button"
         tabIndex={0}
-        data-testid={`month-block-${b.id}`}
+        data-testid={testId}
         data-bid={b.id}
-        title={b.allDay ? `${b.title} · all day` : `${b.title} · ${clockOf(b.startsAt)}–${clockOf(b.endsAt)}`}
+        title={b.allDay ? `${b.title} · ${slot && slot.days > 1 ? `${daySpanText(slot.first, slot.last)}, ` : ''}all day` : `${b.title} · ${clockOf(b.startsAt)}–${clockOf(b.endsAt)}`}
         style={color ? ({ '--px-vc': color } as CSSProperties) : undefined}
         onMouseDown={(e) => {
           if (e.button !== 0) return;
           e.stopPropagation();
-          onPressBlock(b, e);
+          onPressBlock(b, e, date);
         }}
         onClick={(e) => {
           e.stopPropagation();
@@ -205,6 +219,23 @@ export const AgendaMonth = memo(function AgendaMonth({
           <RunningDot running={live} />
           {b.title}
         </span>
+      </div>
+    );
+  };
+
+  /**
+   * An all-day item in a cell: that day's piece of a bar drawn across every day
+   * of the week it runs over (theme.css `.px-run`).
+   */
+  const bar = (slot: AllDaySlot, date: string, week: readonly string[]) => {
+    const run = allDayRun(slot, date, week);
+    return (
+      <div
+        key={slot.block.id}
+        className={`px-run${run.before ? ' px-run--before' : ''}${run.after ? ' px-run--after' : ''}`}
+        style={{ '--px-at': run.at, '--px-of': run.of } as CSSProperties}
+      >
+        {item(slot.block, date, slot, run.at === 0 && !run.before ? undefined : `month-block-${slot.block.id}-${date}`)}
       </div>
     );
   };
@@ -252,13 +283,12 @@ export const AgendaMonth = memo(function AgendaMonth({
           <div key={wk[0]} className="px-ag-mo-row">
             {weekCell(wk)}
             {wk.map((date) => {
-              const { allDay, timed } = dayOf(date);
-              const all = [...allDay, ...timed];
+              const all = cellLines(dayOf(date));
               const load = loadOf(date);
               const heat = load.off ? 0 : Math.round(Math.min(1, load.ratio) * 10);
               const out = date.slice(0, 7) !== month;
               const shown = all.length > fit ? all.slice(0, Math.max(0, fit - 1)) : all;
-              const hidden = all.length - shown.length;
+              const hidden = all.slice(shown.length).filter((x) => x !== null).length;
               const cls = [
                 'px-ag-mc',
                 out ? 'px-ag-mc--out' : '',
@@ -298,7 +328,7 @@ export const AgendaMonth = memo(function AgendaMonth({
                     {(load.planned > 0 || load.off) && <LoadPentagon load={load} size={13} />}
                   </div>
                   <div className="px-ag-mc-items">
-                    {shown.map((b) => item(b, date))}
+                    {shown.map((x, i) => (x === null ? <div key={`gap-${i}`} className="px-run" /> : 'block' in x ? bar(x, date, wk) : item(x, date)))}
                     {hidden > 0 && (
                       <button
                         type="button"
@@ -338,7 +368,8 @@ export const AgendaMonth = memo(function AgendaMonth({
               <Ic name="x" />
             </button>
           </div>
-          {[...opened.allDay, ...opened.timed].map((b) => item(b, more.date))}
+          {opened.allDay.map((s) => s && item(s.block, more.date, s))}
+          {opened.timed.map((b) => item(b, more.date))}
         </div>
       )}
     </div>

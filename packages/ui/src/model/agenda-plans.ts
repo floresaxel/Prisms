@@ -16,7 +16,7 @@
  *  - The plan a day follows is whatever the calendar says: `followed` folds the
  *    changes made there back into it, so coming back to it later finds them.
  */
-import { asEpochMillis, bucketDate, epochMillisToIso, isoToEpochMillis, type Instant, type Interval, type NamedWindow, type PlanSlot } from '@prisms/core';
+import { allDayDates, asEpochMillis, bucketDate, epochMillisToIso, isoToEpochMillis, type Instant, type Interval, type NamedWindow, type PlanSlot } from '@prisms/core';
 import type { AgendaBlock, AgendaEntry, AgendaTask } from '../index';
 
 import { dayHours, dayBounds } from './agenda-days';
@@ -141,7 +141,7 @@ export function planWorld(input: {
   const off = new Set<string>();
   for (const b of placed) {
     if (b.allDay) {
-      if (b.blockKind === 'timeblock' && b.blocksOthers) off.add(dayOfBlock(b));
+      if (b.blockKind === 'timeblock' && b.blocksOthers) for (const d of allDayDates(b.startsAt, b.endsAt, tz)) off.add(d);
     } else if (b.anchored || (b.blockKind === 'timeblock' && b.blocksOthers)) {
       fixed.push(spanOf(b));
     } else if (!isTask(b)) {

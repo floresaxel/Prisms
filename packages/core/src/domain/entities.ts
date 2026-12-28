@@ -181,6 +181,8 @@ export const scheduleBlockSchema = z.strictObject({
    * never busy time — the scheduler, clashes and time sums skip it.
    */
   all_day: z.boolean(),
+  /** The colour picked for a timeblock on the Agenda: a vision palette id, null for none (0035). */
+  color: z.string().nullable(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,

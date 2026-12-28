@@ -5,7 +5,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { Node } from '@prisms/core';
+import { allDayDates, type Node } from '@prisms/core';
 import {
   useActivityInbox,
   useAgenda,
@@ -89,7 +89,7 @@ export function MyDayPage() {
     const day = dateOf(now, tz);
     const out = new Map<string, string>();
     for (const b of [...blocks].sort((a, b) => a.startsAt - b.startsAt)) {
-      if (b.taskId === null || b.status !== 'committed' || b.superseded || b.endsAt <= now || dateOf(b.startsAt, tz) !== day || out.has(b.taskId)) continue;
+      if (b.taskId === null || b.status !== 'committed' || b.superseded || b.endsAt <= now || !(b.allDay ? allDayDates(b.startsAt, b.endsAt, tz).includes(day) : dateOf(b.startsAt, tz) === day) || out.has(b.taskId)) continue;
       out.set(b.taskId, b.allDay ? 'today' : shortClock(b.startsAt, tz, format));
     }
     return out;

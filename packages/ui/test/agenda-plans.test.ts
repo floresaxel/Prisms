@@ -111,6 +111,13 @@ describe('the week as it is', () => {
   });
 });
 
+describe('days off', () => {
+  it('a blocking all-day timeblock takes every day it runs over', () => {
+    const off = block('trip', null, THU, '0:00', '0:00', { allDay: true, blocksOthers: true, endsAt: at(SAT, '24:00') });
+    expect([...world([off], OPEN).off]).toEqual([THU, FRI, SAT]);
+  });
+});
+
 describe('what using a plan would do', () => {
   it('keeps a time still ahead, and moves a time that has passed to the next free one', () => {
     const w = world(BASE, OPEN);

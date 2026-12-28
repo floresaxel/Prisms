@@ -14,9 +14,10 @@
  */
 import { memo, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 
+import { daysBetween } from '@prisms/core';
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { fmtDuration, weekdayLongOf, MONTHS, type DayLoad } from '../agenda-days';
+import { fmtDuration, weekdayLongOf, MONTHS, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { fmtGridClock } from '../agenda-snap';
 import type { ClockFormat } from '../clock-format';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, roundedPentagonPath } from './pentagon';
@@ -135,8 +136,8 @@ export const AgendaRail = memo(function AgendaRail({
   load: DayLoad;
   /** The day's timed blocks, by start. */
   timed: readonly AgendaBlock[];
-  /** The day's all-day items. */
-  allDay: readonly AgendaBlock[];
+  /** The day's all-day items, those that began on an earlier day too. */
+  allDay: readonly AllDaySlot[];
   /** The day's free gaps (from now on, on today). */
   gaps: readonly RailGap[];
   /** The gap being filled, by its start, if it is on this day. */
@@ -169,7 +170,8 @@ export const AgendaRail = memo(function AgendaRail({
   const nowRow = isToday;
   type Row = { at: number; key: string; node: ReactNode };
   const rows: Row[] = [];
-  for (const b of allDay) {
+  for (const { block: b, first, days } of allDay) {
+    const what = b.blockKind === 'timeblock' && b.blocksOthers ? 'Blocked off' : (projectOf(b.taskId) ?? 'All day');
     rows.push({
       at: -1,
       key: b.id,
@@ -177,7 +179,7 @@ export const AgendaRail = memo(function AgendaRail({
         <RailBlockRow
           b={b}
           time={tr('all day')}
-          sub={b.blockKind === 'timeblock' && b.blocksOthers ? 'Blocked off' : (projectOf(b.taskId) ?? 'All day')}
+          sub={days > 1 ? `${what} · day ${daysBetween(first, date) + 1} of ${days}` : what}
           color={colorOf(b)}
           past={false}
           live={false}

@@ -1099,3 +1099,121 @@ describe('timeblocks, optional blocking, blocked-off time, and breaks', () => {
     expect(screen.queryByTestId('tb-dur-15')).toBeNull();
   });
 });
+
+describe('an all-day item over several days', () => {
+  const DAYS = Array.from({ length: 7 }, (_, i) => `2026-05-${String(4 + i).padStart(2, '0')}`);
+  /** Tuesday 5 through Thursday 7. */
+  const TRIP: AgendaBlock = { ...block('trip', null, 'Trip', DAYS[1]!, 0, 0), allDay: true, startsAt: at(DAYS[1]!, 0), endsAt: at(DAYS[4]!, 0) };
+  const pieces = () => DAYS.map((_, i) => !!screen.getByTestId(`allday-${i}`).querySelector('[data-bid="trip"]'));
+  /** jsdom lays nothing out: give each day's column 100px of the header. */
+  const layHeader = () =>
+    document.querySelectorAll<HTMLElement>('.px-cal-days--head [data-drop-day]').forEach((c, i) => {
+      c.getBoundingClientRect = () => ({ left: i * 100, right: (i + 1) * 100, top: 0, bottom: 40, width: 100, height: 40, x: i * 100, y: 0, toJSON: () => ({}) }) as DOMRect;
+    });
+
+  beforeEach(() => {
+    extraBlocks = [TRIP];
+  });
+  afterEach(() => {
+    extraBlocks = [];
+  });
+
+  it('is one bar across its days, and on none of the others', () => {
+    mount();
+    expect(pieces()).toEqual([false, true, true, true, false, false, false]);
+    const bar = screen.getByTestId('allday-block-trip');
+    expect(bar.title).toBe('Trip · Tue 5 – Thu 7, all day');
+    expect(bar.parentElement!.style.getPropertyValue('--px-of')).toBe('3');
+    expect(screen.getByTestId(`allday-block-trip-${DAYS[3]}`).parentElement!.style.getPropertyValue('--px-at')).toBe('2');
+  });
+
+  const cell = (day: string) => screen.getByTestId('tb-range-cal').querySelector<HTMLButtonElement>(`[data-day="${day}"]`)!;
+  /** Pick its last day on the card's calendar. */
+  const until = (day: string) => {
+    fireEvent.click(screen.getByTestId('tb-days'));
+    fireEvent.click(cell(day));
+  };
+
+  it('is drafted for as many days as the card says', async () => {
+    extraBlocks = [];
+    mount();
+    fireEvent.click(screen.getByTestId('allday-3'));
+    fireEvent.click(screen.getByTestId('tb-toggle-task'));
+    fireEvent.change(screen.getByTestId('slot-draft-title'), { target: { value: 'Sanse' } });
+    fireEvent.click(screen.getByTestId('tb-color-teal'));
+    expect(screen.getByTestId('allday-draft').style.getPropertyValue('--px-vc')).not.toBe('');
+    until(DAYS[4]!);
+    expect(screen.queryByTestId('tb-range-cal')).toBeNull(); // picked: the calendar closes
+    until(DAYS[5]!);
+    expect(screen.getByTestId(`allday-draft-${DAYS[5]}`)).toBeTruthy(); // the bar runs on as it is set
+    fireEvent.click(screen.getByTestId('tb-days'));
+    expect(cell(DAYS[1]!).disabled).toBe(true); // before it starts
+    fireEvent.pointerEnter(cell(DAYS[6]!)); // pointed at, not picked
+    expect(screen.getByTestId('tb-days').textContent).toContain('4 days');
+    fireEvent.keyDown(cell(DAYS[6]!), { key: 'Escape' }); // closes the calendar, not the card
+    expect(screen.queryByTestId('tb-range-cal')).toBeNull();
+    expect(screen.getByTestId('tb-days').textContent).toContain('3 days');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('tb-save'));
+    });
+    expect(command('createBlock')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sanse', color: 'teal', startsAt: `${DAYS[3]}T00:00:00.000Z`, endsAt: `${DAYS[6]}T00:00:00.000Z`, allDay: true }));
+  });
+
+  it('its card gives it a colour, and takes it off again', async () => {
+    extraBlocks = [{ ...TRIP, color: 'rose' }];
+    mount();
+    expect(screen.getByTestId('allday-block-trip').className).toContain('px-cal-allday-item--fill');
+    await act(async () => clickOn(screen.getByTestId('allday-block-trip')));
+    expect(screen.getByTestId('tb-color-rose').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('tb-color-sky'));
+    expect(command('updateBlock')).toHaveBeenLastCalledWith({ id: 'trip', color: 'sky' });
+    fireEvent.click(screen.getByTestId('tb-color-auto'));
+    expect(command('updateBlock')).toHaveBeenLastCalledWith({ id: 'trip', color: null });
+  });
+
+  it('its card shows its first day and changes its last', async () => {
+    mount();
+    await act(async () => clickOn(screen.getByTestId('allday-block-trip')));
+    expect(screen.getByTestId('tb-days').textContent).toContain('3 days');
+    until(DAYS[5]!);
+    expect(command('moveBlock')).toHaveBeenLastCalledWith('trip', `${DAYS[1]}T00:00:00.000Z`, `${DAYS[6]}T00:00:00.000Z`, true);
+    until(DAYS[1]!);
+    expect(command('moveBlock')).toHaveBeenLastCalledWith('trip', `${DAYS[1]}T00:00:00.000Z`, `${DAYS[2]}T00:00:00.000Z`, true);
+  });
+
+  it('stretches by its right end, never shorter than a day, and opens nothing', async () => {
+    mount();
+    layHeader();
+    const grip = screen.getByTestId('allday-grip-trip');
+    fireEvent.mouseDown(grip, { button: 0, clientX: 395 });
+    fireEvent.mouseMove(window, { clientX: 550 });
+    expect(pieces()).toEqual([false, true, true, true, true, true, false]);
+    fireEvent.mouseMove(window, { clientX: 20 });
+    expect(pieces()).toEqual([false, true, false, false, false, false, false]);
+    fireEvent.mouseMove(window, { clientX: 550 });
+    await act(async () => {
+      fireEvent.mouseUp(window, { clientX: 550 });
+    });
+    expect(command('moveBlock')).toHaveBeenCalledTimes(1);
+    expect(command('moveBlock')).toHaveBeenCalledWith('trip', `${DAYS[1]}T00:00:00.000Z`, `${DAYS[6]}T00:00:00.000Z`, true);
+    fireEvent.click(screen.getByTestId('allday-block-trip'));
+    expect(screen.queryByTestId('timeblock-card')).toBeNull();
+  });
+
+  it('carried to another day keeps its length, held by the day it was picked up on', async () => {
+    mount();
+    pickUp(screen.getByTestId(`allday-block-trip-${DAYS[2]}`), { clientX: 250, clientY: 20 }); // its second day
+    await act(async () => {
+      fireEvent.mouseUp(screen.getByTestId('day-head-4'));
+    });
+    expect(command('moveBlock')).toHaveBeenCalledWith('trip', `${DAYS[3]}T00:00:00.000Z`, `${DAYS[6]}T00:00:00.000Z`, true);
+  });
+
+  it('is one bar in the month too', async () => {
+    storage.setItem('prisms.agenda.view', 'month');
+    mount();
+    const inCell = (date: string) => !!screen.getByTestId(`month-day-${date}`).querySelector('[data-bid="trip"]');
+    expect(DAYS.map(inCell)).toEqual([false, true, true, true, false, false, false]);
+    expect(screen.getByTestId('month-block-trip').title).toBe('Trip · Tue 5 – Thu 7, all day');
+  });
+});

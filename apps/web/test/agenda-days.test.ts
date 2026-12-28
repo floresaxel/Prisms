@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { asEpochMillis, localInstant, type NamedWindow } from '@prisms/core';
 import type { AgendaBlock } from '@prisms/ui';
 
-import { addMonths, dayLoad, firstFreeStart, fmtDuration, freeGaps, monthWeeks, weekdayLabels, weekStartOf } from '../src/agenda-days';
+import { addMonths, allDayRows, allDayRun, dayLoad, daySpanText, freeAllDayRow, firstFreeStart, fmtDuration, freeGaps, monthWeeks, weekdayLabels, weekStartOf } from '../src/agenda-days';
 
 const TZ = 'UTC';
 const DAY = '2026-12-17'; // a Thursday
@@ -133,5 +133,44 @@ describe('weeks and months', () => {
     expect(fmtDuration(45)).toBe('45m');
     expect(fmtDuration(90)).toBe('1h 30m');
     expect(fmtDuration(120)).toBe('2h');
+  });
+});
+
+describe('all-day items over several days', () => {
+  /** An all-day item from `first` through `last`. */
+  const allDay = (id: string, first: string, last: string) =>
+    block(id, [0, 0], [24, 0], { allDay: true, startsAt: localInstant(first, 0, TZ), endsAt: localInstant(last, 24, TZ) });
+  const names = (rows: ReturnType<typeof allDayRows>, date: string) => (rows.get(date) ?? []).map((s) => s?.block.id ?? null);
+
+  it('keep one row on every day they run over; the days between hold their place', () => {
+    const rows = allDayRows([allDay('solo', '2026-12-15', '2026-12-15'), allDay('trip', '2026-12-14', '2026-12-16'), allDay('visit', '2026-12-15', '2026-12-17'), allDay('late', '2026-12-17', '2026-12-17')], TZ);
+    expect(names(rows, '2026-12-13')).toEqual([]);
+    expect(names(rows, '2026-12-14')).toEqual(['trip']);
+    expect(names(rows, '2026-12-15')).toEqual(['trip', 'visit', 'solo']); // the longer of two starting together is on top
+    expect(names(rows, '2026-12-16')).toEqual(['trip', 'visit']);
+    expect(names(rows, '2026-12-17')).toEqual(['late', 'visit']); // trip's row is free again
+    expect(names(allDayRows([allDay('b', '2026-12-14', '2026-12-14'), allDay('a', '2026-12-14', '2026-12-15'), allDay('c', '2026-12-15', '2026-12-16'), allDay('d', '2026-12-14', '2026-12-14')], TZ), '2026-12-16')).toEqual([null, 'c']);
+  });
+
+  it('are packed for the days shown: one carrying on from before starts at the top', () => {
+    const items = [allDay('trip', '2026-12-14', '2026-12-18'), allDay('visit', '2026-12-16', '2026-12-22')];
+    expect(names(allDayRows(items, TZ), '2026-12-21')).toEqual([null, 'visit']);
+    const next = allDayRows(items, TZ, ['2026-12-21', '2026-12-22', '2026-12-23']);
+    expect([...next.keys()]).toEqual(['2026-12-21', '2026-12-22']);
+    expect(names(next, '2026-12-21')).toEqual(['visit']);
+  });
+
+  it('a new one takes the first row free on all its days', () => {
+    const rows = allDayRows([allDay('trip', '2026-12-15', '2026-12-16')], TZ);
+    expect(freeAllDayRow(rows, ['2026-12-14'])).toBe(0);
+    expect(freeAllDayRow(rows, ['2026-12-14', '2026-12-15'])).toBe(1);
+  });
+
+  it('draw as a stretch of the days shown, saying whether they go on past either end', () => {
+    const week = Array.from({ length: 7 }, (_, i) => `2026-12-${14 + i}`);
+    expect(allDayRun({ first: '2026-12-15', last: '2026-12-17' }, '2026-12-16', week)).toEqual({ at: 1, of: 3, before: false, after: false });
+    expect(allDayRun({ first: '2026-12-12', last: '2026-12-15' }, '2026-12-14', week)).toEqual({ at: 0, of: 2, before: true, after: false });
+    expect(allDayRun({ first: '2026-12-19', last: '2026-12-23' }, '2026-12-20', week)).toEqual({ at: 1, of: 2, before: false, after: true });
+    expect([daySpanText('2026-12-17', '2026-12-17'), daySpanText('2026-12-17', '2026-12-19')]).toEqual(['Thu 17', 'Thu 17 – Sat 19']);
   });
 });

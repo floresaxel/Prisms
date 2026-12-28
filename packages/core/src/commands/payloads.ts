@@ -152,6 +152,9 @@ export const edgeDeleteSchema = idOnly;
 const blockNoteSchema = z.string().max(10_000);
 const blockTitleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
 
+/** A colour from the vision palette, by its id (null: none). */
+const blockColorSchema = z.string().regex(/^[a-z][a-z-]{0,23}$/).nullable();
+
 export const blockCreateSchema = z
   .strictObject({
     id: uuidSchema,
@@ -165,6 +168,7 @@ export const blockCreateSchema = z
     blocks_others: z.boolean().optional(),
     planned_minutes: z.number().int().min(1).max(240).nullable().optional(),
     all_day: z.boolean().optional(),
+    color: blockColorSchema.optional(),
   })
   .superRefine((data, ctx) => {
     const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
@@ -218,6 +222,7 @@ export const blockUpdateSchema = z
     starts_at: isoDateTimeSchema.optional(),
     ends_at: isoDateTimeSchema.optional(),
     anchor_type: anchorTypeSchema.optional(),
+    color: blockColorSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.block_kind === 'task' && data.task_id === null) {
