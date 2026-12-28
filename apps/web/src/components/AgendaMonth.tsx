@@ -100,6 +100,8 @@ export const AgendaMonth = memo(function AgendaMonth({
   selectedBlockId,
   dragActive,
   slide,
+  turn,
+  strip,
   running,
   now,
   dayOf,
@@ -125,6 +127,10 @@ export const AgendaMonth = memo(function AgendaMonth({
   dragActive: boolean;
   /** The way the last page turn went, for the slide in. */
   slide: 'next' | 'prev' | null;
+  /** Counts the page turns that slide in: each one's rows are new. */
+  turn: number;
+  /** While the month is being scrolled: its weeks with the months either side of it (agenda-pan.ts), else null. */
+  strip: readonly (readonly string[])[] | null;
   running: ReadonlySet<string>;
   now: number;
   dayOf: (date: string) => MonthDay;
@@ -143,11 +149,12 @@ export const AgendaMonth = memo(function AgendaMonth({
   const root = useRef<HTMLDivElement | null>(null);
   const grid = useRef<HTMLDivElement | null>(null);
   const height = useFitHeight(root);
-  const fit = useItemsFit(grid, `${height}|${weeks.length}`);
+  const drawn = strip ?? weeks;
+  const fit = useItemsFit(grid, `${height}|${weeks.length}|${drawn[0]?.[0]}`);
   const [more, setMore] = useState<{ date: string; left: number; top: number; width: number } | null>(null);
 
-  // the opened day closes on a press elsewhere, on Escape, and when the month changes
-  useEffect(() => setMore(null), [month]);
+  // the opened day closes on a press elsewhere, on Escape, and when the month changes or is scrolled
+  useEffect(() => setMore(null), [month, strip !== null]);
   useEffect(() => {
     if (!more) return undefined;
     const onDown = (e: MouseEvent) => {
@@ -268,11 +275,11 @@ export const AgendaMonth = memo(function AgendaMonth({
       </div>
       <div
         ref={grid}
-        key={month}
-        className={`px-ag-mo-rows${slide ? ` px-ag-mo-rows--${slide}` : ''}`}
+        key={turn}
+        className={`px-ag-mo-rows${slide ? ` px-ag-mo-rows--${slide}` : ''}${strip ? ' px-ag-mo-rows--pan' : ''}`}
         style={{ '--px-rows': weeks.length } as CSSProperties}
       >
-        {weeks.map((wk) => (
+        {drawn.map((wk) => (
           <div key={wk[0]} className="px-ag-mo-row">
             {weekCell(wk)}
             {wk.map((date) => {

@@ -88,7 +88,7 @@ function AllDaySpan({ date, days, disabled, onDays, onStart }: { date: string; d
           </label>
         )}
         <label className="px-tb-time-field">
-          <span className="px-tb-lbl">Last day</span>
+          <span className="px-tb-lbl">Until</span>
           <DayInput testId="tb-last-day" value={addDays(date, days - 1)} min={date} max={addDays(date, MAX_ALL_DAY_DAYS - 1)} disabled={disabled} onPick={(d) => onDays(daysBetween(date, d) + 1)} />
         </label>
       </div>

@@ -208,7 +208,7 @@ test('agenda: an all-day item runs over several days, as one bar across them', a
     await card.getByTestId('tb-toggle-task').click();
     await page.getByTestId('slot-draft-title').fill('Sanse');
     await card.getByTestId('tb-days-3').click();
-    await expect(card.getByTestId('tb-last-day')).toHaveValue(week[3]!);
+    await expect(card.getByLabel('Until')).toHaveValue(week[3]!);
     expect(await cols()).toEqual([1, 2, 3]);
     expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(lane.y + lane.height);
     await card.getByTestId('tb-save').click();

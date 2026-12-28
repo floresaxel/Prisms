@@ -102,6 +102,7 @@ import { useAgendaPlanner, type PlanMarks } from '../agenda-planner';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
+import { monthStrip, paintDays, paintMonth, usePagePan } from '../agenda-pan';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
 import { useClockFormatPref, type ClockFormat } from '../clock-format';
@@ -1133,6 +1134,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const calRef = useRef<HTMLDivElement | null>(null);
   const [motion, startMotion] = useCalMotion(calRef);
   const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
+  /** The month's last page turn by a button: its rows slide in (one scrolled to is already there). */
+  const [monthTurn, setMonthTurn] = useState<{ n: number; dir: 'next' | 'prev' | null }>({ n: 0, dir: null });
   /** A view to switch to once the slide to today running now has landed (see openFourDays). */
   const [viewAfterSlide, setViewAfterSlide] = useState<AgendaView | null>(null);
 
@@ -1389,6 +1392,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   const goToPage = (target: number) => {
     if (target === pageOffset) return;
+    stopPan();
     const dir = target > pageOffset ? 1 : -1;
     if (planner.look) planner.leave(); // a plan is its own week's
     setFill(null);
@@ -1401,8 +1405,48 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       startMotion(planSlide(dayRows, rowsAt(view, target, shownDays, perRow, rowCount), dir, near));
     }
     setRangeDir(dir > 0 ? 'next' : 'prev');
+    setMonthTurn((t) => ({ n: t.n + 1, dir: dir > 0 ? 'next' : 'prev' }));
     setPageOffset(target);
   };
+
+  /** The Day view's rail stays on the day it was on until a scroll through the days comes to rest. */
+  const [railHold, setRailHold] = useState<string | null>(null);
+  // Scrolling through the pages (agenda-pan.ts), days sideways and months up and down
+  const [panning, stopPan] = usePagePan(calRef, pageOffset, {
+    vertical: isMonth,
+    // not from under something carried or being named, and a plan is its own week's
+    ready: () => !motion && !drag && !resize && !sizing && !allDaySize && draftRef.current === null && !planner.open && planner.look === null,
+    pageSize: () => {
+      const box = calRef.current?.querySelector<HTMLElement>(isMonth ? '.px-ag-mo-rows' : '.px-cal-days');
+      return (isMonth ? box?.clientHeight : box?.clientWidth) ?? 0;
+    },
+    onStart: () => {
+      setMonthTurn((t) => (t.dir ? { ...t, dir: null } : t));
+      setRailHold(railDay);
+    },
+    onTurn: (by) => {
+      setFill(null);
+      setViewAfterSlide(null);
+      if (view === 'day') setSelectedDay(null);
+      setRangeDir(by > 0 ? 'next' : 'prev');
+      setPageOffset((p) => p + by);
+    },
+    paint: (at) => {
+      if (at === null) setRailHold(null);
+      if (isMonth) paintMonth(calRef.current, at, monthPan?.spans ?? null);
+      else paintDays(calRef.current, at, perRow);
+    },
+  });
+  /** The month's weeks with the months either side of it, while it is scrolled. */
+  const monthPan = useMemo(() => {
+    if (!panning || !monthFirst || !monthGrid) return null;
+    return monthStrip(monthWeeks(addMonths(monthFirst, -1), weekFormat), monthGrid, monthWeeks(addMonths(monthFirst, 1), weekFormat));
+  }, [panning, monthFirst, monthGrid, weekFormat]);
+  /** The month's all-day rows, those of the weeks scrolled in from the months beside it too. */
+  const monthAllDayRows = useMemo(
+    () => (monthPan ? new Map(monthPan.weeks.flatMap((week) => [...allDayRows(allDayItems, tz, week)])) : allDayRowsByDate),
+    [monthPan, allDayItems, tz, allDayRowsByDate],
+  );
 
   const journalRef = useRef<HTMLDivElement | null>(null);
   /** The rail's column: the rail, the To schedule button and list, and a block's card over them. */
@@ -1448,6 +1492,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const chooseView = (next: AgendaView, toPage = 0) => {
     setViewAfterSlide(null);
     if (next === view && toPage === pageOffset) return;
+    stopPan();
     if (next === 'month') planner.leave();
     setFill(null);
     const curW = viewRef.current?.clientWidth ?? 0;
@@ -1455,6 +1500,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     if (nl && !isMonth) startMotion(planSize(dayRows, rowsAt(next, toPage, nl.shownDays, nl.perRow, nl.rowCount), viewportPx));
     const apply = () => {
       setRangeDir(null);
+      setMonthTurn((t) => (t.dir ? { ...t, dir: null } : t));
       setView(next);
       setPageOffset(toPage);
     };
@@ -1479,10 +1525,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   };
 
   /** What each row renders right now: its resting days, or a motion's strip. */
-  const shownRows: string[][] = useMemo(
-    () => (motion?.kind === 'slide' ? motion.rows : motion?.kind === 'size' ? motion.rows.map((r) => r.cols.map((c) => c.date)) : dayRows),
-    [motion, dayRows],
-  );
+  const shownRows: string[][] = useMemo(() => {
+    if (motion?.kind === 'slide') return motion.rows;
+    if (motion?.kind === 'size') return motion.rows.map((r) => r.cols.map((c) => c.date));
+    if (!panning || isMonth) return dayRows;
+    const before = rowsAt(view, pageOffset - 1, shownDays, perRow, rowCount);
+    const after = rowsAt(view, pageOffset + 1, shownDays, perRow, rowCount);
+    return dayRows.map((row, r) => [...before[r]!, ...row, ...after[r]!]);
+    // (rowsAt reads today0 and weekFormat, which dayRows follows)
+  }, [motion, dayRows, panning, isMonth, view, pageOffset, shownDays, perRow, rowCount]);
+  /** The days are a strip on the move, longer than what shows of it. */
+  const stripMoving = motion?.kind === 'slide' || (panning && !isMonth && !motion);
   const dayIndex = useMemo(() => new Map(days.map((d, i) => [d, i])), [days]);
   const [visFrom, visTo] = useMemo(() => {
     let lo = days[0]!;
@@ -1500,7 +1553,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   // month day picks one. With none picked it is the Day view's day, or today —
   // independent of the browsed week.
   const todayDate = today0;
-  const railDay = selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
+  const railDay = railHold ?? selectedDay ?? (view === 'day' ? (days[0] ?? todayDate) : todayDate);
 
   /**
    * Next 4 always opens on today and the three after it, the rail back on
@@ -2685,12 +2738,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   /** A month day's items. Breaks stay off the month: they are a record of time taken, shown in the day and week only. */
   const monthDayOf = useCallback(
     (date: string): MonthDay => ({
-      allDay: allDayRowsByDate.get(date) ?? EMPTY_ROWS,
+      allDay: monthAllDayRows.get(date) ?? EMPTY_ROWS,
       timed: (blocksByDate.get(date) ?? EMPTY_BLOCKS)
         .filter((b) => !b.superseded && b.blockKind !== 'break')
         .sort((a, b) => a.startsAt - b.startsAt),
     }),
-    [allDayRowsByDate, blocksByDate],
+    [monthAllDayRows, blocksByDate],
   );
   const hasNote = useCallback((date: string) => noteByDate.has(date), [noteByDate]);
   /** A gap's Fill: the list comes up with only what fits it lit (again: stop filling). */
@@ -3076,7 +3129,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             selectedDay={selectedDay}
             selectedBlockId={selectedBlockId}
             dragActive={drag !== null}
-            slide={rangeDir}
+            slide={monthTurn.dir}
+            turn={monthTurn.n}
+            strip={monthPan?.weeks ?? null}
             running={running}
             now={now}
             dayOf={monthDayOf}
@@ -3097,11 +3152,19 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         {shownRows.map((rowDays, r) => {
         // A day of the resting page has its index; a day only passing through a
         // motion has none — it wears no test ids and takes no drop.
-        const stripStyle = { '--px-days': rowDays.length, '--px-per': motion?.kind === 'slide' ? motion.perRow : rowDays.length } as CSSProperties;
-        const stripClass = `px-cal-days${motion?.kind === 'slide' ? ' px-cal-days--moving' : ''}`;
-        /** The days only passing through in a motion: their all-day items, packed for themselves as their page had them. */
-        const passing = rowDays.filter((d) => !dayIndex.has(d));
-        const passingAllDay = passing.length > 0 ? allDayRows(allDayItems, tz, passing) : null;
+        const stripStyle = { '--px-days': rowDays.length, '--px-per': motion?.kind === 'slide' ? motion.perRow : stripMoving ? perRow : rowDays.length } as CSSProperties;
+        const stripClass = `px-cal-days${stripMoving ? ' px-cal-days--moving' : ''}`;
+        /**
+         * The page's days, and the days only passing through before and after them
+         * (a slide, a scroll): an all-day bar runs across one such stretch, and
+         * each packs its rows for itself, as it does at rest.
+         */
+        const stretches: string[][] = [];
+        rowDays.forEach((d, i) => {
+          if (i > 0 && dayIndex.has(d) === dayIndex.has(rowDays[i - 1]!)) stretches.at(-1)!.push(d);
+          else stretches.push([d]);
+        });
+        const passingAllDay = new Map(stretches.filter((s) => !dayIndex.has(s[0]!)).flatMap((s) => [...allDayRows(allDayItems, tz, s)]));
         const colClass = (date: string) => `px-cal-col${selectedDay === date ? ' px-cal-col--sel' : ''}${date === todayDate ? ' px-cal-col--today' : ''}`;
         return (
         <div key={r} className="px-cal-grid" data-testid={`cal-row-${r}`}>
@@ -3111,7 +3174,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           {rowDays.map((date) => {
             const col = dayIndex.get(date) ?? -1;
             const tid = (id: string) => (col >= 0 ? id : undefined);
-            const allDay = (col >= 0 ? allDayRowsByDate : passingAllDay)?.get(date) ?? EMPTY_ROWS;
+            const allDay = (col >= 0 ? allDayRowsByDate : passingAllDay).get(date) ?? EMPTY_ROWS;
             // three thin rows at most, then how many more there are; opened, all of them
             const allDayShown: (AllDaySlot | 'draft' | null)[] = allDayOpen ? [...allDay] : allDay.slice(0, ALL_DAY_MAX_ROWS);
             const allDayHidden = allDay.slice(ALL_DAY_MAX_ROWS).filter((s) => s !== null).length;
@@ -3121,8 +3184,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               while (allDayShown.length < at) allDayShown.push(null);
               allDayShown[at] = 'draft';
             }
-            // the days a bar runs across: the page's own, or the ones passing through beside them
-            const beside = rowDays.filter((d) => dayIndex.has(d) === col >= 0);
+            const beside = stretches.find((s) => s.includes(date)) ?? [date];
             /** What the day's name and number say on hover: its load and the double-click — never the note's words. */
             const dayTitle = `${loadText(loadOf(date))}${span > 1 ? '\nDouble-click to open this day on its own' : ''}`;
             return (

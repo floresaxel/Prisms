@@ -1379,8 +1379,9 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-allday { box-sizing: border-box; padding: 0 3px 2px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; background: var(--px-surface); border-bottom: 1px solid var(--px-border); scrollbar-width: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .px-cal-allday:empty { padding: 0; }
 .px-cal-allday-item { flex: none; height: 14px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep); user-select: none; }
-/* opened with more items than it shows, the lane scrolls; else a bar may run over the rule between two days */
-.px-cal-allday:not(.px-cal-allday--scroll) { overflow: visible; }
+/* opened with more items than it shows, the lane scrolls; else a bar may run over the rule between two days
+   (but never down over the hours: a page passing through may hold more rows than this one) */
+.px-cal-allday:not(.px-cal-allday--scroll) { overflow-x: visible; overflow-y: clip; }
 /* An all-day item is one bar across the days it runs over. Every day draws the
    WHOLE bar (`--px-of` days wide, pulled left by the `--px-at` days before this
    one) and shows its own day of it, so the title runs straight across and the
@@ -1531,6 +1532,10 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
 .px-ag-mo-rows--next { animation: px-ag-mo-in-next 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 .px-ag-mo-rows--prev { animation: px-ag-mo-in-prev 320ms cubic-bezier(0.22, 0.8, 0.26, 1); }
 @media (prefers-reduced-motion: reduce) { .px-ag-mo-rows--next, .px-ag-mo-rows--prev { animation: none; } }
+/* being scrolled (agenda-pan.ts): the months either side are there too, every week a row's height, moved as one */
+.px-ag-mo-rows--pan { overflow: hidden; grid-template-rows: none; grid-auto-rows: var(--px-mo-row, calc(100% / var(--px-rows, 5))); }
+.px-ag-mo-rows--pan > .px-ag-mo-row { will-change: transform; }
+.px-ag-mo-rows--pan .px-ag-mc > * { transition: opacity 160ms ease; }
 .px-ag-mo-row { display: grid; grid-template-columns: 34px repeat(7, minmax(0, 1fr)); min-height: 0; border-bottom: 1px solid var(--px-border); }
 .px-ag-mo-row:last-child { border-bottom: none; }
 /* the left-most column: each row's week number (Settings › week format), the current week's in blue */
