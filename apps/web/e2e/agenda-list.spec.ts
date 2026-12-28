@@ -83,8 +83,6 @@ const listState = (page: Page) =>
 
 interface Frame {
   h: number;
-  listOpacity: number;
-  rowOpacity: number;
   first: string;
   edgeTop: number;
   edgeBot: number;
@@ -93,8 +91,21 @@ interface Frame {
   glass: number;
 }
 
-/** Pick list `key` from the title's dropdown, sampling the card every frame for ~1s. */
-async function pickAndSample(page: Page, key: string): Promise<Frame[]> {
+/** A fade the list started: what was on it then, and the opacities it runs between. */
+interface Fade {
+  what: 'list' | 'row';
+  first: string;
+  from: number;
+  to: number;
+  ms: number;
+}
+
+/**
+ * Pick list `key` from the title's dropdown, sampling the card every frame until 1s into the swap.
+ * The fades themselves are caught as they start (`fades`), not looked for in the
+ * samples: on a slow machine the whole 120 ms fade-out can fall between two frames.
+ */
+async function pickAndSample(page: Page, key: string): Promise<{ frames: Frame[]; fades: Fade[] }> {
   await page.getByTestId('todo-list-pick').click();
   await expect(page.getByTestId('todo-list-pick-menu')).toBeVisible();
   await page.evaluate(() => {
@@ -102,26 +113,47 @@ async function pickAndSample(page: Page, key: string): Promise<Frame[]> {
     const card = ul.parentElement as HTMLElement;
     const frames: Frame[] = [];
     (window as unknown as { __frames: Frame[] }).__frames = frames;
-    const t0 = performance.now();
+    const fades: Fade[] = [];
+    (window as unknown as { __fades: Fade[] }).__fades = fades;
+    (window as unknown as { __sampled: boolean }).__sampled = false;
+    const note = (what: Fade['what'], el: Element | null, first: string) => {
+      for (const a of el?.getAnimations() ?? []) {
+        const effect = a.effect as KeyframeEffect;
+        const keys = effect.getKeyframes();
+        if (keys[0]?.opacity === undefined) continue;
+        fades.push({ what, first, from: Number(keys[0].opacity), to: Number(keys[keys.length - 1]!.opacity), ms: Number(effect.getTiming().duration) });
+      }
+    };
+    // runs right after the change is made, before any timer or frame
+    new MutationObserver(() => {
+      if (t0 === Infinity) t0 = performance.now();
+      const row = ul.querySelector('li.px-ag-row:not(.px-row-ghost)');
+      const first = row?.querySelector('.px-ag-row-title')?.textContent ?? '';
+      if (ul.classList.contains('px-ag-list--out')) note('list', ul, first);
+      if (ul.classList.contains('px-ag-list--in')) note('row', row, first);
+    }).observe(ul, { attributes: true, attributeFilter: ['class'] });
+    let t0 = Infinity; // when the swap starts: a slow click must not use up the second
     const tick = () => {
       const first = ul.querySelector('li.px-ag-row:not(.px-row-ghost)') as HTMLElement | null;
       frames.push({
         h: card.getBoundingClientRect().height,
-        listOpacity: Number(getComputedStyle(ul).opacity),
-        rowOpacity: first ? Number(getComputedStyle(first).opacity) : 1,
         first: first?.querySelector('.px-ag-row-title')?.textContent ?? '',
         edgeTop: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-top')),
         edgeBot: parseFloat(getComputedStyle(card).getPropertyValue('--px-edge-bot')),
         strip: getComputedStyle(card, '::after').display,
         glass: ((cv) => (cv ? parseFloat(cv.dataset.top ?? '0') + parseFloat(cv.dataset.bot ?? '0') : 0))(card.querySelector<HTMLCanvasElement>('canvas.px-rows-glass')),
       });
-      if (performance.now() - t0 < 1000) requestAnimationFrame(tick);
+      if (t0 === Infinity || performance.now() - t0 < 1000) requestAnimationFrame(tick);
+      else (window as unknown as { __sampled: boolean }).__sampled = true;
     };
     requestAnimationFrame(tick);
   });
   await page.getByTestId(`todo-list-pick-opt-${key}`).click();
-  await page.waitForTimeout(1100);
-  return page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+  await page.waitForFunction(() => (window as unknown as { __sampled: boolean }).__sampled);
+  return page.evaluate(() => {
+    const w = window as unknown as { __frames: Frame[]; __fades: Fade[] };
+    return { frames: w.__frames, fades: w.__fades };
+  });
 }
 
 test('the Agenda list picks what it shows from its title, and swaps with a fade', async ({ page }) => {
@@ -191,7 +223,7 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade'
   await expect(menu).toHaveCount(0);
 
   // ── a short list: the old rows fade out, the new fade in; the list keeps the panel's height ──
-  const down = await pickAndSample(page, `project:${ids.beta}`);
+  const { frames: down, fades } = await pickAndSample(page, `project:${ids.beta}`);
   await expect(page.getByTestId('todo-list-pick')).toHaveText('Beta project');
   s = await listState(page);
   expect(s.titles).toEqual(['Beta one', 'Beta two']);
@@ -209,13 +241,18 @@ test('the Agenda list picks what it shows from its title, and swaps with a fade'
   if (s.glass) expect(s.glassBot).toBe(0);
   // …and from the moment the new rows are in: the old list's fade does not linger on them
   const arrived = down.filter((f) => f.first === 'Beta one');
-  expect(arrived.length).toBeGreaterThan(3);
+  expect(arrived.length).toBeGreaterThan(0); // (a slow machine draws few frames)
   expect(arrived.every((f) => f.edgeBot === 0 && f.edgeTop === 0 && f.strip === 'none' && f.glass === 0)).toBe(true);
   await expect(page.getByTestId('todo-count')).toHaveText('2');
   expect(Math.abs(s.cardHeight - tall)).toBeLessThanOrEqual(1);
   expect(Math.abs(s.footGap)).toBeLessThanOrEqual(1);
-  expect(down.some((f) => f.first !== 'Beta one' && f.listOpacity > 0.05 && f.listOpacity < 0.95)).toBe(true); // old rows part-faded
-  expect(down.some((f) => f.first === 'Beta one' && f.rowOpacity > 0.05 && f.rowOpacity < 0.95)).toBe(true); // new rows part-faded in
+  const out = fades.find((f) => f.what === 'list');
+  expect(out).toMatchObject({ from: 1, to: 0 }); // the old rows fade out…
+  expect(out!.first).not.toBe('Beta one');
+  expect(out!.ms).toBeGreaterThan(0);
+  const into = fades.find((f) => f.what === 'row');
+  expect(into).toMatchObject({ first: 'Beta one', from: 0, to: 1 }); // …and the new ones fade in
+  expect(into!.ms).toBeGreaterThan(0);
 
   // ── and back to a long one ──
   await pickAndSample(page, 'all');
