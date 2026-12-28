@@ -20,8 +20,8 @@ export const NARROW_W = 720;
 export const MIN_DAY_W = 96;
 /** The hour-label gutter, present once per row. */
 export const GUTTER_W = 48;
-/** The day rail on the left, plus the gap beside it. */
-export const RAIL_W = 300 + 18;
+/** The day rail on the left, plus the inset before it and the gap after it (theme.css `.px-agenda`). */
+export const RAIL_W = 8 + 300 + 10;
 
 /** What the calendar shows: one day, four days from today, a calendar week, or a month of weeks. */
 export type AgendaView = 'day' | '4day' | 'week' | 'month';

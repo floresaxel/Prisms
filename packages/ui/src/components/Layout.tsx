@@ -65,7 +65,7 @@ export interface LayoutProps {
   bleed?: boolean;
   /**
    * The sidebar and the top bar share one quiet ground and the page is a white
-   * sheet set into it (the Journal). Pair it with `bleed`.
+   * sheet set into it (the Journal, the Agenda). The page draws the sheet itself.
    */
   frame?: boolean;
   children: ReactNode;
