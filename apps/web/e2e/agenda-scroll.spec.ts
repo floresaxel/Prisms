@@ -1,23 +1,26 @@
 /**
  * Agenda: the days, weeks and months scroll. Sideways over the sheet (or up and
  * down over the day headers) moves the days, up and down moves the month; each
- * comes to rest on a whole page. Requires the live stack.
+ * comes to rest on a whole page. The arrow keys do the same. Requires the live stack.
  */
 import { expect, test, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
 
-/** A trackpad swipe with the pointer where it is: `n` small steps, a frame or so apart. */
+/** Where the pointer is. */
+let at = { x: 0, y: 0 };
+/** A trackpad swipe there: `n` small steps, one a frame (sent from the page, so a busy machine cannot spread them out). */
 async function swipe(page: Page, dx: number, dy: number, n = 10): Promise<void> {
-  // sent without waiting for each to be handled: a pause between two would be the fingers lifting
-  const sent: Promise<void>[] = [];
-  for (let i = 0; i < n; i++) {
-    sent.push(page.mouse.wheel(dx, dy));
-    await new Promise((r) => setTimeout(r, 14));
-  }
-  await Promise.all(sent);
+  await page.evaluate(
+    async ([x, y, deltaX, deltaY, steps]) => {
+      for (let i = 0; i < steps; i++) {
+        document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+    },
+    [at.x, at.y, dx, dy, n] as const,
+  );
 }
-
 const landed = async (page: Page) => {
   await expect(page.locator('.px-cal-days--moving, .px-cal-days--sizing, .px-ag-mo-rows--pan, html.px-vt-unfold')).toHaveCount(0);
   // nothing of the move is left on the page
@@ -47,7 +50,10 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   const monday = (await head.getAttribute('data-date'))!;
   const hours = page.getByTestId('cal-scroll-0');
   const box = (await hours.boundingBox())!;
-  const overHours = () => page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const overHours = () => {
+    at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return page.mouse.move(at.x, at.y);
+  };
 
   // a swipe over the hours moves on a week, and leaves the hours where they are
   await overHours();
@@ -106,4 +112,51 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await page.mouse.wheel(0, -120);
   await expect(month).toHaveAttribute('data-month', from);
   await landed(page);
+
+  // the arrow keys do the same: a month on and back, then weeks
+  await page.keyboard.press('ArrowRight');
+  await expect(month).toHaveAttribute('data-month', next);
+  await landed(page);
+  await page.keyboard.press('ArrowLeft');
+  await expect(month).toHaveAttribute('data-month', from);
+  await landed(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(month).toHaveAttribute('data-month', next);
+  await landed(page);
+  await page.keyboard.press('ArrowUp');
+  await expect(month).toHaveAttribute('data-month', from);
+  await landed(page);
+  await page.getByTestId('view-week').click();
+  await landed(page);
+  const start = (await head.getAttribute('data-date'))!;
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(head).toHaveAttribute('data-date', plus(start, 14));
+  await landed(page);
+  await page.keyboard.press('ArrowLeft');
+  await expect(head).toHaveAttribute('data-date', plus(start, 7));
+  await landed(page);
+
+  // up and down scroll the hours, an hour at a time, and leave the week be
+  const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
+  /** Which hour the hours start on: near enough, as the glass may step aside for a slow machine on the way. */
+  const firstHour = () => hours.evaluate((e, px) => Math.round(e.scrollTop / px), hourPx);
+  await hours.evaluate((e) => { e.scrollTop = 0; });
+  await expect.poll(firstHour).toBe(0);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(firstHour).toBe(3);
+  await page.waitForTimeout(400);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(firstHour).toBe(2);
+  await expect(head).toHaveAttribute('data-date', plus(start, 7));
+  // …but in the day's note the arrows move the caret
+  const note = page.getByTestId('agenda-side').locator('[contenteditable="true"]').first();
+  await note.click();
+  await page.keyboard.type('ab');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('x');
+  await expect(note).toContainText('axb');
+  await expect(head).toHaveAttribute('data-date', plus(start, 7));
 });

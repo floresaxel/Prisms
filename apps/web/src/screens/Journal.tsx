@@ -49,6 +49,7 @@ import { useScrollFade } from '../components/useScrollFade';
 import { dayLabel, monthLabel, stepMonth } from '../journal-dates';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { tr } from '../terms';
+import { keysTaken } from '../type-to-capture';
 import { useVisionHex } from '../vision-colour';
 import { formatWeekNumber, useWeekFormatPref, weekNumberOf, type WeekFormat } from '../week-format';
 
@@ -379,11 +380,6 @@ function useNarrow(): boolean {
   }, [query]);
   return narrow;
 }
-
-/** Keys that belong to something else: a field, a dialog, a menu. */
-const keysTaken = (target: EventTarget | null): boolean =>
-  (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="listbox"], [role="menu"]') !== null)) ||
-  document.querySelector('.px-scrim, .px-apop, .px-menu-pop') !== null;
 
 export function Journal({ ctx }: { ctx: CommandContext }) {
   const [now] = useState<Instant>(() => asEpochMillis(Date.now()));
