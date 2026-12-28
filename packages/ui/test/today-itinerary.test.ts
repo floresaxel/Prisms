@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { asEpochMillis, type IsoDate } from '@prisms/core';
 
-import { buildItinerary, formatWallTime, loggedMinutesByTask, minutesOfDay } from '../src/today-itinerary';
+import { blocksForDay, buildItinerary, formatWallTime, loggedMinutesByTask, minutesOfDay } from '../src/today-itinerary';
 import type { AgendaBlock, AgendaEntry } from '../src/hooks';
 
 const TZ = 'UTC';
@@ -263,5 +263,13 @@ describe('loggedMinutesByTask', () => {
     );
     expect(focused.get('A')).toBe(45); // 90 * 0.5
     expect(focused.get('B')).toBe(15); // 30 * 0.5
+  });
+});
+
+describe('all-day items', () => {
+  it('are on every calendar day they run over, whatever hour the day resets at', () => {
+    const trip = block({ id: 'trip', taskId: 't', allDay: true, startsAt: at(0, 0, -1), endsAt: at(0, 0, 1) }); // the 25th and 26th
+    const on = (today: string) => blocksForDay([trip], { today: today as IsoDate, timezone: TZ, dayResetHour: RESET }).length;
+    expect(['2026-07-24', '2026-07-25', '2026-07-26', '2026-07-27'].map(on)).toEqual([0, 1, 1, 0]);
   });
 });

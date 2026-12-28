@@ -5,7 +5,7 @@
  * month lays out. Pure, so it is tested without a browser — the screen hands it
  * a day's blocks and the Settings hours and renders what comes back.
  */
-import { addDays, expandWindows, localInstant, type Instant, type Interval, type NamedWindow } from '@prisms/core';
+import { addDays, allDayDates, daysBetween, expandWindows, localInstant, type Instant, type Interval, type NamedWindow } from '@prisms/core';
 import type { AgendaBlock } from '../index';
 
 import { mergeIntervals } from './agenda-fit';
@@ -113,6 +113,82 @@ export function firstFreeStart(date: string, durationMin: number, timed: readonl
   return gap ? gap.start : null;
 }
 
+// --- all-day items over several days ---------------------------------------
+
+/** An all-day item and the calendar days it runs over. */
+export interface AllDaySlot {
+  block: AgendaBlock;
+  /** Its first and last date (the same for one day). */
+  first: string;
+  last: string;
+  /** How many days that is. */
+  days: number;
+}
+
+export function allDaySlot(block: AgendaBlock, tz: string): AllDaySlot {
+  const dates = allDayDates(block.startsAt, block.endsAt, tz);
+  return { block, first: dates[0]!, last: dates.at(-1)!, days: dates.length };
+}
+
+/**
+ * Each date's all-day items by row, one bar a row: an item keeps its row on
+ * every day it runs over, so its bar goes straight across, and a day with
+ * nothing in a row holds a null there. Items take the first row free from their
+ * first day on; of those starting together the longest is on top, then by title.
+ * `shown`: only these days (in order, side by side), packed for themselves, so a
+ * bar carrying on from the week before leaves no gap over it for one that ended there.
+ */
+export function allDayRows(blocks: readonly AgendaBlock[], tz: string, shown?: readonly string[]): Map<string, (AllDaySlot | null)[]> {
+  const start = shown?.[0];
+  const end = shown?.at(-1);
+  const inView = (date: string) => (start === undefined || date >= start) && (end === undefined || date <= end);
+  const slots = blocks
+    .map((b) => allDaySlot(b, tz))
+    .filter((s) => (start === undefined || s.last >= start) && (end === undefined || s.first <= end))
+    .sort((a, b) => a.first.localeCompare(b.first) || b.days - a.days || a.block.title.localeCompare(b.block.title));
+  const rows = new Map<string, (AllDaySlot | null)[]>();
+  /** The last date each row is taken through. */
+  const until: string[] = [];
+  for (const s of slots) {
+    let row = until.findIndex((d) => d < s.first);
+    if (row < 0) row = until.length;
+    until[row] = s.last;
+    for (let i = 0; i < s.days; i++) {
+      const date = addDays(s.first, i);
+      if (!inView(date)) continue;
+      const day = rows.get(date) ?? [];
+      while (day.length <= row) day.push(null);
+      day[row] = s;
+      rows.set(date, day);
+    }
+  }
+  return rows;
+}
+
+/** The first row free on every one of `dates`. */
+export function freeAllDayRow(rows: ReadonlyMap<string, readonly (AllDaySlot | null)[]>, dates: readonly string[]): number {
+  let row = 0;
+  while (dates.some((d) => rows.get(d)?.[row])) row++;
+  return row;
+}
+
+/** The stretch of a bar drawn across a row of days: which day of it this is, of how many, and whether it goes on past either end. */
+export interface AllDayRun {
+  at: number;
+  of: number;
+  before: boolean;
+  after: boolean;
+}
+
+/** `shown`: the days side by side, in order, `date` among them. */
+export function allDayRun(slot: Pick<AllDaySlot, 'first' | 'last'>, date: string, shown: readonly string[]): AllDayRun {
+  const start = shown[0] ?? date;
+  const end = shown.at(-1) ?? date;
+  const from = slot.first < start ? start : slot.first;
+  const to = slot.last > end ? end : slot.last;
+  return { at: daysBetween(from, date), of: daysBetween(from, to) + 1, before: slot.first < from, after: slot.last > to };
+}
+
 // --- weeks and months -----------------------------------------------------
 
 /** The first day of `date`'s week: Monday (ISO) or Sunday (US). */
@@ -154,6 +230,12 @@ export const weekdayLongOf = (date: string): string => WEEKDAYS_LONG[new Date(`$
 export const isWeekend = (date: string): boolean => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d === 0 || d === 6;
+};
+
+/** "Thu 21", or "Thu 21 – Sat 23" for several days. */
+export const daySpanText = (first: string, last: string): string => {
+  const day = (d: string) => `${weekdayOf(d)} ${Number(d.slice(8))}`;
+  return first === last ? day(first) : `${day(first)} – ${day(last)}`;
 };
 
 /** 45 → "45m", 90 → "1h 30m", 120 → "2h". */

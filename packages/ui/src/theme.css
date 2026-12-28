@@ -1379,6 +1379,25 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-cal-allday { box-sizing: border-box; padding: 0 3px 2px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; background: var(--px-surface); border-bottom: 1px solid var(--px-border); scrollbar-width: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .px-cal-allday:empty { padding: 0; }
 .px-cal-allday-item { flex: none; height: 14px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--px-blue-bg); border: 1px solid var(--px-blue-brd); color: var(--px-blue-deep); user-select: none; }
+/* opened with more items than it shows, the lane scrolls; else a bar may run over the rule between two days */
+.px-cal-allday:not(.px-cal-allday--scroll) { overflow: visible; }
+/* An all-day item is one bar across the days it runs over. Every day draws the
+   WHOLE bar (`--px-of` days wide, pulled left by the `--px-at` days before this
+   one) and shows its own day of it, so the title runs straight across and the
+   ends stay round. The box is exactly a day wide, the rule on its right included
+   (none on the last day); a bar that goes on past the days shown runs to the edge. */
+.px-run { --px-l: 3px; --px-r: 3px; position: relative; flex: none; height: 14px; margin: 0 -4px 0 -3px; overflow-x: clip; pointer-events: none; }
+.px-cal-col:last-child .px-run { margin-right: -3px; }
+.px-run > * { position: absolute; top: 0; left: calc(var(--px-at, 0) * -100% + var(--px-l)); width: calc(var(--px-of, 1) * 100% - var(--px-l) - var(--px-r)); pointer-events: auto; }
+.px-run--before { --px-l: 0px; }
+.px-run--after { --px-r: 0px; }
+.px-run.px-run--before > * { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.px-run.px-run--after > * { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* the bar's right end: drag it over the days it should run on to */
+.px-cal-allday-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.px-cal-allday-grip::after { content: ''; position: absolute; top: 3px; bottom: 3px; right: 2px; width: 2px; border-radius: 1px; background: currentColor; opacity: 0; transition: opacity 120ms ease; }
+.px-cal-allday-item:hover > .px-cal-allday-grip::after { opacity: 0.6; }
+body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; user-select: none; }
 .px-cal-allday-more { flex: none; align-self: flex-start; height: 12px; padding: 0 4px; border: none; border-radius: 3px; background: transparent; font: inherit; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--px-text-dim); cursor: pointer; font-variant-numeric: tabular-nums; }
 .px-cal-allday-more:hover { color: var(--px-text); background: color-mix(in srgb, var(--px-text) 7%, transparent); }
 .px-cal-allday-item--unjustified { background: var(--px-slate-bg); border-color: var(--px-border-2); color: var(--px-slate); }
@@ -1544,7 +1563,12 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 .px-ag-mc-m { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--px-text-dim); }
 .px-ag-mc-hrs { flex: none; font-size: 10.5px; color: var(--px-text-dim); font-variant-numeric: tabular-nums; }
 .px-ag-mc--over .px-ag-mc-hrs { color: var(--px-amber); font-weight: 600; }
-.px-ag-mc-items { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; margin-top: 3px; overflow: hidden; }
+.px-ag-mc-items { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; margin-top: 3px; overflow-x: visible; overflow-y: clip; }
+/* an all-day bar's piece in a cell (`.px-run`, above): over the cell's padding and its rule */
+.px-ag-mc .px-run { --px-l: 6px; --px-r: 6px; height: 18px; margin: 0 -7px 0 -6px; }
+.px-ag-mc:last-child .px-run { margin-right: -6px; }
+.px-ag-mc .px-run--before { --px-l: 0px; }
+.px-ag-mc .px-run--after { --px-r: 0px; }
 .px-ag-mi {
   flex: none; height: 18px; display: flex; align-items: center; gap: 5px; padding: 0 5px; border-radius: 5px; min-width: 0;
   font-size: 11px; line-height: 18px; color: var(--px-text); cursor: grab; user-select: none; overflow: hidden;
@@ -1751,6 +1775,7 @@ body.px-carrying, body.px-carrying * { cursor: grabbing !important; user-select:
 }
 .px-tb-hint { font-size: 11.5px; color: var(--px-text-dim); line-height: 1.35; }
 .px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.px-tb-dates input { min-width: 0; font-size: 12px; }
 .px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
 .px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
 /* a task's Agenda colour: Auto (its vision's) + the palette, small chips that wrap to the card's width */

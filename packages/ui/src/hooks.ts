@@ -14,6 +14,7 @@ import {
   roadmapExpiresOn,
   buildTreeIndex,
   blockingMilestonesForTask,
+  allDayDates,
   bucketDate,
   buildEdgeIndex,
   canonicalBurndown,
@@ -498,6 +499,8 @@ export interface TimeBlockOption {
   title: string;
   startsAt: Instant;
   endsAt: Instant;
+  /** An all-day item: it has no length of its own to add up. */
+  allDay: boolean;
 }
 
 /** Committed blocks bucketed to the current day — options for the "which block?" picker (Phase 3). */
@@ -506,12 +509,20 @@ export function useTimeBlocksForDay(now: Instant): TimeBlockOption[] {
   return useMemo(() => {
     const today = bucketDate(now, ctx.dayResetHour, ctx.timezone);
     return mappedScheduleBlocks
-      .filter((b) => b.status === 'committed' && b.task_id !== null && bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today)
+      .filter(
+        (b) =>
+          b.status === 'committed' &&
+          b.task_id !== null &&
+          (b.all_day
+            ? allDayDates(isoToEpochMillis(b.starts_at), isoToEpochMillis(b.ends_at), ctx.timezone).includes(today)
+            : bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today),
+      )
       .map((b) => ({
         id: b.id,
         title: (b.task_id ? ctx.tree.byId.get(b.task_id)?.title : b.title) ?? 'Block',
         startsAt: isoToEpochMillis(b.starts_at),
         endsAt: isoToEpochMillis(b.ends_at),
+        allDay: b.all_day,
       }))
       .sort((a, b) => a.startsAt - b.startsAt);
   }, [mappedScheduleBlocks, ctx, now]);
@@ -1921,8 +1932,10 @@ export function useGantt(projectId: string | null, now: Instant): GanttView {
     const span = new Map<string, { start: IsoDate; end: IsoDate }>();
     for (const b of mappedScheduleBlocks) {
       if (b.status !== 'committed' || b.task_id === null || !taskIds.has(b.task_id)) continue;
-      const s = bucketDate(b.starts_at, dr, tz);
-      const e = bucketDate(b.ends_at, dr, tz);
+      // an all-day item covers its calendar dates; its end is the midnight after the last
+      const whole = b.all_day ? allDayDates(isoToEpochMillis(b.starts_at), isoToEpochMillis(b.ends_at), tz) : null;
+      const s = whole ? whole[0]! : bucketDate(b.starts_at, dr, tz);
+      const e = whole ? whole.at(-1)! : bucketDate(b.ends_at, dr, tz);
       const cur = span.get(b.task_id);
       span.set(b.task_id, { start: cur && cur.start < s ? cur.start : s, end: cur && cur.end > e ? cur.end : e });
     }

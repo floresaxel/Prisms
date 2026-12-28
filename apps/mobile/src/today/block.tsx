@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { addDays, asEpochMillis, taskStatus } from '@prisms/core';
+import { addDays, allDayDates, asEpochMillis, taskStatus } from '@prisms/core';
 import { useAgenda, useBlockTags, useTagCatalog, type AgendaBlock, type BlockTagView, type PrismsCommands } from '@prisms/ui';
 import { dayBounds } from '@prisms/ui/model/agenda-days';
 import { agendaColorOf, withAgendaColor } from '@prisms/ui/model/agenda-color';
@@ -109,7 +109,8 @@ function Body({ id }: { id: string }) {
   const minutes = Math.round((b.endsAt - b.startsAt) / 60_000);
   // a break's times say when it was taken: shown, never rewritten
   const fixed = b.anchored || isBreak;
-  const when = b.allDay ? `${dayWord(date, today)}, all day` : `${dayWord(date, today)}, ${spanText(b.startsAt, b.endsAt, tz, format)}`;
+  const lastDate = b.allDay ? allDayDates(b.startsAt, b.endsAt, tz).at(-1)! : date;
+  const when = b.allDay ? `${dayWord(date, today)}${lastDate === date ? '' : ` to ${dayWord(lastDate, today)}`}, all day` : `${dayWord(date, today)}, ${spanText(b.startsAt, b.endsAt, tz, format)}`;
 
   const setAllDay = (on: boolean) => {
     if (on) {

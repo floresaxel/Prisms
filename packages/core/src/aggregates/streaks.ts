@@ -34,6 +34,7 @@ import type {
   TimeEntry,
 } from '../domain/entities';
 import type { IsoDate } from '../domain/primitives';
+import { allDayDates } from '../time/all-day';
 import { bucketDate } from '../time/bucket';
 import { monthStart, quarterStart, weekStart, yearStart } from '../time/dates';
 import { isoToEpochMillis, type Instant } from '../time/instant';
@@ -140,14 +141,13 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
     for (const block of inputs.schedule_blocks ?? []) {
       if (block.deleted_at !== null || block.status !== 'committed') continue;
       if (block.task_id === null || !tasks.has(block.task_id)) continue;
-      const day = bucketDate(
-        isoToEpochMillis(block.starts_at),
-        inputs.settings.day_reset_hour,
-        inputs.settings.timezone,
-      );
-      if (day >= today) continue; // pending until the day has passed
       const blockStart = isoToEpochMillis(block.starts_at);
       const blockEnd = isoToEpochMillis(block.ends_at);
+      // an all-day item may be worked on any of its days: it is due on the last one
+      const day = block.all_day
+        ? allDayDates(blockStart, blockEnd, inputs.settings.timezone).at(-1)!
+        : bucketDate(blockStart, inputs.settings.day_reset_hour, inputs.settings.timezone);
+      if (day >= today) continue; // pending until the day has passed
       const hasSession = (entriesByTask.get(block.task_id) ?? []).some((entry) => {
         const start = isoToEpochMillis(entry.started_at);
         const end = entry.ended_at === null ? Infinity : isoToEpochMillis(entry.ended_at);

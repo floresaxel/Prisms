@@ -240,6 +240,17 @@ describe('perfect_planned (§7.2: every scheduled block needs a session)', () =>
     expect(value.current).toBe(4);
   });
 
+  it('an all-day block over several days is due once, on its last day', () => {
+    const long = makeBlock({ id: idOf(116), task_id: task.id, starts_at: '2026-06-09T04:00:00.000Z', ends_at: '2026-06-12T04:00:00.000Z', all_day: true });
+    const settings = { ...SETTINGS, timezone: 'America/New_York' };
+    const run = (today: string, time_entries: ReturnType<typeof makeEntry>[] = []) =>
+      canonicalStreak({ ...base, settings, completions: completions(habit.id, ['2026-06-08', '2026-06-09', '2026-06-10', '2026-06-11', '2026-06-12']), schedule_blocks: [long], time_entries }, at(today)).current;
+    expect(run('2026-06-11')).toBe(4); // its last day is not over
+    expect(run('2026-06-12')).toBe(1); // over, and never worked on: broken on the 11th
+    const session = makeEntry({ id: idOf(117), task_id: task.id, started_at: '2026-06-10T14:20:00.000Z', ended_at: '2026-06-10T14:50:00.000Z' });
+    expect(run('2026-06-12', [session])).toBe(5); // any of its days will do
+  });
+
   it("today's blocks are pending, suggested blocks don't count", () => {
     const todayBlock = makeBlock({
       id: idOf(114),

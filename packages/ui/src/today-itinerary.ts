@@ -8,6 +8,7 @@
  * `loggedMinutesByTask` so the bar and the list can never disagree.
  */
 import {
+  allDayDates,
   bucketDate,
   splitEffectiveMinutesByTask,
   splitSpans,
@@ -86,9 +87,13 @@ export interface DayBucketOptions {
  * itinerary then drops the suggestions; the day map keeps them.
  */
 export function blocksForDay(blocks: readonly AgendaBlock[], opts: DayBucketOptions): AgendaBlock[] {
-  // an all-day item starts at midnight: it belongs to its calendar date, which
-  // a reset hour would otherwise push back onto the day before
-  return blocks.filter((b) => bucketDate(b.startsAt, b.allDay ? 0 : opts.dayResetHour, opts.timezone) === opts.today);
+  // an all-day item starts at midnight: it belongs to its calendar dates (each
+  // one it runs over), which a reset hour would otherwise push back a day
+  return blocks.filter((b) =>
+    b.allDay
+      ? allDayDates(b.startsAt, b.endsAt, opts.timezone).includes(opts.today)
+      : bucketDate(b.startsAt, opts.dayResetHour, opts.timezone) === opts.today,
+  );
 }
 
 /**

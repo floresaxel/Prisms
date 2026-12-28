@@ -42,6 +42,7 @@ import {
   type SplitSpanInput,
 } from '../merge/split-focus';
 import { DEFAULT_DAY_RESET_HOUR, DEFAULT_TIMEZONE } from '../status/context';
+import { allDayDates } from '../time/all-day';
 import { bucketDate, localParts } from '../time/bucket';
 import { asEpochMillis, type EpochMillis } from '../time/instant';
 
@@ -373,11 +374,13 @@ function collect(
     const startsMs = epochOf(block.starts_at);
     const endsMs = epochOf(block.ends_at);
     if (startsMs === null || endsMs === null || endsMs < startsMs) continue;
-    // an all-day item belongs to its calendar date: it starts at midnight,
-    // which a reset hour would push back onto the day before
+    // an all-day item belongs to its calendar dates, every one it runs over: it
+    // starts at midnight, which a reset hour would push back onto the day before
     const allDay = block.all_day === true;
-    const date = allDay ? bucketDate(startsMs as EpochMillis, 0, resolved.timezone) : bucketOf(startsMs);
-    if (onlyDate !== null && date !== onlyDate) continue;
+    const dates = (
+      allDay ? allDayDates(startsMs as EpochMillis, endsMs as EpochMillis, resolved.timezone) : [bucketOf(startsMs)]
+    ).filter((d) => onlyDate === null || d === onlyDate);
+    if (dates.length === 0) continue;
 
     const kind = block.block_kind ?? (block.task_id ? 'task' : 'timeblock');
     if (kind === 'break') {
@@ -389,7 +392,7 @@ function collect(
         block.planned_minutes > 0
           ? block.planned_minutes
           : Math.max(1, Math.round((endsMs - startsMs) / 60_000));
-      draftFor(date).breaks.push({
+      draftFor(dates[0]!).breaks.push({
         ms: startsMs,
         entry: {
           break_id: blockId,
@@ -407,41 +410,45 @@ function collect(
       if (taskId === null) continue;
       const node = liveNodes.get(taskId);
       if (node === undefined) continue;
-      const target = draftFor(date);
-      target.plannedTaskIds.add(taskId);
-      target.scheduled.push({
-        ms: startsMs,
-        entry: {
-          block_id: blockId,
-          task_id: taskId,
-          title: textOf(node.title),
-          ...refsOf(taskId),
-          starts_at: block.starts_at,
-          ends_at: block.ends_at,
-          done: node.completed_at !== null,
-          ...(allDay ? { all_day: true } : {}),
-        },
-      });
+      for (const date of dates) {
+        const target = draftFor(date);
+        target.plannedTaskIds.add(taskId);
+        target.scheduled.push({
+          ms: startsMs,
+          entry: {
+            block_id: blockId,
+            task_id: taskId,
+            title: textOf(node.title),
+            ...refsOf(taskId),
+            starts_at: block.starts_at,
+            ends_at: block.ends_at,
+            done: node.completed_at !== null,
+            ...(allDay ? { all_day: true } : {}),
+          },
+        });
+      }
       continue;
     }
 
     const customTitle =
       typeof block.title === 'string' && block.title.trim().length > 0 ? block.title.trim() : 'Timeblock';
-    draftFor(date).scheduled.push({
-      ms: startsMs,
-      entry: {
-        block_id: blockId,
-        task_id: null,
-        title: customTitle,
-        project: null,
-        vision: null,
-        starts_at: block.starts_at,
-        ends_at: block.ends_at,
-        done: false,
-        ...(block.blocks_others ? { blocks_others: true } : {}),
-        ...(allDay ? { all_day: true } : {}),
-      },
-    });
+    for (const date of dates) {
+      draftFor(date).scheduled.push({
+        ms: startsMs,
+        entry: {
+          block_id: blockId,
+          task_id: null,
+          title: customTitle,
+          project: null,
+          vision: null,
+          starts_at: block.starts_at,
+          ends_at: block.ends_at,
+          done: false,
+          ...(block.blocks_others ? { blocks_others: true } : {}),
+          ...(allDay ? { all_day: true } : {}),
+        },
+      });
+    }
   }
 
   // Pass 1b — clocked time, bucketed to the day the clock STARTED (a session that
