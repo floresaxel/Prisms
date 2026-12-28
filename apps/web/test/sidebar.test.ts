@@ -4,10 +4,10 @@
  * whether it is open — the pin (pinned = expanded, unpinned = the rail; there
  * is no separate collapse button) and the window width that overrules it.
  *
- * The load-bearing property is the PEEK: the pointer arriving on the rail opens
+ * The load-bearing property is the PEEK: the pointer resting on the rail opens
  * it and leaving shuts it again, WITHOUT that ever being mistaken
  * for the user's preference. Unpin it, peek at it, walk away, and it is still
- * a rail.
+ * a rail. Pressing one of the rail's tabs is not resting: it stays shut.
  *
  * Driven through the real `Layout` from `@prisms/ui` (the web app is its only
  * consumer) with vitest's fake timers standing in for the peek's patience. The
@@ -16,7 +16,7 @@
  */
 import { createElement } from 'react';
 
-import { EDGE_DELAY_MS, EDGE_LINK_DELAY_MS, Layout, PEEK_DELAY_MS, RAIL_EDGE_X } from '@prisms/ui';
+import { EDGE_DELAY_MS, Layout, PEEK_DELAY_MS, RAIL_EDGE_X } from '@prisms/ui';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -184,15 +184,17 @@ describe('a counted item, once the count has folded away', () => {
 describe('resting the pointer on the rail', () => {
   const collapse = unpinAndLeave;
 
-  it('opens it as the pointer arrives', () => {
+  it('opens it once the pointer has rested there, and not before', () => {
     mount();
     collapse();
-    hoverFor(PEEK_DELAY_MS);
+    hoverFor(PEEK_DELAY_MS - 1);
+    expect(state()).toBe('rail');
+    act(() => void vi.advanceTimersByTime(1));
     expect(state()).toBe('peek');
   });
 
-  it('waits for nothing, as the canvas mockup’s hover does', () => {
-    expect(PEEK_DELAY_MS).toBe(0);
+  it('waits 750 ms: long enough to reach an icon and press it', () => {
+    expect(PEEK_DELAY_MS).toBe(750);
   });
 
   it('opens a rail that has no chevron of its own', () => {
@@ -218,7 +220,7 @@ describe('resting the pointer on the rail', () => {
     collapse();
     fireEvent.mouseEnter(aside());
     fireEvent.mouseLeave(aside());
-    act(() => void vi.advanceTimersByTime(50)); // the old timer must not fire
+    act(() => void vi.advanceTimersByTime(PEEK_DELAY_MS * 2)); // the old timer must not fire
     expect(state()).toBe('rail');
   });
 
@@ -269,6 +271,7 @@ describe('resting the pointer on the rail', () => {
     // …while one it did make still opens it
     fireEvent.mouseLeave(aside());
     fireEvent.mouseEnter(aside(), { clientX: 20, clientY: 300 });
+    act(() => void vi.advanceTimersByTime(PEEK_DELAY_MS));
     expect(state()).toBe('peek');
   });
 
@@ -281,6 +284,7 @@ describe('resting the pointer on the rail', () => {
     aside().getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
     fireEvent.mouseMove(window, { clientX: 900, clientY: 400 }); // last seen: off it
     fireEvent.mouseEnter(aside(), { clientX: 20, clientY: 300 }); // arriving on it
+    act(() => void vi.advanceTimersByTime(PEEK_DELAY_MS));
     expect(state()).toBe('peek');
   });
 
@@ -301,10 +305,10 @@ describe('resting the pointer on the rail', () => {
   });
 });
 
-describe('the rail’s edge, between the icons and the right border', () => {
+describe('where the pointer rests on the rail: a tab, the icons, or the edge up to the right border', () => {
   const EDGE = RAIL_EDGE_X + 6;
   const ICON = 26;
-  const waiting = () => aside().hasAttribute('data-edge'); // what holds the CSS `:hover` look shut
+  const waiting = () => aside().hasAttribute('data-wait'); // what holds the CSS `:hover` look shut
 
   /** A shut rail with a real box, and the pointer out on the page. */
   function rail(width = 52) {
@@ -342,15 +346,14 @@ describe('the rail’s edge, between the icons and the right border', () => {
     expect(waiting()).toBe(false);
   });
 
-  /** Move onto a tab's highlighted row, still on the edge. */
-  const onTab = (key: string) => fireEvent.mouseMove(screen.getByTestId(`nav-${key}`), { clientX: EDGE, clientY: 300 });
+  /** Move onto a tab's highlighted row: still on the edge, unless told otherwise. */
+  const onTab = (key: string, x = EDGE) => fireEvent.mouseMove(screen.getByTestId(`nav-${key}`), { clientX: x, clientY: 300 });
 
   it('waits only 750 ms on a highlighted tab', () => {
-    expect(EDGE_LINK_DELAY_MS).toBe(750);
     rail();
     enterAt(EDGE);
     onTab('tasks');
-    wait(EDGE_LINK_DELAY_MS - 1);
+    wait(PEEK_DELAY_MS - 1);
     expect(state()).toBe('rail');
     wait(1);
     expect(state()).toBe('peek');
@@ -381,17 +384,34 @@ describe('the rail’s edge, between the icons and the right border', () => {
     expect(state()).toBe('peek');
   });
 
-  it('opens at once when the pointer goes on to the icons', () => {
+  it('waits on the icons too, the same as on the rest of their tab', () => {
     rail();
-    enterAt(EDGE);
-    fireEvent.mouseMove(window, { clientX: ICON, clientY: 300 });
+    enterAt(ICON);
+    expect(waiting()).toBe(true);
+    onTab('tasks', ICON);
+    wait(500);
+    onTab('tasks', EDGE); // along the same tab: the same stay
+    wait(PEEK_DELAY_MS - 501);
+    expect(state()).toBe('rail');
+    wait(1);
     expect(state()).toBe('peek');
     expect(waiting()).toBe(false);
+  });
+
+  it('does not open for a pointer passing over one icon after another', () => {
+    rail();
+    enterAt(ICON);
+    onTab('agenda', ICON);
+    wait(PEEK_DELAY_MS - 200);
+    onTab('tasks', ICON);
+    wait(PEEK_DELAY_MS - 200);
+    expect(state()).toBe('rail');
   });
 
   it('stays open as the pointer moves back over where the edge was', () => {
     rail();
     enterAt(ICON);
+    wait(PEEK_DELAY_MS);
     expect(state()).toBe('peek');
     fireEvent.mouseMove(window, { clientX: EDGE, clientY: 300 });
     expect(state()).toBe('peek');
@@ -418,6 +438,92 @@ describe('the rail’s edge, between the icons and the right border', () => {
   });
 });
 
+describe('pressing a tab on the shut rail', () => {
+  const ICON = 26;
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const tab = (key: string) => screen.getByTestId(`nav-${key}`);
+  const press = (key: string) => {
+    fireEvent.mouseDown(tab(key), { clientX: ICON, clientY: 300 });
+    fireEvent.mouseUp(tab(key), { clientX: ICON, clientY: 300 });
+    fireEvent.click(tab(key), { clientX: ICON, clientY: 300 });
+  };
+  let onNavigate: ReturnType<typeof vi.fn<(href: string) => void>>;
+  let width = 52;
+
+  /** A shut rail with a real box, and the pointer on one of its icons. */
+  function onIcon(key: string) {
+    onNavigate = vi.fn<(href: string) => void>();
+    mount({ onNavigate });
+    unpinAndLeave();
+    width = 52;
+    aside().getBoundingClientRect = () => {
+      const box = { left: 0, top: 0, right: width, bottom: 800, width, height: 800, x: 0, y: 0 };
+      return { ...box, toJSON: () => box } as DOMRect;
+    };
+    fireEvent.mouseMove(window, { clientX: 900, clientY: 300 });
+    fireEvent.mouseEnter(aside(), { clientX: ICON, clientY: 300 });
+    fireEvent.mouseMove(tab(key), { clientX: ICON, clientY: 300 });
+  }
+
+  it('goes there and stays shut, however long the pointer then rests on it', () => {
+    onIcon('tasks');
+    wait(200);
+    press('tasks');
+    expect(onNavigate).toHaveBeenCalledWith('/tasks');
+    wait(10_000);
+    expect(state()).toBe('rail');
+    expect(aside().className).not.toContain('px-sidebar--hover'); // nor may CSS open its look
+  });
+
+  it('stays shut through one tab after another', () => {
+    onIcon('tasks');
+    press('tasks');
+    fireEvent.mouseMove(tab('agenda'), { clientX: ICON, clientY: 260 });
+    wait(2000);
+    press('agenda');
+    wait(2000);
+    expect(onNavigate.mock.calls).toEqual([['/tasks'], ['/agenda']]);
+    expect(state()).toBe('rail');
+  });
+
+  // The page switch is a View Transition, which captures the sidebar: the browser reports
+  // the pointer gone as it starts and back as it ends, though it never moved.
+  const pageSwitch = () => {
+    fireEvent.mouseLeave(aside(), { clientX: ICON, clientY: 300, relatedTarget: document.documentElement });
+    wait(400);
+    fireEvent.mouseEnter(aside(), { clientX: ICON, clientY: 300, relatedTarget: document.documentElement });
+  };
+
+  it('is not opened by the page switch it starts', () => {
+    onIcon('tasks');
+    press('tasks');
+    pageSwitch();
+    wait(10_000);
+    expect(state()).toBe('rail');
+  });
+
+  it('opens again for a pointer that has left and come back to rest', () => {
+    onIcon('tasks');
+    press('tasks');
+    fireEvent.mouseLeave(aside(), { clientX: 300, clientY: 300, relatedTarget: document.body });
+    fireEvent.mouseEnter(aside(), { clientX: ICON, clientY: 300, relatedTarget: document.body });
+    wait(PEEK_DELAY_MS);
+    expect(state()).toBe('peek');
+  });
+
+  it('leaves a sidebar the pointer had already opened open, page switch and all', () => {
+    onIcon('tasks');
+    wait(PEEK_DELAY_MS);
+    expect(state()).toBe('peek');
+    width = 211;
+    press('tasks');
+    pageSwitch();
+    expect(state()).toBe('peek');
+    fireEvent.mouseLeave(aside(), { clientX: 300, clientY: 300, relatedTarget: document.body });
+    expect(state()).toBe('rail');
+  });
+});
+
 describe('the pin holds on every screen', () => {
   it('keeps a pinned sidebar open on the canvas too, where the page runs edge to edge', () => {
     mount({ bleed: true });
@@ -436,7 +542,7 @@ describe('the pin holds on every screen', () => {
 describe('opening on the pointer, in CSS, as the canvas mockup does', () => {
   const collapse = unpinAndLeave;
 
-  it('marks a shut rail as one the pointer may open, so `:hover` opens its look at once', () => {
+  it('marks a shut rail as one the pointer may open, so `:hover` opens its look once it has rested', () => {
     mount();
     expect(aside().className).not.toContain('px-sidebar--hover'); // pinned open: nothing to open
     collapse(); // unpin, and the pointer walks away: re-armed
