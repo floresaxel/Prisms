@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Node } from '@prisms/core';
 
-import { columnsFor, doneLately, endWord, LIGHTS, litBy, onceCut, weightOf, type LightKey } from '../src/tasks-once';
+import { closedNote, columnsFor, doneLately, endWord, leaveOnlyClosed, LIGHTS, litBy, NO_CLOSED, onceCut, toggleClosed, toggleOnlyClosed, weightOf, type LightKey } from '../src/tasks-once';
 
 const TODAY = '2026-12-21';
 const task = (due: string | null, estimate: number | null = null) => ({ due_date: due, estimate_minutes: estimate }) as unknown as Node;
@@ -49,6 +49,41 @@ describe('a row', () => {
     expect(doneLately('2026-12-15T12:00:00Z', now)).toBe(true);
     expect(doneLately('2026-12-14T11:00:00Z', now)).toBe(false);
     expect(doneLately(null, now)).toBe(false);
+    expect(doneLately('2026-12-01T12:00:00Z', now, 28)).toBe(true); // "Show older"
+  });
+});
+
+describe('closed tasks', () => {
+  const ALL = ['done', 'deleted', 'archived'] as const;
+
+  it('each section goes on and off by itself, beside the open tasks', () => {
+    const done = toggleClosed(NO_CLOSED, 'done');
+    expect(done).toEqual({ on: ['done'], only: false, lent: false });
+    expect(toggleClosed(done, 'deleted').on).toEqual(['done', 'deleted']);
+    expect(toggleClosed(done, 'done')).toEqual(NO_CLOSED);
+  });
+
+  it('the line over them shows them alone: all of them, unless some are picked', () => {
+    const alone = toggleOnlyClosed(NO_CLOSED, ALL);
+    expect(alone).toMatchObject({ on: [...ALL], only: true });
+    expect(toggleOnlyClosed(alone, ALL)).toEqual(NO_CLOSED); // it turned them on, so it turns them off
+    const picked = toggleOnlyClosed(toggleClosed(NO_CLOSED, 'deleted'), ALL);
+    expect(picked).toMatchObject({ on: ['deleted'], only: true });
+    expect(leaveOnlyClosed(picked)).toEqual({ on: ['deleted'], only: false, lent: false }); // yours stay
+  });
+
+  it('what you change while they are alone is yours; with none left the open tasks are back', () => {
+    const two = toggleClosed(toggleOnlyClosed(NO_CLOSED, ALL), 'archived');
+    expect(two).toEqual({ on: ['done', 'deleted'], only: true, lent: false });
+    expect(leaveOnlyClosed(two).on).toEqual(['done', 'deleted']);
+    expect(toggleClosed(toggleClosed(two, 'done'), 'deleted')).toEqual(NO_CLOSED);
+    expect(leaveOnlyClosed(NO_CLOSED)).toBe(NO_CLOSED);
+  });
+
+  it('says what a project’s closed tasks are', () => {
+    expect(closedNote(3, 1)).toBe('3 done, 1 deleted');
+    expect(closedNote(0, 2)).toBe('2 deleted');
+    expect(closedNote(0, 0)).toBe('');
   });
 });
 

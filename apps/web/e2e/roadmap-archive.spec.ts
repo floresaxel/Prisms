@@ -99,10 +99,10 @@ test('switching roadmaps archives the old one’s projects and tasks, and restor
   await expect(page.getByTestId(`capture-project-opt-${id.pb}`)).toBeVisible();
   await expect(page.getByTestId(`capture-project-opt-${id.pa}`)).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByTestId('tasks-closed-open').click();
-  await page.getByTestId('closed-view-archived').click();
+  await page.getByTestId('tasks-tab-once').click();
+  await page.getByTestId('once-archived').click();
   await expect(page.getByTestId(`archived-${id.ta}`)).toContainText('Write the brief');
-  await expect(page.getByTestId(`archived-${id.ta}`)).toContainText('Alpha');
+  await expect(page.getByTestId(`archived-tasks-${id.ra}`)).toContainText('archived');
   await expect(page.getByTestId(`archived-${id.tb}`)).toHaveCount(0);
 
   // --- Projects: Alpha is only under Archived; Restore brings Plan A back as an alternate ---

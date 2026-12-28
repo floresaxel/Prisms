@@ -292,9 +292,9 @@ test('without room for the days, Date groups by day; a phone-wide window has no 
   expect(await page.locator('.px-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('All at once fits every task in the window; its lights dim and move nothing; Done and Closed tasks', async ({ page }) => {
+test('All at once fits every task in the window; its lights dim and move nothing; the closed ones show beside them or alone', async ({ page }) => {
   const id = await setUp(page);
-  // four views in the top bar; closed tasks are not one of them
+  // closed tasks are not a view of their own, nor on any other view
   await expect(page.getByRole('tablist').getByRole('tab')).toHaveText(['Project', 'Status', 'Date', 'All at once']);
   await page.getByTestId('tasks-tab-once').click();
   const sheet = page.getByTestId('tasks-once');
@@ -332,10 +332,27 @@ test('All at once fits every task in the window; its lights dim and move nothing
   await page.getByTestId('once-done').click();
   await expect(garden.getByTestId(`done-${id.other}`)).toContainText('Today');
 
-  // the way to closed tasks is at the foot of the page, and back is where you came from
-  await page.getByTestId('tasks-closed-open').click();
-  await expect(page.getByTestId(`completed-${id.other}`)).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('closed-back').click();
-  await expect(sheet).toBeVisible();
-  await expect(page.getByTestId('tasks-tab-once')).toHaveAttribute('aria-selected', 'true');
+  // the line over the closed sections puts the open tasks away; nothing else was picked, so only Done stays
+  await page.getByTestId('once-only').click();
+  await expect(rows).toHaveCount(1);
+  await expect(garden.getByTestId(`done-${id.other}`)).toBeVisible();
+  await expect(page.getByTestId('inbox')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Add' })).toHaveCount(0); // nothing is captured into here
+  // Deleted joins it; Restore brings the task back
+  await page.getByTestId('once-only').click();
+  await page.getByTestId(`title-${id.loose}`).click();
+  await page.getByTestId(`task-delete-${id.loose}`).click();
+  await page.getByTestId('inbox-delete-yes').click();
+  await expect(page.getByTestId(`task-row-${id.loose}`)).toHaveCount(0);
+  await page.getByTestId('once-deleted').click();
+  await page.getByTestId('once-only').click();
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId(`restore-${id.loose}`).click();
+  await expect(rows).toHaveCount(1);
+
+  // a light is about open tasks: it brings them back, and the picked sections stay
+  await page.getByTestId('once-light-late').click();
+  await expect(page.getByTestId('once-only')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId(`task-row-${id.loose}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('once-done')).toHaveAttribute('aria-pressed', 'true');
 });

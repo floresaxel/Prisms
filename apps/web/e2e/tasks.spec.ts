@@ -466,7 +466,7 @@ test('substeps: a synced step renders, and a UI-added + toggled step survives re
   await expect(panel2.getByText('Cut tubing to length')).toBeVisible();
 });
 
-test('Closed lists finished tasks by day (the tick reopens), and restores a deleted one with its steps', async ({ page }) => {
+test('closed tasks show in All at once: a done one reopens from its tick, a deleted one comes back with its steps', async ({ page }) => {
   await register(page, 'archive');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), done: randomUUID(), doomed: randomUUID(), step: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -488,12 +488,12 @@ test('Closed lists finished tasks by day (the tick reopens), and restores a dele
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toBeVisible({ timeout: 30_000 });
 
-  // ── Closed tasks, from the foot of the page: the finished task, under Today, with its project; the tick reopens it ──
-  await page.getByTestId('tasks-closed-open').click();
-  const done = page.getByTestId(`completed-${ids.done}`);
-  await expect(done).toBeVisible({ timeout: 30_000 });
-  await expect(done).toContainText('Garden');
-  await expect(page.getByTestId('completed-list')).toContainText('Today');
+  // ── Done, under the lights: the finished task, in its project; the tick reopens it ──
+  await page.getByTestId('tasks-tab-once').click();
+  await page.getByTestId('once-done').click();
+  const garden = page.getByTestId(`project-group-${ids.p}`);
+  const done = garden.getByTestId(`done-${ids.done}`);
+  await expect(done).toContainText('Today', { timeout: 30_000 });
   await page.getByTestId(`reopen-${ids.done}`).click();
   await expect(done).toHaveCount(0);
 
@@ -504,11 +504,11 @@ test('Closed lists finished tasks by day (the tick reopens), and restores a dele
   await page.getByTestId('td-delete-confirm').click();
   await expect(page.getByTestId(`task-row-${ids.doomed}`)).toHaveCount(0);
 
-  // ── …it waits in Closed; Restore brings it back with its step ──
-  await page.getByTestId('tasks-closed-open').click();
-  const gone = page.getByTestId(`deleted-${ids.doomed}`);
+  // ── …it waits under Deleted; Restore brings it back with its step ──
+  await page.getByTestId('tasks-tab-once').click();
+  await page.getByTestId('once-deleted').click();
+  const gone = garden.getByTestId(`deleted-${ids.doomed}`);
   await expect(gone).toBeVisible({ timeout: 30_000 });
-  await expect(gone).toContainText('Garden');
   await page.getByTestId(`restore-${ids.doomed}`).click();
   await expect(gone).toHaveCount(0, { timeout: 30_000 });
 

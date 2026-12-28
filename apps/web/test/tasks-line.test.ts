@@ -179,7 +179,8 @@ describe('TaskLine', () => {
     expect(act.reopen).toHaveBeenCalledWith('task-1');
     cleanup();
     act = actions();
-    show({ state: 'deleted' });
+    show({ state: 'deleted', end: 'Yesterday' });
+    expect(screen.getByTestId('restore-task-1').title).toBe('Deleted Yesterday');
     fireEvent.click(row().querySelector('.px-tl-line')!);
     expect(act.openDetails).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('restore-task-1'));

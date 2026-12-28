@@ -190,13 +190,12 @@ as an unfocused task.
   Each day adds up what is planned on it, and shows alone when clicked.
 - **All at once** puts every open task on one sheet, in columns sized to fit the
   window: the bolder a title, the sooner it is due. *Late*, *Today*, *15m or less*
-  and the rest dim the other tasks without moving any, and *Done* adds what was
-  finished in the last week.
+  and the rest dim the other tasks without moving any. *Done* (the last week; the
+  tick reopens), *Deleted* (**Restore** for 30 days) and *Archived* (roadmaps,
+  paths not taken, projects set aside) add closed tasks to the sheet, and the
+  *Closed* line above them shows only those.
 - **Status** groups tasks into Available, Blocked, Unassigned, and Done today.
   *N late* and the vision/project filter narrow every view.
-- **Closed tasks**, at the foot of the page, lists finished and recently deleted
-  tasks by day (the tick reopens, **Restore** brings a deleted one back for 30
-  days), and **Archived** ones (roadmaps & decision paths).
 - Clicking a task opens it in place: its **Steps**, date, duration, project and
   timer. **Open details** opens the universal **Task Details** modal with a live
   Markdown WYSIWYG editor, `Waits on` / `Blocks` dependencies, editable time
