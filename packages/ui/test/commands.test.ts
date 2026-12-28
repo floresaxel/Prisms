@@ -538,6 +538,40 @@ describe('createCommands — temporary roadmaps (graph/archive.ts)', () => {
     expect(await createCommands(utc.store, ctx, deps()).expireRoadmaps()).toEqual([NODE, SIBLING]);
   });
 
+  it('sets a project aside until a day, stopping its timers, and brings it back with the rest of its attributes', async () => {
+    const { store, commands } = captureStore();
+    const project = (attributes: object) => ({ id: PROJECT, user_id: 'u1', parent_id: NODE, node_type: 'project', title: 'P', sort_order: 'a0', attributes: JSON.stringify(attributes), deleted_at: null });
+    const task = { id: TASK, user_id: 'u1', parent_id: PROJECT, node_type: 'task', title: 'T', sort_order: 'a0', attributes: '{}', deleted_at: null };
+    let rows = [project({ size: 'S' }), task];
+    const entries = [{ id: ENTRY, task_id: TASK, started_at: '2026-06-27T23:00:00.000Z', ended_at: null, deleted_at: null }];
+    store.replicaRows = async (table) => (table === 'nodes' ? rows : table === 'time_entries' ? entries : table === 'user_settings' ? [UTC] : []);
+    const c = createCommands(store, ctx, deps());
+    await c.setProjectAside(PROJECT, '2026-07-15');
+    const aside = { size: 'S', aside_at: '2026-06-28T00:00:00.000Z', aside_until: '2026-07-15' };
+    expect(attributesWritten(commands, PROJECT)).toEqual([aside]);
+    expect(commands.find((x) => x.name === 'timer.clock_out')).toMatchObject({ payload: { entry_id: ENTRY } });
+
+    // the sweep leaves it until its day, then brings it back
+    const later = captureStore();
+    rows = [project(aside), task];
+    later.store.replicaRows = store.replicaRows;
+    expect(await createCommands(later.store, ctx, deps()).returnProjects()).toEqual([]);
+    rows = [project({ ...aside, aside_until: '2026-06-28' }), task];
+    expect(await createCommands(later.store, ctx, deps()).returnProjects()).toEqual([PROJECT]);
+    expect(attributesWritten(later.commands, PROJECT)).toEqual([{ size: 'S' }]);
+  });
+
+  it('starts a board with its criteria, and stores only what a plan was given', async () => {
+    const { store, commands } = captureStore();
+    const c = createCommands(store, ctx, deps());
+    const id = await c.startBoard('Priorities');
+    expect(commands.map((x) => x.name)).toEqual(['board.create', 'criterion.create', 'criterion.create', 'criterion.create', 'criterion.create']);
+    expect(commands.slice(1).map((x) => (x.payload as { board_id: string }).board_id)).toEqual([id, id, id, id]);
+    expect(commands.slice(1).map((x) => (x.payload as { source?: string }).source)).toEqual([undefined, 'deadline', 'unblocks', 'quick']);
+    await c.setBoardPlan(id, { hours: 12, until: null, by: 'score', pins: [], before: [], hushed: [], used: null, log: [] });
+    expect(commands.at(-1)).toMatchObject({ name: 'board.update', payload: { id, plan: { hours: 12 } } });
+  });
+
   it('switching to an expired one renews it as it brings it back', async () => {
     const { store, commands } = captureStore();
     store.replicaRows = async (table) =>

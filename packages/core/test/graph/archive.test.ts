@@ -7,6 +7,10 @@ import {
   defaultRoadmapExpiry,
   defaultRoadmapTerm,
   expiredRoadmapIds,
+  isAsideProject,
+  projectAsideUntil,
+  returningProjectIds,
+  withProjectAside,
   isArchivedRoadmap,
   isExpiredRoadmap,
   isTemporaryRoadmap,
@@ -148,6 +152,26 @@ describe('temporary roadmaps', () => {
     ];
     expect(expiredRoadmapIds(rows, TODAY)).toEqual([idOf(2)]);
     expect(expiredRoadmapIds(rows, '2026-12-14')).toEqual([idOf(2), idOf(3)]);
+  });
+});
+
+describe('a project set aside', () => {
+  it('hides what is under it, but not the project, until it is back', () => {
+    const aside = withProjectAside({ size: 'S' }, AT, '2026-12-20');
+    const project = makeNode({ id: idOf(10), node_type: 'project', parent_id: idOf(2), attributes: aside as never });
+    const under = makeNode({ id: idOf(20), node_type: 'task', parent_id: idOf(10) });
+    expect([isAsideProject(project), projectAsideUntil(project)]).toEqual([true, '2026-12-20']);
+    expect([...archivedSubtreeIds([vision(), roadmap(2, 'a0'), project, under])]).toEqual([idOf(20)]);
+    expect(withProjectAside(aside, null)).toEqual({ size: 'S' });
+    expect(projectAsideUntil({ ...project, attributes: withProjectAside({}, AT) })).toBeNull(); // until brought back
+    expect(isAsideProject(roadmap(3, 'a0', { aside_at: AT }))).toBe(false);
+  });
+
+  it('is brought back on its day, never one without a day', () => {
+    const TODAY = '2026-12-13';
+    const p = (n: number, until: string | null) => makeNode({ id: idOf(n), node_type: 'project', attributes: withProjectAside({}, AT, until) as never });
+    const rows = [p(10, '2026-12-12'), p(11, TODAY), p(12, '2026-12-14'), p(13, null), { ...p(14, '2026-12-01'), deleted_at: AT }];
+    expect(returningProjectIds(rows, TODAY)).toEqual([idOf(10), idOf(11)]);
   });
 });
 

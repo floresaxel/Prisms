@@ -419,6 +419,9 @@ export const tag_answers = pgTable(
 export const decision_boards = pgTable('decision_boards', {
   ...baseColumns,
   title: text('title').notNull(),
+  // what the user chose on the board: hours a week, the day it looks to, what is
+  // kept on top, the order in use (core aggregates/decision-plan.ts)
+  plan: jsonb('plan').$type<JsonObject>().notNull().default({}),
 });
 
 export const decision_criteria = pgTable(
@@ -430,6 +433,8 @@ export const decision_criteria = pgTable(
       .references(() => decision_boards.id),
     label: text('label').notNull(),
     weight: real('weight').notNull(),
+    // what Prisms scores it from (core CRITERION_SOURCES); NULL = the user scores it
+    source: text('source'),
   },
   (t) => [check('criteria_weight_check', sql`${t.weight} > 0`)],
 );
@@ -454,7 +459,7 @@ export const decision_scores = pgTable(
       .where(sql`${t.deleted_at} IS NULL`),
   ],
 );
-// priority(project) = Σ weight×score / Σ weight   (computed in core, never stored)
+// score(project) = Σ weight×score / Σ weight over the criteria that have one (computed in core, never stored)
 
 // --- SPRINT / PRIORITIZED GROUP ----------------------------------------------------
 

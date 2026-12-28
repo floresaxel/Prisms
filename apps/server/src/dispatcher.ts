@@ -1312,13 +1312,39 @@ export function createDispatcher(
         await tx.insert(decision_boards).values({ id: p.id, user_id: userId, title: p.title, ...born });
         return applied();
       }
+      case 'board.update': {
+        const { id, ...patch } = payload as Payload<'board.update'>;
+        const own = ownershipReject('board', id, await one(tx.select().from(decision_boards).where(eq(decision_boards.id, id)).limit(1)), userId);
+        if (own) return own;
+        // the plan is one LWW field: the verb replaces it whole, never merges
+        const win = await lwwFields(tx, hlc, userId, 'decision_boards', id, patch);
+        if (Object.keys(win).length > 0) await tx.update(decision_boards).set({ ...win, ...sys }).where(eq(decision_boards.id, id));
+        return applied();
+      }
       case 'criterion.create': {
         const p = payload as Payload<'criterion.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(decision_criteria).where(eq(decision_criteria.id, p.id)).limit(1)), 'criterion', p.id);
         if (conv) return conv;
         const own = ownershipReject('board', p.board_id, await one(tx.select().from(decision_boards).where(eq(decision_boards.id, p.board_id)).limit(1)), userId);
         if (own) return own;
-        await tx.insert(decision_criteria).values({ id: p.id, user_id: userId, board_id: p.board_id, label: p.label, weight: p.weight, ...born });
+        await tx.insert(decision_criteria).values({ id: p.id, user_id: userId, board_id: p.board_id, label: p.label, weight: p.weight, source: p.source ?? null, ...born });
+        return applied();
+      }
+      case 'criterion.rename': {
+        const p = payload as Payload<'criterion.rename'>;
+        const own = ownershipReject('criterion', p.id, await one(tx.select().from(decision_criteria).where(eq(decision_criteria.id, p.id)).limit(1)), userId);
+        if (own) return own;
+        const win = await lwwFields(tx, hlc, userId, 'decision_criteria', p.id, { label: p.label });
+        if (Object.keys(win).length > 0) await tx.update(decision_criteria).set({ ...win, ...sys }).where(eq(decision_criteria.id, p.id));
+        return applied();
+      }
+      case 'criterion.delete': {
+        const p = payload as Payload<'criterion.delete'>;
+        const own = ownershipReject('criterion', p.id, await one(tx.select().from(decision_criteria).where(eq(decision_criteria.id, p.id)).limit(1)), userId);
+        if (own) return own;
+        // its scores go with it: one left behind would keep the retention purge from ever reclaiming the criterion (FK)
+        await tx.update(decision_scores).set({ deleted_at: now, ...sys }).where(and(eq(decision_scores.criterion_id, p.id), isNull(decision_scores.deleted_at)));
+        await tx.update(decision_criteria).set({ deleted_at: now, ...sys }).where(eq(decision_criteria.id, p.id));
         return applied();
       }
       case 'criterion.set_weight': {
@@ -1331,8 +1357,11 @@ export function createDispatcher(
       }
       case 'score.set': {
         const p = payload as Payload<'score.set'>;
-        const own = ownershipReject('criterion', p.criterion_id, await one(tx.select().from(decision_criteria).where(eq(decision_criteria.id, p.criterion_id)).limit(1)), userId);
+        const criterion = await one(tx.select().from(decision_criteria).where(eq(decision_criteria.id, p.criterion_id)).limit(1));
+        const own = ownershipReject('criterion', p.criterion_id, criterion, userId);
         if (own) return own;
+        // taken off the board meanwhile (another device): a live score on it would hold up the purge
+        if (criterion!.deleted_at !== null) return reject('E_NOT_FOUND', `criterion ${p.criterion_id} was removed`);
         const project = await loadNodeRow(tx, p.project_id);
         const ownProject = ownershipReject('project', p.project_id, project, userId);
         if (ownProject) return ownProject;

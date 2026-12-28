@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
-import { useDecisionBoards, useDependencyEdges, useFactContext, useProjectLoggedMinutes } from '../index';
+import { useDependencyEdges, useFactContext, useFullNodeTree, useProjectLoggedMinutes, useProjectPriorities } from '../index';
 
 import { useRunningTaskIds } from './running-tasks';
 import { buildProjectsPortfolio, type ProjectsPortfolio } from './projects-model';
@@ -17,7 +17,8 @@ export function useProjectsPortfolio(tree: TreeIndex): ProjectsPortfolio {
   const factContext = useFactContext();
   const loggedMinutes = useProjectLoggedMinutes();
   const runningTaskIds = useRunningTaskIds();
-  const boards = useDecisionBoards();
+  const priorities = useProjectPriorities();
+  const full = useFullNodeTree(); // a project set aside keeps its tasks there
   const todayDate = useTodayDate();
 
   const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
@@ -26,25 +27,19 @@ export function useProjectsPortfolio(tree: TreeIndex): ProjectsPortfolio {
     return () => clearInterval(t);
   }, []);
 
-  // Priority scores from the first decision board, when there is one
-  const priorityScores = useMemo(() => {
-    const first = boards[0];
-    if (!first) return undefined;
-    return new Map(first.ranking.map((r) => [r.project.id, r.priority]));
-  }, [boards]);
-
   return useMemo(
     () =>
       buildProjectsPortfolio({
         tree,
+        full,
         edges,
         loggedMinutes,
         runningTaskIds,
-        priorityScores,
+        priorities,
         todayDate,
         factContext,
         now,
       }),
-    [tree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate, factContext, now],
+    [tree, full, edges, loggedMinutes, runningTaskIds, priorities, todayDate, factContext, now],
   );
 }

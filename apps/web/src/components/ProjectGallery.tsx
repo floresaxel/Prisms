@@ -13,7 +13,7 @@ import {
   groupProjectsByStanding,
   groupProjectsByVision,
   relativeDueText,
-  STANDING_LABEL,
+  standingText,
   type ProjectGroup,
   type ProjectOverview,
   type ProjectStanding,
@@ -35,6 +35,7 @@ const CARD_TAG: Partial<Record<ProjectStanding, string>> = {
   blocked: 'red',
   ready: 'teal',
   done: 'green',
+  aside: 'grey',
 };
 
 function ProjectCard({
@@ -89,7 +90,7 @@ function ProjectCard({
             {project.details.size}
           </span>
         )}
-        {tagTone && <span className={`px-tag px-tag--${tagTone}`}>{STANDING_LABEL[project.standing]}</span>}
+        {tagTone && <span className={`px-tag px-tag--${tagTone}`}>{standingText(project)}</span>}
       </span>
 
       <span className="px-pj-card-name">{project.node.title || tr('Untitled project')}</span>

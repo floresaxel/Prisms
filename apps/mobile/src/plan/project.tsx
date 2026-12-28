@@ -66,11 +66,13 @@ function openMenu(commands: PrismsCommands, tree: TreeIndex, portfolio: Projects
       { value: 'milestone', label: tr('Add a milestone'), icon: 'flag' as const },
       ...(portfolio.visions.length > 1 ? [{ value: 'move', label: tr('Move to another vision'), icon: 'layers' as const }] : []),
       ...(done ? [{ value: 'reopen', label: 'Reopen', icon: 'unfold' as const }] : []),
+      ...(p.standing === 'aside' ? [{ value: 'back', label: 'Bring back', icon: 'unfold' as const }] : []),
       { value: 'delete', label: 'Delete', icon: 'trash' as const, danger: true },
     ],
     onPick: (what) => {
       if (what === 'milestone') addMilestone(commands, tree, p);
       else if (what === 'move') moveToVision(commands, tree, portfolio, p);
+      else if (what === 'back') void attempt(() => commands.bringProjectBack(p.id));
       else if (what === 'reopen') {
         void attempt(async () => {
           await commands.setNodeAttributes(p.id, { ...p.node.attributes, [PROJECT_REOPENED_AT]: new Date().toISOString() });

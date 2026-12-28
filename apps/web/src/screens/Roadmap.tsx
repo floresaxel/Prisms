@@ -32,6 +32,7 @@ import {
   roadmapDisplayTitle,
   initialSortOrder,
   isArchivedRoadmap,
+  isAsideProject,
   isExpiredRoadmap,
   isImplicitDefaultRoadmap,
   isTemporaryRoadmap,
@@ -572,7 +573,8 @@ function FlowProjectDetail({
   const liveTree = useNodeTree();
   const archivedIds = useArchivedNodeIds();
   const todayDate = useTodayDate();
-  const tree = id !== null && archivedIds.has(id) ? fullTree : liveTree;
+  // an archived project, or one set aside, has its tasks in the full tree only
+  const tree = id !== null && (archivedIds.has(id) || isAsideProject(liveTree.byId.get(id))) ? fullTree : liveTree;
   const portfolio = useProjectsPortfolio(tree);
   return (
     <ProjectDetailPanel

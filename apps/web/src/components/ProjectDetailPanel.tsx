@@ -51,7 +51,7 @@ import {
   normalizeProjectTags,
   relativeDueText,
   sanitizeProjectUrl,
-  STANDING_LABEL,
+  standingText,
   withProjectDetails,
   type ProjectDetails,
   type ProjectLink,
@@ -1465,7 +1465,7 @@ function ProjectDetailBody({
           <h2 title={project.node.title}>{project.node.title || `Untitled ${projectWord}`}</h2>
           <div className="px-pjf-sts">
             <span className={`px-pjf-st px-pjf-st--${project.standing}`} data-testid="pj-detail-standing">
-              {STANDING_LABEL[project.standing]}
+              {standingText(project)}
             </span>
             {project.isRunning && !done && (
               <span className="px-pjf-st px-pjf-st--now" data-testid="pj-detail-running">
@@ -1522,6 +1522,17 @@ function ProjectDetailBody({
               onClick={reopen}
             >
               Reopen
+            </button>
+          )}
+          {project.standing === 'aside' && (
+            <button
+              type="button"
+              className="px-btn px-btn--sm"
+              data-testid="pj-detail-back"
+              title={`Its ${tasksWord} are off your lists until then. Bring them back now.`}
+              onClick={() => void commands.bringProjectBack(project.id)}
+            >
+              Bring back
             </button>
           )}
           <button

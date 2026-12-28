@@ -60,7 +60,7 @@ import {
 } from '@prisms/ui';
 
 import { dayLabel, isPinnedOnAllTasks, withAllTasksPin } from '../all-tasks';
-import { archivedTaskGroups, decisionArchiveGroups } from '../archive-lists';
+import { archivedTaskGroups, asideGroups, decisionArchiveGroups } from '../archive-lists';
 import { ON_BREAK_TITLE } from '../break';
 import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
 import { CompleteInboxDialog } from '../components/CompleteInbox';
@@ -88,6 +88,7 @@ import { usePersistedText } from '../drafts';
 import { LINGER_MS, useLinger, useLingerGroups } from '../linger';
 import { pinnedNodesFirst } from '../myday-lists';
 import { useCaptureTargets } from '../recent-projects';
+import { formatShortDate } from '../projects-model';
 import { archivedLabel, restoreLabel } from '../roadmap-term';
 import { markCompleted, markReopened } from '../row-exit';
 import { allLiveProjects, buildProjectGroups, legendSectionsForGroups, visionOptionsForProjects, type ProjectFilter, type ProjectGroup } from '../tasks-by-project';
@@ -646,12 +647,13 @@ function ClosedDays({ tools, now }: { tools: ListTools; now: Instant }) {
   );
 }
 
-/** The tasks of archived roadmaps, and of the paths a roadmap decision set aside (archive-lists.ts): only what they were, until they are restored. */
+/** The tasks of projects set aside, of the paths a roadmap decision didn't take, and of archived roadmaps (archive-lists.ts): only what they were, until they are back. */
 function ArchivedList({ commands }: { commands: PrismsCommands }) {
   const full = useFullNodeTree();
   const today = useTodayDate();
   const groups = useMemo(() => archivedTaskGroups(full), [full]);
   const decided = useMemo(() => decisionArchiveGroups(full), [full]);
+  const aside = useMemo(() => asideGroups(full), [full]);
   const row = ({ task, project }: { task: Node; project: Node | null }) => (
     <li className={`px-trow px-tl-row px-trow--archived${task.completed_at !== null ? ' px-tl-row--done' : ''}`} key={task.id} data-testid={`archived-${task.id}`}>
       <div className="px-tl-line">
@@ -665,15 +667,28 @@ function ArchivedList({ commands }: { commands: PrismsCommands }) {
     </li>
   );
   const count = (projects: number, tasks: number) => `${projects} ${tr(projects === 1 ? 'project' : 'projects')}, ${tasks} ${tr(tasks === 1 ? 'task' : 'tasks')}`;
-  if (groups.length === 0 && decided.length === 0) return <Nothing>Nothing archived.</Nothing>;
+  if (groups.length === 0 && decided.length === 0 && aside.length === 0) return <Nothing>Nothing archived.</Nothing>;
   return (
     <div data-testid="archived-list">
+      {aside.map((g, i) => (
+        <TaskGroup
+          key={g.project.id}
+          listTestId={`archived-aside-${g.project.id}`}
+          title={g.project.title}
+          cut={i > 0}
+          note={<>set aside{g.until ? ` until ${formatShortDate(g.until)}` : ''}<br />{`${g.tasks.length} ${tr(g.tasks.length === 1 ? 'task' : 'tasks')}`}</>}
+          action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-back-${g.project.id}`} onClick={() => void commands.bringProjectBack(g.project.id)}>Bring back</button>}
+          order={ids(g.tasks)}
+        >
+          {g.tasks.map((task) => row({ task, project: null }))}
+        </TaskGroup>
+      ))}
       {decided.map((g, i) => (
         <TaskGroup
           key={`${g.roadmap.id}:${g.decisionId}`}
           listTestId={`archived-decision-tasks-${g.decisionId}`}
           title={g.path}
-          cut={i > 0}
+          cut={i > 0 || aside.length > 0}
           note={<>not taken at “{g.question}”, {g.roadmap.title}<br />{count(g.projects.length, g.tasks.length)}</>}
           action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-reopen-${g.decisionId}`} onClick={() => void commands.reopenRoadmapDecision(g.roadmap.id, g.decisionId)}>Reopen decision</button>}
           order={ids(g.tasks.map((t) => t.task))}
@@ -687,7 +702,7 @@ function ArchivedList({ commands }: { commands: PrismsCommands }) {
           key={g.roadmap.id}
           listTestId={`archived-tasks-${g.roadmap.id}`}
           title={g.roadmap.title}
-          cut={i > 0 || decided.length > 0}
+          cut={i > 0 || decided.length + aside.length > 0}
           note={<>{g.vision ? `${g.vision.title}, ` : ''}{archivedLabel(g.roadmap, today)}<br />{count(g.projects, g.tasks.length)}</>}
           action={<button type="button" className="px-tl-b px-tl-b--go" data-testid={`archived-restore-${g.roadmap.id}`} onClick={() => void commands.restoreRoadmap(g.roadmap.id)}>{restoreLabel(g.roadmap, today, tr('Restore roadmap'))}</button>}
           order={ids(g.tasks.map((t) => t.task))}
@@ -696,7 +711,7 @@ function ArchivedList({ commands }: { commands: PrismsCommands }) {
           {g.tasks.map(row)}
         </TaskGroup>
       ))}
-      <p className="px-tl-foot">{tr('They stay out of your lists, and their projects out of the ones you can assign tasks to, until their roadmap is restored or the decision reopened.')}</p>
+      <p className="px-tl-foot">{tr('They stay out of your lists, and their projects out of the ones you can assign tasks to, until their roadmap is restored, the decision reopened, or the project brought back.')}</p>
     </div>
   );
 }

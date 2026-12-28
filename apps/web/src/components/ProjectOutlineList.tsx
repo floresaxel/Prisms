@@ -53,7 +53,7 @@ const pctOf = (ps: readonly ProjectOverview[]) => {
   const tasks = ps.reduce((n, p) => n + p.tasks, 0);
   return tasks ? Math.round((ps.reduce((n, p) => n + p.doneTasks, 0) / tasks) * 100) : 0;
 };
-const PILL: Record<ProjectStanding, string> = { active: 'now', blocked: 'warn', ready: 'wait', empty: 'wait', done: 'done' };
+const PILL: Record<ProjectStanding, string> = { active: 'now', blocked: 'warn', ready: 'wait', empty: 'wait', done: 'done', aside: 'wait' };
 
 function Warn() {
   return (
@@ -122,7 +122,7 @@ function ProjectTasks({
 }) {
   const tasks = tasksOf(tree, project.id);
   // a finished project takes no new tasks until it is reopened
-  const foot = templating && project.standing !== 'done' && (
+  const foot = templating && project.standing !== 'done' && project.standing !== 'aside' && (
     <div className="px-pj-tasks-foot">
       <AddFromTemplate tools={templating} projectId={project.id} testId={`pj-tpl-add-to-${project.id}`} />
     </div>

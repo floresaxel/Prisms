@@ -32,6 +32,7 @@ import {
   consumedMinutesByTask,
   isArchivedRoadmap,
   mergeTable,
+  PROJECT_ASIDE_KEY,
   ROADMAP_ARCHIVED_KEY,
   StatusIndex,
   type FactContext,
@@ -178,19 +179,20 @@ function seed(engine: Engine, rows: SharedRows, hidden: ReadonlySet<string>): vo
 const NONE_HIDDEN: ReadonlySet<string> = new Set();
 
 /**
- * Every archived roadmap and every node under it (graph/archive.ts). The read layer leaves
+ * Every archived roadmap and every node under it, and what is under a project set aside
+ * (graph/archive.ts). The read layer leaves
  * them out exactly as it leaves out tombstones, so no working list, worklist or
  * picker sees them; the archive views read them back through `archived`.
  * Free (no allocation) while no roadmap is archived.
  */
 function archivedNodeIds(rows: readonly Row[]): ReadonlySet<string> {
-  // (a project a roadmap decision set aside is archived the same way, by the same key)
-  const marked = rows.some(
-    (r) =>
-      (r['node_type'] === 'roadmap' || r['node_type'] === 'project') &&
-      r['deleted_at'] == null &&
-      JSON.stringify(r['attributes'] ?? '').includes(ROADMAP_ARCHIVED_KEY),
-  );
+  // (the path a roadmap decision didn't take is archived the same way, by the same key;
+  // a project set aside for a while hides only what is under it)
+  const marked = rows.some((r) => {
+    if ((r['node_type'] !== 'roadmap' && r['node_type'] !== 'project') || r['deleted_at'] != null) return false;
+    const bag = JSON.stringify(r['attributes'] ?? '');
+    return bag.includes(ROADMAP_ARCHIVED_KEY) || bag.includes(PROJECT_ASIDE_KEY);
+  });
   if (!marked) return NONE_HIDDEN;
   const nodes = rows.map((r) => {
     const n = toNode(r);

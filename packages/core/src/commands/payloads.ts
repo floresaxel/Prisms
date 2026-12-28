@@ -10,6 +10,7 @@
  */
 import { z } from 'zod';
 
+import { CRITERION_SOURCES, decisionPlanSchema } from '../aggregates/decision-plan';
 import { isSupportedHabitRrule } from '../aggregates/occurrences';
 import {
   anchorTypeSchema,
@@ -382,12 +383,21 @@ export const sprintDeleteSchema = idOnly;
 // --- decision board ---------------------------------------------------------
 
 export const boardCreateSchema = z.strictObject({ id: uuidSchema, title: titleSchema });
+/** A board's name, or what was chosen on it (the whole plan: one LWW field, replaced, never merged). */
+export const boardUpdateSchema = z
+  .strictObject({ id: uuidSchema, title: titleSchema.optional(), plan: decisionPlanSchema.optional() })
+  .refine((p) => Object.keys(p).length > 1, 'board.update needs at least one field');
 export const criterionCreateSchema = z.strictObject({
   id: uuidSchema,
   board_id: uuidSchema,
   label: labelSchema,
   weight: z.number().positive(),
+  /** What Prisms scores it from; absent = the user does. */
+  source: z.enum(CRITERION_SOURCES).optional(),
 });
+export const criterionRenameSchema = z.strictObject({ id: uuidSchema, label: labelSchema });
+/** Take a criterion off its board, with every score given on it. */
+export const criterionDeleteSchema = idOnly;
 export const criterionSetWeightSchema = z.strictObject({ id: uuidSchema, weight: z.number().positive() });
 export const scoreSetSchema = z.strictObject({
   id: uuidSchema,
@@ -657,7 +667,10 @@ export const COMMAND_SCHEMAS = {
   'sprint.remove_node': sprintRemoveNodeSchema,
   'sprint.delete': sprintDeleteSchema,
   'board.create': boardCreateSchema,
+  'board.update': boardUpdateSchema,
   'criterion.create': criterionCreateSchema,
+  'criterion.rename': criterionRenameSchema,
+  'criterion.delete': criterionDeleteSchema,
   'criterion.set_weight': criterionSetWeightSchema,
   'score.set': scoreSetSchema,
   'tag.create': tagCreateSchema,

@@ -7,7 +7,7 @@ import { useAgenda, useHabitHistory, useHabits, useLoggedTimeByDay, visionColorO
 import { weekStartOf } from '@prisms/ui/model/agenda-days';
 import { hm } from '@prisms/ui/model/habit-board';
 import { completionLabel } from '@prisms/ui/model/project-mark';
-import type { ProjectOverview } from '@prisms/ui/model/projects-model';
+import { standingText, type ProjectOverview } from '@prisms/ui/model/projects-model';
 import { plural, tr } from '@prisms/ui/model/terms';
 import { useWeekFormatPref } from '@prisms/ui/model/week-format';
 
@@ -122,6 +122,7 @@ export function projectSays(p: ProjectOverview, titleOf: (id: string) => string 
   const late = due !== null && due < today ? dueWord(due, today) : null;
   const parts: string[] = [];
   if (p.standing === 'done') parts.push('Finished');
+  else if (p.standing === 'aside') parts.push(standingText(p));
   else if (p.standing === 'blocked') {
     const first = p.blockedBy.map(titleOf).find(Boolean);
     parts.push(first ? `After ${first}${p.blockedBy.length > 1 ? ` and ${p.blockedBy.length - 1} more` : ''}` : 'Blocked');
