@@ -41,7 +41,7 @@ async function setUp(page: Page): Promise<Seeded> {
   await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 60_000 });
   const id = { v: randomUUID(), r: randomUUID(), p1: randomUUID(), p2: randomUUID(), soon: randomUUID(), loose: randomUUID(), late: randomUUID(), other: randomUUID(), capture: randomUUID() };
   const many = Array.from({ length: 6 }, () => randomUUID());
-  const today = bucketDate(asEpochMillis(Date.now()), 0, 'America/New_York'); // the browser's timezone (playwright.config.ts)
+  const today = bucketDate(asEpochMillis(Date.now()), 4, 'America/New_York'); // the app's day starts at 4 am, in the browser's timezone (playwright.config.ts)
   const task = (tid: string, title: string, sort: string, parent: string, extra: object = {}) => cmd('node.create', { id: tid, node_type: 'task', title, sort_order: sort, parent_id: parent, ...extra });
   const seed = await page.request.post('/sync/upload', {
     data: {

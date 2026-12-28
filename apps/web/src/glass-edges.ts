@@ -51,6 +51,8 @@ const SLOP = 6;
 
 export const GLASS_CLASS = 'px-rows--glass';
 export const LITE_CLASS = 'px-rows--lite';
+/** Sent to a list by what has just moved its rows by hand in this frame: the glass is redrawn now, not a frame later. */
+export const GLASS_NOW = 'px-glass-now';
 
 // ─── adaptive low-resource detection ─────────────────────────────────────────
 
@@ -1139,31 +1141,36 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
           { rootMargin: '120px 0px' },
         );
   io?.observe(card);
-  const mo =
-    typeof MutationObserver === 'undefined'
-      ? null
-      : new MutationObserver((records) => {
-          ceiling = null;
-          ensure();
-          // nothing to scroll any more (a short list swapped in): gone before the new rows are seen
-          if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
-            amt.top = 0;
-            amt.bot = 0;
-            draw();
-          }
-          let anyRowTouched = false;
-          for (const r of records) {
-            if (r.target === list && r.type === 'attributes') continue;
-            const owner = directChild(list, r.target);
-            if (owner) {
-              const c = rowCache.get(owner);
-              if (c) c.dirty = true;
-            }
-            anyRowTouched = true;
-          }
-          if (anyRowTouched) touched();
-          else kick();
-        });
+  const onMutations = (records: MutationRecord[]) => {
+    ceiling = null;
+    ensure();
+    // nothing to scroll any more (a short list swapped in): gone before the new rows are seen
+    if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
+      amt.top = 0;
+      amt.bot = 0;
+      draw();
+    }
+    let anyRowTouched = false;
+    for (const r of records) {
+      if (r.target === list && r.type === 'attributes') continue;
+      const owner = directChild(list, r.target);
+      if (owner) {
+        const c = rowCache.get(owner);
+        if (c) c.dirty = true;
+      }
+      anyRowTouched = true;
+    }
+    if (anyRowTouched) touched();
+    else kick();
+  };
+  const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(onMutations);
+  const onMovedNow = () => {
+    const records = mo?.takeRecords() ?? [];
+    if (records.length === 0) return;
+    onMutations(records);
+    if (on) draw();
+  };
+  list.addEventListener(GLASS_NOW, onMovedNow);
   mo?.observe(list, { childList: true, subtree: true, attributes: true, characterData: true });
 
   list.addEventListener('wheel', onWheel, { passive: false });
@@ -1198,6 +1205,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     ro?.disconnect();
     io?.disconnect();
     mo?.disconnect();
+    list.removeEventListener(GLASS_NOW, onMovedNow);
     list.removeEventListener('wheel', onWheel);
     list.removeEventListener('pointerdown', onPointerDown);
     list.removeEventListener('pointermove', onPointerMove);
