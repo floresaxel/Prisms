@@ -607,9 +607,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    one shuts onto the same band and fades. Into the month the month opens out
    of the week's row; out of it the grid opens out of the days' cells.
    The sheet itself holds still (`--frame`, a view drawn as one sheet): the
-   captured calendar keeps its white, its outline (drawn over the views, where
-   their own borders are) and its corners where they are, so only what is drawn
-   on it folds — it never looks as if the calendar shrank to the band. */
+   captured calendar keeps its white and its corner where they are, so only what
+   is drawn on it folds — it never looks as if the calendar shrank to the band. */
 @keyframes px-fold-open {
   from { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%)); opacity: 0.55; }
   to { clip-path: inset(0% 0% 0% 0%); opacity: 1; }
@@ -620,8 +619,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
   to { clip-path: inset(var(--px-fold-inset, 40% 0% 40% 0%)); opacity: 0; }
 }
 :root.px-vt-unfold { view-transition-name: none; }
-.px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: 16px; }
-.px-vt-unfold--frame::view-transition-group(px-ag-cal) { background: var(--px-surface); outline: 1px solid #e7eaf0; outline-offset: -1px; }
+.px-vt-unfold::view-transition-group(px-ag-cal) { animation: none; overflow: clip; border-radius: 16px 0 0 0; }
+.px-vt-unfold--frame::view-transition-group(px-ag-cal) { background: var(--px-surface); }
 .px-vt-unfold::view-transition-old(px-ag-cal),
 .px-vt-unfold::view-transition-new(px-ag-cal) { inline-size: auto; mix-blend-mode: normal; }
 .px-vt-unfold::view-transition-old(px-ag-cal) { animation: px-fold-shut 380ms cubic-bezier(0.4, 0, 0.2, 1) both; }
@@ -663,7 +662,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-habit :is(.px-hr-cell, .px-hr-days, .px-hr-days > span, .px-hr-months, .px-hr-months > span, .px-hr-grid, .px-hr-col) { transition: none !important; }
 /* no View Transitions: the incoming view unfolds alone */
 .px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
-.px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px; outline: 1px solid #e7eaf0; outline-offset: -1px; }
+.px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px 0 0 0; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
 .px-vt-page::view-transition-old(px-page) { clip-path: var(--px-page-holes, none); }
@@ -741,23 +740,25 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    than pushing the page below the window. Below ~900px of MEASURED width the
    rail moves under the sheet, full width, at a height of its own; the JS that
    measures also sheds day columns, so the page never scrolls sideways. */
-.px-agenda { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: stretch; }
-.px-agenda--stack { grid-template-columns: minmax(0, 1fr); }
+/* (inset + rail + gap = agenda-layout RAIL_W) */
+.px-agenda { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 10px; padding-left: 8px; align-items: stretch; }
+.px-agenda--stack { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
 .px-agenda--stack .px-agenda-cal { order: 0; }
-.px-agenda--stack .px-ag-side { order: 1; contain: layout style; height: 560px; }
+.px-agenda--stack .px-ag-side { order: 1; contain: layout style; height: 560px; margin: 8px 14px 16px; }
 .px-agenda-cal { min-width: 0; }
-/* As the mockup: the calendar runs down to 16px above the window's foot (the
-   rail's column with it; Agenda's fit reads this padding), and it is one white
-   sheet — the grid and the month alike — with the mockup's corners and border
-   but no floating shadow. */
-.px-content:has(.px-agenda-view) { padding-bottom: 16px; }
-.px-agenda .px-cal-grid, .px-agenda .px-ag-mo { background: var(--px-surface); border-color: #e7eaf0; border-radius: 16px; }
+/* As the Journal (Layout `frame`): the rail lies on the ground the sidebar and
+   the top bar share, and the calendar — the grid and the month alike — is one
+   white sheet set into it, running to the window's right edge and foot. Its
+   border stays, unseen, so what the fit measures does not change. */
+.px-content:has(.px-agenda-view) { padding: 0; }
+.px-agenda .px-cal-rows, .px-agenda .px-cal-grid, .px-agenda .px-ag-mo { background: var(--px-surface); border-color: transparent; border-radius: 16px 0 0 0; }
+.px-agenda--stack :is(.px-cal-rows, .px-cal-grid, .px-ag-mo) { border-radius: 16px 16px 0 0; }
 
 /* The rail's column: the rail, the To schedule button at its foot, and the list
    that button slides up OVER the rail. It clips (the list rises from below its
    foot), with room for the cards' shadows. */
 .px-ag-side {
-  position: relative; min-width: 0; min-height: 0;
+  position: relative; min-width: 0; min-height: 0; margin: 8px 0 12px;
   contain: size layout style;
   display: flex; flex-direction: column; gap: 10px;
   overflow: clip; overflow-clip-margin: 16px;
@@ -1018,10 +1019,10 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 
 .px-agenda-cal { position: relative; }
 .px-agenda-cal--back > .px-cal-rows { opacity: 0; pointer-events: none; }
-.px-agenda-cal--plan .px-cal-grid { border-color: var(--px-door); box-shadow: 0 0 0 3px var(--px-blue-bg); }
+.px-agenda-cal--plan .px-cal-grid { border-color: var(--px-door); }
 
 /* one step back */
-.px-pl-ov { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 8px; }
+.px-pl-ov { position: absolute; inset: 8px 16px 12px 6px; z-index: 10; display: flex; flex-direction: column; gap: 8px; }
 .px-pl-ov-h { flex: none; display: flex; align-items: center; gap: 12px; height: 30px; min-width: 0; font-size: 12.5px; white-space: nowrap; color: var(--px-text-dim); }
 .px-pl-ov-h > b { font: 600 16px var(--px-font-display); color: var(--px-ink); }
 .px-pl-ov-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1132,7 +1133,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 }
 .px-cal-rows--rise > .px-cal-grid--hold { margin-bottom: calc(var(--px-rise-lo) - var(--px-rise-hi)); }
 .px-cal-rows--rise > .px-cal-grid--hold .px-cal-scroll { height: var(--px-rise-hi) !important; }
-.px-cal-rows--rise > .px-cal-grid--rise { position: relative; z-index: 1; background: var(--px-bg); will-change: transform; }
+.px-cal-rows--rise > .px-cal-grid--rise { position: relative; z-index: 1; background: var(--px-surface); will-change: transform; }
 .px-cal-rows--rise > .px-cal-grid--rise .px-cal-scroll { height: var(--px-rise-lo) !important; }
 
 /* segmented control — how many days the calendar shows */
@@ -7280,7 +7281,7 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-rsel-sub { font-size: 12.5px; color: var(--px-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-sel.px-rsel > .px-ic { width: 14px; height: 14px; }
 
-/* ── the frame: the Journal's shell (Layout `frame`) ─────────────────────────────
+/* ── the frame: the Journal's and the Agenda's shell (Layout `frame`) ─────────────────────────────
    The sidebar and the top bar share one quiet ground and the page is a white sheet
    set into it. The open tab is a white tile on that ground, in ink; blue is left to
    what is happening now: the running timer, today. Only colours change, never sizes,
