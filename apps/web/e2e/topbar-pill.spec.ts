@@ -221,8 +221,18 @@ test('the timer tab’s text sits just above the bar’s centre line, and the Jo
   // Analytics: a page with a plain title row
   await goto(page, 'dashboard');
   await expect(page.locator('.px-topbar h1')).toHaveText('Analytics');
+  // For a moment after the page opens the tab is still where My Day had it, then it glides
+  // (260 ms at most): two readings in a row can agree on the OLD place. Wait until it has
+  // stood still for longer than that takes.
   let other = await header(page);
-  await expect.poll(async () => { const was = other; other = await header(page); return JSON.stringify(was) === JSON.stringify(other); }).toBe(true);
+  await expect
+    .poll(async () => {
+      const was = other;
+      await page.waitForTimeout(700);
+      other = await header(page);
+      return JSON.stringify(was) === JSON.stringify(other);
+    })
+    .toBe(true);
 
   expect(other.tab[1]).toBe(0); // out of the top edge…
   expect(other.textOff).toBe(-3); // …with its text a little above the clock's line
