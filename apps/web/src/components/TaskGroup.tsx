@@ -1,10 +1,10 @@
 /**
- * A group of tasks on Tasks: its name in the margin, staying in view while its tasks
- * scroll past, and the tasks beside it. The name folds them away. A long group shows
- * its first few and "N more". With `dropProject` a dragged row can be let go on it
- * (useRowDrag).
+ * A group of tasks on Tasks: its name in the margin and the tasks beside it. The name
+ * folds them away. A long group shows its first few and "N more". With `dropProject` a
+ * dragged row can be let go on it (useRowDrag).
  *
- * Its rows sit in a plain list on the page: no card and no scrolling of its own.
+ * Its rows sit in a plain list on the page: no card and no scrolling of its own, and the
+ * name scrolls away with them, as one piece.
  */
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 
