@@ -1407,6 +1407,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       const box = calRef.current?.querySelector<HTMLElement>(isMonth ? '.px-ag-mo-rows' : '.px-cal-days');
       return (isMonth ? box?.clientHeight : box?.clientWidth) ?? 0;
     },
+    hourSize: () => (planner.open ? 0 : hourPx),
     onStart: () => {
       setMonthTurn((t) => (t.dir ? { ...t, dir: null } : t));
       setRailHold(railDay);

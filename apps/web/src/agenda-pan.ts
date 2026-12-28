@@ -3,7 +3,9 @@
  *
  * Days travel sideways: a trackpad swiped left or right anywhere on the sheet,
  * Shift + wheel, or a plain wheel over the day headers (over the hours it
- * scrolls the hours). The month travels up and down, on any wheel or swipe.
+ * scrolls the hours). The month travels up and down, on any wheel or swipe. The
+ * left and right arrow keys move either by a page, as a notch does; up and down
+ * do what the wheel does: the hours, an hour at a time, or the month.
  *
  * A trackpad moves the sheet with the fingers, across as many pages as they go,
  * and it comes to rest on a whole page: the next one when the swipe was on its
@@ -20,7 +22,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { flushSync } from 'react-dom';
 
 import { prefersReducedMotion } from './agenda-motion';
-import { GLASS_NOW } from './glass-edges';
+import { GLASS_CLASS, GLASS_NOW } from './glass-edges';
+import { keysTaken } from './type-to-capture';
 
 /** No wheel event for this long: the fingers are off (or the notch is done). */
 export const PAN_REST_MS = 140;
@@ -28,6 +31,8 @@ export const PAN_REST_MS = 140;
 export const PAN_COMMIT = 0.08;
 /** Notches spun faster than the sheet travels queue up to this many pages. */
 const MAX_AHEAD = 3;
+/** An arrow key held down turns the next page once the last is this close (share of a page): steady, not a blur. */
+const HELD_NEAR = 0.3;
 /** How fast the sheet eases to where it will rest. */
 const EASE_MS = 85;
 
@@ -92,6 +97,8 @@ export interface PagePanOptions {
   ready: () => boolean;
   /** One page's length on screen, px. */
   pageSize: () => number;
+  /** An hour's height, px, or 0 while there are no hours to scroll. */
+  hourSize: () => number;
   onStart: () => void;
   /** Turn `by` pages: the page shown is now another. */
   onTurn: (by: number) => void;
@@ -186,18 +193,23 @@ export function usePagePan(rootRef: RefObject<HTMLElement | null>, page: number,
     let sumX = 0;
     let sumY = 0;
 
+    /** The wheel now coming through is a key's own (scrollHours), not a hand's. */
+    let keyed = false;
+
     const onWheel = (e: WheelEvent) => {
+      if (keyed) return;
       if (e.ctrlKey || e.metaKey || !(e.target instanceof Element)) return; // (a pinch: the plans)
       const { x, y } = wheelTravel(e);
       if (x === 0 && y === 0) return;
       const now = performance.now();
-      if (now - last > PAN_REST_MS) {
+      // by when it was sent, not when a busy page got to it: a stall is not the fingers lifting
+      if (e.timeStamp - last > PAN_REST_MS) {
         gesture = null;
         coast = new Coast();
         spent = false;
         sumX = sumY = 0;
       }
-      last = now;
+      last = e.timeStamp;
       sumX += Math.abs(x);
       sumY += Math.abs(y);
       const { vertical } = opts.current;
@@ -232,30 +244,77 @@ export function usePagePan(rootRef: RefObject<HTMLElement | null>, page: number,
           spent = true;
           s.to = restOf(s.to, s.dir);
         }
-      } else {
-        s.follow = false;
-        s.to = Math.max(-MAX_AHEAD, Math.min(MAX_AHEAD, Math.round(s.to) + (wheelNotches(e) || Math.sign(d))));
-      }
+      } else ahead(wheelNotches(e) || Math.sign(d));
       s.last = now;
-      if (!s.on) {
-        s.on = true;
-        opts.current.onStart();
-        setPanning(true);
+      begin();
+    };
+    /** Send it y whole pages on from where it is already going. */
+    const ahead = (by: number) => {
+      s.follow = false;
+      s.to = Math.max(-MAX_AHEAD, Math.min(MAX_AHEAD, Math.round(s.to) + by));
+    };
+    const begin = () => {
+      if (s.on) return;
+      s.on = true;
+      opts.current.onStart();
+      setPanning(true);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (by === 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || keysTaken(e.target)) return;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (!opts.current.vertical) {
+          const hour = opts.current.hourSize();
+          if (!(hour > 0)) return;
+          e.preventDefault();
+          keyed = true;
+          scrollHours(root, by * (e.repeat ? hour / 2 : hour));
+          keyed = false;
+          return;
+        }
+        if (pageScrolls(root)) return; // the page's own, as the wheel is there
       }
+      if (!s.on && !opts.current.ready()) return;
+      e.preventDefault();
+      if (e.repeat && s.on && Math.abs(s.to - s.at) > HELD_NEAR) return;
+      ahead(by);
+      begin();
     };
     // a press lands it first: what is under the pointer holds still from here on
     const onPress = () => stop();
     root.addEventListener('wheel', onWheel, { passive: false, capture: true });
     document.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('keydown', onKey);
     return () => {
       root.removeEventListener('wheel', onWheel, { capture: true });
       document.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('keydown', onKey);
       cancelAnimationFrame(s.raf);
       s.on = false;
     };
   }, [rootRef, stop]);
 
   return [panning, stop];
+}
+
+/** About how long the browser takes to scroll the hours smoothly. */
+const SENT_MS = 250;
+/** Where the browser was last sent to scroll the hours. */
+let sent: { list: HTMLElement | null; top: number; at: number } = { list: null, top: 0, at: 0 };
+
+/** Scroll the hours by `px` as a wheel over them would: the glass eases them there, and they count as moved by hand. */
+function scrollHours(root: HTMLElement, px: number): void {
+  const list = root.querySelector<HTMLElement>('.px-cal-scroll');
+  if (!list) return;
+  const free = list.dispatchEvent(new WheelEvent('wheel', { deltaY: px, bubbles: true, cancelable: true }));
+  if (!free || list.parentElement?.classList.contains(GLASS_CLASS)) return;
+  // without the glass the browser scrolls them, which a wheel sent from here does not set off. A press
+  // while they are still on their way adds to where they are going, not to where they have got to.
+  const now = performance.now();
+  const from = sent.list === list && now - sent.at < SENT_MS ? sent.top : list.scrollTop;
+  const top = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, from + px));
+  sent = { list, top, at: now };
+  list.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 }
 
 /** Place the days: every row's strip holds the page before, the one shown and the one after. */

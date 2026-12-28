@@ -26,6 +26,11 @@ export function takesTyping(el: Element | null): boolean {
   return el.closest('[role="textbox"], [role="combobox"], [role="searchbox"], [role="menu"], [role="listbox"], [role="grid"], [contenteditable="true"]') !== null;
 }
 
+/** Whether an arrow key pressed on `target` is for something else than the screen: a field, a list, or anything open over it. */
+export const keysTaken = (target: EventTarget | null): boolean =>
+  (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="listbox"], [role="menu"]') !== null)) ||
+  document.querySelector('.px-scrim, .px-apop, .px-menu-pop, [aria-modal="true"]') !== null;
+
 /** Whether keydown `e` should go to the capture bar (see the file comment). */
 export function routesToCapture(e: KeyboardEvent, doc: Document = document): boolean {
   if (e.defaultPrevented || e.isComposing) return false;
