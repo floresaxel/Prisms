@@ -4877,6 +4877,8 @@ textarea:focus-visible, select:focus-visible, [contenteditable]:not([contentedit
   --px-rf-lane-link: #c3cad6;
   /* a project into the outcome it delivers: a continuous line with chevrons riding it */
   --px-rf-deliver: #aeb7c4;
+  /* a link a longer way round already says, drawn only when asked for */
+  --px-rf-implied: #b3a3e4;
   --px-rf-amber-line: #d9a24a;
   --px-rf-amber-ink: #8a4b00;
   --px-rf-amber-bg: #fffaf0;
@@ -5046,6 +5048,11 @@ input.px-rb-title:focus { outline: none; border-color: var(--px-focus); backgrou
 .px-rf-body { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 7px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; color: var(--px-text); text-align: left; cursor: pointer; transition: opacity 150ms, box-shadow 140ms, border-color 140ms; }
 .px-rf-body:hover { border-color: var(--px-border-2); box-shadow: var(--px-shadow-pop); }
 .px-rf-body:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: 2px; }
+/* folded, a finished project is its pentagon and nothing else (roadmap-board.ts, B.TICK) */
+.px-rf-card--tick { width: 16px; height: 16px; }
+.px-rf-card--tick .px-rf-body, .px-rf-card--tick .px-rf-body:hover { align-items: center; justify-content: center; gap: 0; overflow: hidden; border: 0; border-radius: 5px; background: none; box-shadow: none; }
+.px-rf-card.px-rf-card--tick > .px-rf-body { padding: 0; }
+.px-rf-card--tick:hover .px-rf-door { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--px-ok) 60%, transparent)); }
 .px-rf-fcard .px-rf-body { gap: 0; justify-content: space-between; padding: 8px 10px 7px; cursor: grab; }
 .px-rf-card--dim .px-rf-body { opacity: .42; }
 .px-rf-card--chain .px-rf-body { border-color: var(--px-rf-ink); }
@@ -5154,6 +5161,42 @@ button.px-rf-row { cursor: pointer; }
 .px-rf-cap[data-met] .px-rf-cap-meta { color: var(--px-ok); }
 /* a project's dot dragged onto it: let go and the project delivers this outcome */
 .px-rf-cap--target { --cap-stroke: var(--px-rf-sel); --cap-w: 1.5px; --cap-dash: 5 4; --cap-fill: var(--px-rf-sel-bg); opacity: 1; }
+
+/* an outcome that is true, folded (roadmap-board.ts): its name on the row's line, a small pentagon
+   under the others. The line runs on behind the name, which keeps the row's own colour. */
+.px-rf-cap--thin { width: max-content; max-width: 340px; height: 26px; flex-direction: row; gap: 8px; padding: 0 0 0 8px; border-radius: 8px; background: var(--px-surface); text-align: right; transform: translateX(-100%); }
+.px-rf-cap--thin.px-rf-cap--alt { background: color-mix(in srgb, var(--px-surface-2) 45%, var(--px-surface)); }
+.px-rf-cap--thin .px-rf-cap-title { flex: 0 1 auto; min-width: 0; height: auto; text-overflow: ellipsis; white-space: nowrap; }
+.px-rf-cap--thin .px-cv-oring { flex: none; }
+.px-rf-cap--thin:where(:hover) .px-rf-cap-title { text-decoration: underline; text-decoration-color: var(--px-border-2); text-underline-offset: 3px; }
+.px-rf-cap--thin.px-rf-cap--sel, .px-rf-cap--thin:focus-visible { box-shadow: 0 0 0 2px var(--px-rf-sel); }
+.px-rf-cap--thin.px-rf-cap--target { background: var(--px-rf-sel-bg); box-shadow: 0 0 0 1.5px var(--px-rf-sel); }
+
+/* cards that share every link, on one tray */
+.px-rf-tray { position: absolute; box-sizing: border-box; border: 1px solid var(--px-border-2); border-radius: 16px; background: color-mix(in srgb, var(--px-surface-2) 62%, var(--px-surface)); pointer-events: none; }
+.px-rf-tray--tick { border-radius: 8px; }
+/* folds what is finished away, and back out */
+.px-rf-fold { position: absolute; z-index: 3; left: 8px; top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 26px; height: 26px; box-sizing: border-box; padding: 0 7px; border: 1px solid var(--px-border-2); border-radius: 8px; background: var(--px-surface); box-shadow: var(--px-shadow); font: inherit; font-size: 12px; color: var(--px-text); white-space: nowrap; cursor: pointer; transition: border-color .14s; }
+.px-rf-fold:hover { border-color: var(--px-faint); }
+.px-rf-fold:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: 2px; }
+.px-rf-fold--wide { padding: 0 8px 0 10px; }
+.px-rf-fold b { font-weight: 600; }
+.px-rf-fold span { color: var(--px-ok); }
+.px-rf-fold .px-rf-chev { color: var(--px-text-dim); }
+/* a decision made in a folded phase */
+.px-rf-dectick { position: absolute; z-index: 2; width: 16px; height: 16px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; background: var(--px-surface); color: var(--px-rf-ink); cursor: pointer; }
+.px-rf-dectick .px-ic { width: 15px; height: 15px; }
+.px-rf-dectick--sel, .px-rf-dectick:focus-visible { outline: 2px solid var(--px-rf-sel); outline-offset: 1px; }
+/* a milestone among the folded phases keeps its flag, without its name; one at their edge stands right of them */
+.px-rf-gate-flag.px-rf-gate-flag--mark { width: 20px; justify-content: center; padding: 0; }
+.px-rf-gate-flag.px-rf-gate-flag--edge { transform: translateX(-12px); }
+/* folding: the cards glide (RoadmapFlow), and what stands round them goes along; the lines come in once it is all there */
+@keyframes px-rf-come { from { opacity: 0; } }
+.px-rf-decor { animation: px-rf-come .16s ease-out; }
+.px-rf-board--folding :is(.px-rf-lane, .px-rf-step-h, .px-rf-gate, .px-rf-gate-flag) { transition: left .34s cubic-bezier(.22, .61, .36, 1), top .34s cubic-bezier(.22, .61, .36, 1), width .34s cubic-bezier(.22, .61, .36, 1), height .34s cubic-bezier(.22, .61, .36, 1); }
+.px-rf-board--folding :is(.px-rf-cap, .px-rf-lane-label, .px-rf-title, .px-rf-meta, .px-rf-open) { animation: px-rf-come .34s ease-in; }
+.px-rf-board--folding .px-rf-body { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .px-rf-decor { animation: none; } }
 
 /* A decision (status/decisions.ts, as a swimlane diagram's diamond): in a card's slot, its
    question inside, what leads in meeting its left point, path A leaving its upper right side

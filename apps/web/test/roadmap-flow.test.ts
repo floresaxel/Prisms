@@ -17,7 +17,6 @@ import {
   freeLayout,
   NONE_LANE,
   O,
-  pinnedDecor,
   reaches,
   readCritical,
   readExtras,
@@ -30,8 +29,11 @@ import {
   withOutcomes,
   type FlowOutcome,
 } from '../src/roadmap-flow';
+import { placeBoard, planBoard } from '../src/roadmap-board';
 import { buildRoadmapModel } from '../src/roadmap-model';
 import { buildOpen, OPEN } from '../src/roadmap-open';
+
+import { stretches } from './util/board-fixture';
 
 import { roadmapFixture } from './util/roadmap-fixture';
 
@@ -40,6 +42,12 @@ const OUTCOMES: FlowOutcome[] = [
   { id: 'o-feedback', name: 'Feedback', statement: 'Readers have been through it', measure: '' },
   { id: 'o-cover', name: 'Cover', statement: 'A cover people pick up', measure: '' },
 ];
+
+const NONE: ReadonlySet<string> = new Set();
+type FlowArgs = readonly [Parameters<typeof buildFlow>[0], ReturnType<typeof buildFlow>];
+const shutPlan = (...[model, flow]: FlowArgs) => planBoard(flow, buildOpen(model, NONE, NONE, NONE), NONE, { fold: null });
+/** The Structured board of `flow` with nothing open and nothing folded. */
+const shutBoard = (...args: FlowArgs) => placeBoard(shutPlan(...args), undefined);
 
 /** The novel roadmap, with Research + Draft delivering Draft, Beta + Final delivering Feedback. */
 function setup(outcomes: readonly FlowOutcome[] = OUTCOMES, deliver = true) {
@@ -100,8 +108,9 @@ describe('what lives in attributes', () => {
 
 describe('a project into its outcome', () => {
   it('runs one continuous line with chevrons riding it, pointing the way it goes, and an arrowhead', () => {
-    const { flow } = setup();
-    const lines = flow.decor.filter((d) => d.from);
+    const { flow, model } = setup();
+    const decor = shutBoard(model, flow).decor(0);
+    const lines = decor.filter((d) => d.from);
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) {
       expect(l.head).toBeTruthy();
@@ -109,7 +118,7 @@ describe('a project into its outcome', () => {
     }
     expect(lines.some((l) => l.chev)).toBe(true);
     // the outcome → vision arrows have none
-    expect(flow.decor.filter((d) => !d.from).every((d) => d.chev === undefined)).toBe(true);
+    expect(decor.filter((d) => !d.from).every((d) => d.chev === undefined)).toBe(true);
   });
 
   it('spaces the chevrons evenly along a straight run, clear of both ends, tips forward', () => {
@@ -130,20 +139,7 @@ describe('a project into its outcome', () => {
     expect(chevronsAlong([0, 0, 6, 0, 12, 0, 18, 0])).toBe(''); // an 18px run: too short for any
   });
 
-  it('reaches the outcomes wherever they are pinned, and leaves out a card they stand over', () => {
-    const { flow } = setup();
-    expect(pinnedDecor(flow, 0)).toBe(flow.decor);
-    const ends = (decor: readonly { d: string }[]) => decor.map((r) => Number(r.d.match(/(-?[\d.]+) -?[\d.]+$/)![1]));
-    // zoomed out: the column stands further right, every line stretches to it, the arrows into the vision move with it
-    const wide = pinnedDecor(flow, 300);
-    expect(wide.length).toBe(flow.decor.length);
-    expect(ends(wide)).toEqual(ends(flow.decor).map((x) => x + 300));
-    // scrolled left: the column stands over the last phase, whose line no longer shows
-    const last = Math.max(...flow.cards.map((c) => c.x));
-    const over = pinnedDecor(flow, last + S.W - flow.capX);
-    expect(over.filter((r) => !r.from).length).toBe(flow.caps.length);
-    expect(over.some((r) => r.from && flow.byId.get(r.from)!.x === last)).toBe(false);
-    expect(over.some((r) => r.from)).toBe(true);
+  it('never points a chevron backwards on a short run', () => {
     // a short run whose handles cross doubles back: none of its chevrons point backwards
     for (const run of [30, 40, 50]) {
       const back = chevronsAlong(curve(0, 0, run + 8, 0).pts).match(/M [^M]+/g) ?? [];
@@ -219,7 +215,7 @@ describe('the critical path', () => {
     expect(new Set(flow.crit.cards)).toEqual(new Set([ids.p1.id, ids.p2.id]));
     expect([...flow.crit.links]).toEqual([key(ids.p1, ids.p2)]);
     // the arrows into the flagged outcome, and its arrow into the vision, are the ones that glow
-    expect(flow.decor.filter((d) => d.capId === 'o-draft').length).toBeGreaterThan(1);
+    expect(flow.caps.filter((c) => flow.crit.outcomes.has(c.outcome.id)).map((c) => c.outcome.id)).toEqual(['o-draft']);
   });
 
   it('works out the same from a bare list of links', () => {
@@ -263,30 +259,24 @@ describe('the structured layout', () => {
   });
 
   it('routes one path per link, and caps each outcome row', () => {
-    const { flow } = setup();
-    expect(flow.routed).toHaveLength(flow.links.length);
-    for (const r of flow.routed) expect(r.d.startsWith('M ')).toBe(true);
+    const { flow, model } = setup();
+    const b = shutBoard(model, flow);
+    expect(b.lines).toHaveLength(flow.links.length);
+    for (const r of b.lines) expect(r.d.startsWith('M ')).toBe(true);
     expect(flow.caps.map((c) => [c.outcome.id, c.count, c.done])).toEqual([
       ['o-draft', 2, 1],
       ['o-feedback', 2, 0],
       ['o-cover', 0, 0],
     ]);
-    expect(flow.capX).toBeGreaterThan(Math.max(...flow.cards.map((c) => c.x + S.W)));
-    expect(flow.thX).toBeGreaterThan(flow.capX);
+    expect(b.capX).toBeGreaterThan(Math.max(...b.cards.map((c) => c.x + c.w)));
+    expect(b.thX).toBeGreaterThan(b.capX);
   });
 
-  it('is the same board whether or not it is told that nothing is open', () => {
+  it('weighs what is behind each project link', () => {
     const { model, flow } = setup();
-    const none: ReadonlySet<string> = new Set();
-    const shut = buildFlow(model, OUTCOMES, buildOpen(model, none, none, none), new Map());
-    expect(shut.lanes).toEqual(flow.lanes);
-    expect(shut.cards).toEqual(flow.cards);
-    expect(shut.routed.map((r) => [r.key, r.d, r.head, r.n])).toEqual(flow.routed.map((r) => [r.key, r.d, r.head, r.n]));
-    // one route per project link, weighing what is behind it
-    expect(flow.routed.map((r) => r.link)).toEqual(model.links);
-    expect(flow.routed.map((r) => r.n)).toEqual(model.links.map(() => 1));
+    expect(flow.bundles.map((b) => b.project)).toEqual(model.links);
+    expect(flow.bundles.map((b) => b.edges.length)).toEqual(model.links.map(() => 1));
   });
-
   it('lists the gaps between the roadmap and its vision', () => {
     const { flow } = setup();
     expect(flow.gaps.map((g) => g.text)).toEqual([
@@ -350,9 +340,10 @@ describe('a card opened in place', () => {
     });
     const model = buildRoadmapModel(buildTreeIndex(rows), [...fx.edges, ...extra], ids.r.id)!;
     const set = new Set(open(ids).map((n) => n.id));
-    const shut = buildFlow(model, outcomes);
-    const flow = buildFlow(model, outcomes, buildOpen(model, set, set, new Set()), new Map(open(ids).map((n) => [n.id, t(n)])));
-    const route = (from: Node, to: Node) => flow.routed.find((r) => r.key === `${from.id}>${to.id}`)!;
+    const whole = buildFlow(model, outcomes);
+    const shut = shutBoard(model, whole);
+    const flow = placeBoard(planBoard(whole, buildOpen(model, set, set, new Set()), set, { fold: null, base: shutPlan(model, whole) }), new Map(open(ids).map((n) => [n.id, t(n)])));
+    const route = (from: Node, to: Node) => flow.lines.find((r) => r.key === `${from.id}>${to.id}`)!;
     const at = (n: Node) => flow.byId.get(n.id)!;
     return { ids, shut, flow, route, at };
   }
@@ -369,15 +360,16 @@ describe('a card opened in place', () => {
   });
 
   it('pushes the rest of its lane and every lane below down, and nothing sideways', () => {
-    // lane 0: Research over Cover ideas (both first column), Draft beside Research; lane 1: the rest
-    const b = board((x) => [x.p2], { lanes: (x) => [[x.p1, x.p7, x.p2], [x.p3, x.p4, x.p5, x.p6]] });
+    // lane 1: Research over Cover ideas (both first column), Draft beside Research; what they lead to above, the habit below
+    const b = board((x) => [x.p2], { lanes: (x) => [[x.p3, x.p4, x.p5], [x.p1, x.p7, x.p2], [x.p6]] });
     const { ids, at, shut, flow } = b;
     const grew = at(ids.p2).h - S.H;
     expect(grew).toBe(OPEN.PAD + 3 * OPEN.ROW_H);
     const by = pushed(b);
     expect([by.get(ids.p1.id), by.get(ids.p2.id)]).toEqual([0, 0]); // the opened card's own row stays
     expect(by.get(ids.p7.id)).toBe(grew); // the next row of its lane
-    for (const p of [ids.p3, ids.p4, ids.p5, ids.p6]) expect(by.get(p.id)).toBe(grew); // the lane below
+    expect(by.get(ids.p6.id)).toBe(grew); // the lane below
+    for (const p of [ids.p3, ids.p4, ids.p5]) expect(by.get(p.id)).toBe(0); // the one above
     expect(flow.cards.map((c) => c.x)).toEqual(shut.cards.map((c) => c.x));
     expect(flow.boardH).toBe(shut.boardH + grew);
     expect([flow.boardW, flow.capX, flow.thX]).toEqual([shut.boardW, shut.capX, shut.thX]);
@@ -386,7 +378,7 @@ describe('a card opened in place', () => {
   });
 
   it('two open side by side push by the taller one only', () => {
-    const b = board((x) => [x.p1, x.p2], { lanes: (x) => [[x.p1, x.p7, x.p2]] });
+    const b = board((x) => [x.p1, x.p2], { lanes: (x) => [[x.p3, x.p4, x.p5], [x.p1, x.p7, x.p2]] });
     expect(pushed(b).get(b.ids.p7.id)).toBe(b.at(b.ids.p2).h - S.H);
   });
 
@@ -396,32 +388,30 @@ describe('a card opened in place', () => {
     expect(flow.boardH).toBe(shut.boardH);
   });
 
-  /** Every y a path passes through or pulls towards: its start, its handles and its end. */
-  const ysOf = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
+  const startOf = (d: string) => d.split(' ').slice(1, 3).map(Number) as [number, number];
+  const endOf = (d: string) => d.split(' ').slice(-2).map(Number) as [number, number];
 
-  it('keeps a link between two headers in one row level: one smooth curve, edge to edge', () => {
+  it('keeps a link between two headers in one row level: one straight line, edge to edge', () => {
     const { ids, route, at } = board((x) => [x.p1, x.p3], { lanes: (x) => [[x.p1, x.p3]] });
     const a = at(ids.p1);
-    const d = route(ids.p1, ids.p3).d;
-    expect(d.startsWith(`M ${a.x + S.W} ${a.cy} C `)).toBe(true);
-    expect(d.endsWith(` ${at(ids.p3).x - 8} ${a.cy}`)).toBe(true);
-    expect(new Set(ysOf(d))).toEqual(new Set([a.cy]));
+    expect(route(ids.p1, ids.p3).d).toBe(`M ${a.x + S.W} ${a.cy} L ${at(ids.p3).x - 7} ${a.cy}`);
   });
 
-  it('sends a link from the row it belongs to, each row its own curve into the one card', () => {
+  it('sends a link from the row it belongs to, the rows meeting on their way to the one card', () => {
     const { ids, route, at } = board((x) => [x.p3], { grow: (fx) => [fx.edge(fx.ids.t7, fx.ids.t8)] });
     const c = at(ids.p3);
     const to = at(ids.p4);
     const row = (n: Node) => c.rows.find((r) => r.id === n.id)!;
     for (const n of [ids.m1, ids.t7]) {
       const d = route(n, ids.p4).d;
-      expect(d.startsWith(`M ${c.x + S.W} ${c.y + row(n).y + OPEN.ROW_H / 2} C `)).toBe(true);
-      expect(d.endsWith(` ${to.x - 8} ${to.cy}`)).toBe(true);
+      expect(startOf(d)).toEqual([c.x + S.W, c.y + row(n).y + OPEN.ROW_H / 2]);
+      expect(endOf(d)[0]).toBe(to.x - 7);
+      expect(Math.abs(endOf(d)[1] - to.cy)).toBeLessThanOrEqual(22); // beside whatever else arrives there
     }
     expect(route(ids.m1, ids.p4).d).not.toBe(route(ids.t7, ids.p4).d);
+    expect(endOf(route(ids.m1, ids.p4).d)).toEqual(endOf(route(ids.t7, ids.p4).d));
     expect(route(ids.m1, ids.p4).link).toBe(route(ids.t7, ids.p4).link); // still the one project link
   });
-
   it('grows steadily as it opens, from exactly shut to exactly open', () => {
     const h = (t: number) => {
       const b = board((x) => [x.p3, x.m1], { t: () => t });
@@ -448,7 +438,7 @@ describe('a card opened in place', () => {
     expect(both.at(both.ids.p3).rows.map((r) => r.vis)).toEqual([0.5, 0.25, 0.25, 0.5]);
   });
 
-  it('leaves a busy card from each of its rows, every link a single curve', () => {
+  it('leaves a busy card from each of its rows, all of them on one track', () => {
     const { ids, flow, at } = board((x) => [x.p3, x.m1], {
       grow: (fx) => {
         const tasks = Array.from({ length: 5 }, (_, i) => fx.node('task', `Extra ${i}`, fx.ids.m1));
@@ -456,26 +446,31 @@ describe('a card opened in place', () => {
       },
     });
     const c = at(ids.p3);
-    const ds = flow.routed.filter((r) => r.item.fromProject === ids.p3.id).map((r) => r.d);
+    const ds = flow.lines.filter((r) => r.item.fromProject === ids.p3.id).map((r) => r.d);
     expect(ds.length).toBeGreaterThan(5);
-    for (const d of ds) expect(d).toMatch(/^M \S+ \S+ C [^LQC]+$/); // no corners, no second bend
-    const starts = ds.map((d) => ysOf(d)[0]!);
+    const starts = ds.map((d) => startOf(d)[1]);
     expect(new Set(starts).size).toBe(starts.length);
     for (const y of starts) expect(y > c.y && y < c.y + c.h).toBe(true);
+    // they all lead to the same card: one run down the gutter, not one each
+    const runs = ds.flatMap((d) => stretches(d).filter((s) => s.x0 === s.x1 && Math.abs(s.y1 - s.y0) > 1).map((s) => s.x0));
+    expect(new Set(runs).size).toBe(1);
   });
 
-  it('runs a link that skips a column straight across, behind the card between', () => {
-    const { ids, route, at } = board((x) => [x.p2], {
-      lanes: (x) => [[x.p1, x.p2, x.p4]],
-      grow: (fx) => [fx.edge(fx.ids.p1, fx.ids.p4)],
+  it('runs a link that skips a column round the card between, never behind it', () => {
+    const { ids, flow, at } = board((x) => [x.p2], {
+      lanes: (x) => [[x.p1, x.p4, x.p2, x.p3]],
+      // Research starts with the writing habit, which Final draft waits on: nothing longer says it
+      grow: (fx) => [fx.edge(fx.ids.p6, fx.ids.p5)],
     });
-    const a = at(ids.p1);
-    const d = route(ids.p1, ids.p4).d;
-    expect(d.startsWith(`M ${a.x + S.W} ${a.cy} C `)).toBe(true);
-    expect(d.endsWith(` ${at(ids.p4).x - 8} ${at(ids.p4).cy}`)).toBe(true);
+    const d = flow.lines.find((l) => l.key === `${ids.p6.id}>${ids.p5.id}`)!;
+    expect(d.implied).toBe(false);
+    expect(startOf(d.d)[0]).toBe(at(ids.p6).x + S.W);
+    expect(endOf(d.d)[0]).toBe(at(ids.p5).x - 7);
+    for (const c of flow.cards)
+      if (c.id !== ids.p6.id && c.id !== ids.p5.id)
+        for (const s of stretches(d.d)) expect(Math.min(s.x0, s.x1) < c.x + c.w && Math.max(s.x0, s.x1) > c.x && Math.min(s.y0, s.y1) < c.y + c.h && Math.max(s.y0, s.y1) > c.y).toBe(false);
   });
 });
-
 describe('free flow', () => {
   it('tidies onto Structured’s own spots, every outcome a pentagon in a column right of the cards', () => {
     const { flow, ids } = setup();

@@ -70,6 +70,8 @@ function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx
 const body = (id: string) => within(screen.getByTestId(`rf-card-${id}`)).getAllByRole('button')[0]!;
 const panel = () => screen.getByTestId('rf-inspector');
 const flush = () => act(async () => {});
+/** Nothing folded away: Research, the fixture's finished first phase, is a card like the others. */
+const unfolded = () => localStorage.setItem(`prisms.roadmap.unfolded.${roadmapFixture().ids.r.id}`, '1');
 /** Where things end up, without waiting for them to get there. */
 const withoutMotion = () => {
   let restore = () => {};
@@ -403,7 +405,8 @@ describe('opening a card in place', () => {
   const KEY = (id: string) => `prisms.roadmap.open.${id}`;
 
   it('shows what is inside, in the same card, and pushes the next one down', () => {
-    const { ids } = setup();
+    // (Writing habit leads somewhere, so it doesn't share a tray with Cover ideas)
+    const { ids } = setup({}, (fx) => [fx.edge(fx.ids.p6, fx.ids.p3)]);
     const card = screen.getByTestId(`rf-card-${ids.p6.id}`);
     const below = screen.getByTestId(`rf-card-${ids.p7.id}`); // same lane and column, next row
     const was = { top: parseFloat(below.style.top), left: below.style.left };
@@ -421,6 +424,17 @@ describe('opening a card in place', () => {
     fireEvent.click(chevron(ids.p6.id));
     expect(row(ids.t10.id)).toBeNull();
     expect(parseFloat(below.style.top)).toBe(was.top);
+  });
+
+  it('stands projects that share every link on one tray, and only pushes down what is under it', () => {
+    const { ids } = setup();
+    const at = (id: string) => screen.getByTestId(`rf-card-${id}`).style;
+    const tray = () => screen.getByTestId(`rf-tray-${ids.p6.id}`).style;
+    const was = { tray: parseFloat(tray().height), beside: at(ids.p7.id).top };
+    expect(at(ids.p7.id).top).toBe(at(ids.p6.id).top); // nothing links either: side by side
+    fireEvent.click(chevron(ids.p6.id));
+    expect(at(ids.p7.id).top).toBe(was.beside);
+    expect(parseFloat(tray().height)).toBe(was.tray + 34);
   });
 
   it('has nothing to open on a project with nothing in it', () => {
@@ -574,6 +588,132 @@ describe('opening a card in place', () => {
   });
 });
 
+describe('what is finished folds away', () => {
+  withoutMotion();
+  const KEY = (id: string) => `prisms.roadmap.unfolded.${id}`;
+  const card = (id: string) => screen.getByTestId(`rf-card-${id}`);
+  const headers = () => [...document.querySelectorAll('.px-rf-step-h')].map((h) => h.textContent);
+
+  it('shows a finished phase as ticks until it is unfolded, and remembers which on this device', () => {
+    const { ids, actions } = setup();
+    const button = screen.getByTestId('rf-fold');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.textContent).toBe('Phase 11 done'); // "Phase 1", "1 done"
+    expect(button.getAttribute('aria-label')).toBe('Unfold phase 1, 1 project done');
+    expect(card(ids.p1.id).dataset['tick']).toBe('true');
+    expect(card(ids.p1.id).title).toBe('Research');
+    expect(card(ids.p2.id).dataset['tick']).toBeUndefined();
+    expect(headers().some((h) => h!.startsWith('Phase 1'))).toBe(false);
+    expect(headers().some((h) => h!.startsWith('Phase 2'))).toBe(true);
+    fireEvent.click(button);
+    expect(screen.getByTestId('rf-fold').getAttribute('aria-expanded')).toBe('true');
+    expect(card(ids.p1.id).dataset['tick']).toBeUndefined();
+    expect(card(ids.p1.id).textContent).toContain('Research');
+    expect(headers().some((h) => h!.startsWith('Phase 1'))).toBe(true);
+    expect(localStorage.getItem(KEY(ids.r.id))).toBe('1');
+    cleanup();
+    setup();
+    expect(card(ids.p1.id).dataset['tick']).toBeUndefined();
+    // and back, from the display menu as well
+    fireEvent.click(screen.getByTestId('rf-display'));
+    const item = screen.getByTestId('rf-fold-done');
+    expect(item.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(item);
+    expect(card(ids.p1.id).dataset['tick']).toBe('true');
+    expect(localStorage.getItem(KEY(ids.r.id))).toBeNull();
+    // it is how this screen looks, not data: nothing was written
+    expect(actions.setAttributes).not.toHaveBeenCalled();
+  });
+
+  it('keeps a tick a project like any other: it opens its details, and lights its chain', () => {
+    const { ids } = setup();
+    fireEvent.pointerOver(body(ids.p1.id));
+    expect(screen.getByTestId('rf-trace').textContent).toContain('Research');
+    expect(card(ids.p6.id).className).toContain('px-rf-card--dim');
+    fireEvent.click(body(ids.p1.id));
+    expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Research');
+    expect(body(ids.p1.id).getAttribute('aria-label')).toContain('Research, phase 1, Done');
+  });
+
+  it('gives an outcome that is true a thin row, its name beside a small pentagon', () => {
+    setup({}, (fx) => {
+      fx.rows.find((r) => r.id === fx.ids.p2.id)!.attributes = {};
+      return [];
+    }, () => ({ outcomes: [OUTCOMES[0]!] }));
+    // setup gives Draft both Research (done) and Draft act two (not): not true yet
+    expect(screen.getByTestId('rf-cap-o-draft').className).not.toContain('px-rf-cap--thin');
+    cleanup();
+    const fx = roadmapFixture();
+    const done = { completed_at: '2026-01-01T00:00:00Z', completion_disposition: 'completed' as const };
+    const inside = new Set([fx.ids.t3.id, fx.ids.t4.id]);
+    const rows = fx.rows.map((r) => {
+      if (r.id === fx.ids.r.id) return { ...r, attributes: { outcomes: OUTCOMES } };
+      if (r.id === fx.ids.p1.id || r.id === fx.ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft' } };
+      return inside.has(r.id) ? { ...r, ...done } : r;
+    });
+    const tree = buildTreeIndex(rows);
+    render(createElement(RoadmapFlow, { model: buildRoadmapModel(tree, fx.edges, fx.ids.r.id)!, roadmap: tree.byId.get(fx.ids.r.id)!, vision: tree.byId.get(fx.ids.v.id)!, layouts: new Map(), actions: {} as FlowActions, onNavigate: vi.fn() }));
+    const cap = screen.getByTestId('rf-cap-o-draft');
+    expect(cap.className).toContain('px-rf-cap--thin');
+    expect(cap.textContent).toBe('A full draft exists');
+    expect(parseFloat(screen.getByTestId('rf-lane-o-draft').style.height)).toBeLessThan(40);
+    fireEvent.click(cap);
+    expect(panel().dataset.kind).toBe('outcome');
+    fireEvent.click(screen.getByTestId('rf-fold'));
+    expect(screen.getByTestId('rf-cap-o-draft').className).not.toContain('px-rf-cap--thin');
+    expect(screen.getByTestId('rf-cap-o-draft').textContent).toContain('2 of 2 done');
+  });
+
+  it('has no button when nothing is finished yet', () => {
+    setup({}, (fx) => {
+      Object.assign(fx.rows.find((r) => r.id === fx.ids.t1.id)!, { completed_at: null, completion_disposition: null });
+      return [];
+    });
+    expect(screen.queryByTestId('rf-fold')).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-display'));
+    expect(screen.getByTestId('rf-fold-done').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('opening every card brings what is folded back out', () => {
+    const { ids } = setup();
+    fireEvent.click(screen.getByTestId('rf-display'));
+    fireEvent.click(screen.getByTestId('rf-open-all'));
+    expect(card(ids.p1.id).dataset['tick']).toBeUndefined();
+    expect(screen.getByTestId(`rf-row-${ids.t1.id}`)).toBeTruthy();
+    // folded again it shows nothing inside, and is still open when it comes back
+    fireEvent.click(screen.getByTestId('rf-fold'));
+    expect(screen.queryByTestId(`rf-row-${ids.t1.id}`)).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-fold'));
+    expect(screen.getByTestId(`rf-row-${ids.t1.id}`)).toBeTruthy();
+  });
+});
+
+describe('links that go without saying', () => {
+  withoutMotion();
+  it('are drawn, dashed, only when asked for: all of them, or those of the project in question', () => {
+    // Research > Draft act two > Beta readers already says Research comes before Beta readers
+    const { ids } = setup({}, (fx) => [fx.edge(fx.ids.p1, fx.ids.p4)]);
+    const link = () => screen.queryByTestId(`rf-link-${ids.p1.id}>${ids.p4.id}`);
+    expect(link()).toBeNull();
+    fireEvent.pointerOver(body(ids.p4.id));
+    expect(link()!.dataset['implied']).toBe('true');
+    expect(link()!.querySelector('path')!.getAttribute('stroke-dasharray')).toBe('3 4');
+    fireEvent.pointerOver(body(ids.p6.id));
+    expect(link()).toBeNull();
+    fireEvent.pointerLeave(screen.getByTestId('rf-board'));
+    fireEvent.click(body(ids.p1.id)); // picked: its links are what you are looking at
+    expect(link()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(link()).toBeNull();
+    fireEvent.click(screen.getByTestId('rf-display'));
+    fireEvent.click(screen.getByTestId('rf-implied'));
+    expect(link()).not.toBeNull();
+    // free flow draws every link, as it always did
+    fireEvent.click(screen.getByTestId('rf-layout-free'));
+    expect(link()!.dataset['implied']).toBeUndefined();
+  });
+});
+
 describe('switching layouts glides, as the canvas does', () => {
   // motion on: jsdom has no matchMedia, which reads as "skip it"
   let before: typeof window.matchMedia;
@@ -608,6 +748,32 @@ describe('switching layouts glides, as the canvas does', () => {
     await settle();
     expect(glide()).toBeNull();
     expect(screen.getByTestId(`rf-link-${key}`)).toBeTruthy();
+  });
+
+  it('carries the cards the same way when what is finished folds, the lines waiting until they are there', async () => {
+    const { ids } = setup();
+    const key = `${ids.p3.id}>${ids.p4.id}`;
+    fireEvent.click(screen.getByTestId('rf-fold'));
+    expect(screen.getByTestId('rf-board').className).toContain('px-rf-board--folding');
+    expect(glide()?.querySelectorAll('path')).toHaveLength(0);
+    expect(screen.queryByTestId(`rf-link-${key}`)).toBeNull();
+    expect(screen.getByTestId(`rf-card-${ids.p1.id}`).style.transform).toMatch(/^translate\(/);
+    await settle();
+    expect(screen.getByTestId('rf-board').className).not.toContain('px-rf-board--folding');
+    expect(screen.getByTestId(`rf-link-${key}`)).toBeTruthy();
+    expect(screen.getByTestId(`rf-card-${ids.p1.id}`).style.transform).toBe('');
+  });
+
+  it('leaves a card that was still closing when it folded at its own height', async () => {
+    const { ids } = setup();
+    const card = () => screen.getByTestId(`rf-card-${ids.p3.id}`);
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));
+    await settle();
+    expect(card().style.height).toBe('136px');
+    fireEvent.click(screen.getByTestId(`rf-open-${ids.p3.id}`));
+    fireEvent.click(screen.getByTestId('rf-fold')); // it has only begun to shut
+    await settle();
+    expect(card().style.height).toBe('');
   });
 
   it('lands at once when the board is pressed on the way', () => {
@@ -1436,6 +1602,7 @@ describe('dragging a project’s dot', () => {
   });
 
   it('from either dot, and says so when it already delivers that outcome', async () => {
+    unfolded();
     const { ids, actions } = setup();
     const cap = screen.getByTestId('rf-cap-o-draft');
     fireEvent.pointerDown(screen.getByTestId(`rf-port-l-${ids.p1.id}`), { button: 0, clientX: 0, clientY: 0 });
@@ -1447,6 +1614,7 @@ describe('dragging a project’s dot', () => {
   });
 
   it('onto another project still links them, and a press that never moves picks the card', async () => {
+    unfolded();
     const { ids, actions } = setup();
     const target = screen.getByTestId(`rf-card-${ids.p4.id}`);
     fireEvent.pointerDown(screen.getByTestId(`rf-port-r-${ids.p1.id}`), { button: 0, clientX: 0, clientY: 0 });
@@ -1603,7 +1771,7 @@ describe('roadmap decisions', () => {
     await flush();
     const before = readRoadmapDecisions(rows().find((r) => r.id === ids.r.id)!.attributes);
     const card = screen.getByTestId(`rf-card-${ids.p1.id}`);
-    const at = { clientX: parseFloat(card.style.left) + 68, clientY: parseFloat(card.style.top) + 38 };
+    const at = { clientX: parseFloat(card.style.left) + 8, clientY: parseFloat(card.style.top) + 8 }; // Research is done: a tick
     fireEvent.pointerDown(screen.getByTestId('rf-dec-port-a-dec-1'), { button: 0, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(screen.getByTestId('rf-board'), at);
     fireEvent.pointerUp(screen.getByTestId('rf-board'), at);

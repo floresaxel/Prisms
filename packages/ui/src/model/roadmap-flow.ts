@@ -5,7 +5,8 @@
  *
  *   Structured  one row per outcome, one column per step (worked out from the
  *               links), every row ending in its outcome and all of them in the
- *               vision.
+ *               vision. Where it all stands is roadmap-board.ts; here is what the
+ *               roadmap says, and the plain grid Free flow lines up on.
  *   Free flow   the same projects and links, placed by hand. A group IS an
  *               outcome: dropping a card into one sets what the project delivers.
  *
@@ -23,7 +24,7 @@
 import { MAX_MILESTONE_GROW, type DecisionBranch, type MilestoneGrow, type RoadmapDecision, type RoadmapMilestone } from '@prisms/core';
 
 import type { RoadmapDecisionModel, RoadmapLink, RoadmapModel, RoadmapProject } from './roadmap-model';
-import { buildOpen, OPEN, rowParent, type FlowRow, type ItemLink, type OpenModel } from './roadmap-open';
+import { buildOpen, type ItemLink } from './roadmap-open';
 import { tr } from './terms';
 
 // --- what lives in attributes ----------------------------------------------------
@@ -268,6 +269,9 @@ export const CAP_INSET = 3;
 
 /** A cubic Bézier's start, two handles and end: x0 y0 x1 y1 x2 y2 x3 y3. */
 export type Cubic = readonly [number, number, number, number, number, number, number, number];
+
+/** One chevron on a level line, its tip just past `x`. */
+export const chevronAt = (x: number, y: number): string => `M ${r1(x - CHEVRON.REACH)} ${r1(y - CHEVRON.ARM)} L ${r1(x + CHEVRON.REACH)} ${r1(y)} L ${r1(x - CHEVRON.REACH)} ${r1(y + CHEVRON.ARM)}`;
 
 /** How far apart the chevrons on a project → outcome line ride, and how big each is. */
 export const CHEVRON = { GAP: 60, ARM: 5, REACH: 4 } as const;
@@ -624,10 +628,6 @@ export interface FlowCard {
   readonly y: number;
   /** The middle of its header, where links to the project itself meet it. */
   readonly cy: number;
-  /** Full height: the header, plus its rows while it is open. */
-  readonly h: number;
-  /** What it lists while it is open (Structured). */
-  readonly rows: readonly FlowRow[];
 }
 
 /** A decision on the Structured board: a diamond in a card's slot, in its origin's row. */
@@ -741,9 +741,6 @@ export interface FlowLane {
 
 export interface FlowCap {
   readonly outcome: FlowOutcome;
-  readonly x: number;
-  readonly y: number;
-  readonly cy: number;
   readonly count: number;
   readonly done: number;
   /** The other vision it waits on (a vision-driven outcome whose vision still exists), else null. */
@@ -773,22 +770,13 @@ export const blankDecision = (d: Pick<RoadmapDecision, 'question' | 'fromIds' | 
 /** A gap: nothing delivers it — no project, and no vision it waits on. */
 export const outcomeGap = (c: Pick<FlowCap, 'count' | 'driver'>): boolean => c.count === 0 && !c.driver;
 
-export interface RoutedLink {
-  readonly key: string;
-  /** The project link it is drawn for; several routes share one while cards are open. */
-  readonly link: RoadmapLink;
-  readonly item: ItemLink;
-  /** How many dependencies are behind it. */
-  readonly n: number;
-  readonly d: string;
-  readonly head: string;
-}
-
 /** A line Structured draws that is not a link: a project into its outcome, or an outcome into the vision. */
 export interface FlowDecor {
   readonly key: string;
   readonly d: string;
   readonly head?: string;
+  /** `d` without its way out of the card, for when a link already draws that part. */
+  readonly rest?: string;
   /** A project → outcome line's chevrons (`chevronsAlong`); an outcome → vision arrow has none. */
   readonly chev?: string;
   readonly capId?: string;
@@ -810,23 +798,14 @@ export interface FlowModel {
   readonly links: readonly RoadmapLink[];
   readonly lanes: readonly FlowLane[];
   readonly caps: readonly FlowCap[];
-  /** The decisions, placed (Structured). */
+  /** The decisions, each in a card's slot of the grid. */
   readonly decisions: readonly FlowDecision[];
   readonly decisionById: ReadonlyMap<string, FlowDecision>;
-  /** Their lines in, out and back (Structured). */
-  readonly decisionLines: readonly DecisionLine[];
-  readonly routed: readonly RoutedLink[];
-  /** Project → outcome lines (with chevrons) and outcome → vision arrows. */
-  readonly decor: readonly FlowDecor[];
+  /** The project links with every card closed, each with the dependencies behind it. */
+  readonly bundles: readonly ItemLink[];
   readonly maxStep: number;
   /** Distance between step columns: S.PITCH, or wider so the roadmap fills the canvas. */
   readonly pitch: number;
-  readonly capX: number;
-  readonly thX: number;
-  readonly thTop: number;
-  readonly thH: number;
-  readonly boardW: number;
-  readonly boardH: number;
   readonly onChain: ReadonlySet<string>;
   readonly chainLinks: ReadonlySet<string>;
   /** What the critical flags light. */
@@ -850,70 +829,12 @@ export function cardMeta(card: Pick<FlowCard, 'state' | 'pct' | 'step' | 'projec
   return `Waits on ${count + decisions}`;
 }
 
-/** A project into its outcome on the Structured board, the outcome's column standing at `capX`. */
-function deliverLine(c: Pick<FlowCard, 'id' | 'x' | 'cy'>, cap: Pick<FlowCap, 'outcome' | 'cy'>, capX: number): FlowDecor {
-  const k = curve(c.x + S.W, c.cy, capX + CAP_INSET, cap.cy);
-  return { key: `lane-${cap.outcome.id}-${c.id}`, d: k.d, head: k.head, chev: chevronsAlong(k.pts), capId: cap.outcome.id, from: c.id };
-}
-
-/**
- * Structured's outcomes and vision pinned to the canvas's right edge: the column moved `dx`
- * from where `buildFlow` stood it. Each project's line into its outcome is redrawn to reach it;
- * one whose card is under the column (`dx` < 0 when scrolled left) is left out.
- */
-export function pinnedDecor(flow: Pick<FlowModel, 'decor' | 'byId' | 'caps' | 'capX'>, dx: number): readonly FlowDecor[] {
-  if (dx === 0) return flow.decor;
-  const capX = flow.capX + dx;
-  const out: FlowDecor[] = [];
-  for (const r of flow.decor) {
-    if (!r.from) {
-      out.push({ ...r, d: shiftPath(r.d, dx), head: r.head && shiftPath(r.head, dx) });
-      continue;
-    }
-    const c = flow.byId.get(r.from);
-    const cap = flow.caps.find((q) => q.outcome.id === r.capId);
-    if (!c || !cap || c.x + S.W > capX - PIN_CLEAR) continue;
-    out.push(deliverLine(c, cap, capX));
-  }
-  return out;
-}
-/** How far left of the pinned outcomes a card has to end for its line into them to show. */
-export const PIN_CLEAR = 24;
-
-/** An absolute `M x y L x y …` path moved `dx` to the right. */
-function shiftPath(d: string, dx: number): string {
-  return d.replace(/([ML]) (-?[\d.]+) /g, (_, cmd: string, x: string) => `${cmd} ${r1(Number(x) + dx)} `);
-}
-
 const CLOSED: ReadonlySet<string> = new Set();
-/** The space between two cards stacked in a column. */
-const GAP = S.ROW - S.H;
 
-/** An open card's rows placed under its header, and the height they give it. */
-function openCard(id: string, rows: readonly FlowRow[], t: ReadonlyMap<string, number> | undefined): { rows: readonly FlowRow[]; h: number } {
-  if (rows.length === 0) return { rows, h: S.H };
-  const own = t?.get(id) ?? 0;
-  let y = S.H + (OPEN.PAD / 2) * own;
-  const placed = rows.map((r) => {
-    const vis = r.depth === 0 ? own : own * (t?.get(rowParent(r)) ?? 0);
-    const row = { ...r, vis, y };
-    y += OPEN.ROW_H * vis;
-    return row;
-  });
-  return { rows: placed, h: y + (OPEN.PAD / 2) * own };
-}
-
-/**
- * @param open what is open (Structured); everything closed without it
- * @param t how open each id is, 0–1; only geometry depends on it
- */
 export function buildFlow(
   model: RoadmapModel,
   outcomes: readonly FlowOutcome[],
-  open: OpenModel = buildOpen(model, CLOSED, CLOSED, CLOSED),
-  t?: ReadonlyMap<string, number>,
-  /** The canvas's width at 100%. On a wider canvas the steps spread out (up to twice as far
-   *  apart) and the outcomes and the vision move right, so the vision stands at its right edge. */
+  /** The canvas's width at 100%. On a wider canvas the steps spread out (up to twice as far apart). */
   minW = 0,
   /** Every vision a vision-driven outcome might wait on, by id (vision-achieved: `visionDrivers`). */
   drivers: ReadonlyMap<string, OutcomeDriver> = new Map(),
@@ -946,7 +867,6 @@ export function buildFlow(
   const natural = S.X0 + (nCols - 1) * S.PITCH + S.W + 28 + S.CAPW + 18 + S.THW + 14;
   const slack = Math.max(0, minW - natural);
   const pitch = S.PITCH + Math.min(S.PITCH, slack / (nCols - 1));
-  const capGap = 28 + slack - (pitch - S.PITCH) * (nCols - 1);
 
   // Lanes: one per outcome, then the projects that deliver none.
   type Draft = { -readonly [K in keyof FlowCard]: FlowCard[K] };
@@ -968,7 +888,6 @@ export function buildFlow(
       x: 0,
       y: 0,
       cy: 0,
-      ...openCard(card.id, open.rows.get(card.id) ?? [], t),
     };
   });
   const laneDefs: { id: string; outcome: FlowOutcome | null }[] = outcomes.map((o) => ({ id: o.id, outcome: o }));
@@ -992,31 +911,17 @@ export function buildFlow(
       rows = Math.max(rows, list.length);
     }
     const top = y;
-    // Each row of cards is a band as tall as its tallest card, so one that opens
-    // pushes everything under it down and nothing sideways.
-    const band = Array<number>(rows).fill(S.H);
-    for (const c of slots) band[c.row] = Math.max(band[c.row]!, c.h);
-    let below = top + 24;
-    const bandTop = band.map((bh) => {
-      const at = below;
-      below += bh + GAP;
-      return at;
-    });
     for (const c of slots) {
       c.x = S.X0 + c.col * pitch;
-      c.y = bandTop[c.row]!;
+      c.y = top + 24 + c.row * S.ROW;
       c.cy = c.y + S.H / 2;
     }
-    const h = below - top;
+    const h = 24 + rows * S.ROW;
     y += h;
     return { id: l.id, outcome: l.outcome, members, rows, top, h, index };
   });
   const cards: FlowCard[] = drafts;
   const byId = new Map(cards.map((c) => [c.id, c]));
-  const boardH = Math.max(y + 12, 320);
-  const capX = S.X0 + (nCols - 1) * pitch + S.W + capGap;
-  const thX = capX + S.CAPW + 18;
-  const boardW = thX + S.THW + 14;
 
   // Longest chain: walk back from the last step along the links that set each step.
   const onChain = new Set<string>();
@@ -1041,59 +946,14 @@ export function buildFlow(
     }
   }
 
-  // Smooth routing, as the canvas draws it: every link is one S-curve from the
-  // source's right edge to the target's left edge (`curve`), passing behind any card
-  // between. A "start together" link within one column brackets round the left side
-  // instead, so it never loops back across the card it leaves.
-  /** Where a link meets a card: its header, or the row (or "+N more") of the thing it is about. */
-  const anchorY = (c: FlowCard, anchor: string) => {
-    const row = anchor === c.id ? undefined : c.rows.find((r) => r.id === anchor);
-    return row ? c.y + row.y + (OPEN.ROW_H * row.vis) / 2 : c.cy;
-  };
-  const routed: RoutedLink[] = open.itemLinks.flatMap((l) => {
-    const s = byId.get(l.fromProject);
-    const to = byId.get(l.toProject);
-    if (!l.project || !s || !to) return [];
-    const sy = anchorY(s, l.from);
-    const ty = anchorY(to, l.to);
-    const tx = to.x;
-    let d: string;
-    if (to.col <= s.col) {
-      const bx = Math.min(s.x, tx) - 34;
-      d = `M ${s.x} ${sy} C ${bx} ${sy}, ${bx} ${ty}, ${tx - 8} ${ty}`;
-    } else d = curve(s.x + S.W, sy, tx, ty).d;
-    return [{ key: l.key, link: l.project, item: l, n: l.edges.length, d, head: headAt(tx, ty) }];
-  });
-
   const caps: FlowCap[] = lanes
     .filter((l) => l.outcome)
     .map((l) => {
       const count = l.members.length;
       const done = l.members.filter((c) => c.state === 'done').length;
       const driver = (l.outcome!.visionId && drivers.get(l.outcome!.visionId)) || null;
-      return { outcome: l.outcome!, x: capX, y: l.top + 24, cy: l.top + 24 + S.H / 2, count, done, driver, met: outcomeMet(count, done, driver) };
+      return { outcome: l.outcome!, count, done, driver, met: outcomeMet(count, done, driver) };
     });
-  const decor: FlowDecor[] = [];
-  for (const cap of caps) {
-    const lane = lanes.find((l) => l.id === cap.outcome.id)!;
-    // every project the row ends on (nothing in the row comes after it) runs into
-    // its outcome: one light continuous curve each, chevrons riding it, an arrowhead at the outcome
-    for (const c of lane.members) {
-      if (model.links.some((l) => l.from === c.id && byId.get(l.to)?.lane === lane.id)) continue;
-      // (nor one that leads on into a decision in its row)
-      if (decDrafts.some((d) => d.lane === lane.id && d.model.fromIds.includes(c.id))) continue;
-      decor.push(deliverLine(c, cap, capX));
-    }
-    decor.push({
-      key: `cap-${cap.outcome.id}`,
-      d: `M ${capX + S.CAPW - CAP_INSET} ${cap.cy} L ${thX - 7} ${cap.cy}`,
-      head: headAt(thX, cap.cy),
-      capId: cap.outcome.id,
-    });
-  }
-  const outcomeLanes = lanes.filter((l) => l.outcome);
-  const thTop = outcomeLanes.length ? outcomeLanes[0]!.top + 24 : S.TOP + 24;
-  const thBottom = outcomeLanes.length ? outcomeLanes[outcomeLanes.length - 1]!.top + 24 + S.H : thTop + 200;
 
   // Gaps between the roadmap and its vision — only once it HAS outcomes; before
   // that there is one invitation to add them, not a warning on every project.
@@ -1108,14 +968,6 @@ export function buildFlow(
 
   const decisions: FlowDecision[] = decDrafts;
   const decisionById = new Map(decisions.map((d) => [d.id, d]));
-  const cardBox = (id: string): Box | undefined => {
-    const c = byId.get(id);
-    return c && { x: c.x, y: c.y, w: S.W, h: S.H };
-  };
-  const decBox = (id: string): Box | undefined => {
-    const d = decisionById.get(id);
-    return d && { x: d.x, y: d.y, w: S.W, h: S.H };
-  };
 
   return {
     cards,
@@ -1126,17 +978,9 @@ export function buildFlow(
     caps,
     decisions,
     decisionById,
-    decisionLines: decisionLines(model.decisions, cardBox, decBox),
-    routed,
-    decor,
+    bundles: buildOpen(model, CLOSED, CLOSED, CLOSED).itemLinks,
     maxStep,
     pitch,
-    capX,
-    thX,
-    thTop,
-    thH: Math.max(thBottom - thTop, 120),
-    boardW,
-    boardH,
     onChain,
     chainLinks,
     crit: criticalPath(model.links, cards, outcomes),

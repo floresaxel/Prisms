@@ -14,8 +14,10 @@ import {
 } from '@prisms/core';
 
 import { decisionArchiveGroups } from '../src/archive-lists';
+import { placeBoard, planBoard } from '../src/roadmap-board';
 import { buildFlow, decisionLines, decisionPorts, freeLayout, S } from '../src/roadmap-flow';
 import { buildRoadmapModel } from '../src/roadmap-model';
+import { buildOpen } from '../src/roadmap-open';
 
 const T0 = '2026-06-01T00:00:00.000Z';
 const AT = '2026-12-14T09:00:00.000Z';
@@ -110,11 +112,11 @@ describe('roadmap decisions — the board', () => {
   });
 
   it('draws the origin in, each path out and what points back', () => {
-    const { model } = fixture();
-    const flow = buildFlow(model, []);
-    expect(flow.decisionLines.map((l) => `${l.kind}:${l.projectId}`).sort()).toEqual(['a:a1', 'b:b1', 'back:a2', 'from:o']);
+    const none = new Set<string>();
+    const board = ({ model }: ReturnType<typeof fixture>) => placeBoard(planBoard(buildFlow(model, []), buildOpen(model, none, none, none), none, { fold: null }), undefined);
+    expect(board(fixture()).decisionLines.map((l) => `${l.kind}:${l.projectId}`).sort()).toEqual(['a:a1', 'b:b1', 'back:a2', 'from:o']);
     // decided: the path not taken has no line
-    const decided = buildFlow(fixture({ chosen: 'a', decidedAt: AT, archivedIds: ['b1'] }, ['b1']).model, []);
+    const decided = board(fixture({ chosen: 'a', decidedAt: AT, archivedIds: ['b1'] }, ['b1']));
     expect(decided.decisionLines.map((l) => l.kind).sort()).toEqual(['a', 'back', 'from']);
   });
 

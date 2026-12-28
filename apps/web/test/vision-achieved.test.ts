@@ -146,7 +146,7 @@ describe('a vision-driven outcome on the flow', () => {
     const rows = [...s.tree.byId.values()].map((n) => (deliver[n.id] ? ({ ...n, attributes: { outcome_id: deliver[n.id] } } as Node) : n));
     const tree = buildTreeIndex(rows);
     const model = buildRoadmapModel(tree, s.fx.edges, s.fx.ids.r.id)!;
-    const flow = buildFlow(model, readOutcomes(tree.byId.get(s.fx.ids.r.id)!.attributes), undefined, undefined, 0, visionDrivers(tree));
+    const flow = buildFlow(model, readOutcomes(tree.byId.get(s.fx.ids.r.id)!.attributes), 0, visionDrivers(tree));
     return { flow, cap: flow.caps[0]!, ids: s.fx.ids };
   };
 

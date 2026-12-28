@@ -36,10 +36,15 @@ test('a clocked-time quota on a project, then on the whole vision', async ({ pag
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
   const e1 = randomUUID();
   const e2 = randomUUID();
+  // The sessions below start 90 minutes ago, which just after the default 4 a.m. reset is still
+  // yesterday, and on a Monday last week. So the day turns over half a day from now instead. (The
+  // hour is New York's, as the browser is: playwright.config.)
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
   const seed = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
+        cmd('settings.update', { day_reset_hour: (hourNow + 12) % 24 }),
         cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Craft', sort_order: 'a0' }),
         cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
         cmd('node.create', { id: ids.alpha, node_type: 'project', title: 'Alpha', sort_order: 'a0', parent_id: ids.r }),
