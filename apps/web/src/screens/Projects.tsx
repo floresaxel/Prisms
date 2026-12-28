@@ -8,7 +8,8 @@
  *   • Outline    vision → roadmap → outcome → the projects delivering it.
  *   • List       a row per project: what it delivers, state, progress, what it
  *                waits on, size, time logged, due date.
- *   • Decisions  the weighted priority matrix.
+ *   • Decisions  what to work on first: projects scored, dated at so many hours a
+ *                week, and put in an order the priority lists follow.
  *
  * The page works like the rest of Prisms: the tabs sit in the tab row and blur
  * across on a switch (the filter row rides inside the panel, so it blurs with
@@ -36,7 +37,7 @@ import {
   Skeleton,
   taskTemplatesOf,
   useCommands,
-  useDecisionBoards,
+  useProjectPriorities,
   useDependencyEdges,
   useArchivedNodeIds,
   useFactContext,
@@ -113,7 +114,7 @@ export function Projects({
   const loggedMinutes = useProjectLoggedMinutes();
   const taskLoggedMinutes = useTaskLoggedMinutes();
   const runningTaskIds = useRunningTaskIds();
-  const boards = useDecisionBoards();
+  const priorities = useProjectPriorities();
   const todayDate = useTodayDate();
 
   const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
@@ -122,42 +123,38 @@ export function Projects({
     return () => clearInterval(t);
   }, []);
 
-  // Priority scores from the first decision board, when there is one
-  const priorityScores = useMemo(() => {
-    const first = boards[0];
-    if (!first) return undefined;
-    return new Map(first.ranking.map((r) => [r.project.id, r.priority]));
-  }, [boards]);
+  // The archive: projects of archived roadmaps (graph/archive.ts). They are not in
+  // `tree` — nor in any list or picker — so they are read back from the full tree,
+  // as are the tasks of a project set aside.
+  const fullTree = useFullNodeTree();
+  const archivedIds = useArchivedNodeIds();
 
   const portfolio = useMemo(
     () =>
       buildProjectsPortfolio({
         tree,
+        full: fullTree,
         edges,
         loggedMinutes,
         runningTaskIds,
-        priorityScores,
+        priorities,
         todayDate,
         factContext,
         now,
       }),
-    [tree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate, factContext, now],
+    [tree, fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate, factContext, now],
   );
 
   // Filters & view state
   const [visionFilter, setVisionFilter] = useState<string>('');
   const [standingFilter, setStandingFilter] = useState<StandingFilter>('all');
 
-  // The archive: projects of archived roadmaps (graph/archive.ts). They are not in
-  // `tree` — nor in any list or picker — so they are read back from the full tree.
-  const fullTree = useFullNodeTree();
-  const archivedIds = useArchivedNodeIds();
   const archivePortfolio = useMemo(
     () =>
       archivedIds.size === 0
         ? null
-        : buildProjectsPortfolio({ tree: fullTree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate }),
-    [archivedIds, fullTree, edges, loggedMinutes, runningTaskIds, priorityScores, todayDate],
+        : buildProjectsPortfolio({ tree: fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate }),
+    [archivedIds, fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate],
   );
   const archivedProjects = useMemo(
     () => archivePortfolio?.projects.filter((p) => archivedIds.has(p.id)) ?? [],
@@ -172,11 +169,13 @@ export function Projects({
   );
   /** Paths a roadmap decision didn't take (archive-lists.ts): reopened from here, or from their roadmap. */
   const decidedOut = useMemo(() => (archivedIds.size === 0 ? [] : decisionArchiveGroups(fullTree)), [archivedIds, fullTree]);
-  const inArchive = standingFilter === 'archived' && archivePortfolio !== null;
-  // the archive goes away when its last roadmap is restored: back to every project
+  /** There is an archive to show (a project set aside hides its tasks, but is not in it). */
+  const anyArchived = archivedProjects.length > 0 || archivedRoadmaps.length > 0;
+  const inArchive = standingFilter === 'archived' && archivePortfolio !== null && anyArchived;
+  // the archive goes away when its last roadmap is restored, "Set aside" when the last project is back: every project again
   useEffect(() => {
-    if (standingFilter === 'archived' && archivedIds.size === 0) setStandingFilter('all');
-  }, [standingFilter, archivedIds]);
+    if ((standingFilter === 'archived' && !anyArchived) || (standingFilter === 'aside' && portfolio.totals.aside === 0)) setStandingFilter('all');
+  }, [standingFilter, anyArchived, portfolio.totals.aside]);
   /** What the views show: the live portfolio, or the archive's. */
   const shown = inArchive ? archivePortfolio : portfolio;
   const [tagFilter, setTagFilter] = useState<string>('');
@@ -255,7 +254,12 @@ export function Projects({
   /** What the Outline and List task drop-downs read for each task. */
   const taskFacts = useMemo(() => ({ ctx: factContext, now, loggedMinutes: taskLoggedMinutes }), [factContext, now, taskLoggedMinutes]);
 
-  const hasFilters =Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
+  /** Where the rows and the card read tasks from: those of a project set aside are only in the full tree. */
+  const nodes = inArchive || portfolio.totals.aside > 0 ? fullTree : tree;
+  /** The end of the tab row, where the Decisions tab puts its own controls. */
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
+
+  const hasFilters = Boolean(visionFilter || standingFilter !== 'all' || tagFilter || query.trim());
   const open = (id: string) => setSelectedId(id);
 
   if (portfolio.totals.total === 0 && !hydrated) {
@@ -273,6 +277,7 @@ export function Projects({
             {plural(portfolio.totals.total, 'project')}
             {portfolio.totals.active > 0 && ` · ${portfolio.totals.active} in progress`}
             {portfolio.totals.blocked > 0 && ` · ${portfolio.totals.blocked} blocked`}
+            {portfolio.totals.aside > 0 && ` · ${portfolio.totals.aside} set aside`}
             {portfolio.totals.done > 0 && ` · ${portfolio.totals.done} finished`}
             {portfolio.totals.loggedMinutes > 0 && ` · ${shortMinutes(portfolio.totals.loggedMinutes)} logged`}
           </span>
@@ -295,13 +300,18 @@ export function Projects({
 
       <div className="px-tabs-row">
         <TabBar tabs={TABS} active={tab} onSelect={selectTab} />
+        {tab === 'decisions' && <div className="px-tabs-tools" ref={setToolSlot} />}
       </div>
 
       <div ref={panelRef} role="tabpanel" className="px-pj-stage">
         {tab !== 'decisions' && (portfolio.totals.total > 0 || archivedProjects.length > 0) && (
           <div className="px-pj-filters" data-testid="pj-filters">
             <div className="px-vd-units" role="radiogroup" aria-label={tr('Show projects')}>
-              {[...STANDING_FILTERS, ...(archivedIds.size > 0 ? [{ value: 'archived' as const, label: 'Archived' }] : [])].map((s) => (
+              {[
+                ...STANDING_FILTERS,
+                ...(portfolio.totals.aside > 0 ? [{ value: 'aside' as const, label: 'Set aside' }] : []),
+                ...(anyArchived ? [{ value: 'archived' as const, label: 'Archived' }] : []),
+              ].map((s) => (
                 <button
                   key={s.value}
                   type="button"
@@ -452,7 +462,7 @@ export function Projects({
           </div>
         )}
         {tab === 'decisions' ? (
-          <DecisionBoard ctx={ctx} onSelectProject={open} />
+          <DecisionBoard ctx={ctx} portfolio={portfolio} tree={nodes} toolSlot={toolSlot} onOpenProject={open} blocked={selected !== null || managing.open || creating} />
         ) : portfolio.totals.total === 0 && !inArchive ? (
           <div className="px-rm-empty px-pj-empty" data-testid="projects-empty">
             <p>
@@ -504,7 +514,7 @@ export function Projects({
                 all={shown.projects}
                 visions={shown.visions}
                 roadmaps={shown.roadmaps}
-                nodes={inArchive ? fullTree : tree}
+                nodes={nodes}
                 facts={taskFacts}
                 templating={inArchive ? undefined : templating}
                 todayDate={todayDate}
@@ -517,7 +527,7 @@ export function Projects({
               <ProjectList
                 projects={filtered}
                 byId={shown.byId}
-                nodes={inArchive ? fullTree : tree}
+                nodes={nodes}
                 facts={taskFacts}
                 templating={inArchive ? undefined : templating}
                 todayDate={todayDate}
@@ -533,7 +543,7 @@ export function Projects({
       <ProjectDetailPanel
         project={selected}
         portfolio={shown}
-        tree={inArchive ? fullTree : tree}
+        tree={inArchive || selected?.standing === 'aside' ? fullTree : tree}
         todayDate={todayDate}
         commands={commands}
         onSelectProject={open}

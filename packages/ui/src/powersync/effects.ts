@@ -324,8 +324,15 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
     // --- decision board -----------------------------------------------------
     case 'board.create':
       return [ins('decision_boards', p['id'], { title: p['title'] })];
+    case 'board.update':
+      return [upd('decision_boards', id, { ...('title' in p ? { title: p['title'] } : {}), ...('plan' in p ? { plan: j(p['plan']) } : {}) })];
     case 'criterion.create':
-      return [ins('decision_criteria', p['id'], { board_id: p['board_id'], label: p['label'], weight: p['weight'] })];
+      return [ins('decision_criteria', p['id'], { board_id: p['board_id'], label: p['label'], weight: p['weight'], source: p['source'] ?? null })];
+    case 'criterion.rename':
+      return [upd('decision_criteria', id, { label: p['label'] })];
+    case 'criterion.delete':
+      // its scores go with it on the server; here they are only ever read through a live criterion
+      return [del('decision_criteria', id)];
     case 'criterion.set_weight':
       return [upd('decision_criteria', id, { weight: p['weight'] })];
     case 'score.set':

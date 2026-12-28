@@ -2,8 +2,8 @@
  * S19 DoD e2e (Playwright):
  *   - the dashboard renders entirely from local data (and still renders after
  *     an offline reload);
- *   - changing a criterion weight reorders the decision-board ranking
- *     instantly (priority = Σ weight×score / Σ weight, computed in core);
+ *   - changing a criterion weight reorders the decision board
+ *     instantly (score = Σ weight×score / Σ weight, computed in core);
  *   - the projection shows a freshness label (live client estimate until a
  *     server aggregate arrives).
  * Requires the live stack (see playwright.config.ts).
@@ -98,13 +98,14 @@ test('changing a criterion weight reorders the priority ranking instantly', asyn
   expect(seed.ok()).toBeTruthy();
 
   await goto(page, 'decisions');
-  const ranking = page.getByTestId(`ranking-${ids.board}`);
+  const first = page.getByTestId(`ranking-${ids.board}`).locator('[data-testid^="dp-row-"]').first();
   // C1 (Impact) heavy → Project A ranks first
-  await expect(ranking.locator('li').first()).toHaveAttribute('data-testid', `rank-${ids.pa}`, { timeout: 30_000 });
+  await expect(first).toHaveAttribute('data-testid', `dp-row-${ids.pa}`, { timeout: 30_000 });
 
   // make Ease dominate → Project B should jump to the top instantly
-  await page.getByTestId(`weight-${ids.c2}`).fill('50');
-  await expect(ranking.locator('li').first()).toHaveAttribute('data-testid', `rank-${ids.pb}`);
+  await page.getByTestId(`dp-crit-${ids.c2}`).click();
+  await page.getByTestId('dp-weight').fill('6');
+  await expect(first).toHaveAttribute('data-testid', `dp-row-${ids.pb}`);
 
   // and the dashboard priority list reflects the same ranking
   await goto(page, 'dashboard');

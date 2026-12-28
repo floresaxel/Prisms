@@ -264,6 +264,10 @@ const timezone_changes = new Table({
 const decision_boards = new Table({
   user_id: column.text,
   title: column.text,
+  // what was chosen on the board (migration 0034); JSON text here
+  plan: column.text,
+  // stamped by the server; lets the overlay see its own write arrive (`reconcileConfirmed`)
+  last_modified_by_command_id: column.text,
   created_at: column.text,
   updated_at: column.text,
   deleted_at: column.text,
@@ -274,6 +278,9 @@ const decision_criteria = new Table({
   board_id: column.text,
   label: column.text,
   weight: column.real,
+  // what Prisms scores it from (migration 0034); null = the user scores it
+  source: column.text,
+  last_modified_by_command_id: column.text,
   created_at: column.text,
   updated_at: column.text,
   deleted_at: column.text,
@@ -284,6 +291,7 @@ const decision_scores = new Table({
   criterion_id: column.text,
   project_id: column.text,
   score: column.real,
+  last_modified_by_command_id: column.text,
   created_at: column.text,
   updated_at: column.text,
   deleted_at: column.text,

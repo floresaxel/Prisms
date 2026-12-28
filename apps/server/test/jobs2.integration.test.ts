@@ -162,6 +162,19 @@ describe.skipIf(!adminUrl)('S14 jobs — scheduling & notify', () => {
     expect(after[0]!['n']).toBe(1);
   });
 
+  it('neither job suggests a time for work that is set aside, until it is back', async () => {
+    const ids = await projectWithTasks(1);
+    const aside = (attributes: object) => apply(ids.user, [cmd('node.set_attributes', { id: ids.project, attributes })]);
+    await apply(ids.user, [cmd('node.set_dates', { id: ids.tasks[0]!, due_date: '2026-06-10' })]); // past due
+    await aside({ aside_at: '2026-06-12T09:00:00.000Z' });
+    expect((await runScheduleOptimize(db, ids.user, clock)).suggestions).toBe(0);
+    const notes: PastDueNotification[] = [];
+    expect((await runPastdueScan(db, ids.user, clock, (n) => notes.push(n))).suggested).toBe(0);
+    expect(notes).toEqual([]);
+    await aside({});
+    expect((await runScheduleOptimize(db, ids.user, clock)).suggestions).toBe(1);
+  });
+
   it('schedule.optimize stamps replaces_block_id on a move (S5-F2)', async () => {
     // The job-level concern: a task with a FLEXIBLE (non-anchored) committed block
     // off its optimum gets a MOVE proposal carrying the replacement link. The

@@ -72,6 +72,13 @@ describe('buildMyDayLists', () => {
     ]);
   });
 
+  it('offers By priority once a board has something to say, in the order it was given', () => {
+    const ranked = [t4, t2, t6].map((n, i) => ({ ...item(n), priority: 5 - i, rank: i + 1 }));
+    const l = buildMyDayLists({ available: [...ranked, { ...item(t3), rank: null }], blocked: [], running: new Set(), tree, edges: buildEdgeIndex([]), today: '2026-06-02' });
+    expect(l.options.map((o) => o.key).slice(0, 2)).toEqual(['available', 'priority']);
+    expect(l.rows('priority').map((r) => r.task.id)).toEqual([t4, t2, t6, t3].map((n) => n.id));
+  });
+
   it('lists All Available newest first, without the running task', () => {
     expect(titles('available')).toEqual(['Write ch. 12', 'Rewrite opening', 'Pick a title', 'Write ch. 11']);
   });

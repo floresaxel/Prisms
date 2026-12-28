@@ -323,6 +323,8 @@ export type TagAnswer = z.infer<typeof tagAnswerSchema>;
 export const decisionBoardSchema = z.strictObject({
   ...baseRow,
   title: z.string(),
+  /** What the user chose on the board (aggregates/decision-plan.ts); {} = untouched. */
+  plan: jsonObjectSchema,
 });
 export type DecisionBoard = z.infer<typeof decisionBoardSchema>;
 
@@ -332,6 +334,8 @@ export const decisionCriterionSchema = z.strictObject({
   label: z.string(),
   /** CHECK (weight > 0). */
   weight: z.number().positive(),
+  /** What Prisms scores it from (CRITERION_SOURCES); null = the user scores it. */
+  source: z.string().nullable(),
 });
 export type DecisionCriterion = z.infer<typeof decisionCriterionSchema>;
 

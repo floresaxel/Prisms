@@ -18,23 +18,30 @@ import {
   buildTreeIndex,
   currentRoadmapOf,
   decisionArchiver,
+  DEFAULT_CRITERIA,
   expiredRoadmapIds,
   initialSortOrder,
   isArchivedProject,
   isArchivedRoadmap,
+  isAsideProject,
   isExpiredRoadmap,
   normalizeJournalTags,
   projectArchivedBy,
   readRoadmapDecisions,
   resolveAdjustFields,
+  returningProjectIds,
   sortOrderBetween,
+  storeDecisionPlan,
   withCurrentRoadmap,
   withProjectArchived,
+  withProjectAside,
   withRoadmapArchived,
   withRoadmapDecisions,
   withRoadmapExpiry,
   withRoadmapRestored,
+  type CriterionSource,
   type DecisionBranch,
+  type DecisionPlan,
   type IsoDate,
   type Node,
   type PlanSlot,
@@ -315,6 +322,36 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
           decisions.map((d) => (d.id === decisionId ? { ...d, chosen: null, archivedIds: [] } : d)),
         ),
       });
+    },
+    /**
+     * Set a project aside until `until` (null: until it is brought back): everything
+     * under it leaves the working lists, and a timer running there stops now. The
+     * project stays on its roadmap and goes on holding up what waits on it.
+     */
+    async setProjectAside(projectId: string, until: IsoDate | null): Promise<void> {
+      const at = iso(ctx);
+      const nodes = await mergedNodes();
+      const project = nodes.find((n) => n.id === projectId && n.deleted_at === null);
+      if (!project || project.node_type !== 'project') return;
+      const attributes = withProjectAside(project.attributes, at, until);
+      await run('node.set_attributes', { id: projectId, attributes });
+      const under = archivedSubtreeIds(nodes.map((n) => (n.id === projectId ? { ...n, attributes } : n)));
+      const running = (await readMergedRows(store, 'time_entries')).filter(
+        (r) => under.has(String(r['task_id'])) && r['ended_at'] == null && r['deleted_at'] == null,
+      );
+      for (const r of running) await clockOut(String(r['id']), at);
+    },
+    /** Bring a project set aside back into the lists. */
+    async bringProjectBack(projectId: string): Promise<void> {
+      const project = (await mergedNodes()).find((n) => n.id === projectId && n.deleted_at === null);
+      if (!project || !isAsideProject(project)) return;
+      await run('node.set_attributes', { id: projectId, attributes: withProjectAside(project.attributes, null) });
+    },
+    /** The sweep: bring back every project set aside until today or before. Returns their ids. */
+    async returnProjects(): Promise<string[]> {
+      const due = returningProjectIds(await mergedNodes(), await today());
+      for (const id of due) await run('node.set_attributes', { id, attributes: withProjectAside((await mergedNodes()).find((n) => n.id === id)!.attributes, null) });
+      return due;
     },
     async uncheck(taskId: string): Promise<void> {
       await run('node.uncheck', { id: taskId });
@@ -931,10 +968,30 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('board.create', { id, title });
       return id;
     },
-    async createCriterion(input: { boardId: string; label: string; weight: number }): Promise<string> {
+    /** A board ready to use: the criteria every new one starts with (DEFAULT_CRITERIA). */
+    async startBoard(title: string): Promise<string> {
       const id = newId();
-      await run('criterion.create', { id, board_id: input.boardId, label: input.label, weight: input.weight });
+      await run('board.create', { id, title });
+      for (const c of DEFAULT_CRITERIA) await run('criterion.create', { id: newId(), board_id: id, label: c.label, weight: c.weight, ...(c.source ? { source: c.source } : {}) });
       return id;
+    },
+    async renameBoard(id: string, title: string): Promise<void> {
+      await run('board.update', { id, title });
+    },
+    /** What was chosen on a board, whole (the plan is replaced, never merged). */
+    async setBoardPlan(id: string, plan: DecisionPlan): Promise<void> {
+      await run('board.update', { id, plan: storeDecisionPlan(plan) });
+    },
+    async createCriterion(input: { boardId: string; label: string; weight: number; source?: CriterionSource | null }): Promise<string> {
+      const id = newId();
+      await run('criterion.create', { id, board_id: input.boardId, label: input.label, weight: input.weight, ...(input.source ? { source: input.source } : {}) });
+      return id;
+    },
+    async renameCriterion(id: string, label: string): Promise<void> {
+      await run('criterion.rename', { id, label });
+    },
+    async deleteCriterion(id: string): Promise<void> {
+      await run('criterion.delete', { id });
     },
     async setCriterionWeight(id: string, weight: number): Promise<void> {
       await run('criterion.set_weight', { id, weight });

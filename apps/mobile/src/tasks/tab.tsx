@@ -24,7 +24,7 @@ import {
   type StreamSubscriber,
   type StreamSubscription,
 } from '@prisms/ui';
-import { archivedTaskGroups, decisionArchiveGroups } from '@prisms/ui/model/archive-lists';
+import { archivedTaskGroups, asideGroups, decisionArchiveGroups } from '@prisms/ui/model/archive-lists';
 import { dayText } from '@prisms/ui/model/day-text';
 import { hm } from '@prisms/ui/model/habit-board';
 import { isUniversallyPinned, newestFirst, pinnedFirst, pinnedNodesFirst } from '@prisms/ui/model/myday-lists';
@@ -329,7 +329,8 @@ function useArchive() {
   return useMemo(() => {
     const roadmaps = archivedTaskGroups(full);
     const decisions = decisionArchiveGroups(full);
-    return { roadmaps, decisions, archivedCount: roadmaps.length + decisions.length };
+    const aside = asideGroups(full);
+    return { roadmaps, decisions, aside, archivedCount: roadmaps.length + decisions.length + aside.length };
   }, [full]);
 }
 
@@ -345,7 +346,7 @@ function Archived({ chips }: { chips: ReactNode }) {
   const terms = useTerms();
   const commands = useCmd();
   const { today, tree, facts } = useTaskFacts();
-  const { roadmaps, decisions } = useArchive();
+  const { roadmaps, decisions, aside } = useArchive();
   const line = (key: string, title: string, sub: string | undefined, count: string, action: string, onPress: () => void, hex: string | null) => (
     <View key={key} style={s.closedRow} testID={`archived-${key}`}>
       {hex && <VisionMark hex={hex} scale={1.1} />}
@@ -369,6 +370,11 @@ function Archived({ chips }: { chips: ReactNode }) {
   return (
     <PageList testID="tasks-archived">
       {chips}
+      {aside.length > 0 && <SectionHead key="h-a" style={s.head} title="Set aside" count={aside.length} />}
+      {aside.map((g) => {
+        const vision = projectVision(tree, g.project.id);
+        return line(g.project.id, g.project.title, undefined, `${plural(g.tasks.length, 'task')}${g.until ? ` · back ${dayText(g.until, today, true)}` : ''}`, 'Bring back', () => void attempt(() => commands.bringProjectBack(g.project.id)), vision ? visionHex(visionColorOf(vision)) : null);
+      })}
       {roadmaps.length > 0 && <SectionHead key="h-r" style={s.head} title={terms.roadmap.many} count={roadmaps.length} />}
       {roadmaps.map((g) =>
         line(g.roadmap.id, g.roadmap.title, g.vision?.title, `${counts(g.projects, g.tasks.length)} · ${goneSince(g.roadmap, facts, today)}`, 'Restore', () => void attempt(() => commands.restoreRoadmap(g.roadmap.id)), g.vision ? visionHex(visionColorOf(g.vision)) : null),

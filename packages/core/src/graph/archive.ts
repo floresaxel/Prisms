@@ -217,14 +217,64 @@ export function withProjectArchived(attributes: Readonly<Record<string, unknown>
   return next as JsonObject;
 }
 
+/**
+ * A project can be SET ASIDE for a while (Projects › Decisions): everything under it
+ * leaves the working lists, exactly as archived work does, but the project itself stays
+ * where it is — on its roadmap, in Projects, and in the way of whatever waits on it. It
+ * is not finished and not dropped, only not now. It comes back by itself on the day it
+ * was set aside until (the sweep in useRoadmapExpiry), or when it is brought back.
+ *
+ *   project attributes.aside_at      ISO instant it was set aside (absent = not)
+ *   project attributes.aside_until   the day it is back (an IsoDate; absent = until brought back)
+ */
+export const PROJECT_ASIDE_KEY = 'aside_at' as const;
+export const PROJECT_ASIDE_UNTIL_KEY = 'aside_until' as const;
+
+/** Whether `node` is a project set aside. */
+export function isAsideProject(node: ArchiveFields | undefined | null): boolean {
+  if (!node || node.node_type !== 'project') return false;
+  const at = node.attributes[PROJECT_ASIDE_KEY];
+  return typeof at === 'string' && at !== '';
+}
+
+/** The day a project set aside is back, or null when it waits to be brought back (or is not set aside). */
+export function projectAsideUntil(node: ArchiveFields | undefined | null): IsoDate | null {
+  if (!isAsideProject(node)) return null;
+  const on = node!.attributes[PROJECT_ASIDE_UNTIL_KEY];
+  return typeof on === 'string' && ISO_DATE.test(on) ? on : null;
+}
+
+/** A copy of a project's attributes set aside at `at` until `until`, or brought back (`at` null). */
+export function withProjectAside(attributes: Readonly<Record<string, unknown>>, at: string | null, until: IsoDate | null = null): JsonObject {
+  const next: Record<string, unknown> = { ...attributes };
+  delete next[PROJECT_ASIDE_KEY];
+  delete next[PROJECT_ASIDE_UNTIL_KEY];
+  if (at !== null) {
+    next[PROJECT_ASIDE_KEY] = at;
+    if (until !== null) next[PROJECT_ASIDE_UNTIL_KEY] = until;
+  }
+  return next as JsonObject;
+}
+
+/** The projects set aside until `today` or before: what the sweep brings back. */
+export function returningProjectIds(rows: Iterable<ExpiryRow>, today: IsoDate): Uuid[] {
+  const out: Uuid[] = [];
+  for (const r of rows) {
+    const until = r.deleted_at === null ? projectAsideUntil(r) : null;
+    if (until !== null && until <= today) out.push(r.id);
+  }
+  return out;
+}
+
 /** What a decision writes as `archived_by`. */
 export const decisionArchiver = (decisionId: string): string => `decision:${decisionId}`;
 
 type ArchiveRow = Pick<Node, 'id' | 'parent_id' | 'node_type' | 'attributes' | 'deleted_at'>;
 
 /**
- * Every live node under an archived roadmap (the roadmaps themselves excluded), and every
- * project archived on its own with everything under it (those projects included).
+ * Every live node under an archived roadmap (the roadmaps themselves excluded), every
+ * project archived on its own with everything under it (those projects included), and
+ * everything under a project set aside (those projects NOT included: they stay in sight).
  * Walks raw rows rather than a TreeIndex, so the read layer can leave these out
  * BEFORE it builds its index. Cycle-safe; O(rows) and free when nothing is archived.
  */
@@ -233,7 +283,8 @@ export function archivedSubtreeIds(rows: Iterable<ArchiveRow>): Set<Uuid> {
   const all = [...rows];
   const projects = all.filter((r) => r.deleted_at === null && isArchivedProject(r)).map((r) => r.id);
   for (const id of projects) out.add(id);
-  const roots = [...all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id), ...projects];
+  const aside = all.filter((r) => r.deleted_at === null && isAsideProject(r)).map((r) => r.id);
+  const roots = [...all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id), ...projects, ...aside];
   if (roots.length === 0) return out;
   const kids = new Map<Uuid, Uuid[]>();
   for (const r of all) {
