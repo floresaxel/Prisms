@@ -398,9 +398,12 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    grows DOWN out of the edge and shrinks back up into it — its height moves, and
    its content rides on its lower edge (column, flex-end; what is above the edge
    is clipped), so the tab slides down rather than unrolling. */
-.px-timer-wrap { --px-tab-h: 30px; --px-tab-br: 14px; } /* the tab's height and bottom corner, shared with its flare */
+/* The tab's height and bottom corner, shared with its flare. Its content is a line on the
+   tab's lower edge, so the height sets where the text sits: at 33px, 3px above the title's
+   and the clock's line (36px would be level with them; 30px sat too high). */
+.px-timer-wrap { --px-tab-h: 33px; --px-tab-line: 28.5px; --px-tab-br: 14px; }
 .px-timer-pill { position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; border: 1.5px solid var(--px-accent); border-top-width: 0; background: var(--px-accent); border-radius: 0 0 var(--px-tab-br) var(--px-tab-br); font-size: 13px; color: #fff; height: var(--px-tab-h); }
-.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: calc(var(--px-tab-h) - 1.5px); box-sizing: border-box; padding: 0 4px 0 12px; }
+.px-pill-inner { flex: none; display: flex; align-items: center; gap: 7px; width: max-content; height: var(--px-tab-line); box-sizing: border-box; padding: 0 4px 0 12px; }
 .px-timer-pill[data-shown='false'] { height: 0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .px-timer-pill { transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), height 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease-out, background-color 260ms ease, border-color 260ms ease; }
@@ -422,7 +425,8 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-timer-pill .px-run-mark, .px-timer-pill .px-ic { width: 14px; height: 14px; }
 .px-timer-pill .px-timer-stop .px-ic, .px-timer-pill .px-timer-caret { width: 11px; height: 11px; }
 @keyframes px-pulse { 50% { opacity: 0.35; } }
-.px-timer-pill-task { font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* padding: its 16px line, centred, sat half a pixel under the counter's and the button's (17 and 15) */
+.px-timer-pill-task { padding-bottom: 1px; font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .px-timer-pill-elapsed { font-family: var(--px-font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
 .px-timer-stop { display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(255,255,255,.38); background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 560; color: #fff; cursor: pointer; }
 .px-timer-stop:hover { background: rgba(255,255,255,.26); }
@@ -447,8 +451,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
    it), a convex bottom corner (14px), the bottom, and the same turned on the right.
    Both curves are G2 quintics (three control points on each line they join), so the
    curvature is zero where each meets a straight edge AND where the flare hands over
-   to the corner: each side is one smooth S, with no joins to show. The shape stays
-   30px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
+   to the corner: each side is one smooth S, with no joins to show. The flare hangs from
+   the shape's top and the corner from its bottom, with a straight side between them. The
+   shape stays 33px tall and rides the wrap's bottom, so as the tab's height grows from 0 it
    slides down out of the bar's edge (the wrap clips what is above it) and slides
    back up on the way out. The points sample each quintic at 20 steps. The placement's 28px gap
    keeps the flare clear of the bar's other content. */
@@ -462,7 +467,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-topbar .px-timer-wrap::before {
   content: ''; position: absolute; left: calc(-1 * var(--px-tab-rw)); right: calc(-1 * var(--px-tab-rw)); bottom: 0; height: var(--px-tab-h);
   background: var(--px-tab-c); pointer-events: none;
-  clip-path: polygon(0px 0px, 1.5px 0.01px, 3.01px 0.06px, 4.54px 0.18px, 6.07px 0.4px, 7.61px 0.74px, 9.13px 1.2px, 10.61px 1.79px, 12.05px 2.5px, 13.42px 3.32px, 14.69px 4.25px, 15.85px 5.27px, 16.88px 6.36px, 17.76px 7.51px, 18.5px 8.7px, 19.07px 9.91px, 19.49px 11.14px, 19.77px 12.37px, 19.93px 13.59px, 19.99px 14.8px, 20px 16px, 20.01px 17.05px, 20.05px 18.11px, 20.16px 19.18px, 20.35px 20.25px, 20.65px 21.33px, 21.05px 22.39px, 21.57px 23.43px, 22.19px 24.44px, 22.91px 25.39px, 23.72px 26.28px, 24.61px 27.09px, 25.56px 27.81px, 26.57px 28.43px, 27.61px 28.95px, 28.67px 29.35px, 29.75px 29.65px, 30.82px 29.84px, 31.89px 29.95px, 32.95px 29.99px, 34px 30px, calc(100% - 34px) 30px, calc(100% - 32.95px) 29.99px, calc(100% - 31.89px) 29.95px, calc(100% - 30.82px) 29.84px, calc(100% - 29.75px) 29.65px, calc(100% - 28.67px) 29.35px, calc(100% - 27.61px) 28.95px, calc(100% - 26.57px) 28.43px, calc(100% - 25.56px) 27.81px, calc(100% - 24.61px) 27.09px, calc(100% - 23.72px) 26.28px, calc(100% - 22.91px) 25.39px, calc(100% - 22.19px) 24.44px, calc(100% - 21.57px) 23.43px, calc(100% - 21.05px) 22.39px, calc(100% - 20.65px) 21.33px, calc(100% - 20.35px) 20.25px, calc(100% - 20.16px) 19.18px, calc(100% - 20.05px) 18.11px, calc(100% - 20.01px) 17.05px, calc(100% - 20px) 16px, calc(100% - 19.99px) 14.8px, calc(100% - 19.93px) 13.59px, calc(100% - 19.77px) 12.37px, calc(100% - 19.49px) 11.14px, calc(100% - 19.07px) 9.91px, calc(100% - 18.5px) 8.7px, calc(100% - 17.76px) 7.51px, calc(100% - 16.88px) 6.36px, calc(100% - 15.85px) 5.27px, calc(100% - 14.69px) 4.25px, calc(100% - 13.42px) 3.32px, calc(100% - 12.05px) 2.5px, calc(100% - 10.61px) 1.79px, calc(100% - 9.13px) 1.2px, calc(100% - 7.61px) 0.74px, calc(100% - 6.07px) 0.4px, calc(100% - 4.54px) 0.18px, calc(100% - 3.01px) 0.06px, calc(100% - 1.5px) 0.01px, 100% 0px);
+  clip-path: polygon(0px 0px, 1.5px 0.01px, 3.01px 0.06px, 4.54px 0.18px, 6.07px 0.4px, 7.61px 0.74px, 9.13px 1.2px, 10.61px 1.79px, 12.05px 2.5px, 13.42px 3.32px, 14.69px 4.25px, 15.85px 5.27px, 16.88px 6.36px, 17.76px 7.51px, 18.5px 8.7px, 19.07px 9.91px, 19.49px 11.14px, 19.77px 12.37px, 19.93px 13.59px, 19.99px 14.8px, 20px 16px, 20.01px calc(100% - 12.95px), 20.05px calc(100% - 11.89px), 20.16px calc(100% - 10.82px), 20.35px calc(100% - 9.75px), 20.65px calc(100% - 8.67px), 21.05px calc(100% - 7.61px), 21.57px calc(100% - 6.57px), 22.19px calc(100% - 5.56px), 22.91px calc(100% - 4.61px), 23.72px calc(100% - 3.72px), 24.61px calc(100% - 2.91px), 25.56px calc(100% - 2.19px), 26.57px calc(100% - 1.57px), 27.61px calc(100% - 1.05px), 28.67px calc(100% - 0.65px), 29.75px calc(100% - 0.35px), 30.82px calc(100% - 0.16px), 31.89px calc(100% - 0.05px), 32.95px calc(100% - 0.01px), 34px 100%, calc(100% - 34px) 100%, calc(100% - 32.95px) calc(100% - 0.01px), calc(100% - 31.89px) calc(100% - 0.05px), calc(100% - 30.82px) calc(100% - 0.16px), calc(100% - 29.75px) calc(100% - 0.35px), calc(100% - 28.67px) calc(100% - 0.65px), calc(100% - 27.61px) calc(100% - 1.05px), calc(100% - 26.57px) calc(100% - 1.57px), calc(100% - 25.56px) calc(100% - 2.19px), calc(100% - 24.61px) calc(100% - 2.91px), calc(100% - 23.72px) calc(100% - 3.72px), calc(100% - 22.91px) calc(100% - 4.61px), calc(100% - 22.19px) calc(100% - 5.56px), calc(100% - 21.57px) calc(100% - 6.57px), calc(100% - 21.05px) calc(100% - 7.61px), calc(100% - 20.65px) calc(100% - 8.67px), calc(100% - 20.35px) calc(100% - 9.75px), calc(100% - 20.16px) calc(100% - 10.82px), calc(100% - 20.05px) calc(100% - 11.89px), calc(100% - 20.01px) calc(100% - 12.95px), calc(100% - 20px) 16px, calc(100% - 19.99px) 14.8px, calc(100% - 19.93px) 13.59px, calc(100% - 19.77px) 12.37px, calc(100% - 19.49px) 11.14px, calc(100% - 19.07px) 9.91px, calc(100% - 18.5px) 8.7px, calc(100% - 17.76px) 7.51px, calc(100% - 16.88px) 6.36px, calc(100% - 15.85px) 5.27px, calc(100% - 14.69px) 4.25px, calc(100% - 13.42px) 3.32px, calc(100% - 12.05px) 2.5px, calc(100% - 10.61px) 1.79px, calc(100% - 9.13px) 1.2px, calc(100% - 7.61px) 0.74px, calc(100% - 6.07px) 0.4px, calc(100% - 4.54px) 0.18px, calc(100% - 3.01px) 0.06px, calc(100% - 1.5px) 0.01px, 100% 0px);
 }
 @media (prefers-reduced-motion: no-preference) {
   .px-topbar .px-timer-wrap { transition: --px-tab-c 260ms ease; }
@@ -7294,13 +7299,8 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-app--frame :is(.px-navlink--active, .px-navlink--active:hover) { background: #fff; color: var(--px-text); box-shadow: 0 1px 2px rgba(14, 23, 38, .1); }
 .px-app--frame .px-navlink--active .px-ic { color: var(--px-text); }
 .px-app--frame .px-topbar { background: var(--px-ground); border-bottom-color: transparent; }
-.px-app--frame .px-sync-chip { border-color: transparent; background: none; padding: 0 4px; }
+.px-app--frame .px-sync-chip { border-color: transparent; background: none; }
 .px-app--frame button.px-now-clock:is(:hover, [aria-expanded='true']) { background: var(--px-ground-2); border-color: transparent; }
-/* the running timer is a pill resting on the ground, not a tab hanging from an edge
-   that is no longer drawn */
-.px-app--frame .px-topbar-mid { top: 6px; }
-.px-app--frame .px-topbar .px-timer-wrap::before { left: 0; right: 0; clip-path: none; border-radius: 10px; }
-.px-app--frame .px-topbar .px-timer-wrap { clip-path: none; }
 @media (prefers-reduced-motion: no-preference) {
   .px-app :is(.px-sidebar, .px-topbar) { transition-property: width, padding, background-color, border-color; transition-duration: var(--px-rail-ms); transition-timing-function: var(--px-rail-ease); }
 }
