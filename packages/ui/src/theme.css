@@ -6145,7 +6145,7 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-row--open .px-tl-tt { font-weight: 550; }
 .px-tl-row--open .px-title-wrap { flex: 0 1 auto; }
 .px-tl-slide { margin: 0 -12px; border-radius: 0 0 12px 12px; }
-.px-tl-open { padding: 0 12px 12px 39px; }
+.px-tl-open { display: flow-root; padding: 0 12px 12px 39px; } /* keeps its first line's margin in the panel: with no steps it opened a white gap under the title */
 .px-tl-open .px-substeps { margin: 0; padding: 0; border: 0; }
 .px-tl-open .px-sstep { min-height: 27px; margin: 0 -8px; padding: 2px 8px; font-size: 13.5px; }
 .px-tl-open .px-sstep:hover { background: rgba(14, 23, 38, .04); }
