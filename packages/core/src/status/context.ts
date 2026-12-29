@@ -17,7 +17,7 @@ import type {
   UserSettings,
 } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
-import { ancestorsOf, buildTreeIndex, getNode, type TreeIndex } from '../graph/tree';
+import { buildTreeIndex, findAncestor, getNode, type TreeIndex } from '../graph/tree';
 import { buildEdgeIndex, type EdgeIndex } from '../graph/dag';
 import type { Edge } from '../domain/entities';
 import { bucketDate } from '../time/bucket';
@@ -94,13 +94,13 @@ export function buildFactContext(rows: FactRows): FactContext {
 
   // committed block end instants per task (suggested blocks are proposals,
   // not facts — they never make a task `scheduled`)
-  const committedEndsMs = new Map<Uuid, number[]>();
+  // (the last of a task's blocks to end answers for all of them)
+  const lastCommittedEndMs = new Map<Uuid, number>();
   for (const block of live(rows.schedule_blocks)) {
     if (block.status !== 'committed' || block.task_id === null) continue;
     const ends = isoToEpochMillis(block.ends_at);
-    const list = committedEndsMs.get(block.task_id);
-    if (list) list.push(ends);
-    else committedEndsMs.set(block.task_id, [ends]);
+    const last = lastCommittedEndMs.get(block.task_id);
+    if (last === undefined || ends > last) lastCommittedEndMs.set(block.task_id, ends);
   }
 
   const sprints = live(rows.sprints);
@@ -132,7 +132,16 @@ export function buildFactContext(rows: FactRows): FactContext {
   const dayResetHour = rows.user_settings?.day_reset_hour ?? DEFAULT_DAY_RESET_HOUR;
   const timezone = rows.user_settings?.timezone ?? DEFAULT_TIMEZONE;
 
-  const today = (now: Instant): IsoDate => bucketDate(now, dayResetHour, timezone);
+  // a pass over the tasks asks about one instant, thousands of times
+  let todayAt: Instant | null = null;
+  let todayIs: IsoDate = '';
+  const today = (now: Instant): IsoDate => {
+    if (now !== todayAt) {
+      todayIs = bucketDate(now, dayResetHour, timezone);
+      todayAt = now;
+    }
+    return todayIs;
+  };
 
   const sprintActiveToday = (sprintId: Uuid, day: IsoDate): boolean => {
     const sprint = sprintsById.get(sprintId);
@@ -148,19 +157,22 @@ export function buildFactContext(rows: FactRows): FactContext {
     openEntryFor: (taskId) => openEntries.get(taskId),
     hasAnyEntry: (nodeId) => nodesWithEntries.has(nodeId),
     earliestEntryStart: (nodeId) => earliestStartMsByTask.get(nodeId),
-    hasCommittedBlockAtOrAfter: (taskId, now) =>
-      (committedEndsMs.get(taskId) ?? []).some((ends) => ends > now),
+    hasCommittedBlockAtOrAfter: (taskId, now) => {
+      const last = lastCommittedEndMs.get(taskId);
+      return last !== undefined && last > now;
+    },
     inActiveSprint: (nodeId, now) => {
       const day = today(now);
-      const candidates = [nodeId, ...ancestorsOf(tree, nodeId).map((a) => a.id)];
-      return candidates.some((id) => {
+      if (sprintIdsByNode.size === 0) return false;
+      const inSprint = (id: Uuid): boolean => {
         const sprintIds = sprintIdsByNode.get(id);
         if (!sprintIds) return false;
         for (const sprintId of sprintIds) {
           if (sprintActiveToday(sprintId, day)) return true;
         }
         return false;
-      });
+      };
+      return inSprint(nodeId) || findAncestor(tree, nodeId, (a) => inSprint(a.id)) !== undefined;
     },
     enabledBlockerRules: () => blockerRules,
     weatherFact: (key) => weatherByKey.get(key) ?? weatherByDateSegment.get(key),

@@ -137,6 +137,7 @@ export async function uploadClientCommands(options: UploadCommandsOptions): Prom
 
     const body = (await res.json()) as UploadResult;
     const byId = new Map((body.results ?? []).map((r) => [r.id, r]));
+    const acks: { id: string; effects?: CommandResult['effects'] }[] = [];
     for (const command of batch) {
       const result = byId.get(command.id);
       if (!result) continue; // server omitted it — leave pending, retry next sync.
@@ -150,11 +151,15 @@ export async function uploadClientCommands(options: UploadCommandsOptions): Prom
         // row arrives (reconcileConfirmed drops it) — no revert-flicker (S7-F6).
         // D5: pass the ack effects so a divergent authoritative row id (two
         // devices, same new day) rewrites the overlay instead of ghosting.
-        await store.markApplied(command.id, result.effects);
+        acks.push({ id: command.id, effects: result.effects });
         if (result.result === 'noop') summary.noop += 1;
         else summary.applied += 1;
       }
     }
+    // (should this fail, they stay pending and go again, which the server answers with `noop`)
+    if (store.markAppliedMany) {
+      if (acks.length > 0) await store.markAppliedMany(acks);
+    } else for (const ack of acks) await store.markApplied(ack.id, ack.effects);
   }
 
   if (rejections.length > 0) options.onReject?.(rejections);

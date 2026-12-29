@@ -128,10 +128,11 @@ export { buildOptimisticEffects, buildAcceptSuggestionEffects, type EffectSpec, 
 export { uploadClientCommands, UploadClientError, MAX_UPLOAD_BATCH, type UploadCommandsOptions, type UploadSummary } from './powersync/upload-commands';
 
 // persistent client read layer (1.4 §7.14, Fix A) — M11
-export { PrismsDataLater, PrismsDataProvider, usePrismsData, toOverlayEffect, type OverlayRead, type PrismsData, type SharedRows } from './powersync/data-provider';
+export { PrismsDataLater, PrismsDataProvider, useCoreData, usePrismsData, useSharedReady, toOverlayEffect, type CoreData, type OverlayRead, type PrismsData, type SharedRows } from './powersync/data-provider';
 export { WarmQueryPool, rowsEqual, isWarmPoolDb, type WarmPoolDb, type WarmWatchState } from './powersync/warm-query-pool';
 export { createReadinessGate, ReadinessProvider, useReadinessGate, useHoldReady, useGatePending, type ReadinessGate } from './readiness';
 export { tablesFromSql, watchTablesFromSql, type ResolvesTables } from './powersync/watched-tables';
+export { readWholeTables, type ReadsRows } from './powersync/table-reads';
 
 // sync-stream tiers — lazy Tier 2 (1.3 §7.3) — M14; lazy journal months (D3) — J3
 export {

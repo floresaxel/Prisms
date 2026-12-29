@@ -133,16 +133,27 @@ export function canonicalBurndown(inputs: BurndownInputs): BurndownValue {
     );
   }
 
+  // A task counts from the day it was created up to (not including) the day it left
+  // scope: deleted, or done or obsolete (both scope-out via completed_at). Each adds
+  // its minutes on the first of those days and takes them off on the last, so a day's
+  // remaining is a running sum. (Whole minutes, so adding and taking off is exact.)
+  const change = new Array<number>(length).fill(0);
+  const first = addDays(range.from, 0);
+  for (const w of windows) {
+    let left: IsoDate | null = w.deleted;
+    if (w.completed !== null && (left === null || w.completed < left)) left = w.completed;
+    const from = Math.max(0, daysBetween(first, w.created));
+    const to = left === null ? length : daysBetween(first, left);
+    if (from >= length || to <= from) continue; // not in scope at the end of any of these days
+    change[from]! += w.minutes;
+    if (to < length) change[to]! -= w.minutes;
+  }
+
   const days: BurndownDay[] = [];
+  let remaining = 0;
   for (let i = 0; i < length; i += 1) {
     const date = addDays(range.from, i);
-    let remaining = 0;
-    for (const w of windows) {
-      if (w.created > date) continue; // not yet in scope
-      if (w.deleted !== null && w.deleted <= date) continue; // left scope
-      if (w.completed !== null && w.completed <= date) continue; // done or obsolete (both scope-out via completed_at)
-      remaining += w.minutes;
-    }
+    remaining += change[i]!;
     days.push({
       date,
       remainingMinutes: remaining,

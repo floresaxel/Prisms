@@ -11,13 +11,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { asEpochMillis, hlcEncode, hlcTick, type Hlc } from '@prisms/core';
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDispatcher, type Dispatcher } from '../src/dispatcher';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -42,7 +43,7 @@ function mk(name: string, payload: unknown, extra: { depends_on?: string[]; sche
 }
 
 describe.skipIf(!adminUrl)('M5 — causal ordering + schema floor + review inbox', () => {
-  const dbName = `prisms_m5c_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let sql: postgres.Sql;
   let dispatcher: Dispatcher;
   const upload = (userId: string, commands: Envelope[]) => dispatcher.handleUpload(userId, { device_id: 'web-1', commands });
@@ -66,20 +67,15 @@ describe.skipIf(!adminUrl)('M5 — causal ordering + schema floor + review inbox
     sql`SELECT item_type, severity, status, user_id FROM sync_review_items WHERE command_id = ${commandId} AND user_id = ${userId}`;
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    const url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('m5c');
+    const url = testDb.url;
     sql = postgres(url, { max: 4, onnotice: () => undefined });
     dispatcher = createDispatcher(drizzle(sql), createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
   });
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('rejects a command whose depends_on was rejected (E_DEPENDENCY_REJECTED) + dependency_rejection item', async () => {

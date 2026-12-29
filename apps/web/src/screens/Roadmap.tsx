@@ -168,8 +168,6 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   // The whole tree, archived roadmaps' projects included: an archived roadmap can
   // still be looked at here (everywhere else, useNodeTree leaves them out).
   const tree = useFullNodeTree();
-  const edges = useDependencyEdges();
-  const steps = useStepsByTask();
   const commands = useCommands(ctx);
   const hydrated = useIsHydrated();
   const today = useTodayDate();
@@ -187,21 +185,6 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         .filter((n) => n.node_type === 'roadmap')
         .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id)),
     [tree],
-  );
-  const explicitRoadmaps = useMemo(
-    () => roadmaps.filter((r) => !isImplicitDefaultRoadmap(r)),
-    [roadmaps],
-  );
-  /** Each roadmap's project count and % done, for the switcher. */
-  const totals = useMemo(
-    () =>
-      new Map(
-        roadmaps.map((r) => {
-          const m = buildRoadmapModel(tree, edges, r.id, steps);
-          return [r.id, { projects: m?.projects.length ?? 0, pct: m?.pct ?? 0 }] as const;
-        }),
-      ),
-    [tree, edges, roadmaps, steps],
   );
 
   // The URL names the roadmap being managed (Plan › Vision links straight here).
@@ -356,159 +339,26 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
     );
   }
 
-  /** Every vision (an empty one still gets its "+"); orphaned roadmaps last. */
-  const groups = [
-    ...visions.map((v) => ({
-      vision: v as Node | undefined,
-      // archived ones last: what the vision is working from comes first
-      items: roadmaps
-        .filter(
-          (r) =>
-            r.parent_id === v.id &&
-            (!isImplicitDefaultRoadmap(r) || r.id === activeId || (totals.get(r.id)?.projects ?? 0) > 0),
-        )
-        .sort((a, b) => Number(isArchivedRoadmap(a)) - Number(isArchivedRoadmap(b))),
-    })),
-    { vision: undefined, items: roadmaps.filter((r) => !r.parent_id || !tree.byId.get(r.parent_id)) },
-  ].filter((g) => g.vision || g.items.length > 0);
-
-  // The switcher: every roadmap in a list grouped by its vision, each with a meter,
-  // and a "+" per vision that names a new one in place.
   const switcher = (close: () => void) => (
-    <div className="px-cv-rs" role="dialog" aria-label={tr('Roadmaps')} data-testid="rm-list">
-      {groups.map((g) => {
-        const color = visionColorOf(g.vision);
-        const horizon = formatHorizon(readVisionHorizon(g.vision?.attributes));
-        const vid = g.vision?.id;
-        return (
-          <div key={vid ?? 'none'} className="px-cv-rs-grp" style={{ ['--px-rm-pc' as string]: solid(color) }}>
-            <div className="px-cv-rs-gh" title={g.vision?.description || undefined}>
-              <VisionMark hex={solid(color)} />
-              <span>{g.vision ? g.vision.title : tr('No vision')}</span>
-              {horizon && <small>· {horizon}</small>}
-              {g.vision && (
-                <button
-                  type="button"
-                  className="px-cv-ib"
-                  data-testid={`rm-add-${vid}`}
-                  aria-label={`${tr('New roadmap in ')}${g.vision.title}`}
-                  title={`${tr('New roadmap in ')}${g.vision.title}`}
-                  aria-expanded={creatingIn === vid}
-                  onClick={() => {
-                    setRmTitle('');
-                    setTempPick(undefined);
-                    setCreatingIn(creatingIn === vid ? null : vid!);
-                  }}
-                >
-                  <Ic name="plus" />
-                </button>
-              )}
-            </div>
-            {g.items.map((r) => {
-              const { projects, pct } = totals.get(r.id) ?? { projects: 0, pct: 0 };
-              const on = r.id === activeId;
-              const standing = roadmapStanding(tree, r);
-              const expiresOn = roadmapExpiresOn(r);
-              const expired = isExpiredRoadmap(r, today);
-              // "Current" only means something beside another roadmap of the same vision
-              const tag =
-                standing === 'archived' ? (expired ? 'Expired' : 'Archived') : standing === 'current' && g.items.length > 1 ? 'Current' : null;
-              // a live temporary roadmap shows the time it has left
-              const left = standing !== 'archived' && expiresOn ? termLeft(r, today) : null;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  className={`px-cv-rs-row${on ? ' px-cv-rs-row--on' : ''}${isImplicitDefaultRoadmap(r) ? ' px-cv-rs-row--implicit' : ''}${standing === 'archived' ? ' px-cv-rs-row--archived' : ''}`}
-                  data-testid={`rm-item-${r.id}`}
-                  data-color={color}
-                  data-standing={standing}
-                  data-temporary={expiresOn ? 'true' : undefined}
-                  aria-current={on}
-                  title={
-                    `${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? tr(' · an alternate roadmap') : standing === 'archived' ? ' · archived' : ''}` +
-                    (expiresOn ? ` · temporary, ${expired ? 'expired' : 'archived after'} ${weekdayLabel(expiresOn)}` : '')
-                  }
-                  onClick={() => {
-                    close();
-                    pickRoadmap(r);
-                  }}
-                >
-                  <b>{nameOf(r)}</b>
-                  {left && (
-                    <span className="px-cv-rs-tag px-cv-rs-tag--temporary" data-testid={`rm-term-${r.id}`}>
-                      <Ic name="clock" />
-                      {left}
-                    </span>
-                  )}
-                  {tag && (
-                    <span className={`px-cv-rs-tag px-cv-rs-tag--${standing}`} data-testid={`rm-standing-${r.id}`}>
-                      {tag}
-                    </span>
-                  )}
-                  <span className="px-cv-rs-meter">
-                    <i style={{ width: `${pct}%` }} />
-                  </span>
-                  <small>{pct}%</small>
-                  <span className="px-cv-rs-ck">{on && <Ic name="check" />}</span>
-                </button>
-              );
-            })}
-            {g.vision && g.items.length === 0 && <div className="px-cv-rs-none">{tr('No roadmaps yet')}</div>}
-            {g.vision && creatingIn === vid && (
-              <div className="px-cv-rs-newwrap">
-                <div className="px-cv-rs-new" data-testid="rm-roadmap-form">
-                  <input
-                    className="px-input"
-                    data-testid="rm-new-roadmap-title"
-                    placeholder={tr('Roadmap name…')}
-                    aria-label={tr('New roadmap name')}
-                    autoFocus
-                    value={rmTitle}
-                    onChange={(e) => setRmTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void addRoadmap(vid!).then((ok) => ok && close());
-                      if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        setCreatingIn(null);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="px-cv-btn px-cv-btn--ink px-cv-btn--sm"
-                    data-testid="rm-create-roadmap"
-                    disabled={busy || rmTitle.trim() === ''}
-                    onClick={() => void addRoadmap(vid!).then((ok) => ok && close())}
-                  >
-                    Create
-                  </button>
-                </div>
-                <TemporaryPick until={termFor(vid!)} today={today} onChange={setTempPick} testId="rm-new-temp" />
-              </div>
-            )}
-          </div>
-        );
-      })}
-      <div className="px-cv-rs-foot">
-        <span className="px-cv-rs-count" data-testid="rm-count">
-          {plural(explicitRoadmaps.length, 'roadmap')} across {plural(visions.length, 'vision')}
-        </span>
-        <button
-          type="button"
-          className="px-cv-btn px-cv-btn--quiet px-cv-btn--sm"
-          data-testid="rm-switch-visions"
-          onClick={() => {
-            close();
-            onNavigate('/vision');
-          }}
-        >
-          <Ic name="eye" /> {tr('Manage visions')}
-        </button>
-      </div>
-    </div>
+    <RoadmapSwitcher
+      close={close}
+      tree={tree}
+      visions={visions}
+      roadmaps={roadmaps}
+      activeId={activeId}
+      today={today}
+      busy={busy}
+      creatingIn={creatingIn}
+      onCreatingIn={setCreatingIn}
+      title={rmTitle}
+      onTitle={setRmTitle}
+      termFor={termFor}
+      onTerm={setTempPick}
+      onAdd={addRoadmap}
+      onPick={pickRoadmap}
+      onNavigate={onNavigate}
+    />
   );
-
   return (
     <section className="px-rm-screen">
       {/* the screen's name goes in the top bar, as on every other tab */}
@@ -549,6 +399,215 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
 }
 
 /**
+ * The roadmap switcher's list (mounted only while it is open, so the counts it shows
+ * are only worked out then: every roadmap with its projects, on every change of the
+ * tree, is a lot to know about a closed menu). What must outlast it, like the name
+ * being typed for a new roadmap, is the screen's.
+ */
+function RoadmapSwitcher({
+  close,
+  tree,
+  visions,
+  roadmaps,
+  activeId,
+  today,
+  busy,
+  creatingIn,
+  onCreatingIn,
+  title,
+  onTitle,
+  termFor,
+  onTerm,
+  onAdd,
+  onPick,
+  onNavigate,
+}: {
+  close: () => void;
+  tree: TreeIndex;
+  visions: readonly Node[];
+  roadmaps: readonly Node[];
+  activeId: string;
+  today: IsoDate;
+  busy: boolean;
+  /** The vision a new roadmap is being made under; null = the form is closed. */
+  creatingIn: string | null;
+  onCreatingIn: (visionId: string | null) => void;
+  title: string;
+  onTitle: (title: string) => void;
+  termFor: (visionId: string) => IsoDate | null;
+  onTerm: (until: IsoDate | null | undefined) => void;
+  onAdd: (visionId: string) => Promise<boolean>;
+  onPick: (roadmap: Node) => void;
+  onNavigate: (href: string) => void;
+}) {
+  const edges = useDependencyEdges();
+  const steps = useStepsByTask();
+  /** Each roadmap's project count and % done. */
+  const totals = useMemo(
+    () =>
+      new Map(
+        roadmaps.map((r) => {
+          const m = buildRoadmapModel(tree, edges, r.id, steps);
+          return [r.id, { projects: m?.projects.length ?? 0, pct: m?.pct ?? 0 }] as const;
+        }),
+      ),
+    [tree, edges, roadmaps, steps],
+  );
+  /** Every vision (an empty one still gets its "+"); orphaned roadmaps last. */
+  const groups = [
+    ...visions.map((v) => ({
+      vision: v as Node | undefined,
+      // archived ones last: what the vision is working from comes first
+      items: roadmaps
+        .filter(
+          (r) =>
+            r.parent_id === v.id &&
+            (!isImplicitDefaultRoadmap(r) || r.id === activeId || (totals.get(r.id)?.projects ?? 0) > 0),
+        )
+        .sort((a, b) => Number(isArchivedRoadmap(a)) - Number(isArchivedRoadmap(b))),
+    })),
+    { vision: undefined, items: roadmaps.filter((r) => !r.parent_id || !tree.byId.get(r.parent_id)) },
+  ].filter((g) => g.vision || g.items.length > 0);
+
+  // The switcher: every roadmap in a list grouped by its vision, each with a meter,
+  // and a "+" per vision that names a new one in place.
+  return (
+    <div className="px-cv-rs" role="dialog" aria-label={tr('Roadmaps')} data-testid="rm-list">
+      {groups.map((g) => {
+        const color = visionColorOf(g.vision);
+        const horizon = formatHorizon(readVisionHorizon(g.vision?.attributes));
+        const vid = g.vision?.id;
+        return (
+          <div key={vid ?? 'none'} className="px-cv-rs-grp" style={{ ['--px-rm-pc' as string]: solid(color) }}>
+            <div className="px-cv-rs-gh" title={g.vision?.description || undefined}>
+              <VisionMark hex={solid(color)} />
+              <span>{g.vision ? g.vision.title : tr('No vision')}</span>
+              {horizon && <small>· {horizon}</small>}
+              {g.vision && (
+                <button
+                  type="button"
+                  className="px-cv-ib"
+                  data-testid={`rm-add-${vid}`}
+                  aria-label={`${tr('New roadmap in ')}${g.vision.title}`}
+                  title={`${tr('New roadmap in ')}${g.vision.title}`}
+                  aria-expanded={creatingIn === vid}
+                  onClick={() => {
+                    onTitle('');
+                    onTerm(undefined);
+                    onCreatingIn(creatingIn === vid ? null : vid!);
+                  }}
+                >
+                  <Ic name="plus" />
+                </button>
+              )}
+            </div>
+            {g.items.map((r) => {
+              const { projects, pct } = totals.get(r.id) ?? { projects: 0, pct: 0 };
+              const on = r.id === activeId;
+              const standing = roadmapStanding(tree, r);
+              const expiresOn = roadmapExpiresOn(r);
+              const expired = isExpiredRoadmap(r, today);
+              // "Current" only means something beside another roadmap of the same vision
+              const tag =
+                standing === 'archived' ? (expired ? 'Expired' : 'Archived') : standing === 'current' && g.items.length > 1 ? 'Current' : null;
+              // a live temporary roadmap shows the time it has left
+              const left = standing !== 'archived' && expiresOn ? termLeft(r, today) : null;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`px-cv-rs-row${on ? ' px-cv-rs-row--on' : ''}${isImplicitDefaultRoadmap(r) ? ' px-cv-rs-row--implicit' : ''}${standing === 'archived' ? ' px-cv-rs-row--archived' : ''}`}
+                  data-testid={`rm-item-${r.id}`}
+                  data-color={color}
+                  data-standing={standing}
+                  data-temporary={expiresOn ? 'true' : undefined}
+                  aria-current={on}
+                  title={
+                    `${plural(projects, 'project')} · ${pct}% done${standing === 'alternate' ? tr(' · an alternate roadmap') : standing === 'archived' ? ' · archived' : ''}` +
+                    (expiresOn ? ` · temporary, ${expired ? 'expired' : 'archived after'} ${weekdayLabel(expiresOn)}` : '')
+                  }
+                  onClick={() => {
+                    close();
+                    onPick(r);
+                  }}
+                >
+                  <b>{nameOf(r)}</b>
+                  {left && (
+                    <span className="px-cv-rs-tag px-cv-rs-tag--temporary" data-testid={`rm-term-${r.id}`}>
+                      <Ic name="clock" />
+                      {left}
+                    </span>
+                  )}
+                  {tag && (
+                    <span className={`px-cv-rs-tag px-cv-rs-tag--${standing}`} data-testid={`rm-standing-${r.id}`}>
+                      {tag}
+                    </span>
+                  )}
+                  <span className="px-cv-rs-meter">
+                    <i style={{ width: `${pct}%` }} />
+                  </span>
+                  <small>{pct}%</small>
+                  <span className="px-cv-rs-ck">{on && <Ic name="check" />}</span>
+                </button>
+              );
+            })}
+            {g.vision && g.items.length === 0 && <div className="px-cv-rs-none">{tr('No roadmaps yet')}</div>}
+            {g.vision && creatingIn === vid && (
+              <div className="px-cv-rs-newwrap">
+                <div className="px-cv-rs-new" data-testid="rm-roadmap-form">
+                  <input
+                    className="px-input"
+                    data-testid="rm-new-roadmap-title"
+                    placeholder={tr('Roadmap name…')}
+                    aria-label={tr('New roadmap name')}
+                    autoFocus
+                    value={title}
+                    onChange={(e) => onTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void onAdd(vid!).then((ok) => ok && close());
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        onCreatingIn(null);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="px-cv-btn px-cv-btn--ink px-cv-btn--sm"
+                    data-testid="rm-create-roadmap"
+                    disabled={busy || title.trim() === ''}
+                    onClick={() => void onAdd(vid!).then((ok) => ok && close())}
+                  >
+                    Create
+                  </button>
+                </div>
+                <TemporaryPick until={termFor(vid!)} today={today} onChange={onTerm} testId="rm-new-temp" />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="px-cv-rs-foot">
+        <span className="px-cv-rs-count" data-testid="rm-count">
+          {plural(roadmaps.filter((r) => !isImplicitDefaultRoadmap(r)).length, 'roadmap')} across {plural(visions.length, 'vision')}
+        </span>
+        <button
+          type="button"
+          className="px-cv-btn px-cv-btn--quiet px-cv-btn--sm"
+          data-testid="rm-switch-visions"
+          onClick={() => {
+            close();
+            onNavigate('/vision');
+          }}
+        >
+          <Ic name="eye" /> {tr('Manage visions')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The details card of a project opened from the flow: the same card the Projects
  * screen opens, so a project is edited right here instead of on that page. It reads
  * the live tree, or the full one for an archived project (as Projects does).
@@ -575,7 +634,7 @@ function FlowProjectDetail({
   const todayDate = useTodayDate();
   // an archived project, or one set aside, has its tasks in the full tree only
   const tree = id !== null && (archivedIds.has(id) || isAsideProject(liveTree.byId.get(id))) ? fullTree : liveTree;
-  const portfolio = useProjectsPortfolio(tree);
+  const portfolio = useProjectsPortfolio(tree, id !== null); // (closing, the card goes with what it last showed)
   return (
     <ProjectDetailPanel
       project={id === null ? null : (portfolio.byId.get(id) ?? null)}

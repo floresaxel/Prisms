@@ -51,9 +51,17 @@ const ROW = 48;
 /** Below this many pixels a block drops its text and is just colour. */
 const TIGHT_PX = 64;
 
+/** The chart's blocks, kept with the shape they were laid out from: hovering one draws the chart again, but does not move it. */
+const layouts = new WeakMap<ShapeNode, Partial<Record<ShapeMetric, ReturnType<typeof layoutShape>>>>();
+function laidOut(focus: ShapeNode, metric: ShapeMetric) {
+  let of = layouts.get(focus);
+  if (!of) layouts.set(focus, (of = {}));
+  return (of[metric] ??= layoutShape(focus, metric));
+}
 const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 
 export function VisionShape({
+  shape: given,
   tree,
   visionId,
   color,
@@ -62,6 +70,8 @@ export function VisionShape({
   onAddPrism,
   addingPrism = false,
 }: {
+  /** The vision's shape, when the caller has built it already (from the same tree and steps). */
+  shape?: ShapeNode | null;
   tree: TreeIndex;
   visionId: string;
   /** The vision's solid colour (hex). Every block is a tint of it. */
@@ -74,7 +84,7 @@ export function VisionShape({
   addingPrism?: boolean;
 }) {
   const steps = useStepsByTask();
-  const shape = useMemo(() => buildShape(tree, visionId, steps), [tree, visionId, steps]);
+  const shape = useMemo(() => (given !== undefined ? given : buildShape(tree, visionId, steps)), [given, tree, visionId, steps]);
   const [metric, setMetricState] = useState<ShapeMetric>('open');
   const [view, setViewState] = useState<ShapeView>(readShapeView);
   const [addingOpen, setAddingOpen] = useState(false);
@@ -196,7 +206,7 @@ export function VisionShape({
 
   const rootDef = shapeDefinition(shape);
   const focusDef = shapeDefinition(focus);
-  const cells = layoutShape(focus, metric);
+  const cells = laidOut(focus, metric);
   const rows = rowLabels(cells);
   const style = { '--px-shape-c': color } as CSSProperties;
 

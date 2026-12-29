@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { addDays, ancestorsOf, daysBetween, weekStart, type Instant, type IsoDate } from '@prisms/core';
 import { Ic, useCommands, useNodeTree, useRunningTimers, useWorklist, type CommandContext, type RunningTimer, type WorklistItem } from '@prisms/ui';
 
+import { dateText } from '../date-text';
 import { hm, isDailyMode, PERIOD_NOUN, PERIOD_THIS, weeksToNext, minutesBetween, type PeriodMark } from '../habit-board';
 import { Bar, Flame, HabitPent, KindTag, Ladder, LevelMark, type PentState } from './HabitMarks';
 import { useLastClockInByTask } from '../recent-projects';
@@ -36,7 +37,7 @@ export function dayWord(d: IsoDate, today: IsoDate): string {
   if (ago <= 0) return 'today';
   if (ago === 1) return 'yesterday';
   if (ago < 7) return `on ${WEEKDAY[weekdayOf(d)]}`;
-  return `on ${new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
+  return `on ${dateText(new Date(`${d}T12:00:00Z`), undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
 }
 
 /** What it asks, in a few words: "20 min a day · mastery at 200h", "2h a week on Prisms". */
@@ -289,8 +290,8 @@ const shortDay = (d: IsoDate) => WEEKDAY[weekdayOf(d)]!.slice(0, 2);
 /** "Week of 8 Dec", "December 2026", "Q4 2026", "2026". */
 function periodHead(mode: BoardEntry['mode'], start: IsoDate): string {
   const at = new Date(`${start}T12:00:00Z`);
-  if (mode === 'weekly') return `Week of ${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
-  if (mode === 'monthly') return at.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  if (mode === 'weekly') return `Week of ${dateText(at, undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
+  if (mode === 'monthly') return dateText(at, undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
   if (mode === 'quarterly') return `Q${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1} ${start.slice(0, 4)}`;
   return start.slice(0, 4);
 }
@@ -371,7 +372,7 @@ export function slotsOf(e: BoardEntry, today: IsoDate, checkedLine: CheckedLine)
       : e.mode === 'weekly'
         ? `${Number(m.start.slice(8, 10))}/${Number(m.start.slice(5, 7))}`
         : e.mode === 'monthly'
-          ? new Date(`${m.start}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
+          ? dateText(new Date(`${m.start}T12:00:00Z`), undefined, { month: 'short', timeZone: 'UTC' })
           : e.mode === 'quarterly'
             ? `Q${Math.floor((Number(m.start.slice(5, 7)) - 1) / 3) + 1}`
             : m.start.slice(0, 4);

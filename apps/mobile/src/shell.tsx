@@ -121,7 +121,7 @@ export function SignedIn({ user, origin, onSwitch, onSignedOut }: { user: Sessio
   const ctx = useMemo<CommandContext>(() => ({ userId: user.id, deviceId: getDeviceId() }), [user.id]);
   return (
     <PowerSyncContext.Provider value={db}>
-      <PrismsDataProvider>
+      <PrismsDataProvider db={db}>
         <AppFrame user={user} ctx={ctx} sync={sync} signOut={() => void askToLeave()} />
       </PrismsDataProvider>
     </PowerSyncContext.Provider>

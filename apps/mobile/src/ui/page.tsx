@@ -72,8 +72,8 @@ function TabWord({ label, at, on, x, onPress, testID }: { label: string; at: num
   );
 }
 
-/** Whether the page this is on is the one being looked at. */
-const PageShown = createContext(true);
+/** Whether the page this is on is the one being looked at (of its own screen: the screen may be covered). */
+export const PageShown = createContext(true);
 /** Between drawing one of the other pages and the next: a list being scrolled meanwhile must not notice. */
 const NEXT_PAGE_MS = 300;
 

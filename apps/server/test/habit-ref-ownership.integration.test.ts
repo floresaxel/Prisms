@@ -10,13 +10,14 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDispatcher, type Dispatcher } from '../src/dispatcher';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -35,7 +36,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 describe.skipIf(!adminUrl)('SEC-7/F13 — habit_id references are ownership-checked', () => {
-  const dbName = `prisms_sec7_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let sql: postgres.Sql;
   let dispatcher: Dispatcher;
 
@@ -59,20 +60,15 @@ describe.skipIf(!adminUrl)('SEC-7/F13 — habit_id references are ownership-chec
   };
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    const url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('sec7');
+    const url = testDb.url;
     sql = postgres(url, { max: 4, onnotice: () => undefined });
     dispatcher = createDispatcher(drizzle(sql), createRateLimiter({ limit: 10_000, windowMs: 60_000 }));
   }, 60_000);
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   describe('node.create', () => {

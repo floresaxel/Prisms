@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { spawnedTaskId } from '@prisms/core';
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -22,6 +22,7 @@ import { runAutomationBackstop } from '../src/jobs/automation-backstop';
 import { runRetentionPurge, RETENTION_DAYS, MAX_OFFLINE_HORIZON_DAYS } from '../src/jobs/retention-purge';
 import { runReviewExpireResolved, REVIEW_RESOLVED_RETENTION_DAYS } from '../src/jobs/review-expire';
 import { runWeatherPoll, locationSlug, type DailyForecast } from '../src/jobs/weather-poll';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -40,7 +41,7 @@ const cmd = (name: string, payload: unknown, id = randomUUID()) => ({
 });
 
 describe.skipIf(!adminUrl)('S13 jobs — facts & truth', () => {
-  const dbName = `prisms_s13_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql_: postgres.Sql;
   let db: PostgresJsDatabase;
@@ -53,11 +54,8 @@ describe.skipIf(!adminUrl)('S13 jobs — facts & truth', () => {
   };
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('s13');
+    url = testDb.url;
     sql_ = postgres(url, { max: 6, onnotice: () => undefined });
     db = drizzle(sql_);
     dispatcher = createDispatcher(db, createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
@@ -65,9 +63,7 @@ describe.skipIf(!adminUrl)('S13 jobs — facts & truth', () => {
 
   afterAll(async () => {
     await sql_?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('weather.poll upserts a forecast per user location (injected fetch)', async () => {

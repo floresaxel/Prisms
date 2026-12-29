@@ -10,7 +10,8 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { AUTO_CLOCK_OUT_HOURS } from '@prisms/core';
 import { PgBoss, type Job } from 'pg-boss';
-import postgres from 'postgres';
+
+import { createPgClient } from '../pg-client';
 
 import { runAggregatesRecomputeAll } from './aggregates-recompute';
 import { runAutomationBackstop, type BackstopJob } from './automation-backstop';
@@ -56,6 +57,33 @@ export const SCHEDULES: ReadonlyArray<{ queue: string; cron: string }> = [
   { queue: QUEUES.longSessionScan, cron: '*/15 * * * *' },
 ];
 
+/**
+ * How often each queue is looked at for work. The jobs that something waits for do
+ * not wait for this: the one that sends them wakes their worker (`send` below).
+ */
+const POLL = { pollingIntervalSeconds: 10 };
+
+/** Creations and check-offs come in bursts (an upload carries up to 100): the backstop takes many jobs at a time. */
+const BACKSTOP_BATCH = 50;
+
+/**
+ * Do every job of a batch before letting one failure fail it: the queue then retries
+ * the whole batch, which is harmless for jobs that find their work already done.
+ */
+export async function runEach<T>(jobs: readonly T[], run: (job: T) => Promise<unknown>): Promise<void> {
+  let failed = false;
+  let failure: unknown;
+  for (const job of jobs) {
+    try {
+      await run(job);
+    } catch (error) {
+      if (!failed) failure = error;
+      failed = true;
+    }
+  }
+  if (failed) throw failure;
+}
+
 export interface JobsHandle {
   enqueueBackstop: (job: BackstopJob) => void;
   enqueueLayout: (job: LayoutJob) => void;
@@ -70,41 +98,60 @@ export interface StartJobsOptions {
 
 export async function startJobs(connectionString: string, options: StartJobsOptions = {}): Promise<JobsHandle> {
   const clock = options.clock ?? systemClock;
-  const client = postgres(connectionString, { max: 4, onnotice: () => undefined });
+  const client = createPgClient(connectionString, { max: 4, onnotice: () => undefined });
   const db = drizzle(client);
 
   const pushAdapters = options.pushAdapters ?? createPushAdapters();
   const boss = new PgBoss({ connectionString });
-  boss.on('error', (error: unknown) => console.error(JSON.stringify({ msg: 'pg-boss error', error: String(error) })));
+  const logError = (error: unknown): void => console.error(JSON.stringify({ msg: 'pg-boss error', error: String(error) }));
+  boss.on('error', logError);
   await boss.start();
   for (const queue of Object.values(QUEUES)) await boss.createQueue(queue);
 
-  const enqueueNotify = (job: NotifyJob) => void boss.send(QUEUES.notifyDispatch, job);
+  /**
+   * Queue a job and wake its worker. A send that fails (the database restarting) is
+   * logged and dropped: nobody awaits it, and an unhandled rejection would end the
+   * whole API process.
+   */
+  const workers = new Map<string, string>();
+  const send = (queue: string, job: object): void => {
+    boss
+      .send(queue, job)
+      .then(() => {
+        const worker = workers.get(queue);
+        if (worker !== undefined) boss.notifyWorker(worker);
+      })
+      .catch(logError);
+  };
+  const enqueueNotify = (job: NotifyJob) => send(QUEUES.notifyDispatch, job);
 
-  await boss.work(QUEUES.weatherPoll, async () => {
+  await boss.work(QUEUES.weatherPoll, POLL, async () => {
     await runWeatherPoll(db, clock, options.fetchForecast);
   });
-  await boss.work(QUEUES.aggregatesRecompute, async () => {
+  await boss.work(QUEUES.aggregatesRecompute, POLL, async () => {
     await runAggregatesRecomputeAll(db, clock);
   });
-  await boss.work<BackstopJob>(QUEUES.automationBackstop, async (jobs: Job<BackstopJob>[]) => {
-    for (const job of jobs) await runAutomationBackstop(db, job.data);
-  });
-  await boss.work(QUEUES.retentionPurge, async () => {
+  workers.set(
+    QUEUES.automationBackstop,
+    await boss.work<BackstopJob>(QUEUES.automationBackstop, { ...POLL, batchSize: BACKSTOP_BATCH }, (jobs: Job<BackstopJob>[]) =>
+      runEach(jobs, (job) => runAutomationBackstop(db, job.data)),
+    ),
+  );
+  await boss.work(QUEUES.retentionPurge, POLL, async () => {
     await runRetentionPurge(db, clock);
   });
-  await boss.work(QUEUES.reviewExpire, async () => {
+  await boss.work(QUEUES.reviewExpire, POLL, async () => {
     await runReviewExpireResolved(db, clock);
   });
-  await boss.work(QUEUES.scheduleOptimize, async () => {
+  await boss.work(QUEUES.scheduleOptimize, POLL, async () => {
     await runScheduleOptimizeAll(db, clock);
   });
-  await boss.work(QUEUES.pastdueScan, async () => {
+  await boss.work(QUEUES.pastdueScan, POLL, async () => {
     await runPastdueScanAll(db, clock, (n) =>
       enqueueNotify({ userId: n.userId, notification: { title: 'Task overdue', body: `"${n.title}" is past due — tap to reschedule`, data: { taskId: n.taskId } } }),
     );
   });
-  await boss.work(QUEUES.longSessionScan, async () => {
+  await boss.work(QUEUES.longSessionScan, POLL, async () => {
     await runLongSessionScanAll(db, clock, (n) =>
       enqueueNotify({
         userId: n.userId,
@@ -115,19 +162,25 @@ export async function startJobs(connectionString: string, options: StartJobsOpti
       }),
     );
   });
-  await boss.work<LayoutJob>(QUEUES.layoutPrecompute, async (jobs: Job<LayoutJob>[]) => {
-    for (const job of jobs) await runLayoutPrecompute(db, job.data, clock);
-  });
-  await boss.work<NotifyJob>(QUEUES.notifyDispatch, async (jobs: Job<NotifyJob>[]) => {
-    for (const job of jobs) await runNotifyDispatch(db, job.data, pushAdapters);
-  });
+  workers.set(
+    QUEUES.layoutPrecompute,
+    await boss.work<LayoutJob>(QUEUES.layoutPrecompute, POLL, async (jobs: Job<LayoutJob>[]) => {
+      for (const job of jobs) await runLayoutPrecompute(db, job.data, clock);
+    }),
+  );
+  workers.set(
+    QUEUES.notifyDispatch,
+    await boss.work<NotifyJob>(QUEUES.notifyDispatch, POLL, async (jobs: Job<NotifyJob>[]) => {
+      for (const job of jobs) await runNotifyDispatch(db, job.data, pushAdapters);
+    }),
+  );
 
   // §11 cadences (see SCHEDULES).
   for (const s of SCHEDULES) await boss.schedule(s.queue, s.cron);
 
   return {
-    enqueueBackstop: (job) => void boss.send(QUEUES.automationBackstop, job),
-    enqueueLayout: (job) => void boss.send(QUEUES.layoutPrecompute, job),
+    enqueueBackstop: (job) => send(QUEUES.automationBackstop, job),
+    enqueueLayout: (job) => send(QUEUES.layoutPrecompute, job),
     stop: async () => {
       await boss.stop({ graceful: false });
       await client.end();

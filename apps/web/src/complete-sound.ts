@@ -128,6 +128,16 @@ export const DING_PEAK_S = 0.003;
 const MIN_LEAD_S = 0.005;
 
 /**
+ * Build the context and its room, without starting it. Making a context has the
+ * browser look up the output device, a few hundred ms in which the page stands
+ * still: done in an idle moment (App.tsx), the first click is not the one to wait.
+ * It stays silent and suspended until a gesture starts it, as every browser asks.
+ */
+export function buildCompleteSound(): void {
+  audio();
+}
+
+/**
  * Get audio ready to play at once: build the context and its room, and start it.
  * Browsers only let a user gesture start audio, and the first start brings up the
  * output device, which can take a few hundred ms — so this runs on the page's very

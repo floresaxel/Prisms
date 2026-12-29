@@ -16,13 +16,14 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDispatcher } from '../src/dispatcher';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -40,7 +41,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 describe.skipIf(!adminUrl)('R8 server write-path scale (§7.5, S4-F2)', () => {
-  const dbName = `prisms_perf_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
 
@@ -51,11 +52,8 @@ describe.skipIf(!adminUrl)('R8 server write-path scale (§7.5, S4-F2)', () => {
   const tasksB = Array.from({ length: CHAIN }, () => randomUUID());
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('perf');
+    url = testDb.url;
     sql = postgres(url, { max: 4, onnotice: () => undefined });
 
     // spine: vision → roadmap → project
@@ -86,9 +84,7 @@ describe.skipIf(!adminUrl)('R8 server write-path scale (§7.5, S4-F2)', () => {
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('the per-batch context cache slashes repeated tree loads at 100k', async () => {

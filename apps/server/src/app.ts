@@ -13,7 +13,6 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { SignJWT } from 'jose';
-import postgres from 'postgres';
 
 import { createAuth, TRUSTED_CLIENT_IP_HEADER, type Auth } from './auth';
 import { createDispatcher, type BackstopJob } from './dispatcher';
@@ -23,6 +22,7 @@ import { systemClock } from './jobs/clock';
 import { runImportRestore } from './jobs/import-restore';
 import { runImportValidate } from './jobs/import-validate';
 import { runJournalExport } from './jobs/journal-export';
+import { createPgClient } from './pg-client';
 import { createRateLimiter } from './rate-limit';
 import { requestLog } from './request-log';
 
@@ -55,7 +55,7 @@ export interface PrismsServer {
 }
 
 export function createApp(options: AppOptions): PrismsServer {
-  const client = postgres(options.databaseUrl, { max: 10, onnotice: () => undefined });
+  const client = createPgClient(options.databaseUrl, { max: 10, onnotice: () => undefined });
   const db = drizzle(client);
   const baseUrl = options.baseUrl ?? 'http://localhost:3001';
   const trustedOrigins = options.trustedOrigins ?? [];

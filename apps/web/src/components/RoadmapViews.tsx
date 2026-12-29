@@ -33,6 +33,7 @@ import {
   type RoadmapProject,
   type RoadmapView,
 } from '../roadmap-model';
+import { dateText } from '../date-text';
 import { shortMinutes, type ShapeNode } from '../vision-shape';
 
 import { useTabSwap } from './tabSwap';
@@ -40,7 +41,7 @@ import { tr } from '../terms';
 
 const plural = (n: number, word: string) => tr(`${n} ${word}${n === 1 ? '' : 's'}`);
 const fmtDue = (iso: string | null) =>
-  iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
+  iso ? dateText(new Date(`${iso}T00:00:00Z`), 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;
 
 /** Track an element's width, from a callback ref (it may mount late). */
 function useWidth(): [(el: HTMLElement | null) => (() => void) | undefined, number] {

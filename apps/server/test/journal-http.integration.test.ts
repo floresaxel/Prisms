@@ -7,12 +7,13 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp, type PrismsServer } from '../src/app';
 import { DEV_AUTH_SECRET, DEV_POWERSYNC_SECRET } from '../src/env';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -23,7 +24,7 @@ const cookiesFrom = (res: Response): string =>
   res.headers.getSetCookie().map((c) => c.split(';')[0]!).join('; ');
 
 describe.skipIf(!adminUrl)('J2 /sync/journal/export (D7 HTTP)', () => {
-  const dbName = `prisms_jx_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let server: PrismsServer;
@@ -43,11 +44,8 @@ describe.skipIf(!adminUrl)('J2 /sync/journal/export (D7 HTTP)', () => {
   const exportReq = (headers: Record<string, string> = {}) => server.app.request('/sync/journal/export', { headers });
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('jx');
+    url = testDb.url;
     sql = postgres(url, { max: 1, onnotice: () => undefined });
     server = createApp({
       databaseUrl: url,
@@ -74,9 +72,7 @@ describe.skipIf(!adminUrl)('J2 /sync/journal/export (D7 HTTP)', () => {
   afterAll(async () => {
     await server?.close();
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('unauthenticated GET → 401', async () => {

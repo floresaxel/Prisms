@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } fr
 import { attachGlassEdges } from '../glass-edges';
 import { CARD_EXIT_MS, CARD_FADE_AT, ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
 import { FlipRows } from '../row-flip';
+import { measured, measuredNextFrame, watchSize, type Measured } from '../shared-observers';
 import { useScrollFade } from './useScrollFade';
 
 /**
@@ -281,20 +282,27 @@ export function ScrollRows({
 
   const tracksHeight = swapKey !== undefined || resizeAnim !== undefined;
 
-  const applySettled = (force = false) => {
+  /** Measure the rows afresh; hands back what sets the limit (every list's on the page: measured, then set). */
+  const applySettled: Measured = () => {
     const ul = ref.current;
     const c = card.current;
-    if (!ul || !c) return;
-    const want = computeWant(force);
-    if (growing()) {
-      if (want !== null) targetWant.current = want;
-      return;
-    }
-    if (want !== null) {
-      applySizing(ul, want);
-      lastMaxH.current = want;
-    }
-    if (tracksHeight) lastH.current = c.offsetHeight;
+    if (!ul || !c) return null;
+    const want = computeWant(true);
+    return () => {
+      if (growing()) {
+        if (want !== null) targetWant.current = want;
+        return;
+      }
+      if (want !== null) {
+        applySizing(ul, want);
+        lastMaxH.current = want;
+      }
+      if (!tracksHeight) return;
+      measured(() => {
+        lastH.current = c.offsetHeight;
+        return null;
+      });
+    };
   };
 
   // The latest `applySettled`, for the observer below, which is set up once.
@@ -353,30 +361,27 @@ export function ScrollRows({
     const ul = ref.current;
     if (!ul || typeof ResizeObserver === 'undefined') return undefined;
     let width = ul.clientWidth;
-    let raf = 0;
-    const ro = new ResizeObserver(() => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (ul.clientWidth !== width) {
-          width = ul.clientWidth;
-          latest.current(true);
-        }
-      });
+    let cancel = () => {};
+    const resized: Measured = () => {
+      if (ul.clientWidth === width) return null;
+      width = ul.clientWidth;
+      return latest.current();
+    };
+    const stop = watchSize(ul, () => {
+      cancel = measuredNextFrame(resized);
     });
-    ro.observe(ul);
     // a row that opened into the list now has its real height
-    const opened = () => latest.current(true);
+    const opened = () => measured(() => latest.current());
     ul.addEventListener(ROW_ENTER_END, opened);
     // a web font arriving changes what a line is
     let live = true;
     void document.fonts?.ready.then(() => {
-      if (live) latest.current(true);
+      if (live) opened();
     });
     return () => {
       live = false;
-      if (raf) cancelAnimationFrame(raf);
-      ro.disconnect();
+      cancel();
+      stop();
       ul.removeEventListener(ROW_ENTER_END, opened);
     };
   }, [ref]);

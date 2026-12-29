@@ -185,36 +185,65 @@ const meets = (r: DOMRect, b: Bounds) => r.bottom > b.top && r.top < b.bottom &&
 const sameBox = (a: DOMRect, b: DOMRect) =>
   Math.abs(a.left - b.left) <= SAME_PX && Math.abs(a.top - b.top) <= SAME_PX && Math.abs(a.width - b.width) <= SAME_PX && Math.abs(a.height - b.height) <= SAME_PX;
 
+/** An element whose children are being looked at: they show only inside its box if it clips them. */
+interface Around {
+  el: Element;
+  rect: DOMRect;
+  /** Asked of the browser only once something sticks out of the box: a computed style per element was most of a swap's cost. */
+  clips: boolean | null;
+  up: Around | null;
+}
+
+/** Well inside `b`, so that `b` cannot be what cuts it. */
+const clear = (r: DOMRect, b: DOMRect) =>
+  r.top >= b.top && r.left >= b.left && r.right <= b.right && r.bottom <= b.bottom && r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right;
+
+/** `test` holds against every box around the element that clips it. */
+function passes(test: (r: DOMRect, b: Bounds) => boolean, rect: DOMRect, bounds: Bounds, around: Around | null): boolean {
+  if (!test(rect, bounds)) return false;
+  for (let a = around; a; a = a.up) {
+    if (clear(rect, a.rect)) continue;
+    if ((a.clips ??= clipsChildren(a.el)) && !test(rect, a.rect)) return false;
+  }
+  return true;
+}
+
 /**
- * Visit the visible elements under `root`, top-down, each with the part of the
- * screen it may show in. `visit` returns true to stop at that element (not
+ * Visit the visible elements under `root`, top-down. `visit` is told how to ask
+ * whether the element shows whole, and returns true to stop at that element (not
  * descend). Elements wholly off screen are skipped, children and all.
  */
-function walkVisible(root: HTMLElement, bounds: Bounds, visit: (el: HTMLElement, rect: DOMRect, b: Bounds) => boolean): void {
-  const rootRect = root.getBoundingClientRect();
-  const queue: Array<[Element, Bounds]> = [[root, clipsChildren(root) ? narrow(bounds, rootRect) : bounds]];
+function walkVisible(root: HTMLElement, bounds: Bounds, visit: (el: HTMLElement, rect: DOMRect, whole: () => boolean) => boolean): void {
+  const queue: Around[] = [{ el: root, rect: root.getBoundingClientRect(), clips: null, up: null }];
   for (let q = 0; q < queue.length; q++) {
-    const [parent, b] = queue[q]!;
-    for (let el = parent.firstElementChild; el; el = el.nextElementSibling) {
+    const around = queue[q]!;
+    for (let el = around.el.firstElementChild; el; el = el.nextElementSibling) {
       if (!(el instanceof HTMLElement || el instanceof SVGElement)) continue;
       const rect = el.getBoundingClientRect();
       const empty = rect.width === 0 && rect.height === 0;
       // a zero-size box can still hold visible children (absolute, overflow)
-      if (!empty && !meets(rect, b)) continue;
-      if (!empty && el instanceof HTMLElement && visit(el, rect, b)) continue;
-      queue.push([el, clipsChildren(el) ? narrow(b, rect) : b]);
+      if (!empty && !passes(meets, rect, bounds, around)) continue;
+      if (!empty && el instanceof HTMLElement && visit(el, rect, () => passes(inside, rect, bounds, around))) continue;
+      if (el.firstElementChild) queue.push({ el, rect, clips: null, up: around });
     }
   }
 }
 
-/** Nothing painted behind `el` inside `root` (its ancestors up to and with the root draw no background). */
-function onBareGround(el: HTMLElement, root: HTMLElement): boolean {
+/** The element draws something of its own behind what is in it. */
+function painted(el: HTMLElement): boolean {
+  const cs = getComputedStyle(el);
+  if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+  const bg = cs.backgroundColor;
+  if (bg && bg !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(bg)) return true;
+  return !!cs.backdropFilter && cs.backdropFilter !== 'none';
+}
+
+/** Nothing painted behind `el` inside `root` (its ancestors up to and with the root draw no background). `known`: answers already had. */
+function onBareGround(el: HTMLElement, root: HTMLElement, known: Map<HTMLElement, boolean>): boolean {
   for (let a: HTMLElement | null = el.parentElement; a; a = a.parentElement) {
-    const cs = getComputedStyle(a);
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
-    const bg = cs.backgroundColor;
-    if (bg && bg !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(bg)) return false;
-    if (cs.backdropFilter && cs.backdropFilter !== 'none') return false;
+    let p = known.get(a);
+    if (p === undefined) known.set(a, (p = painted(a)));
+    if (p) return false;
     if (a === root) return true;
   }
   return false;
@@ -285,8 +314,8 @@ export function scanSteady(roots: Array<SteadyRoot | null>): SteadyScan | null {
     scanned.push({ root, rect: root.el.getBoundingClientRect(), count });
     // the whole area's own fingerprint, for "nothing changed" (small areas only: a big one never comes back whole)
     if (count <= WHOLE_MAX) fingerprint(root.el, memo);
-    walkVisible(root.el, within(root.bounds()), (el, rect, b) => {
-      if (inside(rect, b)) {
+    walkVisible(root.el, within(root.bounds()), (el, rect, whole) => {
+      if (whole()) {
         const sig = fingerprint(el, memo);
         if (!sig.startsWith('!')) {
           const key = boxKey(rect);
@@ -321,6 +350,8 @@ function holesPath(holes: DOMRect[], origin: DOMRect): string {
 /**
  * After the new content has committed (inside the transition's update
  * callback): keep what is the same, in the same place. Returns what to undo.
+ * Everything is measured first and written at the end: a write in between would
+ * have the browser work the page's styles out again for the next measure.
  */
 export function keepSteady(scan: SteadyScan | null): SteadyKeep {
   const result: SteadyKeep = { kept: [], vars: [], classes: [] };
@@ -328,6 +359,8 @@ export function keepSteady(scan: SteadyScan | null): SteadyKeep {
   const html = document.documentElement;
   // the new side's own fingerprints: a node React kept across the swap has new content now
   const memo = new Map<Element, string>();
+  const ground = new Map<HTMLElement, boolean>();
+  const cut: { holesVar: string; path: string }[] = [];
   for (const { root, rect: oldRect, count: oldCount } of scan.roots) {
     if (!root.el.isConnected) continue;
     const count = root.el.getElementsByTagName('*').length;
@@ -341,30 +374,33 @@ export function keepSteady(scan: SteadyScan | null): SteadyKeep {
       sameBox(root.el.getBoundingClientRect(), oldRect) &&
       fingerprint(root.el, memo) === oldSig
     ) {
-      html.classList.add(root.keepClass);
       result.classes.push(root.keepClass);
       continue;
     }
     const holes: DOMRect[] = [];
-    walkVisible(root.el, within(root.bounds()), (el, rect, b) => {
+    walkVisible(root.el, within(root.bounds()), (el, rect, whole) => {
       if (result.kept.length >= MAX_KEPT) return true;
       const at = scan.old.get(boxKey(rect));
       if (!at) return false;
       const sig = fingerprint(el, memo);
       const i = at.findIndex((o) => o.sig === sig && sameBox(o.rect, rect));
-      if (i < 0 || !inside(rect, b) || !onBareGround(el, root.el)) return false;
+      if (i < 0 || !whole() || !onBareGround(el, root.el, ground)) return false;
       at.splice(i, 1);
-      el.style.setProperty('view-transition-name', `${KEEP_PREFIX}${result.kept.length}`);
-      el.style.setProperty('view-transition-class', KEEP_CLASS);
       result.kept.push(el);
       holes.push(rect);
       return true;
     });
-    if (holes.length > 0) {
-      html.style.setProperty(root.holesVar, holesPath(holes, oldRect));
-      result.vars.push(root.holesVar);
-    }
+    if (holes.length > 0) cut.push({ holesVar: root.holesVar, path: holesPath(holes, oldRect) });
   }
+  result.kept.forEach((el, i) => {
+    el.style.setProperty('view-transition-name', `${KEEP_PREFIX}${i}`);
+    el.style.setProperty('view-transition-class', KEEP_CLASS);
+  });
+  for (const { holesVar, path } of cut) {
+    html.style.setProperty(holesVar, path);
+    result.vars.push(holesVar);
+  }
+  for (const c of result.classes) html.classList.add(c);
   return result;
 }
 

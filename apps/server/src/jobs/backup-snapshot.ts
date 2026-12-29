@@ -28,9 +28,19 @@ export async function runBackupSnapshot(db: PostgresJsDatabase, userId: string, 
   let commandHistory: Record<string, unknown>[] = [];
   let highWater = LEGACY_HLC;
 
-  for (const [name, table] of Object.entries(tables)) {
-    const cols = getTableColumns(table as PgTable) as Record<string, PgColumn>;
-    const rows = (await db.select().from(table as PgTable).where(eq(cols['user_id']!, userId))) as Record<string, unknown>[];
+  // One snapshot for every table, so an upload landing meanwhile cannot leave a row
+  // in the file whose parent is not. Filled in the order of `tables`.
+  const read = await db.transaction(
+    (tx) =>
+      Promise.all(
+        Object.entries(tables).map(async ([name, table]) => {
+          const cols = getTableColumns(table as PgTable) as Record<string, PgColumn>;
+          return [name, (await tx.select().from(table as PgTable).where(eq(cols['user_id']!, userId))) as Record<string, unknown>[]] as const;
+        }),
+      ),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
+  for (const [name, rows] of read) {
     if (name === 'command_log') {
       commandHistory = rows; // recoverable but non-replayable (§13.1)
       continue;

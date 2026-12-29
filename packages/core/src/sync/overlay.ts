@@ -115,7 +115,7 @@ export function mergeRow(
   effects: readonly OverlayEffect[],
 ): OverlayRow | null {
   let current: OverlayRow | null = replica;
-  for (const effect of [...effects].sort(compareEffects)) {
+  for (const effect of effects.length > 1 ? [...effects].sort(compareEffects) : effects) {
     switch (effect.op) {
       case 'insert':
       case 'update':
@@ -181,6 +181,7 @@ export function mergeTable(
   effects: readonly OverlayEffect[],
   options: MergeTableOptions = {},
 ): OverlayRow[] {
+  if (effects.length === 0) return replica.slice();
   const idKey = options.idKey ?? 'id';
   const byRow = new Map<string, OverlayEffect[]>();
   for (const effect of effects) {
@@ -193,8 +194,13 @@ export function mergeTable(
   const seen = new Set<string>();
   for (const row of replica) {
     const rowId = String(row[idKey]);
+    const rowEffects = byRow.get(rowId);
+    if (rowEffects === undefined) {
+      out.push(row); // nothing pending on it: the very same row, so whoever kept it sees no change
+      continue;
+    }
     seen.add(rowId);
-    const merged = mergeRow(row, byRow.get(rowId) ?? []);
+    const merged = mergeRow(row, rowEffects);
     if (merged !== null) out.push(merged);
   }
   // overlay-only rows (a pending create whose canonical row has not synced yet)

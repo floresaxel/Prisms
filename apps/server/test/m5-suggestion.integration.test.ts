@@ -6,13 +6,14 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createDispatcher, type Dispatcher } from '../src/dispatcher';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -20,7 +21,7 @@ const adminUrl = process.env.PRISMS_DB_TEST_URL;
 interface Cmd { id: string; name: string; hlc: string; payload: unknown; schema_version?: number }
 
 describe.skipIf(!adminUrl)('M5 — §7.5 suggestion accept/reject', () => {
-  const dbName = `prisms_m5sg_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let sql: postgres.Sql;
   let dispatcher: Dispatcher;
 
@@ -75,20 +76,15 @@ describe.skipIf(!adminUrl)('M5 — §7.5 suggestion accept/reject', () => {
     (await sql`SELECT status, deleted_at, superseded_at, suggestion_reason FROM schedule_blocks WHERE id = ${id}`)[0]!;
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    const url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('m5sg');
+    const url = testDb.url;
     sql = postgres(url, { max: 4, onnotice: () => undefined });
     dispatcher = createDispatcher(drizzle(sql), createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
   });
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('accept promotes a suggestion to committed and clears its suggestion metadata', async () => {

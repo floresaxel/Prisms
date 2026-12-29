@@ -52,6 +52,13 @@ const str = (value: unknown): string | null => (value == null ? null : String(va
 
 type Row = Record<string, unknown>;
 
+/** A node row's `attributes` alone, read as `toNode` reads them. */
+export const attributesOf = (r: Row): Node['attributes'] => json(r['attributes'], {});
+
+/** Nearly every row has no source detail: they share this one object rather than each parsing its own. */
+const NO_DETAIL = Object.freeze({});
+const sourceDetailOf = (v: unknown) => (v == null || v === '' || v === '{}' ? NO_DETAIL : json(v, {}));
+
 /**
  * The 1.3 convergence columns (§7.1/§7.8/§7.11). Until M8 adds them to the
  * PowerSync local schema they are usually absent locally, so each defaults to
@@ -64,7 +71,7 @@ const syncFields = (r: Row) => ({
   last_modified_by_command_id: str(r['last_modified_by_command_id']),
   source_kind: (r['source_kind'] ?? 'legacy') as SourceKind,
   source_id: str(r['source_id']),
-  source_detail: json(r['source_detail'], {}),
+  source_detail: sourceDetailOf(r['source_detail']),
 });
 
 export const toNode = (r: Row): Node => ({

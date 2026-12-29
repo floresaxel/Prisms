@@ -28,7 +28,7 @@
  * Pure: it takes what the hooks already computed and the node tree / edge index,
  * so the choices and what each one holds are unit-tested without a store.
  */
-import { ancestorsOf, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
+import { findAncestor, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
 import type { BlockedTask, MyDayItem } from '../index';
 import { tr } from './terms';
 
@@ -68,6 +68,18 @@ export function isMyDayListKey(v: unknown): v is MyDayListKey {
   return typeof v === 'string' && (MYDAY_LIST_KEYS as readonly string[]).includes(v);
 }
 
+/** Stamp → epoch ms. A sort asks for each task's stamp some twenty times, and reading one is most of what a comparison costs. */
+const stamps = new Map<string, number>();
+const MAX_STAMPS = 10_000;
+function msOf(stamp: string): number {
+  let ms = stamps.get(stamp);
+  if (ms === undefined) {
+    if (stamps.size >= MAX_STAMPS) stamps.clear();
+    stamps.set(stamp, (ms = new Date(stamp).getTime()));
+  }
+  return ms;
+}
+
 /**
  * Newest first: the task added last on top (ties by id, so the order is stable).
  * Compared as INSTANTS, not strings: a row written on this device carries
@@ -76,8 +88,8 @@ export function isMyDayListKey(v: unknown): v is MyDayListKey {
  * places after a reload). An unreadable stamp falls back to the string.
  */
 export function newestFirst(a: Node, b: Node): number {
-  const ta = new Date(a.created_at).getTime();
-  const tb = new Date(b.created_at).getTime();
+  const ta = msOf(a.created_at);
+  const tb = msOf(b.created_at);
   if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
     if (ta !== tb) return tb - ta;
   } else if (a.created_at !== b.created_at) {
@@ -108,11 +120,12 @@ export interface MyDayLists {
 
 /** Open tasks downstream of `id` (each counted once), following every edge type. */
 function openDownstream(id: string, edges: EdgeIndex, tree: TreeIndex): number {
+  if (outgoingEdges(edges, id).length === 0) return 0; // most tasks hold up nothing
   const seen = new Set<string>([id]);
   const queue = [id];
   let open = 0;
-  while (queue.length > 0) {
-    const current = queue.shift()!;
+  for (let i = 0; i < queue.length; i += 1) {
+    const current = queue[i]!;
     for (const edge of outgoingEdges(edges, current)) {
       const next = edge.successor_id;
       if (seen.has(next)) continue;
@@ -151,7 +164,7 @@ export function buildMyDayLists({
   /** Started: tasks with at least one step ticked off. */
   stepsDone?: ReadonlySet<string>;
 }): MyDayLists {
-  const project = (id: string) => ancestorsOf(tree, id).find((a) => a.node_type === 'project') ?? null;
+  const project = (id: string) => findAncestor(tree, id, (a) => a.node_type === 'project') ?? null;
 
   const open: MyDayRow[] = [];
   for (const item of available) {
@@ -167,6 +180,11 @@ export function buildMyDayLists({
   const byPriority = open.filter((r) => r.item !== null); // as `useMyDayAvailable` has them
   const ranked = byPriority.some((r) => r.item!.rank != null || r.item!.priority != null);
   open.sort(byNewest);
+  const bottlenecks: MyDayRow[] = [];
+  for (const r of open) {
+    const holdsUp = openDownstream(r.task.id, edges, tree);
+    if (holdsUp > 0) bottlenecks.push({ ...r, holdsUp });
+  }
 
   const lists: Record<MyDayListKey, MyDayRow[]> = {
     available: open.filter((r) => r.item !== null),
@@ -181,10 +199,7 @@ export function buildMyDayLists({
         return byNewest(a, b);
       }),
     blocked: open.filter((r) => r.blocked !== null),
-    bottlenecks: open
-      .map((r) => ({ ...r, holdsUp: openDownstream(r.task.id, edges, tree) }))
-      .filter((r) => r.holdsUp > 0)
-      .sort((a, b) => b.holdsUp - a.holdsUp || byNewest(a, b)),
+    bottlenecks: bottlenecks.sort((a, b) => b.holdsUp! - a.holdsUp! || byNewest(a, b)),
     overdue: open.filter((r) => r.task.due_date !== null && r.task.due_date < today),
   };
 

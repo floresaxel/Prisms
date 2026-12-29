@@ -26,9 +26,9 @@ import {
   useGatePending,
   useHabitAutoComplete,
   useIsHydrated,
-  usePrismsData,
   useReviewInbox,
   useRoadmapExpiry,
+  useSharedReady,
   type BreadcrumbSpec,
   type CommandContext,
   type CommandRejection,
@@ -45,6 +45,7 @@ import { TaskStepsProvider } from './task-steps';
 import { SchemaUpgradeBanner } from './components/SchemaUpgradeBanner';
 import { SyncChip } from './components/SyncChip';
 import { TimezoneClock } from './components/TimezoneClock';
+import { buildCompleteSound } from './complete-sound';
 import { isDesktop, osNotify } from './desktop';
 import { clearDrafts } from './drafts';
 import { rejectionMessage } from './format';
@@ -182,6 +183,23 @@ const PAGE_SWAP_ID = 'px-page';
 const BOOT_MAX_WAIT_MS = 700;
 
 /**
+ * Once the first screen is up, get ready what the next actions need, each in an idle
+ * moment of its own: the edge glass's shader (the first scroll), the check-off sound
+ * (the first click), then the other screens one by one, so switches never hitch.
+ * Returns a cancel function.
+ */
+function getReady(): () => void {
+  let cancel = whenIdle(() => {
+    warmGlassEdges();
+    cancel = whenIdle(() => {
+      buildCompleteSound();
+      cancel = preloadAllScreens();
+    });
+  });
+  return () => cancel();
+}
+
+/**
  * First load — a reload, or the first screen after signing in: the page area
  * starts hidden and blurred, and blurs in once the first screen's chunk is here,
  * the local shared data has hydrated, and any screen-local reads inside `#px-page`
@@ -192,7 +210,7 @@ const BOOT_MAX_WAIT_MS = 700;
  */
 function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivElement | null) => void {
   const hydrated = useIsHydrated();
-  const sharedReady = usePrismsData().isReady;
+  const sharedReady = useSharedReady();
   const gatePending = useGatePending(pageGate);
   const pageRef = useRef<HTMLDivElement | null>(null);
   // a ref callback runs at commit, before the first paint
@@ -218,6 +236,14 @@ function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivEleme
       window.clearTimeout(t);
     };
   }, [firstRoute]);
+  const stopReady = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopReady.current?.();
+      stopReady.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     const el = pageRef.current;
     const ready = chunkReady && hydrated && sharedReady && gatePending === 0;
@@ -226,7 +252,10 @@ function useBootReveal(route: Route, pageGate: ReadinessGate): (el: HTMLDivEleme
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (capped || pageGate.pending() === 0) revealPage(el);
+        if (!capped && pageGate.pending() > 0) return;
+        revealPage(el);
+        // not before: anything done sooner holds up the first screen itself
+        stopReady.current ??= getReady();
       });
     });
     return () => {
@@ -279,6 +308,12 @@ function renderScreen(route: Route, ctx: CommandContext, navigate: (href: string
     default:
       return <MyDay ctx={ctx} onNavigate={navigate} />;
   }
+}
+
+/** The pointer (or the keyboard) is on a screen's tab: fetch it now, ahead of the click. */
+function preloadHref(href: string): void {
+  const path = (href.split('#')[0] || '/') as Route;
+  if (ROUTES.has(path)) preloadScreen(path);
 }
 
 /** Shell composition — mounted inside PrismsDataProvider so it can read the
@@ -357,7 +392,10 @@ function Shell({
   );
   const foot: NavItemSpec[] = useMemo(() => [{ key: 'settings', label: 'Settings', href: '/settings', icon: 'sliders' }], []);
 
-  const screen = renderScreen(route, ctx, navigate);
+  // The same element until something it is given changes, so the open screen is not
+  // rendered again for a badge in the sidebar. The profile is one of those things:
+  // Settings stays mounted through a change of it, and has to show the new words.
+  const screen = useMemo(() => renderScreen(route, ctx, navigate), [route, ctx, navigate, terms.profile]);
 
   return (
     <TaskStepsProvider>
@@ -377,6 +415,7 @@ function Shell({
       frame={route === '/journal' || route === '/agenda' || route === '/tasks'}
       active={navRoute}
       onNavigate={navigate}
+      onIntent={preloadHref}
       breadcrumb={crumbFor(navRoute, terms)}
       clock={<TimezoneClock ctx={ctx} />}
       timer={<GlobalTimer />}
@@ -523,12 +562,6 @@ function AuthedApp({
     );
   }, [pageGate]);
 
-  // Once the first screen is up and the browser has a quiet moment, fetch the
-  // others and pre-compile the shared edge-glass shader so switches never hitch.
-  useEffect(() => whenIdle(() => {
-    preloadAllScreens();
-    warmGlassEdges();
-  }), []);
 
   const ctx: CommandContext = useMemo(() => ({ userId: user.id, deviceId: getDeviceId() }), [user.id]);
 

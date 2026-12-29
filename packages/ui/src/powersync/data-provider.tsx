@@ -25,44 +25,16 @@
  */
 import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
-import { useQuery, useStatus } from '@powersync/react';
-import {
-  archivedSubtreeIds,
-  asEpochMillis,
-  consumedMinutesByTask,
-  isArchivedRoadmap,
-  mergeTable,
-  PROJECT_ASIDE_KEY,
-  ROADMAP_ARCHIVED_KEY,
-  StatusIndex,
-  type FactContext,
-  type FactRows,
-  type OverlayEffect,
-  type ScheduleBlock,
-  type StatusEffect,
-  type TimeEntry,
-  type TreeIndex,
-} from '@prisms/core';
+import { useStatus } from '@powersync/react';
+import { consumedMinutesByTask, type FactContext, type OverlayEffect, type ScheduleBlock, type TimeEntry, type TreeIndex } from '@prisms/core';
 
-import {
-  toBlockerRule,
-  toEdge,
-  toExternalFact,
-  toMembership,
-  toNode,
-  toScheduleBlock,
-  toSprint,
-  toTimeEntry,
-  toUserSettings,
-} from './rows';
-import { isWarmPoolDb, WarmQueryPool } from './warm-query-pool';
+import { archivedIds, maintain, mergeOnce, newEngine, NO_OVERLAY, scheduleBlockOf, sliceOverlay, timeEntryOf, type Merged, type SharedRows } from './shared-rows';
+import { useQuery, type SharedQuery } from './shared-query';
+import { isWarmPoolDb, WarmQueryPool, type Row } from './warm-query-pool';
 
-type Row = Record<string, unknown>;
+export type { SharedRows } from './shared-rows';
 
-/** Shared watch options: suppress redundant `isFetching: true -> false` double-renders per query. */
-const WATCH_OPTS = { reportFetching: false } as const;
 const EMPTY_ROWS: Row[] = [];
-const EMPTY_OVERLAY_MAP = new Map<string, OverlayEffect[]>();
 
 /** Parse an `overlay_effects` row into the pure-core effect shape (shared with `useRows`). */
 export const toOverlayEffect = (r: Row): OverlayEffect => {
@@ -85,168 +57,6 @@ export const toOverlayEffect = (r: Row): OverlayEffect => {
     seq: Number(r['seq'] ?? 0),
   };
 };
-
-// --- incremental FactContext engine (§7.12/§7.14, S8-F1) --------------------
-//
-// v1.0/M11 rebuilt the ENTIRE FactContext (`buildFactContext`, ~65ms at 100k) on
-// every change to the merged rows — and every optimistic write changes the
-// overlay, so it ran per keystroke. This engine seeds a `StatusIndex` ONCE, then
-// feeds it the minimal diff of the merged rows on each change (apply is O(dirty),
-// ~0.02ms) and hands consumers a FRESH FactContext identity over the live maps.
-// The diff is correct-by-construction: it always reconciles the index to the
-// current merged rows, so reconcile/rollback need no special handling.
-
-/** The index needs a `now` for a status pass it does not run in view-only mode. */
-const SEED_NOW = asEpochMillis(0);
-/** A change larger than this reseeds (a big sync-down) rather than applying deltas. */
-const REBUILD_THRESHOLD = 5000;
-
-type Mapped = Record<string, unknown>;
-const asFields = (o: unknown): StatusEffect['fields'] => o as StatusEffect['fields'];
-
-/** The 8 id-keyed shared tables and their raw→core mappers (user_settings is special). */
-const SHARED_TABLES: ReadonlyArray<{ key: keyof SharedRows; table: string; map: (r: Row) => Mapped }> = [
-  { key: 'nodes', table: 'nodes', map: (r) => toNode(r) as unknown as Mapped },
-  { key: 'edges', table: 'edges', map: (r) => toEdge(r) as unknown as Mapped },
-  { key: 'time_entries', table: 'time_entries', map: (r) => toTimeEntry(r) as unknown as Mapped },
-  { key: 'schedule_blocks', table: 'schedule_blocks', map: (r) => toScheduleBlock(r) as unknown as Mapped },
-  { key: 'sprints', table: 'sprints', map: (r) => toSprint(r) as unknown as Mapped },
-  { key: 'sprint_memberships', table: 'sprint_memberships', map: (r) => toMembership(r) as unknown as Mapped },
-  { key: 'blocker_rules', table: 'blocker_rules', map: (r) => toBlockerRule(r) as unknown as Mapped },
-  { key: 'external_facts', table: 'external_facts', map: (r) => toExternalFact(r) as unknown as Mapped },
-];
-
-interface Engine {
-  index: StatusIndex | null;
-  /** Per table: active row id → { raw (for identity diff), mapped (core entity) }. */
-  tables: Map<string, Map<string, { raw: Row; mapped: Mapped }>>;
-  /** Last settings row identity (to detect a settings change). */
-  settingsRaw: Row | undefined;
-}
-
-/** Diff a table's current active rows against the prior state → minimal effects. */
-function diffTable(
-  prev: Map<string, { raw: Row; mapped: Mapped }>,
-  table: string,
-  rows: readonly Row[],
-  map: (r: Row) => Mapped,
-  hidden: ReadonlySet<string> = NONE_HIDDEN,
-): { effects: StatusEffect[]; next: Map<string, { raw: Row; mapped: Mapped }> } {
-  const effects: StatusEffect[] = [];
-  const next = new Map<string, { raw: Row; mapped: Mapped }>();
-  const seen = new Set<string>();
-  for (const raw of rows) {
-    if (raw['deleted_at'] != null) continue; // tombstone: excluded (like buildFactContext)
-    const id = String(raw['id']);
-    if (hidden.has(id)) continue; // archived: excluded the same way (graph/archive.ts)
-    seen.add(id);
-    const p = prev.get(id);
-    if (p && p.raw === raw) {
-      next.set(id, p); // identity-stable row → unchanged, reuse the mapped entity
-      continue;
-    }
-    const mapped = map(raw);
-    next.set(id, { raw, mapped });
-    effects.push({ table, op: p ? 'update' : 'insert', row_id: id, fields: asFields(mapped) });
-  }
-  for (const id of prev.keys()) if (!seen.has(id)) effects.push({ table, op: 'delete', row_id: id, fields: {} });
-  return { effects, next };
-}
-
-/** Full (re)seed of the index + per-table state from the current merged rows. */
-function seed(engine: Engine, rows: SharedRows, hidden: ReadonlySet<string>): void {
-  const factRows: Record<string, unknown> = {};
-  engine.tables = new Map();
-  for (const { key, table, map } of SHARED_TABLES) {
-    const byId = new Map<string, { raw: Row; mapped: Mapped }>();
-    const mapped: Mapped[] = [];
-    for (const raw of rows[key]) {
-      if (raw['deleted_at'] != null) continue;
-      if (key === 'nodes' && hidden.has(String(raw['id']))) continue;
-      const m = map(raw);
-      byId.set(String(raw['id']), { raw, mapped: m });
-      mapped.push(m);
-    }
-    engine.tables.set(table, byId);
-    factRows[key] = mapped;
-  }
-  const settingsRow = rows.user_settings[0];
-  factRows['user_settings'] = settingsRow ? toUserSettings(settingsRow) : null;
-  engine.index = new StatusIndex(factRows as unknown as FactRows, SEED_NOW, undefined, { trackStatus: false });
-  engine.settingsRaw = settingsRow;
-}
-
-const NONE_HIDDEN: ReadonlySet<string> = new Set();
-
-/**
- * Every archived roadmap and every node under it, and what is under a project set aside
- * (graph/archive.ts). The read layer leaves
- * them out exactly as it leaves out tombstones, so no working list, worklist or
- * picker sees them; the archive views read them back through `archived`.
- * Free (no allocation) while no roadmap is archived.
- */
-function archivedNodeIds(rows: readonly Row[]): ReadonlySet<string> {
-  // (the path a roadmap decision didn't take is archived the same way, by the same key;
-  // a project set aside for a while hides only what is under it)
-  const marked = rows.some((r) => {
-    if ((r['node_type'] !== 'roadmap' && r['node_type'] !== 'project') || r['deleted_at'] != null) return false;
-    const bag = JSON.stringify(r['attributes'] ?? '');
-    return bag.includes(ROADMAP_ARCHIVED_KEY) || bag.includes(PROJECT_ASIDE_KEY);
-  });
-  if (!marked) return NONE_HIDDEN;
-  const nodes = rows.map((r) => {
-    const n = toNode(r);
-    const keep = n.node_type === 'roadmap' || n.node_type === 'project';
-    return { id: n.id, parent_id: n.parent_id, node_type: n.node_type, attributes: keep ? n.attributes : {}, deleted_at: n.deleted_at };
-  });
-  const out = archivedSubtreeIds(nodes);
-  // the archived roadmaps themselves too: no picker offers a roadmap to add work to that nobody would see
-  for (const n of nodes) if (n.deleted_at === null && isArchivedRoadmap(n)) out.add(n.id);
-  return out;
-}
-
-/** Maintain the index for the current merged rows and return a fresh FactContext. */
-function maintain(engine: Engine, rows: SharedRows, hidden: ReadonlySet<string>): FactContext {
-  if (engine.index === null) {
-    seed(engine, rows, hidden);
-    return engine.index!.freshView();
-  }
-  const effects: StatusEffect[] = [];
-  const nextTables = new Map<string, Map<string, { raw: Row; mapped: Mapped }>>();
-  for (const { key, table, map } of SHARED_TABLES) {
-    const prev = engine.tables.get(table) ?? new Map();
-    const { effects: e, next } = diffTable(prev, table, rows[key], map, key === 'nodes' ? hidden : NONE_HIDDEN);
-    for (const ef of e) effects.push(ef);
-    nextTables.set(table, next);
-  }
-  const settingsRow = rows.user_settings[0];
-  if (settingsRow !== engine.settingsRaw && settingsRow) {
-    effects.push({ table: 'user_settings', op: 'update', row_id: 'settings', fields: asFields(toUserSettings(settingsRow)) });
-  }
-  if (effects.length > REBUILD_THRESHOLD) {
-    seed(engine, rows, hidden); // a big change (e.g. first sync-down) → cheaper to rebuild
-  } else {
-    if (effects.length) engine.index.apply(effects);
-    engine.tables = nextTables;
-    engine.settingsRaw = settingsRow;
-  }
-  return engine.index.freshView();
-}
-
-/** The provider-shared merged row sets (Table→Owner Matrix). Raw rows; consumers map. */
-export interface SharedRows {
-  /** UNFILTERED (incl. tombstones) so Dashboard's soft-delete-inclusive burndown works. */
-  nodes: Row[];
-  edges: Row[];
-  time_entries: Row[];
-  /** All active blocks (every status); consumers derive the `committed` view. */
-  schedule_blocks: Row[];
-  sprints: Row[];
-  sprint_memberships: Row[];
-  blocker_rules: Row[];
-  external_facts: Row[];
-  user_settings: Row[];
-}
 
 /**
  * The pending optimistic effects, as the provider's ONE `overlay_effects`
@@ -313,32 +123,66 @@ export interface PrismsData {
    * briefly for all shared tables rather than streaming them in after nodes.
    */
   isReady: boolean;
-  /** Shared warm deduplicated query pool for screen-local reads (null when db lacks customQuery). */
+  /** Shared warm deduplicated query pool, this provider's reads and the screen-local ones (null when db lacks customQuery). */
   queryPool: WarmQueryPool | null;
 }
 
-const PrismsDataContext = createContext<PrismsData | null>(null);
+/** What every screen's lists are made of: the merged shared rows and what is derived from them. */
+export type CoreData = Pick<PrismsData, 'factContext' | 'tree' | 'archived' | 'rows' | 'mappedTimeEntries' | 'mappedScheduleBlocks' | 'consumedByTask'>;
+/** Where the session's reads stand. */
+export type SessionRead = Pick<PrismsData, 'isFetching' | 'isHydrated' | 'isReady'>;
+
+/**
+ * The same data in slices, each a context of its own, so a component re-renders for the
+ * slice it reads: a note, a tag answer or a boot flag changes nothing for a task list.
+ * `all` is every slice in one, for `usePrismsData`.
+ */
+interface Bundle {
+  all: PrismsData;
+  core: CoreData;
+  overlay: OverlayRead;
+  journal: JournalRead;
+  session: SessionRead;
+  pool: WarmQueryPool | null;
+}
+
+const BundleContext = createContext<Bundle | null>(null);
+const CoreContext = createContext<CoreData | null>(null);
+const OverlayContext = createContext<OverlayRead | null>(null);
+const JournalContext = createContext<JournalRead | null>(null);
+const SessionContext = createContext<SessionRead | null>(null);
+const PoolContext = createContext<WarmQueryPool | null>(null);
+
+function Scope({ bundle, children }: { bundle: Bundle; children: ReactNode }) {
+  return (
+    <BundleContext.Provider value={bundle}>
+      <PoolContext.Provider value={bundle.pool}>
+        <SessionContext.Provider value={bundle.session}>
+          <JournalContext.Provider value={bundle.journal}>
+            <OverlayContext.Provider value={bundle.overlay}>
+              <CoreContext.Provider value={bundle.core}>{children}</CoreContext.Provider>
+            </OverlayContext.Provider>
+          </JournalContext.Provider>
+        </SessionContext.Provider>
+      </PoolContext.Provider>
+    </BundleContext.Provider>
+  );
+}
 
 export function PrismsDataProvider({ children, db }: { children: ReactNode; db?: unknown }) {
   const status = useStatus();
 
   const queryPool = useMemo(() => (isWarmPoolDb(db) ? new WarmQueryPool(db) : null), [db]);
-  useEffect(() => () => queryPool?.dispose(), [queryPool]);
+  useEffect(() => {
+    queryPool?.keep();
+    return () => queryPool?.release();
+  }, [queryPool]);
 
   // ONE overlay subscription for the whole store, partitioned by table in memory.
-  const overlayQ = useQuery<Row>('SELECT command_id, hlc, table_name, row_id, op, fields, seq FROM overlay_effects', [], WATCH_OPTS);
+  const overlayQ = useQuery<Row>(queryPool, 'SELECT command_id, hlc, table_name, row_id, op, fields, seq FROM overlay_effects');
   const overlayRows = overlayQ.data ?? EMPTY_ROWS;
-  const overlayByTable = useMemo(() => {
-    if (overlayRows.length === 0) return EMPTY_OVERLAY_MAP;
-    const m = new Map<string, OverlayEffect[]>();
-    for (const r of overlayRows) {
-      const e = toOverlayEffect(r);
-      const list = m.get(e.table);
-      if (list) list.push(e);
-      else m.set(e.table, [e]);
-    }
-    return m;
-  }, [overlayRows]);
+  const slicesRef = useRef(NO_OVERLAY);
+  const overlayByTable = useMemo(() => (slicesRef.current = sliceOverlay(slicesRef.current, overlayRows, toOverlayEffect)).byTable, [overlayRows]);
 
   /**
    * The journal notes, read HERE rather than by the screen that shows them. Every
@@ -349,7 +193,7 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
    * note sat on "Loading…" for seconds after the calendar had drawn — an empty
    * day included. Opened second, it lands with the calendar's own data.
    */
-  const journalQ = useQuery<Row>('SELECT * FROM journal_entries WHERE deleted_at IS NULL', [], WATCH_OPTS);
+  const journalQ = useQuery<Row>(queryPool, 'SELECT * FROM journal_entries WHERE deleted_at IS NULL');
   const journal = useMemo<JournalRead>(
     () => ({ rows: journalQ.isLoading ? EMPTY_ROWS : (journalQ.data ?? EMPTY_ROWS), isLoading: journalQ.isLoading, isFetching: journalQ.isFetching }),
     [journalQ.data, journalQ.isLoading, journalQ.isFetching],
@@ -357,21 +201,23 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
 
   // The 9 provider-shared base subscriptions. `nodes` is unfiltered (tombstones
   // included for Dashboard); the rest match the v1.0 per-hook active filters.
-  const nodesQ = useQuery<Row>('SELECT * FROM nodes', [], WATCH_OPTS);
-  const edgesQ = useQuery<Row>('SELECT * FROM edges WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const entriesQ = useQuery<Row>('SELECT * FROM time_entries WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const blocksQ = useQuery<Row>('SELECT * FROM schedule_blocks WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const sprintsQ = useQuery<Row>('SELECT * FROM sprints WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const membershipsQ = useQuery<Row>('SELECT * FROM sprint_memberships WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const blockersQ = useQuery<Row>('SELECT * FROM blocker_rules WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const factsQ = useQuery<Row>('SELECT * FROM external_facts WHERE deleted_at IS NULL', [], WATCH_OPTS);
-  const settingsQ = useQuery<Row>('SELECT * FROM user_settings LIMIT 1', [], WATCH_OPTS);
+  const nodesQ = useQuery<Row>(queryPool, 'SELECT * FROM nodes');
+  const edgesQ = useQuery<Row>(queryPool, 'SELECT * FROM edges WHERE deleted_at IS NULL');
+  const entriesQ = useQuery<Row>(queryPool, 'SELECT * FROM time_entries WHERE deleted_at IS NULL');
+  const blocksQ = useQuery<Row>(queryPool, 'SELECT * FROM schedule_blocks WHERE deleted_at IS NULL');
+  const sprintsQ = useQuery<Row>(queryPool, 'SELECT * FROM sprints WHERE deleted_at IS NULL');
+  const membershipsQ = useQuery<Row>(queryPool, 'SELECT * FROM sprint_memberships WHERE deleted_at IS NULL');
+  const blockersQ = useQuery<Row>(queryPool, 'SELECT * FROM blocker_rules WHERE deleted_at IS NULL');
+  const factsQ = useQuery<Row>(queryPool, 'SELECT * FROM external_facts WHERE deleted_at IS NULL');
+  const settingsQ = useQuery<Row>(queryPool, 'SELECT * FROM user_settings LIMIT 1');
 
   // Merge each table's replica rows with its overlay slice (the §7.2 two-layer
   // read), in ONE memo so the whole shared row-set is a single stable object that
-  // only changes when a replica table or the overlay does. Preserve the prior
-  // SharedRows reference when every shared table's merged array kept its exact
-  // identity (e.g. a screen-local overlay write to journal_entries or habits).
+  // only changes when a replica table or the overlay does. A table whose rows and
+  // pending effects are both the ones it had is not merged again, and the prior
+  // SharedRows reference is kept when every shared table's merged array kept its
+  // exact identity (e.g. a screen-local overlay write to journal_entries or habits).
+  const mergedRef = useRef<Partial<Record<keyof SharedRows, Merged>>>({});
   const prevRowsRef = useRef<SharedRows | null>(null);
   const rows = useMemo<SharedRows>(() => {
     /**
@@ -384,11 +230,12 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
      * And because that happened at boot, the upload that would have cleared the
      * pending command never ran: every reload hit it again.
      */
-    const mergeFor = (q: { data?: Row[]; isLoading: boolean }, table: string, upsert = false): Row[] => {
+    const mergeFor = (q: SharedQuery<Row>, table: keyof SharedRows, upsert = false): Row[] => {
       const replica = q.data ?? EMPTY_ROWS;
       if (q.isLoading) return replica;
-      const eff = overlayByTable.get(table);
-      return eff && eff.length ? (mergeTable(replica, eff, { upsert }) as Row[]) : replica;
+      const merged = mergeOnce(mergedRef.current[table], replica, overlayByTable.get(table), upsert);
+      mergedRef.current[table] = merged;
+      return merged.rows;
     };
     const next: SharedRows = {
       nodes: mergeFor(nodesQ, 'nodes'),
@@ -436,15 +283,17 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
   ]);
 
   // The single fact/tree derivation — seeded ONCE, then incrementally maintained
-  // (S8-F1). The engine persists across renders in a ref; the memo recomputes
-  // only when the merged `rows` change (not on the screen-local `now` tick), and
-  // returns a fresh FactContext identity over the live, incrementally-patched maps.
-  const engineRef = useRef<Engine>({ index: null, tables: new Map(), settingsRaw: undefined });
-  const archived = useMemo(() => archivedNodeIds(rows.nodes), [rows.nodes]);
+  // (S8-F1, shared-rows.ts). The engine persists across renders in a ref; the memo
+  // recomputes only when the merged `rows` change (not on the screen-local `now`
+  // tick), and returns a fresh FactContext identity over the live,
+  // incrementally-patched maps when something it holds did change.
+  const engineRef = useRef(newEngine());
+  const archivedRef = useRef<ReadonlySet<string>>(new Set());
+  const archived = useMemo(() => (archivedRef.current = archivedIds(archivedRef.current, rows.nodes)), [rows.nodes]);
   const factContext = useMemo(() => maintain(engineRef.current, rows, archived), [rows, archived]);
 
-  const mappedTimeEntries = useMemo(() => rows.time_entries.map(toTimeEntry), [rows.time_entries]);
-  const mappedScheduleBlocks = useMemo(() => rows.schedule_blocks.map(toScheduleBlock), [rows.schedule_blocks]);
+  const mappedTimeEntries = useMemo(() => rows.time_entries.map(timeEntryOf), [rows.time_entries]);
+  const mappedScheduleBlocks = useMemo(() => rows.schedule_blocks.map(scheduleBlockOf), [rows.schedule_blocks]);
   const consumedByTask = useMemo(() => consumedMinutesByTask(mappedTimeEntries), [mappedTimeEntries]);
 
   const isFetching =
@@ -505,42 +354,52 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
     [overlayByTable, overlayQ.isLoading, overlayQ.isFetching],
   );
 
-  const value = useMemo<PrismsData>(
-    () => ({
-      factContext,
-      tree: factContext.tree,
-      archived,
-      rows,
-      mappedTimeEntries,
-      mappedScheduleBlocks,
-      consumedByTask,
-      overlay,
-      journal,
-      isFetching,
-      isHydrated,
-      isReady,
-      queryPool,
-    }),
-    [factContext, archived, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask, overlay, journal, isFetching, isHydrated, isReady, queryPool],
+  const core = useMemo<CoreData>(
+    () => ({ factContext, tree: factContext.tree, archived, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask }),
+    [factContext, archived, rows, mappedTimeEntries, mappedScheduleBlocks, consumedByTask],
+  );
+  const session = useMemo<SessionRead>(() => ({ isFetching, isHydrated, isReady }), [isFetching, isHydrated, isReady]);
+  const bundle = useMemo<Bundle>(
+    () => ({ all: { ...core, overlay, journal, ...session, queryPool }, core, overlay, journal, session, pool: queryPool }),
+    [core, overlay, journal, session, queryPool],
   );
 
-  return <PrismsDataContext.Provider value={value}>{children}</PrismsDataContext.Provider>;
+  return <Scope bundle={bundle}>{children}</Scope>;
 }
 
 /**
  * The same data a moment later, for a part of the app that is not the one being
  * looked at: React works it out in time that is left over, so a change shows first
- * where it was made. With `on` false the data is passed on as it is.
+ * where it was made. With `on` false the data is passed on as it is. Every slice
+ * comes from the same moment, whichever one a component reads.
  */
 export function PrismsDataLater({ on, children }: { on: boolean; children: ReactNode }) {
-  const live = usePrismsData();
+  const live = provided(useContext(BundleContext));
   const late = useDeferredValue(live);
-  return <PrismsDataContext.Provider value={on ? late : live}>{children}</PrismsDataContext.Provider>;
+  return <Scope bundle={on ? late : live}>{children}</Scope>;
 }
 
-/** Read the warm session-scoped shared data (must be under `PrismsDataProvider`). */
-export function usePrismsData(): PrismsData {
-  const value = useContext(PrismsDataContext);
+function provided<T>(value: T | null): T {
   if (value === null) throw new Error('usePrismsData must be used within a PrismsDataProvider');
   return value;
 }
+
+/**
+ * Read the warm session-scoped shared data (must be under `PrismsDataProvider`). It
+ * changes with ANY of the shared reads; a component on screen all the time should read
+ * one slice of it (below) instead.
+ */
+export const usePrismsData = (): PrismsData => provided(useContext(BundleContext)).all;
+
+/** The merged shared rows, the fact index and what is derived from them. */
+export const useCoreData = (): CoreData => provided(useContext(CoreContext));
+/** The pending optimistic effects, by table. */
+export const useOverlayRead = (): OverlayRead => provided(useContext(OverlayContext));
+/** The journal notes. */
+export const useJournalRead = (): JournalRead => provided(useContext(JournalContext));
+/** Where the session's reads stand. */
+export const useSessionRead = (): SessionRead => provided(useContext(SessionContext));
+/** Every provider-owned local read has produced its first result (`PrismsData.isReady`). */
+export const useSharedReady = (): boolean => useSessionRead().isReady;
+/** The warm query pool; null without one (unit tests), and outside the provider. */
+export const useQueryPool = (): WarmQueryPool | null => useContext(PoolContext);

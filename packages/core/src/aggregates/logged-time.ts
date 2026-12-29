@@ -17,11 +17,9 @@
  */
 import type { TimeEntry } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
-import { ancestorsOf, type TreeIndex } from '../graph/tree';
-import { splitConcurrent, type SplitEntry } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import { findAncestor, type TreeIndex } from '../graph/tree';
+import { effectiveSpanMinutes, spansByDayAndTask } from '../merge/split-focus';
 import { bucketDate } from '../time/bucket';
-import { isoToEpochMillis } from '../time/instant';
 
 export interface LoggedProjectMinutes {
   /** null = tasks with no project above them. */
@@ -49,31 +47,20 @@ export function loggedTimeByDay(
   settings: LoggedTimeSettings,
   nowMs?: number,
 ): LoggedDay[] {
-  // The day each ENTRY starts on; its fragments all follow it there.
-  const dayOfEntry = new Map<Uuid, IsoDate>();
-  for (const e of entries) {
-    if (e.deleted_at !== null || !tree.byId.has(e.task_id)) continue;
-    dayOfEntry.set(e.id, bucketDate(isoToEpochMillis(e.started_at), settings.dayResetHour, settings.timezone));
-  }
-
-  // day -> task -> fragments
-  const byDay = new Map<IsoDate, Map<Uuid, SplitEntry[]>>();
-  for (const frag of splitConcurrent(entries, nowMs)) {
-    const date = dayOfEntry.get(frag.id);
-    if (date === undefined) continue;
-    let tasks = byDay.get(date);
-    if (!tasks) byDay.set(date, (tasks = new Map()));
-    // A fragment of a running entry was closed at `nowMs` by the split.
-    const list = tasks.get(frag.task_id);
-    if (list) list.push(frag);
-    else tasks.set(frag.task_id, [frag]);
-  }
+  // By the day the ENTRY starts on; all its pieces follow it there. (A piece of a
+  // running entry was closed at `nowMs` by the split.)
+  const byDay = spansByDayAndTask(
+    entries,
+    nowMs,
+    (taskId) => tree.byId.has(taskId),
+    (startMs) => bucketDate(startMs, settings.dayResetHour, settings.timezone),
+  );
 
   const projectOf = new Map<Uuid, Uuid | null>();
   const projectFor = (taskId: Uuid): Uuid | null => {
     let hit = projectOf.get(taskId);
     if (hit === undefined) {
-      hit = ancestorsOf(tree, taskId).find((a) => a.node_type === 'project')?.id ?? null;
+      hit = findAncestor(tree, taskId, (a) => a.node_type === 'project')?.id ?? null;
       projectOf.set(taskId, hit);
     }
     return hit;
@@ -83,8 +70,8 @@ export function loggedTimeByDay(
   for (const [date, tasks] of byDay) {
     const perProject = new Map<Uuid | null, number>();
     let total = 0;
-    for (const [taskId, frags] of tasks) {
-      const minutes = mergeTimeEntries(frags).effectiveMinutes;
+    for (const [taskId, spans] of tasks) {
+      const minutes = effectiveSpanMinutes(spans);
       if (minutes <= 0) continue;
       total += minutes;
       const p = projectFor(taskId);

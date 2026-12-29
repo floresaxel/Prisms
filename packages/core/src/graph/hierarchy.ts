@@ -15,7 +15,7 @@ import type { Node, NodeType } from '../domain/entities';
 import { domainError } from '../domain/errors';
 import type { JsonObject, Uuid } from '../domain/primitives';
 import { err, ok, type Result } from '../domain/result';
-import { childrenOf, getNode, subtreeOf, type TreeIndex } from './tree';
+import { childrenOf, findAncestor, getNode, type TreeIndex } from './tree';
 
 /** I1 matrix: which parent types are legal for each child type. */
 export const ALLOWED_PARENT_TYPES: Record<NodeType, readonly NodeType[]> = {
@@ -94,7 +94,8 @@ export function validateNodeMove(
     if (newParentId === nodeId) {
       return err(domainError('E_HIERARCHY', 'a node cannot be its own parent (I1)'));
     }
-    if (subtreeOf(index, nodeId).some((n) => n.id === newParentId)) {
+    // under its own subtree = it is one of the new parent's ancestors
+    if (findAncestor(index, newParentId, (a) => a.id === nodeId) !== undefined) {
       return err(
         domainError(
           'E_HIERARCHY',

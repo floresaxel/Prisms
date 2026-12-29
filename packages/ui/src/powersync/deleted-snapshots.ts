@@ -13,7 +13,7 @@
  * Pure builders (`buildSnapshot`, `restoreEffects`) plus a tiny SQL store over
  * the same `SqlTx` seam as the overlay store, so it unit-tests without PowerSync.
  */
-import { ancestorsOf, buildTreeIndex, isoToEpochMillis, restoreClosure, softDeleteClosure, type Instant, type Node, type TreeIndex } from '@prisms/core';
+import { buildTreeIndex, findAncestor, isoToEpochMillis, restoreClosure, softDeleteClosure, type Instant, type Node, type TreeIndex } from '@prisms/core';
 
 import type { EffectSpec } from './effects';
 import type { SqlTx } from './overlay-store';
@@ -42,8 +42,15 @@ export interface DeletedSnapshot {
  * delete cascades over (I10), and the live steps of those nodes. Null when the
  * root isn't here or is already deleted.
  */
-export function buildSnapshot(nodeRows: readonly Row[], stepRows: readonly Row[], rootId: string, deletedAt: string): DeletedSnapshot | null {
-  const ids = softDeleteClosure(buildTreeIndex(nodeRows.map((r) => toNode(r))), rootId);
+export function buildSnapshot(
+  nodeRows: readonly Row[],
+  stepRows: readonly Row[],
+  rootId: string,
+  deletedAt: string,
+  /** The tree of `nodeRows`, when the caller has it already. */
+  tree: TreeIndex = buildTreeIndex(nodeRows.map(toNode)),
+): DeletedSnapshot | null {
+  const ids = softDeleteClosure(tree, rootId);
   if (ids.length === 0) return null;
   const byId = new Map(nodeRows.map((r) => [String(r['id']), r] as const));
   const nodes = ids.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
@@ -80,7 +87,7 @@ export function projectAbove(tree: TreeIndex, node: Node): Node | null {
   const parent = tree.byId.get(node.parent_id);
   if (!parent) return null;
   if (parent.node_type === 'project') return parent;
-  return ancestorsOf(tree, parent.id).find((a) => a.node_type === 'project') ?? null;
+  return findAncestor(tree, parent.id, (a) => a.node_type === 'project') ?? null;
 }
 
 export interface DeletedTaskItem {
@@ -121,6 +128,7 @@ export function listRecentlyDeleted(args: { tree: TreeIndex; nodeRows: readonly 
   }
   // the server's tombstones win: they are the authority, and carry its stamp
   for (const row of args.nodeRows) {
+    if (row['deleted_at'] == null) continue; // nearly every node is live: do not map it to find that out
     const node = toNode(row);
     if (node.deleted_at !== null) consider(node, node.deleted_at, false);
   }

@@ -3,9 +3,9 @@
  * reads command order from the UUIDv7, so an id minted after a clock change must
  * still sort after every id minted before it.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { __resetIdClockForTests, nextIdMs } from '../src/powersync/client-runtime';
+import { __resetIdClockForTests, createHlc, nextIdMs } from '../src/powersync/client-runtime';
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -35,5 +35,24 @@ describe('nextIdMs — monotonic id clock', () => {
     nextIdMs(10_000_000, s);
     __resetIdClockForTests(); // a reload: memory is gone, storage is not
     expect(nextIdMs(1_000, s)).toBe(10_000_001);
+  });
+});
+
+describe('createHlc — a clock that lives as long as its page', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('stamps after what another tab stamped meanwhile, though the computer clock went back', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = memoryStorage();
+    vi.setSystemTime(new Date('2026-06-28T09:00:00.000Z'));
+    const tabB = createHlc('dev-1', s);
+    const early = tabB();
+    vi.setSystemTime(new Date('2026-06-28T10:00:00.000Z'));
+    const tabA = createHlc('dev-1', s)();
+    vi.setSystemTime(new Date('2026-06-28T09:30:00.000Z'));
+    const late = tabB();
+    expect(tabA > early).toBe(true);
+    expect(late > tabA).toBe(true);
+    expect(tabB() > late).toBe(true);
   });
 });

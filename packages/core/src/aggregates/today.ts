@@ -9,9 +9,9 @@
  */
 import type { TimeEntry } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
-import { splitConcurrent } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import { effectiveSpanMinutes, spansByTask, splitEntrySpans } from '../merge/split-focus';
 import { bucketDate } from '../time/bucket';
+import type { EpochMillis } from '../time/instant';
 
 export function habitTodayMinutes(
   entries: readonly TimeEntry[],
@@ -21,15 +21,12 @@ export function habitTodayMinutes(
   timeZone: string,
   nowMs: number,
 ): number {
-  const byTask = new Map<Uuid, TimeEntry[]>();
-  for (const e of splitConcurrent(entries, nowMs)) {
-    if (!taskIds.has(e.task_id)) continue;
-    if (bucketDate(e.started_at, dayResetHour, timeZone) !== today) continue;
-    const list = byTask.get(e.task_id);
-    if (list === undefined) byTask.set(e.task_id, [e]);
-    else list.push(e);
-  }
+  if (taskIds.size === 0) return 0;
+  // by the day each PIECE starts on: a session split around the reset hour counts from there
+  const own = splitEntrySpans(entries, nowMs).filter(
+    (s) => taskIds.has(s.entry.task_id) && bucketDate(s.startMs as EpochMillis, dayResetHour, timeZone) === today,
+  );
   let minutes = 0;
-  for (const list of byTask.values()) minutes += mergeTimeEntries(list).effectiveMinutes;
+  for (const spans of spansByTask(own).values()) minutes += effectiveSpanMinutes(spans);
   return minutes;
 }

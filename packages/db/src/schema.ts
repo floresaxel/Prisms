@@ -138,6 +138,10 @@ export const nodes = pgTable(
     index('nodes_due')
       .on(t.user_id, t.due_date)
       .where(sql`${t.deleted_at} IS NULL`),
+    // for the foreign key itself: what a purge of the parent has to check (0033, like every `_fk` index below)
+    index('nodes_parent')
+      .on(t.parent_id)
+      .where(sql`${t.parent_id} IS NOT NULL`),
     // the built-in Personal vision, made with the account (migration 0029): one each
     uniqueIndex('nodes_one_personal_vision')
       .on(t.user_id)
@@ -179,6 +183,8 @@ export const edges = pgTable(
     index('edges_pred')
       .on(t.user_id, t.predecessor_id)
       .where(sql`${t.deleted_at} IS NULL`),
+    index('edges_predecessor_fk').on(t.predecessor_id),
+    index('edges_successor_fk').on(t.successor_id),
   ],
 );
 
@@ -238,6 +244,9 @@ export const schedule_blocks = pgTable(
     index('blocks_task')
       .on(t.user_id, t.task_id)
       .where(sql`${t.deleted_at} IS NULL`),
+    index('blocks_task_fk')
+      .on(t.task_id)
+      .where(sql`${t.task_id} IS NOT NULL`),
   ],
 );
 
@@ -285,6 +294,11 @@ export const time_entries = pgTable(
       .where(sql`${t.ended_at} IS NULL AND ${t.deleted_at} IS NULL`),
     index('entries_task')
       .on(t.user_id, t.task_id, t.started_at)
+      .where(sql`${t.deleted_at} IS NULL`),
+    index('entries_task_fk').on(t.task_id),
+    // the long-session scan reads every account's sessions by when they ended
+    index('entries_ended')
+      .on(t.ended_at)
       .where(sql`${t.deleted_at} IS NULL`),
   ],
 );
@@ -511,19 +525,30 @@ export const automation_rules = pgTable(
       'automation_trigger_check',
       sql`${t.trigger} IN ('task_completed','task_created')`,
     ),
+    index('automation_rules_user')
+      .on(t.user_id)
+      .where(sql`${t.deleted_at} IS NULL`),
   ],
 );
 
-export const blocker_rules = pgTable('blocker_rules', {
-  ...baseColumns,
-  // which nodes it applies to (subtree/type/tag)
-  scope: jsonb('scope').$type<JsonValue>().notNull(),
-  // same AST grammar; may reference external_facts
-  predicate: jsonb('predicate').$type<JsonValue>().notNull(),
-  // shown in UI: "Blocked: rain forecast"
-  label: text('label').notNull(),
-  enabled: boolean('enabled').notNull().default(true),
-});
+export const blocker_rules = pgTable(
+  'blocker_rules',
+  {
+    ...baseColumns,
+    // which nodes it applies to (subtree/type/tag)
+    scope: jsonb('scope').$type<JsonValue>().notNull(),
+    // same AST grammar; may reference external_facts
+    predicate: jsonb('predicate').$type<JsonValue>().notNull(),
+    // shown in UI: "Blocked: rain forecast"
+    label: text('label').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+  },
+  (t) => [
+    index('blocker_rules_user')
+      .on(t.user_id)
+      .where(sql`${t.deleted_at} IS NULL`),
+  ],
+);
 
 // --- EXTERNAL FACTS (server-written, sync down read-only) ------------------------------
 
@@ -721,7 +746,10 @@ export const task_steps = pgTable(
     done: boolean('done').notNull().default(false),
     sort_order: text('sort_order').notNull(),
   },
-  (t) => [index('task_steps_task_idx').on(t.user_id, t.task_id).where(sql`${t.deleted_at} IS NULL`)],
+  (t) => [
+    index('task_steps_task_idx').on(t.user_id, t.task_id).where(sql`${t.deleted_at} IS NULL`),
+    index('task_steps_task_fk').on(t.task_id),
+  ],
 );
 
 /**
@@ -796,6 +824,8 @@ export const command_log = pgTable(
       'command_log_result_check',
       sql`${t.result} IN ('applied','rejected','noop')`,
     ),
+    // written in time order, purged by age: a block-range index is all it takes
+    index('command_log_applied').using('brin', t.applied_at),
   ],
 );
 

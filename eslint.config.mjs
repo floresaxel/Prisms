@@ -84,13 +84,10 @@ export default tseslint.config(
         { type: 'desktop', pattern: 'apps/desktop' },
       ],
       'import/resolver': {
-        typescript: {
-          project: [
-            path.join(repoRoot, 'packages/*/tsconfig.json'),
-            path.join(repoRoot, 'apps/*/tsconfig.json'),
-          ],
-          noWarnOnMultipleProjects: true,
-        },
+        // One project, not every package's: with a list the resolver looks for
+        // the packages on disk again for each import. All of them resolve alike
+        // but mobile, which has its own below.
+        typescript: { project: path.join(repoRoot, 'tsconfig.base.json') },
         node: {
           extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs'],
         },
@@ -126,6 +123,17 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+
+  // mobile alone maps an import to another file (`paths` in its tsconfig)
+  {
+    name: 'prisms/mobile-resolver',
+    files: ['apps/mobile/**/*.{ts,tsx}'],
+    settings: {
+      'import/resolver': {
+        typescript: { project: path.join(repoRoot, 'apps/mobile/tsconfig.json') },
+      },
     },
   },
 

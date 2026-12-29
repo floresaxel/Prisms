@@ -5,14 +5,29 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
-import { asEpochMillis, type Instant, type TreeIndex } from '@prisms/core';
+import { asEpochMillis, type TreeIndex } from '@prisms/core';
 import { useDependencyEdges, useFactContext, useFullNodeTree, useProjectLoggedMinutes, useProjectPriorities } from '../index';
 
 import { useRunningTaskIds } from './running-tasks';
 import { buildProjectsPortfolio, type ProjectsPortfolio } from './projects-model';
 import { useTodayDate } from './use-today-date';
 
-export function useProjectsPortfolio(tree: TreeIndex): ProjectsPortfolio {
+/** What a portfolio nobody is looking at reads as: no projects. */
+const EMPTY_PORTFOLIO: ProjectsPortfolio = Object.freeze({
+  projects: [],
+  byId: new Map(),
+  visions: [],
+  roadmaps: [],
+  links: [],
+  allTags: [],
+  totals: { total: 0, active: 0, blocked: 0, ready: 0, empty: 0, done: 0, aside: 0, loggedMinutes: 0, openMinutes: 0, pct: 0 },
+});
+
+/**
+ * `enabled` false: nothing is worked out and the minute does not tick, for a card that is
+ * mounted but shut.
+ */
+export function useProjectsPortfolio(tree: TreeIndex, enabled = true): ProjectsPortfolio {
   const edges = useDependencyEdges();
   const factContext = useFactContext();
   const loggedMinutes = useProjectLoggedMinutes();
@@ -21,25 +36,30 @@ export function useProjectsPortfolio(tree: TreeIndex): ProjectsPortfolio {
   const full = useFullNodeTree(); // a project set aside keeps its tasks there
   const todayDate = useTodayDate();
 
-  const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setNow(asEpochMillis(Date.now())), 60_000);
+    if (!enabled) return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 60_000);
     return () => clearInterval(t);
-  }, []);
+  }, [enabled]);
+  // read again each minute, and when the card opens
+  const now = useMemo(() => asEpochMillis(Date.now()), [enabled, tick]);
 
   return useMemo(
     () =>
-      buildProjectsPortfolio({
-        tree,
-        full,
-        edges,
-        loggedMinutes,
-        runningTaskIds,
-        priorities,
-        todayDate,
-        factContext,
-        now,
-      }),
-    [tree, full, edges, loggedMinutes, runningTaskIds, priorities, todayDate, factContext, now],
+      enabled
+        ? buildProjectsPortfolio({
+            tree,
+            full,
+            edges,
+            loggedMinutes,
+            runningTaskIds,
+            priorities,
+            todayDate,
+            factContext,
+            now,
+          })
+        : EMPTY_PORTFOLIO,
+    [enabled, tree, full, edges, loggedMinutes, runningTaskIds, priorities, todayDate, factContext, now],
   );
 }

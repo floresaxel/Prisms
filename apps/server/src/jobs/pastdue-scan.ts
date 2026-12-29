@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 
 import { asEpochMillis, bucketDate, rescheduleTask } from '@prisms/core';
 import { nodes, schedule_blocks, schedule_suggestion_batches, user_settings } from '@prisms/db';
-import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import type { JobClock } from './clock';
@@ -51,7 +51,7 @@ export async function runPastdueScan(
   // already before today reach the JS pass, which then drops those still holding
   // a future committed block.
   const taskRows = await db
-    .select()
+    .select({ id: nodes.id, title: nodes.title, estimate_minutes: nodes.estimate_minutes })
     .from(nodes)
     .where(
       and(
@@ -63,21 +63,42 @@ export async function runPastdueScan(
         lt(nodes.due_date, today),
       ),
     );
-  const blockRows = await db.select().from(schedule_blocks).where(and(eq(schedule_blocks.user_id, userId), isNull(schedule_blocks.deleted_at)));
+  if (taskRows.length === 0) return { pastDue: 0, suggested: 0, notifications: [] };
 
-  // a committed block still ahead means it's already (re)scheduled
+  // Only the blocks that settle something: a committed one still ahead (it's already
+  // (re)scheduled), or this scan's own suggestion.
+  const blockRows = await db
+    .select({ task_id: schedule_blocks.task_id, status: schedule_blocks.status, ends_at: schedule_blocks.ends_at })
+    .from(schedule_blocks)
+    .where(
+      and(
+        eq(schedule_blocks.user_id, userId),
+        isNull(schedule_blocks.deleted_at),
+        isNotNull(schedule_blocks.task_id),
+        or(
+          and(eq(schedule_blocks.status, 'committed'), gt(schedule_blocks.ends_at, nowIso)),
+          and(eq(schedule_blocks.status, 'suggested'), eq(schedule_blocks.suggestion_reason, PAST_DUE_RESCHEDULE)),
+        ),
+      ),
+    );
   const hasFutureCommitted = new Set<string>();
   const hasPastDueSuggestion = new Set<string>();
   for (const block of blockRows) {
     if (block.task_id === null) continue;
-    if (block.status === 'committed' && new Date(block.ends_at).getTime() > now) hasFutureCommitted.add(block.task_id);
-    if (block.status === 'suggested' && block.suggestion_reason === PAST_DUE_RESCHEDULE) hasPastDueSuggestion.add(block.task_id);
+    if (block.status === 'suggested') hasPastDueSuggestion.add(block.task_id);
+    // (the database keeps microseconds; "ahead" is decided in milliseconds, like `now`)
+    else if (new Date(block.ends_at).getTime() > now) hasFutureCommitted.add(block.task_id);
   }
 
   const pastDue = taskRows.filter((t) => !hasFutureCommitted.has(t.id));
-  if (pastDue.length === 0) return { pastDue: 0, suggested: 0, notifications: [] };
+  // The ones there is something to do for: exactly one suggestion per task, and
+  // `rescheduleTask` has no answer for a task without an estimate. Usually none are
+  // left, and then nothing more is read, however long they stay overdue.
+  const todo = pastDue.filter((t) => !hasPastDueSuggestion.has(t.id) && t.estimate_minutes !== null && t.estimate_minutes > 0);
+  if (todo.length === 0) return { pastDue: pastDue.length, suggested: 0, notifications: [] };
 
-  const input = await loadSchedulerInput(db, userId, { now, mode: 'greedy' });
+  const input = await loadSchedulerInput(db, userId, { now, mode: 'greedy', onlyTaskIds: todo.map((t) => t.id) });
+  const taskById = new Map(input.tasks.map((t) => [t.id, t]));
 
   return db.transaction(async (tx) => {
     // Reuse the active past_due batch (idempotent across scans); create it lazily on
@@ -103,10 +124,12 @@ export async function runPastdueScan(
     // skipped, so no re-notify; a task we can't slot yet gets neither suggestion
     // nor spam this round.
     const notifications: PastDueNotification[] = [];
-    for (const task of pastDue) {
-      if (hasPastDueSuggestion.has(task.id)) continue; // exactly one suggestion per task
+    for (const task of todo) {
+      const own = taskById.get(task.id);
+      if (!own) continue; // done or deleted since the first query
 
-      const result = rescheduleTask(task.id, { ...input, tasks: input.tasks.map((t) => (t.id === task.id ? { ...t, notBefore: nowMs } : t)) });
+      // each is placed on its own, against the committed plan only
+      const result = rescheduleTask(task.id, { ...input, tasks: [{ ...own, notBefore: nowMs }] });
       if (!('startsAt' in result)) continue;
 
       if (batchId === undefined) {

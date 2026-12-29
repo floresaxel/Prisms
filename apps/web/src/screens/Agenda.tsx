@@ -138,6 +138,7 @@ const HOUR_INDICES = Array.from({ length: HOURS }, (_, i) => i);
 const GUTTER_HOURS = Array.from({ length: HOURS - 1 }, (_, i) => i);
 const EMPTY_ENTRIES: readonly AgendaEntry[] = [];
 const EMPTY_BLOCKS: readonly AgendaBlock[] = [];
+const EMPTY_SLOTS: never[] = [];
 const EMPTY_ROWS: readonly (AllDaySlot | null)[] = [];
 const EMPTY_PROBLEMS: readonly FitProblem[] = [];
 const EMPTY_REGIONS: readonly DayRegion[] = [];
@@ -1092,6 +1093,22 @@ const AgendaDayBody = memo(function AgendaDayBody({
   );
 });
 
+/** What the day rail, the To schedule list and the month call back. */
+interface SideActions {
+  /** `date`: the day an item over several days is held by. */
+  pressBlock: (b: AgendaBlock, e: ReactMouseEvent, date: string) => void;
+  /** The same from the day rail, which shows one day. */
+  pressRail: (b: AgendaBlock, e: ReactMouseEvent) => void;
+  clickBlock: (b: AgendaBlock) => void;
+  fillGap: (g: RailGap) => void;
+  openDay: (date: string) => void;
+  dropOnDay: (date: string) => void;
+  openNewTask: () => void;
+  closeSched: () => void;
+  clockIn: (taskId: string) => void;
+  clockOut: () => void;
+}
+
 const AgendaJournal = memo(function AgendaJournal({ date, glide, ctx }: { date: string; glide: boolean; ctx: CommandContext }) {
   return (
     <NoteSwap swapKey={date} glide={glide}>
@@ -1701,12 +1718,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     () => [...(blocksByDate.get(railDay) ?? EMPTY_BLOCKS)].filter((b) => !b.superseded).sort((a, b) => a.startsAt - b.startsAt),
     [blocksByDate, railDay],
   );
-  const railAllDay = allDaySlotsByDate.get(railDay) ?? [];
+  const railAllDay = allDaySlotsByDate.get(railDay) ?? EMPTY_SLOTS;
   const railGaps = useMemo<RailGap[]>(
     () => (railDay < todayDate ? [] : freeGaps(railDay, railTimed, windows, tz, { from: railDay === todayDate ? now : undefined, snapMin: snap })),
     [railDay, todayDate, railTimed, windows, tz, now, snap],
   );
-  const railLive = liveSessions[0] ? { taskId: liveSessions[0].taskId, title: liveSessions[0].title, startsAt: liveSessions[0].startsAt } : null;
+  const railLive = useMemo(
+    () => (liveSessions[0] ? { taskId: liveSessions[0].taskId, title: liveSessions[0].title, startsAt: liveSessions[0].startsAt } : null),
+    [liveSessions],
+  );
   const railNext = useMemo(
     () => (railDay === todayDate ? (railTimed.find((b) => b.status === 'committed' && b.blockKind === 'task' && b.taskId !== null && b.startsAt > now) ?? null) : null),
     [railDay, todayDate, railTimed, now],
@@ -2808,6 +2828,72 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setSchedOpen(true);
     setFocusNew((n) => n + 1);
   };
+  // The rail, the To schedule list and the month are memoised (a drag re-renders this
+  // screen once per snap line): the same handlers always, each calling the latest one.
+  const sideRef = useRef<SideActions>(null as unknown as SideActions);
+  sideRef.current = {
+    pressBlock,
+    pressRail: (b, e) => pressBlock(b, e, railDay),
+    clickBlock,
+    fillGap,
+    openDay,
+    dropOnDay: (date) => void dropOnDay(date),
+    openNewTask,
+    closeSched,
+    clockIn: (taskId) => void commands.clockIn(taskId).catch(() => undefined),
+    clockOut: () => {
+      const s = liveSessions[0];
+      if (s) void commands.clockOut(s.id);
+    },
+  };
+  const [sideActions] = useState<SideActions>(() => ({
+    pressBlock: (b, e, date) => sideRef.current.pressBlock(b, e, date),
+    pressRail: (b, e) => sideRef.current.pressRail(b, e),
+    clickBlock: (b) => sideRef.current.clickBlock(b),
+    fillGap: (g) => sideRef.current.fillGap(g),
+    openDay: (date) => sideRef.current.openDay(date),
+    dropOnDay: (date) => sideRef.current.dropOnDay(date),
+    openNewTask: () => sideRef.current.openNewTask(),
+    closeSched: () => sideRef.current.closeSched(),
+    clockIn: (taskId) => sideRef.current.clockIn(taskId),
+    clockOut: () => sideRef.current.clockOut(),
+  }));
+  const railNote = useMemo(
+    () => (
+      /* key by day so the editor re-initializes per day (J4/D3); defaults to today.
+         `lock`: just the lock/pencil toggle here — managing the note
+         (export, delete) belongs to the Journal screen. NoteSwap holds the
+         outgoing day on screen long enough to fade it out. The formatting
+         buttons and the lock show only while the note is hovered or written
+         in (theme.css, "the Agenda's note at rest"). */
+      <div className="px-agenda-journal" ref={journalRef}>
+        {/* in the month the card changes size at once: days are clicked through there */}
+        <AgendaJournal date={journalDay} glide={!isMonth} ctx={ctx} />
+      </div>
+    ),
+    [journalDay, isMonth, ctx],
+  );
+  const schedHeadEnd = useMemo(
+    () => (
+      <>
+        {/* a new task: a title field at the top of this list (it was the header's New task) */}
+        <button type="button" className="px-ag-ib" data-testid="agenda-new-task" aria-label="New task" title="New task" onClick={sideActions.openNewTask}>
+          <Ic name="plus" />
+        </button>
+        <button type="button" className="px-ag-ib" data-testid="agenda-sched-close" aria-label="Back to the day" title="Back to the day" onClick={sideActions.closeSched}>
+          <Ic name="chevd" />
+        </button>
+      </>
+    ),
+    [sideActions],
+  );
+  const weekdays = useMemo(() => weekdayLabels(weekFormat), [weekFormat]);
+  /** The gap being filled, as minutes of its day's grid. */
+  const filling = useMemo(() => {
+    if (!fill) return null;
+    const from = localInstant(fill.date, GRID_START_HOUR, tz);
+    return { date: fill.date, gap: { startMin: (fill.start - from) / MS_PER_MIN, endMin: (fill.end - from) / MS_PER_MIN } };
+  }, [fill, tz]);
   const addNewTask = () => {
     const title = newTitle.trim();
     if (!title) return;
@@ -2971,26 +3057,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               clockOf={clockOf}
               projectOf={projectOf}
               colorOf={colorOf}
-              onPressBlock={(b, e) => pressBlock(b, e, railDay)}
-              onClickBlock={clickBlock}
-              onFill={fillGap}
-              onClockIn={(taskId) => void commands.clockIn(taskId).catch(() => undefined)}
-              onClockOut={() => {
-                const s = liveSessions[0];
-                if (s) void commands.clockOut(s.id);
-              }}
-              note={
-                /* key by day so the editor re-initializes per day (J4/D3); defaults to today.
-                   `lock`: just the lock/pencil toggle here — managing the note
-                   (export, delete) belongs to the Journal screen. NoteSwap holds the
-                   outgoing day on screen long enough to fade it out. The formatting
-                   buttons and the lock show only while the note is hovered or written
-                   in (theme.css, "the Agenda's note at rest"). */
-                <div className="px-agenda-journal" ref={journalRef}>
-                  {/* in the month the card changes size at once: days are clicked through there */}
-                  <AgendaJournal date={journalDay} glide={!isMonth} ctx={ctx} />
-                </div>
-              }
+              onPressBlock={sideActions.pressRail}
+              onClickBlock={sideActions.clickBlock}
+              onFill={sideActions.fillGap}
+              onClockIn={sideActions.clockIn}
+              onClockOut={sideActions.clockOut}
+              note={railNote}
             />
             )}
           </div>
@@ -3081,17 +3153,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               onGrab={grabRow}
               onOpen={openRow}
               fitMinutes={fill ? (fill.end - fill.start) / MS_PER_MIN : null}
-              headEnd={
-                <>
-                  {/* a new task: a title field at the top of this list (it was the header's New task) */}
-                  <button type="button" className="px-ag-ib" data-testid="agenda-new-task" aria-label="New task" title="New task" onClick={openNewTask}>
-                    <Ic name="plus" />
-                  </button>
-                  <button type="button" className="px-ag-ib" data-testid="agenda-sched-close" aria-label="Back to the day" title="Back to the day" onClick={closeSched}>
-                    <Ic name="chevd" />
-                  </button>
-                </>
-              }
+              headEnd={schedHeadEnd}
             />
           </div>
 
@@ -3134,7 +3196,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <AgendaMonth
             weeks={monthGrid}
             month={(monthFirst ?? todayDate).slice(0, 7)}
-            weekdays={weekdayLabels(weekFormat)}
+            weekdays={weekdays}
             weekFormat={weekFormat}
             todayDate={todayDate}
             selectedDay={selectedDay}
@@ -3151,10 +3213,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             colorOf={shownHexOf}
             clockOf={clockOf}
             onSelectDay={pickDay}
-            onOpenDay={openDay}
-            onDropDay={(date) => void dropOnDay(date)}
-            onPressBlock={pressBlock}
-            onClickBlock={clickBlock}
+            onOpenDay={sideActions.openDay}
+            onDropDay={sideActions.dropOnDay}
+            onPressBlock={sideActions.pressBlock}
+            onClickBlock={sideActions.clickBlock}
           />
         ) : (
         /* one grid per row; a narrow window simply gets fewer columns rather
@@ -3444,7 +3506,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 actionsRef={colActionsRef}
                 colorOf={shownHexOf}
                 plan={planner.marks}
-                fillGap={fill && fill.date === date ? { startMin: (fill.start - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, endMin: (fill.end - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN } : null}
+                fillGap={filling?.date === date ? filling.gap : null}
               />
             );
           })}
@@ -3512,6 +3574,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
         className={`px-rf-toast px-ag-toast${planner.look ? ' px-ag-toast--up' : ''}`}
         role="status"
         data-testid="agenda-toast"
-      />    </section>
+      />
+    </section>
   );
 }

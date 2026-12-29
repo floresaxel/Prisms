@@ -11,6 +11,7 @@ import {
   CLIENT_TABLE_NAMES,
   clientSchema,
   createConnector,
+  readWholeTables,
   startCommandUpload,
   watchTablesFromSql,
   type CommandRejection,
@@ -28,7 +29,8 @@ const open = new Map<string, PowerSyncDatabase>();
 export function dbFor(userId: string): PowerSyncDatabase {
   let db = open.get(userId);
   if (!db) {
-    db = watchTablesFromSql(new PowerSyncDatabase({ schema: clientSchema, database: { dbFilename: `prisms-${userId}.sqlite` } }), CLIENT_TABLE_NAMES);
+    db = new PowerSyncDatabase({ schema: clientSchema, database: { dbFilename: `prisms-${userId}.sqlite` } });
+    readWholeTables(watchTablesFromSql(db, CLIENT_TABLE_NAMES), clientSchema);
     open.set(userId, db);
   }
   return db;

@@ -12,6 +12,7 @@ import { createPortal, flushSync } from 'react-dom';
 
 import { addDays, periodStart, weekStart, type IsoDate } from '@prisms/core';
 
+import { dateText } from '../date-text';
 import { formatMinutes } from '../format';
 import { isDailyMode, PERIOD_NOUN } from '../habit-board';
 import { dayLabel, useCheckedLine } from './useCheckedAt';
@@ -183,7 +184,7 @@ export function HabitMap({ entries, pick, weeks, today, totalMinutesByDay, maxCe
           <div className="px-hr-months" style={{ gap }} aria-hidden>
             {cols.map((w, i) => {
               const prev = i > 0 ? cols[i - 1]!.slice(5, 7) : null;
-              const label = w.slice(5, 7) !== prev ? new Date(`${w}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }) : '';
+              const label = w.slice(5, 7) !== prev ? dateText(new Date(`${w}T12:00:00Z`), undefined, { month: 'short', timeZone: 'UTC' }) : '';
               return <span key={w} style={{ width: size }}>{label}</span>;
             })}
           </div>

@@ -7,37 +7,44 @@
  */
 import { Schema, Table, column } from '@powersync/common';
 
-const nodes = new Table({
-  user_id: column.text,
-  parent_id: column.text,
-  node_type: column.text,
-  title: column.text,
-  description: column.text,
-  sort_order: column.text,
-  start_date: column.text,
-  due_date: column.text,
-  estimate_minutes: column.integer,
-  completed_at: column.text,
-  completion_disposition: column.text,
-  completed_in_block_id: column.text,
-  habit_id: column.text,
-  attributes: column.text,
-  // the numbers in a task's ID, and the template it came from (core domain/task-ref.ts)
-  ref_number: column.integer,
-  template_id: column.text,
-  template_number: column.integer,
-  // §7.8 provenance (server-assigned, streamed via SELECT *) — surfaced so the
-  // UI can answer "why does this exist?" for tasks (M9). Absent on legacy rows
-  // → the mapper defaults source_kind='legacy' ("origin unknown").
-  created_by_command_id: column.text,
-  last_modified_by_command_id: column.text,
-  source_kind: column.text,
-  source_id: column.text,
-  source_detail: column.text,
-  created_at: column.text,
-  updated_at: column.text,
-  deleted_at: column.text,
-});
+// Indexes: only for a WHERE this app sends (test/schema-indexes.test.ts), as each one costs a
+// little on every synced row. PowerSync adds and drops them when it opens the database, and
+// leaves the rows alone: nothing is synced again, and a write still waiting here stays.
+
+const nodes = new Table(
+  {
+    user_id: column.text,
+    parent_id: column.text,
+    node_type: column.text,
+    title: column.text,
+    description: column.text,
+    sort_order: column.text,
+    start_date: column.text,
+    due_date: column.text,
+    estimate_minutes: column.integer,
+    completed_at: column.text,
+    completion_disposition: column.text,
+    completed_in_block_id: column.text,
+    habit_id: column.text,
+    attributes: column.text,
+    // the numbers in a task's ID, and the template it came from (core domain/task-ref.ts)
+    ref_number: column.integer,
+    template_id: column.text,
+    template_number: column.integer,
+    // §7.8 provenance (server-assigned, streamed via SELECT *) — surfaced so the
+    // UI can answer "why does this exist?" for tasks (M9). Absent on legacy rows
+    // → the mapper defaults source_kind='legacy' ("origin unknown").
+    created_by_command_id: column.text,
+    last_modified_by_command_id: column.text,
+    source_kind: column.text,
+    source_id: column.text,
+    source_detail: column.text,
+    created_at: column.text,
+    updated_at: column.text,
+    deleted_at: column.text,
+  },
+  { indexes: { by_created: ['created_at'] } },
+);
 
 const edges = new Table({
   user_id: column.text,
@@ -204,16 +211,19 @@ const journal_entries = new Table({
 
 /** A checklist step under a task (§6.0, W3/D4). Always-on synced (the `active`
  *  tier), so the whole set is local; `useTaskSteps` reads it per task. */
-const task_steps = new Table({
-  user_id: column.text,
-  task_id: column.text,
-  title: column.text,
-  done: column.integer,
-  sort_order: column.text,
-  created_at: column.text,
-  updated_at: column.text,
-  deleted_at: column.text,
-});
+const task_steps = new Table(
+  {
+    user_id: column.text,
+    task_id: column.text,
+    title: column.text,
+    done: column.integer,
+    sort_order: column.text,
+    created_at: column.text,
+    updated_at: column.text,
+    deleted_at: column.text,
+  },
+  { indexes: { by_task: ['task_id'] } },
+);
 
 /** A finished break (migration 0018). Always-on synced (the `active` tier);
  *  the journal's day log reads them (`useDayLog`). Written once by `break.log`. */
@@ -490,7 +500,7 @@ export const client_commands = new Table(
     client_version: column.text,
     depends_on: column.text, // JSON array of prior client_commands ids (§7.2e)
   },
-  { localOnly: true },
+  { localOnly: true, indexes: { by_status: ['status'] } },
 );
 
 /** Per-command optimistic row effects merged over the replica on read (§7.2). */
@@ -505,7 +515,9 @@ export const overlay_effects = new Table(
     seq: column.integer,
     created_at: column.text,
   },
-  { localOnly: true },
+  // Not (table_name, row_id): read through it, a table's effects would come back by row id
+  // instead of in the order they were written, and that order is the one new rows are listed in.
+  { localOnly: true, indexes: { by_command: ['command_id'], by_row: ['row_id'] } },
 );
 
 /**

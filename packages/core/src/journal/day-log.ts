@@ -44,6 +44,7 @@ import {
 import { DEFAULT_DAY_RESET_HOUR, DEFAULT_TIMEZONE } from '../status/context';
 import { allDayDates } from '../time/all-day';
 import { bucketDate, localParts } from '../time/bucket';
+import { addDays, utcMsToIsoDate } from '../time/dates';
 import { asEpochMillis, type EpochMillis } from '../time/instant';
 
 /** Envelope version of the computed shape (bumped only on a breaking change). */
@@ -240,6 +241,8 @@ interface ResolvedSettings {
 }
 
 const zoneUsable = new Map<string, boolean>();
+/** Zone names remembered (they come from rows, so there is no telling how many). */
+const ZONES_CAP = 256;
 
 /** An IANA zone the platform actually knows — an unknown one makes Intl throw. */
 function isUsableTimeZone(tz: unknown): tz is string {
@@ -252,6 +255,7 @@ function isUsableTimeZone(tz: unknown): tz is string {
   } catch {
     ok = false;
   }
+  if (zoneUsable.size >= ZONES_CAP) zoneUsable.clear();
   zoneUsable.set(tz, ok);
   return ok;
 }
@@ -273,7 +277,7 @@ function epochOf(ts: unknown): number | null {
     return Number.isFinite(ts) && Math.abs(ts) <= MAX_EPOCH_MS ? ts : null;
   }
   if (typeof ts !== 'string' || ts.length === 0) return null;
-  const ms = new Date(ts).getTime();
+  const ms = Date.parse(ts);
   return Number.isNaN(ms) || Math.abs(ms) > MAX_EPOCH_MS ? null : ms;
 }
 
@@ -283,6 +287,46 @@ function textOf(value: unknown): string {
 
 function idOf(value: unknown): Uuid | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** A stretch of ISO dates, first and last included, wide enough to leave no doubt. */
+interface DateWindow {
+  readonly from: IsoDate;
+  readonly to: IsoDate;
+}
+
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The dates a timestamp can be WRITTEN with and still fall on a day from `first` to
+ * `last`: its own offset and the user's zone move it by less than a day each, the
+ * reset hour by less than another. Null when that cannot be told (a date nobody writes).
+ */
+function datesAround(first: IsoDate, last: IsoDate): DateWindow | null {
+  if (!PLAIN_DATE.test(first) || !PLAIN_DATE.test(last)) return null;
+  const window = { from: addDays(first, -3), to: addDays(last, 4) };
+  return PLAIN_DATE.test(window.from) && PLAIN_DATE.test(window.to) ? window : null;
+}
+
+/**
+ * True when `ts` is certainly outside `window`, told from its first ten characters:
+ * a year of history is passed over without reading its timestamps. False for
+ * anything not written YYYY-MM-DD…, which is then read properly.
+ */
+function isOutside(ts: unknown, window: DateWindow | null): boolean {
+  return (
+    window !== null &&
+    typeof ts === 'string' &&
+    DATED.test(ts) &&
+    (ts < window.from || ts > window.to)
+  );
+}
+const DATED = /^\d{4}-\d{2}-\d{2}/;
+
+/** True when something that runs from `start` to `end` is certainly over before `window`, or begins after it. */
+function endsBeforeOrStartsAfter(start: unknown, end: unknown, window: DateWindow | null): boolean {
+  if (window === null) return false;
+  return (isOutside(end, window) && (end as string) < window.from) || (isOutside(start, window) && (start as string) > window.to);
 }
 
 // --- the computation --------------------------------------------------------
@@ -323,6 +367,7 @@ function collect(
   };
   const bucketOf = (ms: number): IsoDate =>
     bucketDate(ms as EpochMillis, resolved.dayResetHour, resolved.timezone);
+  const around = onlyDate === null ? null : datesAround(onlyDate, onlyDate);
 
   // Live nodes, indexed once: `nodes` may be a one-shot iterator, so it is walked
   // exactly once and the map is the input to the completed pass below.
@@ -371,6 +416,8 @@ function collect(
     }
     const blockId = idOf(block.id);
     if (blockId === null) continue;
+    // (an all-day item runs over as many days as it likes: one begun long before may still be on)
+    if (block.all_day === true ? endsBeforeOrStartsAfter(block.starts_at, block.ends_at, around) : isOutside(block.starts_at, around)) continue;
     const startsMs = epochOf(block.starts_at);
     const endsMs = epochOf(block.ends_at);
     if (startsMs === null || endsMs === null || endsMs < startsMs) continue;
@@ -459,6 +506,8 @@ function collect(
   // Split-focus shares are computed across ALL valid closed entries (not filtered
   // to `onlyDate` first), so an entry that crosses a day boundary and overlaps a
   // next-day session splits identically in `computeDayLog` and `computeDayLogsByDate`.
+  // For one day that takes only the entries that overlap one of its own: they are
+  // found in a second pass (`spansAround`), and the rest of the history is passed over.
   interface ClockedCandidate {
     date: IsoDate;
     entryId: Uuid;
@@ -473,11 +522,17 @@ function collect(
     originalStartedAt: IsoDateTime | null;
     originalEndedAt: IsoDateTime | null;
   }
+  // (walked twice for one day, so a one-shot iterator is read into a list first)
+  const timeEntries: readonly DayLogTimeEntry[] = Array.isArray(facts.timeEntries) ? facts.timeEntries : [...(facts.timeEntries ?? [])];
   const closedSpans: SplitSpanInput[] = [];
   const clockedCandidates: ClockedCandidate[] = [];
   const dateOfClosedEntry = new Map<Uuid, IsoDate>();
-  for (const entry of facts.timeEntries ?? []) {
+  // from the first start to the last end among the finished entries of `onlyDate`
+  let firstStart = Infinity;
+  let lastEnd = -Infinity;
+  for (const entry of timeEntries) {
     if (!entry || entry.deleted_at !== null) continue;
+    if (isOutside(entry.started_at, around)) continue;
     const entryId = idOf(entry.id);
     const taskId = idOf(entry.task_id);
     if (entryId === null || taskId === null) continue;
@@ -488,15 +543,17 @@ function collect(
     const endMs = entry.ended_at === null ? null : epochOf(entry.ended_at);
     // an end ON the start is a session trimmed to nothing (0 minutes), not a running one
     const closed = endMs !== null && endMs >= startMs;
-    const rawFocus = entry.focus_factor;
-    const focusFactor =
-      typeof rawFocus === 'number' && Number.isFinite(rawFocus) && rawFocus >= 0 && rawFocus <= 1 ? rawFocus : null;
-    if (closed) {
+    const focusFactor = focusOf(entry);
+    if (closed && around === null) {
       closedSpans.push({ id: entryId, task_id: taskId, startMs, endMs, focus_factor: focusFactor });
     }
     const date = bucketOf(startMs);
     if (onlyDate !== null && date !== onlyDate) continue;
-    if (closed) dateOfClosedEntry.set(entryId, date);
+    if (closed) {
+      dateOfClosedEntry.set(entryId, date);
+      if (startMs < firstStart) firstStart = startMs;
+      if (endMs > lastEnd) lastEnd = endMs;
+    }
     const origStartMs = entry.original_started_at == null ? null : epochOf(entry.original_started_at);
     const origEndMs = entry.original_ended_at == null ? null : epochOf(entry.original_ended_at);
     const origStart = origStartMs !== null && origStartMs !== startMs ? entry.original_started_at! : null;
@@ -518,7 +575,17 @@ function collect(
       originalEndedAt: origEnd,
     });
   }
-  const split = summarizeSplitSpans(closedSpans);
+  let followed = false;
+  if (around !== null && dateOfClosedEntry.size > 0) {
+    // rows that share an id (corrupt: ids are keys) are counted as one entry, wherever they are
+    const rows = timeEntries.reduce((n, e) => (e && dateOfClosedEntry.has(e.id) ? n + 1 : n), 0);
+    if (rows > clockedCandidates.reduce((n, c) => (c.closed ? n + 1 : n), 0)) {
+      firstStart = -Infinity;
+      lastEnd = Infinity;
+    }
+    if (lastEnd > firstStart) followed = spansAround(timeEntries, (id) => liveNodes.has(id), firstStart, lastEnd, closedSpans);
+  }
+  const split = summarizeSplitSpans(closedSpans, followed);
   for (const frag of split.fragments) {
     const date = dateOfClosedEntry.get(frag.id);
     if (date !== undefined) draftFor(date).clockedFragments.push(frag);
@@ -579,7 +646,7 @@ function collect(
   // Pass 2 — completions. Runs after every block is bucketed so `planned` reads a
   // fully-populated set.
   for (const [taskId, node] of liveNodes) {
-    if (node.completed_at === null) continue;
+    if (node.completed_at === null || isOutside(node.completed_at, around)) continue;
     const completedMs = epochOf(node.completed_at);
     if (completedMs === null) continue;
     const date = bucketOf(completedMs);
@@ -599,6 +666,48 @@ function collect(
   }
 
   return drafts;
+}
+
+/** An entry's focus factor when it is one (0..1), else null. */
+function focusOf(entry: DayLogTimeEntry): number | null {
+  const raw = entry.focus_factor;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : null;
+}
+
+/**
+ * Every finished entry of a live task that overlaps [fromMs, toMs), added to `out`
+ * in the order given. Returns whether any finished entry ends after `toMs`:
+ * `splitSpans` needs to know that these are not the last of the whole list.
+ */
+function spansAround(
+  entries: readonly DayLogTimeEntry[],
+  isLive: (taskId: Uuid) => boolean,
+  fromMs: number,
+  toMs: number,
+  out: SplitSpanInput[],
+): boolean {
+  const around = Number.isFinite(toMs - fromMs) ? datesAround(utcMsToIsoDate(fromMs), utcMsToIsoDate(toMs)) : null;
+  let later = false;
+  for (const entry of entries) {
+    if (!entry || entry.deleted_at !== null || entry.ended_at === null) continue;
+    if (around !== null) {
+      // over before the stretch begins, told from the date it ended
+      if (isOutside(entry.ended_at, around) && entry.ended_at < around.from) continue;
+      // begun after it is over: once one of those is known, the others tell nothing new
+      if (later && isOutside(entry.started_at, around) && entry.started_at > around.to) continue;
+    }
+    const id = idOf(entry.id);
+    const taskId = idOf(entry.task_id);
+    if (id === null || taskId === null || !isLive(taskId)) continue;
+    const startMs = epochOf(entry.started_at);
+    const endMs = epochOf(entry.ended_at);
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
+    if (startMs < toMs && endMs > fromMs) {
+      out.push({ id, task_id: taskId, startMs, endMs, focus_factor: focusOf(entry) });
+    }
+    if (endMs > toMs) later = true;
+  }
+  return later;
 }
 
 function dispositionOf(value: unknown): CompletionDisposition {

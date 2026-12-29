@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDispatcher, type Dispatcher } from '../src/dispatcher';
 import { runLongSessionScan, runLongSessionScanAll, type LongSessionNotification } from '../src/jobs/long-session-scan';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -34,7 +35,7 @@ const cmd = (name: string, payload: unknown, id = randomUUID()) => ({
 });
 
 describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)', () => {
-  const dbName = `prisms_longsess_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let db: PostgresJsDatabase;
@@ -74,11 +75,8 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
   };
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('longsess');
+    url = testDb.url;
     sql = postgres(url, { max: 6, onnotice: () => undefined });
     db = drizzle(sql);
     dispatcher = createDispatcher(db, createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
@@ -86,9 +84,7 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('flags > 6 h, auto clocks out > 12 h at start + 12 h, notifies only when it still matters, and is idempotent', async () => {

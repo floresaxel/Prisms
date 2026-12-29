@@ -211,9 +211,12 @@ function swapPageInTransition(page: HTMLElement, isCurrent: () => boolean, commi
         }
         // as in a tab swap (tabSwap.ts): the snapshots stay inside the scroll box,
         // and the old one stays where it was if the new screen moved the scroll
-        html.style.setProperty(PAGE_DY_VAR, `${topBefore - page.getBoundingClientRect().top}px`);
-        html.style.setProperty(PAGE_CLIP_VAR, visibleClip(page));
+        // (all of it measured before any of it is written)
+        const dy = topBefore - page.getBoundingClientRect().top;
+        const clip = visibleClip(page);
         keep = keepSteady(scan);
+        html.style.setProperty(PAGE_DY_VAR, `${dy}px`);
+        html.style.setProperty(PAGE_CLIP_VAR, clip);
       });
     // a newer swap skips this one: `ready` rejects then, and that is no error
     transition.ready?.catch(() => undefined);

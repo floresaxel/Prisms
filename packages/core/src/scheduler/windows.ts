@@ -140,11 +140,16 @@ export function earliestFit(
   earliest: number,
   durationMs: number,
 ): number | null {
+  // windows only ever start later, so what is over before this one starts is over
+  // before every one after it: the busy times are read through once, not per window
+  let past = 0;
   for (const w of windows) {
     if (w.end <= earliest || w.end - w.start < durationMs) continue;
     let cursor = Math.max(w.start, earliest);
     if (w.end - cursor < durationMs) continue;
-    for (const occ of occupied) {
+    while (past < occupied.length && occupied[past]!.end <= cursor) past += 1;
+    for (let i = past; i < occupied.length; i += 1) {
+      const occ = occupied[i]!;
       if (occ.end <= cursor) continue;
       if (occ.start >= w.end) break;
       if (occ.start - cursor >= durationMs) return cursor; // fits in the gap before occ
@@ -168,9 +173,12 @@ export function freeRegions(
   durationMs: number,
 ): Interval[] {
   const out: Interval[] = [];
+  let past = 0; // as in earliestFit
   for (const w of windows) {
     let cursor = Math.max(w.start, earliest);
-    for (const occ of occupied) {
+    while (past < occupied.length && occupied[past]!.end <= cursor) past += 1;
+    for (let i = past; i < occupied.length; i += 1) {
+      const occ = occupied[i]!;
       if (occ.end <= cursor) continue;
       if (occ.start >= w.end) break;
       if (occ.start > cursor && occ.start - cursor >= durationMs) {

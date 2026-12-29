@@ -1,4 +1,6 @@
+import { Recent } from '../glass-paint';
 import { refractionMap, shapeRefractionMap } from '../glass-refract';
+import { measuredNextFrame, measuredSoon, watchSize, type Measured } from '../shared-observers';
 
 /**
  * Chromium draws an SVG filter as a backdrop-filter (the bend
@@ -17,6 +19,40 @@ const SPREAD = 0.06;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let seq = 0;
 
+type Sdf = (x: number, y: number, w: number, h: number) => number;
+
+/** Maps already made, as data URLs: panes of one size and shape (every outcome's pentagon) share theirs. */
+const maps = new Recent<string, string>(48);
+const shapes = new WeakMap<Sdf, number>();
+let shapeSeq = 0;
+const shapeId = (sdf: Sdf): number => {
+  let n = shapes.get(sdf);
+  if (n === undefined) shapes.set(sdf, (n = ++shapeSeq));
+  return n;
+};
+/** Every map is drawn on this one canvas. It is written and read back, never shown: kept off the GPU. */
+let scratch: CanvasRenderingContext2D | null | undefined;
+
+/** The map for a w × h pane rounded by r (or of another shape), or null where there is no canvas. */
+function mapUrl(w: number, h: number, r: number, sdf: Sdf | undefined): string | null {
+  // a big pane (a milestone) gets its map at half size, stretched back by feImage: the bend is smooth
+  const k = w * h > 90_000 ? 0.5 : 1;
+  const mw = Math.max(1, Math.round(w * k));
+  const mh = Math.max(1, Math.round(h * k));
+  const key = `${sdf ? shapeId(sdf) : 'rect'}|${mw}x${mh}|${w}x${h}|${r * k}|${BEVEL * k}`;
+  const had = maps.get(key);
+  if (had !== undefined) return had;
+  if (scratch === undefined) scratch = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!scratch) return null;
+  scratch.canvas.width = mw;
+  scratch.canvas.height = mh;
+  const pixels = sdf ? shapeRefractionMap(mw, mh, (x, y) => sdf(x / k, y / k, w, h) * k, BEVEL * k) : refractionMap(mw, mh, r * k, BEVEL * k);
+  scratch.putImageData(new ImageData(pixels, mw, mh), 0, 0);
+  const url = scratch.canvas.toDataURL();
+  maps.set(key, url);
+  return url;
+}
+
 /**
  * Clear glass for an element wearing theme.css's `.px-glass`, as a React ref
  * (`ref={glassRef}`; React 19 runs what it returns on unmount). Where the
@@ -24,7 +60,8 @@ let seq = 0;
  * round the element's rounded rim (glass-refract.ts) with the colours parting a
  * little, and is a touch more vivid through it; elsewhere `.px-glass`'s faint
  * blur stands in. The map follows the element's size (a new message, an island
- * opening), rebuilt at most once a frame.
+ * opening), rebuilt at most once a frame. Panes that mount together are measured
+ * together, before the first of them is given its filter.
  */
 export function glassRef(el: HTMLElement | null): (() => void) | undefined {
   return attachGlass(el);
@@ -35,11 +72,11 @@ export function glassRef(el: HTMLElement | null): (() => void) | undefined {
  * distance to its edge in a w × h box, negative inside (roadmap-flow `outcomeSdf`).
  */
 export const glassShapeRef =
-  (sdf: (x: number, y: number, w: number, h: number) => number) =>
+  (sdf: Sdf) =>
   (el: HTMLElement | null): (() => void) | undefined =>
     attachGlass(el, sdf);
 
-function attachGlass(el: HTMLElement | null, sdf?: (x: number, y: number, w: number, h: number) => number): (() => void) | undefined {
+function attachGlass(el: HTMLElement | null, sdf?: Sdf): (() => void) | undefined {
   if (!el || !svgBackdrop()) return undefined;
   const id = `px-glass-${++seq}`;
   const host = document.createElementNS(SVG_NS, 'svg');
@@ -68,42 +105,34 @@ function attachGlass(el: HTMLElement | null, sdf?: (x: number, y: number, w: num
   host.appendChild(f);
   document.body.appendChild(host);
 
-  const canvas = document.createElement('canvas');
   let size = '';
-  let raf = 0;
-  const build = () => {
-    raf = 0;
+  const build: Measured = () => {
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
     const key = `${w}x${h}x${r}`;
-    if (!w || !h || key === size) return;
-    size = key;
-    // a big pane (a milestone) gets its map at half size, stretched back by feImage: the bend is smooth
-    const k = w * h > 90_000 ? 0.5 : 1;
-    const mw = Math.max(1, Math.round(w * k));
-    const mh = Math.max(1, Math.round(h * k));
-    canvas.width = mw;
-    canvas.height = mh;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const pixels = sdf ? shapeRefractionMap(mw, mh, (x, y) => sdf(x / k, y / k, w, h) * k, BEVEL * k) : refractionMap(mw, mh, r * k, BEVEL * k);
-    ctx.putImageData(new ImageData(pixels, mw, mh), 0, 0);
-    map.setAttribute('href', canvas.toDataURL());
-    for (const n of [f, map]) {
-      n.setAttribute('width', String(w));
-      n.setAttribute('height', String(h));
-    }
-    el.style.setProperty('backdrop-filter', `url(#${id})`);
+    if (!w || !h || key === size) return null;
+    return () => {
+      const url = mapUrl(w, h, r, sdf);
+      size = key;
+      if (url === null) return;
+      map.setAttribute('href', url);
+      for (const n of [f, map]) {
+        n.setAttribute('width', String(w));
+        n.setAttribute('height', String(h));
+      }
+      el.style.setProperty('backdrop-filter', `url(#${id})`);
+    };
   };
-  build();
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-    if (!raf) raf = requestAnimationFrame(build);
+  const cancelFirst = measuredSoon(build);
+  let cancel = () => {};
+  const stop = watchSize(el, () => {
+    cancel = measuredNextFrame(build);
   });
-  ro?.observe(el);
   return () => {
-    if (raf) cancelAnimationFrame(raf);
-    ro?.disconnect();
+    cancelFirst();
+    cancel();
+    stop();
     host.remove();
     el.style.removeProperty('backdrop-filter');
   };

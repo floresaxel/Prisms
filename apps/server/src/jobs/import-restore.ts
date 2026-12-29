@@ -29,14 +29,15 @@ import {
   type ImportConflict,
 } from '@prisms/core';
 import { command_log, nodes, sync_review_items, tables, user_settings } from '@prisms/db';
-import { and, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
+import { and, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+
+import { anyId, type Tx } from '../scoped-tree';
 
 import type { JobClock } from './clock';
 
 type Row = Record<string, unknown>;
-type Tx = Parameters<Parameters<PostgresJsDatabase['transaction']>[0]>[0];
 
 export interface ImportRestoreResult {
   ok: boolean;
@@ -139,6 +140,40 @@ const setExceptId = (v: Row): Row => {
   return rest;
 };
 
+/** How many rows one INSERT carries (the driver takes 65,534 parameters; the widest table has some 30 columns). */
+const INSERT_BATCH = 500;
+
+/**
+ * Upsert rows by id, many to a statement, in the order given: parents, and templates
+ * before the tasks made from them, are what the numbering trigger and the type check
+ * look up. Rows go together only when they carry the same columns, since those are the
+ * ones an existing row gets; and never the same id twice, which one statement refuses.
+ */
+function batchedUpsert(tx: Tx, table: PgTable, cols: Record<string, PgColumn>) {
+  let batch: Row[] = [];
+  let columns = '';
+  const ids = new Set<string>();
+  const flush = async (): Promise<void> => {
+    if (batch.length === 0) return;
+    const set = Object.fromEntries(Object.keys(setExceptId(batch[0]!)).map((key) => [key, sql`excluded.${sql.identifier(cols[key]!.name)}`]));
+    await tx
+      .insert(table)
+      .values(batch as (typeof table.$inferInsert)[])
+      .onConflictDoUpdate({ target: cols['id']!, set });
+    batch = [];
+    ids.clear();
+  };
+  const add = async (values: Row): Promise<void> => {
+    const id = String(values['id']).toLowerCase();
+    const given = Object.keys(values).join();
+    if (batch.length === INSERT_BATCH || given !== columns || ids.has(id)) await flush();
+    columns = given;
+    ids.add(id);
+    batch.push(values);
+  };
+  return { add, flush };
+}
+
 /**
  * An account has exactly one Personal vision, made with it. An export from ANOTHER
  * account carries that account's own, so restoring it as it is would make a second.
@@ -153,9 +188,34 @@ async function adoptPersonalVision<T extends Record<string, Row[] | undefined>>(
     isPersonalVision(n),
   );
   if (!mine) return exported;
-  let text = JSON.stringify(exported);
-  for (const r of foreign) if (typeof r['id'] === 'string' && r['id'] !== mine.id) text = text.replaceAll(r['id'], mine.id);
-  return JSON.parse(text) as T;
+  const theirs = foreign.map((r) => r['id']).filter((id): id is string => typeof id === 'string' && id !== mine.id);
+  return theirs.length === 0 ? exported : (withIdReplaced(exported, theirs, mine.id) as T);
+}
+
+/**
+ * `value` with every mention of the ids `from` turned into `to`: in strings (inside a
+ * longer text too), in arrays, and in objects, their keys included. What mentions none
+ * comes back as it is, not copied: a file can be tens of megabytes.
+ */
+function withIdReplaced(value: unknown, from: readonly string[], to: string): unknown {
+  if (typeof value === 'string') return from.reduce((text, id) => (text.includes(id) ? text.replaceAll(id, to) : text), value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item: unknown) => {
+      const replaced = withIdReplaced(item, from, to);
+      changed ||= replaced !== item;
+      return replaced;
+    });
+    return changed ? next : value;
+  }
+  if (typeof value !== 'object' || value === null) return value;
+  let changed = false;
+  const next = Object.entries(value).map(([key, item]) => {
+    const entry = [withIdReplaced(key, from, to) as string, withIdReplaced(item, from, to)] as const;
+    changed ||= entry[0] !== key || entry[1] !== item;
+    return entry;
+  });
+  return changed ? Object.fromEntries(next) : value;
 }
 
 async function emitImportWarning(tx: Tx, userId: string, at: string, title: string, detail: Row): Promise<string> {
@@ -230,11 +290,12 @@ export async function runImportRestore(
         const ex = (await tx
           .select({ id: cols['id']!, user_id: cols['user_id']!, hlc: cols['hlc']! })
           .from(table)
-          .where(inArray(cols['id']!, ids))) as { id: string; user_id: string; hlc: string }[];
+          .where(anyId(cols['id']!, ids))) as { id: string; user_id: string; hlc: string }[];
         for (const e of ex) owner.set(e.id, { user_id: e.user_id, hlc: e.hlc });
       }
 
       const ordered = name === 'nodes' ? nodesParentFirst(rows) : rows;
+      const upsert = batchedUpsert(tx, table, cols);
       let count = 0;
       for (const row of ordered) {
         const values = toValues(row, cols, userId, detail, at);
@@ -253,12 +314,10 @@ export async function runImportRestore(
           }
           conflicts.push({ table: name, id, reason: 'existing row overwritten by newer imported row' });
         }
-        await tx
-          .insert(table)
-          .values(values as typeof table.$inferInsert)
-          .onConflictDoUpdate({ target: cols['id']!, set: setExceptId(values) });
+        await upsert.add(values);
         count += 1;
       }
+      await upsert.flush();
       restored[name] = count;
     }
 
@@ -284,14 +343,14 @@ export async function runImportRestore(
     // command_history → command_log, non-replayable (insert-if-absent, never dispatched)
     if (m.command_history && m.command_history.length > 0) {
       const cols = getTableColumns(command_log) as Record<string, PgColumn>;
-      let count = 0;
-      for (const row of m.command_history) {
-        const values = toValues(row, cols, userId, null, at);
-        if (typeof values['id'] !== 'string') continue;
-        await tx.insert(command_log).values(values as typeof command_log.$inferInsert).onConflictDoNothing();
-        count += 1;
+      const records = m.command_history.map((row) => toValues(row, cols, userId, null, at)).filter((values) => typeof values['id'] === 'string');
+      for (let i = 0; i < records.length; i += INSERT_BATCH) {
+        await tx
+          .insert(command_log)
+          .values(records.slice(i, i + INSERT_BATCH) as (typeof command_log.$inferInsert)[])
+          .onConflictDoNothing();
       }
-      restored['command_log'] = count;
+      restored['command_log'] = records.length;
     }
 
     if (conflicts.length > 0 || warnings.length > 0) {

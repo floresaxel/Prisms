@@ -30,67 +30,85 @@ export function allowedWindows(
   return all.filter((w) => set.has(w.windowId));
 }
 
-/**
- * Kahn topological sort over in-batch dependencies. The ready-queue and
- * successor processing pick the lowest `priorityOf` value first, ties broken
- * by id — so every result is a valid dependency order, and equal priorities
- * reproduce the deterministic greedy id-order. Optimize searches over
- * priorities; the produced order is always feasible by construction.
- */
-export function topoOrder(
-  tasks: readonly SchedulableTask[],
-  priorityOf: (task: SchedulableTask) => number = () => 0,
-): { order: SchedulableTask[]; cyclic: Uuid[] } {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const priority = new Map<Uuid, number>(tasks.map((t) => [t.id, priorityOf(t)]));
-  const cmp = (a: Uuid, b: Uuid): number =>
-    (priority.get(a)! - priority.get(b)!) || cmpId(a, b);
+/** A task with everything about it that does not change from one placement to the next. */
+export interface PlannedTask {
+  readonly task: SchedulableTask;
+  readonly durationMs: number;
+  /** Its place among the tasks in id order: what breaks a tie. */
+  readonly rank: number;
+  /** The windows it may land in. */
+  readonly windows: readonly ConcreteWindow[];
+  /** Whether any of them is long enough for it. */
+  readonly fitsAWindow: boolean;
+  /** How many in-batch tasks it depends on… */
+  readonly waitsFor: number;
+  /** …and the ones that depend on it (places in `PlacementContext.planned`). */
+  readonly dependents: readonly number[];
+}
 
-  const indegree = new Map<Uuid, number>(tasks.map((t) => [t.id, 0]));
-  const successors = new Map<Uuid, Uuid[]>();
-  for (const task of tasks) {
-    const preds = new Set<Uuid>();
+function planTasks(tasks: readonly SchedulableTask[], allWindows: readonly ConcreteWindow[]): PlannedTask[] {
+  const at = new Map(tasks.map((t, i) => [t.id, i]));
+  const byId = tasks.map((_, i) => i).sort((a, b) => cmpId(tasks[a]!.id, tasks[b]!.id));
+  const rank: number[] = [];
+  byId.forEach((i, place) => (rank[i] = place));
+  const dependents: number[][] = tasks.map(() => []);
+  const waitsFor = tasks.map((task, i) => {
+    const before = new Set<number>();
     for (const dep of task.dependencies ?? []) {
-      if (byId.has(dep.predecessorId) && dep.predecessorId !== task.id) {
-        preds.add(dep.predecessorId);
-      }
+      const p = at.get(dep.predecessorId);
+      if (p !== undefined && p !== i) before.add(p);
     }
-    for (const pred of preds) {
-      indegree.set(task.id, (indegree.get(task.id) ?? 0) + 1);
-      const list = successors.get(pred);
-      if (list) list.push(task.id);
-      else successors.set(pred, [task.id]);
+    for (const p of before) dependents[p]!.push(i);
+    return before.size;
+  });
+  return tasks.map((task, i) => {
+    const durationMs = task.estimateMinutes * MS_PER_MINUTE;
+    const windows = allowedWindows(task, allWindows);
+    return {
+      task,
+      durationMs,
+      rank: rank[i]!,
+      windows,
+      fitsAWindow: windows.some((w) => w.end - w.start >= durationMs),
+      waitsFor: waitsFor[i]!,
+      dependents: dependents[i]!,
+    };
+  });
+}
+
+/**
+ * Kahn topological sort over in-batch dependencies, as places in `planned`: of the
+ * tasks that are ready the lowest `priority` goes first, ties broken by id — so
+ * every result is a valid dependency order, and equal priorities reproduce the
+ * deterministic greedy id-order. Optimize searches over priorities; the produced
+ * order is always feasible by construction. Shorter than `planned` when tasks
+ * depend on one another in a circle: those are left out.
+ */
+export function placementOrder(planned: readonly PlannedTask[], priority: readonly number[]): number[] {
+  const before = (a: number, b: number): boolean => {
+    const by = priority[a]! - priority[b]! || planned[a]!.rank - planned[b]!.rank;
+    return by < 0;
+  };
+  const waiting = planned.map((p) => p.waitsFor);
+  // the order so far, followed by the tasks that are ready, first to go first
+  const order: number[] = [];
+  for (let i = 0; i < planned.length; i += 1) if (waiting[i] === 0) order.push(i);
+  order.sort((a, b) => (before(a, b) ? -1 : 1));
+  for (let head = 0; head < order.length; head += 1) {
+    for (const next of planned[order[head]!]!.dependents) {
+      waiting[next]! -= 1;
+      if (waiting[next] !== 0) continue;
+      let lo = head + 1;
+      let hi = order.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (before(order[mid]!, next)) lo = mid + 1;
+        else hi = mid;
+      }
+      order.splice(lo, 0, next);
     }
   }
-
-  const ready = tasks
-    .filter((t) => (indegree.get(t.id) ?? 0) === 0)
-    .map((t) => t.id)
-    .sort(cmp);
-  const order: SchedulableTask[] = [];
-  const emitted = new Set<Uuid>();
-
-  while (ready.length > 0) {
-    const id = ready.shift()!;
-    emitted.add(id);
-    order.push(byId.get(id)!);
-    for (const succ of (successors.get(id) ?? []).slice().sort(cmp)) {
-      const next = (indegree.get(succ) ?? 0) - 1;
-      indegree.set(succ, next);
-      if (next === 0) {
-        let lo = 0;
-        let hi = ready.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (cmp(ready[mid]!, succ) < 0) lo = mid + 1;
-          else hi = mid;
-        }
-        ready.splice(lo, 0, succ);
-      }
-    }
-  }
-  const cyclic = tasks.filter((t) => !emitted.has(t.id)).map((t) => t.id).sort(cmpId);
-  return { order, cyclic };
+  return order;
 }
 
 /** min start / max end across a task's committed blocks — the dependency anchor. */
@@ -158,6 +176,8 @@ export interface PlacementContext {
   committed: Map<Uuid, Interval>;
   scheduledIds: Set<Uuid>;
   triage: Unplaceable[];
+  /** `schedulable`, in the same order, ready to be placed again and again. */
+  planned: PlannedTask[];
 }
 
 export function buildPlacementContext(input: SchedulerInput): PlacementContext {
@@ -173,14 +193,16 @@ export function buildPlacementContext(input: SchedulerInput): PlacementContext {
     .filter((b) => Boolean(b.blocksOthers) && (b.anchored || !b.taskId || !scheduledIds.has(b.taskId)))
     .map((b) => ({ start: b.startsAt, end: b.endsAt }))
     .sort((a, b) => a.start - b.start);
+  const allWindows = expandWindows(input.windows, input.timezone, input.horizon);
   return {
     input,
     schedulable,
     occupiedSeed,
-    allWindows: expandWindows(input.windows, input.timezone, input.horizon),
+    allWindows,
     committed: committedSpans(input),
     scheduledIds,
     triage,
+    planned: planTasks(schedulable, allWindows),
   };
 }
 
@@ -190,11 +212,13 @@ export interface PlacementResult {
   placement: Map<Uuid, Interval>;
 }
 
-/** Place the context's schedulable tasks in `priorityOf` order, earliest-fit. */
-export function placeWithPriority(
-  ctx: PlacementContext,
-  priorityOf: (task: SchedulableTask) => number,
-): PlacementResult {
+/** Place the context's schedulable tasks earliest-fit, lowest `priority` first (one per `schedulable`). */
+export function placeWithPriority(ctx: PlacementContext, priority: readonly number[]): PlacementResult {
+  return placeInOrder(ctx, placementOrder(ctx.planned, priority));
+}
+
+/** Place the tasks earliest-fit, one after the other in `order` (`placementOrder`). */
+export function placeInOrder(ctx: PlacementContext, order: readonly number[]): PlacementResult {
   const proposals: BlockProposal[] = [];
   const unplaceable: Unplaceable[] = [...ctx.triage];
   const unplaceableIds = new Set<Uuid>(unplaceable.map((u) => u.taskId));
@@ -203,14 +227,16 @@ export function placeWithPriority(
     unplaceableIds.add(taskId);
   };
 
-  const { order, cyclic } = topoOrder(ctx.schedulable, priorityOf);
-  for (const id of cyclic) reject(id, 'dependency_cycle');
+  if (order.length < ctx.planned.length) {
+    const ordered = new Set(order);
+    const cyclic = ctx.schedulable.filter((_, i) => !ordered.has(i)).map((t) => t.id);
+    for (const id of cyclic.sort(cmpId)) reject(id, 'dependency_cycle');
+  }
 
   const occupied = ctx.occupiedSeed.slice();
   const placement = new Map<Uuid, Interval>();
-  for (const task of order) {
-    if (unplaceableIds.has(task.id)) continue;
-    const durationMs = task.estimateMinutes * MS_PER_MINUTE;
+  for (const i of order) {
+    const { task, durationMs, windows, fitsAWindow } = ctx.planned[i]!;
     const { earliest, blocked } = earliestFromDeps(
       task,
       durationMs,
@@ -224,8 +250,7 @@ export function placeWithPriority(
       reject(task.id, 'dependency_unplaceable');
       continue;
     }
-    const windows = allowedWindows(task, ctx.allWindows);
-    if (windows.length === 0 || windows.every((w) => w.end - w.start < durationMs)) {
+    if (!fitsAWindow) {
       reject(task.id, 'no_window_fits');
       continue;
     }

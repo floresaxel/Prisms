@@ -7,12 +7,15 @@
  *
  * Reads and writes run in ONE transaction (consistent snapshot), and each upsert
  * is guarded so it never clobbers a row written AFTER this run's snapshot — i.e.
- * a concurrent command's fresher value survives (§7.4).
+ * a concurrent command's fresher value survives (§7.4). A value that is already
+ * right is left alone: every rewrite is a new row version that every device of
+ * the account would sync again, each hour.
  *
  * One logic, two tiers (§2.4): this job is just the canonical entry point of the
  * same module the client calls.
  */
 import { randomUUID } from 'node:crypto';
+import { setImmediate as breathe } from 'node:timers/promises';
 
 import {
   canonicalCompletion,
@@ -31,7 +34,7 @@ import {
   type TimeEntry,
 } from '@prisms/core';
 import { computed_aggregates, habits, habit_completions, nodes, schedule_blocks, tags, tag_placements, tag_answers, task_steps, time_entries, user_settings } from '@prisms/db';
-import { and, eq, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import type { JobClock } from './clock';
@@ -39,6 +42,10 @@ import { forEachUserIsolated, type BatchOutcome } from './per-user';
 
 const DEFAULT_SETTINGS = { day_reset_hour: 4, timezone: 'America/New_York' };
 
+/** How many values one INSERT carries. */
+const WRITE_BATCH = 500;
+/** How many projects are counted before the event loop (which also serves the API) gets a turn. */
+const PROJECTS_PER_TURN = 50;
 export interface RecomputeResult {
   habits: number;
   projects: number;
@@ -59,14 +66,14 @@ export async function runAggregatesRecompute(
   // `updated_at <= snapshot` no-clobber guard still protects the writes.
   return db.transaction(async (tx) => {
     const [nodeRows, entryRows, habitRows, completionRows, blockRows, tagRows, placementRows, answerRows, stepRows, settingsRow] = await Promise.all([
-      tx.select().from(nodes).where(eq(nodes.user_id, userId)),
-      tx.select().from(time_entries).where(eq(time_entries.user_id, userId)),
-      tx.select().from(habits).where(eq(habits.user_id, userId)),
-      tx.select().from(habit_completions).where(eq(habit_completions.user_id, userId)),
-      tx.select().from(schedule_blocks).where(eq(schedule_blocks.user_id, userId)),
-      tx.select().from(tags).where(eq(tags.user_id, userId)),
-      tx.select().from(tag_placements).where(eq(tag_placements.user_id, userId)),
-      tx.select().from(tag_answers).where(eq(tag_answers.user_id, userId)),
+      tx.select().from(nodes).where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))),
+      tx.select().from(time_entries).where(and(eq(time_entries.user_id, userId), isNull(time_entries.deleted_at))),
+      tx.select().from(habits).where(and(eq(habits.user_id, userId), isNull(habits.deleted_at))),
+      tx.select().from(habit_completions).where(and(eq(habit_completions.user_id, userId), isNull(habit_completions.deleted_at))),
+      tx.select().from(schedule_blocks).where(and(eq(schedule_blocks.user_id, userId), isNull(schedule_blocks.deleted_at))),
+      tx.select().from(tags).where(and(eq(tags.user_id, userId), isNull(tags.deleted_at))),
+      tx.select().from(tag_placements).where(and(eq(tag_placements.user_id, userId), isNull(tag_placements.deleted_at))),
+      tx.select().from(tag_answers).where(and(eq(tag_answers.user_id, userId), isNull(tag_answers.deleted_at))),
       tx.select().from(task_steps).where(and(eq(task_steps.user_id, userId), isNull(task_steps.deleted_at))),
       tx.select().from(user_settings).where(eq(user_settings.user_id, userId)).limit(1),
     ]);
@@ -84,9 +91,9 @@ export async function runAggregatesRecompute(
     }
     const stepsByTask: StepsByTask = steps;
 
-    const upsert = async (subjectKind: 'habit' | 'node' | 'user', subjectId: string | null, metric: string, value: unknown) => {
-      const set = { value: value as never, computed_at: nowIso, computed_by: 'server' as const, updated_at: nowIso, source_kind: 'server_job' as const };
-      const ins = tx.insert(computed_aggregates).values({
+    const values: (typeof computed_aggregates.$inferInsert)[] = [];
+    const put = (subjectKind: 'habit' | 'node', subjectId: string, metric: string, value: unknown): void => {
+      values.push({
         id: randomUUID(),
         user_id: userId,
         subject_kind: subjectKind,
@@ -98,41 +105,29 @@ export async function runAggregatesRecompute(
         updated_at: nowIso,
         source_kind: 'server_job',
       });
-      // §7.7 dual partial unique index: target the user-level index for a NULL
-      // subject_id and the subject-level index otherwise, with matching predicates.
-      // §7.4 guard (setWhere): only overwrite a row not written after this snapshot,
-      // so a concurrent command's fresher value is never clobbered.
-      const guard = lte(computed_aggregates.updated_at, nowIso);
-      if (subjectId === null) {
-        await ins.onConflictDoUpdate({
-          target: [computed_aggregates.user_id, computed_aggregates.subject_kind, computed_aggregates.metric],
-          targetWhere: and(isNull(computed_aggregates.subject_id), isNull(computed_aggregates.deleted_at)),
-          set,
-          setWhere: guard,
-        });
-      } else {
-        await ins.onConflictDoUpdate({
-          target: [computed_aggregates.user_id, computed_aggregates.subject_kind, computed_aggregates.subject_id, computed_aggregates.metric],
-          targetWhere: and(isNotNull(computed_aggregates.subject_id), isNull(computed_aggregates.deleted_at)),
-          set,
-          setWhere: guard,
-        });
-      }
     };
 
     const tagList = tagRows as Tag[];
     const placementList = placementRows as TagPlacement[];
     const answerList = answerRows as TagAnswer[];
-    const liveAnswer = new Map(answerList.filter((a) => a.deleted_at === null).map((a) => [a.placement_id, a.value]));
+    const liveAnswer = new Map(answerList.map((a) => [a.placement_id, a.value]));
+    const habitOfTag = new Map(tagList.map((t) => [t.id, t.habit_id]));
+    const placementsByHabit = new Map<string, TagPlacement[]>();
+    for (const pl of placementList) {
+      const habitId = habitOfTag.get(pl.tag_id);
+      if (!habitId) continue;
+      const list = placementsByHabit.get(habitId);
+      if (list) list.push(pl);
+      else placementsByHabit.set(habitId, [pl]);
+    }
 
-    let aggregates = 0;
     for (const habit of habitRows as Habit[]) {
-      if (habit.deleted_at !== null) continue;
       const streak = canonicalStreak(
         {
           habit,
           completions: completionRows as HabitCompletion[],
           nodes: nodeRows as CoreNode[],
+          tree,
           schedule_blocks: blockRows as ScheduleBlock[],
           time_entries: entryRows as TimeEntry[],
           tags: tagList,
@@ -142,36 +137,50 @@ export async function runAggregatesRecompute(
         },
         now,
       );
-      await upsert('habit', habit.id, 'streak', streak);
+      put('habit', habit.id, 'streak', streak);
       const practice = canonicalPractice(habit, nodeRows as CoreNode[], entryRows as TimeEntry[]);
-      await upsert('habit', habit.id, 'practice_hours', practice);
+      put('habit', habit.id, 'practice_hours', practice);
 
       // tag_confirmation tally for the dashboard (§ tags / Phase 4b): yes/no/pending
       // across the habit's habit-scoped tag placements.
-      const habitTagIds = new Set(tagList.filter((t) => t.deleted_at === null && t.habit_id === habit.id).map((t) => t.id));
       let yes = 0;
       let no = 0;
       let pending = 0;
-      for (const pl of placementList) {
-        if (pl.deleted_at !== null || !habitTagIds.has(pl.tag_id)) continue;
+      for (const pl of placementsByHabit.get(habit.id) ?? []) {
         const a = liveAnswer.get(pl.id);
         if (a === 'yes') yes += 1;
         else if (a === 'no') no += 1;
         else pending += 1;
       }
-      await upsert('habit', habit.id, 'tag_confirmation', { yes, no, pending });
-      aggregates += 3;
+      put('habit', habit.id, 'tag_confirmation', { yes, no, pending });
+      await breathe(); // the API answers on this same event loop
     }
 
     let projects = 0;
     for (const node of nodeRows as CoreNode[]) {
-      if (node.node_type !== 'project' || node.deleted_at !== null) continue;
+      if (node.node_type !== 'project') continue;
       projects += 1;
-      await upsert('node', node.id, 'progress', canonicalCompletion(node.id, tree, stepsByTask));
-      aggregates += 1;
+      put('node', node.id, 'progress', canonicalCompletion(node.id, tree, stepsByTask));
+      if (projects % PROJECTS_PER_TURN === 0) await breathe();
     }
 
-    return { habits: habitRows.filter((h) => h.deleted_at === null).length, projects, aggregates };
+    for (let i = 0; i < values.length; i += WRITE_BATCH) {
+      await tx
+        .insert(computed_aggregates)
+        .values(values.slice(i, i + WRITE_BATCH))
+        .onConflictDoUpdate({
+          // §7.7: the subject-level partial unique index, with its predicate
+          target: [computed_aggregates.user_id, computed_aggregates.subject_kind, computed_aggregates.subject_id, computed_aggregates.metric],
+          targetWhere: and(isNotNull(computed_aggregates.subject_id), isNull(computed_aggregates.deleted_at)),
+          set: { value: sql`excluded.value`, computed_at: nowIso, computed_by: 'server', updated_at: nowIso, source_kind: 'server_job' },
+          // §7.4 guard: only a row not written after this snapshot; and only when there is something to correct
+          setWhere: and(
+            lte(computed_aggregates.updated_at, nowIso),
+            or(sql`${computed_aggregates.value} IS DISTINCT FROM excluded.value`, ne(computed_aggregates.computed_by, 'server')),
+          ),
+        });
+    }
+    return { habits: habitRows.length, projects, aggregates: values.length };
   }, { isolationLevel: 'repeatable read' });
 }
 

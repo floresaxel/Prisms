@@ -6,6 +6,7 @@ import {
   clientSchema,
   createConnector,
   getDeviceId,
+  readWholeTables,
   startCommandUpload,
   watchTablesFromSql,
   type CommandRejection,
@@ -22,7 +23,9 @@ export function createDb(userId: string): PowerSyncDatabase {
   const db = new PowerSyncDatabase({ schema: clientSchema, database: { dbFilename: `prisms-${userId}.db` } });
   // Each watch names its table in its SQL; reading it there saves the two lookup
   // round-trips PowerSync otherwise makes per watch before the query can run.
-  return watchTablesFromSql(db, CLIENT_TABLE_NAMES);
+  // …and a whole table is read from the rows as they are stored, so each is parsed once
+  // and the ones that did not change stay the same objects.
+  return readWholeTables(watchTablesFromSql(db, CLIENT_TABLE_NAMES), clientSchema);
 }
 
 /**

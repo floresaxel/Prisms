@@ -1127,6 +1127,25 @@ describe('an all-day item over several days', () => {
     expect(screen.getByTestId(`allday-block-trip-${DAYS[3]}`).parentElement!.style.getPropertyValue('--px-at')).toBe('2');
   });
 
+  it('is carried by the day it is held by, from the day rail', async () => {
+    mount();
+    await act(async () => void fireEvent.click(screen.getByText('Month')));
+    fireEvent.click(screen.getByTestId(`month-day-${DAYS[2]}`)); // Wednesday, its second day: the rail shows it
+    const piece = screen.getByTestId('rail-block-trip');
+    pickUp(piece, { clientX: 0, clientY: 0 });
+    await act(async () => void fireEvent.mouseUp(screen.getByTestId(`month-day-${DAYS[4]}`)));
+    expect(command('moveBlock')).toHaveBeenCalledWith('trip', `${DAYS[3]}T00:00:00.000Z`, `${DAYS[6]}T00:00:00.000Z`, true);
+  });
+
+  it('is carried by the day it is held by, in the month', async () => {
+    mount();
+    await act(async () => void fireEvent.click(screen.getByText('Month')));
+    const piece = screen.getByTestId(`month-day-${DAYS[2]}`).querySelector<HTMLElement>('[data-bid="trip"]')!;
+    pickUp(piece, { clientX: 0, clientY: 0 });
+    await act(async () => void fireEvent.mouseUp(screen.getByTestId(`month-day-${DAYS[5]}`)));
+    expect(command('moveBlock')).toHaveBeenCalledWith('trip', `${DAYS[4]}T00:00:00.000Z`, '2026-05-11T00:00:00.000Z', true);
+  });
+
   const cell = (day: string) => screen.getByTestId('tb-range-cal').querySelector<HTMLButtonElement>(`[data-day="${day}"]`)!;
   /** Pick its last day on the card's calendar. */
   const until = (day: string) => {

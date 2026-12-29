@@ -23,18 +23,88 @@ export function bevelPull(t: number): number {
   return k * k * k;
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+/** One pixel of a map, its shift in red and green, as the 32 bits it is stored in. */
+const pixel = (r: number, g: number): number => (LITTLE_ENDIAN ? (255 << 24) | (128 << 16) | (g << 8) | r : (r << 24) | (g << 16) | (128 << 8) | 255) >>> 0;
+const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v)));
+
 /**
  * The map as RGBA, row by row (w × h, one byte per channel). `bevel` is how wide
  * the rim's bend is (px). Each pixel's shift points inwards along the edge's
  * normal: the glass samples from nearer the middle.
+ *
+ * The same bytes `shapeRefractionMap` gives for the same rectangle, from far fewer
+ * sums: one corner is worked out and mirrored to the others, one line across the
+ * rim is run along each straight side, and the flat middle is filled in one go.
  */
 export function refractionMap(w: number, h: number, radius: number, bevel: number): Uint8ClampedArray<ArrayBuffer> {
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
   const r = Math.max(0, Math.min(radius, W / 2, H / 2));
-  // past the bevel from every edge (and its corner's curve) the glass is flat: no shift
-  const flat = bevel + r;
-  return shapeRefractionMap(W, H, (px, py) => roundedRectSdf(px, py, W, H, r), bevel, (px, py) => px > flat && px < W - flat && py > flat && py < H - flat);
+  const out = new Uint8ClampedArray(W * H * 4);
+  const u = new Uint32Array(out.buffer);
+  u.fill(pixel(128, 128));
+  const sdf = (x: number, y: number) => roundedRectSdf(x, y, W, H, r);
+  // this many px in from an edge a pixel no longer feels it: the corner's curve,
+  // the bevel, and the half pixel the slope is read over
+  const reach = Math.ceil(bevel + r) + 2;
+  const cw = Math.min(reach, Math.ceil(W / 2));
+  const ch = Math.min(reach, Math.ceil(H / 2));
+  let dx = 0;
+  let dy = 0;
+  const at = (x: number, y: number) => {
+    const px = x + 0.5;
+    const py = y + 0.5;
+    const d = sdf(px, py);
+    dx = 0;
+    dy = 0;
+    const pull = d < 0 ? bevelPull(-d / bevel) : 1;
+    if (pull <= 0) return;
+    const gx = sdf(px + 0.5, py) - sdf(px - 0.5, py);
+    const gy = sdf(px, py + 0.5) - sdf(px, py - 0.5);
+    const len = Math.hypot(gx, gy) || 1;
+    dx = (-gx / len) * pull;
+    dy = (-gy / len) * pull;
+  };
+  // (each mirrored value is rounded on its own: Math.round takes a tie upwards, so 256 - v would be one off)
+  const near = (v: number) => byte(128 + v * 127);
+  const far = (v: number) => byte(128 - v * 127);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      at(x, y);
+      const x2 = W - 1 - x;
+      const y2 = H - 1 - y;
+      const left = near(dx);
+      const top = near(dy);
+      const right = x2 === x ? left : far(dx);
+      const bottom = y2 === y ? top : far(dy);
+      u[y * W + x] = pixel(left, top);
+      u[y * W + x2] = pixel(right, top);
+      u[y2 * W + x] = pixel(left, bottom);
+      u[y2 * W + x2] = pixel(right, bottom);
+    }
+  }
+  if (W > 2 * cw) {
+    for (let y = 0; y < ch; y++) {
+      at(cw, y);
+      const y2 = H - 1 - y;
+      u.fill(pixel(near(dx), near(dy)), y * W + cw, y * W + W - cw);
+      if (y2 !== y) u.fill(pixel(near(dx), far(dy)), y2 * W + cw, y2 * W + W - cw);
+    }
+  }
+  if (H > 2 * ch) {
+    for (let x = 0; x < cw; x++) {
+      at(x, ch);
+      const x2 = W - 1 - x;
+      const left = pixel(near(dx), near(dy));
+      const right = pixel(far(dx), near(dy));
+      for (let y = ch; y < H - ch; y++) {
+        u[y * W + x] = left;
+        if (x2 !== x) u[y * W + x2] = right;
+      }
+    }
+  }
+  return out;
 }
 
 /**

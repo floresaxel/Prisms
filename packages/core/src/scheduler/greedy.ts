@@ -27,7 +27,7 @@ import { expandWindows, freeRegions } from './windows';
 
 export function scheduleGreedy(input: SchedulerInput): SchedulerOutput {
   const ctx = buildPlacementContext(input);
-  const { proposals, unplaceable } = placeWithPriority(ctx, () => 0);
+  const { proposals, unplaceable } = placeWithPriority(ctx, ctx.planned.map(() => 0));
   return { proposals, unplaceable };
 }
 

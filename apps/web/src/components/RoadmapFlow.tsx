@@ -44,7 +44,7 @@
  * Presentational: everything it writes goes through `actions`, so it renders in
  * tests without a sync runtime (Roadmap.tsx wires the real commands).
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
 import {
@@ -132,7 +132,7 @@ import {
   type Point,
   type ProjectSize,
 } from '../roadmap-flow';
-import { B, foldOf, impliedLinks, PIN_CLEAR, placeBoard, planBoard, readFolded, writeFolded, type BoardDecision } from '../roadmap-board';
+import { B, foldOf, impliedLinks, PIN_CLEAR, placeBoard, planBoard, readFolded, writeFolded, type BoardCard, type BoardDecision } from '../roadmap-board';
 import { itemDone, projectFinder, readRoadmapView, writeRoadmapView, type LinkKind, type RoadmapDecisionModel, type RoadmapLink, type RoadmapMilestoneModel, type RoadmapModel, type RoadmapView } from '../roadmap-model';
 import { buildOpen, litIds, OPEN, openableIds, traceFrom, traceReadout, weightOf, type FlowRow } from '../roadmap-open';
 
@@ -173,6 +173,22 @@ const GLIDE_MS = 340;
 const SETTLE_MS = 720;
 /** The outcome pentagons' glass, bent along their own outline (roadmap-flow outcomeSdf). */
 const outGlassRef = glassShapeRef(outcomeSdf);
+/**
+ * What `read` makes of an attribute bag, kept for as long as the bag is: the glass asks for
+ * every milestone's several times per frame of a drag. Safe because a bag is never changed
+ * in place (every write makes a new one); the answers are read-only for the same reason.
+ */
+const memoRead = <T extends object>(read: (attributes: unknown) => T) => {
+  const known = new WeakMap<object, T>();
+  return (bag: object): T => {
+    let v = known.get(bag);
+    if (v === undefined) known.set(bag, (v = read(bag)));
+    return v;
+  };
+};
+const outcomesOf = memoRead<readonly FlowOutcome[]>(readOutcomes);
+const milestonesOf = memoRead<readonly RoadmapMilestone[]>(readRoadmapMilestones);
+const decisionsOf = memoRead<readonly RoadmapDecision[]>(readRoadmapDecisions);
 type Pop = 'switch' | 'menu' | 'gaps' | 'display';
 
 export interface SavedSpot {
@@ -679,6 +695,11 @@ export function RoadmapFlow({
    * row agrees with it (or a few seconds pass — another device may have won).
    */
   const written = useRef(new Map<string, { attrs: Record<string, unknown>; at: number }>());
+  /** …for reading: the bag itself, the same one until it is written again (see `outcomesOf`). */
+  const bagOf = (id: string, fromProps: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
+    const w = written.current.get(id);
+    return w && Date.now() - w.at < 8000 ? w.attrs : fromProps;
+  };
   const attrsOf = (id: string, fromProps: Readonly<Record<string, unknown>>): Record<string, unknown> => {
     const w = written.current.get(id);
     return w && Date.now() - w.at < 8000 ? w.attrs : { ...fromProps };
@@ -694,9 +715,9 @@ export function RoadmapFlow({
     }
   }, [roadmap, model]);
   /** The outcomes as this view last wrote them (see `written`). */
-  const outcomesNow = () => readOutcomes(attrsOf(roadmap.id, roadmap.attributes));
+  const outcomesNow = () => outcomesOf(bagOf(roadmap.id, roadmap.attributes));
   /** The roadmap milestones as this view last wrote them (see `written`). */
-  const milestonesNow = () => readRoadmapMilestones(attrsOf(roadmap.id, roadmap.attributes));
+  const milestonesNow = () => milestonesOf(bagOf(roadmap.id, roadmap.attributes));
 
   const say = useCallback((msg: string) => {
     setToast(msg);
@@ -753,7 +774,7 @@ export function RoadmapFlow({
     setMsDraft((d) => (d && d.m.id !== selMsId ? null : d));
   }, [selMsId]);
   /** The roadmap decisions as this view last wrote them (see `written`). */
-  const decisionsNow = () => readRoadmapDecisions(attrsOf(roadmap.id, roadmap.attributes));
+  const decisionsNow = () => decisionsOf(bagOf(roadmap.id, roadmap.attributes));
   /** A decision as the details show it: as synced, or — written a moment ago and not back yet — as written. */
   const decisionOf = (id: string): RoadmapDecisionModel | undefined => {
     const synced = model.decisionById.get(id);
@@ -2448,12 +2469,17 @@ export function RoadmapFlow({
     return `px-rf-card--ms px-rf-card--ms-${tone}${s === 'on' ? ' px-rf-card--ms-on' : ''}`;
   };
   /** The tick on a card that is on the list being picked. */
-  const msTick = (id: string) =>
-    msState(id) === 'on' ? (
-      <span className="px-rf-mstick" aria-hidden="true">
-        <Ic name={msMode === 'after' && !decMode ? 'lock' : 'check'} />
-      </span>
-    ) : null;
+  const msTickIcon = (id: string): TickIcon | null => (msState(id) === 'on' ? (msMode === 'after' && !decMode ? 'lock' : 'check') : null);
+  /** What the cards call: this render's, through a ref, so a card is only drawn again when what it shows changes. */
+  const actionsRef = useRef<BoardActions>(null as unknown as BoardActions);
+  actionsRef.current = {
+    pressStructured: sCardDown,
+    pressFree: fCardDown,
+    port: portDown,
+    pick: (id) => (linkMode ? linkPick : boardPick)(id),
+    arrow: arrowKey,
+    toggleOpen: openSet.toggle,
+  };
 
 
   // --- decisions on the board ------------------------------------------------------------------
@@ -2872,9 +2898,10 @@ export function RoadmapFlow({
                   </button>
                 ))}
               {sboard.cards.map((c) => (
-                <div
+                <StructuredCard
                   key={c.id}
-                  className={[
+                  c={c}
+                  cls={[
                     'px-rf-card',
                     (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                     (trace ? !trace.lit.has(c.id) : dimCard(c)) && 'px-rf-card--dim',
@@ -2890,60 +2917,16 @@ export function RoadmapFlow({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  data-testid={`rf-card-${c.id}`}
-                  data-glide={c.id}
-                  data-h={c.h > S.H ? `${c.h}px` : ''}
-                  data-trace={c.id}
-                  data-state={c.state}
-                  data-step={c.step ?? 'any'}
-                  data-lane={c.lane}
-                  data-ms={msState(c.id) ?? undefined}
-                  data-tick={c.tick || undefined}
-                  title={c.tick ? c.title : undefined}
-                  data-crit={flow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
-                  style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
-                >
-                  {msTick(c.id)}
-                  <button
-                    type="button"
-                    className="px-rf-body"
-                    aria-pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
-                    aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
-                    onPointerDown={(e) => sCardDown(e, c.id)}
-                    onClick={(e) => {
-                      if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id); // keyboard; pointer picks on release
-                    }}
-                    onKeyDown={(e) => {
-                      if (!c.tick && opens(c)) arrowKey(e, c.id);
-                    }}
-                  >
-                    {c.tick ? <Door state={c.state} pct={c.pct} size={B.TICK} /> : <CardFace c={c} warn={cardWarn(c)} />}
-                  </button>
-                  {!c.tick && opens(c) && (
-                    <button
-                      type="button"
-                      className="px-rf-open"
-                      data-testid={`rf-open-${c.id}`}
-                      aria-expanded={openSet.isOpen(c.id)}
-                      aria-label={`Show ${insideOf(c)} in ${c.title}`}
-                      onClick={() => openSet.toggle(c.id)}
-                    >
-                      <Chevron t={openness.get(c.id) ?? 0} />
-                    </button>
-                  )}
-                  {c.rows.length > 0 && (
-                    <div className="px-rf-rows" style={{ ['--px-rf-t' as string]: openness.get(c.id) ?? 0 }}>
-                      {c.rows.map((r) => flowRow(r, !trace || trace.lit.has(c.id)))}
-                    </div>
-                  )}
-                  {/* (a tick has no room for its dots: the link tool, or unfolding it, links it) */}
-                  {!c.tick && (
-                    <>
-                      <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'l', 'slink')} />
-                      <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => portDown(e, c.id, 'r', 'slink')} />
-                    </>
-                  )}
-                </div>
+                  ms={msState(c.id)}
+                  tick={msTickIcon(c.id)}
+                  crit={flow.crit.cards.has(c.id)}
+                  pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
+                  warn={cardWarn(c)}
+                  open={!c.tick && opens(c) ? openSet.isOpen(c.id) : null}
+                  openT={openness.get(c.id) ?? 0}
+                  rows={c.rows.length > 0 ? c.rows.map((r) => flowRow(r, !trace || trace.lit.has(c.id))) : null}
+                  board={actionsRef}
+                />
               ))}
               {!gliding && sboard.decisions.map((q) => (q.tick ? decisionTick(q) : diamondEl(q.model, { x: q.x, y: q.y, w: q.w, h: q.h }, false)))}
               <Pinned at={viewRight}>{pinnedFront}</Pinned>
@@ -3139,7 +3122,8 @@ export function RoadmapFlow({
                     ))}
                   </div>
                 );
-              })}              {glideLayer(size.w, size.h)}
+              })}
+              {glideLayer(size.w, size.h)}
               <svg className="px-rf-edges" width={size.w} height={size.h} aria-hidden="true">
                 {(noVision ? [] : toVision(doorX)).map((v) => {
                       // a critical outcome's line into the vision glows
@@ -3266,9 +3250,12 @@ export function RoadmapFlow({
                 if (!q) return null;
                 const dragging = dragIds.includes(c.id);
                 return (
-                  <div
+                  <FreeCard
                     key={c.id}
-                    className={[
+                    c={c}
+                    x={q.x}
+                    y={q.y}
+                    cls={[
                       'px-rf-fcard',
                       (selP?.id === c.id || inMulti(c.id)) && 'px-rf-card--sel',
                       dragging && 'px-rf-fcard--drag',
@@ -3285,50 +3272,14 @@ export function RoadmapFlow({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    data-testid={`rf-fcard-${c.id}`}
-                    data-glide={c.id}
-                    data-outcome={c.outcomeId ?? ''}
-                    data-ms={msState(c.id) ?? undefined}
-                    data-crit={flow.crit.cards.has(c.id) ? (c.critical ? 'flag' : 'path') : undefined}
-                    style={{ left: q.x, top: q.y }}
-                  >
-                    {msTick(c.id)}
-                    {editing?.kind === 'project' && editing.id === c.id ? (
-                      editInput(c.id, 'project', 'px-rf-finput', tr('Project name'), tr('Name this project'))
-                    ) : (
-                      <button
-                        type="button"
-                        className="px-rf-body"
-                        aria-pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
-                        aria-label={`${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`}
-                        onPointerDown={(e) => fCardDown(e, c.id)}
-                        onClick={(e) => {
-                          if (e.detail === 0) (linkMode ? linkPick : boardPick)(c.id);
-                        }}
-                      >
-                        <span className="px-rf-ftop">
-                          <span className="px-rf-fstep" title="Phase in the order of work">{c.step ?? '·'}</span>
-                          <span className="px-rf-ftitle">{c.title}</span>
-                        </span>
-                        <span className="px-rf-meta">
-                          <Door state={c.state} pct={c.pct} />
-                          <span>{c.meta}</span>
-                          {hasOutcomes && !c.leads && (
-                            <span className="px-rf-dead" title={tr('Doesn’t deliver an outcome or lead to one')}>
-                              <Warn size={10} /> dead end
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    )}
-                    <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`${tr('Add a project before ')}${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'l', 'flink')}>
-                      <Ic name="plus" />
-                    </button>
-                    <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`${tr('Add a project after ')}${c.title}, or drag to link`} onPointerDown={(e) => portDown(e, c.id, 'r', 'flink')}>
-                      <Ic name="plus" />
-                    </button>
-                  </div>
-                );
+                    ms={msState(c.id)}
+                    tick={msTickIcon(c.id)}
+                    crit={flow.crit.cards.has(c.id)}
+                    pressed={picking ? msState(c.id) === 'on' : selP?.id === c.id}
+                    deadEnd={hasOutcomes && !c.leads}
+                    edit={editing?.kind === 'project' && editing.id === c.id ? editInput(c.id, 'project', 'px-rf-finput', tr('Project name'), tr('Name this project')) : null}
+                    board={actionsRef}
+                  />                );
               })}
               {!gliding && model.decisions.map((q) => {
                 const b = fDecBox(q.id);
@@ -3446,11 +3397,12 @@ export function RoadmapFlow({
     };
   }, [pickedId]);
 
-  /** The minimap (components/RoadmapMinimap): the board drawn small. It follows the scroll itself. */
-  const minimap = () => {
+  /** The minimap's shapes: the board drawn small, drawn again only when the board has changed. */
+  const flowBag = bagOf(roadmap.id, roadmap.attributes);
+  const minimapRects = useMemo(() => {
     const W = contentSize.w;
     const H = contentSize.h;
-    if (W <= 0 || H <= 0) return null;
+    if (view !== 'flow' || W <= 0 || H <= 0) return null;
     const sc = Math.min(196 / W, 140 / H);
     const fill = (s: DoorState) => (s === 'now' ? 'var(--px-door)' : s === 'done' ? 'var(--px-ok)' : '#c3cad6');
     const rects: ReactNode[] = [];
@@ -3471,9 +3423,17 @@ export function RoadmapFlow({
       for (const c of sboard.caps) rects.push(<rect key={`c${c.outcome.id}`} x={c.x * sc} y={(c.cy - (c.thin ? 6 : S.H / 2) + offY) * sc} width={S.CAPW * sc} height={(c.thin ? 12 : S.H) * sc} rx={1.5} fill="#d5dae3" />);
       if (!noVision) rects.push(<rect key="door" x={sboard.thX * sc} y={(sboard.thTop + offY) * sc} width={S.THW * sc} height={sboard.thH * sc} rx={2} fill="var(--px-rf-ink)" />);
     }
+    return rects;
+    // msCards, msDecs and msGrow read `free`, `flowBag` and `msDraft`
+  }, [view, layout, flow, free, sboard, model.milestones, model.milestoneById, contentSize.w, contentSize.h, contentSize.vx, contentSize.vh, offY, noVision, flowBag, msDraft]);
+  /** The minimap (components/RoadmapMinimap). It follows the scroll itself. */
+  const minimap = () => {
+    const W = contentSize.w;
+    const H = contentSize.h;
+    if (!minimapRects) return null;
     return (
-      <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={sc} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
-        {rects}
+      <RoadmapMinimap scrollRef={scrollRef} zoom={zoom} w={W} h={H} scale={Math.min(196 / W, 140 / H)} pinned={mmOn} watch={`${layout}-${sheetOpen}`}>
+        {minimapRects}
       </RoadmapMinimap>
     );
   };
@@ -3502,10 +3462,11 @@ export function RoadmapFlow({
       {o.note && <div className="px-cv-mi-note">{o.note}</div>}
     </div>
   );
-  const popWrap = (which: Pop, trigger: ReactNode, body: ReactNode, cls = '') => (
+  // (what is in a menu is only made while it is open: this whole view renders per frame of a drag)
+  const popWrap = (which: Pop, trigger: ReactNode, body: () => ReactNode, cls = '') => (
     <div className="px-cv-popwrap" ref={pop === which ? popRef : undefined}>
       {trigger}
-      {pop === which && <div className={`px-cv-pop${cls ? ` ${cls}` : ''}`}>{body}</div>}
+      {pop === which && <div className={`px-cv-pop${cls ? ` ${cls}` : ''}`}>{body()}</div>}
     </div>
   );
   const togglePop = (which: Pop) => setPop((p) => (p === which ? null : which));
@@ -3587,7 +3548,7 @@ export function RoadmapFlow({
             </span>
             {switcher && <Ic name="chevd" />}
           </button>,
-          switcher?.(() => setPop(null)),
+          () => switcher?.(() => setPop(null)),
           'px-cv-pop--switch',
         )}
         <span className="px-cv-pct" data-testid="rm-pct" title={tr('Tasks done across the roadmap')}>
@@ -3600,9 +3561,11 @@ export function RoadmapFlow({
             <button type="button" className="px-cv-ib" data-testid="rm-menu" aria-haspopup="menu" aria-expanded={pop === 'menu'} aria-label={`Options for ${roadmapName}`} title={tr('Roadmap options')} onClick={() => togglePop('menu')}>
               <Ic name="dots" />
             </button>,
-            <div className="px-cv-menu" role="menu">
-              {menu({ close: () => setPop(null), details: openRoadmap })}
-            </div>,
+            () => (
+              <div className="px-cv-menu" role="menu">
+                {menu({ close: () => setPop(null), details: openRoadmap })}
+              </div>
+            ),
           )}
       </div>
 
@@ -3677,6 +3640,7 @@ export function RoadmapFlow({
               <span>{flow.gaps.length}</span>
               <span className="px-sr-only">{flow.gaps.length === 1 ? 'warning' : 'warnings'}</span>
             </button>,
+            () => (
             <div id="rf-gaps-menu" className="px-cv-warnpop" role="dialog" aria-label={tr('Roadmap warnings')} data-testid="rf-gaps-menu">
               <div className="px-cv-warnpop-h">
                 <Warn size={14} />
@@ -3700,7 +3664,8 @@ export function RoadmapFlow({
                   <span className="px-cv-warnact">{g.kind === 'outcome' ? tr('Add a project') : 'Assign'}</span>
                 </button>
               ))}
-            </div>,
+            </div>
+            ),
             'px-cv-pop--end',
           )}
         {popWrap(
@@ -3708,6 +3673,7 @@ export function RoadmapFlow({
           <button type="button" className="px-cv-ib" data-testid="rf-display" aria-haspopup="menu" aria-expanded={pop === 'display'} aria-label="Display options" title="Display" onClick={() => togglePop('display')}>
             <Ic name="sliders" />
           </button>,
+          () => (
           <div className="px-cv-menu" role="menu">
             {menuItem({ id: 'rf-chain', icon: 'chain', label: 'Longest chain', pressed: chain, disabled: view !== 'flow', onClick: () => setChain(!chain), note: 'Light the chain that decides when it ends.' })}
             {menuItem({
@@ -3743,7 +3709,8 @@ export function RoadmapFlow({
             {layout === 'free' && view === 'flow' && menuItem({ id: 'rf-tidy', icon: 'grid', label: 'Tidy up', onClick: () => void tidyUp(), note: tr('Line it all up like Structured: a row per outcome, a column per phase.') })}
             <div className="px-cv-msep" />
             {menuItem({ id: 'rf-minimap', icon: 'minimap', label: 'Minimap', pressed: mmOn, disabled: view !== 'flow', onClick: () => setMmOn(!mmOn) })}
-          </div>,
+          </div>
+          ),
           'px-cv-pop--end',
         )}
         <button type="button" className="px-cv-ib" data-testid="rf-details" aria-pressed={sel.kind === 'roadmap'} aria-label={tr('Roadmap details')} title={tr('Roadmap details')} onClick={toggleRoadmap}>
@@ -4104,6 +4071,162 @@ function freeBoardSize(free: FreeLayout, drag: Drag | null, glass: readonly Box[
   const h = Math.max(640, bottom + 70);
   return { w: vx + F.VW + 24, h, vx, vh: h - 48 };
 }
+
+type TickIcon = 'lock' | 'check';
+
+interface BoardActions {
+  pressStructured: (e: ReactPointerEvent, id: string) => void;
+  pressFree: (e: ReactPointerEvent, id: string) => void;
+  port: (e: ReactPointerEvent, id: string, side: 'l' | 'r', kind: 'slink' | 'flink') => void;
+  /** A card picked with the keyboard (a pointer picks on release). */
+  pick: (id: string) => void;
+  arrow: (e: ReactKeyboardEvent, id: string) => void;
+  toggleOpen: (id: string) => void;
+}
+
+const cardLabel = (c: FlowCard) => `${c.title}, ${c.step === null ? 'any time' : `phase ${c.step}`}, ${c.meta}${c.critical ? ', critical path' : ''}`;
+
+/** A project picked for the milestone or decision whose details are open. */
+function MsTick({ icon }: { icon: TickIcon | null }) {
+  return icon === null ? null : (
+    <span className="px-rf-mstick" aria-hidden="true">
+      <Ic name={icon} />
+    </span>
+  );
+}
+
+/** What both boards' cards are given: plain values, so that one that looks the same is not drawn again (the board renders per frame of a drag). */
+interface BoardCardProps {
+  c: FlowCard;
+  cls: string;
+  ms: 'on' | 'can' | 'held' | null;
+  tick: TickIcon | null;
+  crit: boolean;
+  pressed: boolean;
+  board: RefObject<BoardActions>;
+}
+
+/**
+ * Same props, the card's own fields compared one by one: the flow is worked out again
+ * for each frame of a card opening, and hands every card a new object saying the same.
+ */
+function sameCard<P extends BoardCardProps>(a: P, b: P): boolean {
+  for (const k of Object.keys(b) as (keyof P)[]) if (k !== 'c' && !Object.is(a[k], b[k])) return false;
+  if (a.c === b.c) return true;
+  for (const k of Object.keys(b.c) as (keyof FlowCard)[]) if (!Object.is(a.c[k], b.c[k])) return false;
+  return Object.keys(a.c).length === Object.keys(b.c).length;
+}
+
+/** A project on the structured board, or the tick a finished one folds into. `open`: whether its insides show (null: it has none to show); `rows`: them, while they do. */
+const StructuredCard = memo(function StructuredCard({ c, cls, ms, tick, crit, pressed, warn, open, openT, rows, board }: BoardCardProps & { c: BoardCard; warn: boolean; open: boolean | null; openT: number; rows: ReactNode }) {
+  return (
+    <div
+      className={cls}
+      data-testid={`rf-card-${c.id}`}
+      data-glide={c.id}
+      data-h={c.h > S.H ? `${c.h}px` : ''}
+      data-trace={c.id}
+      data-state={c.state}
+      data-step={c.step ?? 'any'}
+      data-lane={c.lane}
+      data-ms={ms ?? undefined}
+      data-tick={c.tick || undefined}
+      title={c.tick ? c.title : undefined}
+      data-crit={crit ? (c.critical ? 'flag' : 'path') : undefined}
+      style={{ left: c.x, top: c.y, ...(c.h > S.H ? { height: c.h, ['--px-rf-rows-h' as string]: `${c.h - S.H}px` } : {}) }}
+    >
+      <MsTick icon={tick} />
+      <button
+        type="button"
+        className="px-rf-body"
+        aria-pressed={pressed}
+        aria-label={cardLabel(c)}
+        onPointerDown={(e) => board.current.pressStructured(e, c.id)}
+        onClick={(e) => {
+          if (e.detail === 0) board.current.pick(c.id); // keyboard; pointer picks on release
+        }}
+        onKeyDown={(e) => {
+          if (open !== null) board.current.arrow(e, c.id);
+        }}
+      >
+        {c.tick ? <Door state={c.state} pct={c.pct} size={B.TICK} /> : <CardFace c={c} warn={warn} />}
+      </button>
+      {open !== null && (
+        <button
+          type="button"
+          className="px-rf-open"
+          data-testid={`rf-open-${c.id}`}
+          aria-expanded={open}
+          aria-label={`Show ${insideOf(c)} in ${c.title}`}
+          onClick={() => board.current.toggleOpen(c.id)}
+        >
+          <Chevron t={openT} />
+        </button>
+      )}
+      {rows !== null && (
+        <div className="px-rf-rows" style={{ ['--px-rf-t' as string]: openT }}>
+          {rows}
+        </div>
+      )}
+      {/* (a tick has no room for its dots: the link tool, or unfolding it, links it) */}
+      {!c.tick && (
+        <>
+          <button type="button" className="px-rf-port px-rf-port--l" data-testid={`rf-port-l-${c.id}`} aria-label={`Drag onto what has to finish before ${c.title}`} onPointerDown={(e) => board.current.port(e, c.id, 'l', 'slink')} />
+          <button type="button" className="px-rf-port px-rf-port--r" data-testid={`rf-port-r-${c.id}`} aria-label={`Drag onto what waits on ${c.title}`} onPointerDown={(e) => board.current.port(e, c.id, 'r', 'slink')} />
+        </>
+      )}
+    </div>
+  );
+}, sameCard);
+
+/** A project on the free board, at (x, y). `edit`: its name being typed, in place of what it says. */
+const FreeCard = memo(function FreeCard({ c, x, y, cls, ms, tick, crit, pressed, deadEnd, edit, board }: BoardCardProps & { x: number; y: number; deadEnd: boolean; edit: ReactNode }) {
+  return (
+    <div
+      className={cls}
+      data-testid={`rf-fcard-${c.id}`}
+      data-glide={c.id}
+      data-outcome={c.outcomeId ?? ''}
+      data-ms={ms ?? undefined}
+      data-crit={crit ? (c.critical ? 'flag' : 'path') : undefined}
+      style={{ left: x, top: y }}
+    >
+      <MsTick icon={tick} />
+      {edit ?? (
+        <button
+          type="button"
+          className="px-rf-body"
+          aria-pressed={pressed}
+          aria-label={cardLabel(c)}
+          onPointerDown={(e) => board.current.pressFree(e, c.id)}
+          onClick={(e) => {
+            if (e.detail === 0) board.current.pick(c.id);
+          }}
+        >
+          <span className="px-rf-ftop">
+            <span className="px-rf-fstep" title="Phase in the order of work">{c.step ?? '·'}</span>
+            <span className="px-rf-ftitle">{c.title}</span>
+          </span>
+          <span className="px-rf-meta">
+            <Door state={c.state} pct={c.pct} />
+            <span>{c.meta}</span>
+            {deadEnd && (
+              <span className="px-rf-dead" title={tr('Doesn’t deliver an outcome or lead to one')}>
+                <Warn size={10} /> dead end
+              </span>
+            )}
+          </span>
+        </button>
+      )}
+      <button type="button" className="px-rf-handle px-rf-handle--l" data-testid={`rf-handle-l-${c.id}`} aria-label={`${tr('Add a project before ')}${c.title}, or drag to link`} onPointerDown={(e) => board.current.port(e, c.id, 'l', 'flink')}>
+        <Ic name="plus" />
+      </button>
+      <button type="button" className="px-rf-handle px-rf-handle--r" data-testid={`rf-handle-r-${c.id}`} aria-label={`${tr('Add a project after ')}${c.title}, or drag to link`} onPointerDown={(e) => board.current.port(e, c.id, 'r', 'flink')}>
+        <Ic name="plus" />
+      </button>
+    </div>
+  );
+}, sameCard);
 
 function CardFace({ c, warn }: { c: FlowCard; warn: boolean }) {
   return (
