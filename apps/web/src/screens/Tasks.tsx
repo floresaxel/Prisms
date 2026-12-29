@@ -106,7 +106,7 @@ function reopenDone(commands: PrismsCommands, taskId: string): void {
 
 /**
  * The frozen header's height, kept on the page as `--px-tasks-top-h`, so what else stays
- * put (a group's name in the margin) parks just under it — the capture bar wraps on narrow windows.
+ * put (the lights of All at once) parks just under it — the capture bar wraps on narrow windows.
  */
 function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null);

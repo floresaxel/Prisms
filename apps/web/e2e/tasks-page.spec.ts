@@ -140,6 +140,35 @@ test('an opened line and its panel are one piece, with steps under it or none', 
   }
 });
 
+test('names, tasks and their check-off circles scroll in one piece, in every view', async ({ page }) => {
+  const id = await setUp(page);
+  await page.setViewportSize({ width: 1440, height: 420 }); // short, so that every view has something to scroll
+  await page.getByTestId(`tasks-more-${id.p1}`).click();
+  for (const view of ['byproject', 'bystatus', 'bydate']) {
+    await page.getByTestId(`tasks-tab-${view}`).click();
+    await expect(page.getByTestId(`tasks-tab-${view}`)).toHaveAttribute('aria-selected', 'true');
+    await settled(page);
+    // how far each group's name, each line and each circle went when the page was scrolled
+    const moved = await page.locator('.px-content').evaluate((box) => {
+      const parts = [...box.querySelectorAll('.px-tl-gt, .px-tl-line, .px-tl-line .px-ckb')];
+      const tops = () => parts.map((el) => el.getBoundingClientRect().top);
+      box.scrollTop = 0;
+      const before = tops();
+      return [60, 140, box.scrollHeight].map((to) => {
+        box.scrollTop = to;
+        const now = tops();
+        return { by: box.scrollTop, names: parts.filter((el) => el.matches('.px-tl-gt')).length, circles: parts.filter((el) => el.matches('.px-ckb')).length, off: Math.max(...now.map((y, i) => Math.abs(before[i]! - y - box.scrollTop))) };
+      });
+    });
+    for (const m of moved) {
+      expect(m.by, view).toBeGreaterThan(50);
+      expect(m.names, view).toBeGreaterThan(0);
+      expect(m.circles, view).toBeGreaterThan(0);
+      expect(m.off, view).toBeLessThan(0.5);
+    }
+  }
+});
+
 test('Date draws the days beside each task: press one, drag the mark, drag it off, ask for a later one', async ({ page }) => {
   const id = await setUp(page);
   await page.getByTestId('tasks-tab-bydate').click();
