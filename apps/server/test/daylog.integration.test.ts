@@ -20,7 +20,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { DEMO_USER_ID, loadRootEnv, runMigrations, seedDemoUser } from '@prisms/db';
+import { DEMO_USER_ID, loadRootEnv, seedDemoUser } from '@prisms/db';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,6 +28,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDispatcher, type Dispatcher, type UploadResponse } from '../src/dispatcher';
 import { runJournalExport, type JournalExportEntry } from '../src/jobs/journal-export';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -36,7 +37,7 @@ const ZWJ = '👨‍👩‍👧‍👦';
 const hlcOf = (n: number, device = 'deva') => `${n.toString(16).padStart(12, '0')}-0000-${device}`;
 
 describe.skipIf(!adminUrl)('V2 journal day log — settings + export', () => {
-  const dbName = `prisms_v2_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let db: PostgresJsDatabase;
@@ -98,11 +99,8 @@ describe.skipIf(!adminUrl)('V2 journal day log — settings + export', () => {
   }
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('v2');
+    url = testDb.url;
     sql = postgres(url, { max: 4, onnotice: () => undefined });
     db = drizzle(sql);
     dispatcher = createDispatcher(db, createRateLimiter({ limit: 100_000, windowMs: 60_000 }), {
@@ -112,9 +110,7 @@ describe.skipIf(!adminUrl)('V2 journal day log — settings + export', () => {
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('settings.update {journal_day_log} round-trips through LWW and PERSISTS', async () => {

@@ -44,26 +44,29 @@ export function buildEdgeIndex(rows: Iterable<Edge>): EdgeIndex {
     if (inc) inc.push(edge);
     else incoming.set(edge.successor_id, [edge]);
   }
-  for (const list of outgoing.values()) list.sort(compareById);
-  for (const list of incoming.values()) list.sort(compareById);
+  for (const list of outgoing.values()) if (list.length > 1) list.sort(compareById);
+  for (const list of incoming.values()) if (list.length > 1) list.sort(compareById);
   return { byId, outgoing, incoming };
 }
 
+/** What a lookup with nothing in it answers: one array for every miss, never written to. */
+const NONE: readonly Edge[] = Object.freeze([]) as readonly Edge[];
+
 export function outgoingEdges(index: EdgeIndex, nodeId: Uuid): readonly Edge[] {
-  return index.outgoing.get(nodeId) ?? [];
+  return index.outgoing.get(nodeId) ?? NONE;
 }
 
 export function incomingEdges(index: EdgeIndex, nodeId: Uuid): readonly Edge[] {
-  return index.incoming.get(nodeId) ?? [];
+  return index.incoming.get(nodeId) ?? NONE;
 }
 
 /** BFS over successor direction. */
 export function isReachable(index: EdgeIndex, fromId: Uuid, toId: Uuid): boolean {
   if (fromId === toId) return true;
   const seen = new Set<Uuid>([fromId]);
+  // breadth first: the queue grows while it is read through
   const queue: Uuid[] = [fromId];
-  while (queue.length > 0) {
-    const current = queue.shift() as Uuid;
+  for (const current of queue) {
     for (const edge of outgoingEdges(index, current)) {
       const next = edge.successor_id;
       if (next === toId) return true;
@@ -161,9 +164,9 @@ export function topologicalOrder(
   const ready: Uuid[] = [...inSet].filter((id) => inDegree.get(id) === 0);
   ready.sort();
   const order: Uuid[] = [];
-  while (ready.length > 0) {
-    // smallest id first — `ready` is kept sorted ascending
-    const current = ready.shift() as Uuid;
+  // smallest id first — `ready` is kept sorted ascending from `head` on
+  for (let head = 0; head < ready.length; head += 1) {
+    const current = ready[head]!;
     order.push(current);
     for (const edge of outgoingEdges(index, current)) {
       const next = edge.successor_id;
@@ -171,17 +174,18 @@ export function topologicalOrder(
       const remaining = (inDegree.get(next) as number) - 1;
       inDegree.set(next, remaining);
       if (remaining === 0) {
-        // insert keeping ascending order (sets are small; clarity over heaps)
+        // insert keeping what is left ascending (sets are small; clarity over heaps)
         let at = ready.length;
-        while (at > 0 && (ready[at - 1] as Uuid) > next) at -= 1;
+        while (at > head + 1 && ready[at - 1]! > next) at -= 1;
         ready.splice(at, 0, next);
       }
     }
   }
   if (order.length !== inSet.size) {
+    const placed = new Set(order);
     return err(
       domainError('E_CYCLE', 'dependency graph contains a cycle', {
-        unresolved: [...inSet].filter((id) => !order.includes(id)).sort(),
+        unresolved: [...inSet].filter((id) => !placed.has(id)).sort(),
       }),
     );
   }

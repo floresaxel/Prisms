@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, type IsoDate } from '@prisms/core';
 import { Ic, useCommands, useNodeTree, type CommandContext } from '@prisms/ui';
 
+import { dateText } from '../date-text';
 import { CADENCE_SHORT, CADENCES, cadenceOf, hm, isDailyMode, minutesBetween, modeOf, PERIOD_NOUN, PERIOD_THIS, quotaTargetsOf, rateBetween, ratio, rruleFor, type Cadence, type PeriodMark } from '../habit-board';
 import { LevelEditor } from './HabitComposer';
 import { byClock, cadText, ClockButton, skillOf, type HabitClock } from './HabitCard';
@@ -153,7 +154,7 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
           {ps.map((p) => (
             <div key={p.start} title={`${p.start} · ${hm(p.minutes)}`}>
               <i className={p.met ? 'px-hb-bars-ok' : undefined} style={{ height: Math.max(3, (p.minutes / top) * 56) }} />
-              <span>{isDailyMode(e.mode) ? new Date(`${p.start}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'narrow', timeZone: 'UTC' }) : `${Number(p.start.slice(8, 10))}/${Number(p.start.slice(5, 7))}`}</span>
+              <span>{isDailyMode(e.mode) ? dateText(new Date(`${p.start}T12:00:00Z`), undefined, { weekday: 'narrow', timeZone: 'UTC' }) : `${Number(p.start.slice(8, 10))}/${Number(p.start.slice(5, 7))}`}</span>
             </div>
           ))}
           <div className="px-hb-bars-goal" style={{ bottom: 18 + (e.quota / top) * 56 }}><span>goal {hm(e.quota)}</span></div>

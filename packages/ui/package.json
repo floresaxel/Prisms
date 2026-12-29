@@ -13,7 +13,7 @@
     "./theme.css": "./src/theme.css"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

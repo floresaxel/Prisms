@@ -9,6 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { isNotNull, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import { external_facts, user_settings } from '@prisms/db';
@@ -82,7 +83,20 @@ export async function runWeatherPoll(
   const now = new Date(clock.now()).toISOString();
   const rows = await db
     .select({ user_id: user_settings.user_id, weather_location: user_settings.weather_location })
-    .from(user_settings);
+    .from(user_settings)
+    .where(isNotNull(user_settings.weather_location));
+
+  // Users in the same place share one request; if it fails, it fails for each of them.
+  const asked = new Map<string, Promise<DailyForecast[]>>();
+  const forecastFor: ForecastFetcher = (lat, lon) => {
+    const place = `${lat},${lon}`;
+    let forecast = asked.get(place);
+    if (forecast === undefined) {
+      forecast = (async () => fetchForecast(lat, lon))();
+      asked.set(place, forecast);
+    }
+    return forecast;
+  };
 
   let users = 0;
   let facts = 0;
@@ -95,7 +109,7 @@ export async function runWeatherPoll(
     // party — a timeout, a rate-limit or one malformed response used to abort
     // the whole cycle, so every user after this one silently got no forecast.
     try {
-      facts += await pollOneUser(db, row.user_id, loc, now, fetchForecast);
+      facts += await pollOneUser(db, row.user_id, loc, now, forecastFor);
     } catch (error) {
       failed += 1;
       console.error(
@@ -121,25 +135,22 @@ async function pollOneUser(
 ): Promise<number> {
   const slug = locationSlug(loc.label ?? 'location');
   const forecast = await fetchForecast(loc.lat, loc.lon);
-  let facts = 0;
-  for (const day of forecast) {
-    const payload = { high_c: day.high_c, low_c: day.low_c, precip_prob: day.precip_prob, wind_kph: day.wind_kph };
+  // by key, so a day given twice keeps its last forecast (one statement cannot write a row twice)
+  const byKey = new Map(
+    forecast.map((day) => {
+      const key = `${slug}/${day.date}`;
+      const payload = { high_c: day.high_c, low_c: day.low_c, precip_prob: day.precip_prob, wind_kph: day.wind_kph };
+      return [key, { id: randomUUID(), user_id: userId, kind: WEATHER_KIND, key, payload, computed_at: now, updated_at: now }];
+    }),
+  );
+  if (byKey.size > 0) {
     await db
       .insert(external_facts)
-      .values({
-        id: randomUUID(),
-        user_id: userId,
-        kind: WEATHER_KIND,
-        key: `${slug}/${day.date}`,
-        payload,
-        computed_at: now,
-        updated_at: now,
-      })
+      .values([...byKey.values()])
       .onConflictDoUpdate({
         target: [external_facts.user_id, external_facts.kind, external_facts.key],
-        set: { payload, computed_at: now, updated_at: now, deleted_at: null },
+        set: { payload: sql`excluded.payload`, computed_at: now, updated_at: now, deleted_at: null },
       });
-    facts += 1;
   }
-  return facts;
+  return forecast.length;
 }

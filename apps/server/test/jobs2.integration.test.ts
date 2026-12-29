@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { DEMO_USER_ID, loadRootEnv, runMigrations, seedDemoUser } from '@prisms/db';
+import { DEMO_USER_ID, loadRootEnv, seedDemoUser } from '@prisms/db';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +25,7 @@ import { runPastdueScan, PAST_DUE_RESCHEDULE, type PastDueNotification } from '.
 import { runLayoutPrecompute } from '../src/jobs/layout-precompute';
 import { runNotifyDispatch } from '../src/jobs/notify-dispatch';
 import type { PushAdapter, PushNotification, PushTarget } from '../src/jobs/push';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -42,7 +43,7 @@ const cmd = (name: string, payload: unknown, id = randomUUID()) => ({
 });
 
 describe.skipIf(!adminUrl)('S14 jobs — scheduling & notify', () => {
-  const dbName = `prisms_s14_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let db: PostgresJsDatabase;
@@ -73,11 +74,8 @@ describe.skipIf(!adminUrl)('S14 jobs — scheduling & notify', () => {
   }
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('s14');
+    url = testDb.url;
     sql = postgres(url, { max: 6, onnotice: () => undefined });
     db = drizzle(sql);
     dispatcher = createDispatcher(db, createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
@@ -85,9 +83,7 @@ describe.skipIf(!adminUrl)('S14 jobs — scheduling & notify', () => {
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('schedule.optimize emits only diffs vs the committed plan (DoD)', async () => {

@@ -23,6 +23,7 @@ import {
   bucketDate,
   initialSortOrder,
   isImplicitDefaultRoadmap,
+  isoToEpochMillis,
   MAX_OPEN_TIMERS,
   sortOrderBetween,
   type Instant,
@@ -188,9 +189,15 @@ function ProgressCell({ id, progress, finished = false }: { id: string; progress
  * second clock (the list's own progress moves once a minute, and reads nothing
  * of a session started since its last tick).
  */
-function RunProgressCell({ id, now, fallback }: { id: string; now: Instant; fallback: ProgressValue }) {
-  const live = useTaskProgress(id, now);
+function RunProgressCell({ id, fallback }: { id: string; fallback: ProgressValue }) {
+  const live = useTaskProgress(id, useSecondClock());
   return <ProgressCell id={id} progress={live ?? fallback} />;
+}
+
+/** One running timer's elapsed time: on its own, so only it renders each second. */
+function RunClock({ startedAt }: { startedAt: string }) {
+  const now = useSecondClock();
+  return <div className="px-run-clock">{formatElapsed(Math.max(0, now - isoToEpochMillis(startedAt)))}</div>;
 }
 
 /**
@@ -225,9 +232,10 @@ function StatWait() {
  * ends, and the time left (negative and red once it has run over). Clock back in
  * ends it and restarts those tasks; End break ends it and leaves them stopped.
  */
-function BreakCard({ now }: { now: number }) {
+function BreakCard() {
   const { activeBreak, resumeFromBreak, endBreak } = useTimers();
   const clockFormat = useClockFormatPref();
+  const now = useSecondClock(activeBreak !== null);
   if (!activeBreak) return null;
   const left = breakRemainingMs(activeBreak, now);
   const over = left <= -1000;
@@ -465,10 +473,9 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // "Available now" shows this many rows and scrolls for the rest: 10 in a
   // maximised window, proportionally fewer as it shrinks, never under 3.
   const availableRows = useVisibleRows();
-  // Two clocks: `now` (1 s, shared with the topbar timer so both counters tick
-  // together) drives the live run-banner elapsed; `nowMin` (60 s) drives the
-  // heavier status/agenda/habit reads so they don't recompute per second.
-  const now = useSecondClock();
+  // The screen itself moves once a minute (`nowMin`: status, agenda, habits). What
+  // counts seconds (RunClock, RunProgressCell, BreakCard) reads the second clock on
+  // its own, shared with the topbar timer so every counter ticks together.
   const clockFormat = useClockFormatPref();
   const [nowMin, setNowMin] = useState<Instant>(asEpochMillis(Date.now()));
   useEffect(() => {
@@ -489,7 +496,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   const detail = useTaskDetail();
   const hydrated = useIsHydrated();
   // split focus: up to MAX_OPEN_TIMERS run at once; each gets its own card below
-  const { timers: runningTimers, splitWays } = useRunningTimers(now);
+  const { timers: runningTimers, splitWays } = useRunningTimers(nowMin);
   const running = runningTimers.at(-1) ?? null; // the latest — "Why this matters" follows it
   const timersApi = useTimers();
   const atLimit = runningTimers.length >= MAX_OPEN_TIMERS;
@@ -810,7 +817,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           <div ref={bannerListRef} data-banner-list>
             {onBreak && (
               <div className="px-day-banner">
-                <BreakCard now={now} />
+                <BreakCard />
               </div>
             )}
           </div>
@@ -841,8 +848,8 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
                         </div>
                       </div>
                       {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
-                      {item && <RunProgressCell id={item.task.id} now={now} fallback={item.progress} />}
-                      <div className="px-run-clock">{formatElapsed(t.elapsedMs)}</div>
+                      {item && <RunProgressCell id={item.task.id} fallback={item.progress} />}
+                      <RunClock startedAt={t.entry.started_at} />
                       <button
                         className="px-btn px-btn--sm px-run-stop"
                         data-testid={`run-clock-out-${t.entry.task_id}`}

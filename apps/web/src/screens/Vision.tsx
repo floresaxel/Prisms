@@ -144,6 +144,8 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
         .sort((a, b) => cmp(a.sort_order, b.sort_order) || cmp(a.id, b.id)),
     [tree],
   );
+  /** What each vision holds, kept between renders (the detail card builds on it). */
+  const countsById = useMemo(() => new Map(visions.map((v) => [v.id, countsFor(tree, v.id)])), [tree, visions]);
 
   // The Personal vision comes with the account, so it takes none of the MAX_VISIONS.
   const counted = visions.filter((v) => !isPersonalVision(v)).length;
@@ -295,7 +297,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
         <div className="px-mgr-list" data-testid="vis-list">
           {visions.map((v, i) => {
             const color = visionColorOf(v);
-            const counts = countsFor(tree, v.id);
+            const counts = countsById.get(v.id)!;
             const horizon = formatHorizon(readVisionHorizon(v.attributes));
             return (
               <div
@@ -351,7 +353,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
             edges={edges}
             vision={active}
             pentagons={pentagons.get(active.id)}
-            counts={countsFor(tree, active.id)}
+            counts={countsById.get(active.id) ?? countsFor(tree, active.id)}
             commands={commands}
             onNavigate={onNavigate}
           />
@@ -610,6 +612,7 @@ function VisionDetail({
 
       {/* Where the work under this vision sits. */}
       <VisionShape
+        shape={shape}
         tree={tree}
         visionId={vision.id}
         color={solid(color)}

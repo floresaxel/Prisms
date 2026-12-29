@@ -34,6 +34,7 @@ import type {
   TimeEntry,
 } from '../domain/entities';
 import type { IsoDate } from '../domain/primitives';
+import type { TreeIndex } from '../graph/tree';
 import { allDayDates } from '../time/all-day';
 import { bucketDate } from '../time/bucket';
 import { monthStart, quarterStart, weekStart, yearStart } from '../time/dates';
@@ -62,6 +63,8 @@ export interface StreakInputs {
   completions: readonly HabitCompletion[];
   /** Needed for perfect_planned; harmless otherwise. */
   nodes?: readonly Node[];
+  /** The index of the same `nodes`, when the caller has it (saves building one per quota habit). */
+  tree?: TreeIndex;
   schedule_blocks?: readonly ScheduleBlock[];
   time_entries?: readonly TimeEntry[];
   /** Phase 4b: habit-scoped confirmable tags feed perfect_planned (see collectDayFacts). */
@@ -101,6 +104,29 @@ interface DayFacts {
   violatedDays: ReadonlySet<IsoDate>;
 }
 
+/** Answers "did any of these entries run during [start, end)?" (a running one has no end yet). */
+function sessionFinder(entries: readonly TimeEntry[]): (startMs: number, endMs: number) => boolean {
+  const spans = entries.map((entry) => ({
+    start: isoToEpochMillis(entry.started_at) as number,
+    end: entry.ended_at === null ? Infinity : isoToEpochMillis(entry.ended_at),
+  }));
+  spans.sort((a, b) => a.start - b.start);
+  // the latest end among the first i + 1 to start
+  const latestEnd: number[] = [];
+  for (const { end } of spans) latestEnd.push(Math.max(end, latestEnd[latestEnd.length - 1] ?? -Infinity));
+  return (startMs, endMs) => {
+    // how many had started before `endMs`
+    let lo = 0;
+    let hi = spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid]!.start < endMs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 && latestEnd[lo - 1]! > startMs;
+  };
+}
+
 function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
   const completed = new Set<IsoDate>();
   for (const completion of inputs.completions) {
@@ -138,6 +164,7 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
       if (a.deleted_at === null) answerByPlacement.set(a.placement_id, a.value);
     }
 
+    const finders = new Map<string, (startMs: number, endMs: number) => boolean>();
     for (const block of inputs.schedule_blocks ?? []) {
       if (block.deleted_at !== null || block.status !== 'committed') continue;
       if (block.task_id === null || !tasks.has(block.task_id)) continue;
@@ -148,12 +175,9 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
         ? allDayDates(blockStart, blockEnd, inputs.settings.timezone).at(-1)!
         : bucketDate(blockStart, inputs.settings.day_reset_hour, inputs.settings.timezone);
       if (day >= today) continue; // pending until the day has passed
-      const hasSession = (entriesByTask.get(block.task_id) ?? []).some((entry) => {
-        const start = isoToEpochMillis(entry.started_at);
-        const end = entry.ended_at === null ? Infinity : isoToEpochMillis(entry.ended_at);
-        return start < blockEnd && end > blockStart;
-      });
-      if (!hasSession) violatedDays.add(day);
+      let hasSession = finders.get(block.task_id);
+      if (!hasSession) finders.set(block.task_id, (hasSession = sessionFinder(entriesByTask.get(block.task_id) ?? [])));
+      if (!hasSession(blockStart, blockEnd)) violatedDays.add(day);
       // habit-scoped tags on this past block must be answered 'yes'
       for (const placementId of placementsByBlock.get(block.id) ?? []) {
         if (answerByPlacement.get(placementId) !== 'yes') violatedDays.add(day);
@@ -248,7 +272,7 @@ function computeStreak(inputs: StreakInputs, today: IsoDate): StreakValue {
 export function canonicalStreak(inputs: StreakInputs, now: Instant): StreakValue {
   // A time-quota habit is met by clocked time, not check-offs (aggregates/quota.ts).
   if (isQuotaHabit(inputs.habit)) {
-    return quotaStreak(inputs.habit, inputs.nodes ?? [], inputs.time_entries ?? [], inputs.settings, now);
+    return quotaStreak(inputs.habit, inputs.nodes ?? [], inputs.time_entries ?? [], inputs.settings, now, inputs.tree);
   }
   const today = bucketDate(now, inputs.settings.day_reset_hour, inputs.settings.timezone);
   return computeStreak(inputs, today);

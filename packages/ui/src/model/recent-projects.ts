@@ -11,7 +11,8 @@
 import { useMemo } from 'react';
 
 import { ancestorsOf, type TreeIndex } from '@prisms/core';
-import { useNodeTree, usePrismsData, usePromoteTargets, type PromoteTarget } from '../index';
+import { useCoreData, useNodeTree, usePromoteTargets, type PromoteTarget } from '../index';
+import { sharedMemo } from '../shared-memo';
 
 /** What a time-entry row needs to carry here (a synced row has more). */
 export interface ClockInLike {
@@ -36,10 +37,13 @@ export function lastClockInByTask(entries: readonly ClockInLike[]): Map<string, 
   return last;
 }
 
+/** One pass over the sessions, however many cards and lists ask (each habit card does). */
+const lastClockInsOf = sharedMemo(lastClockInByTask);
+
 /** When each project / milestone was last clocked into, as epoch ms. */
 export function lastClockInByTarget(tree: TreeIndex, entries: readonly ClockInLike[]): Map<string, number> {
   const last = new Map<string, number>();
-  for (const [taskId, at] of lastClockInByTask(entries)) {
+  for (const [taskId, at] of lastClockInsOf(entries)) {
     for (const a of ancestorsOf(tree, taskId)) {
       if (a.node_type !== 'project' && a.node_type !== 'milestone') continue;
       if (at > (last.get(a.id) ?? -Infinity)) last.set(a.id, at);
@@ -50,8 +54,8 @@ export function lastClockInByTarget(tree: TreeIndex, entries: readonly ClockInLi
 
 /** Each task's last clock-in, live (for My Day › Started). */
 export function useLastClockInByTask(): Map<string, number> {
-  const entries = usePrismsData().rows.time_entries as unknown as readonly ClockInLike[];
-  return useMemo(() => lastClockInByTask(entries), [entries]);
+  const entries = useCoreData().rows.time_entries as unknown as readonly ClockInLike[];
+  return useMemo(() => lastClockInsOf(entries), [entries]);
 }
 
 /**
@@ -74,6 +78,7 @@ export function byLastClockIn(targets: readonly PromoteTarget[], tree: TreeIndex
 export function useCaptureTargets(): PromoteTarget[] {
   const targets = usePromoteTargets();
   const tree = useNodeTree();
-  const entries = usePrismsData().rows.time_entries as unknown as readonly ClockInLike[];
-  return useMemo(() => byLastClockIn(targets, tree, entries), [targets, tree, entries]);
+  const entries = useCoreData().rows.time_entries as unknown as readonly ClockInLike[];
+  return useMemo(() => captureTargetsOf(targets, tree, entries), [targets, tree, entries]);
 }
+const captureTargetsOf = sharedMemo(byLastClockIn);

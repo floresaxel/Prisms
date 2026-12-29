@@ -10,6 +10,7 @@ import { formatDayLogDuration, type Instant, type IsoDate, type TreeIndex } from
 import { useLoggedTimeByDay } from '@prisms/ui';
 
 import { ProjectDot, projectVisionHex } from './ProjectDot';
+import { dateText } from '../date-text';
 import { tr } from '../terms';
 
 const DAYS_SHOWN = 7;
@@ -23,7 +24,7 @@ function lastDays(today: IsoDate, count: number): IsoDate[] {
 function dayLabel(date: IsoDate, today: IsoDate): string {
   if (date === today) return 'Today';
   if (date === lastDays(today, 2)[1]) return 'Yesterday';
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return dateText(new Date(`${date}T12:00:00Z`), undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 function projectTitle(tree: TreeIndex, id: string | null): string {

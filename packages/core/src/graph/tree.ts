@@ -18,7 +18,10 @@ import type { Uuid } from '../domain/primitives';
 export interface TreeIndex {
   /** Live nodes by id. */
   readonly byId: ReadonlyMap<Uuid, Node>;
-  /** Live children by parent id (null = roots), sorted by (sort_order, id). */
+  /**
+   * Live children by parent id (null = roots), sorted by (sort_order, id). A node
+   * is in exactly one list, its parent's, exactly once: the walks below rely on it.
+   */
   readonly childrenByParent: ReadonlyMap<Uuid | null, readonly Node[]>;
 }
 
@@ -44,7 +47,7 @@ export function buildTreeIndex(rows: Iterable<Node>): TreeIndex {
     }
   }
   for (const siblings of childrenByParent.values()) {
-    siblings.sort(compareSiblings);
+    if (siblings.length > 1) siblings.sort(compareSiblings);
   }
   return { byId, childrenByParent };
 }
@@ -53,13 +56,19 @@ export function getNode(index: TreeIndex, id: Uuid): Node | undefined {
   return index.byId.get(id);
 }
 
+/** What a lookup with nothing in it answers: one array for every miss, never written to. */
+const NONE: readonly Node[] = Object.freeze([]) as readonly Node[];
+
 /** Live children of a parent (null = root nodes), in sibling order. */
 export function childrenOf(
   index: TreeIndex,
   parentId: Uuid | null,
 ): readonly Node[] {
-  return index.childrenByParent.get(parentId) ?? [];
+  return index.childrenByParent.get(parentId) ?? NONE;
 }
+
+/** Past this many ancestors (real trees have four) a chain is checked for a loop with a Set. */
+const SHORT_CHAIN = 16;
 
 /**
  * Ancestors nearest-first (parent, grandparent, …). Excludes the node
@@ -67,17 +76,69 @@ export function childrenOf(
  */
 export function ancestorsOf(index: TreeIndex, id: Uuid): Node[] {
   const ancestors: Node[] = [];
-  const seen = new Set<Uuid>([id]);
-  let current = index.byId.get(id);
+  const start = index.byId.get(id);
+  let current = start;
+  let seen: Set<Node> | null = null;
   while (current !== undefined && current.parent_id !== null) {
-    if (seen.has(current.parent_id)) break;
     const parent = index.byId.get(current.parent_id);
-    if (parent === undefined) break;
+    if (parent === undefined || parent === start) break;
+    if (seen !== null) {
+      if (seen.has(parent)) break;
+      seen.add(parent);
+    } else {
+      if (ancestors.includes(parent)) break;
+      if (ancestors.length === SHORT_CHAIN) seen = new Set(ancestors).add(parent);
+    }
     ancestors.push(parent);
-    seen.add(parent.id);
     current = parent;
   }
   return ancestors;
+}
+
+/**
+ * The nearest ancestor of `id` (itself left out) that `accept` takes: the same as
+ * `ancestorsOf(index, id).find(accept)`, without making the list. `accept` may be
+ * asked about a node twice when the chain is a corrupt loop, so it must be pure.
+ */
+export function findAncestor(
+  index: TreeIndex,
+  id: Uuid,
+  accept: (node: Node) => boolean,
+): Node | undefined {
+  const start = index.byId.get(id);
+  let current = start;
+  // a loop that does not come back to `start` is left after as many steps as there are nodes
+  for (let steps = index.byId.size; current !== undefined && current.parent_id !== null && steps > 0; steps -= 1) {
+    const parent = index.byId.get(current.parent_id);
+    if (parent === undefined || parent === start) return undefined;
+    if (accept(parent)) return parent;
+    current = parent;
+  }
+  return undefined;
+}
+
+/**
+ * Everything below `rootId` in depth-first pre-order, appended to `out`. Each node
+ * hangs under one parent, so only the root itself can come round again (when it
+ * sits in a corrupt parent loop).
+ */
+function collectBelow(index: TreeIndex, rootId: Uuid, out: Node[]): Node[] {
+  const stack: Node[] = [];
+  const push = (parentId: Uuid) => {
+    const children = index.childrenByParent.get(parentId);
+    if (children === undefined) return;
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      const child = children[i]!;
+      if (child.id !== rootId) stack.push(child);
+    }
+  };
+  push(rootId);
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    out.push(node);
+    push(node.id);
+  }
+  return out;
 }
 
 /**
@@ -86,24 +147,10 @@ export function ancestorsOf(index: TreeIndex, id: Uuid): Node[] {
  */
 export function subtreeOf(index: TreeIndex, rootId: Uuid): Node[] {
   const root = index.byId.get(rootId);
-  if (root === undefined) return [];
-  const out: Node[] = [];
-  const seen = new Set<Uuid>();
-  const stack: Node[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop() as Node;
-    if (seen.has(node.id)) continue;
-    seen.add(node.id);
-    out.push(node);
-    const children = childrenOf(index, node.id);
-    for (let i = children.length - 1; i >= 0; i -= 1) {
-      stack.push(children[i] as Node);
-    }
-  }
-  return out;
+  return root === undefined ? [] : collectBelow(index, rootId, [root]);
 }
 
 /** `subtreeOf` minus the root itself. */
 export function descendantsOf(index: TreeIndex, rootId: Uuid): Node[] {
-  return subtreeOf(index, rootId).slice(1);
+  return index.byId.has(rootId) ? collectBelow(index, rootId, []) : [];
 }

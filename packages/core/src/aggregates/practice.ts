@@ -9,8 +9,7 @@
 import type { Habit, Node, TimeEntry } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
 
-import { splitConcurrent } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import { effectiveSpanMinutes, spansByTask, splitEntrySpans } from '../merge/split-focus';
 
 export interface PracticeValue {
   minutes: number;
@@ -48,14 +47,8 @@ export function canonicalPractice(
 ): PracticeValue {
   const tasks = habitTaskIds(habit, nodes);
   // split focus: a practice task shares the time it overlapped other timers
-  const byTask = new Map<Uuid, TimeEntry[]>();
-  for (const entry of splitConcurrent(entries)) {
-    if (!tasks.has(entry.task_id)) continue;
-    const list = byTask.get(entry.task_id);
-    if (list === undefined) byTask.set(entry.task_id, [entry]);
-    else list.push(entry);
-  }
+  const own = tasks.size === 0 ? [] : splitEntrySpans(entries).filter((s) => tasks.has(s.entry.task_id));
   let minutes = 0;
-  for (const list of byTask.values()) minutes += mergeTimeEntries(list).effectiveMinutes;
+  for (const spans of spansByTask(own).values()) minutes += effectiveSpanMinutes(spans);
   return withDerived(minutes, habit);
 }

@@ -29,8 +29,9 @@
 import type { BlockerRule, Edge, ExternalFact, Node, ScheduleBlock, Sprint, SprintMembership, TimeEntry } from '../domain/entities';
 import { SYNC_ROW_DEFAULTS } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
-import { compareSiblings, descendantsOf, type TreeIndex } from '../graph/tree';
+import { compareSiblings, descendantsOf, findAncestor, type TreeIndex } from '../graph/tree';
 import { outgoingEdges, type EdgeIndex } from '../graph/dag';
+import { trackRevision } from '../graph/revision';
 import { bucketDate } from '../time/bucket';
 import { isoToEpochMillis, type Instant } from '../time/instant';
 
@@ -76,8 +77,7 @@ const looseJson = (v: unknown): Record<string, unknown> => {
  * keys PRESENT in the effect are coerced — partial overlay patches leave the
  * row's existing values (or `SYNC_ROW_DEFAULTS`) intact.
  */
-function syncNodeFields(f: Readonly<Record<string, unknown>>): Partial<Node> {
-  const out: Record<string, unknown> = {};
+function syncNodeFields(f: Readonly<Record<string, unknown>>, out: Record<string, unknown> = {}): Partial<Node> {
   if (f['hlc'] != null) out['hlc'] = String(f['hlc']);
   if (f['schema_version'] != null) out['schema_version'] = Number(f['schema_version']);
   if ('created_by_command_id' in f) out['created_by_command_id'] = str(f['created_by_command_id']);
@@ -164,6 +164,14 @@ export class StatusIndex {
   // `statusByNode`. Default true keeps the standalone incremental-status behaviour.
   private readonly trackStatus: boolean;
 
+  // When false (view-only mode only), `apply` keeps the maps up to date and does
+  // not work out which tasks an effect reaches: `recomputed` comes back empty.
+  private readonly reportTouched: boolean;
+  // Answers kept about this index (roadmap gates, project phases) hold only until
+  // it is next patched: every change they depend on counts here (graph/revision.ts).
+  private readonly factsRevision = trackRevision(this.nodes);
+  private readonly edgesRevision = trackRevision(this.outgoing);
+
   private readonly statusByNode = new Map<Uuid, TaskStatus>();
   private readonly tree: TreeIndex;
   private readonly edgeIndex: EdgeIndex;
@@ -173,10 +181,11 @@ export class StatusIndex {
     rows: FactRows,
     now: Instant,
     settings?: { day_reset_hour?: number; timezone?: string },
-    options?: { trackStatus?: boolean },
+    options?: { trackStatus?: boolean; reportTouched?: boolean },
   ) {
     this.now = now;
     this.trackStatus = options?.trackStatus ?? true;
+    this.reportTouched = this.trackStatus || (options?.reportTouched ?? true);
     this.dayResetHour = settings?.day_reset_hour ?? rows.user_settings?.day_reset_hour ?? DEFAULT_DAY_RESET_HOUR;
     this.timezone = settings?.timezone ?? rows.user_settings?.timezone ?? DEFAULT_TIMEZONE;
 
@@ -201,8 +210,11 @@ export class StatusIndex {
       },
       inActiveSprint: (nodeId, at) => this.inActiveSprint(nodeId, at),
       enabledBlockerRules: () => this.enabledBlockers,
-      weatherFact: (key) => this.weatherByKey.get(key) ?? this.weatherBySegment.get(key),
-      today: (at) => bucketDate(at, this.dayResetHour, this.timezone),
+      weatherFact: (key) => {
+        if (this.weatherStale) this.refreshWeather();
+        return this.weatherByKey.get(key) ?? this.weatherBySegment.get(key);
+      },
+      today: (at) => this.today(at),
     };
 
     this.build(rows);
@@ -226,7 +238,8 @@ export class StatusIndex {
   // --- initial full build ----------------------------------------------------
 
   private build(rows: FactRows): void {
-    for (const n of rows.nodes) if (n.deleted_at === null) this.addNode(n);
+    // (a copy: the caller may go on changing its own rows, and tells of it through `apply`)
+    for (const n of rows.nodes) if (n.deleted_at === null) this.addNode({ ...n });
     for (const e of rows.edges ?? []) if (e.deleted_at === null) this.addEdge(e);
     for (const t of rows.time_entries ?? []) if (t.deleted_at === null) this.addEntry(t);
     for (const b of rows.schedule_blocks ?? []) if (b.deleted_at === null) this.addBlock(b);
@@ -235,7 +248,6 @@ export class StatusIndex {
     for (const r of rows.blocker_rules ?? []) if (r.deleted_at === null) this.blockerRules.set(r.id, r);
     for (const f of rows.external_facts ?? []) if (f.deleted_at === null) this.externalFacts.set(f.id, f);
     this.refreshBlockers();
-    this.refreshWeather();
     if (this.trackStatus) {
       for (const node of this.nodes.values()) {
         if (node.node_type === 'task') this.statusByNode.set(node.id, taskStatus(node, this.view, this.now));
@@ -251,6 +263,7 @@ export class StatusIndex {
    */
   freshView(): FactContext {
     // re-sort only sibling lists changed since the last view (drop-in tree order).
+    if (this.dirtyChildLists.size > 0) this.factsRevision.n += 1;
     for (const parentId of this.dirtyChildLists) {
       this.childrenByParent.get(parentId)?.sort(compareSiblings);
     }
@@ -265,13 +278,20 @@ export class StatusIndex {
   // --- derived-map maintenance ----------------------------------------------
 
   private addNode(node: Node): void {
-    this.nodes.set(node.id, { ...node });
-    const stored = this.nodes.get(node.id)!;
-    const list = this.childrenByParent.get(stored.parent_id);
-    if (list) list.push(stored);
-    else this.childrenByParent.set(stored.parent_id, [stored]);
-    this.dirtyChildLists.add(stored.parent_id); // new sibling → re-sort on next view
-    this.syncRoadmapMilestoneMembership(stored);
+    // a row given twice: the last one is the node, and it is in one list only (as buildTreeIndex has it)
+    const before = this.nodes.get(node.id);
+    if (before) this.removeChild(before.parent_id, before.id);
+    this.factsRevision.n += 1;
+    this.nodes.set(node.id, node);
+    this.addChild(node);
+    this.syncRoadmapMilestoneMembership(node);
+  }
+
+  private addChild(node: Node): void {
+    const list = this.childrenByParent.get(node.parent_id);
+    if (list) list.push(node);
+    else this.childrenByParent.set(node.parent_id, [node]);
+    this.dirtyChildLists.add(node.parent_id); // new sibling → re-sort on next view
   }
 
   private removeChild(parentId: Uuid | null, id: Uuid): void {
@@ -283,6 +303,7 @@ export class StatusIndex {
   }
 
   private addEdge(edge: Edge): void {
+    this.edgesRevision.n += 1;
     this.edgesById.set(edge.id, edge);
     (this.outgoing.get(edge.predecessor_id) ?? this.outgoing.set(edge.predecessor_id, []).get(edge.predecessor_id)!).push(edge);
     (this.incoming.get(edge.successor_id) ?? this.incoming.set(edge.successor_id, []).get(edge.successor_id)!).push(edge);
@@ -291,6 +312,7 @@ export class StatusIndex {
   private removeEdge(id: Uuid): Edge | undefined {
     const edge = this.edgesById.get(id);
     if (!edge) return undefined;
+    this.edgesRevision.n += 1;
     this.edgesById.delete(id);
     const out = this.outgoing.get(edge.predecessor_id);
     if (out) {
@@ -306,6 +328,7 @@ export class StatusIndex {
   }
 
   private addEntry(entry: TimeEntry): void {
+    this.factsRevision.n += 1; // a running timer is part of a project's phase
     this.entries.set(entry.id, entry);
     this.entryCountByTask.set(entry.task_id, (this.entryCountByTask.get(entry.task_id) ?? 0) + 1);
     const starts = this.entryStartsByTask.get(entry.task_id) ?? new Map<Uuid, Instant>();
@@ -321,6 +344,7 @@ export class StatusIndex {
   private removeEntry(id: Uuid): TimeEntry | undefined {
     const entry = this.entries.get(id);
     if (!entry) return undefined;
+    this.factsRevision.n += 1;
     this.entries.delete(id);
     const count = (this.entryCountByTask.get(entry.task_id) ?? 1) - 1;
     if (count <= 0) this.entryCountByTask.delete(entry.task_id);
@@ -330,7 +354,8 @@ export class StatusIndex {
       starts.delete(id);
       if (starts.size === 0) this.entryStartsByTask.delete(entry.task_id);
     }
-    this.openByTask.get(entry.task_id)?.delete(id);
+    const open = this.openByTask.get(entry.task_id);
+    if (open?.delete(id) && open.size === 0) this.openByTask.delete(entry.task_id);
     return entry;
   }
 
@@ -352,6 +377,7 @@ export class StatusIndex {
   }
 
   private addBlock(block: ScheduleBlock): void {
+    this.factsRevision.n += 1; // booked work is part of a project's phase
     this.blocks.set(block.id, block);
     if (block.status === 'committed' && block.task_id !== null) {
       const ends = this.committedEndsByTask.get(block.task_id) ?? new Map<Uuid, number>();
@@ -363,9 +389,11 @@ export class StatusIndex {
   private removeBlock(id: Uuid): ScheduleBlock | undefined {
     const block = this.blocks.get(id);
     if (!block) return undefined;
+    this.factsRevision.n += 1;
     this.blocks.delete(id);
     if (block.task_id !== null) {
-      this.committedEndsByTask.get(block.task_id)?.delete(id);
+      const ends = this.committedEndsByTask.get(block.task_id);
+      if (ends?.delete(id) && ends.size === 0) this.committedEndsByTask.delete(block.task_id);
     }
     return block;
   }
@@ -391,37 +419,37 @@ export class StatusIndex {
       return m; // another membership still links this pair
     }
     this.sprintPairCount.delete(key);
-    this.sprintIdsByNode.get(m.node_id)?.delete(m.sprint_id);
-    this.membersBySprint.get(m.sprint_id)?.delete(m.node_id);
+    const sprintIds = this.sprintIdsByNode.get(m.node_id);
+    if (sprintIds?.delete(m.sprint_id) && sprintIds.size === 0) this.sprintIdsByNode.delete(m.node_id);
+    const members = this.membersBySprint.get(m.sprint_id);
+    if (members?.delete(m.node_id) && members.size === 0) this.membersBySprint.delete(m.sprint_id);
     return m;
   }
 
   private inActiveSprint(nodeId: Uuid, at: Instant): boolean {
-    const day = bucketDate(at, this.dayResetHour, this.timezone);
-    const candidates = [nodeId, ...this.ancestorsOf(nodeId)];
-    for (const id of candidates) {
+    const day = this.today(at);
+    if (this.sprintIdsByNode.size === 0) return false;
+    const inSprint = (id: Uuid): boolean => {
       const sprintIds = this.sprintIdsByNode.get(id);
-      if (!sprintIds) continue;
+      if (!sprintIds) return false;
       for (const sprintId of sprintIds) {
         const sprint = this.sprints.get(sprintId);
         if (sprint && sprint.starts_on <= day && day <= sprint.ends_on) return true;
       }
-    }
-    return false;
+      return false;
+    };
+    return inSprint(nodeId) || findAncestor(this.tree, nodeId, (a) => inSprint(a.id)) !== undefined;
   }
 
-  private ancestorsOf(id: Uuid): Uuid[] {
-    const out: Uuid[] = [];
-    const seen = new Set<Uuid>([id]);
-    let current = this.nodes.get(id);
-    while (current && current.parent_id !== null && !seen.has(current.parent_id)) {
-      const parent = this.nodes.get(current.parent_id);
-      if (!parent) break;
-      out.push(parent.id);
-      seen.add(parent.id);
-      current = parent;
+  // a pass over the tasks asks about one instant, thousands of times
+  private todayAt: Instant | null = null;
+  private todayIs = '';
+  private today(at: Instant): string {
+    if (at !== this.todayAt) {
+      this.todayIs = bucketDate(at, this.dayResetHour, this.timezone);
+      this.todayAt = at;
     }
-    return out;
+    return this.todayIs;
   }
 
   private refreshBlockers(): void {
@@ -431,7 +459,12 @@ export class StatusIndex {
     this.usesWeather = json.includes('weather.');
   }
 
+  // The weather maps are read again when one is next asked for, not once per row:
+  // a week of forecasts arrives together.
+  private weatherStale = true;
+
   private refreshWeather(): void {
+    this.weatherStale = false;
     this.weatherByKey = new Map();
     this.weatherBySegment = new Map();
     for (const fact of this.externalFacts.values()) {
@@ -464,10 +497,7 @@ export class StatusIndex {
   private containingProjectId(node: Node | undefined): Uuid | null {
     if (!node) return null;
     if (node.node_type === 'project') return node.id;
-    for (const a of this.ancestorsOf(node.id)) {
-      if (this.nodes.get(a)?.node_type === 'project') return a;
-    }
-    return null;
+    return findAncestor(this.tree, node.id, (a) => a.node_type === 'project')?.id ?? null;
   }
 
   /**
@@ -504,10 +534,7 @@ export class StatusIndex {
   private containingRoadmapId(node: Node | undefined): Uuid | null {
     if (!node) return null;
     if (node.node_type === 'roadmap') return node.id;
-    for (const a of this.ancestorsOf(node.id)) {
-      if (this.nodes.get(a)?.node_type === 'roadmap') return a;
-    }
-    return null;
+    return findAncestor(this.tree, node.id, (a) => a.node_type === 'roadmap')?.id ?? null;
   }
 
   private roadmapTaskIds(roadmapId: Uuid): Uuid[] {
@@ -579,11 +606,15 @@ export class StatusIndex {
 
   apply(effects: readonly StatusEffect[]): StatusApplyResult {
     const dirty = new Set<Uuid>();
-    for (const effect of effects) this.applyOne(effect, dirty);
+    let after: StatusEffect | null = null;
+    for (const effect of effects) {
+      this.applyOne(effect, after, dirty);
+      after = effect;
+    }
     return this.recompute(dirty);
   }
 
-  private applyOne(effect: StatusEffect, dirty: Set<Uuid>): void {
+  private applyOne(effect: StatusEffect, after: StatusEffect | null, dirty: Set<Uuid>): void {
     const id = effect.row_id;
     switch (effect.table) {
       case 'nodes':
@@ -601,14 +632,15 @@ export class StatusIndex {
       case 'blocker_rules':
         return this.applyBlockerRule(effect, dirty);
       case 'external_facts':
-        return this.applyExternalFact(effect, dirty);
+        return this.applyExternalFact(effect, after, dirty);
       case 'user_settings': {
         if (effect.fields['day_reset_hour'] != null) this.dayResetHour = Number(effect.fields['day_reset_hour']);
         if (effect.fields['timezone'] != null) this.timezone = String(effect.fields['timezone']);
         const view = this.view as { dayResetHour: number; timezone: string };
         view.dayResetHour = this.dayResetHour;
         view.timezone = this.timezone;
-        for (const t of this.allTaskIds()) dirty.add(t);
+        this.todayAt = null;
+        if (this.reportTouched) for (const t of this.allTaskIds()) dirty.add(t);
         return;
       }
       default:
@@ -623,9 +655,10 @@ export class StatusIndex {
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const existed = this.nodes.get(id);
       // capture impact while the tree is intact (before deletion)
-      const phaseTasks = existed ? this.phaseImpactTaskIds(existed) : [];
-      const oldRoadmapId = existed && this.roadmapIdsWithMilestones.size > 0 ? this.containingRoadmapId(existed) : null;
-      const hadRoadmapMilestones = existed?.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existed.id);
+      const phaseTasks = existed && this.reportTouched && this.usesProjectPhase ? this.phaseImpactTaskIds(existed) : [];
+      const gated = this.reportTouched && this.roadmapIdsWithMilestones.size > 0;
+      const oldRoadmapId = existed && gated ? this.containingRoadmapId(existed) : null;
+      const hadRoadmapMilestones = gated && existed?.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existed.id);
       const milestoneTasks = hadRoadmapMilestones
         ? this.roadmapTaskIds(existed!.id)
         : oldRoadmapId && this.roadmapIdsWithMilestones.has(oldRoadmapId)
@@ -634,11 +667,12 @@ export class StatusIndex {
       if (existed) {
         this.removeChild(existed.parent_id, id);
         this.nodes.delete(id);
+        this.factsRevision.n += 1;
         this.roadmapIdsWithMilestones.delete(id);
-        for (const s of this.successorsOf(id)) dirty.add(s);
+        if (this.reportTouched) for (const s of this.successorsOf(id)) dirty.add(s);
       }
       this.statusByNode.delete(id);
-      if (this.usesProjectPhase) for (const t of phaseTasks) dirty.add(t);
+      for (const t of phaseTasks) dirty.add(t);
       for (const t of milestoneTasks) dirty.add(t);
       return;
     }
@@ -648,10 +682,10 @@ export class StatusIndex {
         this.unknownUpdateSkips += 1; // S2-F5: never fabricate a ghost from an update
         return;
       }
-      const inserted = toNode(id, effect.fields);
-      this.addNode(inserted);
+      const stored = toNode(id, effect.fields);
+      this.addNode(stored);
+      if (!this.reportTouched) return;
       dirty.add(id);
-      const stored = this.nodes.get(id)!;
       if (stored.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(stored.id)) {
         for (const t of this.roadmapTaskIds(stored.id)) dirty.add(t);
       } else if (this.roadmapIdsWithMilestones.size > 0) {
@@ -666,38 +700,46 @@ export class StatusIndex {
       const dispositionChanged = 'completion_disposition' in effect.fields && str(effect.fields['completion_disposition']) !== existing.completion_disposition;
       const sortChanged = 'sort_order' in effect.fields && String(effect.fields['sort_order']) !== existing.sort_order;
       const attrsChanged = 'attributes' in effect.fields;
-      const hadRoadmapMilestones = existing.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existing.id);
+      const gated = this.reportTouched && this.roadmapIdsWithMilestones.size > 0;
+      const hadRoadmapMilestones = gated && existing.node_type === 'roadmap' && this.roadmapIdsWithMilestones.has(existing.id);
       const preRoadmapTasks = hadRoadmapMilestones && (attrsChanged || parentChanged) ? this.roadmapTaskIds(existing.id) : [];
-      const preMilestoneRoadmapId = this.roadmapIdsWithMilestones.size > 0 ? this.containingRoadmapId(existing) : null;
+      // which projects come after a milestone depends on where things are, not on what is
+      // done: only a move (or a retype) has a "before" the "after" below does not cover
+      const typeChanged = 'node_type' in effect.fields && effect.fields['node_type'] !== existing.node_type;
+      const preMilestoneRoadmapId =
+        gated && (parentChanged || (typeChanged && (completedChanged || dispositionChanged))) ? this.containingRoadmapId(existing) : null;
       const preMilestoneDownstream =
-        preMilestoneRoadmapId &&
-        this.roadmapIdsWithMilestones.has(preMilestoneRoadmapId) &&
-        (parentChanged || completedChanged || dispositionChanged)
+        preMilestoneRoadmapId && this.roadmapIdsWithMilestones.has(preMilestoneRoadmapId)
           ? this.roadmapDownstreamTaskIds(preMilestoneRoadmapId)
           : [];
 
-      if (parentChanged) this.removeChild(existing.parent_id, id);
-      Object.assign(existing, this.coerceNode(effect.fields));
-      this.syncRoadmapMilestoneMembership(existing);
+      // a new object takes the old one's place, so whoever kept a node knows by its
+      // identity alone whether anything about it has changed
+      const node = this.patched(existing, effect.fields);
+      this.factsRevision.n += 1;
+      this.nodes.set(id, node);
       if (parentChanged) {
-        const list = this.childrenByParent.get(existing.parent_id);
-        if (list) list.push(existing);
-        else this.childrenByParent.set(existing.parent_id, [existing]);
-        this.dirtyChildLists.add(existing.parent_id); // moved-in sibling → re-sort
-        for (const d of this.descendantIds(id)) dirty.add(d);
-      } else if (sortChanged) {
-        this.dirtyChildLists.add(existing.parent_id); // reorder → re-sort siblings
+        this.removeChild(existing.parent_id, id);
+        this.addChild(node);
+      } else {
+        const siblings = this.childrenByParent.get(existing.parent_id);
+        const at = siblings?.indexOf(existing) ?? -1;
+        if (siblings && at >= 0) siblings[at] = node;
+        if (sortChanged) this.dirtyChildLists.add(existing.parent_id); // reorder → re-sort siblings
       }
+      this.syncRoadmapMilestoneMembership(node);
+      if (parentChanged && this.reportTouched) for (const d of this.descendantIds(id)) dirty.add(d);
+      if (!this.reportTouched) return;
       dirty.add(id);
       if (completedChanged) for (const s of this.successorsOf(id)) dirty.add(s);
-      if (completedChanged) this.dirtyPhaseImpact(existing, dirty);
+      if (completedChanged) this.dirtyPhaseImpact(node, dirty);
 
-      if (existing.node_type === 'roadmap' && (hadRoadmapMilestones || this.roadmapIdsWithMilestones.has(existing.id))) {
+      if (node.node_type === 'roadmap' && (hadRoadmapMilestones || this.roadmapIdsWithMilestones.has(id))) {
         for (const t of preRoadmapTasks) dirty.add(t);
-        for (const t of this.roadmapTaskIds(existing.id)) dirty.add(t);
+        for (const t of this.roadmapTaskIds(id)) dirty.add(t);
       } else if (this.roadmapIdsWithMilestones.size > 0 && (parentChanged || completedChanged || dispositionChanged)) {
         for (const t of preMilestoneDownstream) dirty.add(t);
-        const postRoadmapId = this.containingRoadmapId(existing);
+        const postRoadmapId = this.containingRoadmapId(node);
         if (postRoadmapId && this.roadmapIdsWithMilestones.has(postRoadmapId)) {
           for (const t of this.roadmapDownstreamTaskIds(postRoadmapId)) dirty.add(t);
         }
@@ -705,12 +747,13 @@ export class StatusIndex {
     }
   }
 
-  /** Coerce only the node columns present in an update's fields. */
-  private coerceNode(f: Readonly<Record<string, unknown>>): Partial<Node> {
-    const out: Record<string, unknown> = {};
+  /** A copy of the node with the columns present in an update's fields, coerced. */
+  private patched(node: Node, f: Readonly<Record<string, unknown>>): Node {
+    const out: Record<string, unknown> = { ...node };
     for (const key of ['parent_id', 'node_type', 'title', 'description', 'sort_order', 'start_date', 'due_date', 'completed_at', 'completion_disposition', 'completed_in_block_id', 'habit_id', 'deleted_at', 'ref_number', 'template_id', 'template_number'] as const) {
       if (key in f) out[key] = f[key];
     }
+    out['parent_id'] ??= null; // the sibling lists are kept by it: no parent is null, never undefined
     if ('attributes' in f) out['attributes'] = f['attributes'] == null ? {} : looseJson(f['attributes']);
     if ('estimate_minutes' in f) out['estimate_minutes'] = f['estimate_minutes'] == null ? null : Number(f['estimate_minutes']);
     // The server's created_at replaces the optimistic one when a new row syncs
@@ -721,14 +764,14 @@ export class StatusIndex {
     // §7.8: propagate provenance/convergence columns present in the update
     // (e.g. a server re-stamp syncing down) — status ignores them, but
     // `freshView()` consumers (the "why?" affordance) read them off the node.
-    Object.assign(out, syncNodeFields(f));
-    return out as Partial<Node>;
+    syncNodeFields(f, out);
+    return out as unknown as Node;
   }
 
   private applyEdge(effect: StatusEffect, dirty: Set<Uuid>): void {
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const removed = this.removeEdge(effect.row_id);
-      if (removed) {
+      if (removed && this.reportTouched) {
         dirty.add(removed.successor_id);
         this.dirtyEdgeRoadmapMilestones(removed, dirty);
       }
@@ -737,7 +780,7 @@ export class StatusIndex {
     const known = this.edgesById.has(effect.row_id);
     if (known) {
       const old = this.removeEdge(effect.row_id);
-      if (old) {
+      if (old && this.reportTouched) {
         dirty.add(old.successor_id);
         this.dirtyEdgeRoadmapMilestones(old, dirty);
       }
@@ -747,12 +790,14 @@ export class StatusIndex {
     }
     const edge = { id: effect.row_id, ...effect.fields } as unknown as Edge;
     this.addEdge(edge);
+    if (!this.reportTouched) return;
     dirty.add(edge.successor_id);
     this.dirtyEdgeRoadmapMilestones(edge, dirty);
   }
 
   private applyEntry(effect: StatusEffect, dirty: Set<Uuid>): void {
     const markTask = (taskId: Uuid) => {
+      if (!this.reportTouched) return;
       dirty.add(taskId);
       for (const s of this.successorsOf(taskId)) dirty.add(s);
       this.dirtyPhaseImpact(this.nodes.get(taskId), dirty);
@@ -775,6 +820,7 @@ export class StatusIndex {
 
   private applyBlock(effect: StatusEffect, dirty: Set<Uuid>): void {
     const markTask = (taskId: Uuid) => {
+      if (!this.reportTouched) return;
       dirty.add(taskId);
       this.dirtyPhaseImpact(this.nodes.get(taskId), dirty);
     };
@@ -799,6 +845,7 @@ export class StatusIndex {
 
   private applyMembership(effect: StatusEffect, dirty: Set<Uuid>): void {
     const mark = (nodeId: Uuid) => {
+      if (!this.reportTouched) return;
       dirty.add(nodeId);
       for (const d of this.descendantIds(nodeId)) dirty.add(d);
     };
@@ -820,6 +867,7 @@ export class StatusIndex {
 
   private applySprint(effect: StatusEffect, dirty: Set<Uuid>): void {
     const markMembers = (sprintId: Uuid) => {
+      if (!this.reportTouched) return;
       for (const nodeId of this.membersBySprint.get(sprintId) ?? []) {
         dirty.add(nodeId);
         for (const d of this.descendantIds(nodeId)) dirty.add(d);
@@ -847,18 +895,19 @@ export class StatusIndex {
       this.blockerRules.set(effect.row_id, { id: effect.row_id, ...(existing ?? {}), ...effect.fields } as unknown as BlockerRule);
     }
     this.refreshBlockers();
-    for (const t of this.allTaskIds()) dirty.add(t); // blocker rules can match broadly
+    if (this.reportTouched) for (const t of this.allTaskIds()) dirty.add(t); // blocker rules can match broadly
   }
 
-  private applyExternalFact(effect: StatusEffect, dirty: Set<Uuid>): void {
+  private applyExternalFact(effect: StatusEffect, after: StatusEffect | null, dirty: Set<Uuid>): void {
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       this.externalFacts.delete(effect.row_id);
     } else {
       const existing = this.externalFacts.get(effect.row_id);
       this.externalFacts.set(effect.row_id, { id: effect.row_id, ...(existing ?? {}), ...effect.fields } as unknown as ExternalFact);
     }
-    this.refreshWeather();
-    this.dirtyWeatherImpact(dirty);
+    this.weatherStale = true;
+    // (one fact right after another reaches the same tasks again)
+    if (this.reportTouched && after?.table !== effect.table) this.dirtyWeatherImpact(dirty);
   }
 
   private recompute(dirty: Set<Uuid>): StatusApplyResult {

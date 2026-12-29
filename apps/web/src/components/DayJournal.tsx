@@ -455,6 +455,20 @@ export function DayJournalPanel({
     }
   };
   useEffect(() => () => flushPending.current(), []);
+  // …and when the tab is put away or closed: it may never run again, and what was
+  // typed in the last moment is only here.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushPending.current();
+    };
+    const onLeave = () => flushPending.current();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onLeave);
+    };
+  }, []);
 
   function scheduleSave(next: string) {
     if (timer.current) clearTimeout(timer.current);

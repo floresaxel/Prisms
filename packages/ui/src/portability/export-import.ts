@@ -20,12 +20,12 @@ export interface SerializeOptions {
 
 /** Manifest → the exact text to write to a `.json` (plaintext) or `.enc.json` (encrypted) file. */
 export async function serializeExport(manifest: ExportManifest, opts: SerializeOptions = {}): Promise<string> {
-  const json = JSON.stringify(manifest, null, opts.pretty === false ? undefined : 2);
   if (opts.passphrase && opts.passphrase.length > 0) {
-    const env = await encryptExport(json, opts.passphrase);
+    // encrypted, nobody reads the text inside: indenting it only makes the file bigger
+    const env = await encryptExport(JSON.stringify(manifest), opts.passphrase);
     return JSON.stringify(env, null, 2);
   }
-  return json;
+  return JSON.stringify(manifest, null, opts.pretty === false ? undefined : 2);
 }
 
 export interface ParseOptions {

@@ -73,12 +73,15 @@ export function SyncChip({ connected }: { connected: boolean }) {
   const [reserve, setReserve] = useState<number | null>(null);
 
   useLayoutEffect(() => {
+    // The chip less its words. It does not change with the font, so the measurements
+    // after this first one need no layout of the page (a font arriving has just undone it).
+    let chrome = 0;
     const measure = () => {
       const chip = chipRef.current;
       const lab = labelRef.current;
       if (!chip || !lab) return;
-      const cs = getComputedStyle(lab);
-      const font = cs.font;
+      const font = getComputedStyle(lab).font;
+
       // Canvas text ignores letter-spacing and rounds differently from layout, and
       // the label clips (overflow: hidden) — so a hair of slack keeps the last
       // glyph (the "d" of "synced") from being shaved off.
@@ -90,11 +93,11 @@ export function SyncChip({ connected }: { connected: boolean }) {
       }
       const widest = Math.max(0, ...Object.values(measured));
       if (widest === 0) return; // no canvas (jsdom): leave everything at natural width
-      setWidths(measured);
+      setWidths((w) => (Object.keys(measured).every((l) => w[l] === measured[l]) ? w : measured));
       // The slot has to reserve the chip's widest BORDER box, not just its text.
       // Deriving the chrome by subtraction keeps padding/border/dot/gap out of this
       // file — change them in the stylesheet and the reservation still follows.
-      const chrome = chip.getBoundingClientRect().width - lab.getBoundingClientRect().width;
+      if (chrome <= 0) chrome = chip.getBoundingClientRect().width - lab.getBoundingClientRect().width;
       setReserve(Math.ceil(widest + chrome));
     };
     measure();

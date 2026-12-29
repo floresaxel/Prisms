@@ -16,6 +16,31 @@
 
 type Rgba = [number, number, number, number];
 
+/** A map that keeps what was used last: past `cap` entries the longest unused goes. */
+export class Recent<K, V> {
+  private readonly map = new Map<K, V>();
+  constructor(private readonly cap: number) {}
+  get size(): number {
+    return this.map.size;
+  }
+  has(k: K): boolean {
+    return this.map.has(k);
+  }
+  get(k: K): V | undefined {
+    const v = this.map.get(k);
+    if (v !== undefined || this.map.has(k)) {
+      this.map.delete(k);
+      this.map.set(k, v as V);
+    }
+    return v;
+  }
+  set(k: K, v: V): void {
+    this.map.delete(k);
+    this.map.set(k, v);
+    if (this.map.size > this.cap) this.map.delete(this.map.keys().next().value as K);
+  }
+}
+
 /** How far outside its box an element's outline may reach and still be painted. */
 const OUTLINE_SLACK = 4;
 
@@ -146,13 +171,20 @@ function topLevelParts(s: string): string[] {
 
 const SIDE_ANGLE: Record<string, number> = { top: 0, right: 90, bottom: 180, left: 270, 'top right': 45, 'right top': 45, 'bottom right': 135, 'right bottom': 135, 'bottom left': 225, 'left bottom': 225, 'top left': 315, 'left top': 315 };
 
+/** Gradients already read, by the text they were read from. */
+const GRADIENTS = new Recent<string, readonly LinearGradient[]>(128);
+/** One tile of a repeating gradient, drawn: the same few come up on every repaint. */
+const GRADIENT_TILES = new Recent<string, HTMLCanvasElement>(32);
+
 /**
  * The linear gradients in a computed `background-image` (the first layer
  * listed is the topmost) — the Agenda's blocked-time stripes are one. Radial
  * and conic ones, and anything not read, are left out.
  */
-export function linearGradients(image: string): LinearGradient[] {
+export function linearGradients(image: string): readonly LinearGradient[] {
   if (!image || image === 'none' || !image.includes('linear-gradient')) return [];
+  const known = GRADIENTS.get(image);
+  if (known) return known;
   const out: LinearGradient[] = [];
   for (const layer of topLevelParts(image)) {
     const m = layer.match(/^(repeating-)?linear-gradient\((.*)\)$/s);
@@ -187,6 +219,7 @@ export function linearGradients(image: string): LinearGradient[] {
     }
     if (stops.length >= 2) out.push({ repeating: !!m[1], angle, stops });
   }
+  GRADIENTS.set(image, out);
   return out;
 }
 
@@ -257,14 +290,19 @@ export function fillLinearGradient(c: CanvasRenderingContext2D, g: LinearGradien
     return;
   }
   const dpr = Math.max(1, c.getTransform().a);
-  const tile = document.createElement('canvas');
-  tile.width = Math.max(1, Math.round(tw * dpr));
-  tile.height = Math.max(1, Math.round(th * dpr));
-  const t = tile.getContext('2d');
-  if (!t) return;
-  t.setTransform(tile.width / tw, 0, 0, tile.height / th, 0, 0);
-  if (!draw(t, 0, 0)) return;
-  t.fillRect(0, 0, tw, th);
+  const key = `${JSON.stringify(g)}|${tw}|${th}|${dpr}`;
+  let tile = GRADIENT_TILES.get(key);
+  if (!tile) {
+    tile = document.createElement('canvas');
+    tile.width = Math.max(1, Math.round(tw * dpr));
+    tile.height = Math.max(1, Math.round(th * dpr));
+    const t = tile.getContext('2d');
+    if (!t) return;
+    t.setTransform(tile.width / tw, 0, 0, tile.height / th, 0, 0);
+    if (!draw(t, 0, 0)) return;
+    t.fillRect(0, 0, tw, th);
+    GRADIENT_TILES.set(key, tile);
+  }
   const pat = c.createPattern(tile, 'repeat');
   if (!pat) return;
   pat.setTransform(new DOMMatrix([tw / tile.width, 0, 0, th / tile.height, tx, ty]));
@@ -299,14 +337,20 @@ export function isDark(color: string): boolean {
   return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 < 0.45;
 }
 
+/** Attributes that say nothing about how an icon is drawn on its own (no stylesheet reaches it there): kept out of its markup, or the same mark under two test ids would be two images. */
+const INERT_ATTR = /^(?:class|role|focusable|tabindex|data-.*|aria-.*)$/;
+
 /** SVG icons as images, made once each: an icon's markup with its CSS colour and stroke written onto it. */
 export class Icons {
-  private made = new Map<string, HTMLImageElement | null>();
+  /** (bounded: the markup holds the computed colour, so one caught mid-fade is an image of its own) */
+  private made = new Recent<string, HTMLImageElement | null>(600);
   private making = new Map<string, Promise<void>>();
+  /** What an icon's own markup, size and colours come to as a key: working it out clones the icon. */
+  private keys = new Recent<string, string>(600);
   /** Called when an icon that was asked for (and missing) is ready. */
   onReady: (() => void) | null = null;
 
-  private fastKey(svg: SVGSVGElement, w: number, h: number): string | null {
+  private fastKey(svg: SVGSVGElement, w: number, h: number, cs: CSSStyleDeclaration): string | null {
     // Fast path for sprite icons (<svg><use href="#i-..." /></svg>): avoid cloning
     // and XMLSerializer on every cache hit.
     if (svg.childElementCount !== 1) return null;
@@ -314,13 +358,23 @@ export class Icons {
     if (!first || first.tagName.toLowerCase() !== 'use') return null;
     const ref = first.getAttribute('href') ?? first.getAttribute('xlink:href') ?? '';
     if (!ref) return null;
-    const cs = getComputedStyle(svg);
     return `use:${ref}|${Math.round(w * 2)}x${Math.round(h * 2)}|${cs.color}|${cs.stroke}|${cs.fill}|${cs.strokeWidth}`;
   }
 
-  private key(svg: SVGSVGElement, w: number, h: number): { key: string; src: string } {
-    const cs = getComputedStyle(svg);
+  /** An icon that stands on its own (nothing taken from the sprite): all its picture depends on, as text. */
+  private ownKey(svg: SVGSVGElement, w: number, h: number, cs: CSSStyleDeclaration): string | null {
+    const html = svg.outerHTML;
+    if (html.includes('<use')) return null;
+    return `${html}|${w}|${h}|${cs.color}|${cs.stroke}|${cs.fill}|${cs.strokeWidth}`;
+  }
+
+  private key(svg: SVGSVGElement, w: number, h: number, cs: CSSStyleDeclaration): string {
     const copy = svg.cloneNode(true) as SVGSVGElement;
+    // (an id is drawn by only where something in the icon points at it)
+    const ids = /url\(|href="#/.test(copy.innerHTML);
+    for (const el of [copy, ...copy.querySelectorAll('*')]) {
+      for (const a of [...el.attributes]) if (INERT_ATTR.test(a.name) || (a.name === 'id' && !ids)) el.removeAttributeNode(a);
+    }
     copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     copy.setAttribute('width', String(w));
     copy.setAttribute('height', String(h));
@@ -348,32 +402,42 @@ export class Icons {
       } else inner.appendChild(target.cloneNode(true));
       use.replaceWith(inner);
     }
-    const markup = new XMLSerializer().serializeToString(copy);
-    return { key: markup, src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}` };
+    return new XMLSerializer().serializeToString(copy);
   }
 
-  /** The icon's image if it's made; else starts making it and returns null. */
-  get(svg: SVGSVGElement, w: number, h: number): HTMLImageElement | null {
-    const fast = this.fastKey(svg, w, h);
-    if (fast !== null && this.made.has(fast)) return this.made.get(fast) ?? null;
-    if (fast !== null && this.making.has(fast)) return null;
-    const { key: markupKey, src } = this.key(svg, w, h);
-    const key = fast ?? markupKey;
+  /**
+   * The icon's image if it's made; else starts making it and returns null.
+   * `onMissing` hears that it is on its way (not that it can't be made at all).
+   */
+  get(svg: SVGSVGElement, w: number, h: number, onMissing?: () => void): HTMLImageElement | null {
+    const cs = getComputedStyle(svg);
+    const fast = this.fastKey(svg, w, h, cs);
+    const own = fast === null ? this.ownKey(svg, w, h, cs) : null;
+    let key = fast ?? (own === null ? undefined : this.keys.get(own));
+    let markup: string | null = null;
+    if (key === undefined) {
+      key = markup = this.key(svg, w, h, cs);
+      if (own !== null) this.keys.set(own, key);
+    }
     if (this.made.has(key)) return this.made.get(key) ?? null;
+    onMissing?.();
     if (!this.making.has(key)) {
       const img = new Image();
-      img.src = src;
+      // (a sprite icon's key is not its markup; an icon of its own whose image was dropped has only its key left, which is)
+      const src = markup ?? (fast === null ? key : this.key(svg, w, h, cs));
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
+      const k = key;
       this.making.set(
-        key,
+        k,
         img.decode().then(
           () => {
-            this.made.set(key, img);
-            this.making.delete(key);
+            this.made.set(k, img);
+            this.making.delete(k);
             this.onReady?.();
           },
           () => {
-            this.made.set(key, null);
-            this.making.delete(key);
+            this.made.set(k, null);
+            this.making.delete(k);
           },
         ),
       );
@@ -381,8 +445,8 @@ export class Icons {
     return null;
   }
 
-  /** Make every icon under `root` (as it is laid out now), and wait for them. */
-  async preload(root: Element): Promise<void> {
+  /** Start making every icon under `root` (as it is laid out now). */
+  start(root: Element): void {
     for (const svg of root.querySelectorAll('svg')) {
       const b = svg.getBoundingClientRect();
       if (!(b.width > 0 && b.height > 0)) continue;
@@ -390,6 +454,11 @@ export class Icons {
       const cs = getComputedStyle(svg);
       this.get(svg, parseFloat(cs.width) || b.width, parseFloat(cs.height) || b.height);
     }
+  }
+
+  /** Make every icon under `root`, and wait for them. */
+  async preload(root: Element): Promise<void> {
+    this.start(root);
     await Promise.all(this.making.values());
   }
 }
@@ -411,6 +480,8 @@ export interface PaintOptions {
    * coloured edge, or a row with the rule under it.
    */
   withRoot?: boolean;
+  /** Called when an icon could not be drawn yet, its image still being made (`Icons.onReady` follows). */
+  onMissing?: () => void;
 }
 
 /**
@@ -703,7 +774,7 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
           // — never ready in time, so the icon was never drawn
           const lw = parseFloat(cs.width) || b.width;
           const lh = parseFloat(cs.height) || b.height;
-          const img = o.icons.get(el, lw, lh);
+          const img = o.icons.get(el, lw, lh, o.onMissing);
           if (img) withClip(el, () => { c.globalAlpha = a; c.drawImage(img, b.left - ox, b.top - oy, b.width, b.height); c.globalAlpha = 1; });
           return;
         }

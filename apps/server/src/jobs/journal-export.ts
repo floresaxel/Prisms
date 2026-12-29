@@ -36,25 +36,26 @@ export interface JournalExportEntry {
 }
 
 export async function runJournalExport(db: PostgresJsDatabase, userId: string): Promise<JournalExportEntry[]> {
-  const notes = await db
-    .select({
-      entry_date: journal_entries.entry_date,
-      content: journal_entries.content,
-      updated_at: journal_entries.updated_at,
-    })
-    .from(journal_entries)
-    .where(and(eq(journal_entries.user_id, userId), isNull(journal_entries.deleted_at)))
-    .orderBy(asc(journal_entries.entry_date));
-
-  const [settings] = await db
-    .select({
-      day_reset_hour: user_settings.day_reset_hour,
-      timezone: user_settings.timezone,
-      journal_day_log: user_settings.journal_day_log,
-    })
-    .from(user_settings)
-    .where(eq(user_settings.user_id, userId))
-    .limit(1);
+  const [notes, [settings]] = await Promise.all([
+    db
+      .select({
+        entry_date: journal_entries.entry_date,
+        content: journal_entries.content,
+        updated_at: journal_entries.updated_at,
+      })
+      .from(journal_entries)
+      .where(and(eq(journal_entries.user_id, userId), isNull(journal_entries.deleted_at)))
+      .orderBy(asc(journal_entries.entry_date)),
+    db
+      .select({
+        day_reset_hour: user_settings.day_reset_hour,
+        timezone: user_settings.timezone,
+        journal_day_log: user_settings.journal_day_log,
+      })
+      .from(user_settings)
+      .where(eq(user_settings.user_id, userId))
+      .limit(1),
+  ]);
 
   // A user who has never written settings gets the DDL defaults — the feature is
   // opt-OUT, so "no row" means ON.
@@ -66,64 +67,64 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
     isNull(schedule_blocks.superseded_at),
     isNull(schedule_blocks.deleted_at),
   );
-  const blocks = await db
-    .select({
-      id: schedule_blocks.id,
-      task_id: schedule_blocks.task_id,
-      block_kind: schedule_blocks.block_kind,
-      title: schedule_blocks.title,
-      blocks_others: schedule_blocks.blocks_others,
-      planned_minutes: schedule_blocks.planned_minutes,
-      all_day: schedule_blocks.all_day,
-      status: schedule_blocks.status,
-      starts_at: schedule_blocks.starts_at,
-      ends_at: schedule_blocks.ends_at,
-      superseded_at: schedule_blocks.superseded_at,
-      deleted_at: schedule_blocks.deleted_at,
-    })
-    .from(schedule_blocks)
-    .where(liveCommittedBlocks);
-
-  // Every live node, not just the ones a line names: the project / vision a line
-  // rolls up to is found by walking UP from the task, so the ancestors must be
-  // here too. One user's tree is small next to the rows already read above.
-  const factNodes = await db
-    .select({
-      id: nodes.id,
-      title: nodes.title,
-      parent_id: nodes.parent_id,
-      node_type: nodes.node_type,
-      completed_at: nodes.completed_at,
-      completion_disposition: nodes.completion_disposition,
-      deleted_at: nodes.deleted_at,
-    })
-    .from(nodes)
-    .where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at)));
-
-  const timeEntryRows = await db
-    .select({
-      id: time_entries.id,
-      task_id: time_entries.task_id,
-      started_at: time_entries.started_at,
-      ended_at: time_entries.ended_at,
-      focus_factor: time_entries.focus_factor,
-      original_started_at: time_entries.original_started_at,
-      original_ended_at: time_entries.original_ended_at,
-      edited: time_entries.edited,
-      deleted_at: time_entries.deleted_at,
-    })
-    .from(time_entries)
-    .where(and(eq(time_entries.user_id, userId), isNull(time_entries.deleted_at)));
-  // finished breaks — a day-log event of the day each one started on
-  const breakRows = await db
-    .select({ id: breaks.id, started_at: breaks.started_at, ended_at: breaks.ended_at, planned_minutes: breaks.planned_minutes, deleted_at: breaks.deleted_at })
-    .from(breaks)
-    .where(and(eq(breaks.user_id, userId), isNull(breaks.deleted_at)));
-  // timezone changes — a note beside the day's logs, on the day each happened
-  const zoneRows = await db
-    .select({ id: timezone_changes.id, changed_at: timezone_changes.changed_at, from_timezone: timezone_changes.from_timezone, to_timezone: timezone_changes.to_timezone, cause: timezone_changes.cause, deleted_at: timezone_changes.deleted_at })
-    .from(timezone_changes)
-    .where(and(eq(timezone_changes.user_id, userId), isNull(timezone_changes.deleted_at)));
+  const [blocks, factNodes, timeEntryRows, breakRows, zoneRows] = await Promise.all([
+    db
+      .select({
+        id: schedule_blocks.id,
+        task_id: schedule_blocks.task_id,
+        block_kind: schedule_blocks.block_kind,
+        title: schedule_blocks.title,
+        blocks_others: schedule_blocks.blocks_others,
+        planned_minutes: schedule_blocks.planned_minutes,
+        all_day: schedule_blocks.all_day,
+        status: schedule_blocks.status,
+        starts_at: schedule_blocks.starts_at,
+        ends_at: schedule_blocks.ends_at,
+        superseded_at: schedule_blocks.superseded_at,
+        deleted_at: schedule_blocks.deleted_at,
+      })
+      .from(schedule_blocks)
+      .where(liveCommittedBlocks),
+    // Every live node, not just the ones a line names: the project / vision a line
+    // rolls up to is found by walking UP from the task, so the ancestors must be
+    // here too. One user's tree is small next to the rows already read above.
+    db
+      .select({
+        id: nodes.id,
+        title: nodes.title,
+        parent_id: nodes.parent_id,
+        node_type: nodes.node_type,
+        completed_at: nodes.completed_at,
+        completion_disposition: nodes.completion_disposition,
+        deleted_at: nodes.deleted_at,
+      })
+      .from(nodes)
+      .where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))),
+    db
+      .select({
+        id: time_entries.id,
+        task_id: time_entries.task_id,
+        started_at: time_entries.started_at,
+        ended_at: time_entries.ended_at,
+        focus_factor: time_entries.focus_factor,
+        original_started_at: time_entries.original_started_at,
+        original_ended_at: time_entries.original_ended_at,
+        edited: time_entries.edited,
+        deleted_at: time_entries.deleted_at,
+      })
+      .from(time_entries)
+      .where(and(eq(time_entries.user_id, userId), isNull(time_entries.deleted_at))),
+    // finished breaks — a day-log event of the day each one started on
+    db
+      .select({ id: breaks.id, started_at: breaks.started_at, ended_at: breaks.ended_at, planned_minutes: breaks.planned_minutes, deleted_at: breaks.deleted_at })
+      .from(breaks)
+      .where(and(eq(breaks.user_id, userId), isNull(breaks.deleted_at))),
+    // timezone changes — a note beside the day's logs, on the day each happened
+    db
+      .select({ id: timezone_changes.id, changed_at: timezone_changes.changed_at, from_timezone: timezone_changes.from_timezone, to_timezone: timezone_changes.to_timezone, cause: timezone_changes.cause, deleted_at: timezone_changes.deleted_at })
+      .from(timezone_changes)
+      .where(and(eq(timezone_changes.user_id, userId), isNull(timezone_changes.deleted_at))),
+  ]);
   const logs = computeDayLogsByDate(
     {
       nodes: factNodes,

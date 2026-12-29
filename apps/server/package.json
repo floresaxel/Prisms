@@ -5,12 +5,12 @@
   "type": "module",
   "description": "Hono API + Better Auth + command dispatcher + pg-boss workers (ARCHITECTURE.md §8, §11, §13).",
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:convergence": "vitest run test/convergence.integration.test.ts",
     "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts"
+    "start": "node --import tsx src/main.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.0.4",

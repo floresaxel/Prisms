@@ -28,6 +28,7 @@ function reducedMotion(): boolean {
  * with `row-exit.ts` entry/exit animations.
  */
 export function orderChanged(prevIds: readonly string[], nextIds: readonly string[]): boolean {
+  if (prevIds === nextIds) return false; // (the lists keep theirs while it is the same)
   const prevSet = new Set(prevIds);
   const nextSet = new Set(nextIds);
   const commonNext = nextIds.filter((id) => prevSet.has(id));

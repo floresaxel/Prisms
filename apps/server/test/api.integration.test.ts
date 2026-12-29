@@ -11,12 +11,13 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp, type PrismsServer } from '../src/app';
 import { DEV_AUTH_SECRET, DEV_POWERSYNC_SECRET } from '../src/env';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -46,7 +47,7 @@ const command = (payload: unknown, name = 'settings.update') => ({
 });
 
 describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.update)', () => {
-  const dbName = `prisms_s10_test_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let server: PrismsServer;
@@ -62,11 +63,8 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
     });
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('s10_test');
+    url = testDb.url;
     sql = postgres(url, { max: 1, onnotice: () => undefined });
     server = createApp({
       databaseUrl: url,
@@ -93,9 +91,7 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
   afterAll(async () => {
     await server?.close();
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('GET /health answers without auth', async () => {

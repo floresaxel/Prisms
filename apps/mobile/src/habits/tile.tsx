@@ -1,5 +1,6 @@
 /** A habit as a pentagon you press: big on the Habits tab, small in a strip on My Day. */
-import { memo, useEffect } from 'react';
+import { memo, useContext, useEffect } from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import { StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
@@ -11,6 +12,7 @@ import { C, hexOf } from '../theme';
 import { Press } from '../ui/controls';
 import { haptic } from '../ui/haptics';
 import { Pent } from '../ui/marks';
+import { PageShown } from '../ui/page';
 import { Txt } from '../ui/text';
 import { metByClock, standText, streakText } from './logic';
 
@@ -30,15 +32,19 @@ export function HabitPent({ entry: e, running, size, onPress, onLongPress }: { e
   const scale = useSharedValue(1);
   const glow = useSharedValue(1);
   const still = useReducedMotion();
+  // the pages and tabs you have been to stay mounted: only the one on screen has a frame to spend on this
+  const onPage = useContext(PageShown);
+  const onScreen = useIsFocused();
+  const pulsing = running && !still && onPage && onScreen;
   const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const live = useAnimatedStyle(() => ({ opacity: glow.value }));
   useEffect(() => {
-    if (running && !still) glow.value = withRepeat(withSequence(withTiming(0.45, { duration: 900 }), withTiming(1, { duration: 900 })), -1);
+    if (pulsing) glow.value = withRepeat(withSequence(withTiming(0.45, { duration: 900 }), withTiming(1, { duration: 900 })), -1);
     else {
       cancelAnimation(glow);
       glow.value = withTiming(1, { duration: 150 });
     }
-  }, [running, still, glow]);
+  }, [pulsing, glow]);
   const timed = isTimed(e);
   const hex = hexOf(e.hex);
   const badge = Math.max(22, size * 0.33);

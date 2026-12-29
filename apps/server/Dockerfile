@@ -53,5 +53,7 @@ EXPOSE 3001
 RUN chown -R node:node /app
 USER node
 
-# Apply forward-only migrations, then serve the API + start pg-boss jobs.
-CMD ["sh", "-c", "pnpm --filter @prisms/db db:migrate && pnpm --filter @prisms/server start"]
+# Apply forward-only migrations, then serve the API + start pg-boss jobs. `exec` leaves
+# one process, the server itself (the same command as its `start` script), so a stop
+# reaches it and it finishes what it is doing instead of being killed.
+CMD ["sh", "-c", "pnpm --filter @prisms/db db:migrate && cd apps/server && exec node --import tsx src/main.ts"]

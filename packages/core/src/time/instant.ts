@@ -22,7 +22,8 @@ export function asEpochMillis(ms: number): EpochMillis {
 
 /** Parses an ISO 8601 datetime (schema-validated upstream). Throws TypeError on garbage — that is a bug, not a domain error. */
 export function isoToEpochMillis(iso: IsoDateTime): EpochMillis {
-  const ms = new Date(iso).getTime();
+  // (a row read raw from the database driver can hold a Date here, whatever its type says)
+  const ms = typeof iso === 'string' ? Date.parse(iso) : new Date(iso).getTime();
   if (Number.isNaN(ms)) {
     throw new TypeError(`isoToEpochMillis: unparseable datetime "${iso}"`);
   }

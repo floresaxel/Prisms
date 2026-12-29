@@ -9,9 +9,11 @@ import { randomUUID } from 'node:crypto';
 
 import { ROW_SCHEMA_VERSION, exportManifestSchema, type ImportConflict, type ImportReport } from '@prisms/core';
 import { sync_review_items, tables } from '@prisms/db';
-import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
+import { and, eq, getTableColumns } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+
+import { anyId } from '../scoped-tree';
 
 import type { JobClock } from './clock';
 
@@ -76,7 +78,7 @@ export async function runImportValidate(
     const existing = (await db
       .select({ id: cols['id'] })
       .from(table)
-      .where(and(eq(cols['user_id'], userId), inArray(cols['id'], ids)))) as { id: string }[];
+      .where(and(eq(cols['user_id'], userId), anyId(cols['id'], ids)))) as { id: string }[];
     const existingIds = new Set(existing.map((e) => e.id));
     for (const id of ids) {
       if (existingIds.has(id)) conflicts.push({ table: name, id, reason: 'a row with this id already exists; import would overwrite or merge it' });

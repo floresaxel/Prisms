@@ -55,7 +55,7 @@ import { newId } from './client-runtime';
 import { buildSnapshot, restoreEffects, type DeletedSnapshotStore } from './deleted-snapshots';
 import { buildAcceptSuggestionEffects, type AcceptSuggestionBlock, type EffectSpec } from './effects';
 import { createExecuteCommand, type ExecuteDeps } from './execute';
-import { readMergedRows, type OverlayStore } from './overlay-store';
+import { mergedRowsOneByOne, readMergedRow, readMergedRows, type OverlayStore } from './overlay-store';
 import { toDiagramLayout, toNode, toTaskStep, toTimeEntry, toUserSettings } from './rows';
 
 export interface CommandContext {
@@ -96,7 +96,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     // change, DST mistakes). An end at or before the start breaks I6 and the
     // server would refuse it — leaving the timer impossible to stop. The session
     // can't have ended before it began, so floor the end at start + 1 s.
-    const entry = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+    const entry = await readMergedRow(store, 'time_entries', entryId);
     const started = entry ? Date.parse(String(entry['started_at'])) : NaN;
     if (Number.isFinite(started) && !(Date.parse(end) > started)) end = new Date(started + 1000).toISOString();
     await run('timer.clock_out', { entry_id: entryId, ended_at: end });
@@ -116,8 +116,13 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     );
     for (const r of running) await clockOut(String(r['id']), at);
   };
-  /** Every node as the user sees it now: the replica with this device's pending edits on top. */
+  /** Every node as the user sees it now, live and deleted: the replica with this device's pending edits on top. */
   const mergedNodes = async (): Promise<Node[]> => (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
+  /** One node as the user sees it now, or undefined when it is not here. */
+  const mergedNode = async (id: string): Promise<Node | undefined> => {
+    const row = await readMergedRow(store, 'nodes', id);
+    return row && toNode(row as Record<string, unknown>);
+  };
   /**
    * The user's day right now (their timezone and day-reset hour) — the day a
    * temporary roadmap's expiry is read against, the same one the lists use.
@@ -132,23 +137,20 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
    * nearest project above it — a task under a milestone gets its project's).
    * Read from the merged store, so a project created offline a moment ago counts.
    */
-  const projectTaskDefaults = async (nodeId: string): Promise<{ defaults: TaskDefaults; nodes: Map<string, Node> }> => {
-    const nodes = new Map(
-      (await readMergedRows(store, 'nodes')).map((r) => {
-        const n = toNode(r as Record<string, unknown>);
-        return [n.id, n] as const;
-      }),
-    );
-    for (let n = nodes.get(nodeId), hops = 0; n && hops < 64; n = n.parent_id ? nodes.get(n.parent_id) : undefined, hops++) {
+  const projectTaskDefaults = async (nodeId: string): Promise<TaskDefaults> => {
+    const rowOf = mergedRowsOneByOne(store, 'nodes');
+    const nodeOf = async (id: string): Promise<Node | undefined> => {
+      const row = await rowOf(id);
+      return row && toNode(row as Record<string, unknown>);
+    };
+    for (let n = await nodeOf(nodeId), hops = 0; n && hops < 64; n = n.parent_id ? await nodeOf(n.parent_id) : undefined, hops++) {
       if (n.deleted_at !== null) break;
-      if (n.node_type === 'project') return { defaults: readTaskDefaults(n.attributes), nodes };
+      if (n.node_type === 'project') return readTaskDefaults(n.attributes);
       if (n.node_type === 'roadmap' || n.node_type === 'vision') break;
     }
-    return { defaults: EMPTY_TASK_DEFAULTS, nodes };
+    return EMPTY_TASK_DEFAULTS;
   };
 
-  /** Every node on this device, live and deleted, pending edits included. */
-  const allNodes = async (): Promise<Node[]> => (await readMergedRows(store, 'nodes')).map((r) => toNode(r as Record<string, unknown>));
   /** The sort order that puts a node after every live one `among` picks. */
   const lastOrder = (nodes: readonly Node[], among: (n: Node) => boolean): string => {
     let last: string | null = null;
@@ -171,7 +173,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       id,
       node_type: 'template',
       title: input.title,
-      sort_order: lastOrder(await allNodes(), (n) => n.node_type === 'template'),
+      sort_order: lastOrder(await mergedNodes(), (n) => n.node_type === 'template'),
       ...(input.estimateMinutes != null && input.estimateMinutes > 0 ? { estimate_minutes: input.estimateMinutes } : {}),
       ...nodeExtras({ description: input.description, attributes }),
     });
@@ -220,7 +222,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * it straight back to the archive.
      */
     async restoreRoadmap(roadmapId: string): Promise<void> {
-      const roadmap = (await mergedNodes()).find((n) => n.id === roadmapId);
+      const roadmap = await mergedNode(roadmapId);
       if (!roadmap || roadmap.node_type !== 'roadmap') return;
       await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapRestored(roadmap.attributes, await today()) });
     },
@@ -249,8 +251,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * permanent again (`null`). Past its expiry, the expiry sweep archives it.
      */
     async setRoadmapExpiry(roadmapId: string, expiresOn: IsoDate | null): Promise<void> {
-      const roadmap = (await mergedNodes()).find((n) => n.id === roadmapId && n.deleted_at === null);
-      if (!roadmap || roadmap.node_type !== 'roadmap') return;
+      const roadmap = await mergedNode(roadmapId);
+      if (!roadmap || roadmap.deleted_at !== null || roadmap.node_type !== 'roadmap') return;
       await run('node.set_attributes', { id: roadmapId, attributes: withRoadmapExpiry(roadmap.attributes, expiresOn) });
     },
     /**
@@ -382,13 +384,13 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       // Local-first Recently deleted: read what the delete is about to hide
       // BEFORE it hides it, and keep that on this device once the delete is queued.
       const deletedAt = iso(ctx);
-      const snapshot = local.snapshots
-        ? buildSnapshot(await readMergedRows(store, 'nodes'), await readMergedRows(store, 'task_steps'), taskId, deletedAt)
-        : null;
+      const nodeRows = (await readMergedRows(store, 'nodes')) as Record<string, unknown>[];
+      const tree = buildTreeIndex(nodeRows.map(toNode));
+      const snapshot = local.snapshots ? buildSnapshot(nodeRows, await readMergedRows(store, 'task_steps'), taskId, deletedAt, tree) : null;
       // execute() computes the §I10 descendant closure over the merged tree and
       // hides the whole subtree optimistically (S7-F7); the server re-cascades
       // authoritatively and the descendants reconcile tombstoned.
-      await run('node.soft_delete', { id: taskId });
+      await run('node.soft_delete', { id: taskId }, { tree });
       if (snapshot && local.snapshots) await local.snapshots.save(snapshot);
     },
     /**
@@ -454,8 +456,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     async promoteActivity(id: string, target: { parentId: string } | { habitId: string }): Promise<void> {
       await run('activity.promote', 'parentId' in target ? { id, parent_id: target.parentId } : { id, habit_id: target.habitId });
       if (!('parentId' in target)) return;
-      const { defaults, nodes } = await projectTaskDefaults(target.parentId);
-      const task = nodes.get(id);
+      const [defaults, task] = await Promise.all([projectTaskDefaults(target.parentId), mergedNode(id)]);
       if (!task) return;
       const filled = applyTaskDefaults(defaults, {
         ...(task.estimate_minutes !== null ? { estimateMinutes: task.estimate_minutes } : {}),
@@ -566,7 +567,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       projectDefaults?: boolean;
     }): Promise<string> {
       const id = input.id ?? newId();
-      const { defaults } = input.projectDefaults === false ? { defaults: EMPTY_TASK_DEFAULTS } : await projectTaskDefaults(input.parentId);
+      const defaults = input.projectDefaults === false ? EMPTY_TASK_DEFAULTS : await projectTaskDefaults(input.parentId);
       const filled = applyTaskDefaults(defaults, input);
       await run('node.create', {
         id,
@@ -590,8 +591,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * The task itself is left as it is.
      */
     async saveTaskAsTemplate(taskId: string): Promise<string> {
-      const task = (await allNodes()).find((n) => n.id === taskId && n.deleted_at === null);
-      if (!task) throw new Error('That task is no longer here.');
+      const task = await mergedNode(taskId);
+      if (!task || task.deleted_at !== null) throw new Error('That task is no longer here.');
       const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
       const steps = (await readMergedRows(store, 'task_steps'))
         .map(toTaskStep)
@@ -610,8 +611,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     patchTemplate(id: string, patch: (current: TaskDefaults) => Partial<Pick<TaskDefaults, 'location' | 'steps'>>): Promise<void> {
       // one after the other: the bag is replaced whole, so each edit has to start from the last one's
       const done = templateEdits.then(async () => {
-        const node = (await allNodes()).find((n) => n.id === id && n.deleted_at === null);
-        if (!node) return;
+        const node = await mergedNode(id);
+        if (!node || node.deleted_at !== null) return;
         await run('node.set_attributes', { id, attributes: withTaskDefaults(node.attributes, patch(readTaskDefaults(node.attributes))) });
       });
       templateEdits = done.catch(() => undefined);
@@ -622,7 +623,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * template leaves blank the project's own task defaults fill, as for any new task.
      */
     async addFromTemplate(templateId: string, parentId: string): Promise<string> {
-      const nodes = await allNodes();
+      const nodes = await mergedNodes();
       const node = nodes.find((n) => n.id === templateId && n.node_type === 'template' && n.deleted_at === null);
       if (!node) throw new Error('That template is no longer here.');
       const t = readTaskTemplate(node);
@@ -703,7 +704,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(change.startedAt !== undefined ? { started_at: change.startedAt } : {}),
         ...(change.endedAt !== undefined ? { ended_at: change.endedAt } : {}),
       };
-      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const row = await readMergedRow(store, 'time_entries', entryId);
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), payload);
@@ -717,7 +718,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     /** Correct when a CLOSED session ended (long-session review, session review). */
     async adjustEntryEnd(entryId: string, endedAt: string): Promise<void> {
       const payload = { entry_id: entryId, ended_at: endedAt };
-      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const row = await readMergedRow(store, 'time_entries', entryId);
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), payload);
@@ -729,7 +730,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     },
     /** Restore an edited session's original recorded start/end timestamps. */
     async restoreEntry(entryId: string): Promise<void> {
-      const row = (await readMergedRows(store, 'time_entries')).find((r) => r['id'] === entryId);
+      const row = await readMergedRow(store, 'time_entries', entryId);
       const extraEffects: EffectSpec[] = [];
       if (row) {
         const patch = resolveAdjustFields(toTimeEntry(row), { restore: true });

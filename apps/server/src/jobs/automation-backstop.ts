@@ -18,13 +18,14 @@ import {
   checkNodeCreate,
   runAutomations,
   spawnedNodeContent,
-  type AutomationRule,
   type Edge,
   type Node as CoreNode,
 } from '@prisms/core';
-import { automation_rules, edges, nodes, sync_review_items } from '@prisms/db';
+import { edges, nodes, sync_review_items } from '@prisms/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+
+import { loadEnabledRules, mayFire } from '../automation-scope';
 
 export interface BackstopJob {
   userId: string;
@@ -50,29 +51,32 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0
 export async function runAutomationBackstop(db: PostgresJsDatabase, job: BackstopJob): Promise<BackstopResult> {
   return db.transaction(async (tx) => {
     const empty: BackstopResult = { nodesInserted: 0, edgesInserted: 0, driftItems: 0, reviewItemIds: [], noop: true };
+    // The usual case is no rule for this trigger, and then this one small query is all of it.
+    const rules = await loadEnabledRules(tx, job.userId);
+    if (!rules.some((r) => r.trigger === job.trigger)) return empty;
     const trigger = (await tx.select().from(nodes).where(and(eq(nodes.id, job.nodeId), eq(nodes.user_id, job.userId))).limit(1))[0] as
       | CoreNode
       | undefined;
     if (!trigger || trigger.deleted_at !== null) return empty;
 
-    // All rows (incl. soft-deleted) so a deleted spawn isn't resurrected; live
-    // edges feed the engine's edge index.
-    const [allNodeRows, allEdgeRows, ruleRows] = await Promise.all([
-      tx.select().from(nodes).where(eq(nodes.user_id, job.userId)),
-      tx.select().from(edges).where(eq(edges.user_id, job.userId)),
-      tx.select().from(automation_rules).where(and(eq(automation_rules.user_id, job.userId), isNull(automation_rules.deleted_at))),
+    if (!(await mayFire(tx, job.userId, job.trigger, trigger, rules))) return empty;
+
+    // Live rows only. A deleted spawn isn't resurrected either way: its id is still
+    // taken, and the insert below skips it.
+    const [nodeRows, liveEdges] = await Promise.all([
+      tx.select().from(nodes).where(and(eq(nodes.user_id, job.userId), isNull(nodes.deleted_at))),
+      tx.select().from(edges).where(and(eq(edges.user_id, job.userId), isNull(edges.deleted_at))),
     ]);
-    const liveEdges = (allEdgeRows as Edge[]).filter((e) => e.deleted_at === null);
 
     const out = runAutomations({
       trigger: { kind: job.trigger, node: trigger },
-      rules: ruleRows as AutomationRule[],
-      rows: { nodes: allNodeRows as CoreNode[], edges: liveEdges },
+      rules,
+      rows: { nodes: nodeRows as CoreNode[], edges: liveEdges as Edge[] },
     });
 
     // §6.7: drop spawns that would violate I1/I3, and edges dangling off them.
-    const tree = buildTreeIndex([...(allNodeRows as CoreNode[]), ...out.nodes]);
-    const liveNodeIds = new Set((allNodeRows as CoreNode[]).filter((n) => n.deleted_at === null).map((n) => n.id));
+    const tree = buildTreeIndex([...(nodeRows as CoreNode[]), ...out.nodes]);
+    const liveNodeIds = new Set((nodeRows as CoreNode[]).map((n) => n.id));
     const keptNodeIds = new Set<string>();
     const keepNodes = out.nodes.filter((n) => {
       if (!checkNodeCreate(tree, n).ok) return false;
@@ -100,7 +104,7 @@ export async function runAutomationBackstop(db: PostgresJsDatabase, job: Backsto
       };
     };
 
-    const nodeById = new Map((allNodeRows as CoreNode[]).map((n) => [n.id, n]));
+    const nodeById = new Map((nodeRows as CoreNode[]).map((n) => [n.id, n]));
     const filled: string[] = [];
     const drift: Array<{ id: string; kind: 'node' | 'edge'; existingHash: string; spawnedHash: string; ruleVersion: number | null; templateVersion: number | null }> = [];
 
@@ -128,7 +132,7 @@ export async function runAutomationBackstop(db: PostgresJsDatabase, job: Backsto
     // do not overwrite, and record divergence.
     for (const node of out.replayedNodes) {
       const existing = nodeById.get(node.id);
-      if (!existing || existing.deleted_at !== null) continue;
+      if (!existing) continue;
       const a = spawnedNodeContent(existing);
       const b = spawnedNodeContent(node);
       if (a !== b) {

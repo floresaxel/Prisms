@@ -112,6 +112,7 @@ import { SlideOpen } from './SlideOpen';
 import { ON_BREAK_TITLE } from '../break';
 import { TimeLogSection } from './TimeLog';
 import { useTimers } from './Timers';
+import { useMinuteTick } from './useMinuteTick';
 import { useSecondClock } from './useSecondClock';
 
 import { loadMarkdownField, peekMarkdownField, type MarkdownFieldComponent } from './markdown-field-loader';
@@ -634,6 +635,7 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
   const done = node.completed_at !== null;
   const trail = ancestorsOf(facts.tree, node.id).reverse();
   const project = trail.find((n) => n.node_type === 'project') ?? null;
+  useMinuteTick(); // what depends on the time alone: the status, a running session's length in the log
   const status = isTask ? taskStatus(node, facts, asEpochMillis(Date.now())) : null;
   const kind = isCapture ? 'Unassigned' : node.habit_id !== null ? tr('Habit task') : tr('Task');
 
@@ -1316,10 +1318,15 @@ function BudgetField({ node, commands, run, logOpen, onToggleLog }: FieldProps &
 /**
  * The time logged on the task, beside its duration. A session running on the
  * task counts as logged as it goes (ticking, so only this note re-renders each
- * second), so a task you are clocked into never reads "nothing logged yet".
+ * second, and only while it runs), so a task you are clocked into never reads
+ * "nothing logged yet".
  */
 function LoggedNote({ taskId, logOpen, onToggleLog }: { taskId: string; logOpen: boolean; onToggleLog: () => void }) {
-  const progress = useTaskProgress(taskId, useSecondClock());
+  // only the running SET matters here (is this task in it), not its elapsed time
+  const [at] = useState(() => asEpochMillis(Date.now()));
+  const { timers } = useRunningTimers(at);
+  const ticking = timers.some((t) => t.entry.task_id === taskId);
+  const progress = useTaskProgress(taskId, useSecondClock(ticking));
   const consumed = progress?.consumedMinutes ?? 0;
   const over = progress?.ratio != null && progress.ratio > 1;
   return consumed > 0 ? (

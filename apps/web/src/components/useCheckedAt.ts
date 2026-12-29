@@ -9,11 +9,12 @@ import { useMemo } from 'react';
 import { bucketDate, type IsoDate } from '@prisms/core';
 import { useFactContext } from '@prisms/ui';
 
+import { dateText } from '../date-text';
 import { formatTimeInZone, useTimeFormatPref } from '../time-format';
 
 /** "Sat, 13 Dec". */
 export function dayLabel(date: IsoDate): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return dateText(new Date(`${date}T12:00:00Z`), undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 /** `checkedAt` → its line; `day` is the day it counts for (`null`: always name the day). */

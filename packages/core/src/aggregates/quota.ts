@@ -22,12 +22,11 @@
  */
 import type { Habit, Node, TimeEntry } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
-import { buildTreeIndex, subtreeOf } from '../graph/tree';
-import { splitConcurrent, type SplitEntry } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import { subtreeOf, type TreeIndex } from '../graph/tree';
+import { effectiveSpanMinutes, spansByDayAndTask } from '../merge/split-focus';
 import { bucketDate } from '../time/bucket';
 import { addDays } from '../time/dates';
-import { isoToEpochMillis, type Instant } from '../time/instant';
+import type { Instant } from '../time/instant';
 
 import type { StreakSettings, StreakValue } from './streaks';
 import { habitStartDate, periodStart } from './streaks';
@@ -49,9 +48,28 @@ export function isQuotaHabit(habit: Habit): habit is Habit & { quota_node_id: Uu
   return habit.quota_node_id !== null && habit.quota_minutes !== null && habit.quota_minutes > 0;
 }
 
-/** Every live node under (and including) the quota node: their entries count. */
-export function quotaTaskIds(nodeId: Uuid, nodes: readonly Node[]): Set<Uuid> {
-  return new Set(subtreeOf(buildTreeIndex(nodes), nodeId).map((n) => n.id));
+/**
+ * Every live node under (and including) the quota node: their entries count.
+ * `tree`, when the caller has it, is the index of the same `nodes`: it saves
+ * reading through all of them for every habit.
+ */
+export function quotaTaskIds(nodeId: Uuid, nodes: readonly Node[], tree?: TreeIndex): Set<Uuid> {
+  if (tree) return new Set(subtreeOf(tree, nodeId).map((n) => n.id));
+  // (the last of two rows with one id is the node, as buildTreeIndex has it)
+  const parentOf = new Map<Uuid, Uuid | null>();
+  for (const n of nodes) if (n.deleted_at === null) parentOf.set(n.id, n.parent_id);
+  const under = new Set<Uuid>();
+  if (!parentOf.has(nodeId)) return under;
+  const childrenOf = new Map<Uuid, Uuid[]>();
+  for (const [id, parentId] of parentOf) {
+    if (parentId === null) continue;
+    const siblings = childrenOf.get(parentId);
+    if (siblings) siblings.push(id);
+    else childrenOf.set(parentId, [id]);
+  }
+  under.add(nodeId);
+  for (const id of under) for (const child of childrenOf.get(id) ?? []) under.add(child);
+  return under;
 }
 
 /**
@@ -65,32 +83,39 @@ export function quotaMinutesByPeriod(
   settings: StreakSettings,
   nowMs?: number,
 ): Map<IsoDate, number> {
-  const periodOfEntry = new Map<Uuid, IsoDate>();
-  for (const e of entries) {
-    if (e.deleted_at !== null || !taskIds.has(e.task_id)) continue;
-    const day = bucketDate(isoToEpochMillis(e.started_at), settings.day_reset_hour, settings.timezone);
-    periodOfEntry.set(e.id, periodStart(day, mode));
-  }
-
-  // period -> task -> fragments
-  const byPeriod = new Map<IsoDate, Map<Uuid, SplitEntry[]>>();
-  for (const frag of splitConcurrent(entries, nowMs)) {
-    const period = periodOfEntry.get(frag.id);
-    if (period === undefined) continue;
-    let tasks = byPeriod.get(period);
-    if (!tasks) byPeriod.set(period, (tasks = new Map()));
-    const list = tasks.get(frag.task_id);
-    if (list) list.push(frag);
-    else tasks.set(frag.task_id, [frag]);
-  }
+  // Per period, NOT the days' minutes added up: two entries of one task that overlap
+  // across a day boundary are counted once in the period, but in each of the two days.
+  const byPeriod = spansByDayAndTask(
+    entries,
+    nowMs,
+    (taskId) => taskIds.has(taskId),
+    (startMs) => periodStart(bucketDate(startMs, settings.day_reset_hour, settings.timezone), mode),
+  );
 
   const out = new Map<IsoDate, number>();
   for (const [period, tasks] of byPeriod) {
     let total = 0;
-    for (const frags of tasks.values()) total += mergeTimeEntries(frags).effectiveMinutes;
+    for (const spans of tasks.values()) total += effectiveSpanMinutes(spans);
     out.set(period, total);
   }
   return out;
+}
+
+/** The first day of the period after the one starting on `start`. */
+function nextPeriodStart(start: IsoDate, mode: Habit['streak_mode']): IsoDate {
+  switch (mode) {
+    case 'perfect_planned':
+    case 'daily':
+      return addDays(start, 1);
+    case 'weekly':
+      return addDays(start, 7);
+    case 'monthly':
+      return periodStart(addDays(start, 31), mode);
+    case 'quarterly':
+      return periodStart(addDays(start, 92), mode);
+    case 'yearly':
+      return periodStart(addDays(start, 366), mode);
+  }
 }
 
 function quotaStreakFrom(
@@ -105,13 +130,8 @@ function quotaStreakFrom(
   let run = 0;
   let longest = 0;
   let priorRun = 0;
-  // Every period start from the habit's first period through the current one.
-  const periods: IsoDate[] = [];
-  for (let d = start; d <= today; d = addDays(d, 1)) {
-    const p = periodStart(d, mode);
-    if (periods[periods.length - 1] !== p) periods.push(p);
-  }
-  for (const p of periods) {
+  // Every period from the habit's first through the current one.
+  for (let p = periodStart(start, mode); p <= current; p = nextPeriodStart(p, mode)) {
     const met = (minutesByPeriod.get(p) ?? 0) >= quota;
     if (p === current) {
       priorRun = run;
@@ -134,10 +154,11 @@ export function quotaStreak(
   entries: readonly TimeEntry[],
   settings: StreakSettings,
   now: Instant,
+  tree?: TreeIndex,
 ): StreakValue {
   const today = bucketDate(now, settings.day_reset_hour, settings.timezone);
   if (!isQuotaHabit(habit)) return { current: 0, longest: 0, priorRun: 0, computedThrough: today };
-  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes), entries, habit.streak_mode, settings);
+  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings);
   return quotaStreakFrom(byPeriod, habit.quota_minutes, habit.streak_mode, habitStartDate(habit, settings), today);
 }
 
@@ -152,10 +173,11 @@ export function canonicalQuota(
   entries: readonly TimeEntry[],
   settings: StreakSettings,
   now: Instant,
+  tree?: TreeIndex,
 ): QuotaValue | null {
   if (!isQuotaHabit(habit)) return null;
   const today = bucketDate(now, settings.day_reset_hour, settings.timezone);
-  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes), entries, habit.streak_mode, settings, now);
+  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings, now);
   const current = periodStart(today, habit.streak_mode);
   const minutes = byPeriod.get(current) ?? 0;
   const quota = habit.quota_minutes;

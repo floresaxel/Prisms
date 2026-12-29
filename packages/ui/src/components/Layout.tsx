@@ -50,6 +50,8 @@ export interface LayoutProps {
   /** Active href — the matching nav item is highlighted. */
   active: string;
   onNavigate?: (href: string) => void;
+  /** The pointer or the focus has reached a nav item: it may be the next click (to fetch its screen ahead). */
+  onIntent?: (href: string) => void;
   breadcrumb: BreadcrumbSpec;
   /** Sync chip content for the topbar (carries `data-testid="sync-state"`). */
   sync?: ReactNode;
@@ -99,7 +101,7 @@ function hhmm(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function NavLink({ item, active, onNavigate, rail }: { item: NavItemSpec; active: boolean; onNavigate?: (href: string) => void; rail: boolean }) {
+function NavLink({ item, active, onNavigate, onIntent, rail }: { item: NavItemSpec; active: boolean; onNavigate?: (href: string) => void; onIntent?: (href: string) => void; rail: boolean }) {
   return (
     <a
       href={item.href}
@@ -113,6 +115,8 @@ function NavLink({ item, active, onNavigate, rail }: { item: NavItemSpec; active
       // collapsed, the label is gone — the native tooltip carries it instead.
       title={rail ? item.label : undefined}
       aria-label={rail ? item.label : undefined}
+      onPointerEnter={onIntent && (() => onIntent(item.href))}
+      onFocus={onIntent && (() => onIntent(item.href))}
       onClick={(e) => {
         if (onNavigate) {
           e.preventDefault();
@@ -734,7 +738,7 @@ function useRailSlide(slotRef: RefObject<HTMLDivElement | null>, shellRef: RefOb
   }, [slotRef, shellRef, railSlot, forced]);
 }
 
-export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, breadcrumb, sync, timer, clock, user, footer, bleed = false, frame = false, children }: LayoutProps) {
+export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNavigate, onIntent, breadcrumb, sync, timer, clock, user, footer, bleed = false, frame = false, children }: LayoutProps) {
   const initial = (user?.name?.trim()?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
   const { rail, railSlot, forced, pinned, peeking, pointerPeek, hoverable, togglePin, pressTab, setHovering, setFocused, asideRef } = useSidebar();
   // the top bar's slot for the page's title row (state, not a ref, so pages re-render into it once it exists)
@@ -872,7 +876,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
               <div key={group.label ?? `g${gi}`}>
                 {group.label && <div className="px-nav-group">{group.label}</div>}
                 {group.items.map((item) => (
-                  <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />
+                  <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} onIntent={onIntent} rail={rail} />
                 ))}
               </div>
             ))}
@@ -880,7 +884,7 @@ export function Layout({ brand = 'Prisms', brandHref, groups, foot, active, onNa
         </nav>
         <div className="px-sidebar-foot">
           {foot?.map((item) => (
-            <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} rail={rail} />
+            <NavLink key={item.key} item={item} active={item.href === active} onNavigate={onNavigate} onIntent={onIntent} rail={rail} />
           ))}
           {user && (
             <div className="px-sidebar-user" title={user.email}>

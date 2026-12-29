@@ -548,6 +548,21 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 @keyframes px-tab-in { from { opacity: 0; } }
 .px-tab--hold { opacity: 0; pointer-events: none; }
 .px-tab--in { animation: px-tab-in 140ms ease-out; }
+/* What a switch writes on <html> (tabSwap, pageSwap, steadySwap, agendaUnfold) is for
+   the snapshots alone, so none of it inherits: the whole page would be restyled each
+   time one is set or taken off. The snapshots take them by name, down their own tree. */
+@property --px-tab-clip { syntax: '*'; inherits: false; }
+@property --px-tab-dy { syntax: '*'; inherits: false; }
+@property --px-tab-holes { syntax: '*'; inherits: false; }
+@property --px-aux-holes { syntax: '*'; inherits: false; }
+@property --px-page-clip { syntax: '*'; inherits: false; }
+@property --px-page-dy { syntax: '*'; inherits: false; }
+@property --px-page-holes { syntax: '*'; inherits: false; }
+@property --px-fold-inset { syntax: '*'; inherits: false; }
+::view-transition, ::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) {
+  --px-tab-clip: inherit; --px-tab-dy: inherit; --px-tab-holes: inherit; --px-aux-holes: inherit;
+  --px-page-clip: inherit; --px-page-dy: inherit; --px-page-holes: inherit; --px-fold-inset: inherit;
+}
 /* A tab swap captures ONLY the panel (and its companion), never the whole page:
    the rest is live again as soon as the swap starts, tab row included.
    Captured, the root brought a full-page snapshot to draw on every switch and
@@ -666,7 +681,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-vt-habit .px-hb-cons-card { height: auto !important; transition: none !important; }
 .px-vt-habit :is(.px-hr-cell, .px-hr-days, .px-hr-days > span, .px-hr-months, .px-hr-months > span, .px-hr-grid, .px-hr-col) { transition: none !important; }
 /* no View Transitions: the incoming view unfolds alone */
-.px-ag-unfold > * { animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
+.px-ag-unfold > * { --px-fold-inset: inherit; animation: px-fold-open 440ms cubic-bezier(0.32, 0.72, 0, 1) both; }
 .px-ag-unfold--frame { background: var(--px-surface); border-radius: 16px 0 0 0; }
 .px-vt-tab::view-transition-old(px-tabpanel) { clip-path: var(--px-tab-holes, none); }
 .px-vt-tab::view-transition-old(px-tabaux) { clip-path: var(--px-aux-holes, none); }
@@ -2537,9 +2552,14 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
    fade fades in as an end is left and out as it is reached, instead of snapping.
    (Not --px-fade-*: the sidebar uses those as plain lengths, and a registered
    property is registered for the whole page.) The list masks itself by them, and
-   the card's own ::before / ::after are the blur strips. */
-@property --px-edge-top { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --px-edge-bot { syntax: '<number>'; inherits: true; initial-value: 0; }
+   the card's own ::before / ::after are the blur strips.
+   None of the three inherits: setting one would otherwise restyle every element of
+   every row, and an amount easing would do it every frame. What draws the fade
+   takes them from the card by name. */
+@property --px-edge-top { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --px-edge-bot { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --px-edge-len { syntax: '*'; inherits: false; }
+.px-rows-scroll, .px-td-fade-in, .px-rows--scroll::before, .px-rows--scroll::after { --px-edge-top: inherit; --px-edge-bot: inherit; --px-edge-len: inherit; }
 .px-rows--scroll {
   position: relative;
   --px-edge-len: 72px;   /* the fade's length; the hook shortens it in a very short list */
@@ -2584,7 +2604,12 @@ button.px-head-stat--warn:hover b { text-decoration: underline; }
    draws the ends magnified, refracted and softened, from a picture of the rows. The list scrolls
    itself in that mode (wheel and touch move it in the same frame the glass is drawn), so its
    overflow is hidden to the browser — still a scroll container — and the mask and strips are off. */
-.px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; touch-action: pan-x pinch-zoom; overscroll-behavior: auto; }
+.px-rows--glass > .px-rows-scroll { overflow-y: hidden; -webkit-mask-image: none; mask-image: none; overscroll-behavior: auto; }
+/* Only where there is something to pan with (glass-edges.ts adds px-pen for a pen): the browser
+   works touch-action out for every element inside, so on a plain desktop turning a list to glass
+   would restyle all of its rows for nothing. */
+@media (any-pointer: coarse) { .px-rows--glass > .px-rows-scroll { touch-action: pan-x pinch-zoom; } }
+:root.px-pen .px-rows--glass > .px-rows-scroll { touch-action: pan-x pinch-zoom; }
 /* …and is its own stacking context, so NOTHING in it rises above the glass. Without
    this a child with a z-index of its own (the Agenda's now line is z-index 3)
    escaped the list and was drawn over the canvas — next to the glass's magnified
@@ -2876,8 +2901,10 @@ svg.px-pdot--green { background: none; fill: var(--px-green); }
 .px-day-cols { display: flex; gap: 18px; align-items: flex-start; }
 .px-day-left { flex: 1; min-width: 0; }
 .px-day-rail { width: 292px; flex: none; display: flex; flex-direction: column; gap: 14px; }
-/* When side-by-side, hold the right rail to the viewport's remaining height so it scrolls internally instead of pushing the page. */
-.px-list:not(.px-list--stack) .px-day-rail { max-height: var(--px-day-avail, none); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 2px; }
+/* When side-by-side, hold the right rail to the viewport's remaining height so it scrolls internally instead of pushing the page.
+   (Not inherited, or each new height would restyle every row of the list beside it: the rail takes it by name.) */
+@property --px-day-avail { syntax: '*'; inherits: false; }
+.px-list:not(.px-list--stack) .px-day-rail { --px-day-avail: inherit; max-height: var(--px-day-avail, none); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 2px; }
 /* the running task's mark: a solid circle in its project's colour, breathing — "this is
    live". The core dips and swells; as it swells back a single ring leaves it and
    fades. The colour comes from the .px-pdot--<tone> classes (no clip). */

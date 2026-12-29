@@ -109,7 +109,7 @@ function LogRow({
   const endMs = entry.ended_at === null ? null : isoToEpochMillis(entry.ended_at);
   const running = endMs === null;
   // closed sessions show counted minutes (split-credited × focus_factor) so rows sum to the task's total;
-  // a running session's length is as of this render (not ticked here)
+  // a running session's length is as of this render (the card draws again each minute)
   const minutes = entry.countedMinutes !== null ? Math.round(entry.countedMinutes) : Math.max(0, Math.round((Date.now() - startMs) / 60_000));
   const id = entry.id;
 

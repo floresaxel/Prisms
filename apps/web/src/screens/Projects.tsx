@@ -149,13 +149,15 @@ export function Projects({
   const [visionFilter, setVisionFilter] = useState<string>('');
   const [standingFilter, setStandingFilter] = useState<StandingFilter>('all');
 
+  // (the archive is worked out only while it is what is shown)
   const archivePortfolio = useMemo(
     () =>
-      archivedIds.size === 0
+      archivedIds.size === 0 || standingFilter !== 'archived'
         ? null
         : buildProjectsPortfolio({ tree: fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate }),
-    [archivedIds, fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate],
+    [archivedIds, standingFilter, fullTree, edges, loggedMinutes, runningTaskIds, priorities, todayDate],
   );
+  const anyArchivedProject = useMemo(() => [...archivedIds].some((id) => fullTree.byId.get(id)?.node_type === 'project'), [archivedIds, fullTree]);
   const archivedProjects = useMemo(
     () => archivePortfolio?.projects.filter((p) => archivedIds.has(p.id)) ?? [],
     [archivePortfolio, archivedIds],
@@ -170,7 +172,7 @@ export function Projects({
   /** Paths a roadmap decision didn't take (archive-lists.ts): reopened from here, or from their roadmap. */
   const decidedOut = useMemo(() => (archivedIds.size === 0 ? [] : decisionArchiveGroups(fullTree)), [archivedIds, fullTree]);
   /** There is an archive to show (a project set aside hides its tasks, but is not in it). */
-  const anyArchived = archivedProjects.length > 0 || archivedRoadmaps.length > 0;
+  const anyArchived = anyArchivedProject || archivedRoadmaps.length > 0;
   const inArchive = standingFilter === 'archived' && archivePortfolio !== null && anyArchived;
   // the archive goes away when its last roadmap is restored, "Set aside" when the last project is back: every project again
   useEffect(() => {
@@ -304,7 +306,7 @@ export function Projects({
       </div>
 
       <div ref={panelRef} role="tabpanel" className="px-pj-stage">
-        {tab !== 'decisions' && (portfolio.totals.total > 0 || archivedProjects.length > 0) && (
+        {tab !== 'decisions' && (portfolio.totals.total > 0 || anyArchivedProject) && (
           <div className="px-pj-filters" data-testid="pj-filters">
             <div className="px-vd-units" role="radiogroup" aria-label={tr('Show projects')}>
               {[

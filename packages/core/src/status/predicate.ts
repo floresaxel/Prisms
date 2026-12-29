@@ -28,7 +28,7 @@
  */
 import { z } from 'zod';
 
-import type { BlockerRule, Node } from '../domain/entities';
+import type { BlockerRule, Node, NodeType } from '../domain/entities';
 import { nodeTypeSchema } from '../domain/entities';
 import {
   jsonValueSchema,
@@ -37,7 +37,7 @@ import {
   type JsonValue,
 } from '../domain/primitives';
 import { incomingEdges } from '../graph/dag';
-import { ancestorsOf, getNode } from '../graph/tree';
+import { ancestorsOf, findAncestor, getNode } from '../graph/tree';
 import type { Instant } from '../time/instant';
 
 import type { FactContext } from './context';
@@ -110,8 +110,14 @@ function walkForExternalFact(node: PredicateNode): boolean {
  * predicate parses to nothing and returns false (it cannot fire regardless).
  */
 export function referencesExternalFacts(predicate: unknown): boolean {
+  const parsed = parsePredicate(predicate);
+  return parsed !== null && walkForExternalFact(parsed);
+}
+
+/** The predicate an untrusted AST spells, or null when it is malformed. */
+export function parsePredicate(predicate: unknown): PredicateNode | null {
   const parsed = predicateSchema.safeParse(predicate);
-  return parsed.success ? walkForExternalFact(parsed.data) : false;
+  return parsed.success ? parsed.data : null;
 }
 
 /**
@@ -312,6 +318,7 @@ function interpolateKey(
   today: IsoDate,
   interp: PredicateInterpolation,
 ): string | undefined {
+  if (template === '{today}') return today; // what nearly every rule asks for
   let unresolved = false;
   const out = template.replace(/\{(\w+)\}/g, (_, name: string) => {
     if (name === 'today') return today;
@@ -383,7 +390,7 @@ function resolveFact(
       const project =
         subject.node_type === 'project'
           ? subject
-          : ancestorsOf(ctx.tree, subject.id).find((a) => a.node_type === 'project');
+          : findAncestor(ctx.tree, subject.id, (a) => a.node_type === 'project');
       return project ? value(projectPhase(project.id, ctx, now)) : UNKNOWN;
     }
     case 'graph.unfinished_predecessors': {
@@ -401,10 +408,31 @@ function resolveFact(
   }
 }
 
+/**
+ * The compiled regex of each `matches` leaf (null = not run: unsafe or invalid).
+ * Keyed by the PARSED leaf, which nobody but this module holds.
+ */
+const patterns = new WeakMap<PredicateCondition, RegExp | null>();
+
+function patternOf(condition: PredicateCondition, expected: string): RegExp | null {
+  let pattern = patterns.get(condition);
+  if (pattern === undefined) {
+    // S3-F7 + SEC-4/F2: refuse to RUN a pattern that is overlong or capable of
+    // catastrophic backtracking; fail safe to 'unknown'. This is the guard that
+    // actually protects the server — blocker rules have no authoring validator
+    // to hook, and rules stored before this check existed still evaluate here.
+    // (An invalid pattern is one of the reasons, so what is left compiles.)
+    pattern = unsafeMatchesPatternReason(expected) === null ? new RegExp(expected, 'i') : null;
+    patterns.set(condition, pattern);
+  }
+  return pattern;
+}
+
 const triNot = (v: TriBool): TriBool =>
   v === 'unknown' ? 'unknown' : v === 'true' ? 'false' : 'true';
 
-function compareSingle(op: PredicateOp, fact: FactValue, expected: JsonValue | undefined): TriBool {
+function compareSingle(op: PredicateOp, fact: FactValue, condition: PredicateCondition): TriBool {
+  const expected = condition.value;
   switch (op) {
     case 'eq':
     case 'ne': {
@@ -429,19 +457,12 @@ function compareSingle(op: PredicateOp, fact: FactValue, expected: JsonValue | u
     }
     case 'matches': {
       if (typeof fact !== 'string' || typeof expected !== 'string') return 'unknown';
-      // S3-F7 + SEC-4/F2: refuse to RUN a pattern that is overlong or capable of
-      // catastrophic backtracking; fail safe to 'unknown'. This is the guard that
-      // actually protects the server — blocker rules have no authoring validator
-      // to hook, and rules stored before this check existed still evaluate here.
-      if (unsafeMatchesPatternReason(expected) !== null) return 'unknown';
+      const pattern = patternOf(condition, expected);
+      if (pattern === null) return 'unknown';
       // Bound the subject too: even a safe pattern is O(subject), and this runs
       // per task per status pass.
       const subject = fact.length > MAX_MATCHES_SUBJECT_LENGTH ? fact.slice(0, MAX_MATCHES_SUBJECT_LENGTH) : fact;
-      try {
-        return new RegExp(expected, 'i').test(subject) ? 'true' : 'false';
-      } catch {
-        return 'unknown'; // invalid pattern — fail safe
-      }
+      return pattern.test(subject) ? 'true' : 'false';
     }
     case 'inside':
     case 'outside': {
@@ -462,14 +483,15 @@ function compareSingle(op: PredicateOp, fact: FactValue, expected: JsonValue | u
 }
 
 /** Multi-valued facts (ancestor.type) quantify existentially; ne/outside are the negations. */
-function compare(op: PredicateOp, fact: ResolvedFact, expected: JsonValue | undefined): TriBool {
+function compare(condition: PredicateCondition, fact: ResolvedFact): TriBool {
+  const { op } = condition;
   if (fact.kind === 'unknown') return 'unknown';
-  if (fact.kind === 'value') return compareSingle(op, fact.value, expected);
+  if (fact.kind === 'value') return compareSingle(op, fact.value, condition);
 
   const positiveOp: PredicateOp = op === 'ne' ? 'eq' : op === 'outside' ? 'inside' : op;
   let sawUnknown = false;
   for (const v of fact.values) {
-    const r = compareSingle(positiveOp, v, expected);
+    const r = compareSingle(positiveOp, v, condition);
     if (r === 'true') return op === 'ne' || op === 'outside' ? 'false' : 'true';
     if (r === 'unknown') sawUnknown = true;
   }
@@ -505,7 +527,7 @@ function evalNode(
   if ('not' in node) {
     return triNot(evalNode(node.not, subject, ctx, now, interp));
   }
-  return compare(node.op, resolveFact(node, subject, ctx, now, interp), node.value);
+  return compare(node, resolveFact(node, subject, ctx, now, interp));
 }
 
 /** Parses and evaluates an untrusted predicate AST; malformed → `unknown`. */
@@ -516,24 +538,68 @@ export function evalPredicate(
   now: Instant,
   interp: PredicateInterpolation = {},
 ): TriBool {
-  const parsed = predicateSchema.safeParse(predicate);
-  if (!parsed.success) return 'unknown';
-  return evalNode(parsed.data, subject, ctx, now, interp);
+  return evalParsedPredicate(parsePredicate(predicate), subject, ctx, now, interp);
 }
+
+/** `evalPredicate` for a predicate already parsed (`parsePredicate`; null = malformed → `unknown`). */
+export function evalParsedPredicate(
+  predicate: PredicateNode | null,
+  subject: Node,
+  ctx: FactContext,
+  now: Instant,
+  interp: PredicateInterpolation = {},
+): TriBool {
+  return predicate === null ? 'unknown' : evalNode(predicate, subject, ctx, now, interp);
+}
+
+const TASKS_ONLY: readonly NodeType[] = ['task'];
 
 /** Malformed scope applies to nothing (fail-safe); omitted node_types = tasks. */
 export function inScope(scope: unknown, subject: Node, ctx: FactContext): boolean {
   const parsed = blockerScopeSchema.safeParse(scope);
-  if (!parsed.success) return false;
-  const nodeTypes = parsed.data.node_types ?? ['task'];
-  if (!nodeTypes.includes(subject.node_type)) return false;
-  const root = parsed.data.subtree_of;
-  if (root !== undefined) {
-    if (subject.id !== root && !ancestorsOf(ctx.tree, subject.id).some((a) => a.id === root)) {
-      return false;
-    }
-  }
-  return true;
+  return parsed.success && inParsedScope(parsed.data, subject, ctx);
+}
+
+function inParsedScope(scope: BlockerScope, subject: Node, ctx: FactContext): boolean {
+  if (!(scope.node_types ?? TASKS_ONLY).includes(subject.node_type)) return false;
+  const root = scope.subtree_of;
+  return (
+    root === undefined ||
+    subject.id === root ||
+    findAncestor(ctx.tree, subject.id, (a) => a.id === root) !== undefined
+  );
+}
+
+/**
+ * A blocker rule read once. Its scope and predicate are untrusted JSON, and
+ * parsing them (and compiling a `matches` regex) for every task on every status
+ * pass was most of what a rule cost.
+ */
+interface ReadRule {
+  /** The JSON this was read from: a row holding anything else is read again. */
+  readonly from: { readonly scope: unknown; readonly predicate: unknown };
+  /** null = malformed: applies to nothing. */
+  readonly scope: BlockerScope | null;
+  /** null = malformed: `unknown` for whatever is in scope. */
+  readonly predicate: PredicateNode | null;
+  /** Whether it reads an external fact (weather). */
+  readonly external: boolean;
+}
+const readRules = new WeakMap<BlockerRule, ReadRule>();
+
+function readRule(rule: BlockerRule): ReadRule {
+  const kept = readRules.get(rule);
+  if (kept !== undefined && kept.from.scope === rule.scope && kept.from.predicate === rule.predicate) return kept;
+  const scope = blockerScopeSchema.safeParse(rule.scope);
+  const predicate = parsePredicate(rule.predicate);
+  const read: ReadRule = {
+    from: { scope: rule.scope, predicate: rule.predicate },
+    scope: scope.success ? scope.data : null,
+    predicate,
+    external: predicate !== null && walkForExternalFact(predicate),
+  };
+  readRules.set(rule, read);
+  return read;
 }
 
 export interface BlockerEvaluation {
@@ -544,6 +610,10 @@ export interface BlockerEvaluation {
   unverified: readonly BlockerRule[];
 }
 
+/** What a subject no rule applies to gets: one answer for all of them. */
+const NO_RULES: readonly BlockerRule[] = Object.freeze([]) as readonly BlockerRule[];
+const NOT_BLOCKED: BlockerEvaluation = Object.freeze({ blocked: false, blockedBy: NO_RULES, unverified: NO_RULES });
+
 export function evaluateBlockerRules(
   subject: Node,
   ctx: FactContext,
@@ -551,19 +621,23 @@ export function evaluateBlockerRules(
   interp: PredicateInterpolation = {},
   opts: { excludeExternalFacts?: boolean } = {},
 ): BlockerEvaluation {
-  const blockedBy: BlockerRule[] = [];
-  const unverified: BlockerRule[] = [];
-  for (const rule of ctx.enabledBlockerRules()) {
-    if (!inScope(rule.scope, subject, ctx)) continue;
+  const rules = ctx.enabledBlockerRules();
+  if (rules.length === 0) return NOT_BLOCKED;
+  let blockedBy: BlockerRule[] | null = null;
+  let unverified: BlockerRule[] | null = null;
+  for (const rule of rules) {
+    const read = readRule(rule);
+    if (read.scope === null || !inParsedScope(read.scope, subject, ctx)) continue;
     // §10.3/R19: on the acceptance-safe path, a rule that reads any external
     // fact (weather) is skipped entirely — external state must never gate a
     // command. The full evaluation (display path) still surfaces it as
     // blocked/unverified. Skipping the whole rule (not just the weather leaf)
     // guarantees weather can never contribute to a rejection.
-    if (opts.excludeExternalFacts && referencesExternalFacts(rule.predicate)) continue;
-    const result = evalPredicate(rule.predicate, subject, ctx, now, interp);
-    if (result === 'true') blockedBy.push(rule);
-    else if (result === 'unknown') unverified.push(rule);
+    if (opts.excludeExternalFacts && read.external) continue;
+    const result = evalParsedPredicate(read.predicate, subject, ctx, now, interp);
+    if (result === 'true') (blockedBy ??= []).push(rule);
+    else if (result === 'unknown') (unverified ??= []).push(rule);
   }
-  return { blocked: blockedBy.length > 0, blockedBy, unverified };
+  if (blockedBy === null && unverified === null) return NOT_BLOCKED;
+  return { blocked: blockedBy !== null, blockedBy: blockedBy ?? NO_RULES, unverified: unverified ?? NO_RULES };
 }

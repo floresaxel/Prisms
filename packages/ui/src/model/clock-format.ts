@@ -23,11 +23,16 @@ export const CLOCK_FORMATS: readonly { value: ClockFormat; label: string }[] = [
 
 export const isClockFormat = (v: string): v is ClockFormat => v === '12h' || v === '24h';
 
+/** The answer, and the maker it came from: every row asks, and building a formatter is dear. */
+let asked: { intl: typeof Intl.DateTimeFormat; format: ClockFormat } | null = null;
+
 /** What the browser's language writes: 12-hour unless it says otherwise. */
 export function localeClockFormat(): ClockFormat {
+  if (asked?.intl === Intl.DateTimeFormat) return asked.format;
   try {
     const cycle = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle;
-    return cycle === 'h23' || cycle === 'h24' ? '24h' : '12h';
+    asked = { intl: Intl.DateTimeFormat, format: cycle === 'h23' || cycle === 'h24' ? '24h' : '12h' };
+    return asked.format;
   } catch {
     return '12h';
   }

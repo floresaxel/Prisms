@@ -74,6 +74,14 @@ export interface OverlayStore {
   effectsFor(table: string): Promise<OverlayEffect[]>;
   /** Canonical replica rows for one table. */
   replicaRows(table: string): Promise<OverlayRow[]>;
+  // The next three read what a command needs instead of the whole table. A store without
+  // them (the in-memory ones in tests) is asked for the whole table, with the same answer.
+  /** One canonical row (`replicaRows` without the rest of the table). */
+  replicaRow?(table: string, id: string): Promise<OverlayRow | undefined>;
+  /** Canonical nodes created on or after a date (`YYYY-MM-DD`): id and created_at only. */
+  nodesCreatedSince?(date: string): Promise<OverlayRow[]>;
+  /** The still-held inserts of any of these rows. */
+  insertsOf?(rowIds: readonly string[]): Promise<{ table_name: string; row_id: string; command_id: string }[]>;
   /**
    * Applied/noop ack (§7.2d): mark the command `applied` but KEEP its overlay
    * effects — they stay applied in the merged read until the identical canonical
@@ -88,6 +96,8 @@ export interface OverlayStore {
    * arrives — instead of ghosting forever on a minted id that never syncs down.
    */
   markApplied(commandId: string, effects?: readonly AckEffect[]): Promise<void>;
+  /** `markApplied` for a whole batch of acks, in a few statements and one change event. */
+  markAppliedMany?(acks: readonly { id: string; effects?: readonly AckEffect[] }[]): Promise<void>;
   /**
    * Drop the overlay of every `applied` command whose canonical rows have now
    * arrived (present + carrying `last_modified_by_command_id === id`, or gone/
@@ -178,6 +188,27 @@ const toReviewItem = (r: OverlayRow): ReviewItem => ({
   created_at: String(r['created_at'] ?? ''),
 });
 
+/** Bound parameters per statement: far under SQLite's limit on every engine the app runs on. */
+const PER_STATEMENT = 200;
+/** Rows per multi-row insert (nine parameters each). */
+const PER_INSERT = 50;
+const marks = (n: number): string => Array.from({ length: n }, () => '?').join(',');
+function* slices<T>(items: readonly T[], size = PER_STATEMENT): Generator<T[]> {
+  for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size);
+}
+
+/** An overlay effect a command still holds, as reconciliation looks at it. */
+interface Held {
+  command_id: string;
+  table_name: string;
+  row_id: string;
+  op: string;
+}
+const rowKey = (e: Held): string => `${e.table_name} ${e.row_id}`;
+
+/** How often the long-dead rejected rows are looked for. */
+const PRUNE_EVERY_MS = 3_600_000;
+
 export interface OverlayStoreOptions {
   /**
    * How long a command's write must have been in the replica before its overlay
@@ -203,6 +234,161 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
   const settleMs = options.settleMs ?? 0;
   /** command id → when this store first found all of its writes in the replica. */
   const arrivedAt = new Map<string, number>();
+  let prunedAt = -Infinity;
+
+  /** The overlay effects each of these commands still holds. */
+  const heldBy = async (commandIds: readonly string[]): Promise<Map<string, Held[]>> => {
+    const out = new Map<string, Held[]>(commandIds.map((id) => [id, []]));
+    if (commandIds.length === 1) {
+      const id = commandIds[0]!;
+      const rows = await sql.getAll<Omit<Held, 'command_id'>>('SELECT table_name, row_id, op FROM overlay_effects WHERE command_id = ?', [id]);
+      out.set(id, rows.map((r) => ({ ...r, command_id: id })));
+      return out;
+    }
+    for (const ids of slices(commandIds)) {
+      const rows = await sql.getAll<Held>(`SELECT command_id, table_name, row_id, op FROM overlay_effects WHERE command_id IN (${marks(ids.length)})`, ids);
+      for (const r of rows) out.get(r.command_id)?.push(r);
+    }
+    return out;
+  };
+
+  /**
+   * The canonical rows these effects are about, by table then id.
+   *
+   * One unreadable effect must not stop the whole pass.
+   *
+   * This used to throw straight out of `reconcileConfirmed`, and the uploader
+   * calls it BEFORE it sends anything, so a single held effect on a table this
+   * build no longer has (a timezone change made on a branch build, then a reload
+   * into main) stopped every later upload, silently, for good: the chip said
+   * "syncing…" and nothing left the device.
+   *
+   * A `'missing'` table counts as arrived. The command is `applied`, so the
+   * server already has it, and this build cannot show or confirm that row anyway;
+   * holding the effect only strands it. Any other failure makes the table
+   * `'unreadable'`: its commands wait for the next pass, and the rest go on.
+   */
+  const canonicalOf = async (effects: readonly Held[]): Promise<Map<string, Map<string, OverlayRow> | 'missing' | 'unreadable'>> => {
+    const wanted = new Map<string, Set<string>>();
+    for (const e of effects) wanted.set(e.table_name, (wanted.get(e.table_name) ?? new Set()).add(e.row_id));
+    const out = new Map<string, Map<string, OverlayRow> | 'missing' | 'unreadable'>();
+    for (const [table, ids] of wanted) {
+      try {
+        const rows = new Map<string, OverlayRow>();
+        // `table_name` is a catalog constant (never user input) — no injection.
+        for (const some of slices([...ids])) {
+          for (const r of await sql.getAll(`SELECT * FROM ${table} WHERE id IN (${marks(some.length)})`, some)) rows.set(String(r['id']), r);
+        }
+        out.set(table, rows);
+      } catch (error) {
+        out.set(table, isMissingTable(error) ? 'missing' : 'unreadable');
+      }
+    }
+    return out;
+  };
+
+  /** Have all of this command's writes come down? */
+  const hasArrived = (commandId: string, effects: readonly Held[], canonical: Awaited<ReturnType<typeof canonicalOf>>): boolean => {
+    for (const e of effects) {
+      const rows = canonical.get(e.table_name)!;
+      if (rows === 'missing') continue;
+      if (rows === 'unreadable') return false;
+      const row = rows.get(e.row_id);
+      if (e.op === 'delete') {
+        // confirmed once the row is gone or tombstoned.
+        if (row && row['deleted_at'] == null) return false;
+        continue;
+      }
+      // insert/update: confirmed once the row is present, not tombstoned, and
+      // (when the table carries provenance) stamped by THIS command (V2). A
+      // table without last_modified_by_command_id falls back to presence.
+      if (!row || row['deleted_at'] != null) return false;
+      /**
+       * Confirmed when the row is stamped by THIS command — or by one that
+       * came AFTER it.
+       *
+       * A row records only its LAST modifier, so two commands touching the
+       * same row left the earlier one unable to ever match: it waited on a
+       * stamp that had already moved on. Its overlay was then held forever,
+       * and since `mergeRow` replays effects over the canonical row in HLC
+       * order, that stranded older effect kept overwriting the newer truth
+       * underneath it — the row said 9, the screen said 3, permanently, and
+       * a reload made it worse rather than better because the queue was
+       * empty and nothing ran reconciliation again.
+       *
+       * Client command ids are UUIDv7, so they sort by mint time: a stamp
+       * GREATER than ours is a write the server took after ours, which
+       * means the row already carries work newer than the effect we are
+       * holding, and holding it can only revert. Anything else — an older
+       * stamp, or an id whose ordering is unreadable — is the old value
+       * still on its way down, so keep waiting, which is the revert-flicker
+       * this design exists to avoid (S7-F6).
+       *
+       * Ordering across devices is only as good as their clocks; a skewed
+       * peer can at worst make this clear one beat early (a flicker), where
+       * before it could strand an overlay permanently.
+       */
+      const stamp = row['last_modified_by_command_id'];
+      if (stamp != null && String(stamp) !== commandId && !supersedes(String(stamp), commandId)) return false;
+    }
+    return true;
+  };
+
+  const markAppliedMany = async (acks: readonly { id: string; effects?: readonly AckEffect[] }[]): Promise<void> => {
+    // D5: reconcile a divergent authoritative row id. When the server applied
+    // a command onto a DIFFERENT row than the client optimistically minted,
+    // rewrite the local overlay effect's row_id (+ fields.id, + insert→update) to
+    // the server's id so reconcileConfirmed clears it on canonical arrival. Only
+    // an UNAMBIGUOUS single effect on a table can be a minted-id upsert
+    // (journal.write / tag.answer …); a multi-effect command is left untouched.
+    interface Local {
+      id: string;
+      command_id: string;
+      table_name: string;
+      row_id: string;
+      fields: string;
+    }
+    const local = new Map<string, Local[]>();
+    for (const some of slices(acks.filter((a) => a.effects && a.effects.length > 0))) {
+      const ids = some.map((a) => a.id);
+      const rows = await sql.getAll<Local>(`SELECT id, command_id, table_name, row_id, fields FROM overlay_effects WHERE command_id IN (${marks(ids.length)})`, ids);
+      for (const l of rows) {
+        const list = local.get(l.command_id);
+        if (list) list.push(l);
+        else local.set(l.command_id, [l]);
+      }
+    }
+    const plain: string[] = [];
+    const divergent: { id: string; rewrites: { effectId: string; rowId: string; fields: string }[] }[] = [];
+    for (const { id, effects } of acks) {
+      const rewrites: { effectId: string; rowId: string; fields: string }[] = [];
+      for (const ack of effects ?? []) {
+        const matches = (local.get(id) ?? []).filter((l) => l.table_name === ack.table);
+        if (matches.length !== 1) continue;
+        const m = matches[0]!;
+        if (m.row_id === ack.row_id) continue; // no divergence
+        const fields = { ...(parseJson(m.fields, {}) as Record<string, unknown>), id: ack.row_id };
+        rewrites.push({ effectId: m.id, rowId: ack.row_id, fields: JSON.stringify(fields) });
+      }
+      if (rewrites.length === 0) plain.push(id);
+      else divergent.push({ id, rewrites });
+    }
+    if (divergent.length > 0) {
+      // Rewrite the overlay effect(s) + flip status atomically.
+      await sql.writeTransaction(async (tx) => {
+        for (const { id, rewrites } of divergent) {
+          for (const r of rewrites) {
+            await tx.execute("UPDATE overlay_effects SET row_id = ?, op = 'update', fields = ? WHERE id = ?", [r.rowId, r.fields, r.effectId]);
+          }
+          await tx.execute("UPDATE client_commands SET status = 'applied' WHERE id = ?", [id]);
+        }
+      });
+    }
+    // Common case (no divergence): one statement flips them all; the overlay
+    // stays until reconcileConfirmed drops it on canonical arrival (no flicker).
+    for (const ids of slices(plain)) await sql.execute(`UPDATE client_commands SET status = 'applied' WHERE id IN (${marks(ids.length)})`, ids);
+  };
+
   return {
     async enqueue(command, effects, dependsOn = []) {
       // §8/§7.11: stamp the version axes at enqueue (the minting version) + the
@@ -225,10 +411,11 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
             JSON.stringify([...dependsOn]),
           ],
         );
-        for (const e of effects) {
+        // many rows a statement: deleting a project of 200 tasks is 200 effects, and each statement is a trip to the worker
+        for (const some of slices(effects, PER_INSERT)) {
           await tx.execute(
-            'INSERT INTO overlay_effects (id, command_id, hlc, table_name, row_id, op, fields, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`${e.command_id}:${e.seq}`, e.command_id, e.hlc, e.table, e.row_id, e.op, JSON.stringify(e.fields), e.seq, command.created_at],
+            `INSERT INTO overlay_effects (id, command_id, hlc, table_name, row_id, op, fields, seq, created_at) VALUES ${some.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+            some.flatMap((e) => [`${e.command_id}:${e.seq}`, e.command_id, e.hlc, e.table, e.row_id, e.op, JSON.stringify(e.fields), e.seq, command.created_at]),
           );
         }
       });
@@ -245,42 +432,24 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
       // `table` is an internal constant (never user input); no injection surface.
       return sql.getAll(`SELECT * FROM ${table}`);
     },
-    async markApplied(commandId, effects) {
-      // D5: reconcile a divergent authoritative row id. When the server applied
-      // this command onto a DIFFERENT row than the client optimistically minted,
-      // rewrite the local overlay effect's row_id (+ fields.id, + insert→update) to
-      // the server's id so reconcileConfirmed clears it on canonical arrival. Only
-      // an UNAMBIGUOUS single effect on a table can be a minted-id upsert
-      // (journal.write / tag.answer …); a multi-effect command is left untouched.
-      const rewrites: { effectId: string; rowId: string; fields: string }[] = [];
-      if (effects && effects.length > 0) {
-        const local = await sql.getAll<{ id: string; table_name: string; row_id: string; fields: string }>(
-          'SELECT id, table_name, row_id, fields FROM overlay_effects WHERE command_id = ?',
-          [commandId],
-        );
-        for (const ack of effects) {
-          const matches = local.filter((l) => l.table_name === ack.table);
-          if (matches.length !== 1) continue;
-          const m = matches[0]!;
-          if (m.row_id === ack.row_id) continue; // no divergence
-          const fields = { ...(parseJson(m.fields, {}) as Record<string, unknown>), id: ack.row_id };
-          rewrites.push({ effectId: m.id, rowId: ack.row_id, fields: JSON.stringify(fields) });
-        }
-      }
-      if (rewrites.length === 0) {
-        // Common case (no divergence): keep the single-statement flip; the overlay
-        // stays until reconcileConfirmed drops it on canonical arrival (no flicker).
-        await sql.execute("UPDATE client_commands SET status = 'applied' WHERE id = ?", [commandId]);
-        return;
-      }
-      // Divergent: rewrite the overlay effect(s) + flip status atomically.
-      await sql.writeTransaction(async (tx) => {
-        for (const r of rewrites) {
-          await tx.execute("UPDATE overlay_effects SET row_id = ?, op = 'update', fields = ? WHERE id = ?", [r.rowId, r.fields, r.effectId]);
-        }
-        await tx.execute("UPDATE client_commands SET status = 'applied' WHERE id = ?", [commandId]);
-      });
+    async replicaRow(table, id) {
+      const [row] = await sql.getAll(`SELECT * FROM ${table} WHERE id = ? LIMIT 1`, [id]);
+      return row;
     },
+    async nodesCreatedSince(date) {
+      return sql.getAll('SELECT id, created_at FROM nodes WHERE created_at >= ?', [date]);
+    },
+    async insertsOf(rowIds) {
+      const out: { table_name: string; row_id: string; command_id: string }[] = [];
+      for (const ids of slices(rowIds)) {
+        out.push(...(await sql.getAll<{ table_name: string; row_id: string; command_id: string }>(`SELECT table_name, row_id, command_id FROM overlay_effects WHERE op = 'insert' AND row_id IN (${marks(ids.length)})`, ids)));
+      }
+      return out;
+    },
+    async markApplied(commandId, effects) {
+      return markAppliedMany([{ id: commandId, effects }]);
+    },
+    markAppliedMany,
     async reconcileConfirmed(nowMs = Date.now()) {
       const cleared: string[] = [];
       let settling = 0;
@@ -288,111 +457,64 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
       // forget arrival times of commands that are no longer waiting here at all
       const stillApplied = new Set(applied.map((a) => a.id));
       for (const id of arrivedAt.keys()) if (!stillApplied.has(id)) arrivedAt.delete(id);
-      for (const { id: commandId } of applied) {
-        const effects = await sql.getAll<{ table_name: string; row_id: string; op: string }>(
-          'SELECT table_name, row_id, op FROM overlay_effects WHERE command_id = ?',
-          [commandId],
-        );
-        let allArrived = true;
-        for (const e of effects) {
-          /**
-           * One unreadable effect must not stop the whole pass.
-           *
-           * This used to throw straight out of `reconcileConfirmed`, and the
-           * uploader calls it BEFORE it sends anything, so a single held effect
-           * on a table this build no longer has (a timezone change made on a
-           * branch build, then a reload into main) stopped every later upload,
-           * silently, for good: the chip said "syncing…" and nothing left the
-           * device.
-           *
-           * A missing table counts as arrived. The command is `applied`, so the
-           * server already has it, and this build cannot show or confirm that
-           * row anyway; holding the effect only strands it. Any other failure
-           * leaves this command for the next pass and moves on to the rest.
-           */
-          let canonical: OverlayRow | undefined;
-          try {
-            // `table_name` is a catalog constant (never user input) — no injection.
-            [canonical] = await sql.getAll(`SELECT * FROM ${e.table_name} WHERE id = ? LIMIT 1`, [e.row_id]);
-          } catch (error) {
-            if (isMissingTable(error)) continue;
-            allArrived = false;
-            break;
+      if (applied.length > 0) {
+        const held = await heldBy(applied.map((a) => a.id));
+        const canonical = await canonicalOf([...held.values()].flat());
+        /** Rows a delete confirmed in THIS pass has settled: every other overlay on them goes with it. */
+        const settled = new Set<string>();
+        const done: { commandId: string; deleted: Held[] }[] = [];
+        for (const { id: commandId } of applied) {
+          const effects = held.get(commandId)!.filter((e) => !settled.has(rowKey(e)));
+          if (!hasArrived(commandId, effects, canonical)) {
+            arrivedAt.delete(commandId);
+            continue;
           }
-          if (e.op === 'delete') {
-            // confirmed once the row is gone or tombstoned.
-            if (canonical && canonical['deleted_at'] == null) { allArrived = false; break; }
-          } else {
-            // insert/update: confirmed once the row is present, not tombstoned, and
-            // (when the table carries provenance) stamped by THIS command (V2). A
-            // table without last_modified_by_command_id falls back to presence.
-            if (!canonical || canonical['deleted_at'] != null) { allArrived = false; break; }
-            /**
-             * Confirmed when the row is stamped by THIS command — or by one that
-             * came AFTER it.
-             *
-             * A row records only its LAST modifier, so two commands touching the
-             * same row left the earlier one unable to ever match: it waited on a
-             * stamp that had already moved on. Its overlay was then held forever,
-             * and since `mergeRow` replays effects over the canonical row in HLC
-             * order, that stranded older effect kept overwriting the newer truth
-             * underneath it — the row said 9, the screen said 3, permanently, and
-             * a reload made it worse rather than better because the queue was
-             * empty and nothing ran reconciliation again.
-             *
-             * Client command ids are UUIDv7, so they sort by mint time: a stamp
-             * GREATER than ours is a write the server took after ours, which
-             * means the row already carries work newer than the effect we are
-             * holding, and holding it can only revert. Anything else — an older
-             * stamp, or an id whose ordering is unreadable — is the old value
-             * still on its way down, so keep waiting, which is the revert-flicker
-             * this design exists to avoid (S7-F6).
-             *
-             * Ordering across devices is only as good as their clocks; a skewed
-             * peer can at worst make this clear one beat early (a flicker), where
-             * before it could strand an overlay permanently.
-             */
-            const stamp = canonical['last_modified_by_command_id'];
-            if (stamp != null && String(stamp) !== commandId && !supersedes(String(stamp), commandId)) { allArrived = false; break; }
+          // Arrived — but give every reader of the replica time to see it first (settleMs).
+          const since = arrivedAt.get(commandId) ?? nowMs;
+          if (nowMs - since < settleMs) {
+            arrivedAt.set(commandId, since);
+            settling += 1;
+            continue;
+          }
+          // A confirmed DELETE supersedes every overlay still held for that row.
+          // Without this, writing a row and deleting it before the canonical row
+          // has synced down strands the earlier insert effect forever: its row
+          // can never "arrive" (it is gone server-side), so the insert/update
+          // branch above waits on it indefinitely and the merged read keeps
+          // resurrecting a note the user deleted. Clearing an insert on absence
+          // ALONE would be wrong — absence is also just "not downloaded yet",
+          // which is exactly the revert-flicker this design avoids (S7-F6) — so
+          // it is scoped to rows a CONFIRMED delete has settled.
+          const deleted = effects.filter((e) => e.op === 'delete');
+          for (const e of deleted) settled.add(rowKey(e));
+          done.push({ commandId, deleted });
+        }
+        if (done.length > 0) {
+          // all of them in one transaction: every reader hears of one change, not of one per command
+          await sql.writeTransaction(async (tx) => {
+            for (const { commandId, deleted } of done) {
+              for (const e of deleted) {
+                await tx.execute('DELETE FROM overlay_effects WHERE table_name = ? AND row_id = ?', [e.table_name, e.row_id]);
+              }
+              await tx.execute('DELETE FROM overlay_effects WHERE command_id = ?', [commandId]);
+              await tx.execute('DELETE FROM client_commands WHERE id = ?', [commandId]);
+            }
+          });
+          for (const { commandId } of done) {
+            arrivedAt.delete(commandId);
+            cleared.push(commandId);
           }
         }
-        if (!allArrived) {
-          arrivedAt.delete(commandId);
-          continue;
-        }
-        // Arrived — but give every reader of the replica time to see it first (settleMs).
-        const since = arrivedAt.get(commandId) ?? nowMs;
-        if (nowMs - since < settleMs) {
-          arrivedAt.set(commandId, since);
-          settling += 1;
-          continue;
-        }
-        arrivedAt.delete(commandId);
-        // A confirmed DELETE supersedes every overlay still held for that row.
-        // Without this, writing a row and deleting it before the canonical row
-        // has synced down strands the earlier insert effect forever: its row
-        // can never "arrive" (it is gone server-side), so the insert/update
-        // branch above waits on it indefinitely and the merged read keeps
-        // resurrecting a note the user deleted. Clearing an insert on absence
-        // ALONE would be wrong — absence is also just "not downloaded yet",
-        // which is exactly the revert-flicker this design avoids (S7-F6) — so
-        // it is scoped to rows a CONFIRMED delete has settled.
-        const deleted = effects.filter((e) => e.op === 'delete');
-        await sql.writeTransaction(async (tx) => {
-          for (const e of deleted) {
-            await tx.execute('DELETE FROM overlay_effects WHERE table_name = ? AND row_id = ?', [e.table_name, e.row_id]);
-          }
-          await tx.execute('DELETE FROM overlay_effects WHERE command_id = ?', [commandId]);
-          await tx.execute('DELETE FROM client_commands WHERE id = ?', [commandId]);
-        });
-        cleared.push(commandId);
       }
-      // S7-F9: prune long-dead rejected rows (their effects were dropped on reject).
-      const cutoff = new Date(nowMs - 30 * 86_400_000).toISOString();
-      await sql.execute("DELETE FROM client_commands WHERE status = 'rejected' AND created_at < ?", [cutoff]);
+      // S7-F9: prune long-dead rejected rows (their effects were dropped on reject). The first
+      // pass of a session always looks; the ones after it, every few seconds, need not.
+      if (nowMs - prunedAt >= PRUNE_EVERY_MS) {
+        prunedAt = nowMs;
+        const cutoff = new Date(nowMs - 30 * 86_400_000).toISOString();
+        await sql.execute("DELETE FROM client_commands WHERE status = 'rejected' AND created_at < ?", [cutoff]);
+      }
       return settling > 0 ? { cleared, settling } : { cleared };
-    },
-    async rollbackRejected({ commandId, rejectCode, rejectReason }) {
+    },    async rollbackRejected({ commandId, rejectCode, rejectReason }) {
       // only the local overlay tables — the server-owned review item syncs down.
       await sql.writeTransaction(async (tx) => {
         await tx.execute('DELETE FROM overlay_effects WHERE command_id = ?', [commandId]);
@@ -420,3 +542,23 @@ export async function readMergedRows(store: OverlayStore, table: string): Promis
   const [replica, effects] = await Promise.all([store.replicaRows(table), store.effectsFor(table)]);
   return mergeTable(replica, effects);
 }
+
+/**
+ * Single rows of a table as the user sees them now: each the row `readMergedRows` would hold,
+ * without reading the rest. The table's pending effects are read once, however many are asked for.
+ */
+export function mergedRowsOneByOne(store: OverlayStore, table: string): (id: string) => Promise<OverlayRow | undefined> {
+  let all: Promise<OverlayRow[]> | undefined;
+  if (!store.replicaRow) return async (id) => (await (all ??= readMergedRows(store, table))).find((r) => r['id'] === id);
+  let pending: Promise<OverlayEffect[]> | undefined;
+  return async (id) => {
+    const [row, effects] = await Promise.all([store.replicaRow!(table, id), (pending ??= store.effectsFor(table))]);
+    return mergeTable(
+      row ? [row] : [],
+      effects.filter((e) => e.row_id === id),
+    ).find((r) => r['id'] === id);
+  };
+}
+
+/** One row as the user sees it now. */
+export const readMergedRow = (store: OverlayStore, table: string, id: string): Promise<OverlayRow | undefined> => mergedRowsOneByOne(store, table)(id);

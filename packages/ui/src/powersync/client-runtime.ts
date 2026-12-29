@@ -107,7 +107,9 @@ function defaultHlcStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
  * The clock is seeded from the persisted last tick (and any caller-supplied
  * high-water, e.g. `max(client_commands.hlc)`) and persists every tick, so a
  * wall-clock regression across a restart cannot mint an HLC below an
- * already-queued/applied one (§7.9a monotonicity, S7-F8). On React Native
+ * already-queued/applied one (§7.9a monotonicity, S7-F8). It is read back before each
+ * tick too: a clock lives as long as its page, and another tab of the same device may
+ * have ticked past it meanwhile. On React Native
  * (no localStorage) persistence is a no-op unless a storage is passed.
  */
 export function createHlc(
@@ -116,18 +118,22 @@ export function createHlc(
   seedHlc?: string | null,
 ): () => string {
   let prev: Hlc | null = null;
-  for (const enc of [storage?.getItem(HLC_LAST_KEY) ?? null, seedHlc ?? null]) {
-    if (enc === null) continue;
+  let own: string | null = null; // the last tick this clock wrote
+  const passBy = (enc: string | null) => {
+    if (enc === null || enc === own) return;
     const parsed = hlcParse(enc);
     if (parsed.ok && (prev === null || hlcCompare(parsed.value, prev) > 0)) prev = parsed.value;
-  }
+  };
+  passBy(storage?.getItem(HLC_LAST_KEY) ?? null);
+  passBy(seedHlc ?? null);
   return () => {
+    passBy(storage?.getItem(HLC_LAST_KEY) ?? null);
     // base = the most-recent of the previous tick, the seed, and the import floor.
     const base = hlcFloor !== null && (prev === null || hlcCompare(hlcFloor, prev) > 0) ? hlcFloor : prev;
     prev = hlcTick(base, asEpochMillis(Date.now()), deviceId);
-    const enc = hlcEncode(prev);
-    storage?.setItem(HLC_LAST_KEY, enc);
-    return enc;
+    own = hlcEncode(prev);
+    storage?.setItem(HLC_LAST_KEY, own);
+    return own;
   };
 }
 

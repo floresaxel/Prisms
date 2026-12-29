@@ -22,8 +22,8 @@
  */
 import type { Habit, HabitCompletion, Node, TimeEntry } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
-import { splitConcurrent, type SplitEntry } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import type { TreeIndex } from '../graph/tree';
+import { effectiveSpanMinutes, spansByDayAndTask } from '../merge/split-focus';
 import { bucketDate } from '../time/bucket';
 import { addDays } from '../time/dates';
 import { isoToEpochMillis, type Instant } from '../time/instant';
@@ -37,6 +37,8 @@ export interface HabitHistoryInputs {
   nodes: readonly Node[];
   entries: readonly TimeEntry[];
   settings: StreakSettings;
+  /** The index of the same `nodes`, when the caller has it (saves building one per quota habit). */
+  tree?: TreeIndex;
 }
 
 export interface HabitDay {
@@ -72,8 +74,8 @@ export interface HabitHistory {
 }
 
 /** The task ids whose clocked time counts for this habit. */
-export function habitCountedTaskIds(habit: Habit, nodes: readonly Node[]): Set<Uuid> {
-  return isQuotaHabit(habit) ? quotaTaskIds(habit.quota_node_id, nodes) : habitTaskIds(habit, nodes);
+export function habitCountedTaskIds(habit: Habit, nodes: readonly Node[], tree?: TreeIndex): Set<Uuid> {
+  return isQuotaHabit(habit) ? quotaTaskIds(habit.quota_node_id, nodes, tree) : habitTaskIds(habit, nodes);
 }
 
 /** Minutes clocked on `taskIds`, per start day. Running timers count to `nowMs` when given. */
@@ -83,25 +85,17 @@ export function minutesByDay(
   settings: StreakSettings,
   nowMs?: number,
 ): Map<IsoDate, number> {
-  const dayOfEntry = new Map<Uuid, IsoDate>();
-  for (const e of entries) {
-    if (e.deleted_at !== null || !taskIds.has(e.task_id)) continue;
-    dayOfEntry.set(e.id, bucketDate(isoToEpochMillis(e.started_at), settings.day_reset_hour, settings.timezone));
-  }
-  const byDay = new Map<IsoDate, Map<Uuid, SplitEntry[]>>();
-  for (const frag of splitConcurrent(entries, nowMs)) {
-    const day = dayOfEntry.get(frag.id);
-    if (day === undefined) continue;
-    let tasks = byDay.get(day);
-    if (!tasks) byDay.set(day, (tasks = new Map()));
-    const list = tasks.get(frag.task_id);
-    if (list) list.push(frag);
-    else tasks.set(frag.task_id, [frag]);
-  }
   const out = new Map<IsoDate, number>();
+  if (taskIds.size === 0) return out;
+  const byDay = spansByDayAndTask(
+    entries,
+    nowMs,
+    (taskId) => taskIds.has(taskId),
+    (startMs) => bucketDate(startMs, settings.day_reset_hour, settings.timezone),
+  );
   for (const [day, tasks] of byDay) {
     let total = 0;
-    for (const frags of tasks.values()) total += mergeTimeEntries(frags).effectiveMinutes;
+    for (const spans of tasks.values()) total += effectiveSpanMinutes(spans);
     if (total > 0) out.set(day, total);
   }
   return out;
@@ -128,7 +122,7 @@ export function habitHistory(
   const mode = habit.streak_mode;
   const daily = mode === 'daily' || mode === 'perfect_planned';
 
-  const taskIds = habitCountedTaskIds(habit, inputs.nodes);
+  const taskIds = habitCountedTaskIds(habit, inputs.nodes, inputs.tree);
   const perDay = minutesByDay(taskIds, inputs.entries, settings, nowMs);
   const completed = new Map<IsoDate, string>();
   for (const c of inputs.completions) {

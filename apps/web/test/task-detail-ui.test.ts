@@ -638,6 +638,23 @@ describe('the card’s fields', () => {
     expect(command('setDates')).toHaveBeenCalledWith(task.id, { dueDate: null });
   });
 
+  it('an open time log moves the running session on each minute', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-11-20T12:00:00Z'));
+    try {
+      state.entries = [{ id: 'e1', task_id: task.id, time_block_id: null, started_at: '2026-11-20T11:59:00.000Z', ended_at: null, focus_factor: null, loggedMinutes: 0, countedMinutes: null, split: false } as unknown as TaskTimeEntry];
+      mount();
+      openCard();
+      fireEvent.click(screen.getByTestId('td-logged'));
+      const row = () => screen.getByTestId('td-log-e1').textContent;
+      expect(row()).toContain('1m');
+      act(() => void vi.advanceTimersByTime(3 * 60_000));
+      expect(row()).toContain('4m');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a start date or expected-by date added from its chip starts as today', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-20T12:00:00Z'));

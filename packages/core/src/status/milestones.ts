@@ -12,8 +12,9 @@
  */
 import type { Node } from '../domain/entities';
 import type { JsonObject, Uuid } from '../domain/primitives';
-import { outgoingEdges, type EdgeIndex } from '../graph/dag';
-import { childrenOf, descendantsOf, getNode, type TreeIndex } from '../graph/tree';
+import type { EdgeIndex } from '../graph/dag';
+import { revisionOf } from '../graph/revision';
+import { ancestorsOf, childrenOf, descendantsOf, getNode, type TreeIndex } from '../graph/tree';
 
 export const MAX_ROADMAP_MILESTONES = 32;
 const MAX_MILESTONE_REFS = 200;
@@ -160,6 +161,8 @@ export function isProjectComplete(tree: TreeIndex, projectId: Uuid): boolean {
 
 /** `isProjectComplete` over the project's descendants (non-tasks and obsolete tasks are skipped). */
 export function projectTasksComplete(project: Node | undefined, descendants: readonly Node[]): boolean {
+  // when each task was done matters only to a project that was reopened by hand
+  const reopened = project ? projectReopenedAt(project) : null;
   let taskCount = 0;
   let lastDone = -Infinity;
   for (const node of descendants) {
@@ -167,10 +170,9 @@ export function projectTasksComplete(project: Node | undefined, descendants: rea
     if (node.completion_disposition === 'obsolete') continue;
     taskCount += 1;
     if (node.completed_at === null) return false;
-    lastDone = Math.max(lastDone, Date.parse(node.completed_at));
+    if (reopened !== null) lastDone = Math.max(lastDone, Date.parse(node.completed_at));
   }
   if (taskCount === 0) return false;
-  const reopened = project ? projectReopenedAt(project) : null;
   return reopened === null || lastDone > reopened;
 }
 
@@ -208,23 +210,29 @@ export function evaluateRoadmapMilestones(
   const projectOrder = new Map<Uuid, number>(liveProjects.map((p, i) => [p.id, i]));
   const milestoneById = new Map<string, RoadmapMilestone>(milestones.map((m) => [m.id, m]));
 
-  // Map every live node inside this roadmap's projects back to its project so
-  // project-to-project and inner FS/SS edges roll up identically to roadmap-model.
-  const nodeToProject = new Map<Uuid, Uuid>();
-  for (const project of liveProjects) {
-    nodeToProject.set(project.id, project.id);
-    for (const d of descendantsOf(tree, project.id)) {
-      nodeToProject.set(d.id, project.id);
+  // The project of this roadmap a live node is inside of (or is), so project-to-project
+  // and inner FS/SS edges roll up identically to roadmap-model. Asked only of the ends
+  // of dependencies: there are far fewer of those than nodes. (In a corrupt parent loop
+  // a node is inside several: the last in roadmap order.)
+  const projectAt = (id: Uuid): Uuid | undefined => {
+    const node = tree.byId.get(id);
+    if (node === undefined) return undefined;
+    let found = projectOrder.has(id) ? id : undefined;
+    for (const { id: above } of ancestorsOf(tree, id)) {
+      const order = projectOrder.get(above);
+      if (order !== undefined && (found === undefined || order > projectOrder.get(found)!)) found = above;
     }
-  }
+    return found;
+  };
 
   const projectOutgoing = new Map<Uuid, Set<Uuid>>();
-  for (const nid of nodeToProject.keys()) {
-    const from = nodeToProject.get(nid)!;
-    for (const edge of outgoingEdges(edgeIndex, nid)) {
+  for (const [nid, edges] of edgeIndex.outgoing) {
+    const from = edges.length > 0 ? projectAt(nid) : undefined;
+    if (from === undefined) continue;
+    for (const edge of edges) {
       if (edge.edge_type !== 'FS' && edge.edge_type !== 'SS') continue;
-      const to = nodeToProject.get(edge.successor_id);
-      if (!to || to === from) continue;
+      const to = projectAt(edge.successor_id);
+      if (to === undefined || to === from) continue;
       let set = projectOutgoing.get(from);
       if (!set) {
         set = new Set<Uuid>();
@@ -268,8 +276,8 @@ export function evaluateRoadmapMilestones(
 
     for (const targetId of m.afterIds) enqueueTarget(targetId);
 
-    while (queue.length > 0) {
-      const item = queue.shift()!;
+    // breadth first: the queue grows while it is read through
+    for (const item of queue) {
       if (item.kind === 'project') {
         if (visitedProjects.has(item.id) || memberSet.has(item.id)) continue;
         visitedProjects.add(item.id);
@@ -343,25 +351,48 @@ export function evaluateRoadmapMilestones(
   };
 }
 
-function containingProjectAndRoadmap(
+/**
+ * What is held back in each roadmap, kept until the tree or its edges change. Every
+ * task of a roadmap asks the same question, and the answer reads its dependencies and
+ * every task of its milestones' projects: asked anew each time, a status pass took
+ * time with the SQUARE of the tasks.
+ */
+interface RoadmapGates {
+  readonly outgoing: EdgeIndex['outgoing'];
+  readonly children: TreeIndex['childrenByParent'];
+  readonly nodesAt: number;
+  readonly edgesAt: number;
+  /** By roadmap id: its blocking milestones per project. */
+  readonly byRoadmap: Map<Uuid, ReadonlyMap<Uuid, readonly RoadmapMilestone[]>>;
+}
+const gatesByTree = new WeakMap<TreeIndex['byId'], RoadmapGates>();
+
+const NO_MILESTONES: readonly RoadmapMilestone[] = Object.freeze([]) as readonly RoadmapMilestone[];
+
+function gatesOf(
   tree: TreeIndex,
-  node: Node,
-): { project: Node; roadmap: Node } | null {
-  const seen = new Set<Uuid>([node.id]);
-  let project: Node | null = node.node_type === 'project' ? node : null;
-  let cur: Node | undefined = node;
-  while (cur && cur.parent_id !== null && !seen.has(cur.parent_id)) {
-    const parent = getNode(tree, cur.parent_id);
-    if (!parent) break;
-    seen.add(parent.id);
-    if (!project && parent.node_type === 'project') {
-      project = parent;
-    } else if (project && parent.node_type === 'roadmap') {
-      return { project, roadmap: parent };
-    }
-    cur = parent;
+  edgeIndex: EdgeIndex,
+  roadmap: Node,
+): ReadonlyMap<Uuid, readonly RoadmapMilestone[]> {
+  let kept = gatesByTree.get(tree.byId);
+  const nodesAt = revisionOf(tree.byId);
+  const edgesAt = revisionOf(edgeIndex.outgoing);
+  if (
+    kept === undefined ||
+    kept.outgoing !== edgeIndex.outgoing ||
+    kept.children !== tree.childrenByParent ||
+    kept.nodesAt !== nodesAt ||
+    kept.edgesAt !== edgesAt
+  ) {
+    kept = { outgoing: edgeIndex.outgoing, children: tree.childrenByParent, nodesAt, edgesAt, byRoadmap: new Map() };
+    gatesByTree.set(tree.byId, kept);
   }
-  return null;
+  let gates = kept.byRoadmap.get(roadmap.id);
+  if (gates === undefined) {
+    gates = evaluateRoadmapMilestones(tree, edgeIndex, roadmap).blockingByProjectId;
+    kept.byRoadmap.set(roadmap.id, gates);
+  }
+  return gates;
 }
 
 /** Returns all currently-blocking Roadmap Milestones blocking `projectId` (empty when unblocked). */
@@ -371,11 +402,10 @@ export function blockingMilestonesForProject(
   projectId: Uuid,
 ): readonly RoadmapMilestone[] {
   const project = getNode(tree, projectId);
-  if (!project || project.node_type !== 'project' || project.parent_id === null) return [];
+  if (!project || project.node_type !== 'project' || project.parent_id === null) return NO_MILESTONES;
   const roadmap = getNode(tree, project.parent_id);
-  if (!roadmap || roadmap.node_type !== 'roadmap') return [];
-  if (readRoadmapMilestones(roadmap.attributes).length === 0) return [];
-  return evaluateRoadmapMilestones(tree, edgeIndex, roadmap).blockingByProjectId.get(project.id) ?? [];
+  if (!roadmap || roadmap.node_type !== 'roadmap') return NO_MILESTONES;
+  return gatesOf(tree, edgeIndex, roadmap).get(project.id) ?? NO_MILESTONES;
 }
 
 /** Returns all currently-blocking Roadmap Milestones blocking `task` (empty when unblocked). */
@@ -384,11 +414,24 @@ export function blockingMilestonesForTask(
   tree: TreeIndex,
   edgeIndex: EdgeIndex,
 ): readonly RoadmapMilestone[] {
-  if (task.node_type !== 'task' || task.parent_id === null) return [];
-  const scope = containingProjectAndRoadmap(tree, task);
-  if (!scope) return [];
-  if (readRoadmapMilestones(scope.roadmap.attributes).length === 0) return [];
-  return evaluateRoadmapMilestones(tree, edgeIndex, scope.roadmap).blockingByProjectId.get(scope.project.id) ?? [];
+  if (task.node_type !== 'task') return NO_MILESTONES;
+  // up to the nearest project, and on to the nearest roadmap above that
+  let project: Node | null = null;
+  let current: Node = task;
+  const above: Node[] = [];
+  while (current.parent_id !== null) {
+    const parent = tree.byId.get(current.parent_id);
+    // (a corrupt parent loop: back where the walk has been, so there is nothing further up)
+    if (parent === undefined || parent.id === task.id || above.includes(parent)) return NO_MILESTONES;
+    if (project === null) {
+      if (parent.node_type === 'project') project = parent;
+    } else if (parent.node_type === 'roadmap') {
+      return gatesOf(tree, edgeIndex, parent).get(project.id) ?? NO_MILESTONES;
+    }
+    above.push(parent);
+    current = parent;
+  }
+  return NO_MILESTONES;
 }
 
 /** Fast boolean check: whether `task` is blocked by an active unsatisfied blocking Roadmap Milestone. */

@@ -39,6 +39,7 @@ import {
   type ClockFocus,
   type DayTick,
 } from '../clocked-day';
+import { dateText } from '../date-text';
 import { describeTimezone } from '../timezones';
 import { DayLogContext } from './DayLogContext';
 import { EditedAsterisk, RestoreLogModal, type RestoreTarget } from './RestoreLogModal';
@@ -76,19 +77,26 @@ function useClockFocus() {
   };
 }
 
-/** Re-render once a minute so a running session and the "now" line keep moving. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * The time, once a minute, so a running session and the "now" line keep moving —
+ * while there is either: a day that is over, with nothing running, stays as it is.
+ */
+function useNow(entries: readonly DayLogClockedEntry[], bounds: ReturnType<typeof dayBounds>): number {
+  const [tick, setTick] = useState(0);
+  // read again when the day or its sessions change, not only on the tick
+  const now = useMemo(() => Date.now(), [tick, entries, bounds]);
+  const moving = now < bounds.endMs || entries.some((e) => e.ended_at === null);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
+    if (!moving) return undefined;
+    const id = setInterval(() => setTick((n) => n + 1), 60_000);
     return () => clearInterval(id);
-  }, []);
+  }, [moving]);
   return now;
 }
 
 /** '2026-11-17' → 'Tue 17 Nov' (UTC parse, so the label never drifts a day). */
 function dayLabel(date: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return dateText(new Date(`${date}T00:00:00Z`), 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 function DayBar({
@@ -222,10 +230,10 @@ export function ClockedSection({
   /** Stands where a finished session's duration does (inline only). */
   sessionTool?: (entry: DayLogClockedEntry) => ReactNode;
 }) {
-  const nowMs = useNow();
   const zone = useMemo(() => usableZone(timezone), [timezone]);
   const bounds = useMemo(() => dayBounds(date, dayResetHour, zone), [date, dayResetHour, zone]);
   const ticks = useMemo(() => dayTicks(date, dayResetHour, zone, bounds), [date, dayResetHour, zone, bounds]);
+  const nowMs = useNow(entries, bounds);
   const day = useMemo(() => buildClockedDay(entries, bounds, nowMs), [entries, bounds, nowMs]);
   const now = nowFrac(bounds, nowMs);
   const card = useClockFocus();
@@ -256,11 +264,11 @@ export function ClockedSection({
     }
     return m;
   }, [entries, visionHex]);
-  const logs = [...entries].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+  const logs = open ? [...entries].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at)) : [];
   // `All logs`: every session and every timezone change, in the order they happened
   const timeline: ({ kind: 'log'; ms: number; e: DayLogClockedEntry } | { kind: 'tz'; ms: number; c: DayLogTimezoneChangeEntry })[] = [
     ...logs.map((e) => ({ kind: 'log' as const, ms: Date.parse(e.started_at), e })),
-    ...timezoneChanges.map((c) => ({ kind: 'tz' as const, ms: Date.parse(c.changed_at), c })),
+    ...(open ? timezoneChanges : []).map((c) => ({ kind: 'tz' as const, ms: Date.parse(c.changed_at), c })),
   ].sort((a, b) => a.ms - b.ms);
   const zones = timezoneChanges.length;
 
@@ -457,6 +465,8 @@ export function ClockedSection({
               </button>
             }
           >
+            {/* made only while open: closing, the Modal plays out what it last showed */}
+            {!open ? null : (
             <div className="px-clk-pop" data-testid="daylog-clock-popup" onClick={pop.clear}>
               <p className="px-clk-hint px-muted">{tr('Hover a log to follow its task through the day · click one to single it out.')}</p>
               <div className="px-clk-pop-body">
@@ -476,6 +486,7 @@ export function ClockedSection({
                 {logList(pop)}
               </div>
             </div>
+            )}
           </Modal>,
           document.body,
         )}

@@ -8,9 +8,10 @@
  *   - the screen the page opens on starts loading while the startup chunk is
  *     still being evaluated (`preloadScreen`, called from App.tsx at load), so
  *     its fetch overlaps everything else boot does;
- *   - the rest are fetched once the browser is idle (`preloadAllScreens`), so
- *     moving between screens stays instant and the service worker never has to
- *     wait on the network for one.
+ *   - the rest are fetched once the browser is idle, one at a time
+ *     (`preloadAllScreens`), and at once when the pointer reaches a screen's tab,
+ *     so moving between screens stays instant and the service worker never has
+ *     to wait on the network for one.
  * Every chunk is still in the service worker's precache, so offline navigation
  * works exactly as before.
  */
@@ -118,9 +119,31 @@ export function loadScreen(route: Route): Promise<unknown> {
   return load(route);
 }
 
-/** Fetch every screen's chunk — for an idle moment after the first one is up. */
-export function preloadAllScreens(): void {
-  for (const route of Object.keys(modules) as Route[]) load(route).catch(() => undefined);
+/** The order the rest are fetched in: where people go from the first screen, first. */
+const PRELOAD_ORDER: readonly Route[] = ['/tasks', '/agenda', '/projects', '/journal', '/roadmap', '/habits', '/vision', '/review', '/analytics', '/settings', '/automations', '/'];
+
+/**
+ * Fetch every screen's chunk, one per idle moment: running a dozen modules (the
+ * journal editor and the graph library among them) back to back is a long stall,
+ * just as the first screen is up and being used. Returns a cancel function.
+ */
+export function preloadAllScreens(): () => void {
+  let stopped = false;
+  let cancel = () => {};
+  const tried = new Set<Route>(); // one that failed is not asked for again and again
+  const next = () => {
+    const route = PRELOAD_ORDER.find((r) => !loaded.has(r) && !tried.has(r));
+    if (stopped || route === undefined) return;
+    cancel = whenIdle(() => {
+      tried.add(route);
+      load(route).then(next, next);
+    }, 250);
+  };
+  next();
+  return () => {
+    stopped = true;
+    cancel();
+  };
 }
 
 /**

@@ -9,8 +9,7 @@ import type { Node, TimeEntry } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
 import { ancestorsOf, type TreeIndex } from '../graph/tree';
 
-import { splitConcurrent } from '../merge/split-focus';
-import { mergeTimeEntries } from '../merge/time-entries';
+import { effectiveSpanMinutes, spansByTask, splitEntrySpans } from '../merge/split-focus';
 
 export interface ProgressValue {
   consumedMinutes: number;
@@ -45,15 +44,9 @@ owMs, running timers count as if they stopped now; without it open
  * entries are omitted.
  */
 export function consumedMinutesByTask(entries: readonly TimeEntry[], nowMs?: number): Map<Uuid, number> {
-  const byTask = new Map<Uuid, ReturnType<typeof splitConcurrent>>();
-  for (const frag of splitConcurrent(entries, nowMs)) {
-    const list = byTask.get(frag.task_id);
-    if (list) list.push(frag);
-    else byTask.set(frag.task_id, [frag]);
-  }
   const totals = new Map<Uuid, number>();
-  for (const [taskId, own] of byTask) {
-    totals.set(taskId, mergeTimeEntries(own).effectiveMinutes);
+  for (const [taskId, own] of spansByTask(splitEntrySpans(entries, nowMs))) {
+    totals.set(taskId, effectiveSpanMinutes(own));
   }
   return totals;
 }
@@ -76,8 +69,8 @@ export function progressFromConsumed(
  * open entries are omitted.
  */
 export function canonicalProgress(task: Node, entries: readonly TimeEntry[], nowMs?: number): ProgressValue {
-  const own = splitConcurrent(entries, nowMs).filter((e) => e.task_id === task.id);
-  return withDerived(mergeTimeEntries(own).effectiveMinutes, task.estimate_minutes);
+  const own = splitEntrySpans(entries, nowMs).filter((s) => s.entry.task_id === task.id);
+  return withDerived(effectiveSpanMinutes(own), task.estimate_minutes);
 }
 
 /**

@@ -281,10 +281,15 @@ type ArchiveRow = Pick<Node, 'id' | 'parent_id' | 'node_type' | 'attributes' | '
 export function archivedSubtreeIds(rows: Iterable<ArchiveRow>): Set<Uuid> {
   const out = new Set<Uuid>();
   const all = [...rows];
-  const projects = all.filter((r) => r.deleted_at === null && isArchivedProject(r)).map((r) => r.id);
-  for (const id of projects) out.add(id);
-  const aside = all.filter((r) => r.deleted_at === null && isAsideProject(r)).map((r) => r.id);
-  const roots = [...all.filter((r) => r.deleted_at === null && isArchivedRoadmap(r)).map((r) => r.id), ...projects, ...aside];
+  const roots: Uuid[] = [];
+  const aside: Uuid[] = [];
+  for (const r of all) {
+    if (r.deleted_at !== null) continue;
+    if (isArchivedProject(r)) out.add(r.id);
+    else if (isArchivedRoadmap(r)) roots.push(r.id);
+    if (isAsideProject(r)) aside.push(r.id);
+  }
+  roots.push(...out, ...aside);
   if (roots.length === 0) return out;
   const kids = new Map<Uuid, Uuid[]>();
   for (const r of all) {

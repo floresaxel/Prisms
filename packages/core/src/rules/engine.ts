@@ -21,8 +21,8 @@ import { uuidV5 } from '../domain/ids';
 import type { IsoDateTime, Uuid } from '../domain/primitives';
 import { findEdgeBetween } from '../graph/dag';
 import { sortOrdersBetween } from '../graph/order';
-import { buildFactContext, type FactRows } from '../status/context';
-import { evalPredicate } from '../status/predicate';
+import { buildFactContext, type FactContext, type FactRows } from '../status/context';
+import { evalParsedPredicate, parsePredicate, type PredicateNode } from '../status/predicate';
 import { isoToEpochMillis } from '../time/instant';
 
 import {
@@ -126,13 +126,70 @@ function triggerInstantIso(trigger: TriggerEvent): IsoDateTime {
   return trigger.node.created_at;
 }
 
+/** An enabled rule, its conditions read once and its actions when it first fires. */
+interface ReadyRule {
+  readonly rule: AutomationRule;
+  readonly conditions: PredicateNode | null;
+  /** By slot; null = malformed (the rule is skipped); undefined = not read yet. */
+  actions: readonly AutomationAction[] | null | undefined;
+}
+
+function actionsOf(ready: ReadyRule): readonly AutomationAction[] | null {
+  if (ready.actions === undefined) {
+    const parsed = automationActionsSchema.safeParse(ready.rule.actions);
+    ready.actions = parsed.success ? [...parsed.data].sort((a, b) => a.slot - b.slot) : null;
+  }
+  return ready.actions;
+}
+
+/**
+ * A FactContext that indexes its rows when it is first asked something. Most rules
+ * look at the triggering task alone and most triggers fire nothing, so on most
+ * check-offs the whole account's rows need no indexing at all.
+ */
+function contextWhenAsked(rows: () => FactRows): FactContext {
+  let built: FactContext | null = null;
+  const ctx = (): FactContext => (built ??= buildFactContext(rows()));
+  return {
+    get tree() { return ctx().tree; },
+    get edgeIndex() { return ctx().edgeIndex; },
+    get dayResetHour() { return ctx().dayResetHour; },
+    get timezone() { return ctx().timezone; },
+    node: (id) => ctx().node(id),
+    openEntryFor: (id) => ctx().openEntryFor(id),
+    hasAnyEntry: (id) => ctx().hasAnyEntry(id),
+    earliestEntryStart: (id) => ctx().earliestEntryStart(id),
+    hasCommittedBlockAtOrAfter: (id, now) => ctx().hasCommittedBlockAtOrAfter(id, now),
+    inActiveSprint: (id, now) => ctx().inActiveSprint(id, now),
+    enabledBlockerRules: () => ctx().enabledBlockerRules(),
+    weatherFact: (key) => ctx().weatherFact(key),
+    today: (now) => ctx().today(now),
+  };
+}
+
 export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
   const enabledRules = input.rules
     .filter((rule) => rule.deleted_at === null && rule.enabled)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((rule): ReadyRule => ({ rule, conditions: parsePredicate(rule.conditions), actions: undefined }));
+  /** The rules a wave's events can set off: a wave none of them listens to ends the run. */
+  const listening = (events: readonly TriggerEvent[]): boolean =>
+    events.some((event) => enabledRules.some(({ rule }) => rule.trigger === event.kind));
 
   const spawnedNodes: Node[] = [];
   const spawnedEdges: Edge[] = [];
+  const spawnedById = new Map<Uuid, Node>();
+  const spawnedPairs = new Set<string>();
+  /** Base rows + everything spawned up to now (and nothing spawned later, whenever it is asked). */
+  const contextNow = (): FactContext => {
+    const nodeCount = spawnedNodes.length;
+    const edgeCount = spawnedEdges.length;
+    return contextWhenAsked(() => ({
+      ...input.rows,
+      nodes: [...input.rows.nodes, ...spawnedNodes.slice(0, nodeCount)],
+      edges: [...(input.rows.edges ?? []), ...spawnedEdges.slice(0, edgeCount)],
+    }));
+  };
   const firedRuleIds: Uuid[] = [];
   const spawnedProvenance: SpawnProvenance[] = [];
   const replayedNodes: Node[] = [];
@@ -140,30 +197,26 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
   let queue: TriggerEvent[] = [input.trigger];
   let wave = 1;
 
-  while (queue.length > 0 && wave <= MAX_DEPTH) {
+  while (listening(queue) && wave <= MAX_DEPTH) {
     // Context for this wave: base rows + everything spawned so far.
-    const ctx = buildFactContext({
-      ...input.rows,
-      nodes: [...input.rows.nodes, ...spawnedNodes],
-      edges: [...(input.rows.edges ?? []), ...spawnedEdges],
-    });
+    const ctx = contextNow();
     const nextQueue: TriggerEvent[] = [];
 
     for (const trigger of queue) {
       const baseIso = triggerInstantIso(trigger);
       const baseInstant = isoToEpochMillis(baseIso);
 
-      for (const rule of enabledRules) {
+      for (const ready of enabledRules) {
+        const { rule } = ready;
         if (rule.trigger !== trigger.kind) continue;
         // Unknown (offline-unverifiable) conditions do not fire — spawning is
         // the conservative direction here, unlike blockers (§9.2).
-        if (evalPredicate(rule.conditions, trigger.node, ctx, baseInstant) !== 'true') {
+        if (evalParsedPredicate(ready.conditions, trigger.node, ctx, baseInstant) !== 'true') {
           continue;
         }
-        const parsedActions = automationActionsSchema.safeParse(rule.actions);
-        if (!parsedActions.success) continue; // malformed stored rule: skip deterministically
+        const actions = actionsOf(ready);
+        if (actions === null) continue; // malformed stored rule: skip deterministically
 
-        const actions = [...parsedActions.data].sort((a, b) => a.slot - b.slot);
         const slotOrders = sortOrdersBetween(null, null, actions.length);
         const nodeIdBySlot = new Map<number, Uuid>();
         let fired = false;
@@ -210,7 +263,7 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
           };
           spawnedProvenance.push({ id, rule_id: rule.id, slot: action.slot, rule_version: rule.rule_version, template_version: TEMPLATE_VERSION });
 
-          const existing = ctx.node(id) ?? spawnedNodes.find((n) => n.id === id);
+          const existing = ctx.node(id) ?? spawnedById.get(id);
           if (existing !== undefined) {
             // Replay: the row is already there. Record the would-be content for
             // §10.2 drift detection, but cascade through the REAL existing node so
@@ -219,6 +272,7 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
             nextQueue.push({ kind: 'task_created', node: existing });
           } else {
             spawnedNodes.push(node);
+            spawnedById.set(id, node);
             fired = true;
             nextQueue.push({ kind: 'task_created', node });
           }
@@ -229,10 +283,8 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
               spawnedTaskId(rule.id, trigger.node.id, fromSlot);
             const successorId = id;
             const edgeExists =
-              findEdgeBetween(ctx.edgeIndex, predecessorId, successorId) !== undefined ||
-              spawnedEdges.some(
-                (e) => e.predecessor_id === predecessorId && e.successor_id === successorId,
-              );
+              spawnedPairs.has(`${predecessorId}>${successorId}`) ||
+              findEdgeBetween(ctx.edgeIndex, predecessorId, successorId) !== undefined;
             if (!edgeExists) {
               const edgeId = spawnedEdgeId(rule.id, trigger.node.id, action.slot);
               spawnedEdges.push({
@@ -247,6 +299,7 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
                 edge_type: action.template.edge_type ?? 'FS',
                 lag_minutes: action.template.lag_minutes ?? 0,
               });
+              spawnedPairs.add(`${predecessorId}>${successorId}`);
               spawnedProvenance.push({ id: edgeId, rule_id: rule.id, slot: action.slot, rule_version: rule.rule_version, template_version: TEMPLATE_VERSION });
               fired = true;
             }
@@ -265,18 +318,14 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
   // only when one of them would actually have fired a rule (precise, no
   // false alarm when the cascade merely *ended* on the last allowed wave).
   let depthLimited = false;
-  if (queue.length > 0) {
-    const ctx = buildFactContext({
-      ...input.rows,
-      nodes: [...input.rows.nodes, ...spawnedNodes],
-      edges: [...(input.rows.edges ?? []), ...spawnedEdges],
-    });
+  if (listening(queue)) {
+    const ctx = contextNow();
     depthLimited = queue.some((trigger) =>
       enabledRules.some(
-        (rule) =>
+        ({ rule, conditions }) =>
           rule.trigger === trigger.kind &&
-          evalPredicate(
-            rule.conditions,
+          evalParsedPredicate(
+            conditions,
             trigger.node,
             ctx,
             isoToEpochMillis(triggerInstantIso(trigger)),

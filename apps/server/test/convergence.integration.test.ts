@@ -44,7 +44,7 @@ import {
   type OverlayRow,
   type TimeEntry,
 } from '@prisms/core';
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
@@ -55,6 +55,7 @@ import { runAutomationBackstop } from '../src/jobs/automation-backstop';
 import { NIGHTLY_OPTIMIZATION, runScheduleOptimize } from '../src/jobs/schedule-optimize';
 import { runWeatherPoll } from '../src/jobs/weather-poll';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -291,7 +292,7 @@ function assertContract(results: readonly CommandOutcome[]): void {
 }
 
 describe.skipIf(!adminUrl)('S12 convergence harness (two devices, offline edits)', () => {
-  const dbName = `prisms_s12_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let dispatcher: Dispatcher;
@@ -326,11 +327,8 @@ describe.skipIf(!adminUrl)('S12 convergence harness (two devices, offline edits)
   }
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('s12');
+    url = testDb.url;
     sql = postgres(url, { max: 6, onnotice: () => undefined });
     backstops = [];
     dispatcher = createDispatcher(drizzle(sql), createRateLimiter({ limit: 100_000, windowMs: 60_000 }), {
@@ -342,9 +340,7 @@ describe.skipIf(!adminUrl)('S12 convergence harness (two devices, offline edits)
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('scenario 1 — different rows: both edits apply (no conflict)', async () => {

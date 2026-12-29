@@ -127,9 +127,12 @@ export function swapTab(panel: HTMLElement | null, update: () => void, options?:
           if (!isCurrent()) return;
           // both snapshots are drawn at the panel's new place, which a shorter tab
           // moves (the scroll has less room); put the outgoing one back where it was
-          root.style.setProperty(DY_VAR, `${topBefore - panel.getBoundingClientRect().top}px`);
-          root.style.setProperty(CLIP_VAR, visibleClip(panel));
+          // (all of it measured before any of it is written)
+          const dy = topBefore - panel.getBoundingClientRect().top;
+          const clip = visibleClip(panel);
           keep = keepSteady(scan);
+          root.style.setProperty(DY_VAR, `${dy}px`);
+          root.style.setProperty(CLIP_VAR, clip);
         });
       // a newer swap skips this one: `ready` rejects then, and that is no error
       transition.ready?.catch(() => undefined);

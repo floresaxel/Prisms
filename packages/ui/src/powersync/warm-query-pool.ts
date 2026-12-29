@@ -1,5 +1,5 @@
 /**
- * Shared, warm, deduplicated PowerSync watch pool for screen-local reads.
+ * Shared, warm, deduplicated PowerSync watch pool, for the provider's own reads and the screen-local ones.
  *
  * `@powersync/react`'s `useQuery` has three costly behaviours on tab switches:
  *   1. It creates a `WatchedQuery` during render (`useState`), then IMMEDIATELY
@@ -14,7 +14,8 @@
  * This pool opens ONE `db.customQuery(...).watch({ reportFetching: false })`
  * per `(sql, params)` key, shares it across all mounted callers, keeps it warm
  * across tab switches for a grace window (`GRACE_MS`), and suppresses redundant
- * emissions when SQLite returns structurally identical rows.
+ * emissions when SQLite returns structurally identical rows. When some rows did
+ * change, the others keep their identity.
  */
 
 export type Row = Record<string, unknown>;
@@ -57,23 +58,42 @@ export function isWarmPoolDb(db: unknown): db is WarmPoolDb {
   );
 }
 
+/** Shallow equality of two SQLite rows (flat scalar/null columns), without allocating their key lists. */
+export const rowEqual = (a: Row, b: Row): boolean => {
+  if (a === b) return true;
+  let n = 0;
+  for (const k in a) {
+    if (!Object.is(a[k], b[k])) return false;
+    n += 1;
+  }
+  for (const k in b) if (k !== '') n -= 1;
+  return n === 0;
+};
+
 /** Fast structural shallow equality for SQLite row arrays (flat scalar/null columns). */
 export function rowsEqual(a: readonly Row[] | undefined, b: readonly Row[] | undefined): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const ra = a[i]!;
-    const rb = b[i]!;
-    if (ra === rb) continue;
-    const keysA = Object.keys(ra);
-    const keysB = Object.keys(rb);
-    if (keysA.length !== keysB.length) return false;
-    for (let k = 0; k < keysA.length; k++) {
-      const key = keysA[k]!;
-      if (!Object.is(ra[key], rb[key])) return false;
-    }
-  }
+  for (let i = 0; i < a.length; i++) if (!rowEqual(a[i]!, b[i]!)) return false;
   return true;
+}
+
+/** `next`, with every row equal to one it had replaced by that one; `prev` itself when nothing changed. */
+export function keepRows(prev: Row[], next: Row[]): Row[] {
+  let same = prev.length === next.length;
+  let byId: Map<unknown, Row> | null = null;
+  const out = next.map((r, i) => {
+    let p = prev[i];
+    if (p === undefined || p['id'] !== r['id']) {
+      byId ??= new Map(prev.map((x) => [x['id'], x]));
+      p = byId.get(r['id']);
+      same = false;
+    }
+    if (p !== undefined && rowEqual(p, r)) return p;
+    same = false;
+    return r;
+  });
+  return same ? prev : out;
 }
 
 const EMPTY_DATA: Row[] = [];
@@ -92,8 +112,10 @@ export function clearAllWarmQueryPools(): void {
 
 interface Entry {
   readonly key: string;
-  readonly watch: RawWatchedQuery;
-  readonly unlisten: () => void;
+  readonly sql: string;
+  readonly params: readonly unknown[];
+  watch: RawWatchedQuery;
+  unlisten: () => void;
   readonly listeners: Set<() => void>;
   snapshot: WarmWatchState;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -103,25 +125,38 @@ interface Entry {
 export class WarmQueryPool {
   private readonly entries = new Map<string, Entry>();
   private disposed = false;
+  private leaving: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly db: WarmPoolDb,
     private readonly graceMs: number = DEFAULT_GRACE_MS,
-  ) {
-    activePools.add(this);
-  }
+  ) {}
 
   private ensureEntry(key: string, sql: string, params: readonly unknown[]): Entry {
     const existing = this.entries.get(key);
-    if (existing) {
-      if (existing.idleTimer !== null) {
-        clearTimeout(existing.idleTimer);
-        existing.idleTimer = null;
-      }
-      existing.lastUsed = Date.now();
-      return existing;
-    }
+    if (existing) return existing;
 
+    activePools.add(this);
+    const entry: Entry = {
+      key,
+      sql,
+      params: [...params],
+      listeners: new Set(),
+      snapshot: INITIAL_STATE,
+      idleTimer: null,
+      lastUsed: Date.now(),
+      ...this.openWatch(sql, params),
+    };
+    this.listen(entry);
+
+    this.entries.set(key, entry);
+    // Opened by a render that may never commit: without a subscriber it goes like any idle one.
+    if (this.graceMs > 0) this.closeWhenIdle(entry);
+    this.evictOverflow();
+    return entry;
+  }
+
+  private openWatch(sql: string, params: readonly unknown[]): Pick<Entry, 'watch' | 'unlisten'> {
     const parameters = [...params];
     const watch = this.db
       .customQuery<Row>({
@@ -129,46 +164,31 @@ export class WarmQueryPool {
         execute: () => this.db.getAll<Row>(sql, parameters),
       })
       .watch({ reportFetching: false, throttleMs: 30 });
+    return { watch, unlisten: () => {} };
+  }
 
-    const initialRaw = watch.state;
-    const initialSnap: WarmWatchState = initialRaw
-      ? {
-          data: initialRaw.isLoading ? EMPTY_DATA : initialRaw.data,
-          isLoading: initialRaw.isLoading,
-          isFetching: false,
-        }
-      : INITIAL_STATE;
-
-    const entry: Entry = {
-      key,
-      watch,
-      unlisten: () => {},
-      listeners: new Set(),
-      snapshot: initialSnap,
-      idleTimer: null,
-      lastUsed: Date.now(),
-    };
-
-    const unlisten = watch.registerListener({
+  /** Take the entry's snapshot from its (new) watch, and follow it. */
+  private listen(entry: Entry): void {
+    const raw = entry.watch.state;
+    entry.snapshot = raw ? { data: raw.isLoading ? EMPTY_DATA : raw.data, isLoading: raw.isLoading, isFetching: false } : INITIAL_STATE;
+    entry.unlisten = entry.watch.registerListener({
       onStateChange: (next) => {
         if (this.disposed) return;
         const prev = entry.snapshot;
-        const nextData = next.isLoading ? EMPTY_DATA : next.data;
         // Suppress identical emissions so unchanged SQLite rows trigger zero React re-renders.
-        if (prev.isLoading === next.isLoading && rowsEqual(prev.data, nextData)) return;
-        entry.snapshot = {
-          data: rowsEqual(prev.data, nextData) ? prev.data : nextData,
-          isLoading: next.isLoading,
-          isFetching: false,
-        };
+        const data = next.isLoading ? EMPTY_DATA : keepRows(prev.data, next.data);
+        if (prev.isLoading === next.isLoading && data === prev.data) return;
+        entry.snapshot = { data, isLoading: next.isLoading, isFetching: false };
         for (const cb of entry.listeners) cb();
       },
     });
-    (entry as { unlisten: () => void }).unlisten = unlisten;
+  }
 
-    this.entries.set(key, entry);
-    this.evictOverflow();
-    return entry;
+  private closeWhenIdle(entry: Entry): void {
+    if (entry.idleTimer !== null) clearTimeout(entry.idleTimer);
+    entry.idleTimer = setTimeout(() => {
+      if (entry.listeners.size === 0) this.closeEntry(entry);
+    }, this.graceMs);
   }
 
   private closeEntry(entry: Entry): void {
@@ -177,6 +197,10 @@ export class WarmQueryPool {
       entry.idleTimer = null;
     }
     this.entries.delete(entry.key);
+    this.closeWatch(entry);
+  }
+
+  private closeWatch(entry: Entry): void {
     try {
       entry.unlisten();
     } catch {
@@ -215,33 +239,59 @@ export class WarmQueryPool {
   subscribe(key: string, sql: string, params: readonly unknown[], listener: () => void): () => void {
     if (this.disposed) return () => {};
     const entry = this.ensureEntry(key, sql, params);
+    if (entry.idleTimer !== null) {
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = null;
+    }
+    entry.lastUsed = Date.now();
     entry.listeners.add(listener);
     return () => {
       entry.listeners.delete(listener);
       entry.lastUsed = Date.now();
-      if (entry.listeners.size === 0 && !this.disposed) {
+      // (an entry closed under its subscriber has nothing left to keep warm)
+      if (entry.listeners.size === 0 && !this.disposed && this.entries.get(key) === entry) {
         if (this.graceMs <= 0) {
           this.closeEntry(entry);
         } else {
-          entry.idleTimer = setTimeout(() => {
-            if (entry.listeners.size === 0) this.closeEntry(entry);
-          }, this.graceMs);
+          this.closeWhenIdle(entry);
           this.evictOverflow();
         }
       }
     };
   }
 
-  /** Close every watch and clear cached snapshots without marking the pool permanently disposed. */
+  /**
+   * Close every watch and forget its rows without marking the pool permanently
+   * disposed. A read still on screen starts over with a watch of its own: closed
+   * and left at that, its component would never hear of another row.
+   */
   reset(): void {
     for (const entry of [...this.entries.values()]) {
-      this.closeEntry(entry);
+      if (entry.listeners.size === 0 || this.disposed) {
+        this.closeEntry(entry);
+        continue;
+      }
+      this.closeWatch(entry);
+      Object.assign(entry, this.openWatch(entry.sql, entry.params));
+      this.listen(entry);
+      for (const cb of entry.listeners) cb();
     }
-    this.entries.clear();
+  }
+
+  /** Mounted (again): a `release` still waiting is called off. */
+  keep(): void {
+    if (this.leaving !== null) clearTimeout(this.leaving);
+    this.leaving = null;
+  }
+
+  /** Unmounted: closed on the next turn, unless it is kept again (StrictMode unmounts once for practice). */
+  release(): void {
+    this.leaving ??= setTimeout(() => this.dispose(), 0);
   }
 
   /** Close every watch and cancel timers (sign-out / account switch / provider unmount). */
   dispose(): void {
+    this.keep();
     this.disposed = true;
     activePools.delete(this);
     this.reset();

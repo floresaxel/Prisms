@@ -18,14 +18,16 @@ import type { AutomationRule, Node } from '../domain/entities';
 import { SYNC_ROW_DEFAULTS } from '../domain/entities';
 import { domainError } from '../domain/errors';
 import { err, ok, type Result } from '../domain/result';
-import { buildFactContext } from '../status/context';
+import { buildFactContext, type FactContext } from '../status/context';
 import {
-  evalPredicate,
+  evalParsedPredicate,
   firstUnsafeMatchesReason,
   hasUnsafeMatchesPattern,
   MAX_MATCHES_PATTERN_LENGTH,
+  parsePredicate,
   predicateSchema,
   referencesExternalFacts,
+  type PredicateNode,
 } from '../status/predicate';
 import { isoToEpochMillis } from '../time/instant';
 
@@ -68,20 +70,20 @@ const SYNTHETIC_BASE: Node = {
   template_number: null,
 };
 
+/** A task an action could spawn, in an empty fact context; null when it could be anything. */
+type Spawn = { readonly node: Node; readonly ctx: FactContext } | null;
+
 interface RuleNode {
   id: string;
   trigger: 'task_completed' | 'task_created';
-  conditions: unknown;
-  actions: readonly AutomationAction[];
+  /** null = malformed (evaluates `unknown`, so it links). */
+  conditions: PredicateNode | null;
+  spawns: readonly Spawn[];
 }
 
-/** Could `conditions` hold on a task spawned from `template`? Conservative. */
-function couldMatchSpawn(
-  conditions: unknown,
-  action: AutomationAction,
-): boolean {
+function spawnOf(action: AutomationAction): Spawn {
   const { template } = action;
-  if (HAS_PLACEHOLDER.test(template.title)) return true;
+  if (HAS_PLACEHOLDER.test(template.title)) return null;
   const synthetic: Node = {
     ...SYNTHETIC_BASE,
     title: interpolate(template.title, SYNTHETIC_BASE),
@@ -91,19 +93,17 @@ function couldMatchSpawn(
         : '',
     estimate_minutes: template.estimate_minutes ?? null,
   };
-  const ctx = buildFactContext({ nodes: [synthetic] });
-  const verdict = evalPredicate(
-    conditions,
-    synthetic,
-    ctx,
-    isoToEpochMillis(SYNTHETIC_BASE.created_at),
-  );
-  return verdict !== 'false';
+  return { node: synthetic, ctx: buildFactContext({ nodes: [synthetic] }) };
 }
 
+const SPAWNED_AT = isoToEpochMillis(SYNTHETIC_BASE.created_at);
+
+/** Could `to`'s conditions hold on a task `from` spawns? Conservative. */
 function linksTo(from: RuleNode, to: RuleNode): boolean {
   if (to.trigger !== 'task_created') return false;
-  return from.actions.some((action) => couldMatchSpawn(to.conditions, action));
+  return from.spawns.some(
+    (spawn) => spawn === null || evalParsedPredicate(to.conditions, spawn.node, spawn.ctx, SPAWNED_AT) !== 'false',
+  );
 }
 
 /**
@@ -155,9 +155,12 @@ export function validateAutomationRule(
   const candidateNode: RuleNode = {
     id: '__candidate__',
     trigger: candidate.trigger,
-    conditions: candidate.conditions,
-    actions: actions.data,
+    conditions: conditions.data,
+    spawns: actions.data.map(spawnOf),
   };
+  // the engine creates tasks, it never completes them: nothing can lead back to this one
+  if (candidate.trigger !== 'task_created') return ok(undefined);
+
   const others: RuleNode[] = [];
   for (const rule of existingRules) {
     if (rule.deleted_at !== null || !rule.enabled) continue;
@@ -166,8 +169,8 @@ export function validateAutomationRule(
     others.push({
       id: rule.id,
       trigger: rule.trigger,
-      conditions: rule.conditions,
-      actions: parsed.data,
+      conditions: parsePredicate(rule.conditions),
+      spawns: parsed.data.map(spawnOf),
     });
   }
   const all = [candidateNode, ...others];
@@ -189,7 +192,7 @@ export function validateAutomationRule(
     if (visited.has(node.id)) continue;
     visited.add(node.id);
     for (const next of all) {
-      if (linksTo(node, next)) stack.push(next);
+      if (!visited.has(next.id) && linksTo(node, next)) stack.push(next);
     }
   }
   return ok(undefined);

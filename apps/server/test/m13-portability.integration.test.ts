@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { exportManifestSchema } from '@prisms/core';
-import { loadRootEnv, runMigrations } from '@prisms/db';
+import { loadRootEnv } from '@prisms/db';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -24,6 +24,7 @@ import { runBackupSnapshot } from '../src/jobs/backup-snapshot';
 import { runImportRestore } from '../src/jobs/import-restore';
 import { runImportValidate } from '../src/jobs/import-validate';
 import { createRateLimiter } from '../src/rate-limit';
+import { createTestDatabase, type TestDatabase } from './support/test-db';
 
 loadRootEnv();
 const adminUrl = process.env.PRISMS_DB_TEST_URL;
@@ -51,7 +52,7 @@ const WIPE_ORDER = [
 ];
 
 describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () => {
-  const dbName = `prisms_m13_${Date.now().toString(36)}`;
+  let testDb: TestDatabase | undefined;
   let url: string;
   let sql: postgres.Sql;
   let db: PostgresJsDatabase;
@@ -86,11 +87,8 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     Number((await sql`SELECT count(*)::int AS n FROM nodes WHERE user_id = ${userId} AND deleted_at IS NULL`)[0]!['n']);
 
   beforeAll(async () => {
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`CREATE DATABASE ${dbName}`);
-    await admin.end();
-    url = new URL(`/${dbName}`, adminUrl!).toString();
-    await runMigrations(url);
+    testDb = await createTestDatabase('m13');
+    url = testDb.url;
     sql = postgres(url, { max: 6, onnotice: () => undefined });
     db = drizzle(sql);
     dispatcher = createDispatcher(db, createRateLimiter({ limit: 100_000, windowMs: 60_000 }));
@@ -98,9 +96,7 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
 
   afterAll(async () => {
     await sql?.end();
-    const admin = postgres(adminUrl!, { max: 1, onnotice: () => undefined });
-    await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin.end();
+    await testDb?.drop();
   });
 
   it('export is a valid manifest with facts + settings + command history, and no secrets', async () => {

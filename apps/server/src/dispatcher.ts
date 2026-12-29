@@ -48,6 +48,8 @@ import {
   isCommandName,
   isPersonalVision,
   MAX_OPEN_TIMERS,
+  readRoadmapMilestones,
+  referencesExternalFacts,
   renormalizedOrders,
   resolveOpenTimeEntries,
   runAutomations,
@@ -61,7 +63,6 @@ import {
   uploadRequestSchema,
   ROW_SCHEMA_VERSION,
   MAX_JOURNAL_CONTENT_LENGTH,
-  type AutomationRule,
   type CommandName,
   type CommandOutcome,
   type DomainError,
@@ -103,14 +104,16 @@ import {
   user_settings,
 } from '@prisms/db';
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
 
+import { loadEnabledRules, mayFire } from './automation-scope';
+import { isRetryableError, isUniqueViolation } from './pg-error';
 import type { RateLimiter } from './rate-limit';
+import { anyId, loadLive, loadTreeScope, loadUp, type TreeScope, type Tx } from './scoped-tree';
 
 type Db = PostgresJsDatabase;
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Payload<N extends CommandName> = z.infer<(typeof COMMAND_SCHEMAS)[N]>;
 
 export interface BackstopJob {
@@ -146,6 +149,12 @@ interface Cmd {
   command_version?: number;
   schema_version?: number;
   client_version?: string;
+}
+
+/** What command_log holds of a command: enough to answer the same command sent again. */
+interface Logged {
+  user_id: string;
+  result: string;
 }
 
 /** The lowest client row schema_version the server still accepts (§7.11). */
@@ -245,7 +254,7 @@ export function createDispatcher(
   options: {
     enqueueBackstop?: (job: BackstopJob) => void | Promise<void>;
     nowIso?: () => string;
-    /** S4-F2 kill-switch / perf-test baseline: a fresh context per command (no cross-command reuse). */
+    /** S4-F2 kill-switch / perf-test baseline: the whole account loaded again for each command (no scoped reads, no reuse). */
     disableBatchCache?: boolean;
   } = {},
 ): Dispatcher {
@@ -299,22 +308,22 @@ export function createDispatcher(
         .limit(1),
     );
   const loadTreeRaw = async (tx: Tx, userId: string): Promise<TreeIndex> =>
-    buildTreeIndex(await tx.select().from(nodes).where(eq(nodes.user_id, userId)));
+    buildTreeIndex(await tx.select().from(nodes).where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))));
   const loadEdgeIndexRaw = async (tx: Tx, userId: string) =>
     buildEdgeIndex(await tx.select().from(edges).where(and(eq(edges.user_id, userId), isNull(edges.deleted_at))));
-  // The full FactContext for server-side status checks (completion gate §7.6,
-  // blocked-task clock-in §8). The 9 table reads run CONCURRENTLY (S4-F2: was 9
-  // sequential round-trips per gated command).
+  // The full FactContext for server-side status checks (blocked-task clock-in §8,
+  // when a blocker rule or a roadmap milestone needs it). The 9 table reads run
+  // CONCURRENTLY (S4-F2: was 9 sequential round-trips per gated command).
   const loadFactContextRaw = async (tx: Tx, userId: string): Promise<FactContext> => {
     const [nodeRows, edgeRows, entryRows, blockRows, sprintRows, membershipRows, blockerRows, factRows, settings] = await Promise.all([
-      tx.select().from(nodes).where(eq(nodes.user_id, userId)),
-      tx.select().from(edges).where(eq(edges.user_id, userId)),
-      tx.select().from(time_entries).where(eq(time_entries.user_id, userId)),
-      tx.select().from(schedule_blocks).where(eq(schedule_blocks.user_id, userId)),
-      tx.select().from(sprints).where(eq(sprints.user_id, userId)),
-      tx.select().from(sprint_memberships).where(eq(sprint_memberships.user_id, userId)),
-      tx.select().from(blocker_rules).where(eq(blocker_rules.user_id, userId)),
-      tx.select().from(external_facts).where(eq(external_facts.user_id, userId)),
+      tx.select().from(nodes).where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))),
+      tx.select().from(edges).where(and(eq(edges.user_id, userId), isNull(edges.deleted_at))),
+      tx.select().from(time_entries).where(and(eq(time_entries.user_id, userId), isNull(time_entries.deleted_at))),
+      tx.select().from(schedule_blocks).where(and(eq(schedule_blocks.user_id, userId), isNull(schedule_blocks.deleted_at))),
+      tx.select().from(sprints).where(and(eq(sprints.user_id, userId), isNull(sprints.deleted_at))),
+      tx.select().from(sprint_memberships).where(and(eq(sprint_memberships.user_id, userId), isNull(sprint_memberships.deleted_at))),
+      tx.select().from(blocker_rules).where(and(eq(blocker_rules.user_id, userId), isNull(blocker_rules.deleted_at))),
+      tx.select().from(external_facts).where(and(eq(external_facts.user_id, userId), isNull(external_facts.deleted_at))),
       one(tx.select().from(user_settings).where(eq(user_settings.user_id, userId)).limit(1)),
     ]);
     return buildFactContext({
@@ -340,11 +349,20 @@ export function createDispatcher(
    * table. Commands read the context BEFORE they write (invariant checks), so the
    * cache always reflects the latest COMMITTED state per table; the in-txn
    * automation reads fresh (uncached) because it must see the handler's own write.
+   *
+   * Most checks need only a corner of the tree, and `treeFor` reads just that.
+   * `wholeAccount` (the kill-switch) answers every check from the full account
+   * instead: the reference the scoped reads are compared with.
    */
   class BatchContext {
     private treeP?: Promise<TreeIndex>;
     private edgeIndexP?: Promise<EdgeIndex>;
     private factP?: Promise<FactContext>;
+    constructor(readonly wholeAccount = false) {}
+    /** A tree holding at least what `scope` names. */
+    treeFor(tx: Tx, userId: string, scope: TreeScope): Promise<TreeIndex> {
+      return this.wholeAccount ? this.tree(tx, userId) : loadTreeScope(tx, userId, scope);
+    }
     tree(tx: Tx, userId: string): Promise<TreeIndex> {
       return (this.treeP ??= loadTreeRaw(tx, userId));
     }
@@ -377,16 +395,19 @@ export function createDispatcher(
    * command id, and the trigger in source_detail.
    */
   async function runAutomationInTx(tx: Tx, job: BackstopJob, commandId: string, hlc: string, effects: EffectSummary[]): Promise<void> {
+    // The usual case is no rule for this trigger, and then this one small query is all of it.
+    const rules = await loadEnabledRules(tx, job.userId);
+    if (!rules.some((r) => r.trigger === job.trigger)) return;
     const triggerNode = (await loadNodeRow(tx, job.nodeId)) as CoreNode | undefined;
     if (!triggerNode || triggerNode.deleted_at !== null) return;
-    const [nodeRows, edgeRows, ruleRows] = await Promise.all([
-      tx.select().from(nodes).where(eq(nodes.user_id, job.userId)),
+    if (!(await mayFire(tx, job.userId, job.trigger, triggerNode, rules))) return;
+    const [nodeRows, edgeRows] = await Promise.all([
+      tx.select().from(nodes).where(and(eq(nodes.user_id, job.userId), isNull(nodes.deleted_at))),
       tx.select().from(edges).where(and(eq(edges.user_id, job.userId), isNull(edges.deleted_at))),
-      tx.select().from(automation_rules).where(and(eq(automation_rules.user_id, job.userId), isNull(automation_rules.deleted_at))),
     ]);
     const out = runAutomations({
       trigger: { kind: job.trigger, node: triggerNode },
-      rules: ruleRows as AutomationRule[],
+      rules,
       rows: { nodes: nodeRows as CoreNode[], edges: edgeRows as CoreEdge[] },
     });
     // §7.13: a cascade cut off at MAX_DEPTH is surfaced as a warning (rare; deep fan-out).
@@ -414,7 +435,7 @@ export function createDispatcher(
     // commit an invariant-violating row. Validate against live + spawned nodes
     // and drop any spawn that fails (and any edge that would dangle off it).
     const tree = buildTreeIndex([...(nodeRows as CoreNode[]), ...out.nodes]);
-    const liveIds = new Set((nodeRows as CoreNode[]).filter((n) => n.deleted_at === null).map((n) => n.id));
+    const liveIds = new Set((nodeRows as CoreNode[]).map((n) => n.id));
     const keptNodeIds = new Set<string>();
     const keepNodes = out.nodes.filter((n) => {
       if (fromCheck(checkNodeCreate(tree, n))) return false; // I1/I3 violation → drop
@@ -538,28 +559,33 @@ export function createDispatcher(
     candidate: T,
   ): Promise<Partial<T>> {
     const winning: Partial<T> = {};
-    for (const key of Object.keys(candidate) as (keyof T & string)[]) {
-      const current = await one(
-        tx
-          .select({ hlc: command_field_versions.hlc })
-          .from(command_field_versions)
-          .where(and(eq(command_field_versions.table_name, table), eq(command_field_versions.row_id, rowId), eq(command_field_versions.field, key)))
-          .limit(1),
-      );
-      if (!current || hlc > current.hlc) {
+    const keys = Object.keys(candidate) as (keyof T & string)[];
+    if (keys.length === 0) return winning;
+    const versions = await tx
+      .select({ field: command_field_versions.field, hlc: command_field_versions.hlc })
+      .from(command_field_versions)
+      .where(and(eq(command_field_versions.table_name, table), eq(command_field_versions.row_id, rowId), inArray(command_field_versions.field, keys)));
+    const lastHlc = new Map(versions.map((v) => [v.field, v.hlc]));
+    for (const key of keys) {
+      const current = lastHlc.get(key);
+      if (current === undefined || hlc > current) {
         winning[key] = candidate[key];
-        await tx
-          .insert(command_field_versions)
-          .values({ user_id: userId, table_name: table, row_id: rowId, field: key, hlc })
-          .onConflictDoUpdate({
-            target: [command_field_versions.table_name, command_field_versions.row_id, command_field_versions.field],
-            set: { hlc },
-          });
-      } else if (hlc < current.hlc) {
+      } else if (hlc < current) {
         // strictly older than the recorded winner → a losing concurrent write.
-        // (hlc === current.hlc is an idempotent replay/tie, not a conflict.)
-        await maybeHlcConflict(tx, userId, table, rowId, key, candidate[key], current.hlc, hlc);
+        // (hlc === current is an idempotent replay/tie, not a conflict.)
+        await maybeHlcConflict(tx, userId, table, rowId, key, candidate[key], current, hlc);
       }
+    }
+    // `in`, not truthiness: a winning value is often null
+    const won = keys.filter((key) => key in winning);
+    if (won.length > 0) {
+      await tx
+        .insert(command_field_versions)
+        .values(won.map((field) => ({ user_id: userId, table_name: table, row_id: rowId, field, hlc })))
+        .onConflictDoUpdate({
+          target: [command_field_versions.table_name, command_field_versions.row_id, command_field_versions.field],
+          set: { hlc },
+        });
     }
     return winning;
   }
@@ -578,10 +604,50 @@ export function createDispatcher(
     const sys = { updated_at: now, last_modified_by_command_id: commandId, hlc };
     const born = { ...sys, created_by_command_id: commandId, source_kind: 'user' as const, schema_version: ROW_SCHEMA_VERSION };
     const applied = (backstop?: BackstopJob): HandlerOut => ({ status: 'applied', backstop });
+    /** What one task waits on: its incoming edges, the live nodes before it and their clocked time. Null when nothing comes before it. */
+    const dependencyFacts = async (task: CoreNode): Promise<FactContext | null> => {
+      const incoming = await tx.select().from(edges).where(and(eq(edges.user_id, userId), eq(edges.successor_id, task.id), isNull(edges.deleted_at)));
+      if (incoming.length === 0) return null;
+      const ids = [...new Set(incoming.map((e) => e.predecessor_id))];
+      const [before, entries] = await Promise.all([
+        loadLive(tx, userId, ids),
+        tx.select().from(time_entries).where(and(eq(time_entries.user_id, userId), anyId(time_entries.task_id, ids), isNull(time_entries.deleted_at))),
+      ]);
+      return buildFactContext({ nodes: before, edges: incoming, time_entries: entries });
+    };
     /** §7.6 completion gate — load the context only when the task has predecessors. */
     const completionGate = async (task: CoreNode): Promise<HandlerOut | null> => {
-      if (incomingEdges(await batchCtx.edgeIndex(tx, userId), task.id).length === 0) return null;
-      return fromCheck(checkCompletion(task, await batchCtx.factContext(tx, userId), nowMs));
+      if (batchCtx.wholeAccount) {
+        if (incomingEdges(await batchCtx.edgeIndex(tx, userId), task.id).length === 0) return null;
+        return fromCheck(checkCompletion(task, await batchCtx.factContext(tx, userId), nowMs));
+      }
+      const facts = await dependencyFacts(task);
+      return facts === null ? null : fromCheck(checkCompletion(task, facts, nowMs));
+    };
+    /**
+     * `isBlockedForAcceptance` for a clock-in. What the task waits on answers it,
+     * unless a blocker rule (weather ones never count here) or a milestone of its
+     * roadmap has a say: those read the whole account.
+     */
+    const blockedForClockIn = async (task: CoreNode): Promise<boolean> => {
+      if (!batchCtx.wholeAccount) {
+        const [above, rules] = await Promise.all([
+          // from the parent, not the task: a deleted task still sits in its roadmap
+          loadUp(tx, userId, task.parent_id === null ? [] : [task.parent_id]),
+          tx
+            .select({ predicate: blocker_rules.predicate })
+            .from(blocker_rules)
+            .where(and(eq(blocker_rules.user_id, userId), eq(blocker_rules.enabled, true), isNull(blocker_rules.deleted_at))),
+        ]);
+        const readsAccount =
+          rules.some((r) => !referencesExternalFacts(r.predicate)) ||
+          above.some((n) => n.node_type === 'roadmap' && readRoadmapMilestones(n.attributes).length > 0);
+        if (!readsAccount) {
+          const facts = await dependencyFacts(task);
+          return facts !== null && isBlockedForAcceptance(task, facts, nowMs);
+        }
+      }
+      return isBlockedForAcceptance(task, await batchCtx.factContext(tx, userId), nowMs);
     };
     // §9.4 idempotent create: an existing row (same user) is a converged no-op.
     const convergeOrOwn = (existing: { user_id: string } | undefined, kind: string, id: string): HandlerOut | null =>
@@ -620,7 +686,7 @@ export function createDispatcher(
         const p = payload as Payload<'node.create'>;
         const conv = convergeOrOwn(await loadNodeRow(tx, p.id), 'node', p.id);
         if (conv) return conv;
-        const bad = fromCheck(checkNodeCreate(await batchCtx.tree(tx, userId), p));
+        const bad = fromCheck(checkNodeCreate(await batchCtx.treeFor(tx, userId, { up: [p.parent_id], visions: p.node_type === 'vision' }), p));
         if (bad) return bad;
         // SEC-7/F13: a referenced habit must exist and be OURS. `nodes.habit_id`
         // carries no FK, and I3 justification only tests `habit_id !== null` —
@@ -671,7 +737,7 @@ export function createDispatcher(
         const p = payload as Payload<'node.move'>;
         const own = ownershipReject('node', p.id, await loadNodeRow(tx, p.id), userId);
         if (own) return own;
-        const bad = fromCheck(checkNodeMove(await batchCtx.tree(tx, userId), p));
+        const bad = fromCheck(checkNodeMove(await batchCtx.treeFor(tx, userId, { up: [p.id, p.new_parent_id] }), p));
         if (bad) return bad;
         const win = await lwwFields(tx, hlc, userId, 'nodes', p.id, { parent_id: p.new_parent_id, sort_order: p.sort_order });
         if (Object.keys(win).length > 0) {
@@ -684,7 +750,7 @@ export function createDispatcher(
         const p = payload as Payload<'node.retype'>;
         const own = ownershipReject('node', p.id, await loadNodeRow(tx, p.id), userId);
         if (own) return own;
-        const bad = fromCheck(checkNodeRetype(await batchCtx.tree(tx, userId), p));
+        const bad = fromCheck(checkNodeRetype(await batchCtx.treeFor(tx, userId, { up: [p.id], childrenOf: p.id, visions: p.node_type === 'vision' }), p));
         if (bad) return bad;
         const win = await lwwFields(tx, hlc, userId, 'nodes', p.id, { node_type: p.node_type });
         if (Object.keys(win).length > 0) {
@@ -756,7 +822,7 @@ export function createDispatcher(
         const p = payload as Payload<'node.soft_delete'>;
         const own = ownershipReject('node', p.id, await loadNodeRow(tx, p.id), userId);
         if (own) return own;
-        const tree = await batchCtx.tree(tx, userId);
+        const tree = await batchCtx.treeFor(tx, userId, { subtreeOf: p.id });
         const bad = fromCheck(checkNodeDelete(tree, p.id));
         if (bad) return bad;
         const ids = softDeleteClosure(tree, p.id); // I10
@@ -786,7 +852,7 @@ export function createDispatcher(
         const row = await loadNodeRow(tx, p.id);
         const own = ownershipReject('node', p.id, row, userId);
         if (own) return own;
-        const bad = fromCheck(checkNodeRestore(await batchCtx.tree(tx, userId), p.id, row as CoreNode));
+        const bad = fromCheck(checkNodeRestore(await batchCtx.treeFor(tx, userId, { up: [row!.parent_id], visions: row!.node_type === 'vision' }), p.id, row as CoreNode));
         if (bad) return bad;
         const stamp = row!.deleted_at;
         if (stamp === null) return applied();
@@ -813,7 +879,7 @@ export function createDispatcher(
         const p = payload as Payload<'activity.promote'>;
         const own = ownershipReject('activity', p.id, await loadNodeRow(tx, p.id), userId);
         if (own) return own;
-        const bad = fromCheck(checkActivityPromote(await batchCtx.tree(tx, userId), p));
+        const bad = fromCheck(checkActivityPromote(await batchCtx.treeFor(tx, userId, { up: [p.id, p.parent_id] }), p));
         if (bad) return bad;
         // SEC-7/F13: as in node.create — promoting "via habit" must name a habit
         // we own, or the I3 justification it satisfies is fictional.
@@ -832,7 +898,7 @@ export function createDispatcher(
         const p = payload as Payload<'edge.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(edges).where(eq(edges.id, p.id)).limit(1)), 'edge', p.id);
         if (conv) return conv;
-        const bad = fromCheck(checkEdgeCreate(await batchCtx.tree(tx, userId), await batchCtx.edgeIndex(tx, userId), p));
+        const bad = fromCheck(checkEdgeCreate(await batchCtx.treeFor(tx, userId, { up: [p.predecessor_id, p.successor_id] }), await batchCtx.edgeIndex(tx, userId), p));
         if (bad) return bad;
         await tx.insert(edges).values({
           id: p.id,
@@ -992,13 +1058,25 @@ export function createDispatcher(
         const startMs = toMs(block!.starts_at);
         const endMs = toMs(block!.ends_at);
         const overlaps = (s: string, e: string) => startMs < toMs(e) && toMs(s) < endMs;
-        // reject if it overlaps an anchored committed block (I9).
-        const committed = await tx
-          .select()
+        // reject if it overlaps an anchored committed block (I9). The query keeps a
+        // millisecond's room on both sides; `overlaps` decides.
+        const anchored = await tx
+          .select({ id: schedule_blocks.id, starts_at: schedule_blocks.starts_at, ends_at: schedule_blocks.ends_at })
           .from(schedule_blocks)
-          .where(and(eq(schedule_blocks.user_id, userId), eq(schedule_blocks.status, 'committed'), isNull(schedule_blocks.deleted_at)));
-        for (const b of committed) {
-          if (b.id === block!.id || b.anchor_type === 'none') continue;
+          .where(
+            and(
+              eq(schedule_blocks.user_id, userId),
+              eq(schedule_blocks.status, 'committed'),
+              isNull(schedule_blocks.deleted_at),
+              ne(schedule_blocks.anchor_type, 'none'),
+              ne(schedule_blocks.id, block!.id),
+              lt(schedule_blocks.starts_at, new Date(endMs + 1).toISOString()),
+              gt(schedule_blocks.ends_at, new Date(startMs - 1).toISOString()),
+            ),
+          )
+          // as stored, the order a full read gives: the first one found is the one the rejection names
+          .orderBy(sql`ctid`);
+        for (const b of anchored) {
           if (overlaps(b.starts_at, b.ends_at)) {
             return reject('E_SUGGESTION_OVERLAPS_ANCHOR', `suggestion overlaps anchored block ${b.id} (I9)`);
           }
@@ -1063,7 +1141,7 @@ export function createDispatcher(
         // advisory-weather-only-blocked task clocks in WITHOUT force (external
         // facts must never cause a rejection or divergence, V10). The display
         // path (client badges) still shows it weather-blocked/unverified.
-        if (!p.force && isBlockedForAcceptance(task as CoreNode, await batchCtx.factContext(tx, userId), nowMs)) {
+        if (!p.force && (await blockedForClockIn(task as CoreNode))) {
           return reject('E_BLOCKED_TASK', `task ${p.task_id} is blocked; clock in with force to override (§8)`);
         }
 
@@ -1196,7 +1274,7 @@ export function createDispatcher(
         const p = payload as Payload<'habit.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1)), 'habit', p.id);
         if (conv) return conv;
-        const tree = await batchCtx.tree(tx, userId);
+        const tree = await batchCtx.treeFor(tx, userId, { up: [p.vision_id, p.quota_node_id] });
         const bad = fromCheck(checkHabitVision(tree, p.vision_id));
         if (bad) return bad;
         if (p.quota_node_id != null) {
@@ -1225,7 +1303,7 @@ export function createDispatcher(
         const own = ownershipReject('habit', p.id, existing, userId);
         if (own) return own;
         if (p.quota_node_id != null) {
-          const badQ = fromCheck(checkHabitQuotaNode(await batchCtx.tree(tx, userId), existing!.vision_id, p.quota_node_id));
+          const badQ = fromCheck(checkHabitQuotaNode(await batchCtx.treeFor(tx, userId, { up: [existing!.vision_id, p.quota_node_id] }), existing!.vision_id, p.quota_node_id));
           if (badQ) return badQ;
         }
         const candidate: Record<string, unknown> = {};
@@ -1929,15 +2007,40 @@ export function createDispatcher(
         // group. Reassign clean, evenly-spaced fractions in canonical order;
         // HLC-LWW so a concurrent reorder with a later HLC still wins.
         const p = payload as Payload<'layout.renormalize_order'>;
+        const rows = await tx.select({ id: nodes.id, user_id: nodes.user_id }).from(nodes).where(anyId(nodes.id, p.node_ids));
+        const rowById = new Map(rows.map((r) => [r.id, r]));
         for (const id of p.node_ids) {
-          const own = ownershipReject('node', id, await loadNodeRow(tx, id), userId);
+          const own = ownershipReject('node', id, rowById.get(id.toLowerCase()), userId);
           if (own) return own;
         }
+        // `lwwFields` for the whole group at once
+        const versions = await tx
+          .select({ row_id: command_field_versions.row_id, hlc: command_field_versions.hlc })
+          .from(command_field_versions)
+          .where(and(eq(command_field_versions.table_name, 'nodes'), eq(command_field_versions.field, 'sort_order'), anyId(command_field_versions.row_id, p.node_ids)));
+        const lastHlc = new Map(versions.map((v) => [v.row_id, v.hlc]));
         const orders = renormalizedOrders(p.node_ids.length);
-        for (let i = 0; i < p.node_ids.length; i += 1) {
-          const id = p.node_ids[i]!;
-          const win = await lwwFields(tx, hlc, userId, 'nodes', id, { sort_order: orders[i]! });
-          if (Object.keys(win).length > 0) await tx.update(nodes).set({ ...win, ...sys }).where(eq(nodes.id, id));
+        const wonIds: string[] = [];
+        const wonOrders: string[] = [];
+        for (const [i, given] of p.node_ids.entries()) {
+          const id = given.toLowerCase();
+          const current = lastHlc.get(id);
+          if (current === undefined || hlc > current) {
+            wonIds.push(id);
+            wonOrders.push(orders[i]!);
+            lastHlc.set(id, hlc); // an id listed twice keeps its first place
+          } else if (hlc < current) {
+            await maybeHlcConflict(tx, userId, 'nodes', id, 'sort_order', orders[i]!, current, hlc);
+          }
+        }
+        if (wonIds.length > 0) {
+          await tx.execute(sql`
+            INSERT INTO command_field_versions (user_id, table_name, row_id, field, hlc)
+            SELECT ${userId}::uuid, 'nodes', x, 'sort_order', ${hlc}::text FROM unnest(${sql.param(wonIds)}::uuid[]) AS x
+            ON CONFLICT (table_name, row_id, field) DO UPDATE SET hlc = excluded.hlc`);
+          await tx.execute(sql`
+            UPDATE nodes SET sort_order = v.sort_order, updated_at = ${now}::timestamptz, last_modified_by_command_id = ${commandId}::uuid, hlc = ${hlc}::text
+            FROM unnest(${sql.param(wonIds)}::uuid[], ${sql.param(wonOrders)}::text[]) AS v(id, sort_order) WHERE nodes.id = v.id`);
         }
         return applied();
       }
@@ -2013,28 +2116,27 @@ export function createDispatcher(
     }
   }
 
-  async function logResult(
-    userId: string,
-    deviceId: string,
-    cmd: Cmd,
-    result: 'applied' | 'rejected',
-    rejectReason: string | null,
-  ): Promise<void> {
-    await db.insert(command_log).values({
-      id: cmd.id,
-      user_id: userId,
-      name: cmd.name,
-      payload: cmd.payload as never,
-      device_id: deviceId,
-      hlc: cmd.hlc,
-      command_version: cmd.command_version ?? 1,
-      // absent schema_version records as 0 (below-floor), matching the §7.11 gate.
-      schema_version: cmd.schema_version ?? 0,
-      client_version: cmd.client_version ?? null,
-      depends_on: cmd.depends_on ? [...cmd.depends_on] : [],
-      result,
-      reject_reason: rejectReason,
-    });
+  /** Log a command rejected outside a transaction. False when it was logged before (the same command in another upload): that answer stands. */
+  async function logRejection(userId: string, deviceId: string, cmd: Cmd, rejectReason: string): Promise<boolean> {
+    const res = await db
+      .insert(command_log)
+      .values({
+        id: cmd.id,
+        user_id: userId,
+        name: cmd.name,
+        payload: cmd.payload as never,
+        device_id: deviceId,
+        hlc: cmd.hlc,
+        command_version: cmd.command_version ?? 1,
+        // absent schema_version records as 0 (below-floor), matching the §7.11 gate.
+        schema_version: cmd.schema_version ?? 0,
+        client_version: cmd.client_version ?? null,
+        depends_on: cmd.depends_on ? [...cmd.depends_on] : [],
+        result: 'rejected',
+        reject_reason: rejectReason,
+      })
+      .onConflictDoNothing();
+    return (res.count ?? 0) > 0;
   }
 
   /** Create a durable review item for a rejection (§7.13); returns its id. */
@@ -2073,19 +2175,42 @@ export function createDispatcher(
    * another user's command ids.
    */
   async function causalReject(userId: string, cmd: Cmd, rejectedInBatch: ReadonlySet<string>, appliedInBatch: ReadonlySet<string>): Promise<HandlerRejected | null> {
-    for (const dep of cmd.depends_on ?? []) {
+    const deps = cmd.depends_on ?? [];
+    let earlier: ReadonlyMap<string, string> | undefined; // read once, when a dependency outside this batch first comes up
+    for (const dep of deps) {
       if (rejectedInBatch.has(dep)) return reject('E_DEPENDENCY_REJECTED', `depends on ${dep}, which was rejected`);
       if (appliedInBatch.has(dep)) continue; // satisfied earlier in this batch
-      const prior = await one(
-        db.select({ result: command_log.result }).from(command_log).where(and(eq(command_log.id, dep), eq(command_log.user_id, userId))).limit(1),
+      earlier ??= new Map(
+        (
+          await db
+            .select({ id: command_log.id, result: command_log.result })
+            .from(command_log)
+            .where(and(anyId(command_log.id, deps), eq(command_log.user_id, userId)))
+        ).map((r) => [r.id, r.result]),
       );
-      if (prior) {
-        if (prior.result === 'rejected') return reject('E_DEPENDENCY_REJECTED', `depends on ${dep}, which was rejected`);
-        continue; // applied/noop — satisfied
-      }
-      return reject('E_UNKNOWN_TARGET', `depends on ${dep}, which is unknown or not yet applied`);
+      const prior = earlier.get(dep.toLowerCase());
+      if (prior === 'rejected') return reject('E_DEPENDENCY_REJECTED', `depends on ${dep}, which was rejected`);
+      if (prior === undefined) return reject('E_UNKNOWN_TARGET', `depends on ${dep}, which is unknown or not yet applied`);
+      // applied/noop — satisfied
     }
     return null;
+  }
+
+  /** The command_log rows of these commands, by (lowercase) id: whichever account they belong to. */
+  async function readLogged(ids: readonly string[]): Promise<Map<string, Logged>> {
+    const rows = await db
+      .select({ id: command_log.id, user_id: command_log.user_id, result: command_log.result })
+      .from(command_log)
+      .where(anyId(command_log.id, ids));
+    return new Map(rows.map((r) => [r.id, { user_id: r.user_id, result: r.result }]));
+  }
+
+  /** The answer to a command that was already logged: what the first run returned, never a second run. */
+  function answerLogged(userId: string, cmd: Cmd, prior: Logged): CommandOutcome {
+    if (prior.user_id !== userId) {
+      return { id: cmd.id, result: 'rejected', reject_code: 'E_OWNERSHIP', reject_reason: 'command id belongs to another user' };
+    }
+    return { id: cmd.id, result: 'noop', original_result: prior.result === 'applied' ? 'applied' : 'rejected' };
   }
 
   async function handleCommand(
@@ -2095,16 +2220,27 @@ export function createDispatcher(
     rejectedInBatch: ReadonlySet<string>,
     appliedInBatch: ReadonlySet<string>,
     batchCtx: BatchContext,
+    logged: Map<string, Logged>,
   ): Promise<CommandOutcome> {
-    const prior = await one(
-      db.select({ user_id: command_log.user_id, result: command_log.result }).from(command_log).where(eq(command_log.id, cmd.id)).limit(1),
-    );
-    if (prior) {
-      if (prior.user_id !== userId) {
-        return { id: cmd.id, result: 'rejected', reject_code: 'E_OWNERSHIP', reject_reason: 'command id belongs to another user' };
+    const key = cmd.id.toLowerCase();
+    const prior = logged.get(key);
+    if (prior) return answerLogged(userId, cmd, prior);
+    /** `logged` was read when the batch began; the log itself says when the same command came in with another upload since. */
+    const loggedSince = async (): Promise<CommandOutcome | null> => {
+      const since = (await readLogged([cmd.id])).get(key);
+      if (!since) return null;
+      logged.set(key, since);
+      return answerLogged(userId, cmd, since);
+    };
+    /** Reject outside the command's transaction (it was never opened, or it rolled back). */
+    const rejectLogged = async (code: string, reason: string, logReason = reason): Promise<CommandOutcome> => {
+      if (!(await logRejection(userId, deviceId, cmd, `${code}: ${logReason}`))) {
+        const answered = await loggedSince();
+        if (answered) return answered;
       }
-      return { id: cmd.id, result: 'noop', original_result: prior.result === 'applied' ? 'applied' : 'rejected' };
-    }
+      logged.set(key, { user_id: userId, result: 'rejected' });
+      return { id: cmd.id, result: 'rejected', reject_code: code, reject_reason: reason };
+    };
 
     // §7.11 schema floor: a client below the floor is rejected, never guessed. An
     // ABSENT schema_version is treated as below-floor (0) — a client that omits it
@@ -2116,30 +2252,21 @@ export function createDispatcher(
         cmd.schema_version === undefined
           ? `client sent no schema_version (required; floor is ${MIN_CLIENT_SCHEMA_VERSION})`
           : `client schema_version ${cmd.schema_version} is below the floor ${MIN_CLIENT_SCHEMA_VERSION}`;
-      await logResult(userId, deviceId, cmd, 'rejected', `E_CLIENT_TOO_OLD: ${reason}`);
-      return { id: cmd.id, result: 'rejected', reject_code: 'E_CLIENT_TOO_OLD', reject_reason: reason };
+      return rejectLogged('E_CLIENT_TOO_OLD', reason);
     }
 
     // §7.2e causal dependency / unknown-target gate.
     const causal = await causalReject(userId, cmd, rejectedInBatch, appliedInBatch);
-    if (causal) {
-      await logResult(userId, deviceId, cmd, 'rejected', `${causal.code}: ${causal.reason}`);
-      return { id: cmd.id, result: 'rejected', reject_code: causal.code, reject_reason: causal.reason };
-    }
+    if (causal) return rejectLogged(causal.code, causal.reason);
 
-    if (!isCommandName(cmd.name)) {
-      await logResult(userId, deviceId, cmd, 'rejected', 'E_UNKNOWN_COMMAND: unknown command');
-      return { id: cmd.id, result: 'rejected', reject_code: 'E_UNKNOWN_COMMAND', reject_reason: `unknown command "${cmd.name}"` };
-    }
+    if (!isCommandName(cmd.name)) return rejectLogged('E_UNKNOWN_COMMAND', `unknown command "${cmd.name}"`, 'unknown command');
     // §7.2c: strip server-owned trust fields BEFORE validation — a client that
     // supplies user_id/provenance/hlc/schema_version is not rejected; the values
     // are dropped and the server assigns its own.
     const parsed = COMMAND_SCHEMAS[cmd.name].safeParse(stripTrustFields(cmd.payload));
     if (!parsed.success) {
       const first = parsed.error.issues[0];
-      const reason = first ? `${first.path.join('.') || 'payload'}: ${first.message}` : 'invalid payload';
-      await logResult(userId, deviceId, cmd, 'rejected', `E_PARSE: ${reason}`);
-      return { id: cmd.id, result: 'rejected', reject_code: 'E_PARSE', reject_reason: reason };
+      return rejectLogged('E_PARSE', first ? `${first.path.join('.') || 'payload'}: ${first.message}` : 'invalid payload');
     }
 
     try {
@@ -2170,6 +2297,7 @@ export function createDispatcher(
         });
         return { out: result, effects };
       });
+      logged.set(key, { user_id: userId, result: out.status });
       if (out.status === 'applied') {
         // S4-F2: this command committed — drop the cached context artifacts that
         // depend on the tables it wrote so the next command in the batch reloads
@@ -2193,8 +2321,8 @@ export function createDispatcher(
       return { id: cmd.id, result: 'rejected', reject_code: out.code, reject_reason: out.reason };
     } catch (error) {
       if (isUniqueViolation(error)) {
-        const existing = await one(db.select({ result: command_log.result }).from(command_log).where(eq(command_log.id, cmd.id)).limit(1));
-        if (existing) return { id: cmd.id, result: 'noop', original_result: existing.result === 'applied' ? 'applied' : 'rejected' };
+        const answered = await loggedSince();
+        if (answered) return answered;
       }
       // Transient infra (connection / serialization / deadlock) → rethrow so the
       // upload 500s and the client keeps the command pending for retry.
@@ -2205,8 +2333,7 @@ export function createDispatcher(
       // caller) and let the batch continue. The real cause is logged server-side;
       // the client sees only a generic reason (no internal-error leak).
       const detail = error instanceof Error ? error.message : String(error);
-      await logResult(userId, deviceId, cmd, 'rejected', `E_INTERNAL: ${detail}`);
-      return { id: cmd.id, result: 'rejected', reject_code: 'E_INTERNAL', reject_reason: 'internal error applying the command' };
+      return rejectLogged('E_INTERNAL', 'internal error applying the command', detail);
     }
   }
 
@@ -2228,11 +2355,13 @@ export function createDispatcher(
       const rejectedInBatch = new Set<string>();
       const appliedInBatch = new Set<string>();
       const byId = new Map<string, CommandOutcome>();
-      // One context cache for the whole batch (S4-F2); the baseline uses a fresh
-      // one per command (no cross-command reuse).
+      // One context cache for the whole batch (S4-F2); the baseline uses a fresh,
+      // whole-account one per command (no cross-command reuse).
       const batchCtx = new BatchContext();
+      // the commands of this batch that ran before, read once and kept up as it goes
+      const logged = await readLogged(ordered.map((c) => c.id));
       for (const cmd of ordered) {
-        const outcome = await handleCommand(userId, device_id, cmd, rejectedInBatch, appliedInBatch, options.disableBatchCache ? new BatchContext() : batchCtx);
+        const outcome = await handleCommand(userId, device_id, cmd, rejectedInBatch, appliedInBatch, options.disableBatchCache ? new BatchContext(true) : batchCtx, logged);
         if (outcome.result === 'rejected') {
           rejectedInBatch.add(cmd.id);
           // §7.13: every server rejection produces a durable review item.
@@ -2284,30 +2413,4 @@ function normEntry(e: {
     original_ended_at: iso(e.original_ended_at),
     deleted_at: iso(e.deleted_at),
   };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === '23505';
-}
-
-/**
- * Transient errors that should 500 the upload (so the client retries the whole
- * batch), NOT be converted to a per-command E_INTERNAL rejection (S4-F8): pg
- * connection-exception (08*), serialization failure / deadlock (40001/40P01),
- * admin shutdown (57P01), insufficient resources (53*), and node network errors.
- * Everything else (constraint/data/logic errors) is a poison command.
- */
-function isRetryableError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null || !('code' in error)) return false;
-  const code = String((error as { code?: unknown }).code ?? '');
-  return (
-    /^08/.test(code) ||
-    /^53/.test(code) ||
-    code === '40001' ||
-    code === '40P01' ||
-    code === '57P01' ||
-    code === 'ECONNREFUSED' ||
-    code === 'ECONNRESET' ||
-    code === 'ETIMEDOUT'
-  );
 }

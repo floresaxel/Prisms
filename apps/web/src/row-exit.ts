@@ -249,19 +249,51 @@ function uncelebrate(ghost: HTMLElement, sound: boolean): void {
   if (sound) playReopenSound(CHECK_EMPTY_MS);
 }
 
-function collapse(ghost: HTMLElement, delay = 0, duration = ROW_EXIT_MS): void {
+/** A ghost's box as it stands. Read off (a computed style is live), so that many ghosts are measured before the first one moves. */
+interface GhostBox {
+  height: string;
+  paddingTop: string;
+  paddingBottom: string;
+  marginTop: string;
+  marginBottom: string;
+  borderBottomWidth: string;
+}
+function ghostBox(ghost: HTMLElement): GhostBox {
   const h = ghost.getBoundingClientRect().height;
-  const cs = getComputedStyle(ghost);
+  const { paddingTop, paddingBottom, marginTop, marginBottom, borderBottomWidth } = getComputedStyle(ghost);
+  return { height: `${h}px`, paddingTop, paddingBottom, marginTop, marginBottom, borderBottomWidth };
+}
+
+/** Ghosts that left together, still closing. */
+type Leaving = Map<HTMLElement, Animation>;
+
+/**
+ * Take `ghost` away once `anim` has run, along with every ghost that left with it and
+ * is done too: the browser reports their ends one by one, and each removal on its own
+ * has everything that watches the list measure it again.
+ */
+function goWhenDone(ghost: HTMLElement, anim: Animation, together: Leaving): void {
+  together.set(ghost, anim);
+  const done = () => {
+    for (const [g, a] of together) {
+      if (g !== ghost && a.playState !== 'finished') continue;
+      together.delete(g);
+      g.remove();
+    }
+  };
+  anim.onfinish = done;
+  anim.oncancel = done;
+}
+
+function collapse(ghost: HTMLElement, box: GhostBox, together: Leaving, delay = 0, duration = ROW_EXIT_MS): void {
   const anim = ghost.animate(
     [
-      { height: `${h}px`, opacity: 1, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginTop: cs.marginTop, marginBottom: cs.marginBottom, borderBottomWidth: cs.borderBottomWidth },
+      { height: box.height, opacity: 1, paddingTop: box.paddingTop, paddingBottom: box.paddingBottom, marginTop: box.marginTop, marginBottom: box.marginBottom, borderBottomWidth: box.borderBottomWidth },
       { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderBottomWidth: '0px' },
     ],
     { duration, delay, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
   );
-  const done = () => ghost.remove();
-  anim.onfinish = done;
-  anim.oncancel = done;
+  goWhenDone(ghost, anim, together);
 }
 
 /**
@@ -312,21 +344,18 @@ function arrive(card: HTMLElement, withRing = true): void {
   );
 }
 
-function depart(ghost: HTMLElement): void {
-  const h = ghost.getBoundingClientRect().height;
-  const cs = getComputedStyle(ghost);
+function depart(ghost: HTMLElement, { height, marginTop, marginBottom }: GhostBox, together: Leaving): void {
+  const full: Keyframe = { height, marginTop, marginBottom };
   const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)' };
   const anim = ghost.animate(
     [
-      { ...boxOf(cs, h), opacity: 1, transform: 'none' },
-      { ...boxOf(cs, h), ...gone, offset: CARD_FADE_AT },
+      { ...full, opacity: 1, transform: 'none' },
+      { ...full, ...gone, offset: CARD_FADE_AT },
       { ...NO_BOX, ...gone },
     ],
     { duration: CARD_EXIT_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
   );
-  const done = () => ghost.remove();
-  anim.onfinish = done;
-  anim.oncancel = done;
+  goWhenDone(ghost, anim, together);
 }
 
 /**
@@ -474,6 +503,22 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       for (let j = 0; j < rn.length; j++) removedSet.add(rn[j]!);
     }
     enter(relevant, now, removedSet);
+    // Every ghost goes in first, then all are measured, then all start: put in, measured
+    // and started one by one, a refilter that drops a hundred rows laid the list out a hundred times.
+    const leaving: { ghost: HTMLElement; how: 'done' | 'reopened' | 'card' | 'row' }[] = [];
+    // what each list still holds, by test id (ghosts have none)
+    const still = new Map<HTMLElement, Set<string>>();
+    const holds = (list: HTMLElement, testId: string): boolean => {
+      let ids = still.get(list);
+      if (!ids) {
+        still.set(list, (ids = new Set()));
+        for (let k = 0; k < list.children.length; k++) {
+          const id = list.children[k]!.getAttribute('data-testid');
+          if (id) ids.add(id);
+        }
+      }
+      return ids.has(testId);
+    };
     for (let i = 0; i < relevant.length; i++) {
       const rec = relevant[i]!;
       const list = rec.target;
@@ -484,17 +529,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (!(node instanceof HTMLElement) || node.isConnected) continue; // moved, not removed
         if (!isExitRow(node) || node.classList.contains(GHOST_CLASS)) continue;
         const testId = node.getAttribute('data-testid');
-        if (testId) {
-          let replaced = false;
-          const kids = list.children;
-          for (let k = 0; k < kids.length; k++) {
-            if (kids[k]!.getAttribute('data-testid') === testId) {
-              replaced = true;
-              break;
-            }
-          }
-          if (replaced) continue; // re-rendered in place
-        }
+        if (testId && holds(list, testId)) continue; // re-rendered in place
         const completion = takeCompletion(node);
         const done = completion !== null;
         // a reopened task's DONE row (the one with the green check) is the one that drains
@@ -503,14 +538,21 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (completion) celebrate(ghost, completion.ding);
         if (reopened) uncelebrate(ghost, reopened.sound);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
-        if (done) {
-          runGlass(ghost);
-          collapse(ghost, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-        } else if (ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS)) depart(ghost);
-        else if (reopened) collapse(ghost, REOPEN_HOLD_MS);
-        else collapse(ghost);
+        const card = ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS);
+        leaving.push({ ghost, how: done ? 'done' : card ? 'card' : reopened ? 'reopened' : 'row' });
       }
     }
+    const boxes = leaving.map(({ ghost }) => ghostBox(ghost));
+    const together: Leaving = new Map();
+    leaving.forEach(({ ghost, how }, i) => {
+      const box = boxes[i]!;
+      if (how === 'done') {
+        runGlass(ghost);
+        collapse(ghost, box, together, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
+      } else if (how === 'card') depart(ghost, box, together);
+      else if (how === 'reopened') collapse(ghost, box, together, REOPEN_HOLD_MS);
+      else collapse(ghost, box, together);
+    });
   });
   observer.observe(root, { childList: true, subtree: true });
   return () => observer.disconnect();

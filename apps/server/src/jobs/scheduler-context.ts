@@ -21,8 +21,10 @@ import {
   windowsFromReserved,
 } from '@prisms/core';
 import { edges, nodes, schedule_blocks, sprint_memberships, sprints, user_settings } from '@prisms/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+
+import { anyId } from '../scoped-tree';
 
 // DEFAULT_WINDOWS now lives in @prisms/core (shared with the client agenda).
 export { DEFAULT_WINDOWS } from '@prisms/core';
@@ -33,6 +35,11 @@ export interface SchedulerContextOptions {
   now: number;
   horizonDays?: number;
   mode: SchedulerMode;
+  /**
+   * Only these tasks (and what they wait on). Every committed block still counts, as an obstacle and as a
+   * dependency's place in time; so does what the tasks belong to, which says whether they are archived or set aside.
+   */
+  onlyTaskIds?: readonly string[];
 }
 
 export async function loadSchedulerInput(
@@ -41,10 +48,38 @@ export async function loadSchedulerInput(
   options: SchedulerContextOptions,
 ): Promise<SchedulerInput> {
   const horizonDays = options.horizonDays ?? 14;
+  const only = options.onlyTaskIds;
   const [nodeRows, edgeRows, blockRows, sprintRows, membershipRows, settingsRow] = await Promise.all([
-    db.select().from(nodes).where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))),
-    db.select().from(edges).where(and(eq(edges.user_id, userId), isNull(edges.deleted_at))),
-    db.select().from(schedule_blocks).where(and(eq(schedule_blocks.user_id, userId), isNull(schedule_blocks.deleted_at))),
+    db
+      .select({
+        id: nodes.id,
+        parent_id: nodes.parent_id,
+        node_type: nodes.node_type,
+        attributes: nodes.attributes,
+        deleted_at: nodes.deleted_at,
+        completed_at: nodes.completed_at,
+        estimate_minutes: nodes.estimate_minutes,
+        due_date: nodes.due_date,
+      })
+      .from(nodes)
+      .where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at), only && or(ne(nodes.node_type, 'task'), anyId(nodes.id, only)))),
+    db
+      .select({ predecessor_id: edges.predecessor_id, successor_id: edges.successor_id, edge_type: edges.edge_type, lag_minutes: edges.lag_minutes })
+      .from(edges)
+      .where(and(eq(edges.user_id, userId), isNull(edges.deleted_at), only && anyId(edges.successor_id, only))),
+    db
+      .select({
+        id: schedule_blocks.id,
+        task_id: schedule_blocks.task_id,
+        status: schedule_blocks.status,
+        all_day: schedule_blocks.all_day,
+        starts_at: schedule_blocks.starts_at,
+        ends_at: schedule_blocks.ends_at,
+        anchor_type: schedule_blocks.anchor_type,
+        blocks_others: schedule_blocks.blocks_others,
+      })
+      .from(schedule_blocks)
+      .where(and(eq(schedule_blocks.user_id, userId), isNull(schedule_blocks.deleted_at))),
     db.select().from(sprints).where(and(eq(sprints.user_id, userId), isNull(sprints.deleted_at))),
     db.select().from(sprint_memberships).where(and(eq(sprint_memberships.user_id, userId), isNull(sprint_memberships.deleted_at))),
     db.select().from(user_settings).where(eq(user_settings.user_id, userId)).limit(1),

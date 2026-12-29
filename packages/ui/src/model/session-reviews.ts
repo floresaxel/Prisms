@@ -12,15 +12,22 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { asEpochMillis } from '@prisms/core';
-import { useRecentSessions, type LoggedSession } from '../index';
+import { CLOCK_LOG_DAYS, useRecentSessions, type LoggedSession } from '../index';
 
 export function usePendingSessionReviews(): LoggedSession[] {
-  // a minute's resolution is plenty: this only needs "the last two weeks"
   const [now, setNow] = useState(() => asEpochMillis(Date.now()));
-  useEffect(() => {
-    const t = setInterval(() => setNow(asEpochMillis(Date.now())), 60_000);
-    return () => clearInterval(t);
-  }, []);
   const sessions = useRecentSessions(now);
-  return useMemo(() => sessions.filter((s) => !s.reviewed), [sessions]);
+  const pending = useMemo(() => sessions.filter((s) => !s.reviewed), [sessions]);
+  // The clock alone changes this list only when its oldest session leaves the two weeks. It
+  // is mounted for the whole session, so a new time every minute would render the app every
+  // minute for nothing: the minute only looks whether that has happened.
+  const oldest = useMemo(() => pending.reduce((min, s) => Math.min(min, Date.parse(s.entry.ended_at ?? '')), Infinity), [pending]);
+  useEffect(() => {
+    if (!Number.isFinite(oldest)) return undefined;
+    const t = setInterval(() => {
+      if (Date.now() - CLOCK_LOG_DAYS * 86_400_000 > oldest) setNow(asEpochMillis(Date.now()));
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [oldest]);
+  return pending;
 }

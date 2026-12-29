@@ -36,6 +36,7 @@
 import { webglAvailable } from './complete-glass';
 import { backdrop, Icons, isDark, paintTree, parseColor } from './glass-paint';
 import { scrollPageFrom, wheelDeltaPx } from './scroll-handoff';
+import { measured, measuredNextFrame, watchSize, watchView, watchWindow, type Measured } from './shared-observers';
 
 /** How long an end's glass takes to ease in or out (as the CSS transition). */
 export const EDGE_EASE_MS = 240;
@@ -48,6 +49,16 @@ const PAD = 24;
 const REACH = 10;
 /** A finger has to move this far before it is scrolling rather than tapping. */
 const SLOP = 6;
+
+/**
+ * What useScrollFade tells the list (it does not bubble): it now has more than it can
+ * show, or no longer has. `by`: its rows changed, or only its size (or a row's) did.
+ */
+export const OVERFLOW_EVENT = 'px-overflow';
+export interface Overflow {
+  overflows: boolean;
+  by: 'rows' | 'size';
+}
 
 export const GLASS_CLASS = 'px-rows--glass';
 export const LITE_CLASS = 'px-rows--lite';
@@ -149,6 +160,7 @@ const FS = `
   uniform vec2 uSize; uniform float uDpr; uniform float uLen;
   uniform float uTop; uniform float uBot; uniform float uDark; uniform vec3 uSurf;
   uniform float uOp;          // the list's own opacity (it fades as a whole when another list takes its place)
+  uniform float uRow;         // how far up the list's own canvas the strip being drawn sits (only the two strips are drawn, one above the other)
   const float MAG = 0.2;      // magnification: how far in the edge samples from, as a share of the strip (about 1.7x at the edge)
   const float RIM = 6.0;      // the rim: the last few px, where it refracts harder
   const float PULL = 3.0;     // how much harder, in px
@@ -171,7 +183,7 @@ const FS = `
     return s / 8.0;
   }
   void main(){
-    vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;   // css px from the top-left
+    vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - (gl_FragCoord.y + uRow)) / uDpr;   // css px from the top-left
     float dT = p.y;
     float dB = uSize.y - p.y;
     float d; float amt; float dir;
@@ -219,16 +231,26 @@ const FS = `
     gl_FragColor = vec4(min(col, vec3(1.0)) * a, a);
   }`;
 
+/** A list's picture as the shader reads it, uploaded only when the picture has changed. */
+interface GlTexture {
+  tex: WebGLTexture | null;
+  owner: number;
+  version: number;
+  w: number;
+  h: number;
+}
+/** How many lists keep their picture on the GPU (the ones drawn last): several can be on screen, taking turns. */
+const MAX_TEXTURES = 6;
+
+const UNIFORMS = ['uTexSize', 'uPad', 'uBotFrom', 'uBotAt', 'uSize', 'uDpr', 'uLen', 'uTop', 'uBot', 'uDark', 'uSurf', 'uOp', 'uRow'] as const;
+
 interface SharedGl {
+  /** Holds the two strips of whichever list draws next: as large as the largest pair so far, never the list's own size. */
   cv: HTMLCanvasElement;
   gl: WebGLRenderingContext;
-  u: Record<'uTexSize' | 'uPad' | 'uBotFrom' | 'uBotAt' | 'uSize' | 'uDpr' | 'uLen' | 'uTop' | 'uBot' | 'uDark' | 'uSurf' | 'uOp', WebGLUniformLocation | null>;
-  cw: number;
-  ch: number;
-  texW: number;
-  texH: number;
-  lastOwner: number;
-  lastVersion: number;
+  u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
+  /** Most recently drawn last. */
+  textures: GlTexture[];
 }
 
 // ONE shared offscreen WebGL context + compiled shader program for every
@@ -276,43 +298,66 @@ function getSharedGl(): SharedGl | null {
   const loc = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const U = (n: string) => gl.getUniformLocation(prog, n);
+
   cv.addEventListener('webglcontextlost', (ev) => {
     ev.preventDefault();
     sharedGl = null;
     sharedGlFailed = true;
     for (const fn of contextLostListeners) fn();
   });
-  sharedGl = {
-    cv,
-    gl,
-    u: {
-      uTexSize: U('uTexSize'),
-      uPad: U('uPad'),
-      uBotFrom: U('uBotFrom'),
-      uBotAt: U('uBotAt'),
-      uSize: U('uSize'),
-      uDpr: U('uDpr'),
-      uLen: U('uLen'),
-      uTop: U('uTop'),
-      uBot: U('uBot'),
-      uDark: U('uDark'),
-      uSurf: U('uSurf'),
-      uOp: U('uOp'),
-    },
-    cw: 0,
-    ch: 0,
-    texW: 0,
-    texH: 0,
-    lastOwner: 0,
-    lastVersion: -1,
-  };
+  const u = {} as SharedGl['u'];
+  for (const name of UNIFORMS) u[name] = gl.getUniformLocation(prog, name);
+  sharedGl = { cv, gl, u, textures: [] };
   return sharedGl;
+}
+
+/** Bind `owner`'s texture, holding `pic` as it is at `version`. */
+function bindPicture(g: SharedGl, owner: number, version: number, pic: HTMLCanvasElement): void {
+  const { gl, textures } = g;
+  const at = textures.findIndex((x) => x.owner === owner);
+  let t = at < 0 ? undefined : textures.splice(at, 1)[0];
+  if (!t) {
+    // a new one, or the one longest undrawn, made this list's
+    t = textures.length >= MAX_TEXTURES ? textures.shift() : undefined;
+    if (t) t.version = -1;
+    else {
+      t = { tex: gl.createTexture(), owner, version: -1, w: 0, h: 0 };
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    t.owner = owner;
+  }
+  textures.push(t);
+  gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  if (t.version === version) return;
+  if (t.w !== pic.width || t.h !== pic.height) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+    t.w = pic.width;
+    t.h = pic.height;
+  } else {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+  }
+  t.version = version;
+}
+
+/** `owner` is done with its texture. */
+function dropPicture(owner: number): void {
+  const at = sharedGl?.textures.findIndex((x) => x.owner === owner) ?? -1;
+  if (sharedGl && at >= 0) sharedGl.gl.deleteTexture(sharedGl.textures.splice(at, 1)[0]!.tex);
+}
+
+// A pen pans like a finger, but nothing says beforehand that there is one (as `any-pointer:
+// coarse` does for touch): the first sign of it turns the lists' touch-action on (theme.css).
+if (typeof window !== 'undefined') {
+  const onPen = (e: PointerEvent) => {
+    if (e.pointerType !== 'pen') return;
+    document.documentElement.classList.add('px-pen');
+    window.removeEventListener('pointerover', onPen, true);
+  };
+  window.addEventListener('pointerover', onPen, { capture: true, passive: true });
 }
 
 /** Pre-compile the shared edge-glass shader once during idle so first scroll has zero hitch. */
@@ -352,14 +397,128 @@ function makeSurface(): Surface | null {
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const editable = (el: Element | null) => !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable);
 
-interface CachedRow {
+export interface CachedRow {
   cv: HTMLCanvasElement;
   w: number;
   h: number;
   dpr: number;
   bg: string;
+  /** Has to be drawn again before it is used. */
   dirty: boolean;
+  /** Drawn without an icon whose image was still being made. */
+  waiting: boolean;
+  /** Counts its drawings: two pictures made of the same drawings are the same picture. */
+  drawing: number;
 }
+
+/**
+ * The rows' pictures, the one used last at the end. Each is as large as its row, so
+ * a long list would come to hold hundreds of MB: what has gone unused longest is let
+ * go once they add up to more than what is worth keeping.
+ */
+export class RowCache<K = HTMLElement, V extends Pick<CachedRow, 'w' | 'h' | 'dpr'> = CachedRow> {
+  private readonly map = new Map<K, V>();
+  /** Together, in device px. */
+  private held = 0;
+  private static area(v: Pick<CachedRow, 'w' | 'h' | 'dpr'>): number {
+    return Math.ceil(v.w * v.dpr) * Math.ceil(v.h * v.dpr);
+  }
+  get size(): number {
+    return this.map.size;
+  }
+  get area(): number {
+    return this.held;
+  }
+  /** `use`: it is being drawn now (else it is only looked at). */
+  get(k: K, use = false): V | undefined {
+    const v = this.map.get(k);
+    if (v && use) {
+      this.map.delete(k);
+      this.map.set(k, v);
+    }
+    return v;
+  }
+  set(k: K, v: V): void {
+    this.delete(k);
+    this.map.set(k, v);
+    this.held += RowCache.area(v);
+  }
+  delete(k: K): V | undefined {
+    const v = this.map.get(k);
+    if (!v) return undefined;
+    this.map.delete(k);
+    this.held -= RowCache.area(v);
+    return v;
+  }
+  /** Let the longest unused go while they take up more than `area` and there are more than `least`. */
+  trim(area: number, least: number): V[] {
+    const out: V[] = [];
+    for (const k of this.map.keys()) {
+      if (this.held <= area || this.map.size <= least) break;
+      out.push(this.delete(k)!);
+    }
+    return out;
+  }
+  clear(): V[] {
+    const out = [...this.map.values()];
+    this.map.clear();
+    this.held = 0;
+    return out;
+  }
+  values(): IterableIterator<V> {
+    return this.map.values();
+  }
+}
+
+/** One strip of a tall row's content: which, the css px of the content it starts at, and the canvas row (device px) it goes on. */
+export interface Tile {
+  k: number;
+  y: number;
+  dest: number;
+}
+
+/** A tile's height in device px. */
+export const tileHeight = (dpr: number) => Math.round(64 * dpr);
+
+/**
+ * The tiles that cover `part` css px of a canvas from `at`, showing a list's content
+ * from `contentFrom` on. Every tile lands on a whole device row, so it is copied as
+ * it is, never resampled, and what is in it sits exactly where painting it straight
+ * onto the canvas would have put it: the fraction of a device px the content is off
+ * by (`frac`, the same all the way through a scroll) is drawn into the tile.
+ */
+export function tilesFor(at: number, contentFrom: number, part: number, dpr: number): { frac: number; tiles: Tile[] } {
+  const T = tileHeight(dpr);
+  let d0 = (at - contentFrom) * dpr;
+  if (Math.abs(d0 - Math.round(d0)) < 1e-3) d0 = Math.round(d0); // scrollTop comes back a hair off whole
+  const base = Math.floor(d0);
+  const frac = d0 - base;
+  const from = Math.floor((at * dpr - base) / T);
+  const to = Math.floor((Math.ceil((at + part) * dpr) - 1 - base) / T);
+  const tiles: Tile[] = [];
+  for (let k = from; k <= to; k++) tiles.push({ k, y: (k * T - frac) / dpr, dest: k * T + base });
+  return { frac, tiles };
+}
+
+/** What a tile is drawn from reaches this far past it (css px): a block's text can hang out of its box. */
+const TILE_SLACK = 32;
+/** The most tiles kept. */
+const MAX_TILES = 16;
+/** Tiles are for one stretch of scrolling: after this long unused (ms) they are drawn afresh. */
+const TILE_REST_MS = 150;
+/** A hovered block's look reaches this far past its box (its shadow and lift). */
+const HOVER_REACH = 40;
+/** Spare canvases a list keeps for its next pictures. */
+const MAX_SPARE = 4;
+/** Rows a list always keeps the pictures of, whatever they take up. */
+const MIN_ROWS_KEPT = 16;
+/** A list out of view this long (ms) gives its canvases back. */
+const RELEASE_MS = 5000;
+/** Rows whose icons are made as the glass turns on; the rest wait for idle moments, this many at a time. */
+const ICON_ROWS_FIRST = 40;
+const ICON_ROWS_IDLE = 200;
+
+let drawings = 0;
 
 const rowTop = (list: HTMLElement, el: HTMLElement): number =>
   el.offsetTop - (el.offsetParent === list ? 0 : list.offsetTop);
@@ -392,6 +551,30 @@ function directChild(list: HTMLElement, node: Node | null): HTMLElement | null {
   return null;
 }
 
+/** The outermost element in `row` the pointer has entered or left with this event; `row` itself when that can't be told. */
+function hoverChanged(e: Event, row: HTMLElement): Element {
+  const other = (e as PointerEvent).relatedTarget;
+  if (!(e.target instanceof Element) || !(other instanceof Node)) return row;
+  let el: Element = e.target;
+  while (el !== row && el.parentElement && !el.parentElement.contains(other)) el = el.parentElement;
+  return el;
+}
+
+/** Run `fn` when the browser is idle (or soon, where it can't say). Returns a cancel. */
+function idly(fn: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(fn, { timeout: 2000 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 200);
+  return () => clearTimeout(id);
+}
+
+/** Give a canvas's memory back now rather than when it is collected. */
+const free = (cv: HTMLCanvasElement) => {
+  cv.width = cv.height = 0;
+};
+
 /**
  * Whether `list` is drawn at another size right now because something it is in is
  * being animated (the Agenda's sheet zooming out of a plan's card). The picture is
@@ -417,6 +600,12 @@ export function isBeingScaled(list: HTMLElement, waiting = false): boolean {
  * compositor scrolling (`LITE_CLASS`) on constrained hardware or sustained
  * frame drops.
  *
+ * A list that has nothing to scroll costs next to nothing: it is only watched for
+ * coming into view, and hears from useScrollFade (`px-overflow`) when it starts or
+ * stops having more than it can show. The rest (its rows watched for changes, the
+ * wheel and touch taken over) is there only in between, so the browser can scroll
+ * the page over a short list without asking anyone.
+ *
  * `onMove` hears each scroll position the glass itself sets, in the frame it
  * sets it — for a list kept level with another (the Agenda's two-week rows),
  * which would otherwise follow a frame late, on the `scroll` event.
@@ -431,10 +620,11 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   if (!webglAvailable()) return () => {};
 
   const instanceId = nextInstanceId++;
+  let live = true;
   let surf: Surface | null = null;
   let failed = false;
   let on = false; // glass mode: the list scrolls itself and the glass is drawn
-  let inView = typeof IntersectionObserver === 'undefined';
+  let inView = false;
   let pic: HTMLCanvasElement | null = null;
   let pc: CanvasRenderingContext2D | null = null;
   let picVersion = 0;
@@ -443,15 +633,16 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   let dpr = 1;
   let len = MAX_LEN;
 
-  const s: ScrollState = { pos: list.scrollTop, target: list.scrollTop, vel: 0 };
+  const s: ScrollState = { pos: 0, target: 0, vel: 0 };
   /** The scrollTop this module last set: a scroll anywhere else is someone else's. */
-  let mine = list.scrollTop;
+  let mine = 0;
   const amt = { top: 0, bot: 0 };
-  const stale = { top: true, bot: true }; // each end's part of the picture is out of date
-  let drawn = false; // something is on the canvas
+  const stale = { top: true, bot: true }; // each end's part of the picture may be out of date
+  /** What each part of the picture was made of: the same again is the same picture. */
+  const made = { top: '', bot: '' };
+  let drawn = ''; // what is on the canvas ('' for nothing)
   let waiting = false; // a repaint is due once the list is back at its own size (isBeingScaled)
   let raf = 0;
-  let resizeRaf = 0;
   let last = 0;
   let animating = false;
   let listFading = false;
@@ -459,47 +650,96 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   let cachedBg = '';
   let cachedDark = false;
   let cachedSurf: [number, number, number, number] = [255, 255, 255, 1];
-  const rowCache = new WeakMap<HTMLElement, CachedRow>();
+
+  // ── what the picture is made from ──
+  const rowCache = new RowCache();
+  const tiles = new Map<string, { cv: HTMLCanvasElement; top: number; drawing: number }>();
+  const spare: HTMLCanvasElement[] = [];
+  let tilesUsed = 0;
+  let tilesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Something in a tall row has just changed or started moving: no tiles until nothing in the list moves. */
+  let unsettled = false;
+  /** When something in the list last changed: until it has rested, tiles would be made only to be thrown away. */
+  let changedAt = -Infinity;
+  /** An icon was missing from something other than a cached row. */
+  let missing = false;
+
+  /** A canvas of this size, a spare one when there is one. The caller paints all of it. */
+  const takeCanvas = (w: number, h: number): HTMLCanvasElement => {
+    const cv = spare.pop() ?? document.createElement('canvas');
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    return cv;
+  };
+  const giveBack = (cv: HTMLCanvasElement) => {
+    if (spare.length < MAX_SPARE) spare.push(cv);
+    else free(cv);
+  };
+  const dropTiles = () => {
+    for (const t of tiles.values()) giveBack(t.cv);
+    tiles.clear();
+  };
+  /** Drop the tiles that show any of this stretch of the content (css px from its top). */
+  const dropTilesAt = (top: number, bottom: number) => {
+    for (const [key, t] of tiles) {
+      if (t.top > bottom || t.top + tileHeight(dpr) / dpr < top) continue;
+      tiles.delete(key);
+      giveBack(t.cv);
+    }
+  };
+  const restTiles = () => {
+    tilesTimer = undefined;
+    const idle = performance.now() - tilesUsed;
+    if (idle >= TILE_REST_MS) dropTiles();
+    else tilesTimer = setTimeout(restTiles, TILE_REST_MS - idle);
+  };
 
   const maxPos = () => Math.max(0, list.scrollHeight - list.clientHeight);
   /** Browser-clamped bottom ceiling (handles subpixel rounding on 125%/150% DPI). */
   let ceiling: number | null = null;
   const effMax = () => (ceiling === null ? maxPos() : Math.min(maxPos(), ceiling));
   const scrollable = () => list.scrollHeight - list.clientHeight > 1;
-  const refreshSurface = () => {
-    cachedBg = backdrop(list);
-    cachedDark = isDark(cachedBg);
-    cachedSurf = parseColor(cachedBg) ?? [255, 255, 255, 1];
-  };
 
   // ── sizes (only when they change: the card growing around the list is no reason to repaint) ──
   let sized = '';
-  const size = () => {
-    if (!surf) return;
-    const { cv } = surf;
+  /** Measure the list; hands back what sets the canvas to it. */
+  const size = (): (() => void) => {
     const left = `${list.offsetLeft + list.clientLeft}px`;
     const top = `${list.offsetTop + list.clientTop}px`;
-    if (cv.style.left !== left) cv.style.left = left;
-    if (cv.style.top !== top) cv.style.top = top;
     const d = Math.min(window.devicePixelRatio || 1, 2);
-    const key = `${list.clientWidth}x${list.clientHeight}@${d}`;
-    if (key === sized) return;
-    sized = key;
-    dpr = d;
-    W = list.clientWidth;
-    H = list.clientHeight;
-    if (!(W > 0 && H > 0)) return;
-    const cw = Math.round(W * dpr);
-    const ch = Math.round(H * dpr);
-    if (cv.width !== cw || cv.height !== ch) {
-      cv.width = cw;
-      cv.height = ch;
-    }
-    cv.style.width = `${W}px`;
-    cv.style.height = `${H}px`;
-    len = Math.min(MAX_LEN, Math.round(H * MAX_SHARE));
-    refreshSurface();
-    stale.top = stale.bot = true;
+    const w = list.clientWidth;
+    const h = list.clientHeight;
+    const key = `${w}x${h}@${d}`;
+    const bg = key !== sized && w > 0 && h > 0 ? backdrop(list) : null;
+    return () => {
+      if (!surf) return;
+      const { cv } = surf;
+      if (cv.style.left !== left) cv.style.left = left;
+      if (cv.style.top !== top) cv.style.top = top;
+      if (key === sized) return;
+      sized = key;
+      dpr = d;
+      W = w;
+      H = h;
+      if (bg === null) return;
+      const cw = Math.round(W * dpr);
+      const ch = Math.round(H * dpr);
+      if (cv.width !== cw || cv.height !== ch) {
+        cv.width = cw;
+        cv.height = ch;
+        drawn = '';
+      }
+      cv.style.width = `${W}px`;
+      cv.style.height = `${H}px`;
+      len = Math.min(MAX_LEN, Math.round(H * MAX_SHARE));
+      cachedBg = bg;
+      cachedDark = isDark(bg);
+      cachedSurf = parseColor(bg) ?? [255, 255, 255, 1];
+      dropTiles();
+      stale.top = stale.bot = true;
+    };
   };
 
   /** Where the list's box starts on the page (client px). */
@@ -508,46 +748,87 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     return { x: o.left + list.clientLeft, y: o.top + list.clientTop };
   };
 
-  /** Paint a single cached row (rendering it on demand if missing/dirty) onto `c`. */
-  const drawCachedRow = (
-    c: CanvasRenderingContext2D,
-    row: HTMLElement,
-    at: number,
-    scrollOriginY: number,
-    bg: string,
-    maxRowH: number,
-  ): boolean => {
-    const rw = row.offsetWidth;
-    const rh = row.offsetHeight;
-    if (rw <= 0 || rh <= 0) return true;
-    // Skip per-row offscreen caching for tall wrapper containers (e.g. Agenda's
-    // 24-hour `.px-cal-body-row`) so `paintTree` only walks elements inside the strip band.
-    if (rh > maxRowH) return false;
-    let entry = rowCache.get(row);
+  /** A row's own picture, drawn if there is none or it is out of date. */
+  const rowPicture = (row: HTMLElement, rw: number, rh: number, bg: string): CachedRow | null => {
+    const had = rowCache.get(row, true);
+    if (had && !had.dirty && had.w === rw && had.h === rh && had.dpr === dpr && had.bg === bg) return had;
     const cw = Math.ceil(rw * dpr);
     const ch = Math.ceil(rh * dpr);
-    if (!entry || entry.dirty || entry.w !== rw || entry.h !== rh || entry.dpr !== dpr || entry.bg !== bg) {
-      const cv = entry?.cv ?? document.createElement('canvas');
-      if (cv.width !== cw || cv.height !== ch) {
-        cv.width = cw;
-        cv.height = ch;
-      }
-      const rc = cv.getContext('2d');
-      if (!rc) return false;
-      rc.setTransform(dpr, 0, 0, dpr, 0, 0);
-      rc.fillStyle = bg;
-      rc.fillRect(0, 0, rw, rh);
-      // the row whole, its own box included: a list row's background and the rule
-      // under it, or a card's outline, rounding and coloured edge (the Agenda's
-      // To schedule cards), drawn by the same painter as what is inside it
-      const rb = row.getBoundingClientRect();
-      paintTree(rc, row, { ox: rb.left, oy: rb.top, icons: SHARED_ICONS, rootOpacity: true, withRoot: true });
-      entry = { cv, w: rw, h: rh, dpr, bg, dirty: false };
-      rowCache.set(row, entry);
+    const cv = had?.cv ?? takeCanvas(cw, ch);
+    if (cv.width !== cw || cv.height !== ch) {
+      cv.width = cw;
+      cv.height = ch;
     }
-    const dx = rowLeft(list, row) - list.clientLeft;
-    const dy = at + (rowTop(list, row) - scrollOriginY);
-    c.drawImage(entry.cv, dx, dy, rw, rh);
+    const rc = cv.getContext('2d');
+    if (!rc) return null;
+    rc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rc.fillStyle = bg;
+    rc.fillRect(0, 0, rw, rh);
+    // the row whole, its own box included: a list row's background and the rule
+    // under it, or a card's outline, rounding and coloured edge (the Agenda's
+    // To schedule cards), drawn by the same painter as what is inside it
+    const rb = row.getBoundingClientRect();
+    const entry: CachedRow = { cv, w: rw, h: rh, dpr, bg, dirty: false, waiting: false, drawing: ++drawings };
+    paintTree(rc, row, {
+      ox: rb.left,
+      oy: rb.top,
+      icons: SHARED_ICONS,
+      rootOpacity: true,
+      withRoot: true,
+      onMissing: () => {
+        entry.waiting = true;
+      },
+    });
+    rowCache.set(row, entry);
+    return entry;
+  };
+
+  /**
+   * A row too tall for a picture of its own (the Agenda's 24 hours, a row with a long
+   * steps panel open), in strips of its content: scrolling moves the same strips along
+   * instead of painting what shows from the page again each frame. Nothing under a
+   * glass list is `sticky` or `fixed`, so its content moves as one, as the strips do.
+   */
+  const tilePicture = ({ k, y, dest }: Tile, frac: number, bg: string, o: { x: number; y: number }, oy: number) => {
+    const key = `${frac.toFixed(3)}:${k}`;
+    let tile = tiles.get(key);
+    if (tile) tiles.delete(key);
+    else {
+      const T = tileHeight(dpr);
+      const cv = takeCanvas(Math.round(W * dpr), T);
+      const c = cv.getContext('2d');
+      if (!c) return null;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = bg;
+      c.fillRect(0, 0, cv.width, T);
+      // the very sums the picture itself would be painted with, moved up by whole device px
+      c.setTransform(dpr, 0, 0, dpr, 0, -dest);
+      const top = o.y - list.scrollTop + y; // client px
+      paintTree(c, list, {
+        ox: o.x,
+        oy,
+        icons: SHARED_ICONS,
+        rootOpacity: false,
+        bands: [{ top: top - TILE_SLACK, bottom: top + T / dpr + TILE_SLACK }],
+        onMissing: () => {
+          missing = true;
+        },
+      });
+      tile = { cv, top: y, drawing: ++drawings };
+    }
+    tiles.set(key, tile); // most recent last
+    return tile;
+  };
+
+  /** Nothing in the list is on its way anywhere (what pulses forever is looked after in `frame`). */
+  const settled = (): boolean => {
+    if (!unsettled) return true;
+    if (performance.now() - changedAt < TILE_REST_MS) return false;
+    for (const a of list.getAnimations?.({ subtree: true }) ?? []) {
+      if (a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity) return false;
+    }
+    unsettled = false;
+    dropTiles();
     return true;
   };
 
@@ -556,7 +837,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
    * now. Two parts, one above the other: the top end (from PAD above the list to
    * REACH past its strip), then the bottom end (from REACH before its strip to PAD
    * below the list); the shader reads each from its own part. Only the parts asked
-   * for are repainted.
+   * for are looked at, and only one made of something else than it was is painted.
    */
   const paint = (top: boolean, bot: boolean) => {
     if (!surf || !(W > 0 && H > 0)) return;
@@ -572,63 +853,114 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     if (pic.width !== pw || pic.height !== ph) {
       pic.width = pw;
       pic.height = ph;
+      made.top = made.bot = '';
       top = bot = true;
     }
-    if (!cachedBg) refreshSurface();
     const bg = cachedBg;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const children = list.children;
     const scrollY = list.scrollTop;
     const maxRowH = part * 2;
-    let fallbackOrigin: { x: number; y: number } | null = null;
-    const paintPart = (at: number, contentFrom: number) => {
+    let at0: { x: number; y: number } | null = null;
+    const box = () => (at0 ??= origin());
+    let changed = false;
+    const begin = (at: number) => {
+      changed = true;
       c.save();
       c.beginPath();
       c.rect(0, at, W, part);
       c.clip();
       c.fillStyle = bg;
       c.fillRect(0, at, W, part);
+    };
+    const paintPart = (end: 'top' | 'bot', at: number, contentFrom: number) => {
       const contentTo = contentFrom + part;
-      // Fast per-row blit whenever rows in this band aren't mid-collapse/enter.
-      // Individual animating rows are marked dirty selectively in `frame()` rather
-      // than throwing away the whole row cache.
-      if (children.length > 0) {
-        let idx = firstOverlappingChild(list, children, contentFrom);
-        let ok = true;
-        for (; idx < children.length; idx++) {
-          const child = children[idx] as HTMLElement;
-          if (rowTop(list, child) > contentTo) break;
-          if (child.classList.contains('px-row-ghost') || child.classList.contains('px-row-in')) {
-            ok = false;
-            break;
-          }
-          if (!drawCachedRow(c, child, at, contentFrom, bg, maxRowH)) {
-            ok = false;
-            break;
-          }
+      // what the part is made of: rows as they were last drawn, each where it goes
+      const rows: { cv: HTMLCanvasElement; x: number; y: number; w: number; h: number }[] = [];
+      let sig = `${bg}|${part}`;
+      let how: 'rows' | 'tiles' | 'page' = children.length > 0 ? 'rows' : 'page';
+      for (let idx = firstOverlappingChild(list, children, contentFrom); idx < children.length; idx++) {
+        const child = children[idx] as HTMLElement;
+        const y = rowTop(list, child);
+        if (y > contentTo) break;
+        // Rows opening or closing are painted straight from the page, as they move
+        if (child.classList.contains('px-row-ghost') || child.classList.contains('px-row-in')) {
+          how = 'page';
+          break;
         }
-        if (ok) {
+        const rw = child.offsetWidth;
+        const rh = child.offsetHeight;
+        if (rw <= 0 || rh <= 0) continue;
+        if (rh > maxRowH) {
+          how = 'tiles';
+          continue;
+        }
+        if (how !== 'rows') continue;
+        const row = rowPicture(child, rw, rh, bg);
+        if (!row) {
+          how = 'page';
+          break;
+        }
+        const dx = rowLeft(list, child) - list.clientLeft;
+        const dy = at + (y - contentFrom);
+        rows.push({ cv: row.cv, x: dx, y: dy, w: rw, h: rh });
+        sig += `|${row.drawing}@${dx},${dy}`;
+      }
+      if (how === 'rows') {
+        if (sig === made[end]) return;
+        begin(at);
+        for (const r of rows) c.drawImage(r.cv, r.x, r.y, r.w, r.h);
+        c.restore();
+        made[end] = sig;
+        return;
+      }
+      if (how === 'tiles' && settled()) {
+        const now = performance.now();
+        if (now - tilesUsed > TILE_REST_MS) dropTiles();
+        tilesUsed = now;
+        tilesTimer ??= setTimeout(restTiles, TILE_REST_MS);
+        const plan = tilesFor(at, contentFrom, part, dpr);
+        const oy = box().y + (contentFrom - scrollY) - at;
+        const got = plan.tiles.map((t) => ({ dest: t.dest, tile: tilePicture(t, plan.frac, bg, box(), oy) }));
+        if (got.every((g) => g.tile)) {
+          for (const g of got) sig += `|${g.tile!.drawing}@${g.dest}`;
+          if (sig === made[end]) return;
+          begin(at);
+          c.setTransform(1, 0, 0, 1, 0, 0); // device px (the clip stays)
+          for (const g of got) c.drawImage(g.tile!.cv, 0, g.dest);
           c.restore();
+          made[end] = sig;
+          while (tiles.size > MAX_TILES) {
+            const [key, t] = tiles.entries().next().value!;
+            tiles.delete(key);
+            giveBack(t.cv);
+          }
           return;
         }
       }
-      if (!fallbackOrigin) fallbackOrigin = origin();
-      const clientFrom = fallbackOrigin.y + (contentFrom - scrollY);
+      begin(at);
+      const clientFrom = box().y + (contentFrom - scrollY);
       paintTree(c, list, {
-        ox: fallbackOrigin.x,
+        ox: box().x,
         oy: clientFrom - at,
         icons: SHARED_ICONS,
         rootOpacity: false,
         bands: [{ top: clientFrom, bottom: clientFrom + part }],
+        onMissing: () => {
+          missing = true;
+        },
       });
       c.restore();
+      made[end] = '';
     };
-    if (top) paintPart(0, scrollY - PAD);
-    if (bot) paintPart(part, scrollY + H - len - REACH);
-    picVersion += 1;
+    if (top) paintPart('top', 0, scrollY - PAD);
+    if (bot) paintPart('bot', part, scrollY + H - len - REACH);
+    if (changed) picVersion += 1;
     if (top) stale.top = false;
     if (bot) stale.bot = false;
+    // enough for a row's way from one end to the other, so scrolling draws each once
+    for (const gone of rowCache.trim(2.5 * W * H * dpr * dpr, MIN_ROWS_KEPT)) giveBack(gone.cv);
   };
 
   const draw = () => {
@@ -646,14 +978,13 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     if (top < 0.001 && bot < 0.001) {
       if (drawn) {
         ctx.clearRect(0, 0, cv.width, cv.height);
-        drawn = false;
+        drawn = '';
       }
       return;
     }
     const g = getSharedGl();
     if (!g) {
-      teardownSurface();
-      failed = true;
+      onContextLost();
       return;
     }
     const pt = top >= 0.001 && stale.top;
@@ -666,16 +997,23 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     }
     if (!pic || !(W > 0 && H > 0)) return;
 
+    const listOp = listFading ? parseFloat(getComputedStyle(list).opacity) : 1;
+    const op = Number.isNaN(listOp) ? 1 : listOp;
+    // the same picture through the same glass as last time: it is there already
+    const now = `${picVersion}|${top}|${bot}|${op}|${sized}|${cachedBg}`;
+    if (now === drawn) return;
+
     const cw = cv.width;
     const ch = cv.height;
     const { gl, u } = g;
-    if (g.cw !== cw || g.ch !== ch) {
-      g.cv.width = cw;
-      g.cv.height = ch;
-      g.cw = cw;
-      g.ch = ch;
+    const strip = Math.min(ch, Math.ceil((len * ch) / H) + 1);
+    // the two strips one above the other, and nothing else: the middle of the list is
+    // left alone, and what is copied out of the shared canvas stays small
+    if (g.cv.width < cw || g.cv.height < strip * 2) {
+      g.cv.width = Math.max(g.cv.width, cw);
+      g.cv.height = Math.max(g.cv.height, strip * 2);
     }
-    gl.viewport(0, 0, cw, ch);
+    gl.viewport(0, 0, cw, strip * 2);
     const part = len + REACH + PAD;
     gl.uniform2f(u.uTexSize, W, part * 2);
     gl.uniform1f(u.uPad, PAD);
@@ -684,48 +1022,35 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     gl.uniform2f(u.uSize, W, H);
     gl.uniform1f(u.uDpr, cw / W);
     gl.uniform1f(u.uLen, len);
-
-    if (g.lastOwner !== instanceId || g.lastVersion !== picVersion) {
-      const pw = pic.width;
-      const ph = pic.height;
-      if (g.texW !== pw || g.texH !== ph) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
-        g.texW = pw;
-        g.texH = ph;
-      } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pic);
-      }
-      g.lastOwner = instanceId;
-      g.lastVersion = picVersion;
-    }
+    bindPicture(g, instanceId, picVersion, pic);
 
     const sc = cachedSurf;
     gl.uniform3f(u.uSurf, sc[0] / 255, sc[1] / 255, sc[2] / 255);
     gl.uniform1f(u.uDark, cachedDark ? 1 : 0);
     gl.uniform1f(u.uTop, top);
     gl.uniform1f(u.uBot, bot);
-    const op = listFading ? parseFloat(getComputedStyle(list).opacity) : 1;
-    gl.uniform1f(u.uOp, Number.isNaN(op) ? 1 : op);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    // drawn only over the ends: the middle of the list is left alone, at no cost
-    const strip = Math.min(ch, Math.ceil((len * ch) / H) + 1);
+    gl.uniform1f(u.uOp, op);
+    // (every pixel of a strip is written, so there is nothing to clear first)
     gl.enable(gl.SCISSOR_TEST);
     if (top >= 0.001) {
-      gl.scissor(0, ch - strip, cw, strip);
+      gl.uniform1f(u.uRow, ch - strip * 2);
+      gl.scissor(0, strip, cw, strip);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     if (bot >= 0.001) {
+      gl.uniform1f(u.uRow, 0);
       gl.scissor(0, 0, cw, strip);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.SCISSOR_TEST);
 
     // Blit only the rendered end strip(s) onto this list's lightweight 2D canvas.
-    ctx.clearRect(0, 0, cw, ch);
-    if (top >= 0.001) ctx.drawImage(g.cv, 0, 0, cw, strip, 0, 0, cw, strip);
-    if (bot >= 0.001) ctx.drawImage(g.cv, 0, ch - strip, cw, strip, 0, ch - strip, cw, strip);
-    drawn = true;
+    const from = g.cv.height - strip * 2;
+    ctx.clearRect(0, 0, cw, strip);
+    ctx.clearRect(0, ch - strip, cw, strip);
+    if (top >= 0.001) ctx.drawImage(g.cv, 0, from, cw, strip, 0, 0, cw, strip);
+    if (bot >= 0.001) ctx.drawImage(g.cv, 0, from + strip, cw, strip, 0, ch - strip, cw, strip);
+    drawn = now;
   };
 
   /** Which ends have more behind them (useScrollFade's rule). */
@@ -818,10 +1143,13 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
         anyRunning = true;
         if (el instanceof Element) {
           const row = directChild(list, el);
-          if (row) {
-            const cached = rowCache.get(row);
-            if (cached) cached.dirty = true;
-          }
+          const cached = row && rowCache.get(row);
+          if (cached) cached.dirty = true;
+        }
+        if (tiles.size > 0) {
+          const y0 = o.y - list.scrollTop;
+          if (b) dropTilesAt(b.top - y0 - HOVER_REACH, b.bottom - y0 + HOVER_REACH);
+          else dropTiles();
         }
         if (inTop) stale.top = true;
         if (inBot) stale.bot = true;
@@ -859,13 +1187,37 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     stale.top = stale.bot = true;
     kick();
   };
+  /** An icon someone was missing is ready: only what was drawn without one is drawn again. */
+  const iconReady = () => {
+    let any = missing;
+    missing = false;
+    if (any) dropTiles();
+    for (const row of rowCache.values()) {
+      if (!row.waiting) continue;
+      row.dirty = true;
+      any = true;
+    }
+    if (any) touched();
+  };
   const touchedRow = (e: Event) => {
     const row = directChild(list, e.target as Node | null);
     if (!row) return;
     const cached = rowCache.get(row);
     if (cached) cached.dirty = true;
-    const topPos = rowTop(list, row) - list.scrollTop;
-    const botPos = topPos + row.offsetHeight;
+    let topPos = rowTop(list, row) - list.scrollTop;
+    let botPos = topPos + row.offsetHeight;
+    if (row.offsetHeight > (len + REACH + PAD) * 2) {
+      // a row drawn in strips: only what the pointer went into or out of looks different
+      const el = hoverChanged(e, row);
+      if (el === row) dropTiles();
+      else {
+        const o = origin();
+        const b = el.getBoundingClientRect();
+        topPos = b.top - o.y - HOVER_REACH;
+        botPos = b.bottom - o.y + HOVER_REACH;
+        dropTilesAt(topPos + list.scrollTop, botPos + list.scrollTop);
+      }
+    }
     let hit = false;
     if (botPos >= -PAD && topPos <= len + REACH) {
       stale.top = true;
@@ -886,6 +1238,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
       kick();
       return;
     }
+    unsettled = true;
     if (e.target instanceof Element) {
       const o = origin();
       const b = e.target.getBoundingClientRect();
@@ -893,10 +1246,8 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
       const inBot = b.bottom >= o.y + H - len - REACH && b.top <= o.y + H + PAD;
       if (!inTop && !inBot) return;
       const row = directChild(list, e.target);
-      if (row) {
-        const cached = rowCache.get(row);
-        if (cached) cached.dirty = true;
-      }
+      const cached = row && rowCache.get(row);
+      if (cached) cached.dirty = true;
       if (inTop) stale.top = true;
       if (inBot) stale.bot = true;
       // A one-shot cosmetic hover color transition only needs the dirty-row repaint,
@@ -914,69 +1265,118 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   };
 
   // ── modes ──
-  const setMode = (glass: boolean) => {
-    if (!surf || glass === on) return;
-    on = glass;
-    card.classList.toggle(GLASS_CLASS, glass);
-    surf.cv.style.display = glass ? '' : 'none';
-    if (glass) {
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Give back everything the glass has painted (it is painted again when wanted). */
+  const release = () => {
+    releaseTimer = undefined;
+    clearTimeout(tilesTimer);
+    tilesTimer = undefined;
+    dropTiles();
+    for (const row of rowCache.clear()) free(row.cv);
+    for (const cv of spare.splice(0)) free(cv);
+    if (pic) free(pic);
+    pic = pc = null;
+    made.top = made.bot = '';
+    dropPicture(instanceId);
+    if (surf) free(surf.cv);
+    sized = '';
+    drawn = '';
+  };
+  /** Turn the glass on: measured, then set, then drawn, each with whatever other lists are doing the same. */
+  const turnOn = (easeIn: boolean) =>
+    measured(() => {
+      if (!surf || on) return null;
       s.pos = s.target = mine = list.scrollTop;
       s.vel = 0;
       const e = ends();
-      amt.top = e?.top ?? 0;
-      amt.bot = e?.bot ?? 0;
-      size();
-      stale.top = stale.bot = true;
-      draw();
-      kick();
-    } else {
-      s.vel = 0;
-      press = null;
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-      last = 0;
-    }
+      amt.top = easeIn ? 0 : (e?.top ?? 0);
+      amt.bot = easeIn ? 0 : (e?.bot ?? 0);
+      const set = size();
+      return () => {
+        if (!surf || on) return;
+        on = true;
+        card.classList.add(GLASS_CLASS);
+        surf.cv.style.display = '';
+        set();
+        stale.top = stale.bot = true;
+        measured(() => {
+          draw();
+          kick();
+          return null;
+        });
+      };
+    });
+  const turnOff = () => {
+    if (!surf || !on) return;
+    on = false;
+    card.classList.remove(GLASS_CLASS);
+    surf.cv.style.display = 'none';
+    s.vel = 0;
+    press = null;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    last = 0;
   };
   const teardownSurface = () => {
     if (!surf) return;
-    setMode(false);
+    turnOff();
+    clearTimeout(releaseTimer);
+    release();
     surf.cv.remove();
     surf = null;
-    sized = '';
-    drawn = false;
   };
   const onContextLost = () => {
     teardownSurface();
+    disarm();
     failed = true;
   };
   contextLostListeners.add(onContextLost);
 
-  /** The first time there's something to scroll (and the card is near the viewport): the glass, if WebGL will have it. */
-  const ensure = () => {
-    if (failed || !inView || isLowResourceMode() || !scrollable()) return;
-    if (surf) {
-      if (!on && !typingUnderGlass()) setMode(true);
-      return;
-    }
-    if (!getSharedGl()) {
-      failed = true;
-      return;
-    }
-    surf = makeSurface();
-    if (!surf) {
-      failed = true;
-      return;
-    }
-    card.appendChild(surf.cv);
-    void SHARED_ICONS.preload(list).then(() => {
-      if (live) touched();
+  /**
+   * The first time there's something to scroll (and the card is near the viewport): the glass, if WebGL will have it.
+   * `easeIn`: it was there before and the list only just has something to scroll again.
+   */
+  const ensure = (easeIn = false) => {
+    if (on || failed || !live || !inView || isLowResourceMode()) return;
+    measured(() => {
+      if (on || failed || !live || !inView || !scrollable()) return null;
+      const typing = typingUnderGlass();
+      return () => {
+        if (on || failed || !live) return;
+        if (!surf) {
+          surf = getSharedGl() && makeSurface();
+          if (!surf) {
+            failed = true;
+            return;
+          }
+          surf.cv.style.display = 'none';
+          card.appendChild(surf.cv);
+          makeIcons();
+        }
+        arm();
+        if (!typing) turnOn(easeIn);
+      };
     });
-    if (!typingUnderGlass()) setMode(true);
   };
-  iconReadyListeners.add(touched);
+
+  /** Have the rows' icons ready before they come under an end: the first rows' now, the rest a few at a time. */
+  let stopIcons = () => {};
+  const makeIcons = () => {
+    const rows = Array.from(list.children);
+    const some = (from: number, count: number) => {
+      for (const row of rows.slice(from, from + count)) if (row.isConnected) SHARED_ICONS.start(row);
+      if (from + count < rows.length) stopIcons = idly(() => some(from + count, ICON_ROWS_IDLE));
+    };
+    // (measuring: with the other lists', once they have all been written to)
+    measured(() => {
+      if (live) some(0, ICON_ROWS_FIRST);
+      return null;
+    });
+  };
 
   const onLowResource = () => {
     teardownSurface();
+    disarm();
     card.classList.add(LITE_CLASS);
   };
   lowResourceListeners.add(onLowResource);
@@ -1098,58 +1498,44 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     return (e.top > 0 && r.top < box.top + stripLen && r.bottom > box.top) || (e.bot > 0 && r.bottom > box.bottom - stripLen && r.top < box.bottom);
   };
   const onFocus = () => {
-    if (surf) setMode(!typingUnderGlass());
+    if (!surf) return;
+    if (typingUnderGlass()) turnOff();
+    else ensure();
   };
   const onFocusOut = () => setTimeout(onFocus, 0);
 
-  const runResize = () => {
-    resizeRaf = 0;
-    if (!live) return;
+  /** Nothing to scroll any more (a short list swapped in): the glass is gone at once, as the CSS one is. */
+  const clear = () => {
+    if (!on || (amt.top === 0 && amt.bot === 0)) return;
+    amt.top = 0;
+    amt.bot = 0;
+    draw();
+  };
+  const resized: Measured = () => {
+    if (!live) return null;
     ceiling = null;
     // During ScrollRows' height-swap animation, avoid reallocating canvases per frame;
     // still clear glass immediately if the new list is too short to scroll.
-    if (card.dataset.swapping === '1') {
-      if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
-        amt.top = 0;
-        amt.bot = 0;
-        draw();
-      }
-      return;
+    if (card.dataset.swapping === '1') return scrollable() ? null : clear;
+    if (!on) {
+      ensure(short);
+      return null;
     }
-    ensure();
-    const was = sized;
-    size();
-    if (sized !== was) touched();
+    const set = size();
+    return () => {
+      const was = sized;
+      set();
+      if (sized !== was) touched();
+    };
   };
+  let cancelResize = () => {};
   const onResize = () => {
-    if (!resizeRaf) resizeRaf = requestAnimationFrame(runResize);
+    cancelResize = measuredNextFrame(resized);
   };
-  const onSwapEnd = () => runResize();
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
-  ro?.observe(list);
-  const io =
-    typeof IntersectionObserver === 'undefined'
-      ? null
-      : new IntersectionObserver(
-          (entries) => {
-            const visible = entries[entries.length - 1]?.isIntersecting ?? true;
-            if (visible === inView) return;
-            inView = visible;
-            if (visible) ensure();
-            else setMode(false);
-          },
-          { rootMargin: '120px 0px' },
-        );
-  io?.observe(card);
-  const onMutations = (records: MutationRecord[]) => {
+  const onSwapEnd = () => measured(resized);
+
+  const onMutation = (records: MutationRecord[]) => {
     ceiling = null;
-    ensure();
-    // nothing to scroll any more (a short list swapped in): gone before the new rows are seen
-    if (on && !scrollable() && (amt.top > 0 || amt.bot > 0)) {
-      amt.top = 0;
-      amt.bot = 0;
-      draw();
-    }
     let anyRowTouched = false;
     for (const r of records) {
       if (r.target === list && r.type === 'attributes') continue;
@@ -1158,67 +1544,123 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
         const c = rowCache.get(owner);
         if (c) c.dirty = true;
       }
+      for (const n of r.removedNodes) {
+        if (n.parentNode === list) continue; // moved
+        const gone = rowCache.delete(n as HTMLElement);
+        if (gone) giveBack(gone.cv);
+      }
       anyRowTouched = true;
     }
+    if (anyRowTouched) {
+      unsettled = true;
+      changedAt = performance.now();
+      dropTiles();
+    }
+    if (!on) return ensure();
+    // gone before the new rows are seen
+    if ((amt.top > 0 || amt.bot > 0) && !scrollable()) clear();
     if (anyRowTouched) touched();
     else kick();
   };
-  const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(onMutations);
-  const onMovedNow = () => {
-    const records = mo?.takeRecords() ?? [];
-    if (records.length === 0) return;
-    onMutations(records);
-    if (on) draw();
-  };
-  list.addEventListener(GLASS_NOW, onMovedNow);
-  mo?.observe(list, { childList: true, subtree: true, attributes: true, characterData: true });
 
-  list.addEventListener('wheel', onWheel, { passive: false });
-  list.addEventListener('pointerdown', onPointerDown);
-  list.addEventListener('pointermove', onPointerMove);
-  list.addEventListener('pointerup', onPointerUp);
-  list.addEventListener('pointercancel', onPointerCancel);
-  list.addEventListener('scroll', onScroll, { passive: true });
-  list.addEventListener('focusin', onFocus);
-  list.addEventListener('focusout', onFocusOut);
-  list.addEventListener('pointerover', touchedRow);
-  list.addEventListener('pointerout', touchedRow);
-  list.addEventListener('transitionrun', started);
-  list.addEventListener('animationstart', started);
+  // ── what is listened to while there is something to scroll ──
+  let stops: (() => void)[] | null = null;
+  const arm = () => {
+    if (stops) return;
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(onMutation);
+    mo?.observe(list, { childList: true, subtree: true, attributes: true, characterData: true });
+    const onMovedNow = () => {
+      const records = mo?.takeRecords() ?? [];
+      if (records.length === 0) return;
+      onMutation(records);
+      if (on) draw();
+    };
+    const heard: [string, (e: never) => void, AddEventListenerOptions?][] = [
+      ['wheel', onWheel, { passive: false }],
+      ['pointerdown', onPointerDown],
+      ['pointermove', onPointerMove],
+      ['pointerup', onPointerUp],
+      ['pointercancel', onPointerCancel],
+      ['scroll', onScroll, { passive: true }],
+      ['focusin', onFocus],
+      ['focusout', onFocusOut],
+      ['pointerover', touchedRow],
+      ['pointerout', touchedRow],
+      ['transitionrun', started],
+      ['animationstart', started],
+      [GLASS_NOW, onMovedNow],
+    ];
+    for (const [kind, fn, o] of heard) list.addEventListener(kind, fn as EventListener, o);
+    iconReadyListeners.add(iconReady);
+    stops = [
+      watchSize(list, onResize),
+      watchWindow(onResize),
+      () => mo?.disconnect(),
+      () => iconReadyListeners.delete(iconReady),
+      () => heard.forEach(([kind, fn]) => list.removeEventListener(kind, fn as EventListener)),
+    ];
+  };
+  const disarm = () => {
+    if (!stops) return;
+    turnOff();
+    for (const stop of stops) stop();
+    stops = null;
+    // unwatched, its rows could change without anyone telling: nothing painted is good any more
+    dropTiles();
+    for (const row of rowCache.clear()) giveBack(row.cv);
+  };
+
+  /** The glass was there and only went because there was nothing to scroll: it eases back in. */
+  let short = false;
+  const onOverflow = (e: Event) => {
+    const { overflows, by } = (e as CustomEvent<Overflow>).detail;
+    if (overflows) {
+      // (a card on its way to another height settles first: see `resized`)
+      if (by === 'rows' || card.dataset.swapping !== '1') ensure(short);
+      return;
+    }
+    short = short || on;
+    clear();
+    disarm();
+  };
+  list.addEventListener(OVERFLOW_EVENT, onOverflow);
   card.addEventListener('px-swap-end', onSwapEnd);
-  window.addEventListener('resize', onResize, { passive: true });
-  let live = true;
-  void document.fonts?.ready.then(() => {
-    if (live) touched();
+
+  const stopView = watchView(card, (e) => {
+    if (e.isIntersecting === inView) return;
+    inView = e.isIntersecting;
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+    if (inView) return ensure();
+    short = false;
+    turnOff();
+    if (surf) releaseTimer = setTimeout(release, RELEASE_MS);
   });
+  if (!stopView) inView = true;
+
+  // the web fonts were not all in: what was drawn without them is drawn again
+  if (document.fonts && document.fonts.status !== 'loaded') {
+    void document.fonts.ready.then(() => {
+      if (!live) return;
+      for (const row of rowCache.values()) row.dirty = true;
+      dropTiles();
+      touched();
+    });
+  }
 
   ensure();
 
   return () => {
     live = false;
-    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    cancelResize();
+    stopIcons();
+    stopView?.();
     lowResourceListeners.delete(onLowResource);
     contextLostListeners.delete(onContextLost);
-    iconReadyListeners.delete(touched);
-    card.classList.remove(LITE_CLASS);
+    list.removeEventListener(OVERFLOW_EVENT, onOverflow);
     card.removeEventListener('px-swap-end', onSwapEnd);
-    ro?.disconnect();
-    io?.disconnect();
-    mo?.disconnect();
-    list.removeEventListener(GLASS_NOW, onMovedNow);
-    list.removeEventListener('wheel', onWheel);
-    list.removeEventListener('pointerdown', onPointerDown);
-    list.removeEventListener('pointermove', onPointerMove);
-    list.removeEventListener('pointerup', onPointerUp);
-    list.removeEventListener('pointercancel', onPointerCancel);
-    list.removeEventListener('scroll', onScroll);
-    list.removeEventListener('focusin', onFocus);
-    list.removeEventListener('focusout', onFocusOut);
-    list.removeEventListener('pointerover', touchedRow);
-    list.removeEventListener('pointerout', touchedRow);
-    list.removeEventListener('transitionrun', started);
-    list.removeEventListener('animationstart', started);
-    window.removeEventListener('resize', onResize);
+    card.classList.remove(LITE_CLASS);
+    disarm();
     teardownSurface();
   };
 }

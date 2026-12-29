@@ -19,6 +19,7 @@
  */
 import type { IsoDateTime, Uuid } from '../domain/primitives';
 import { isoToEpochMillis } from '../time/instant';
+import { coveredMs } from './covered';
 
 export interface MergeableEntry {
   readonly id: Uuid;
@@ -70,46 +71,28 @@ export function mergeTimeEntries(entries: readonly MergeableEntry[]): TimeEntryU
   }
 
   // --- disjoint union segments (interval merge) ---
-  const byStart = [...closed].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  closed.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   const segments: { start: IsoDateTime; end: IsoDateTime }[] = [];
-  let cur: Closed | null = null;
-  for (const iv of byStart) {
-    if (cur === null) {
-      cur = { ...iv };
-    } else if (iv.startMs <= cur.endMs) {
-      if (iv.endMs > cur.endMs) {
-        cur.endMs = iv.endMs;
-        cur.endIso = iv.endIso;
+  let segment: { start: IsoDateTime; end: IsoDateTime } | null = null;
+  let segmentEndMs = 0;
+  for (const iv of closed) {
+    if (segment !== null && iv.startMs <= segmentEndMs) {
+      if (iv.endMs > segmentEndMs) {
+        segmentEndMs = iv.endMs;
+        segment.end = iv.endIso;
       }
     } else {
-      segments.push({ start: cur.startIso, end: cur.endIso });
-      cur = { ...iv };
+      segment = { start: iv.startIso, end: iv.endIso };
+      segmentEndMs = iv.endMs;
+      segments.push(segment);
     }
   }
-  if (cur !== null) segments.push({ start: cur.startIso, end: cur.endIso });
 
   // --- raw + effective minutes via a boundary sweep (max focus per instant) ---
   // Each instant counts ONCE (union), weighted by the largest split-focus share
   // covering it (1 unless timers on other tasks overlapped — `splitConcurrent`).
-  const boundaries = Array.from(new Set(closed.flatMap((c) => [c.startMs, c.endMs]))).sort((a, b) => a - b);
-  let rawMs = 0;
-  let effMs = 0;
-  for (let i = 0; i + 1 < boundaries.length; i += 1) {
-    const lo = boundaries[i]!;
-    const hi = boundaries[i + 1]!;
-    let maxEff = 0;
-    let maxShare = 0;
-    for (const c of closed) {
-      if (c.startMs <= lo && c.endMs >= hi) {
-        if (c.share > maxShare) maxShare = c.share;
-        if (c.focus * c.share > maxEff) maxEff = c.focus * c.share;
-      }
-    }
-    if (maxShare > 0) {
-      rawMs += (hi - lo) * maxShare;
-      effMs += (hi - lo) * maxEff;
-    }
-  }
+  const rawMs = coveredMs(closed, (c) => c.share);
+  const effMs = coveredMs(closed, (c) => (c.share > 0 ? c.focus * c.share : 0));
 
   const open = openEntries.length === 0
     ? null
