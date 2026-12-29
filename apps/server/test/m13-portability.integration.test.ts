@@ -42,10 +42,11 @@ const cmd = (name: string, payload: unknown, id = randomUUID()) => ({
 
 /** Child-before-parent order so a raw wipe never trips a foreign key. */
 const WIPE_ORDER = [
-  'tag_answers', 'decision_scores', 'tag_placements', 'habit_completions',
+  'tag_answers', 'decision_scores', 'tag_placements', 'habit_completions', 'task_steps',
   'edges', 'schedule_blocks', 'time_entries', 'sprint_memberships', 'diagram_layouts', 'diagram_groups', 'decision_criteria',
   'habits',
   'nodes', 'tags', 'decision_boards', 'sprints', 'automation_rules', 'blocker_rules', 'external_facts', 'computed_aggregates', 'schedule_suggestion_batches', 'sync_review_items',
+  'breaks', 'timezone_changes', 'agenda_plans',
   'command_log', 'user_settings',
 ];
 
@@ -196,6 +197,64 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     const newer = { ...manifest, tables: { ...manifest.tables, nodes: manifest.tables['nodes']!.map((r) => ({ ...r, hlc: 'ffffffffffff-0000-later' })) } };
     expect((await runImportRestore(db, ids.user, newer, clock)).ok).toBe(true);
     expect(await refs()).toEqual(after);
+  });
+
+  it('checklists, breaks, timezone changes and saved plans come back as they were, here and in another account', async () => {
+    const ids = await seedUser();
+    const [open, ticked, removed, moved, plan, block] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const results = await apply(ids.user, [
+      cmd('step.add', { id: open, task_id: ids.t, title: 'Sand it', sort_order: 'a0' }),
+      cmd('step.add', { id: ticked, task_id: ids.t, title: 'Prime it', sort_order: 'a1' }),
+      cmd('step.toggle', { id: ticked, done: true }),
+      cmd('step.add', { id: removed, task_id: ids.t, title: 'Not this', sort_order: 'a2' }),
+      cmd('step.remove', { id: removed }),
+      cmd('timezone.change', { id: moved, changed_at: '2026-06-20T10:00:00.000Z', from_timezone: 'America/Chicago', to_timezone: 'Europe/Lisbon', cause: 'device' }),
+      cmd('plan.create', {
+        id: plan, letter: 'B', name: 'Rainy week', dates: ['2026-06-29', '2026-06-30'], active_on: ['2026-06-30'], sort_order: 'a0',
+        slots: [
+          { task_id: ids.t, block_id: block, starts_at: '2026-06-29T14:00:00.000Z', minutes: 45, put_at: '2026-06-29T15:00:00.000Z' },
+          { task_id: ids.t, block_id: null, starts_at: '2026-06-30T14:00:00.000Z', minutes: 30, put_at: null },
+        ],
+      }),
+    ]);
+    expect(results.map((r) => r.result)).toEqual(results.map(() => 'applied'));
+    // breaks are blocks on the calendar now; an account that took some before that still has these rows
+    await sql`INSERT INTO breaks (id, user_id, started_at, ended_at, planned_minutes, updated_at, hlc)
+      VALUES (${randomUUID()}, ${ids.user}, '2026-05-02T10:26:00Z', '2026-05-02T10:40:00Z', 10, '2026-05-02T10:40:00Z', '000000000001-0000-seed')`;
+
+    const TABLES = ['task_steps', 'breaks', 'timezone_changes', 'agenda_plans'];
+    // everything but what an import sets itself: whose row it is, and where it came from
+    const SET_BY_IMPORT = ['user_id', 'source_kind', 'source_id', 'source_detail'];
+    const saved = async (userId: string) => {
+      const out: Record<string, unknown[]> = {};
+      for (const t of TABLES) out[t] = (await sql.unsafe(`SELECT * FROM ${t} WHERE user_id = $1 ORDER BY id`, [userId])).map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => !SET_BY_IMPORT.includes(k))));
+      return out;
+    };
+    const before = await saved(ids.user);
+    expect(TABLES.map((t) => before[t]!.length)).toEqual([3, 1, 1, 1]);
+    const manifest = JSON.parse(JSON.stringify(await runBackupSnapshot(db, ids.user, clock))) as unknown; // as the file holds it
+
+    for (const user of [ids.user, randomUUID()]) {
+      await wipe(ids.user);
+      const report = await runImportValidate(db, user, manifest, clock);
+      expect(report).toMatchObject({ row_counts: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1 }, conflicts: [], warnings: [] });
+      const result = await runImportRestore(db, user, manifest, clock);
+      expect(result).toMatchObject({ ok: true, restored: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1 }, conflicts: [], warnings: [] });
+      expect(await saved(user)).toEqual(before);
+      expect((await sql`SELECT source_kind FROM task_steps WHERE id = ${open}`)[0]!['source_kind']).toBe('import');
+
+      // an account restored before these tables were: the same file brings in what it still lacks
+      for (const t of TABLES) await sql.unsafe(`DELETE FROM ${t} WHERE user_id = $1`, [user]);
+      await runImportRestore(db, user, manifest, clock);
+      expect(await saved(user)).toEqual(before);
+
+      // the same file again changes nothing, and a step ticked since then stays ticked
+      await apply(user, [cmd('step.toggle', { id: open, done: true })]);
+      const again = await runImportRestore(db, user, manifest, clock);
+      expect(again.restored).toMatchObject({ task_steps: 0, breaks: 0, timezone_changes: 0, agenda_plans: 0 });
+      expect((await sql`SELECT done FROM task_steps WHERE id = ${open}`)[0]!['done']).toBe(true);
+      await wipe(user);
+    }
   });
 
   it('a newer local row is kept over an older imported one (LWW, deterministic)', async () => {
