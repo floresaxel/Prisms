@@ -47,11 +47,12 @@ export interface ImportRestoreResult {
 }
 
 /**
- * FK-dependency order for the id+hlc fact tables (parents before children).
- * `user_settings` (keyed by user_id, no hlc) and `command_log` (via
- * command_history) are restored separately. Every table here carries `id`+`hlc`.
+ * FK-dependency order for the id+hlc fact tables (parents before children). Every
+ * table here carries `id`+`hlc`. The export takes every table there is, so a table
+ * in neither this list nor RESTORED_APART is lost on restore
+ * (restore-coverage.test.ts fails on one).
  */
-const RESTORE_ORDER = [
+export const RESTORE_ORDER = [
   // level 0 — no FK to another user table (nodes' self-FK is handled by ordering)
   'nodes',
   'tags',
@@ -64,11 +65,15 @@ const RESTORE_ORDER = [
   'schedule_suggestion_batches',
   'sync_review_items',
   'journal_entries', // J1 — no FK; one live note per (user, entry_date)
-  // level 1 — FK to a level-0 table (habits/edges/blocks/entries/memberships/diagrams → nodes)
+  'breaks', // those taken before breaks became blocks on the calendar (0024)
+  'timezone_changes',
+  'agenda_plans', // names tasks and blocks inside `slots`, not by FK: one that is gone is skipped when the plan is read
+  // level 1 — FK to a level-0 table (habits/edges/blocks/entries/steps/memberships/diagrams → nodes)
   'habits',
   'edges',
   'schedule_blocks',
   'time_entries',
+  'task_steps',
   'decision_criteria',
   'sprint_memberships',
   'diagram_layouts',
@@ -80,6 +85,12 @@ const RESTORE_ORDER = [
   // level 3
   'tag_answers',
 ] as const;
+
+/** The other exported tables, and how each is put back instead (runImportRestore, below). */
+export const RESTORED_APART = {
+  user_settings: 'one row per account: keyed by user_id, no hlc',
+  command_log: 'exported as command_history, and never replayed',
+} as const;
 
 /**
  * Order `nodes` so a parent always precedes its children (self-FK parent_id).
