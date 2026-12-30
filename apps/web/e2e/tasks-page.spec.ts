@@ -245,8 +245,8 @@ test('a long project shows its first few; a row drags onto another project; a ca
   await expect(rows.first()).toContainText('Call the plumber'); // the late one leads
   await page.getByTestId(`tasks-more-${id.p1}`).click();
   await expect(rows).toHaveCount(9);
-  // the page scrolls, not the project
-  expect(await kitchen.evaluate((ul) => ul.scrollHeight - ul.clientHeight)).toBeLessThanOrEqual(1);
+  // the page scrolls, not the project (once it has glided open)
+  await expect.poll(() => kitchen.evaluate((ul) => ul.scrollHeight - ul.clientHeight)).toBeLessThanOrEqual(1);
   await page.getByTestId(`tasks-more-${id.p1}`).click();
   await expect(rows).toHaveCount(5);
 
