@@ -298,6 +298,11 @@ as you work:
 - **Scheduling assistance** — a client-side greedy earliest-fit scheduler plus a
   deterministic seeded local-search optimizer (nightly or on demand) that
   proposes superseding block batches you accept or reject.
+- **AI assistants (MCP)** — connect Claude Code, Claude Desktop or any Model
+  Context Protocol client from **Settings › AI assistants**, read-only or with
+  changes. Its 69 tools cover the plan, tasks, Agenda, time, habits, journal,
+  decisions and rules, through the same checks as every other client
+  ([docs/MCP.md](docs/MCP.md)).
 - **Backup & portability** — versioned `prisms-export` rows-as-data JSON
   backup/restore with dry-run validation (`?dry_run=1`), HLC high-water
   preservation, and **AES-256-GCM + PBKDF2-SHA256** passphrase encryption
@@ -473,7 +478,7 @@ works over HTTPS (or `localhost`).
 | `apps/web` | `@prisms/web` | Vite 8 + React 19 SPA / offline PWA |
 | `apps/mobile` | `@prisms/mobile` | Android and iPhone app (Expo 53 / React Native) |
 | `apps/desktop` | `@prisms/desktop` | Tauri v2 desktop shell |
-| `apps/server` | `@prisms/server` | Hono API, Better Auth, 78-verb command dispatcher, 10 `pg-boss` background jobs |
+| `apps/server` | `@prisms/server` | Hono API, Better Auth, 78-verb command dispatcher, MCP endpoint, 10 `pg-boss` background jobs |
 | `docs/brand` | — | Unified **Threshold** brand marks, lockups, and wallpapers ([docs/brand/README.md](docs/brand/README.md)) |
 
 `packages/core` holds every scheduling, status, completion, aggregate, and merge

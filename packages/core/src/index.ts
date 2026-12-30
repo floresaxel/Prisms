@@ -21,6 +21,8 @@
  *                (s08); optimize-mode local search + diffing (s09)
  * - commands/    upload envelope (s10), full §8.1 catalog payload schemas +
  *                per-verb invariant checks, timer-merge resolver (s11)
+ * - attributes/  what a node keeps in its `attributes` bag: a vision's colour and horizon,
+ *                outcomes, project details, task defaults, templates, a task's pin and colour
  * - journal/     the derived journal day log + its markdown rendering (Annex L)
  */
 export const CORE_PACKAGE = '@prisms/core' as const;
@@ -48,6 +50,13 @@ export * from './graph/cascade';
 export * from './graph/dag';
 export * from './graph/critical-path';
 export * from './graph/elk';
+export * from './attributes/vision';
+export * from './attributes/outcomes';
+export * from './attributes/project-details';
+export * from './attributes/project-defaults';
+export * from './attributes/task-templates';
+export * from './attributes/task';
+export * from './attributes/roadmap-clone';
 export * from './commands/envelope';
 export * from './sync/overlay';
 export * from './sync/version';
@@ -65,6 +74,7 @@ export * from './commands/long-session';
 export * from './status/context';
 export * from './status/milestones';
 export * from './status/decisions';
+export * from './status/vision-achieved';
 export * from './status/phase';
 export * from './status/predicate';
 export * from './status/status';

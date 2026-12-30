@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePowerSync } from '@powersync/react';
 import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/core';
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
+import { AssistantConnections } from '../components/AssistantConnections';
 import { PageHead } from '../components/PageHead';
 import { ReservedHoursField } from '../components/ReservedHoursField';
 
@@ -106,7 +107,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
     if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
   }, []);
 
-  const [tab, setTab] = useState<'general' | 'data' | 'account'>('general');
+  const [tab, setTab] = useState<'general' | 'data' | 'assistants' | 'account'>('general');
   const [panelRef, swap] = useTabSwap();
   const pickTab = (key: typeof tab) => { if (key !== tab) swap(() => setTab(key)); };
 
@@ -180,6 +181,9 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
         </button>
         <button role="tab" aria-selected={tab === 'data'} data-testid="settings-tab-data" className={`px-tab${tab === 'data' ? ' px-tab--on' : ''}`} onClick={() => pickTab('data')}>
           <Ic name="down" /> Data &amp; portability
+        </button>
+        <button role="tab" aria-selected={tab === 'assistants'} data-testid="settings-tab-assistants" className={`px-tab${tab === 'assistants' ? ' px-tab--on' : ''}`} onClick={() => pickTab('assistants')}>
+          <Ic name="chain" /> AI assistants
         </button>
         <button role="tab" aria-selected={tab === 'account'} data-testid="settings-tab-account" className={`px-tab${tab === 'account' ? ' px-tab--on' : ''}`} onClick={() => pickTab('account')}>
           <Ic name="lock" /> Account
@@ -526,6 +530,8 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
         )}
 
         {tab === 'data' && <Portability timezone={settings.timezone} />}
+
+        {tab === 'assistants' && <AssistantConnections />}
 
         {tab === 'account' && (
           <div className="px-set-sections">

@@ -28,7 +28,7 @@
  * Pure: it takes what the hooks already computed and the node tree / edge index,
  * so the choices and what each one holds are unit-tested without a store.
  */
-import { findAncestor, outgoingEdges, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
+import { findAncestor, outgoingEdges, UNIVERSAL_PIN_ATTR, type EdgeIndex, type Node, type TreeIndex } from '@prisms/core';
 import type { BlockedTask, MyDayItem } from '../index';
 import { tr } from './terms';
 
@@ -220,7 +220,7 @@ export function pinnedFirst<T extends { task: Node }>(rows: readonly T[], isPinn
 /** The task attribute that holds the My Day lists a task is pinned in. */
 export const PINS_ATTR = 'myday_pins';
 /** The task attribute that pins a task to the top of EVERY list it appears in. */
-export const UNIVERSAL_PIN_ATTR = 'pinned';
+export { UNIVERSAL_PIN_ATTR };
 
 /** True when the task has the universal pin (`attributes.pinned`) set. */
 export function isUniversallyPinned(task: Node): boolean {
