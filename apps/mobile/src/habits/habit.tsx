@@ -3,16 +3,16 @@ import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInput } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 
-import { addDays } from '@prisms/core';
+import { addDays, HABIT_STARTS_MIN } from '@prisms/core';
 import { useFactContext, useHabitsHydrated } from '@prisms/ui';
-import { cadenceOf, hm, isDailyMode, minutesBetween, modeOf, PERIOD_NOUN, PERIOD_THIS, rateBetween, ratio, rruleFor } from '@prisms/ui/model/habit-board';
+import { cadenceOf, hm, isDailyMode, leftBehind, minutesBetween, modeOf, PERIOD_NOUN, PERIOD_THIS, rateBetween, ratio, rruleFor } from '@prisms/ui/model/habit-board';
 import { tr, useTerms } from '@prisms/ui/model/terms';
 import { useHabitBoard, type BoardEntry } from '@prisms/ui/model/use-habit-board';
 
 import { Elapsed } from '../dock';
 import { useCmd } from '../lib/app';
 import { go, goBack, type PageProps } from '../nav';
-import { attempt, finishTask, useTaskFacts } from '../tasks/parts';
+import { attempt, dayWord, finishTask, useTaskFacts } from '../tasks/parts';
 import { CheckPent, PlayBtn } from '../tasks/row';
 import { openTask } from '../tasks/sheet';
 import { C, F, hexOf } from '../theme';
@@ -22,7 +22,8 @@ import { Ic } from '../ui/icon';
 import { Card, Empty, SectionHead, Unfold } from '../ui/layout';
 import { BandPent, VisionMark } from '../ui/marks';
 import { PushedPage } from '../ui/page';
-import { askFirst } from '../ui/pickers';
+import { openSheet } from '../ui/overlay';
+import { askFirst, DateSheet } from '../ui/pickers';
 import { Input, Txt } from '../ui/text';
 import { askText, metByClock, skillOf, slotsOf, standText } from './logic';
 import { HabitMap } from './map';
@@ -140,7 +141,7 @@ function Body({ entry: e, entries, today }: { entry: BoardEntry; entries: readon
         </Card>
       </View>
 
-      <RulesCard entry={e} />
+      <RulesCard entry={e} today={today} />
     </>
   );
 }
@@ -294,7 +295,7 @@ function Sessions({ entry: e, acts, today }: { entry: BoardEntry; acts: HabitAct
 }
 
 /** Its rules, changed in place: each change is saved as it is made. */
-function RulesCard({ entry: e }: { entry: BoardEntry }) {
+function RulesCard({ entry: e, today }: { entry: BoardEntry; today: string }) {
   const commands = useCmd();
   const terms = useTerms();
   const { tree } = useTaskFacts();
@@ -321,6 +322,19 @@ function RulesCard({ entry: e }: { entry: BoardEntry }) {
     if (p.levels !== undefined) patch.levelThresholdsHours = p.levels;
     void attempt(() => commands.updateHabit(e.id, patch));
   };
+  const start = e.view.startedOn;
+  const pickStart = (day: string | null) => {
+    if (day === null || day === start) return;
+    const save = () => void attempt(() => commands.updateHabit(e.id, { startsOn: day === e.view.madeOn ? null : day }));
+    const behind = leftBehind(e.view.checkedDays, start, day).length;
+    if (behind === 0) return save();
+    askFirst({
+      title: 'Move its first day?',
+      text: `${behind} check-off${behind === 1 ? '' : 's'} before then would stop counting. Moving the day back brings ${behind === 1 ? 'it' : 'them'} back.`,
+      yes: 'Move it',
+      onYes: save,
+    });
+  };
   return (
     <View>
       <SectionHead title="What it asks" open={open} onPress={() => setOpen((v) => !v)} testID="habit-rules" />
@@ -328,6 +342,9 @@ function RulesCard({ entry: e }: { entry: BoardEntry }) {
         <Fact label={terms.vision.one} onPress={vision ? () => go('vision', { id: vision.id }) : undefined} testID="habit-vision">
           <VisionMark hex={hexOf(e.hex)} />
           <Value text={vision?.title ?? ''} />
+        </Fact>
+        <Fact label="Started" onPress={() => openSheet((p) => <DateSheet {...p} title="When did it start?" value={start} today={today} min={HABIT_STARTS_MIN} max={today} onPick={pickStart} />)} testID="habit-started">
+          <Value text={dayWord(start, today)} />
         </Fact>
         <Fact label="Asks" onPress={() => setOpen((v) => !v)}>
           <Value text={askText(e)} />

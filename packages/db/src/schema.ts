@@ -330,6 +330,8 @@ export const habits = pgTable(
     quota_node_id: uuid('quota_node_id').references(() => nodes.id),
     // minutes to clock under quota_node_id per streak period
     quota_minutes: integer('quota_minutes'),
+    // the day it began, when that is not the day it was made (0038)
+    starts_on: date('starts_on', { mode: 'string' }),
   },
   (t) => [
     check(

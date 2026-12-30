@@ -886,6 +886,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       levelThresholdsHours?: number[];
       /** Time quota: clock `minutes` under `nodeId` (the vision or a project in it) every streak period. */
       quota?: { nodeId: string; minutes: number } | null;
+      /** The day it began, when it was kept before it was added here; left out = today. */
+      startsOn?: string | null;
     }): Promise<string> {
       const id = newId();
       await run('habit.create', {
@@ -898,6 +900,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.masteryTargetHours != null ? { mastery_target_hours: input.masteryTargetHours } : {}),
         ...(input.levelThresholdsHours ? { level_thresholds_hours: input.levelThresholdsHours } : {}),
         ...(input.quota ? { quota_node_id: input.quota.nodeId, quota_minutes: input.quota.minutes } : {}),
+        ...(input.startsOn ? { starts_on: input.startsOn } : {}),
       });
       return id;
     },
@@ -910,6 +913,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       levelThresholdsHours?: number[];
       /** null clears the quota. */
       quota?: { nodeId: string; minutes: number } | null;
+      /** null = the day it was made. */
+      startsOn?: string | null;
     }): Promise<void> {
       const payload: Record<string, unknown> = { id };
       if (patch.title !== undefined) payload['title'] = patch.title;
@@ -922,6 +927,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       if ('dailyTargetMinutes' in patch) payload['daily_target_minutes'] = patch.dailyTargetMinutes ?? null;
       if ('masteryTargetHours' in patch) payload['mastery_target_hours'] = patch.masteryTargetHours ?? null;
       if (patch.levelThresholdsHours !== undefined) payload['level_thresholds_hours'] = patch.levelThresholdsHours;
+      if (patch.startsOn !== undefined) payload['starts_on'] = patch.startsOn;
       if (Object.keys(payload).length === 1) return;
       await run('habit.update', payload);
     },

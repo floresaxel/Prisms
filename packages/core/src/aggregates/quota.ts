@@ -16,7 +16,7 @@
  * once, and an entry belongs WHOLE to the day it started on (after the
  * day-reset hour, in the user's timezone).
  *
- * Streak: every period from the habit's creation through today counts. A past
+ * Streak: every period from the habit's first day through today counts. A past
  * period below quota breaks the run; the current period joins the run as soon
  * as it is met and is pending (never breaks) until it ends.
  */
@@ -102,7 +102,7 @@ export function quotaMinutesByPeriod(
 }
 
 /** The first day of the period after the one starting on `start`. */
-function nextPeriodStart(start: IsoDate, mode: Habit['streak_mode']): IsoDate {
+export function nextPeriodStart(start: IsoDate, mode: Habit['streak_mode']): IsoDate {
   switch (mode) {
     case 'perfect_planned':
     case 'daily':

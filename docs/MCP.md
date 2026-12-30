@@ -87,8 +87,8 @@ Two things that surprise people:
 - **Logged and clocked time.** Totals count a session by its focus, and share time
   between timers that ran side by side, as the app does. Where that differs from the
   time on the clock, the tools give both (`logged_hours` and `clocked_hours`).
-- **A habit starts the day it is made.** Days before that cannot be checked off, here
-  or in the app.
+- **A habit counts from its first day**, the day it is made unless `save_habit` is
+  given an earlier one (`started`). Days before it cannot be checked off.
 
 There are also four **prompts** (`plan_my_day`, `weekly_review`, `clear_inbox`,
 `break_down_project`) and **resources** to attach: `prisms://guide`,

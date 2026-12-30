@@ -28,6 +28,7 @@ export function MonthGrid({
   onPick,
   mark,
   min,
+  max,
 }: {
   value: string | null;
   today: string;
@@ -35,6 +36,8 @@ export function MonthGrid({
   mark?: (date: string) => string | null;
   /** The first day that can be picked. */
   min?: string;
+  /** The last one. */
+  max?: string;
 }) {
   const [month, setMonth] = useState(() => (value ?? today).slice(0, 7));
   const week = useWeekFormatPref();
@@ -61,7 +64,7 @@ export function MonthGrid({
           {days.map((d) => {
             const on = d === value;
             const outside = d.slice(0, 7) !== month;
-            const off = min !== undefined && d < min;
+            const off = (min !== undefined && d < min) || (max !== undefined && d > max);
             const dot = mark?.(d) ?? null;
             return (
               <Touch
@@ -97,6 +100,7 @@ export function DateSheet({
   onPick,
   none,
   min,
+  max,
   extra,
   ...p
 }: SheetHandle & {
@@ -107,11 +111,13 @@ export function DateSheet({
   /** The label of "no date"; left out when a day is needed. */
   none?: string;
   min?: string;
+  /** The last day that can be picked: today, for something that already happened. */
+  max?: string;
   extra?: ReactNode;
 }) {
   return (
     <Sheet {...p} label={title} testID="date-sheet">
-      <DateBody title={title} value={value} today={today} onPick={onPick} none={none} min={min} extra={extra} />
+      <DateBody title={title} value={value} today={today} onPick={onPick} none={none} min={min} max={max} extra={extra} />
     </Sheet>
   );
 }
@@ -130,7 +136,15 @@ export function quickDays(today: string): { label: string; date: string }[] {
   return out;
 }
 
-function DateBody({ title, value, today, onPick, none, min, extra }: { title: string; value: string | null; today: string; onPick: (d: string | null) => void; none?: string; min?: string; extra?: ReactNode }) {
+/** The same, looking back: for a day that has been. */
+export const pastDays = (today: string): { label: string; date: string }[] => [
+  { label: 'Today', date: today },
+  { label: 'Yesterday', date: addDays(today, -1) },
+  { label: 'A week ago', date: addDays(today, -7) },
+  { label: 'A month ago', date: addDays(today, -30) },
+];
+
+function DateBody({ title, value, today, onPick, none, min, max, extra }: { title: string; value: string | null; today: string; onPick: (d: string | null) => void; none?: string; min?: string; max?: string; extra?: ReactNode }) {
   const { close } = useSheet();
   const pick = (d: string | null) => {
     onPick(d);
@@ -141,8 +155,8 @@ function DateBody({ title, value, today, onPick, none, min, extra }: { title: st
       <SheetHead title={title} />
       <SheetScroll>
         <View style={s.chips}>
-          {quickDays(today)
-            .filter((q) => min === undefined || q.date >= min)
+          {(max !== undefined && max <= today ? pastDays(today) : quickDays(today))
+            .filter((q) => (min === undefined || q.date >= min) && (max === undefined || q.date <= max))
             .map((q) => (
               <Chip key={q.label} label={q.label} on={q.date === value} onPress={() => pick(q.date)} testID={`quick-${q.label.toLowerCase().replace(/\W+/g, '-')}`} />
             ))}
@@ -150,7 +164,7 @@ function DateBody({ title, value, today, onPick, none, min, extra }: { title: st
         </View>
         {extra}
         <Card>
-          <MonthGrid value={value} today={today} onPick={pick} min={min} />
+          <MonthGrid value={value} today={today} onPick={pick} min={min} max={max} />
         </Card>
       </SheetScroll>
     </>

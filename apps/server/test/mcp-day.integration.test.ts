@@ -241,7 +241,16 @@ describe.skipIf(!adminUrl)('MCP: the day', () => {
 
     // a day before the habit began counts nowhere, so it is refused rather than swallowed
     await a.call('save_habit', { title: 'Walk', vision: 'Write' });
-    expect(await a.refused('check_habit', { habits: ['Walk'], day: 'yesterday' })).toContain('cannot be recorded');
+    expect(await a.refused('check_habit', { habits: ['Walk'], day: 'yesterday' })).toContain('save_habit');
+    // kept before it was added: give it that first day, and the days since count
+    expect(await a.refused('save_habit', { habit: 'Walk', started: 'tomorrow' })).toContain('still to come');
+    const day = (await a.call('get_today')).day as string;
+    expect((await a.call('save_habit', { habit: 'Walk', started: addDays(day, -1) })).since).toBe(addDays(day, -1));
+    await a.call('check_habit', { habits: ['Walk'], day: 'yesterday' });
+    expect((await a.call('check_habit', { habits: ['Walk'] })).habits[0].streak.current).toBe(2);
+    expect((await a.call('save_habit', { habit: 'Walk', started: null })).not_counted).toContain('1 check-offs before');
+    await a.call('delete_record', { kind: 'habit', ids: ['Walk'] });
+    await a.call('save_habit', { title: 'Walk', vision: 'Write' });
     expect((await a.call('get_changes', { limit: 1 })).changes[0]).toMatchObject({ change: 'habit.create', item: 'habit Walk' });
     await a.call('delete_record', { kind: 'habit', ids: ['Walk'] });
   });

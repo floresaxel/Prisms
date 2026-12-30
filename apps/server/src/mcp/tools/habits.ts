@@ -43,7 +43,7 @@ export function habitView(w: World, h: Habit, day = w.today): Record<string, unk
   const daily = h.streak_mode === 'daily' || h.streak_mode === 'perfect_planned';
   const period = periodStart(day, h.streak_mode);
   const quota = canonicalQuota(h, inputs.nodes, w.entries, w.streakSettings, w.now);
-  const doneInPeriod = quota ? quota.met : daily ? on?.done === true : w.completions.some((x) => x.habit_id === h.id && periodStart(x.occurrence_date, h.streak_mode) === period);
+  const doneInPeriod = quota ? quota.met : daily ? on?.done === true : w.completions.some((x) => x.habit_id === h.id && x.occurrence_date >= start && periodStart(x.occurrence_date, h.streak_mode) === period);
   return {
     id: h.id,
     title: h.title,
@@ -114,13 +114,14 @@ export const saveHabit = defineTool({
   name: 'save_habit',
   title: 'Create or change a habit',
   description:
-    'Create a habit under a vision, or change one by giving `habit`. Three kinds: a plain habit is checked off; a time goal (`time_goal`) is met by the time clocked on its vision or a project in it; a skill (`mastery_hours` or `levels_hours`) adds up practice toward levels. A habit counts from the day it is made: days before that cannot be recorded, and its first day cannot be moved.',
+    'Create a habit under a vision, or change one by giving `habit`. Three kinds: a plain habit is checked off; a time goal (`time_goal`) is met by the time clocked on its vision or a project in it; a skill (`mastery_hours` or `levels_hours`) adds up practice toward levels. A habit counts from its first day, the day it is made unless `started` says it was kept before that.',
   access: 'write',
   commands: ['habit.create', 'habit.update'],
   input: z.strictObject({
     habit: itemRef.optional(),
     vision: itemRef.optional().describe('For a new habit.'),
     title: z.string().trim().min(1).max(500).optional(),
+    started: daySchema.nullable().optional().describe(`The first day it counts from, today or earlier; null: the day it was made. ${DAY}`),
     every: z.enum(STREAK_MODES).optional().describe('How often it has to happen to keep the streak. Default: daily. "perfect_planned" is daily, counting only days when everything planned for it happened.'),
     rule: z.string().max(500).optional().describe('An RRULE for finer control, for example "FREQ=WEEKLY;BYDAY=MO,WE,FR". Default: goes with `every`.'),
     daily_target_minutes: z.number().int().positive().nullable().optional(),
@@ -133,7 +134,10 @@ export const saveHabit = defineTool({
     if (a.rule !== undefined && !isSupportedHabitRrule(a.rule)) throw new ToolError(`"${a.rule}" is not a rule a habit can follow. Use FREQ=DAILY, WEEKLY, MONTHLY or YEARLY.`);
     if (a.levels_hours?.some((x, i, l) => i > 0 && x <= l[i - 1]!)) throw new ToolError('levels_hours has to go up.');
     const goal = a.time_goal === undefined ? {} : a.time_goal === null ? { quota_node_id: null, quota_minutes: null } : { quota_node_id: w.item(a.time_goal.counts_time_on, ['vision', 'project']).id, quota_minutes: a.time_goal.minutes };
+    const started = a.started == null ? a.started : parseDay(a.started, w.today);
+    if (started != null && started > w.today) throw new ToolError('A habit cannot start on a day still to come.');
     const rest = {
+      ...(started !== undefined ? { starts_on: started } : {}),
       ...(a.title !== undefined ? { title: a.title } : {}),
       ...(a.daily_target_minutes !== undefined ? { daily_target_minutes: a.daily_target_minutes } : {}),
       ...(a.mastery_hours !== undefined ? { mastery_target_hours: a.mastery_hours } : {}),
@@ -155,14 +159,17 @@ export const saveHabit = defineTool({
       await write.run({ name: 'habit.update', payload: { id, ...patch } });
     }
     const now = await c.fresh();
-    return fullView(now, now.habit(id));
+    const saved = now.habit(id);
+    const first = habitStartDate(saved, now.streakSettings);
+    const before = started === undefined ? [] : now.completions.filter((x) => x.habit_id === id && x.occurrence_date < first);
+    return { ...fullView(now, saved), not_counted: before.length > 0 ? `${before.length} check-offs before ${first}: kept, and counted again if the first day is moved back` : null };
   },
 });
 
 export const checkHabit = defineTool({
   name: 'check_habit',
   title: 'Check off a habit',
-  description: 'Check habits off for today or an earlier day since they were made, or take a check-off back with `done: false`. A habit counts from the day it was made in Prisms, whatever the user did before. A time goal is met by clocked time, not by checking it off.',
+  description: 'Check habits off for today or an earlier day since they started, or take a check-off back with `done: false`. Days before a habit started do not count: if the user kept it then, move its first day with save_habit (`started`) first. A time goal is met by clocked time, not by checking it off.',
   access: 'write',
   idempotent: true,
   commands: ['habit.check_off', 'habit.uncheck'],
@@ -174,7 +181,7 @@ export const checkHabit = defineTool({
     const habits = a.habits.map((x) => w.habit(x));
     // the apps offer no day before a habit began, and one checked off there counts nowhere
     const young = habits.find((h) => a.done && day < habitStartDate(h, w.streakSettings));
-    if (young) throw new ToolError(`"${young.title}" began on ${habitStartDate(young, w.streakSettings)}, the day it was made, and Prisms counts nothing before that: ${day} cannot be recorded, and the first day cannot be moved. Nothing was checked off. Tell the user so.`);
+    if (young) throw new ToolError(`"${young.title}" began on ${habitStartDate(young, w.streakSettings)}, so ${day} would not count. Nothing was checked off. If the user kept it before then, move its first day with save_habit (started) and check it off again.`);
     const goal = habits.find((h) => a.done && isQuotaHabit(h));
     if (goal) throw new ToolError(`"${goal.title}" is a time goal: log time on ${w.full.byId.get(goal.quota_node_id!)?.title ?? 'what it counts'} instead (clock_in or log_time).`);
     const commands = habits.flatMap((h): Command[] => {

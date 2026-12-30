@@ -80,6 +80,8 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   const [pickId, setPickId] = useState<string | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [planFocus, setPlanFocus] = useState(0);
+  /** The habit just made with an earlier first day: its sheet opens ready to mark the days since. */
+  const [fillInId, setFillInId] = useState<string | null>(null);
   const [composer, setComposer] = useState<ComposerOpen | null>(null);
   const [newMenu, setNewMenu] = useState(false);
   const newRef = useRef<HTMLSpanElement>(null);
@@ -174,6 +176,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   async function create(input: CreateHabitInput) {
     const id = await commands.createHabit({ ...input, rrule: rruleFor(input.streakMode) });
     setComposer(null);
+    setFillInId(input.startsOn && !input.quota ? id : null);
     setSelId(id);
   }
 
@@ -463,6 +466,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
                 clock={clock}
                 ctx={ctx}
                 planFocus={planFocus}
+                fillIn={sheetEntry.id === fillInId}
                 onClose={close}
                 togglePeriod={togglePeriod}
               />
@@ -471,7 +475,7 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
         </aside>
       </div>
 
-      <HabitComposer open={composer} onClose={() => setComposer(null)} onCreate={create} />
+      <HabitComposer open={composer} today={today} onClose={() => setComposer(null)} onCreate={create} />
 
       <Modal
         open={askUndo !== null}
