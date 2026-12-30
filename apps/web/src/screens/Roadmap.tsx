@@ -35,7 +35,6 @@ import {
   isAsideProject,
   isExpiredRoadmap,
   isImplicitDefaultRoadmap,
-  isTemporaryRoadmap,
   roadmapArchivedAt,
   roadmapExpiresOn,
   roadmapStanding,
@@ -199,19 +198,9 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
   }
 
   const [busy, setBusy] = useState(false);
-  /** The roadmap whose "switch to it, or just view?" question is open (null = none). */
-  const [asking, setAsking] = useState<{ id: string; viewing: boolean } | null>(null);
+  /** The roadmap whose "switch to it?" question is open (null = none). */
+  const [asking, setAsking] = useState<string | null>(null);
 
-  /**
-   * A roadmap picked in the switcher: its vision's current one opens; any other asks
-   * first. A live temporary one opens too: it is a side plan worked alongside the
-   * current one (its work is in the lists already), not one to switch the vision to.
-   */
-  function pickRoadmap(r: Node) {
-    const standing = roadmapStanding(tree, r);
-    if (r.id === activeId || standing === 'current' || (standing === 'alternate' && isTemporaryRoadmap(r))) select(r.id);
-    else setAsking({ id: r.id, viewing: false });
-  }
   async function switchTo(id: string) {
     if (busy) return;
     setBusy(true);
@@ -355,7 +344,8 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
       termFor={termFor}
       onTerm={setTempPick}
       onAdd={addRoadmap}
-      onPick={pickRoadmap}
+      // picking only ever opens it: switching is asked for from the roadmap itself
+      onPick={(r) => select(r.id)}
       onNavigate={onNavigate}
     />
   );
@@ -378,20 +368,15 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
           commands={commands}
           onNavigate={onNavigate}
           switcher={switcher}
-          onAskSwitch={() => setAsking({ id: active.id, viewing: true })}
+          onAskSwitch={() => setAsking(active.id)}
           onSelectRoadmap={select}
         />
       )}
       <SwitchDialog
-        target={asking ? (tree.byId.get(asking.id) ?? null) : null}
-        viewing={asking?.viewing ?? false}
+        target={asking ? (tree.byId.get(asking) ?? null) : null}
         tree={tree}
         busy={busy}
         onClose={() => setAsking(null)}
-        onView={(id) => {
-          select(id);
-          setAsking(null);
-        }}
         onSwitch={(id) => void switchTo(id)}
       />
     </section>
@@ -1129,27 +1114,22 @@ function RoadmapDialog({
 }
 
 /**
- * Picking a vision's alternate (or archived) roadmap asks first: switch the vision
- * over to it, or just look at it. Switching archives the roadmap that was current
- * — its projects and tasks leave every working list for the archive — and brings
- * the new one back if it was archived. `viewing`: asked from the roadmap itself,
- * already on screen, so there is nothing to "just view".
+ * "Switch to this roadmap", asked from an alternate (or archived) roadmap on
+ * screen, confirms first. Switching archives the roadmap that was current — its
+ * projects and tasks leave every working list for the archive — and brings the
+ * new one back if it was archived.
  */
 function SwitchDialog({
   target,
-  viewing,
   tree,
   busy,
   onClose,
-  onView,
   onSwitch,
 }: {
   target: Node | null;
-  viewing: boolean;
   tree: TreeIndex;
   busy: boolean;
   onClose: () => void;
-  onView: (id: string) => void;
   onSwitch: (id: string) => void;
 }) {
   const running = useRunningTaskIds();
@@ -1171,8 +1151,8 @@ function SwitchDialog({
       title={`Switch to “${name}”?`}
       subtitle={
         back
-          ? `“${name}” is archived. Make it ${visionName}${tr('’s current roadmap again')}${viewing ? '' : ', or just look at it'}.`
-          : `“${name}${tr('” is an alternate roadmap for ')}${visionName}. Make it the current one${viewing ? '' : ', or just look at it'}.`
+          ? `“${name}” is archived. Make it ${visionName}${tr('’s current roadmap again')}.`
+          : `“${name}${tr('” is an alternate roadmap for ')}${visionName}. Make it the current one.`
       }
       onClose={onClose}
       actions={
@@ -1180,11 +1160,6 @@ function SwitchDialog({
           <button className="px-btn" data-testid="rm-switch-cancel" onClick={onClose}>
             Cancel
           </button>
-          {!viewing && target && (
-            <button className="px-btn" data-testid="rm-switch-view" onClick={() => onView(target.id)}>
-              <Ic name="eye" /> Just view
-            </button>
-          )}
           <button className="px-btn px-btn--primary" data-testid="rm-switch-confirm" disabled={busy || !target} onClick={() => target && onSwitch(target.id)}>
             <Ic name="swap" /> {tr('Switch roadmaps')}
           </button>
