@@ -272,6 +272,8 @@ export const habitSchema = z.strictObject({
   quota_node_id: uuidSchema.nullable(),
   /** Minutes to clock under `quota_node_id` per streak period. */
   quota_minutes: z.number().int().nullable(),
+  /** The day it began, when that is not the day it was made (0038). NULL = the day of `created_at`. */
+  starts_on: isoDateSchema.nullable(),
 });
 export type Habit = z.infer<typeof habitSchema>;
 

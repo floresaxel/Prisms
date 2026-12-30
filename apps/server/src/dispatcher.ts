@@ -597,6 +597,8 @@ export function createDispatcher(
       effects.push(fields && fields.length ? { table, row_id: rowId, op, fields } : { table, row_id: rowId, op });
     };
     const nowMs = asEpochMillis(Date.parse(now));
+    /** A day no timezone has reached yet (the furthest ahead is UTC+14). */
+    const startsAhead = (day: string | null | undefined): boolean => day != null && day > new Date(nowMs + 14 * 3_600_000).toISOString().slice(0, 10);
     // §7.2c server-assigned trust fields. `sys` stamps every update (the row's
     // last writer + hlc); `born` adds create-time provenance for inserts. The
     // command id is the provenance link (== command_log.id, §7.2b). Client
@@ -1274,6 +1276,7 @@ export function createDispatcher(
         const p = payload as Payload<'habit.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1)), 'habit', p.id);
         if (conv) return conv;
+        if (startsAhead(p.starts_on)) return reject('E_INVALID_INTERVAL', 'a habit cannot start on a day still to come');
         const tree = await batchCtx.treeFor(tx, userId, { up: [p.vision_id, p.quota_node_id] });
         const bad = fromCheck(checkHabitVision(tree, p.vision_id));
         if (bad) return bad;
@@ -1293,6 +1296,7 @@ export function createDispatcher(
           level_thresholds_hours: p.level_thresholds_hours ?? [],
           quota_node_id: p.quota_node_id ?? null,
           quota_minutes: p.quota_minutes ?? null,
+          starts_on: p.starts_on ?? null,
           ...born,
         });
         return applied();
@@ -1302,6 +1306,7 @@ export function createDispatcher(
         const existing = await one(tx.select().from(habits).where(eq(habits.id, p.id)).limit(1));
         const own = ownershipReject('habit', p.id, existing, userId);
         if (own) return own;
+        if (startsAhead(p.starts_on)) return reject('E_INVALID_INTERVAL', 'a habit cannot start on a day still to come');
         if (p.quota_node_id != null) {
           const badQ = fromCheck(checkHabitQuotaNode(await batchCtx.treeFor(tx, userId, { up: [existing!.vision_id, p.quota_node_id] }), existing!.vision_id, p.quota_node_id));
           if (badQ) return badQ;
@@ -1318,6 +1323,7 @@ export function createDispatcher(
           candidate['quota_node_id'] = p.quota_node_id ?? null;
           candidate['quota_minutes'] = p.quota_minutes ?? null;
         }
+        if ('starts_on' in p) candidate['starts_on'] = p.starts_on ?? null;
         const win = await lwwFields(tx, hlc, userId, 'habits', p.id, candidate);
         if (Object.keys(win).length > 0) await tx.update(habits).set({ ...win, ...sys }).where(eq(habits.id, p.id));
         return applied();

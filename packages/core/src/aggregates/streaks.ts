@@ -13,6 +13,11 @@
  * - A period is SATISFIED when it has ≥1 rrule occurrence and every
  *   occurrence has a completion; a period with no occurrences is skipped
  *   (neither counts nor breaks).
+ * - "Every week" (month, quarter, year) names no day: the rule the apps write
+ *   for it asks for ONE completion in the period, on whatever day, as the
+ *   cards and the completion rate count it. Read as an rrule it would fall on
+ *   the weekday (or date) the habit began, and a check-off on any other day,
+ *   or a start moved to another weekday, would break the streak.
  * - The current (incomplete) period is pending: occurrences today or later
  *   never break it; it joins the streak as soon as its due occurrences are
  *   all completed (and at least one is).
@@ -37,12 +42,12 @@ import type { IsoDate } from '../domain/primitives';
 import type { TreeIndex } from '../graph/tree';
 import { allDayDates } from '../time/all-day';
 import { bucketDate } from '../time/bucket';
-import { monthStart, quarterStart, weekStart, yearStart } from '../time/dates';
+import { addDays, monthStart, quarterStart, weekStart, yearStart } from '../time/dates';
 import { isoToEpochMillis, type Instant } from '../time/instant';
 
 import { habitTaskIds } from './practice';
-import { occurrenceDates } from './occurrences';
-import { isQuotaHabit, quotaStreak } from './quota';
+import { MAX_OCCURRENCES, occurrenceDates } from './occurrences';
+import { isQuotaHabit, nextPeriodStart, quotaStreak } from './quota';
 
 export interface StreakValue {
   current: number;
@@ -90,8 +95,25 @@ export function periodStart(date: IsoDate, mode: Habit['streak_mode']): IsoDate 
   }
 }
 
-/** The habit's anchor date: occurrences exist from creation onward. */
+/** The rule the apps write for each period longer than a day: once in it. */
+const ONCE_A_PERIOD: Partial<Record<Habit['streak_mode'], string>> = {
+  weekly: 'FREQ=WEEKLY',
+  monthly: 'FREQ=MONTHLY',
+  quarterly: 'FREQ=MONTHLY;INTERVAL=3',
+  yearly: 'FREQ=YEARLY',
+};
+const oncePerPeriod = (habit: Habit): boolean => ONCE_A_PERIOD[habit.streak_mode] === habit.rrule.trim().toUpperCase();
+
+/**
+ * The habit's first day: the one it was given (`starts_on`: it was kept before it was
+ * added here), else the day it was made. Nothing before it is due, and nothing before it counts.
+ */
 export function habitStartDate(habit: Habit, settings: StreakSettings): IsoDate {
+  return habit.starts_on ?? habitCreatedOn(habit, settings);
+}
+
+/** The day the habit was made: its first day unless it was given another. */
+export function habitCreatedOn(habit: Pick<Habit, 'created_at'>, settings: StreakSettings): IsoDate {
   return bucketDate(
     isoToEpochMillis(habit.created_at),
     settings.day_reset_hour,
@@ -198,7 +220,10 @@ function computeStreak(inputs: StreakInputs, today: IsoDate): StreakValue {
     return { current: 0, longest: 0, priorRun: 0, computedThrough: today };
   }
 
-  const occurrences = occurrenceDates(habit.rrule, start, start, today);
+  const once = oncePerPeriod(habit);
+  // the engine lists MAX_OCCURRENCES dates at most, from the first asked for: ask for the latest
+  const reach = addDays(today, 1 - MAX_OCCURRENCES);
+  const occurrences = once ? [] : occurrenceDates(habit.rrule, start, start < reach ? reach : start, today);
 
   // Group occurrences (and violated days) into periods, in chronological order.
   interface PeriodState {
@@ -229,6 +254,15 @@ function computeStreak(inputs: StreakInputs, today: IsoDate): StreakValue {
       state.missed = true; // strictly past and incomplete breaks
     }
     // an occurrence today without a completion is pending, not missed
+  }
+  if (once) {
+    const doneIn = new Set<IsoDate>();
+    for (const day of facts.completed) if (day >= start && day <= today) doneIn.add(periodStart(day, mode));
+    for (let p = periodStart(start, mode); p <= today; p = nextPeriodStart(p, mode)) {
+      const state = periodFor(p);
+      state.due = 1;
+      state.completedCount = doneIn.has(p) ? 1 : 0;
+    }
   }
   for (const violated of facts.violatedDays) {
     if (violated >= start) periodFor(violated).missed = true;
@@ -306,6 +340,11 @@ export function incrementalStreak(
   const start = habitStartDate(inputs.habit, inputs.settings);
   const currentStart = periodStart(today, mode);
   const facts = collectDayFacts(inputs, today);
+  if (oncePerPeriod(inputs.habit)) {
+    const done = [...facts.completed].some((day) => day >= start && day <= today && periodStart(day, mode) === currentStart);
+    const current = prev.priorRun + (done ? 1 : 0);
+    return { current, longest: Math.max(prev.longest, current), priorRun: prev.priorRun, computedThrough: today };
+  }
   const occurrences = occurrenceDates(
     inputs.habit.rrule,
     start,
