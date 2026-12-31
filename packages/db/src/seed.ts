@@ -220,6 +220,7 @@ export async function seedDemoUser(databaseUrl: string): Promise<SeedSummary> {
     daily_target_minutes: null as number | null,
     mastery_target_hours: null as number | null,
     level_thresholds_hours: [] as number[],
+    starts_on: null as string | null,
   });
   const morningRun = {
     ...habitBase(),

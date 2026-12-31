@@ -128,6 +128,7 @@ const habits = new Table({
   level_thresholds_hours: column.text,
   quota_node_id: column.text,
   quota_minutes: column.integer,
+  starts_on: column.text,
   created_at: column.text,
   updated_at: column.text,
   deleted_at: column.text,

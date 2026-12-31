@@ -290,6 +290,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           level_thresholds_hours: j(p['level_thresholds_hours'] ?? []),
           quota_node_id: p['quota_node_id'] ?? null,
           quota_minutes: p['quota_minutes'] ?? null,
+          starts_on: p['starts_on'] ?? null,
         }),
       ];
     case 'habit.update': {
@@ -302,6 +303,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       if ('level_thresholds_hours' in p) f['level_thresholds_hours'] = j(p['level_thresholds_hours']);
       if ('quota_node_id' in p) f['quota_node_id'] = p['quota_node_id'] ?? null;
       if ('quota_minutes' in p) f['quota_minutes'] = p['quota_minutes'] ?? null;
+      if ('starts_on' in p) f['starts_on'] = p['starts_on'] ?? null;
       return [upd('habits', id, f)];
     }
     case 'habit.delete':

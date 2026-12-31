@@ -5,10 +5,11 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import type { IsoDate } from '@prisms/core';
 import { Ic, Modal, useNodeTree, visionColorOf, visionHex, type IconName } from '@prisms/ui';
 
 import { CADENCE_SHORT, CADENCES, evenLadder, hm, modeOf, quotaTargetsOf, type Cadence, type HabitKind } from '../habit-board';
-import { Chip, Row, Seg, Stepper } from './HabitControls';
+import { Chip, Row, Seg, StartDay, startText, Stepper } from './HabitControls';
 import { HabitPent, KIND_LABEL, LevelMark } from './HabitMarks';
 import { captureSwap } from './swapMotion';
 import { VisionMark } from './VisionMark';
@@ -38,6 +39,8 @@ export interface HabitDraft {
   node: string | null;
   mastery: number;
   levels: number[];
+  /** The day it began, when that is before today; null = today. */
+  startsOn: IsoDate | null;
 }
 
 export const TEMPLATES: readonly { label: string; draft: Partial<HabitDraft> & { title: string; kind: HabitKind } }[] = [
@@ -59,6 +62,7 @@ const blank = (kind: HabitKind): HabitDraft => ({
   node: null,
   mastery: 100,
   levels: [5, 25, 50, 100],
+  startsOn: null,
 });
 
 export interface ComposerOpen {
@@ -74,11 +78,13 @@ export interface CreateHabitInput {
   masteryTargetHours?: number | null;
   levelThresholdsHours?: number[];
   quota?: { nodeId: string; minutes: number } | null;
+  startsOn?: IsoDate | null;
 }
 
-export function HabitComposer({ open, onClose, onCreate }: {
+export function HabitComposer({ open, today, onClose, onCreate }: {
   /** What to open with, or null when closed. */
   open: ComposerOpen | null;
+  today: IsoDate;
   onClose: () => void;
   onCreate: (input: CreateHabitInput) => Promise<void>;
 }) {
@@ -132,7 +138,7 @@ export function HabitComposer({ open, onClose, onCreate }: {
     setBusy(true);
     try {
       if (m.kind === 'time') {
-        await onCreate({ visionId: vision.id, title, streakMode: modeOf(m.cadence), quota: { nodeId: node!.id, minutes: Math.max(1, Math.round(m.hours * 60)) } });
+        await onCreate({ visionId: vision.id, title, streakMode: modeOf(m.cadence), quota: { nodeId: node!.id, minutes: Math.max(1, Math.round(m.hours * 60)) }, startsOn: m.startsOn });
       } else {
         await onCreate({
           visionId: vision.id,
@@ -141,6 +147,7 @@ export function HabitComposer({ open, onClose, onCreate }: {
           dailyTargetMinutes: m.useTarget ? m.target : null,
           masteryTargetHours: m.kind === 'skill' ? m.mastery : null,
           levelThresholdsHours: m.kind === 'skill' ? levels : [],
+          startsOn: m.startsOn,
         });
       }
     } finally {
@@ -287,6 +294,18 @@ export function HabitComposer({ open, onClose, onCreate }: {
               )}
             </Fragment>
           )}
+          <Row
+            label="Started"
+            note={
+              m.startsOn === null
+                ? undefined
+                : m.kind === 'time'
+                  ? `Time clocked since ${startText(m.startsOn, today)} counts.`
+                  : 'Once it is created, mark the days you already kept.'
+            }
+          >
+            <StartDay value={m.startsOn ?? today} today={today} testId="habit-start" onChange={(day) => set({ startsOn: day === today ? null : day })} />
+          </Row>
         </div>
         <div className="px-hb-sum" ref={sumRef}>
           <span className="px-hb-sum-mark" aria-hidden>
