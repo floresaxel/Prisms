@@ -26,10 +26,13 @@ import {
   clockText,
   dayClock,
   dayFit,
+  focusOf,
   isPinnedToday,
   isTodays,
   needsOf,
   runningNeeds,
+  sessionNeeds,
+  slotOf,
   spanNow,
   todayBlocks,
   usualStop,
@@ -115,6 +118,7 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
     const add = (task: Node, own: Pick<DayTask, 'item' | 'capture' | 'projectId' | 'projectTitle' | 'blocked' | 'blockedBy' | 'logged'>) => {
       const spans = blocks.timed.get(task.id) ?? NO_SPANS;
       const allDay = blocks.allDay.get(task.id) ?? null;
+      const focus = focusOf(blocks.focus, task.id, at);
       open.set(task.id, {
         ...own,
         id: task.id,
@@ -123,7 +127,9 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
         spans,
         span: spanNow(spans, at),
         allDay,
-        today: isTodays(task, date, spans.length > 0 || allDay !== null),
+        focus,
+        slot: slotOf(spans, focus, at),
+        today: isTodays(task, date, spans.length > 0 || allDay !== null || focus !== null),
         late: daysLate(task.due_date, date),
         pinned: isPinnedToday(task),
       });
@@ -166,9 +172,9 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
     [blocks, activeBreak, clock],
   );
   const fit = useMemo(() => {
-    const todo = today.reduce((sum, t) => sum + needsOf(t, at), 0) + running.reduce((sum, t) => sum + runningNeeds(t, at), 0);
+    const todo = today.reduce((sum, t) => sum + needsOf(t, at), 0) + running.reduce((sum, t) => sum + runningNeeds(t, at), 0) + blocks.focus.reduce((sum, s) => sum + sessionNeeds(s, running, at), 0);
     return dayFit(todo, taken, at, stop);
-  }, [today, running, taken, at, stop]);
+  }, [today, running, blocks.focus, taken, at, stop]);
 
   const { days } = useLoggedTimeByDay(now);
   const logged = days.find((d) => d.date === date)?.totalMinutes ?? 0;
@@ -196,6 +202,10 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
     holds,
     steps,
     suggested: blocks.suggested,
+    /** Today's focus sessions. */
+    focus: blocks.focus,
+    /** Every task still to do: what a focus session can take in. */
+    open: agenda.allTasks,
     taken,
     fit,
     logged,

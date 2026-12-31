@@ -23,7 +23,7 @@ const { state, commands, timersApi, counts } = vi.hoisted(() => {
   const calls: Record<string, ReturnType<typeof import('vitest').vi.fn>> = {};
   return {
     counts: { lists: 0, titles: 0 },
-    state: { facts: null as unknown, available: [] as unknown[], blocked: [] as unknown[], captures: [] as unknown[], done: [] as unknown[], timers: [] as unknown[], blocks: [] as unknown[], entries: [] as unknown[], steps: new Map(), reviews: [] as unknown[], long: new Map() },
+    state: { facts: null as unknown, available: [] as unknown[], blocked: [] as unknown[], captures: [] as unknown[], done: [] as unknown[], timers: [] as unknown[], blocks: [] as unknown[], tasks: [] as unknown[], entries: [] as unknown[], steps: new Map(), reviews: [] as unknown[], long: new Map() },
     commands: calls as unknown as Record<string, ReturnType<typeof import('vitest').vi.fn>>,
     timersApi: { requestClockIn: null as never, clockOut: null as never, takeBreak: null as never, resumeFromBreak: null as never, endBreak: null as never, activeBreak: null as unknown } as Record<string, unknown>,
   };
@@ -45,7 +45,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useMyDayAvailable: () => state.available,
     useBlockedTasks: () => state.blocked,
     useDoneToday: () => state.done,
-    useAgenda: () => ({ blocks: state.blocks, entries: state.entries, todo: none, allTasks: none }),
+    useAgenda: () => ({ blocks: state.blocks, entries: state.entries, todo: none, allTasks: state.tasks }),
     useLoggedTimeByDay: () => ({ today: '2026-12-21', days: [{ date: '2026-12-21', totalMinutes: 125, projects: none }] }),
     useTaskLoggedMinutes: () => logged,
     useTaskProgress: () => ({ consumedMinutes: 29, estimateMinutes: 45, ratio: 0.6, percent: 60 }),
@@ -121,6 +121,7 @@ beforeEach(() => {
   state.done = [];
   state.timers = [];
   state.entries = [];
+  state.tasks = [t.soon, t.late, t.due, t.loose, t.big].map((task) => ({ task, schedulable: { id: task.id, estimateMinutes: 30 }, estimated: true, scheduled: false, kind: 'task' }));
   state.steps = new Map();
   state.reviews = [];
   state.long = new Map();
@@ -468,5 +469,85 @@ describe('the keyboard', () => {
     mount();
     key('n');
     expect(document.activeElement).toBe(screen.getByTestId('myday-capture-title'));
+  });
+});
+
+describe('focus time', () => {
+  /** A session from noon to two that holds these, by their nodes. */
+  const session = (...held: Node[]) => block('b-focus', null, at(12), 120, { title: 'Focus time', focusTasks: held.map((n) => ({ id: n.id, title: n.title, done: n.completed_at !== null })) });
+  beforeEach(() => {
+    state.blocks = [session(t.loose, t.big)];
+  });
+
+  it('puts its tasks in Today at its hour, and is on the hours as one block of work', () => {
+    mount();
+    expect(titles().slice(0, 2)).toEqual(['Pick a colour', 'Write the chapter']);
+    expect(screen.getByTestId(`day-when-${t.big.id}`).textContent).toMatch(/^12:00/);
+    expect(screen.getByTestId(`day-left-${t.big.id}`).textContent).toBe('11h 40m'); // its own estimate, not the session's length
+    const hour = screen.getByTestId('hour-b-focus');
+    expect(hour.className).toContain('px-dy-hb--focus');
+    expect(hour.textContent).toBe('Focus time2 tasks');
+    // 10:42 to 18:30 is 468: the session's 120 and the 25 of what is due, not the chapter's 700
+    expect(screen.getByTestId('day-spare').textContent).toMatch(/^5h 23mto spare/);
+    expect(screen.getByTestId('day-next').textContent).toMatch(/^Next at 12:00.*Pick a colour/);
+  });
+
+  it('pointed at, lights its tasks', () => {
+    mount();
+    fireEvent.pointerOver(screen.getByTestId('hour-b-focus'));
+    const lit = [t.loose, t.big, t.due].map((n) => screen.getByTestId(`myday-row-${n.id}`).hasAttribute('data-lit'));
+    expect(lit).toEqual([true, true, false]);
+  });
+
+  it('pressed, opens its tasks: finish, take out, add', async () => {
+    mount();
+    press('hour-b-focus');
+    const pop = within(screen.getByTestId('day-session'));
+    expect(pop.getByTestId('focus-count').textContent).toContain('2 of 5');
+    press(`focus-check-${t.loose.id}`);
+    await settle();
+    expect(commands.checkOff).toHaveBeenCalledWith(t.loose.id, undefined);
+    press(`focus-remove-${t.big.id}`);
+    expect(commands.updateBlock).toHaveBeenLastCalledWith({ id: 'b-focus', focusTasks: [t.loose.id] });
+    fireEvent.click(pop.getByTestId('focus-add'));
+    press(`focus-add-opt-${t.due.id}`);
+    expect(commands.updateBlock).toHaveBeenLastCalledWith({ id: 'b-focus', focusTasks: [t.loose.id, t.big.id, t.due.id] });
+  });
+
+  it('Tomorrow takes a task out of it, and Undo puts it back in its place', async () => {
+    const view = mount();
+    press(`day-tomorrow-${t.loose.id}`);
+    await settle();
+    expect(commands.updateBlock).toHaveBeenLastCalledWith({ id: 'b-focus', focusTasks: [t.big.id] });
+    expect(commands.deleteBlock).toBeUndefined();
+    // meanwhile another joined it: that one stays, and this one is first again
+    state.blocks = [session(t.big, t.due)];
+    view.rerender(createElement(MyDay, { ctx: { userId: 'u', deviceId: 'd' }, onNavigate: navigate }));
+    press('day-undo');
+    await settle();
+    expect(commands.updateBlock).toHaveBeenLastCalledWith({ id: 'b-focus', focusTasks: [t.loose.id, t.big.id, t.due.id] });
+  });
+
+  it('a time of its own takes it out of it; Any time does too, and leaves it today', async () => {
+    mount();
+    press(`title-${t.loose.id}`);
+    press(`day-time-${t.loose.id}`);
+    press(`day-time-${15 * 60}`);
+    await settle();
+    expect(commands.createBlock).toHaveBeenCalledWith({ taskId: t.loose.id, startsAt: '2026-12-21T20:00:00.000Z', endsAt: '2026-12-21T20:45:00.000Z' });
+    expect(commands.updateBlock).toHaveBeenLastCalledWith({ id: 'b-focus', focusTasks: [t.big.id] });
+    expect(commands.moveBlock).toBeUndefined(); // the session stays where it is
+    press(`day-time-${t.loose.id}`);
+    press('day-time-any');
+    await settle();
+    expect(commands.setNodeAttributes).toHaveBeenCalledWith(t.loose.id, { my_day: TODAY });
+  });
+
+  it('all done, its time is free again', () => {
+    state.available = state.available.filter((x) => ![t.loose.id, t.big.id].includes((x as MyDayItem).task.id));
+    state.blocks = [session({ ...t.loose, completed_at: NOW }, { ...t.big, completed_at: NOW })];
+    mount();
+    expect(screen.queryByTestId('hour-b-focus')).toBeNull();
+    expect(screen.getByTestId('day-gap-468')).toBeTruthy();
   });
 });

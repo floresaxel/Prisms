@@ -41,7 +41,7 @@ export function questionsOf({ all, today, suggested, sessions, titleOf }: {
       return title === null ? [] : [{ kind: 'suggested', key: `suggested:${s.span.id}`, title, span: s.span }];
     }),
     // one with an hour of its own today is already answered
-    ...[...all.values()].filter((t) => t.late > 0 && t.span === null).sort((a, b) => b.late - a.late).map<Question>((t) => ({ kind: 'late', key: `late:${t.id}`, title: t.task.title, t })),
+    ...[...all.values()].filter((t) => t.late > 0 && t.slot === null).sort((a, b) => b.late - a.late).map<Question>((t) => ({ kind: 'late', key: `late:${t.id}`, title: t.task.title, t })),
     ...today.filter((t) => t.capture).map<Question>((t) => ({ kind: 'project', key: `project:${t.id}`, title: t.task.title, t })),
     ...sessions.map<Question>((s) => ({ kind: 'session', key: `session:${s.itemId}`, title: s.title, why: s.why, itemId: s.itemId })),
   ];

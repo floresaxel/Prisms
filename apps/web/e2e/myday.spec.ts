@@ -204,6 +204,61 @@ test('the hours: a task is dragged onto them, moved, and taken off; what fits is
   await expect(row(page, ids.b)).toHaveCount(0);
 });
 
+test('focus time: its tasks are today’s, worked through from the hours, and leave it for tomorrow or an hour of their own', async ({ page }) => {
+  await register(page, 'focus');
+  const block = randomUUID();
+  const ids = await seed(
+    page,
+    { outline: ['Write the outline', 30], figures: ['Fix the figures', 45], refs: ['Check the references', 15], other: ['Something else', 600] },
+    (id) => [cmd('block.create', { id: block, block_kind: 'timeblock', title: 'Focus time', focus_tasks: [id.refs, id.outline, id.figures], starts_at: inMin(60), ends_at: inMin(180) })],
+  );
+  const hour = page.getByTestId(`hour-${block}`);
+  await expect(hour).toContainText('3 tasks', { timeout: 30_000 });
+
+  // in the day as they were pooled, at the session's hour; its time is work to do, counted once
+  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 3');
+  await expect(titles(page)).toHaveText(['Check the references', 'Write the outline', 'Fix the figures']);
+  await expect(page.getByTestId('day-next')).toContainText('Check the references');
+  await expect(page.getByTestId('day-spare').locator('b')).toHaveAttribute('title', /^2h to do/);
+
+  // Tomorrow takes one out; Undo puts it back where it was
+  await row(page, ids.outline).hover();
+  await page.getByTestId(`day-tomorrow-${ids.outline}`).click();
+  await expect(hour).toContainText('2 tasks');
+  await expect(row(page, ids.outline)).toHaveCount(0);
+  await page.getByTestId('day-undo').click();
+  await expect(hour).toContainText('3 tasks');
+  await expect(titles(page)).toHaveText(['Check the references', 'Write the outline', 'Fix the figures']);
+
+  // pressed on the hours, it opens; what is checked there is done
+  await hour.click();
+  const pop = page.getByTestId('day-session');
+  await expect(pop).toBeVisible();
+  await pop.getByTestId(`focus-check-${ids.refs}`).click();
+  await expect(hour).toContainText('1 of 3 done');
+  await expect(row(page, ids.refs)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
+
+  // dragged to another hour, a task gets a block of its own and leaves the session
+  const box = (await page.getByTestId('day-hours').boundingBox())!;
+  const from = (await page.getByTestId(`title-${ids.figures}`).boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7, { steps: 8 });
+  await page.mouse.up();
+  await expect(hour).toContainText('1 of 2 done');
+  await expect(page.locator(`.px-dy-hb--task[data-day-task="${ids.figures}"]`)).toHaveCount(1);
+
+  // the last one done, its time is free again; and all of it is still so after a reload
+  await page.getByTestId(`check-${ids.outline}`).click();
+  await expect(hour).toHaveCount(0);
+  await synced(page);
+  await page.reload();
+  await expect(titles(page)).toHaveText(['Fix the figures'], { timeout: 30_000 });
+  await expect(hour).toHaveCount(0);
+});
+
 test('to decide: a suggested time is kept, a late task moved, a capture given a project, one at a time', async ({ page }) => {
   await register(page, 'ask');
   const sql = postgres(DB_URL, { max: 1 });

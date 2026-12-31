@@ -10,10 +10,12 @@ import {
   dayClock,
   dayFit,
   fitsIn,
+  focusOf,
   gapsOf,
   hoursRange,
   hourText,
   isDayListKey,
+  isOpenSession,
   isPinnedToday,
   isTodays,
   layLanes,
@@ -27,6 +29,8 @@ import {
   rowsOf,
   runningNeeds,
   sessionDay,
+  sessionNeeds,
+  slotOf,
   snapDrop,
   spanNow,
   STACK_W,
@@ -35,6 +39,7 @@ import {
   usualStop,
   withDayPin,
   wouldFit,
+  type DaySession,
   type DaySpan,
   type DayTask,
   type HourItem,
@@ -48,7 +53,7 @@ const node = (id: string, extra: Partial<Node> = {}): Node => ({ ...ids.t2, id, 
 const span = (from: number, to: number, extra: Partial<DaySpan> = {}): DaySpan => ({ id: `s${from}`, from, to, anchored: false, block: {} as AgendaBlock, ...extra });
 
 /** An open task as the page has it. `spans` make it today's, as the Agenda does. */
-function day(id: string, { task = {}, spans = [], now = 600, ...rest }: Partial<Omit<DayTask, 'task' | 'spans'>> & { task?: Partial<Node>; spans?: DaySpan[]; now?: number } = {}): DayTask {
+function day(id: string, { task = {}, spans = [], focus = null, now = 600, ...rest }: Partial<Omit<DayTask, 'task' | 'spans'>> & { task?: Partial<Node>; spans?: DaySpan[]; now?: number } = {}): DayTask {
   const n = node(id, task);
   return {
     id,
@@ -64,7 +69,9 @@ function day(id: string, { task = {}, spans = [], now = 600, ...rest }: Partial<
     spans,
     span: spanNow(spans, now),
     allDay: null,
-    today: isTodays(n, TODAY, spans.length > 0),
+    focus,
+    slot: slotOf(spans, focus, now),
+    today: isTodays(n, TODAY, spans.length > 0 || focus !== null),
     late: 0,
     pinned: isPinnedToday(n),
     ...rest,
@@ -319,5 +326,69 @@ describe('when a session was', () => {
     expect(sessionDay(at('2026-12-20T23:10:00Z'), clock, 4)).toBe('Sunday evening');
     expect(sessionDay(at('2026-12-19T14:00:00Z'), clock, 4)).toBe('Saturday morning');
     expect(sessionDay(at('2026-12-21T15:00:00Z'), clock, 4)).toBe('today');
+  });
+});
+
+describe('focus time', () => {
+  const HOUR = 3_600_000;
+  const NOON = Date.parse('2026-12-21T17:00:00.000Z'); // 12:00 in New York
+  const pool = (...tasks: string[]) => tasks.map((x) => ({ id: x.replace('!', ''), title: x, done: x.endsWith('!') }));
+  const session = (from: number, to: number, tasks: string[], id = `f${from}`): DaySession => ({ block: { id, title: 'Focus time' } as AgendaBlock, span: span(from, to, { id }), tasks: pool(...tasks) });
+  const pooled = (id: string, s: DaySession, task: Partial<Node> = {}, spans: DaySpan[] = []) => day(id, { task, spans, focus: focusOf([s], id, 600) });
+
+  it('is work, not taken time', () => {
+    const clock = dayClock(TODAY, NY, 4);
+    const at = (id: string, extra: object) => ({ id, taskId: null, title: id, blockKind: 'timeblock', status: 'committed', superseded: false, allDay: false, startsAt: NOON, endsAt: NOON + HOUR, ...extra }) as unknown as AgendaBlock;
+    const blocks = [
+      at('later', { focusTasks: pool('b'), startsAt: NOON + 2 * HOUR, endsAt: NOON + 3 * HOUR }),
+      at('call', {}),
+      at('focus', { focusTasks: pool('a', 'b') }),
+      at('all day', { focusTasks: pool('c'), allDay: true, startsAt: NOON - 12 * HOUR, endsAt: NOON + 12 * HOUR }),
+      at('tomorrow', { focusTasks: pool('d'), startsAt: NOON + 24 * HOUR, endsAt: NOON + 25 * HOUR }),
+    ];
+    const today = todayBlocks(blocks, clock, 4, 600);
+    expect(today.taken.map((x) => x.id)).toEqual(['call']);
+    expect(today.focus.map((s) => [s.block.id, s.span?.from])).toEqual([['focus', 720], ['later', 840], ['all day', undefined]]);
+    // of two sessions the one that counts is on now or next, else the last
+    expect(focusOf(today.focus, 'b', 700)!.session.block.id).toBe('focus');
+    expect(focusOf(today.focus, 'b', 790)!.session.block.id).toBe('later');
+    expect(focusOf(today.focus, 'b', 1000)!.session.block.id).toBe('later');
+    expect(focusOf(today.focus, 'c', 700)!.session.span).toBeNull();
+    expect(focusOf(today.focus, 'x', 700)).toBeNull();
+  });
+
+  it('puts its tasks in the day at its hour, as they were pooled, and starts with the first', () => {
+    const s = session(660, 780, ['z', 'a', 'm']);
+    const rows = [pooled('a', s, { due_date: TODAY }), pooled('m', s), pooled('z', s), day('early', { spans: [span(630, 645)] }), day('same', { spans: [span(660, 690)] }), day('loose', { task: { due_date: TODAY } })].sort(byTheDay);
+    expect(names(rows)).toEqual(['early', 'same', 'z', 'a', 'm', 'loose']);
+    expect(rows.every((t) => t.today)).toBe(true);
+    expect(nextUp(rows, 700)!.id).toBe('z'); // 'same' and 'early' are over
+  });
+
+  it('counts its stretch once, whatever its tasks are estimated at', () => {
+    const s = session(660, 780, ['a', 'b']);
+    const a = pooled('a', s, { estimate_minutes: 90 });
+    const b = pooled('b', s);
+    expect([needsOf(a, 600), needsOf(b, 600), sessionNeeds(s, [], 600)]).toEqual([0, 0, 120]);
+    expect(sessionNeeds(s, [], 720)).toBe(60); // it is on now
+    // gone by, what was not done still takes its time
+    expect([needsOf(a, 800), sessionNeeds(s, [], 800)]).toEqual([90, 0]);
+    // one with an hour of its own takes that besides
+    expect(needsOf(pooled('a', s, {}, [span(900, 930)]), 600)).toBe(30);
+    // moving one to tomorrow frees nothing, so none is offered for it
+    expect(pushOut([a, b], 30, 600)).toBeNull();
+  });
+
+  it('gives its time back once all is done, and lets what runs count for itself', () => {
+    const open = session(660, 780, ['a', 'b']);
+    const a = pooled('a', open, { estimate_minutes: 30 });
+    expect(runningNeeds(a, 700)).toBe(30);
+    expect(sessionNeeds(open, [a], 700)).toBe(50); // 80 left, 30 of it running
+    expect(runningNeeds(pooled('b', open), 700)).toBe(80); // no estimate: the rest of the session
+    expect(isOpenSession(session(660, 780, ['a!', 'b!']), [])).toBe(false);
+    expect(sessionNeeds(session(660, 780, ['a!', 'b!']), [], 600)).toBe(0);
+    expect(sessionNeeds(session(660, 780, ['a', 'b!']), [a], 600)).toBe(0);
+    // nothing pooled yet: the time is still set aside
+    expect(sessionNeeds(session(660, 780, []), [], 600)).toBe(120);
   });
 });
