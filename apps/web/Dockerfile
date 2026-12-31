@@ -21,6 +21,8 @@ RUN pnpm --filter @prisms/web build
 # cannot be end-to-end tested here. Tracked in the playbook. docker-compose.prod.yml
 # leaves that master the four capabilities it uses, of the usual fourteen (V-22).
 FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+# Alpine's own fixes reach its packages before they reach a new nginx image.
+RUN apk upgrade --no-cache
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY infra/nginx/headers.conf /etc/nginx/prisms/headers.conf
 COPY infra/nginx/web.conf /etc/nginx/conf.d/default.conf
