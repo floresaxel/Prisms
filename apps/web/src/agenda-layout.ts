@@ -11,6 +11,7 @@
  *    so days are dropped rather than squeezed — that is what keeps the page from
  *    ever scrolling sideways.
  */
+import { poolLines } from './focus-session';
 
 /** Narrower than this and the day rail moves BELOW the calendar. */
 export const STACK_W = 900;
@@ -150,4 +151,14 @@ export function itemTextFit(height: number, lines: number, actions: boolean): It
   const full = ITEM_CHROME_PX + lines * ITEM_LINE_PX + (actions ? ITEM_ACTIONS_PX : 0) + Math.max(0, rows - 1) * ITEM_GAP_PX;
   if (height >= full) return 'full';
   return height >= ITEM_BORDER_PX + ITEM_SMALL_LINE_PX ? 'compact' : 'none';
+}
+
+/**
+ * How much of a focus session's pool fits in a block `height` px tall, a line a
+ * task under its title and its time: `shown` names, then a line for the `more`
+ * there are. Both 0 when there is no room for a line at all.
+ */
+export function focusLines(height: number, count: number): { shown: number; more: number } {
+  const room = Math.floor((height - ITEM_CHROME_PX - 2 * ITEM_LINE_PX - ITEM_GAP_PX) / (ITEM_LINE_PX + ITEM_GAP_PX));
+  return poolLines(room, count);
 }

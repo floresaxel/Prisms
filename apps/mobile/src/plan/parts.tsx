@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { addDays, type Node } from '@prisms/core';
 import { useAgenda, useHabitHistory, useHabits, useLoggedTimeByDay, visionColorOf, visionHex } from '@prisms/ui';
 import { weekStartOf } from '@prisms/ui/model/agenda-days';
+import { stillFor } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { completionLabel } from '@prisms/ui/model/project-mark';
 import { standingText, type ProjectOverview } from '@prisms/ui/model/projects-model';
@@ -70,12 +71,16 @@ export function useWeek(): Week {
     let planned = 0;
     const end = addDays(from, 7);
     for (const b of blocks) {
-      if (b.taskId === null || b.status !== 'committed' || b.superseded || b.allDay || b.endsAt <= now || dateOf(b.startsAt, tz) >= end) continue;
+      const ids = stillFor(b);
+      if (ids.length === 0 || b.status !== 'committed' || b.superseded || b.allDay || b.endsAt <= now || dateOf(b.startsAt, tz) >= end) continue;
       const minutes = (b.endsAt - Math.max(now, b.startsAt)) / 60_000;
       planned += minutes;
-      const task = tree.byId.get(b.taskId);
-      const vision = task?.habit_id ? visionOfHabit.get(task.habit_id) : visionOfNode(tree, b.taskId)?.id;
-      if (vision) at(vision).planned += minutes;
+      // focus time is shared alike by the tasks left in it
+      for (const id of ids) {
+        const task = tree.byId.get(id);
+        const vision = task?.habit_id ? visionOfHabit.get(task.habit_id) : visionOfNode(tree, id)?.id;
+        if (vision) at(vision).planned += minutes / ids.length;
+      }
     }
     return { logged: hours.total, planned, byVision: by };
   }, [between, habits, blocks, tree, from, today, now, tz]);

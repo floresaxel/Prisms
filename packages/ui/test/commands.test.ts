@@ -224,6 +224,25 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
     await api.updateBlock({ id, note: 'x' });
     expect(commands[2]!.payload).not.toHaveProperty('color');
   });
+  it('createBlock / updateBlock carry a focus session\'s tasks (JSON in the overlay); a task\'s own block drops them', async () => {
+    const { store, commands, effects } = captureStore();
+    const api = createCommands(store, ctx, deps());
+    const span = { startsAt: '2026-06-28T14:00:00.000Z', endsAt: '2026-06-28T16:00:00.000Z' };
+    const id = await api.createBlock({ taskId: null, blockKind: 'timeblock', title: 'Focus time', ...span, focusTasks: [TASK] });
+    expect(commands[0]).toMatchObject({ name: 'block.create', payload: { id, title: 'Focus time', focus_tasks: [TASK] } });
+    expect(effects[0]).toMatchObject({ op: 'insert', fields: expect.objectContaining({ focus_tasks: JSON.stringify([TASK]) }) });
+    await api.updateBlock({ id, focusTasks: [] });
+    expect(commands[1]!.payload).toEqual({ id, focus_tasks: [] });
+    expect(effects[1]).toMatchObject({ op: 'update', fields: { focus_tasks: '[]' } });
+    await api.updateBlock({ id, note: 'x' });
+    expect(commands[2]!.payload).not.toHaveProperty('focus_tasks');
+    expect(effects[2]!.fields).not.toHaveProperty('focus_tasks');
+    await api.updateBlock({ id, blockKind: 'task', taskId: TASK });
+    expect(effects[3]).toMatchObject({ fields: { block_kind: 'task', task_id: TASK, focus_tasks: null } });
+    // an ordinary timeblock says nothing of one
+    await api.createBlock({ taskId: null, title: 'Lunch', ...span });
+    expect(commands[4]!.payload).not.toHaveProperty('focus_tasks');
+  });
   it('createBlock / moveBlock carry all_day to the server and the overlay (0/1); a plain move leaves it alone', async () => {
     const { store, commands, effects } = captureStore();
     const api = createCommands(store, ctx, deps());

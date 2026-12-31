@@ -6,12 +6,14 @@ import { useMemo, useRef, type ReactElement } from 'react';
 
 import { ancestorsOf, taskStatus, type FactContext, type Node } from '@prisms/core';
 import { useAgenda, type AgendaBlock, type PrismsCommands } from '@prisms/ui';
+import { isFocus, nextBlockOf } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { isUniversallyPinned, withUniversalPin } from '@prisms/ui/model/myday-lists';
 import { tr } from '@prisms/ui/model/terms';
 
 import { useCmd } from '../lib/app';
 import { useTimers, type TimersApi } from '../timers/timers';
+import { openBlock } from '../today/block';
 import { openSchedule } from '../today/schedule';
 import type { IconName } from '../ui/icon';
 import { openSheet, showToast } from '../ui/overlay';
@@ -29,9 +31,6 @@ export interface TaskActions {
   more: (task: Node) => void;
 }
 
-/** The task's next block on the agenda (the one it is in now counts). */
-export const nextBlockOf = (blocks: readonly AgendaBlock[], id: string, now: number): AgendaBlock | undefined =>
-  blocks.filter((b) => b.taskId === id && b.status === 'committed' && !b.superseded && b.endsAt > now).sort((a, b) => a.startsAt - b.startsAt)[0];
 
 /** Stable handlers for every row of a list. */
 export function useTaskActions(): TaskActions {
@@ -78,10 +77,12 @@ export function openTaskMenu({ commands, facts, today, task, next }: { commands:
   const done = task.completed_at !== null;
   const isTask = task.node_type === 'task';
   const pinned = isUniversallyPinned(task);
+  /** Its time is a focus session's: that is opened, not moved for one task. */
+  const pooled = next !== undefined && isFocus(next);
   const options: Choice<string>[] = [
     { value: 'pin', label: pinned ? 'Unpin' : 'Pin to the top of every list', icon: 'pinned' },
     ...(!done ? [{ value: 'due', label: task.due_date ? 'Change the due date' : 'Give it a due date', icon: 'cal' as IconName }] : []),
-    ...(isTask && !done ? [{ value: 'schedule', label: next ? 'Move it on the agenda' : 'Put it on the agenda', icon: 'clock' as IconName }] : []),
+    ...(isTask && !done ? [{ value: 'schedule', label: pooled ? 'Open its focus time' : next ? 'Move it on the agenda' : 'Put it on the agenda', icon: 'clock' as IconName }] : []),
     ...(task.habit_id === null && !done ? [{ value: 'project', label: isTask ? tr('Move to another project') : tr('Give it a project'), icon: 'layers' as IconName }] : []),
     { value: 'delete', label: 'Delete', icon: 'trash', danger: true },
   ];
@@ -91,6 +92,7 @@ export function openTaskMenu({ commands, facts, today, task, next }: { commands:
     onPick: (what) => {
       if (what === 'pin') void attempt(() => commands.setNodeAttributes(task.id, withUniversalPin(live(), !pinned)));
       else if (what === 'due') openSheet((p) => <DateSheet {...p} title="Due" value={task.due_date} today={today} none="No date" onPick={(d) => void attempt(() => commands.setDates(task.id, { dueDate: d }))} />);
+      else if (what === 'schedule' && pooled) openBlock(next.id);
       else if (what === 'schedule') openSchedule({ task, block: next });
       else if (what === 'project') moveToProject(commands, facts, task);
       else deleteTask(commands, task);

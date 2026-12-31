@@ -17,6 +17,7 @@ import { ChipStrip } from '../ui/strip';
 import { Txt } from '../ui/text';
 import { blockHex, useAgendaDays, type AgendaDays } from './agenda-data';
 import { openBlock } from './block';
+import { openFocus } from './focus';
 import { openSlot } from './slot';
 import { Timeline } from './timeline';
 import { WeekHead } from './week';
@@ -62,6 +63,7 @@ function Summary({ days, day }: { days: AgendaDays; day: string }) {
         <Txt v="small" color={over > 0 && !load.off ? C.red : C.dim} style={s.grow} numberOfLines={1} testID="agenda-load">
           {said}
         </Txt>
+        <Chip label="Focus" icon="target" onPress={() => openFocus({ date: day })} testID="agenda-focus" />
         <Chip label={waiting > 0 ? `To plan ${waiting}` : 'Plan something'} icon="inbox" onPress={() => openSlot({ date: day })} testID="agenda-todo" />
       </View>
       {allDay.length > 0 && (

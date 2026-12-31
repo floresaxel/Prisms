@@ -20,6 +20,7 @@ import {
   type AgendaBlock,
 } from '@prisms/ui';
 import { useClockFormatPref } from '@prisms/ui/model/clock-format';
+import { focusCount, isFocus, stillFor, tasksOf } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isPinnedIn, isUniversallyPinned, MYDAY_LIST_KEYS, pinnedFirst, pinnedNodesFirst, type MyDayListKey } from '@prisms/ui/model/myday-lists';
 import { projectCompletion } from '@prisms/ui/model/project-mark';
@@ -89,8 +90,9 @@ export function MyDayPage() {
     const day = dateOf(now, tz);
     const out = new Map<string, string>();
     for (const b of [...blocks].sort((a, b) => a.startsAt - b.startsAt)) {
-      if (b.taskId === null || b.status !== 'committed' || b.superseded || b.endsAt <= now || !(b.allDay ? allDayDates(b.startsAt, b.endsAt, tz).includes(day) : dateOf(b.startsAt, tz) === day) || out.has(b.taskId)) continue;
-      out.set(b.taskId, b.allDay ? 'today' : shortClock(b.startsAt, tz, format));
+      if (b.status !== 'committed' || b.superseded || b.endsAt <= now || !(b.allDay ? allDayDates(b.startsAt, b.endsAt, tz).includes(day) : dateOf(b.startsAt, tz) === day)) continue;
+      // (a task pooled in focus time is on at its hour)
+      for (const id of tasksOf(b)) if (!out.has(id)) out.set(id, b.allDay ? 'today' : shortClock(b.startsAt, tz, format));
     }
     return out;
   }, [blocks, now, tz, format]);
@@ -172,7 +174,7 @@ function Next() {
   const planned = blocks.filter((b) => b.status === 'committed' && !b.superseded && !b.allDay && b.blockKind !== 'break' && dateOf(b.startsAt, tz) === day);
   const next: AgendaBlock | undefined = planned
     .filter((b) => b.endsAt > now)
-    .filter((b) => b.taskId === null || (tree.byId.get(b.taskId)?.completed_at ?? null) === null)
+    .filter((b) => (isFocus(b) ? b.focusTasks.length === 0 || stillFor(b).length > 0 : b.taskId === null || (tree.byId.get(b.taskId)?.completed_at ?? null) === null))
     .sort((a, b) => a.startsAt - b.startsAt)[0];
   if (!next) {
     return (
@@ -186,11 +188,16 @@ function Next() {
       </Press>
     );
   }
-  const task = next.taskId === null ? null : (tree.byId.get(next.taskId) ?? null);
+  // focus time goes on with the task being clocked, else with the first still to do
+  const pool = isFocus(next) ? next.focusTasks : null;
+  const left = stillFor(next);
+  const lead = pool ? (left.find((id) => runningIds.has(id)) ?? left.find((id) => tree.byId.get(id)?.node_type === 'task')) : next.taskId;
+  const task = lead == null ? null : (tree.byId.get(lead) ?? null);
   const on = next.startsAt <= now;
   const wait = Math.round((next.startsAt - now) / 60_000);
   const running = task !== null && runningIds.has(task.id);
   const hex = task ? taskHex(tree, task) : NO_VISION;
+  const home = task === null ? '' : pool ? task.title : homeOf(tree, task);
   const project = task?.parent_id ?? null;
   return (
     <View style={s.next} testID="day-next">
@@ -202,11 +209,17 @@ function Next() {
         <Txt v="h2" numberOfLines={2}>
           {next.title}
         </Txt>
-        {task && homeOf(tree, task) !== '' && (
+        {pool && (
+          <View style={s.home}>
+            <Ic name="target" size={14} color={C.accent} weight={2} />
+            <Txt v="small">{tr(focusCount(pool))}</Txt>
+          </View>
+        )}
+        {home !== '' && (
           <View style={s.home}>
             {project !== null && <ProjectMark hex={hex} percent={projectCompletion(tree, steps, project)} size={13} />}
             <Txt v="small" numberOfLines={1} style={s.shrink}>
-              {homeOf(tree, task)}
+              {pool && !running ? `First: ${home}` : home}
             </Txt>
           </View>
         )}
@@ -214,7 +227,7 @@ function Next() {
       {task && (
         <PlayBtn
           running={running}
-          label={running ? 'Stop the timer' : `Start ${next.title}`}
+          label={running ? 'Stop the timer' : `Start ${pool ? task.title : next.title}`}
           onPress={() => (running ? clockOut(timers.filter((t) => t.entry.task_id === task.id)) : requestClockIn(task.id))}
           testID="day-next-start"
         />

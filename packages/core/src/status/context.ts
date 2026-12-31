@@ -19,7 +19,7 @@ import type {
 import type { IsoDate, Uuid } from '../domain/primitives';
 import { buildTreeIndex, findAncestor, getNode, type TreeIndex } from '../graph/tree';
 import { buildEdgeIndex, type EdgeIndex } from '../graph/dag';
-import type { Edge } from '../domain/entities';
+import { blockTaskIds, type Edge } from '../domain/entities';
 import { bucketDate } from '../time/bucket';
 import { isoToEpochMillis, type Instant } from '../time/instant';
 
@@ -97,10 +97,12 @@ export function buildFactContext(rows: FactRows): FactContext {
   // (the last of a task's blocks to end answers for all of them)
   const lastCommittedEndMs = new Map<Uuid, number>();
   for (const block of live(rows.schedule_blocks)) {
-    if (block.status !== 'committed' || block.task_id === null) continue;
+    if (block.status !== 'committed') continue;
     const ends = isoToEpochMillis(block.ends_at);
-    const last = lastCommittedEndMs.get(block.task_id);
-    if (last === undefined || ends > last) lastCommittedEndMs.set(block.task_id, ends);
+    for (const taskId of blockTaskIds(block)) {
+      const last = lastCommittedEndMs.get(taskId);
+      if (last === undefined || ends > last) lastCommittedEndMs.set(taskId, ends);
+    }
   }
 
   const sprints = live(rows.sprints);

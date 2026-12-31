@@ -6,7 +6,8 @@
  * Clock out), and the pill's button stops all of them (each gets its focus
  * review — `TimersProvider`). Clicking the task — the pill's own when one timer
  * runs, a row of the menu when several — opens that task's details card.
- * My Day shows every running timer as its own card.
+ * My Day shows the running timers itself, large, so the pill is `away` there: it leaves as
+ * you arrive and comes back as you go on to another screen.
  *
  * On a break the SAME pill becomes the break pill: "On break", the time left
  * (negative once it has run over) and Resume.
@@ -23,9 +24,8 @@
  *    new, while the width and colour do their move.
  * All of it is off under `prefers-reduced-motion` (no waiting, no ghost).
  *
- * The pulsing mark and the counter are the same as My Day's run card: the same
- * `RunMark` (same ring and phase, scaled to 14px in the 42px topbar) and the
- * shared `useSecondClock`, so both surfaces beat and tick together.
+ * The counter reads the shared `useSecondClock`, so every running clock in the app
+ * ticks together.
  *
  * Load-bearing testids preserved from Worklist: running-timer, timer-elapsed,
  * timer-clock-out (the review's testids now live in Timers.tsx); the break's:
@@ -109,12 +109,12 @@ function usePresence(active: boolean, exitMs: number, leaveDelayMs: number): { m
   return { mounted, shown };
 }
 
-export function GlobalTimer() {
+export function GlobalTimer({ away = false }: { away?: boolean }) {
   const [ticking, setTicking] = useState(false);
   const now = useSecondClock(ticking);
   const { timers } = useRunningTimers(now);
   const { clockOut, activeBreak, resumeFromBreak } = useTimers();
-  const shouldTick = timers.length > 0 || activeBreak !== null;
+  const shouldTick = !away && (timers.length > 0 || activeBreak !== null);
   useEffect(() => {
     setTicking(shouldTick);
   }, [shouldTick]);
@@ -131,7 +131,9 @@ export function GlobalTimer() {
   const others = timers.length - 1;
 
   // What the pill shows right now: a running timer, else the break, else nothing.
-  const view: PillView | null = lead
+  const view: PillView | null = away
+    ? null
+    : lead
     ? { kind: 'run', timers, lead, others }
     : activeBreak
       ? { kind: 'break', brk: activeBreak, left: breakRemainingMs(activeBreak, now) }

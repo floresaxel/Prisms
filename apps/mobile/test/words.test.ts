@@ -55,6 +55,13 @@ describe('reminders', () => {
   it('open the agenda for a block that is no task', () => {
     expect(remindersFor(facts({ blocks: [block('a', 30, { taskId: null })], leadMinutes: 0 }))[0]).toMatchObject({ url: 'prisms://agenda', body: 'Now · 9:30 – 10:30am' });
   });
+  it('say what focus time is for, and leave it once all of that is done', () => {
+    const pool = (...done: boolean[]) => done.map((d, i) => ({ id: `t${i}`, title: `Part ${i + 1}`, done: d }));
+    const focus = (focusTasks: object[]) => block('f', 30, { taskId: null, blockKind: 'timeblock', title: 'Focus time', focusTasks });
+    expect(remindersFor(facts({ blocks: [focus(pool(true, false, false))] }))[0]).toMatchObject({ title: 'Focus time', body: 'In 5 min · 9:30 – 10:30am · Part 2, Part 3', url: 'prisms://agenda' });
+    expect(remindersFor(facts({ blocks: [focus([])] }))[0]!.body).toBe('In 5 min · 9:30 – 10:30am');
+    expect(remindersFor(facts({ blocks: [focus(pool(true, true))] }))).toEqual([]);
+  });
   it('say in the evening which habits are open', () => {
     const list = remindersFor(facts({ habits: ['Stretch', 'Read'] }));
     expect(list).toHaveLength(1);

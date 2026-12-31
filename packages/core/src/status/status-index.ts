@@ -27,7 +27,7 @@
  * M11/M12); fact effects drive `apply`.
  */
 import type { BlockerRule, Edge, ExternalFact, Node, ScheduleBlock, Sprint, SprintMembership, TimeEntry } from '../domain/entities';
-import { SYNC_ROW_DEFAULTS } from '../domain/entities';
+import { blockTaskIds, readFocusTasks, SYNC_ROW_DEFAULTS } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
 import { compareSiblings, descendantsOf, findAncestor, type TreeIndex } from '../graph/tree';
 import { outgoingEdges, type EdgeIndex } from '../graph/dag';
@@ -379,10 +379,11 @@ export class StatusIndex {
   private addBlock(block: ScheduleBlock): void {
     this.factsRevision.n += 1; // booked work is part of a project's phase
     this.blocks.set(block.id, block);
-    if (block.status === 'committed' && block.task_id !== null) {
-      const ends = this.committedEndsByTask.get(block.task_id) ?? new Map<Uuid, number>();
+    if (block.status !== 'committed') return;
+    for (const taskId of blockTaskIds(block)) {
+      const ends = this.committedEndsByTask.get(taskId) ?? new Map<Uuid, number>();
       ends.set(block.id, isoToEpochMillis(block.ends_at));
-      this.committedEndsByTask.set(block.task_id, ends);
+      this.committedEndsByTask.set(taskId, ends);
     }
   }
 
@@ -391,9 +392,9 @@ export class StatusIndex {
     if (!block) return undefined;
     this.factsRevision.n += 1;
     this.blocks.delete(id);
-    if (block.task_id !== null) {
-      const ends = this.committedEndsByTask.get(block.task_id);
-      if (ends?.delete(id) && ends.size === 0) this.committedEndsByTask.delete(block.task_id);
+    for (const taskId of blockTaskIds(block)) {
+      const ends = this.committedEndsByTask.get(taskId);
+      if (ends?.delete(id) && ends.size === 0) this.committedEndsByTask.delete(taskId);
     }
     return block;
   }
@@ -761,6 +762,8 @@ export class StatusIndex {
     // trail the server's, so until then a just-made task could sort as older
     // than ones made a moment before it (newest-first lists put it last).
     if (f['created_at'] != null && f['created_at'] !== '') out['created_at'] = String(f['created_at']);
+    // … and its updated_at, which says when the task was last edited (Tasks › By recency)
+    if (f['updated_at'] != null && f['updated_at'] !== '') out['updated_at'] = String(f['updated_at']);
     // §7.8: propagate provenance/convergence columns present in the update
     // (e.g. a server re-stamp syncing down) — status ignores them, but
     // `freshView()` consumers (the "why?" affordance) read them off the node.
@@ -826,7 +829,7 @@ export class StatusIndex {
     };
     if (effect.op === 'delete' || effect.fields['deleted_at'] != null) {
       const removed = this.removeBlock(effect.row_id);
-      if (removed && removed.task_id !== null) markTask(removed.task_id);
+      if (removed) for (const taskId of blockTaskIds(removed)) markTask(taskId);
       return;
     }
     const existing = this.blocks.get(effect.row_id);
@@ -836,11 +839,10 @@ export class StatusIndex {
     }
     if (existing) this.removeBlock(effect.row_id);
     const block = { id: effect.row_id, ...(existing ?? {}), ...effect.fields } as unknown as ScheduleBlock;
+    // a local effect carries the pool as the store keeps it, JSON text
+    if ('focus_tasks' in effect.fields) block.focus_tasks = readFocusTasks(effect.fields['focus_tasks']);
     this.addBlock(block);
-    if (existing && existing.task_id !== null && existing.task_id !== block.task_id) {
-      markTask(existing.task_id);
-    }
-    if (block.task_id !== null) markTask(block.task_id);
+    for (const taskId of new Set([...(existing ? blockTaskIds(existing) : []), ...blockTaskIds(block)])) markTask(taskId);
   }
 
   private applyMembership(effect: StatusEffect, dirty: Set<Uuid>): void {

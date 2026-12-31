@@ -22,6 +22,7 @@ import {
   jsonObjectSchema,
   jsonValueSchema,
   uuidSchema,
+  type Uuid,
 } from './primitives';
 
 /**
@@ -177,6 +178,14 @@ export const BLOCK_KINDS = ['task', 'timeblock', 'break'] as const;
 export const blockKindSchema = z.enum(BLOCK_KINDS);
 export type BlockKind = z.infer<typeof blockKindSchema>;
 
+/** The most tasks one focus session holds: as many as can be clocked into at once (MAX_OPEN_TIMERS). */
+export const MAX_FOCUS_TASKS = 5;
+/** The tasks pooled in a focus session, in the order they were added; each once. */
+export const focusTasksSchema = z
+  .array(uuidSchema)
+  .max(MAX_FOCUS_TASKS)
+  .refine((ids) => new Set(ids).size === ids.length, 'a task is in a focus session once');
+
 export const scheduleBlockSchema = z.strictObject({
   ...baseRow,
   task_id: uuidSchema.nullable(),
@@ -200,6 +209,12 @@ export const scheduleBlockSchema = z.strictObject({
   all_day: z.boolean(),
   /** The colour picked for a timeblock on the Agenda: a vision palette id, null for none (0035). */
   color: z.string().nullable(),
+  /**
+   * Focus time (0042): a timeblock that holds up to MAX_FOCUS_TASKS tasks to work
+   * through in its one stretch. Null for every other block; an empty list is a
+   * focus session with nothing pooled yet.
+   */
+  focus_tasks: focusTasksSchema.nullable(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,
@@ -217,6 +232,28 @@ export const scheduleBlockSchema = z.strictObject({
   superseded_at: isoDateTimeSchema.nullable(),
 });
 export type ScheduleBlock = z.infer<typeof scheduleBlockSchema>;
+
+/** A stored pool of focus tasks (a list, or its JSON text): null when there is none, empty when it is damaged. */
+export function readFocusTasks(value: unknown): Uuid[] | null {
+  if (value === null || value === undefined) return null;
+  let list: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value) as unknown;
+    } catch {
+      return [];
+    }
+    if (list === null) return null;
+  }
+  return focusTasksSchema.safeParse(list).data ?? [];
+}
+
+const NO_TASKS: readonly Uuid[] = Object.freeze([]);
+/** The tasks a block gives time to: its own, or those pooled in a focus session. */
+export function blockTaskIds(block: { task_id: Uuid | null; block_kind?: BlockKind; focus_tasks?: readonly Uuid[] | null }): readonly Uuid[] {
+  if (block.task_id != null) return [block.task_id];
+  return (block.block_kind ?? 'timeblock') === 'timeblock' ? (block.focus_tasks ?? NO_TASKS) : NO_TASKS;
+}
 
 // --- TIME TRACKING (append-only facts) -------------------------------------------
 

@@ -24,7 +24,7 @@ import {
   withTaskDefaults,
 } from '../../src/attributes/project-defaults';
 import { normalizeProjectTags, readProjectDetails, sanitizeProjectUrl, withProjectDetails } from '../../src/attributes/project-details';
-import { readTaskDetails, withTaskDetails } from '../../src/attributes/task';
+import { pickedDayOf, readTaskDetails, withPickedDay, withTaskDetails } from '../../src/attributes/task';
 import { readTaskTemplate, taskTemplatesOf } from '../../src/attributes/task-templates';
 import { firstFreeVisionColor, formatHorizon, isHorizonAmount, PERSONAL_VISION_HEX, readVisionHorizon, VISION_COLORS, VISION_PALETTE, visionColorOf, visionHex } from '../../src/attributes/vision';
 import { buildTreeIndex } from '../../src/graph/tree';
@@ -203,5 +203,17 @@ describe('color and horizon of a vision', () => {
     for (const horizon of [undefined, null, 'soon', { unit: 'weeks', amount: 2 }, { unit: 'years', amount: '3' }, { unit: 'years', amount: 11 }]) expect(readVisionHorizon({ horizon })).toBeNull();
     expect(readVisionHorizon(undefined)).toBeNull();
     expect([0, 1, 10, 11, 1.5].map(isHorizonAmount)).toEqual([false, true, true, false, false]);
+  });
+});
+
+describe('the day a task is picked for on My Day', () => {
+  it('comes back as it was written, beside what else is in the bag, and leaves no key behind', () => {
+    const bag = withPickedDay({ location: 'Home', unknown: 1 }, '2026-12-21');
+    expect(bag).toEqual({ location: 'Home', unknown: 1, my_day: '2026-12-21' });
+    expect(pickedDayOf(bag)).toBe('2026-12-21');
+    expect(withPickedDay(bag, null)).toEqual({ location: 'Home', unknown: 1 });
+  });
+  it('reads as not picked when it is no date', () => {
+    for (const bag of [...NOT_A_BAG, {}, { my_day: true }, { my_day: 'today' }, { my_day: 20261221 }]) expect(pickedDayOf(bag)).toBeNull();
   });
 });

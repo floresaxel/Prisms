@@ -16,7 +16,10 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -93,12 +96,15 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
     },
   });
   expect(seed.ok()).toBeTruthy();
-  await expect(page.getByTestId(`clock-in-${ids.b}`)).toBeVisible({ timeout: 30_000 });
+  // (My Day shows the timer itself, so the top bar's is on every screen but that one)
+  await goto(page, 'byproject');
+  const clockIn = (id: string) => page.getByTestId(`task-row-${id}`).getByRole('button', { name: 'Clock in' });
+  await expect(page.getByTestId(`task-row-${ids.b}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.px-timer-pill')).toHaveCount(0);
 
   // ── appears: a tab growing DOWN out of the bar's top edge, fading up ──
   let done = sample(page, 700);
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await clockIn(ids.a).click();
   let s = (await done()).filter((x) => x.id);
   const full = Math.max(...s.map((x) => x.h));
   expect(between(s.map((x) => x.h), 0, full).length).toBeGreaterThanOrEqual(2); // grew through in-between heights
@@ -110,7 +116,7 @@ test('the topbar pill grows, changes colour, crossfades and shrinks — it never
   // longer window: TWO clicks (clock in, then "split") come before the pill can grow,
   // and a busy machine can spend most of 700 ms on them
   done = sample(page, 1500);
-  await page.getByTestId(`clock-in-${ids.b}`).click();
+  await clockIn(ids.b).click();
   await page.getByTestId('clockin-split').click();
   s = await done();
   const two = Math.max(...s.map((x) => x.w));
@@ -216,13 +222,12 @@ test('the timer tab’s text sits just above the bar’s centre line, and the Jo
     },
   });
   expect(seed.ok()).toBeTruthy();
-  await expect(page.getByTestId('running-timer')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('run-banner')).toBeVisible({ timeout: 30_000 });
 
   // Analytics: a page with a plain title row
   await goto(page, 'dashboard');
   await expect(page.locator('.px-topbar h1')).toHaveText('Analytics');
-  // For a moment after the page opens the tab is still where My Day had it, then it glides
-  // (260 ms at most): two readings in a row can agree on the OLD place. Wait until it has
+  // For a moment after the page opens the tab is still on its way in (260 ms at most): two readings in a row can agree on the OLD place. Wait until it has
   // stood still for longer than that takes.
   let other = await header(page);
   await expect

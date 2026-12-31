@@ -12,6 +12,7 @@ import { DEFAULT_DRAG_MINUTES, useActivityInbox, useAgenda, useMyDayAvailable, t
 import { dayBounds } from '@prisms/ui/model/agenda-days';
 import { buildAgendaLists, DEFAULT_AGENDA_LIST, emptyText, type AgendaListKey } from '@prisms/ui/model/agenda-lists';
 import { useClockFormatPref } from '@prisms/ui/model/clock-format';
+import { FOCUS_TITLE, MAX_FOCUS_TASKS } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { tr } from '@prisms/ui/model/terms';
 
@@ -29,6 +30,7 @@ import { DurationSheet } from '../ui/pickers';
 import { ChipStrip } from '../ui/strip';
 import { Input, Txt } from '../ui/text';
 import { allDaySpan } from './block';
+import { openFocus } from './focus';
 import { openSchedule } from './schedule';
 import { dateOf, shortClock } from './time';
 
@@ -154,6 +156,27 @@ function Body({ date, minute }: SlotSpec) {
               <>
                 {query !== '' && !exact && <Offer icon="plus" text={tr('New task')} name={query} onPress={() => void put({ newTask: query }, minutes, query)} testID="slot-new" />}
                 {query !== '' && <Offer icon="lock" text="Keep the time for" name={query} onPress={() => void put({ reason: query }, minutes, query)} testID="slot-keep" />}
+                {query === '' && (
+                  <Press
+                    style={s.row}
+                    onPress={() => {
+                      haptic.tick();
+                      close();
+                      openFocus({ date, minute });
+                    }}
+                    accessibilityLabel={FOCUS_TITLE}
+                    testID="slot-focus"
+                  >
+                    <View style={s.offer}>
+                      <Ic name="target" size={21} color={C.accent} weight={2} />
+                    </View>
+                    <View style={s.grow}>
+                      <Txt v="bodyMedium">{FOCUS_TITLE}</Txt>
+                      <Txt v="small">{tr(`One session for up to ${MAX_FOCUS_TASKS} tasks`)}</Txt>
+                    </View>
+                    <Ic name="chevr" size={16} color={C.faint} weight={2.2} />
+                  </Press>
+                )}
                 {query === '' && (
                   <View style={s.reasons}>
                     <Txt v="section">Or keep it for</Txt>

@@ -6,17 +6,19 @@ import { useAgenda, type Agenda, type AgendaBlock, type AgendaEntry } from '@pri
 import { agendaHexOf, blockHexOf } from '@prisms/ui/model/agenda-color';
 import { dayBounds, dayLoad, type DayLoad } from '@prisms/ui/model/agenda-days';
 import { useClockFormatPref, type ClockFormat } from '@prisms/ui/model/clock-format';
+import { isFocus } from '@prisms/ui/model/focus-session';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
 
 import { useTaskFacts } from '../tasks/parts';
+import { C } from '../theme';
 import { dateOf } from './time';
 
 /** What a task under no vision wears (the web's gray for it). */
 export const NO_VISION = '#8a94a6';
 
-/** The colour of a block: the one picked for its task, else its vision's; an event's own. Null for an event without one, and for breaks. */
+/** The colour of a block: the one picked for its task, else its vision's; an event's own; blue for focus time without one. Null for any other event without one, and for breaks. */
 export function blockHex(tree: TreeIndex, b: AgendaBlock): string | null {
-  if (b.blockKind !== 'task' || b.taskId === null) return blockHexOf(b);
+  if (b.blockKind !== 'task' || b.taskId === null) return blockHexOf(b) ?? (isFocus(b) ? C.accent : null);
   return agendaHexOf(tree.byId.get(b.taskId)) ?? (b.justified ? projectVisionHex(tree, b.taskId) : null) ?? NO_VISION;
 }
 

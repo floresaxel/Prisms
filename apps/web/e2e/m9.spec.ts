@@ -18,8 +18,11 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { openOnAllAvailable, pickList } from './util/myday';
 import { dateIn, openToSchedule, weekCol } from './util/agenda';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 
@@ -197,17 +200,14 @@ test('force clock-in: a blocked task overrides the blocker and shows ongoing (§
   });
   expect(seed.ok()).toBeTruthy();
 
-  // the blocked task is kept out of All Available and listed under "Blocked" —
-  // picked from the dropdown in My Day's list title — with the force affordance.
-  await expect(page.getByTestId('chip-blocked')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('myday-list-pick').click();
-  await page.getByTestId('myday-list-pick-opt-blocked').click();
-  await expect(page.getByTestId(`force-clock-in-${ids.t}`)).toBeVisible();
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  // the blocked task is kept out of All available and listed under Blocked, with Start anyway
+  await pickList(page, 'blocked');
+  await expect(page.getByTestId(`force-clock-in-${ids.t}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('run-banner')).toHaveCount(0);
 
   // --- DoD: force clock-in opens a timer → the task becomes `ongoing` (wins precedence) ---
   await page.getByTestId(`force-clock-in-${ids.t}`).click();
-  const timer = page.getByTestId('running-timer');
+  const timer = page.getByTestId('run-banner');
   await expect(timer).toBeVisible({ timeout: 30_000 });
   await expect(timer).toContainText('Blocked Task');
   // it left the Blocked list (ongoing, not blocked).

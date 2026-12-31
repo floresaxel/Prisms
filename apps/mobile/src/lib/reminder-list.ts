@@ -1,6 +1,7 @@
 /** What to remind of, and when (pure; setting the alarms is `reminders.tsx`). */
 import type { AgendaBlock } from '@prisms/ui';
 import type { ClockFormat } from '@prisms/ui/model/clock-format';
+import { isFocus } from '@prisms/ui/model/focus-session';
 
 import { spanText } from '../today/time';
 
@@ -18,7 +19,7 @@ export const HABITS_AT_HOUR = 20;
 
 export interface ReminderFacts {
   now: number;
-  blocks: readonly Pick<AgendaBlock, 'id' | 'taskId' | 'blockKind' | 'title' | 'status' | 'allDay' | 'startsAt' | 'endsAt'>[];
+  blocks: readonly Pick<AgendaBlock, 'id' | 'taskId' | 'blockKind' | 'title' | 'status' | 'allDay' | 'startsAt' | 'endsAt' | 'focusTasks'>[];
   projectOf: (taskId: string) => string | null;
   leadMinutes: number;
   format: ClockFormat;
@@ -39,11 +40,14 @@ export function remindersFor({ now, blocks, projectOf, leadMinutes, format, zone
       if (b.status !== 'committed' || b.allDay || b.blockKind === 'break') continue;
       const at = b.startsAt - leadMinutes * 60_000;
       if (at <= now) continue;
-      const project = b.taskId === null ? null : projectOf(b.taskId);
+      // focus time says what it is for; with all of that done it is not worth a call
+      const left = isFocus(b) ? b.focusTasks.filter((t) => !t.done) : [];
+      if (isFocus(b) && b.focusTasks.length > 0 && left.length === 0) continue;
+      const about = b.taskId === null ? left.map((t) => t.title).join(', ') : projectOf(b.taskId);
       out.push({
         id: `block-${b.id}`,
         title: b.title,
-        body: [leadMinutes > 0 ? `In ${leadMinutes} min` : 'Now', spanText(b.startsAt, b.endsAt, zone, format), project].filter(Boolean).join(' · '),
+        body: [leadMinutes > 0 ? `In ${leadMinutes} min` : 'Now', spanText(b.startsAt, b.endsAt, zone, format), about].filter(Boolean).join(' · '),
         at,
         url: b.taskId === null ? 'prisms://agenda' : `prisms://task/${b.taskId}`,
       });

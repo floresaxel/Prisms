@@ -1,6 +1,7 @@
 /**
- * Which projects a list shows: all of them, a vision's, or some picked by hand. A
- * button in the top bar with its menu under it, and × beside it while it filters.
+ * Which projects a list shows: all of them, a vision's, or some picked by hand — or every
+ * task by itself, last touched first ("By recency"). A button in the top bar with its menu
+ * under it, and × beside it while it is anything but all projects.
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -17,12 +18,17 @@ export function ProjectFilterPicker({
   visions,
   filter,
   onChange,
+  recent,
+  onRecent,
 }: {
   tree: TreeIndex;
   liveProjects: readonly Node[];
   visions: readonly ReturnType<typeof visionOptionsForProjects>[number][];
   filter: ProjectFilter;
+  /** Any choice of projects, which also ends "By recency". */
   onChange: (next: ProjectFilter) => void;
+  recent: boolean;
+  onRecent: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -46,7 +52,8 @@ export function ProjectFilterPicker({
   }, [open]);
 
   const selectedIds = filter.kind === 'projects' ? new Set(filter.projectIds) : new Set<string>();
-  const label = projectFilterLabel(filter, tree, liveProjects);
+  const label = recent ? 'By recency' : projectFilterLabel(filter, tree, liveProjects);
+  const on = recent || filter.kind !== 'all';
 
   const toggleProject = (projectId: string) => {
     const next = new Set(selectedIds);
@@ -60,7 +67,7 @@ export function ProjectFilterPicker({
     <div ref={wrapRef} className="px-pfilter">
       <button
         type="button"
-        className={`px-pfilter-btn${filter.kind !== 'all' ? ' px-pfilter-btn--on' : ''}`}
+        className={`px-pfilter-btn${on ? ' px-pfilter-btn--on' : ''}`}
         data-testid="byproject-filter-btn"
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -70,7 +77,7 @@ export function ProjectFilterPicker({
         <span className="px-pfilter-lbl">{label}</span>
         <Ic name="chevd" className="px-ic px-pfilter-chev" />
       </button>
-      {filter.kind !== 'all' && (
+      {on && (
         <button
           type="button"
           className="px-pfilter-clr"
@@ -89,18 +96,34 @@ export function ProjectFilterPicker({
           aria-label={tr('Filter projects')}
           data-testid="byproject-filter-menu"
         >
-          <button
-            type="button"
-            className={`px-pfilter-opt${filter.kind === 'all' ? ' px-pfilter-opt--on' : ''}`}
-            data-testid="byproject-filter-all"
-            onClick={() => {
-              onChange({ kind: 'all' });
-              setOpen(false);
-            }}
-          >
-            <span>{tr('All projects')}</span>
-            <span className="px-sec-cnt">{liveProjects.length}</span>
-          </button>
+          <div className="px-pfilter-top">
+            <button
+              type="button"
+              className={`px-pfilter-opt${on ? '' : ' px-pfilter-opt--on'}`}
+              data-testid="byproject-filter-all"
+              aria-pressed={!on}
+              onClick={() => {
+                onChange({ kind: 'all' });
+                setOpen(false);
+              }}
+            >
+              <span>{tr('All projects')}</span>
+              <span className="px-sec-cnt">{liveProjects.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`px-pfilter-opt${recent ? ' px-pfilter-opt--on' : ''}`}
+              data-testid="byproject-filter-recent"
+              aria-pressed={recent}
+              title={tr('Every task by itself, the last one clocked, added or edited first')}
+              onClick={() => {
+                onRecent();
+                setOpen(false);
+              }}
+            >
+              By recency
+            </button>
+          </div>
 
           {visions.length > 0 && (
             <div className="px-pfilter-grp">

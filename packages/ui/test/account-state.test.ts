@@ -115,7 +115,7 @@ describe('every key an account’s data could end up under', () => {
       'prisms.agenda.list', 'prisms.agenda.range', 'prisms.agenda.snap', 'prisms.agenda.span', 'prisms.agenda.view', 'prisms.analytics.completion-view', 'prisms.capture.clock-in', 'prisms.clock.format',
       'prisms.device_id', 'prisms.dueDate.format', 'prisms.hlc_last', 'prisms.id_last_ms', 'prisms.language.profile',
       'prisms.mobile.habits.range', 'prisms.mobile.myday.done-open', 'prisms.mobile.plan.finished', 'prisms.mobile.tasks.dates', 'prisms.mobile.tasks.folds', 'prisms.mobile.tasks.page',
-      'prisms.myday.done', 'prisms.myday.list', 'prisms.noteDate.format',
+      'prisms.myday.list', 'prisms.myday.stop', 'prisms.myday.tab', 'prisms.noteDate.format',
       'prisms.phone.analytics-range', 'prisms.phone.asked-to-notify', 'prisms.phone.remind-blocks', 'prisms.phone.remind-habits', 'prisms.phone.remind-lead',
       'prisms.roadmap.flowLayout', 'prisms.roadmap.flowZoom', 'prisms.roadmap.view', 'prisms.server', 'prisms.server.who', 'prisms.sidebar.collapsed', 'prisms.sidebar.pinned', 'prisms.sign_out_left',
       'prisms.tasks.collapsed-projects', 'prisms.user', 'prisms.vision.shapeView', 'prisms.week.format',

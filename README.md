@@ -130,19 +130,24 @@ five views:
 
 ### My Day & time tracking — focus on what moves the needle
 
-**My Day** surfaces what is actionable right now with a switchable smart
-worklist (**All Available**, **Started**, **Blocked** with force-clock-in,
-**Bottlenecks** ranked by how many downstream tasks they hold up, and
-**Overdue**), project filter chips, cross-device pins, inline checklists, quick
-capture with one-click immediate **Clock in**, and right-hand **Today's plan**
-and **Habits today** rails. While timing, **Why this matters** traces the
-running task's ancestry all the way up to its vision.
+**My Day** sets today's work beside the hours it has to fit in. The figure on top
+says how much time is to spare before you stop (or how much too much there is,
+with one press that makes it fit). Drag a task onto the hours to give it a time,
+off them to let it happen whenever, or press a free stretch to see what fits in
+it. On the sheet: the running task with its next step, what comes next, **one
+question at a time** (a suggested time, a late task, a capture with no project),
+a capture bar that reads durations ("Call the bank 15m"), and the list: **Today**,
+**All available**, and behind **More** the rarer ones (**Started**, **Overdue**,
+**Bottlenecks**, **Blocked**, **Done today**). **Today** on a task picks it for
+the day without touching its due date. Habits are one line at the foot, and
+everything has a key (**Shortcuts**).
 
 - **Split-focus timers.** Run up to **5 concurrent timers** (at most one per
   task — double clock-in on the same task is impossible by construction, even
   offline across devices). Overlapping sessions automatically split wall-clock
   time `1/N` at read time so logged totals never exceed elapsed reality. Active
-  timers hang from a centered top-bar tab accessible from any screen.
+  timers hang from a centered top-bar tab on every screen but My Day, which shows
+  them itself.
 - **Session review, breaks & editable time logs.** Clocking out opens a focus
   review (`×0.3`–`×1.0`, or `×0.0` in Review), a completion checkbox, **Review
   later**, and a built-in **Take a break** countdown (5–30 min) that logs synced
@@ -169,6 +174,10 @@ running task's ancestry all the way up to its vision.
   auto-scroll. The calendar advises rather than refuses: overlaps and drops
   inside reserved hours land with a caution mark beside what they clash with,
   while anchored/locked blocks refuse moves.
+- **Focus time.** One session for up to **five tasks**: the header button drafts
+  it in the first free hour and opens on a search for what to work through. The
+  pooled tasks count as scheduled, the block lists them, and they are checked off
+  from its card; one click makes the session as long as their estimates.
 - **Rich timeblocks & live history.** Create **all-day** items, non-task
   **Block time** reservations (appointments, commute, lunch, focus buffers),
   per-task Agenda colours, and **confirmable yes/no event tags**. Past time
