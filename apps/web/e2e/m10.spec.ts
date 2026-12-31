@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -30,20 +31,9 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<string> {
-  const email = `e2e-${label}-${Date.now()}@prisms.test`;
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('M10 User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
-  const userId = await page.evaluate(() => {
-    const raw = localStorage.getItem('prisms.user');
-    return raw ? (JSON.parse(raw) as { id: string }).id : '';
-  });
-  expect(userId).not.toEqual('');
-  return userId;
+  const { user } = await registerFast(page, label, { name: 'M10 User', email: `e2e-${label}-${Date.now()}@prisms.test` });
+  expect(user.id).not.toEqual('');
+  return user.id;
 }
 
 /** Upload a command that the server rejects, returning the review item it creates. */

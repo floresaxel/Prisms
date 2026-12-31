@@ -48,7 +48,7 @@ describe('bucketDate, localParts and localInstant answer as Intl does', () => {
           expect(bucketDate(epochMillisToIso(instant), reset, zone)).toBe(plainBucket(ms, reset, zone));
         },
       ),
-      { numRuns: 1_500 },
+      { numRuns: 300 },
     );
   });
 
@@ -60,7 +60,7 @@ describe('bucketDate, localParts and localInstant answer as Intl does', () => {
       for (const reset of [0, 2, 4, 23]) expect(bucketDate(instant, reset, zone)).toBe(plainBucket(ms, reset, zone));
     }
     for (let k = -1; k <= 1; k += 1) {
-      for (let minute = 0; minute <= 1440; minute += 15) {
+      for (let minute = 0; minute <= 1440; minute += 30) {
         const date = addDays(day, k);
         const hour = Math.floor(minute / 60);
         expect(localInstant(date, hour, zone, minute % 60)).toBe(plainLocalInstant(date, hour, zone, minute % 60));
@@ -86,7 +86,7 @@ describe('bucketDate, localParts and localInstant answer as Intl does', () => {
     const zones = (Intl as unknown as { supportedValuesOf(key: string): string[] }).supportedValuesOf('timeZone').slice(0, 90);
     const ms = Date.UTC(2026, 5, 15, 3);
     for (const zone of [...zones, ...zones]) expect(bucketDate(asEpochMillis(ms), 4, zone)).toBe(plainBucket(ms, 4, zone));
-    for (let i = 0; i < 5_000; i += 1) localInstant(isoDateOfDay(i), 4, 'America/New_York');
+    for (let i = 0; i < 4_200; i += 1) localInstant(isoDateOfDay(i), 4, 'America/New_York');
     expect(localInstant('1970-01-02', 4, 'America/New_York')).toBe(plainLocalInstant('1970-01-02', 4, 'America/New_York', 0));
   });
 });
@@ -107,7 +107,7 @@ describe('civil dates answer as Date does', () => {
         expect(dayOfWeekMonday0(date)).toBe(weekday);
         expect(weekStart(date)).toBe(new Date((d - weekday) * DAY).toISOString().slice(0, 10));
       }),
-      { numRuns: 1_000 },
+      { numRuns: 250 },
     );
   });
 

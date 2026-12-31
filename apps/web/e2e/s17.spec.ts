@@ -17,6 +17,7 @@ import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { nextWeek, openToSchedule, showHour as showHourIn, showNextWeek } from './util/agenda';
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -76,19 +77,8 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
     const email = `e2e-s17-${Date.now()}@prisms.test`;
 
     // --- register --------------------------------------------------------
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Register' }).click();
-    await page.locator('input[autocomplete="name"]').fill('S17 User');
-    await page.getByTestId('email').fill(email);
-    await page.getByTestId('password').fill('e2e-password-123');
-    await page.getByTestId('submit').click();
-    await expect(page.getByTestId('sync-state')).toBeVisible();
-
-    // the app caches the session user — read our id without a DB round-trip
-    const userId = await page.evaluate(() => {
-      const raw = localStorage.getItem('prisms.user');
-      return raw ? (JSON.parse(raw) as { id: string }).id : '';
-    });
+    const { user } = await registerFast(page, 's17', { name: 'S17 User', email });
+    const userId = user.id;
     expect(userId).not.toEqual('');
 
     // --- seed via the command API ---------------------------------------
@@ -224,13 +214,7 @@ test('agenda: drag→valid windows→drop commits; anchored refuses; suggestion 
 
 test('agenda: a committed block moves to another day and resizes (block.move)', async ({ page }) => {
   const email = `e2e-s17b-${Date.now()}@prisms.test`;
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('S17 User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 's17', { name: 'S17 User', email });
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), task: randomUUID(), block: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -289,13 +273,7 @@ test('agenda: a committed block moves to another day and resizes (block.move)', 
  */
 test('agenda: a clashing drop is accepted, flagged, and drawn beside what it clashes with', async ({ page }) => {
   const email = `e2e-s17d-${Date.now()}@prisms.test`;
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('S17 User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 's17', { name: 'S17 User', email });
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -376,13 +354,7 @@ test('agenda: a clashing drop is accepted, flagged, and drawn beside what it cla
  */
 test('agenda: the drop preview snaps to the interval chosen in Settings', async ({ page }) => {
   const email = `e2e-s17c-${Date.now()}@prisms.test`;
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('S17 User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 's17', { name: 'S17 User', email });
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), task: randomUUID() };
   const seed = await page.request.post('/sync/upload', {

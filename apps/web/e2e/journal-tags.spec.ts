@@ -13,6 +13,7 @@ import { asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 const TZ = 'America/New_York'; // a fresh account's default timezone
 const DAY_RESET = 4; // …and its default day_reset_hour
@@ -29,13 +30,7 @@ const cmd = (name: string, payload: unknown) => ({
 const atLocal = (date: string, hh: number, mm = 0): string => new Date(localInstant(date, hh, TZ, mm)).toISOString();
 
 async function register(page: Page, label: string): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Tag User');
-  await page.getByTestId('email').fill(`e2e-${label}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'journal-tags', { name: 'Tag User', email: `e2e-${label}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 const upload = async (page: Page, commands: unknown[]): Promise<void> => {

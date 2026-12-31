@@ -206,7 +206,7 @@ const LOOK_MS = 10_000;
  * Answer on every network this computer is on, and follow it to new ones. `isPrivate`
  * keeps it off public ones. Returns the way to stop.
  */
-export function advertise({ name, host, port, isPrivate, interfaces = networkInterfaces, mdnsPort = MDNS_PORT }) {
+export function advertise({ name, host, port, isPrivate, interfaces = networkInterfaces, mdnsPort = MDNS_PORT, rateLimitMs = 1000, announceDelayMs = 1000, jitterMs = 100 }) {
   /** One socket per address: each answers its own network with its own address. */
   const open = new Map();
 
@@ -235,11 +235,11 @@ export function advertise({ name, host, port, isPrivate, interfaces = networkInt
     const said = new Map();
     const sayToAll = (answer) => {
       const what = answer.toString('latin1');
-      const last = said.get(what) ?? -1000;
+      const last = said.get(what) ?? -rateLimitMs;
       const now = performance.now();
       if (last > now) return;
       // others may answer the same question at the same moment: not all at once
-      const at = Math.max(now + 20 + Math.random() * 100, last + 1000);
+      const at = Math.max(now + Math.min(20, jitterMs) + Math.random() * jitterMs, last + rateLimitMs);
       said.set(what, at);
       setTimeout(() => open.get(address) === socket && say(answer), at - now).unref();
     };
@@ -271,7 +271,7 @@ export function advertise({ name, host, port, isPrivate, interfaces = networkInt
         return;
       }
       say(announcement(me));
-      setTimeout(() => open.get(address) === socket && say(announcement(me)), 1000).unref();
+      setTimeout(() => open.get(address) === socket && say(announcement(me)), announceDelayMs).unref();
     });
   };
 

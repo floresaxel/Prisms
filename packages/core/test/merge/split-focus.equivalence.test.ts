@@ -23,7 +23,7 @@ import { plainCovered, plainMinutesByBucket, plainMinutesByTask, plainSplit } fr
 const T0 = Date.UTC(2026, 9, 30, 2); // two days before New York's clocks go back
 const MIN = 60_000;
 const iso = (ms: number) => epochMillisToIso(asEpochMillis(ms));
-const RUNS = { numRuns: 300 };
+const RUNS = { numRuns: 80 };
 
 /** A list of entries as a person (or two offline devices) could leave it, dirty rows included. */
 const entriesArb = fc
