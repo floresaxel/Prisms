@@ -89,6 +89,14 @@ describe('TaskLine', () => {
     expect(act.toggle).toHaveBeenCalledWith('task-1');
   });
 
+  it('opened, its actions are icons that say what they are: delete, details, clock', () => {
+    show({ open: true });
+    const icons = [...screen.getByTestId('task-open-task-1').querySelectorAll('.px-tl-acts button')];
+    expect(icons.map((b) => b.getAttribute('data-testid'))).toEqual(['task-delete-task-1', 'task-details-task-1', 'task-clock-task-1']);
+    expect(icons.map((b) => b.textContent)).toEqual(['', '', '']);
+    expect(icons.map((b) => b.getAttribute('aria-label'))).toEqual(['delete', 'Open details', 'Clock in']);
+  });
+
   it('opened, it folds from its corner, or on a click elsewhere; not from its own menus or what is over the page', () => {
     const { rerender } = show({ open: true });
     const click = (el: Element) => {

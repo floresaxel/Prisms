@@ -339,17 +339,18 @@ function Opened(p: TaskLineProps & { clock: ReturnType<typeof clockOf>; capture:
         <span className="px-tl-proj">
           <ProjectPicker groups={p.pickGroups} value={capture ? '' : (task.parent_id ?? '')} onChange={(id) => id !== '' && id !== task.parent_id && act.assign(task, id)} testId={`task-project-${task.id}`} ariaLabel={tr('Project')} newProject={p.newProject} />
         </span>
-        <span className="px-grow" />
-        <button type="button" className="px-tl-b" data-testid={`task-details-${task.id}`} aria-haspopup="dialog" onClick={() => act.openDetails(task.id)}>
-          <Ic name="expand" />
-          Open details
-        </button>
-        <InboxDelete icon="trash" title={task.title} testId={`task-delete-${task.id}`} onDelete={() => act.remove(task)} />
-        {clock && (
-          <button type="button" className={`px-btn px-btn--sm${clock.running ? '' : ' px-btn--primary'}`} data-testid={`task-clock-${task.id}`} disabled={clock.reason !== undefined} title={clock.reason} onClick={clock.press}>
-            <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" /> {clock.running ? 'Clock out' : 'Clock in'}
+        {/* icons, kept together at the right even where the rest wraps */}
+        <span className="px-tl-ctl px-tl-acts">
+          <InboxDelete icon="trash" title={task.title} testId={`task-delete-${task.id}`} onDelete={() => act.remove(task)} />
+          <button type="button" className="px-tl-b" data-testid={`task-details-${task.id}`} aria-label="Open details" title="Open details" aria-haspopup="dialog" onClick={() => act.openDetails(task.id)}>
+            <Ic name="expand" />
           </button>
-        )}
+          {clock && (
+            <button type="button" className={`px-btn px-btn--sm${clock.running ? '' : ' px-btn--primary'}`} data-testid={`task-clock-${task.id}`} aria-label={clock.running ? 'Clock out' : 'Clock in'} disabled={clock.reason !== undefined} title={clock.reason ?? (clock.running ? 'Clock out' : 'Clock in')} onClick={clock.press}>
+              <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" />
+            </button>
+          )}
+        </span>
       </div>
       {pop === 'day' && <DayPop anchor={day} value={task.due_date} todayDate={todayDate} onPick={(date) => act.plan(task, date)} onClose={() => setPop(null)} />}
       {pop === 'time' && <DurationPop anchor={time} value={task.estimate_minutes} onPick={(m) => act.estimate(task, m)} onClose={() => setPop(null)} />}
