@@ -1,6 +1,7 @@
 /**
  * One thing on the agenda, opened: when it is, what it is, and what to do with
- * it. The same card for a task's hour, for time kept free, and for a suggestion.
+ * it. The same card for a task's hour, for focus time (with its tasks), for time
+ * kept free, and for a suggestion.
  */
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -9,8 +10,10 @@ import { addDays, allDayDates, asEpochMillis, taskStatus } from '@prisms/core';
 import { useAgenda, useBlockTags, useTagCatalog, type AgendaBlock, type BlockTagView, type PrismsCommands } from '@prisms/ui';
 import { dayBounds } from '@prisms/ui/model/agenda-days';
 import { agendaColorOf, withAgendaColor } from '@prisms/ui/model/agenda-color';
+import { blockAgain } from '@prisms/ui/model/block-again';
 import { breakTakenText } from '@prisms/ui/model/break';
 import { useClockFormatPref } from '@prisms/ui/model/clock-format';
+import { isFocus } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
 import { tr } from '@prisms/ui/model/terms';
@@ -32,6 +35,7 @@ import { Swatches } from '../ui/swatches';
 import { Input, Txt } from '../ui/text';
 import type { IconName } from '../ui/icon';
 import { blockHex, NO_VISION } from './agenda-data';
+import { FocusPool } from './focus';
 import { openSchedule } from './schedule';
 import { dateOf, instantAt, spanText } from './time';
 
@@ -53,20 +57,7 @@ export function removeBlock(commands: PrismsCommands, b: AgendaBlock): void {
       action: {
         label: 'Undo',
         onPress: () =>
-          void attempt(() =>
-            commands.createBlock({
-              taskId: b.taskId,
-              blockKind: b.blockKind,
-              startsAt: iso(b.startsAt),
-              endsAt: iso(b.endsAt),
-              ...(isTask ? null : { title: b.title }),
-              ...(b.note ? { note: b.note } : null),
-              blocksOthers: b.blocksOthers,
-              ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
-              ...(b.allDay ? { allDay: true } : null),
-              ...(b.anchored ? { anchorType: 'both' as const } : null),
-            }),
-          ),
+          void attempt(() => commands.createBlock(blockAgain(b))),
       },
     });
   });
@@ -104,6 +95,13 @@ function Body({ id }: { id: string }) {
   const isBreak = b.blockKind === 'break';
   const suggested = b.status === 'suggested';
   const done = task !== null && task.completed_at !== null;
+  /** Focus time: the tasks in it, those of them being clocked, and the first that can be started. */
+  const pool = isFocus(b) ? b.focusTasks : null;
+  const going = pool ? timers.filter((t) => pool.some((x) => x.id === t.entry.task_id)) : [];
+  const first = pool?.find((x) => {
+    const n = tree.byId.get(x.id);
+    return !x.done && n?.node_type === 'task' && taskStatus(n, facts, now) !== 'blocked';
+  });
   const running = task && timers.find((t) => t.entry.task_id === task.id);
   const held = task !== null && !done && taskStatus(task, facts, now) === 'blocked';
   const minutes = Math.round((b.endsAt - b.startsAt) / 60_000);
@@ -171,9 +169,16 @@ function Body({ id }: { id: string }) {
               testID="block-done"
             />
           </>
+        ) : going.length > 0 ? (
+          <Press style={s.stop} onPress={() => clockOut(going)} accessibilityLabel="Stop the timer" testID="block-stop">
+            <View style={s.square} />
+            <Elapsed since={Date.parse(going.at(-1)!.entry.started_at)} />
+          </Press>
+        ) : first ? (
+          <Btn title="Start" icon="play" kind="ink" onPress={() => (close(), requestClockIn(first.id))} testID="block-start" />
         ) : (
           <Txt v="section" style={s.kind}>
-            {done ? 'Done' : isBreak ? 'Break' : b.blocksOthers ? 'Time kept free' : 'On the agenda'}
+            {pool ? (pool.length > 0 && pool.every((x) => x.done) ? 'All done' : 'Focus time') : done ? 'Done' : isBreak ? 'Break' : b.blocksOthers ? 'Time kept free' : 'On the agenda'}
           </Txt>
         )}
         <View style={s.grow} />
@@ -191,6 +196,7 @@ function Body({ id }: { id: string }) {
           <TitleField title={b.title} label="Name" onSave={(t) => void attempt(() => commands.updateBlock({ id: b.id, title: t }))} testID="block-title" />
         )}
         {suggested && b.suggestionReason && <Notice text={b.suggestionReason} icon="wand" />}
+        {pool && <FocusPool block={b} tasks={pool} />}
 
         <Facts>
           <Fact label="When" onPress={fixed ? undefined : () => openSchedule({ task: task ?? undefined, block: b })} testID="block-when">

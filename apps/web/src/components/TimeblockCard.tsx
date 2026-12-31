@@ -16,7 +16,7 @@ import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands, type Vision
 
 import { fmtDuration } from '../agenda-days';
 import { breakTakenText } from '../break';
-import { focusMinutes, FOCUS_TITLE, isFocus } from '../focus-session';
+import { fitLength, FOCUS_TITLE, isFocus } from '../focus-session';
 import { AgendaEventColor } from './AgendaTaskColor';
 import { FocusPool } from './FocusPool';
 import { MonthGrid } from './MonthGrid';
@@ -31,11 +31,6 @@ const QUICK_DURATIONS = [
   { label: '2h', minutes: 120 },
 ] as const;
 
-/** A session's length made to hold its tasks: their estimates, up to the next quarter hour. Null when they have none. */
-function fitLength(all: readonly AgendaTask[], pooled: readonly string[]): number | null {
-  const { minutes } = focusMinutes(all, pooled);
-  return minutes > 0 ? Math.ceil(minutes / 15) * 15 : null;
-}
 
 /** The lengths a click sets, and on focus time the one its tasks add up to. */
 function QuickDurations({ duration, fit, onPick }: { duration: number; fit: number | null; onPick: (minutes: number) => void }) {

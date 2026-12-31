@@ -20,6 +20,25 @@ export const tasksOf = (b: Pick<AgendaBlock, 'taskId' | 'focusTasks'>): readonly
 /** Whether a clock runs on one of the block's tasks. */
 export const runsIn = (b: Pick<AgendaBlock, 'taskId' | 'focusTasks'>, running: ReadonlySet<string>): boolean => tasksOf(b).some((id) => running.has(id));
 
+/** A task's next block on the agenda, its own or a focus session it is pooled in (the one it is in now counts). */
+export const nextBlockOf = (blocks: readonly AgendaBlock[], id: string, now: number): AgendaBlock | undefined =>
+  blocks.filter((b) => tasksOf(b).includes(id) && b.status === 'committed' && !b.superseded && b.endsAt > now).sort((a, b) => a.startsAt - b.startsAt)[0];
+
+/** The tasks a block's time is still for: the ones left to do in a focus session (none left, none), else its own. */
+export const stillFor = (b: Pick<AgendaBlock, 'taskId' | 'focusTasks'>): readonly string[] => (isFocus(b) ? b.focusTasks.filter((t) => !t.done).map((t) => t.id) : tasksOf(b));
+
+/** Of `count` tasks, what to list where there is `room` for that many lines: names, then a line for how many `more`. */
+export function poolLines(room: number, count: number): { shown: number; more: number } {
+  if (room <= 0 || count <= 0) return { shown: 0, more: 0 };
+  return count <= room ? { shown: count, more: 0 } : { shown: room - 1, more: count - room + 1 };
+}
+
+/** A session's length made to hold its tasks: their estimates, up to the next quarter hour. Null when they have none. */
+export function fitLength(all: readonly AgendaTask[], pooled: readonly string[]): number | null {
+  const { minutes } = focusMinutes(all, pooled);
+  return minutes > 0 ? Math.ceil(minutes / 15) * 15 : null;
+}
+
 /** `id` added to the pool, unless it is full or already holds it. */
 export const withFocusTask = (ids: readonly string[], id: string): string[] => (ids.includes(id) || ids.length >= MAX_FOCUS_TASKS ? [...ids] : [...ids, id]);
 
