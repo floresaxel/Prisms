@@ -147,7 +147,7 @@ jobs:
           done
 
       - name: Run Playwright e2e (shard ${{ matrix.shard }})
-        run: pnpm --filter @prisms/web e2e -- --shard=${{ matrix.shard }}
+        run: pnpm --filter @prisms/web e2e --shard=${{ matrix.shard }}
         env:
           # m9/m10/s17 seed server-generated rows (suggestions, review items)
           # straight into postgres; their fallback is the local dev port 5434,
