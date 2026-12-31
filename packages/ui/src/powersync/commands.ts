@@ -775,6 +775,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       allDay?: boolean;
       /** A timeblock's own colour, a vision palette id. */
       color?: string | null;
+      /** Focus time: the tasks this timeblock holds (up to MAX_FOCUS_TASKS; empty: none yet). */
+      focusTasks?: readonly string[] | null;
     }): Promise<string> {
       const id = input.id ?? newId();
       const taskId = input.taskId ?? null;
@@ -792,6 +794,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.plannedMinutes !== undefined ? { planned_minutes: input.plannedMinutes } : {}),
         ...(input.allDay ? { all_day: true } : {}),
         ...(input.color ? { color: input.color } : {}),
+        ...(kind === 'timeblock' && input.focusTasks ? { focus_tasks: [...input.focusTasks] } : {}),
       });
       return id;
     },
@@ -811,6 +814,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       anchorType?: 'none' | 'start' | 'end' | 'both';
       /** Null takes the colour off again. */
       color?: string | null;
+      /** Focus time: every task it holds from now on. */
+      focusTasks?: readonly string[];
     }): Promise<void> {
       await run('block.update', {
         id: input.id,
@@ -823,6 +828,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
         ...(input.color !== undefined ? { color: input.color } : {}),
+        ...(input.focusTasks !== undefined ? { focus_tasks: [...input.focusTasks] } : {}),
       });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {

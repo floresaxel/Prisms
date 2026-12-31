@@ -19,6 +19,7 @@
 import { z } from 'zod';
 
 import {
+  blockTaskIds,
   completionDispositionSchema,
   type BreakEntry,
   type CompletionDisposition,
@@ -195,7 +196,7 @@ export type DayLogBlock = Pick<
   ScheduleBlock,
   'id' | 'task_id' | 'status' | 'starts_at' | 'ends_at' | 'superseded_at' | 'deleted_at'
 > &
-  Partial<Pick<ScheduleBlock, 'block_kind' | 'title' | 'blocks_others' | 'planned_minutes' | 'all_day'>>;
+  Partial<Pick<ScheduleBlock, 'block_kind' | 'title' | 'blocks_others' | 'planned_minutes' | 'all_day' | 'focus_tasks'>>;
 
 export type DayLogTimeEntry = Pick<
   TimeEntry,
@@ -480,6 +481,8 @@ function collect(
     const customTitle =
       typeof block.title === 'string' && block.title.trim().length > 0 ? block.title.trim() : 'Timeblock';
     for (const date of dates) {
+      // a task pooled in focus time was planned for the day, as one with a block of its own is
+      for (const taskId of blockTaskIds({ task_id: null, block_kind: kind, focus_tasks: block.focus_tasks })) draftFor(date).plannedTaskIds.add(taskId);
       draftFor(date).scheduled.push({
         ms: startsMs,
         entry: {

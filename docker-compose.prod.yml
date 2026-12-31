@@ -1,18 +1,41 @@
 # Prisms — production self-hosted stack (§5, §15). One command on a clean host:
 #   cp .env.example .env   # then edit the secrets
 #   docker compose -f docker-compose.prod.yml up -d --build
-# Serves the web app on :${WEB_PORT:-8088} and the sync/API behind it.
+# Serves the web app on 127.0.0.1:${WEB_PORT:-8088} and the sync/API behind it.
 #
 # Unlike docker-compose.yml (dev: postgres + powersync + a placeholder api),
-# this builds the real API (apps/server, runs migrations then serves + jobs)
-# and the static web bundle behind nginx (which also reverse-proxies /api,
-# /sync → api and /powersync → powersync so the browser is single-origin).
+# this builds the real API (apps/server) and the static web bundle behind nginx
+# (which also reverse-proxies /api, /sync → api and /powersync → powersync so the
+# browser is single-origin).
+#
+# Who has what (V-22, V-19):
+#   - `migrate` runs once per `up`, as the superuser: it applies the migrations and
+#     makes the two roles below. Nothing that answers the network is a superuser.
+#   - `api` is prisms_app: rows, no tables.
+#   - `powersync` is powersync_repl: it reads the published tables, and checks tokens
+#     with a public key it asks the api for. It holds no key that could make one.
+#
+# Images are pinned by digest, so a rebuild gives the same thing. .github/dependabot.yml
+# proposes newer ones; take them, an old base image is an unpatched one.
 name: prisms-prod
+
+# V-22: a process in a container gains no privileges it did not start with, and starts
+# with none; what an image cannot do without is added back where it is used. The limits
+# are there so that one service in trouble does not take the host with it.
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  cap_drop: ['ALL']
 
 services:
   postgres:
-    image: postgres:16
-    restart: unless-stopped
+    <<: *hardened
+    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    # the entrypoint starts as root to own its data directory, then becomes `postgres`
+    cap_add: ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
+    pids_limit: 200
+    shm_size: 128m
     command: ['postgres', '-c', 'wal_level=logical']
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-prisms}
@@ -28,18 +51,39 @@ services:
       retries: 12
       start_period: 10s
 
-  powersync:
-    image: journeyapps/powersync-service:1.22.0
-    restart: unless-stopped
+  migrate:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    image: prisms-prod-api
+    restart: 'no'
+    command: ['pnpm', '--filter', '@prisms/db', 'db:migrate']
+    mem_limit: 512m
+    pids_limit: 100
     depends_on:
       postgres:
         condition: service_healthy
     environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prisms}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prisms}
+      PRISMS_APP_DB_PASSWORD: ${PRISMS_APP_DB_PASSWORD:?set PRISMS_APP_DB_PASSWORD in .env (openssl rand -hex 32)}
+      PRISMS_REPL_DB_PASSWORD: ${PRISMS_REPL_DB_PASSWORD:?set PRISMS_REPL_DB_PASSWORD in .env (openssl rand -hex 32)}
+
+  powersync:
+    <<: *hardened
+    image: journeyapps/powersync-service:1.22.0@sha256:2d5084910f03a029174ebc7f7ce0c0d2c43e932ead63a2d87b919e90ebbb0e77
+    mem_limit: ${POWERSYNC_MEM_LIMIT:-1g}
+    pids_limit: 200
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # it connects as a role the migrations make, and snapshots the tables at boot
+      migrate:
+        condition: service_completed_successfully
+    environment:
       POWERSYNC_CONFIG_PATH: /config/powersync.yaml
-      PS_DATABASE_URI: postgresql://${POSTGRES_USER:-prisms}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prisms}
-      PS_STORAGE_URI: postgresql://${POSTGRES_USER:-prisms}:${POSTGRES_PASSWORD}@postgres:5432/powersync_storage
-      PS_JWT_KID: ${PS_JWT_KID:-prisms}
-      PS_JWT_K_B64URL: ${PS_JWT_K_B64URL:?set PS_JWT_K_B64URL (base64url of PS_JWT_SECRET)}
+      PS_DATABASE_URI: postgresql://powersync_repl:${PRISMS_REPL_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-prisms}
+      PS_STORAGE_URI: postgresql://powersync_repl:${PRISMS_REPL_DB_PASSWORD}@postgres:5432/powersync_storage
       PS_JWT_AUDIENCE: ${PS_JWT_AUDIENCE:-prisms}
     volumes:
       - ./infra/powersync/powersync.prod.yaml:/config/powersync.yaml:ro
@@ -52,23 +96,43 @@ services:
       start_period: 20s
 
   api:
+    <<: *hardened
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    restart: unless-stopped
+    image: prisms-prod-api
+    # the migrations have run by now, as someone who may
+    command: ['sh', '-c', 'cd apps/server && exec node --import tsx src/main.ts']
+    mem_limit: ${API_MEM_LIMIT:-1g}
+    pids_limit: 200
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-prisms}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-prisms}
+      DATABASE_URL: postgresql://prisms_app:${PRISMS_APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-prisms}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
       BETTER_AUTH_TRUSTED_ORIGINS: ${PUBLIC_URL}
-      # api code reads POWERSYNC_JWT_* (env.ts); the operator sets the unified
-      # PS_JWT_* names in .env — kid/audience must match the powersync service.
+      # account policy (V-03: these were documented in .env.example and never passed on,
+      # so PRISMS_DISABLE_SIGNUP=1 left registration open)
+      PRISMS_DISABLE_SIGNUP: ${PRISMS_DISABLE_SIGNUP:-0}
+      PRISMS_MIN_PASSWORD_LENGTH: ${PRISMS_MIN_PASSWORD_LENGTH:-12}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-10}
+      COMMAND_RATE_LIMIT: ${COMMAND_RATE_LIMIT:-120}
+      # nginx (the `web` service) is the only way in, and overwrites X-Real-IP
+      TRUST_PROXY: '1'
+      # api code reads POWERSYNC_JWT_* (env.ts); the operator sets the PS_JWT_* names in
+      # .env. The secret stays here: powersync gets the public key made from it (V-19).
+      POWERSYNC_JWT_ALG: EdDSA
       POWERSYNC_JWT_SECRET: ${PS_JWT_SECRET:?set PS_JWT_SECRET in .env}
-      POWERSYNC_JWT_KID: ${PS_JWT_KID:-prisms}
       POWERSYNC_JWT_AUDIENCE: ${PS_JWT_AUDIENCE:-prisms}
+      POWERSYNC_JWT_TTL_SECONDS: ${POWERSYNC_JWT_TTL_SECONDS:-300}
+      # Web Push (optional; without both keys that channel is off)
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       PRISMS_JOBS_ENABLED: 'true'
       PORT: '3001'
     healthcheck:
@@ -79,17 +143,23 @@ services:
       start_period: 30s
 
   web:
+    <<: *hardened
     build:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
         VITE_POWERSYNC_URL: ${PUBLIC_URL}/powersync
-    restart: unless-stopped
+    # nginx's master is root, to open :80 and hand its workers to the `nginx` user
+    cap_add: ['CHOWN', 'NET_BIND_SERVICE', 'SETGID', 'SETUID']
+    mem_limit: 256m
+    pids_limit: 100
     depends_on:
       - api
       - powersync
     ports:
-      - '${WEB_PORT:-8088}:80'
+      # V-22: plain HTTP, so this machine only: the TLS front (docs/SELF_HOSTING.md) runs
+      # here too. WEB_BIND=0.0.0.0 opens it to the network, passwords in the clear included.
+      - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:80'
 
 volumes:
   pgdata:

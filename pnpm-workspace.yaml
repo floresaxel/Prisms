@@ -29,3 +29,10 @@ patchedDependencies:
 # PEER dependency, so each app supplies its own single React instance — web its
 # 19.2.x, mobile Expo 53's 19.0.x (the supported RN 0.79 pairing) — instead of
 # force-resolving 19.2.7 under React Native, which was an unsupported pairing.
+
+# It imports @tiptap/pm without saying so, and found it only through a shared link that
+# pnpm drops when the versions change. Then the web app does not build.
+packageExtensions:
+  tiptap-markdown:
+    peerDependencies:
+      '@tiptap/pm': ^3.0.1

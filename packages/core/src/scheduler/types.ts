@@ -5,7 +5,7 @@
  * re-optimization (TODO s09). All times are `Instant` (epoch ms); the caller
  * converts schedule_blocks ISO ↔ instants at the boundary.
  */
-import type { EdgeType } from '../domain/entities';
+import { blockTaskIds, type BlockKind, type EdgeType } from '../domain/entities';
 import type { IsoDate, Uuid } from '../domain/primitives';
 import type { Rng } from '../time/rng';
 import type { Instant } from '../time/instant';
@@ -82,6 +82,20 @@ export interface CommittedBlock {
   anchored: boolean;
   /** True when this block marks its window busy/unavailable for other items & scheduling. */
   blocksOthers?: boolean;
+}
+
+/**
+ * A stored block as the planning context has it. A focus session stands once for
+ * each task it holds, so what waits on one of them is planned after the session;
+ * it is never moved for the sake of one task, hence anchored.
+ */
+export function committedBlocksOf(
+  span: Omit<CommittedBlock, 'taskId'>,
+  row: { task_id: Uuid | null; block_kind?: BlockKind; focus_tasks?: readonly Uuid[] | null },
+): CommittedBlock[] {
+  const pooled = row.task_id === null ? blockTaskIds(row) : [];
+  if (pooled.length === 0) return [{ ...span, taskId: row.task_id }];
+  return pooled.map((taskId) => ({ ...span, taskId, anchored: true }));
 }
 
 export interface BlockProposal {

@@ -90,6 +90,11 @@ public final class PrismsNativeModule: Module {
       SharedInbox.take()
     }
 
+    /// Signed out: what was shared and never taken goes too.
+    Function("forgetShared") {
+      SharedInbox.clear()
+    }
+
     /// The link of the menu entry the app was opened with; read once.
     Function("takeShortcut") { () -> String? in
       Shortcuts.take()
@@ -129,9 +134,14 @@ public final class PrismsNativeModule: Module {
     }
     .runOnQueue(LanSearch.queue)
 
-    /// Whether `proof` signs `message` with the private half of `key` (P-256, SHA-256).
-    Function("verifyProof") { (key: String, message: String, proof: String) -> Bool in
-      Pairing.holds(key: key, message: message, proof: proof)
+    /// Trust servers whose certificate carries one of `keys` (Pairing.swift).
+    Function("trustComputer") { (keys: [String]) in
+      Pairing.trust(keys)
+    }
+
+    /// Which key the server at `host` has, and what it says of itself, within `ms`.
+    AsyncFunction("identify") { (host: String, port: Int, ms: Int) async -> [String: String]? in
+      await Pairing.identify(host: host, port: port, ms: ms)
     }
 
     /// Give the server at `to` the cookies of the one at `from`: the same one, at a new address.

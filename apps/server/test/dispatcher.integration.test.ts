@@ -550,7 +550,7 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     const other = await seedTree();
     const otherBlock = await seedBlock(other); // a block owned by a different user
     const [r] = await results([cmd('node.check_off', { id: ids.task, completed_at: '2026-06-13T11:00:00.000Z', completed_in_block_id: otherBlock })], ids.user);
-    expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
   });
 
   it('replay returns noop with the original result (DoD)', async () => {
@@ -586,14 +586,14 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
   it('enforces ownership: another user cannot touch these rows or command ids', async () => {
     const ids = await seedTree();
     const attacker = randomUUID();
-    // attacker renames the owner's node ⇒ E_OWNERSHIP
+    // attacker renames the owner's node ⇒ E_NOT_FOUND
     const [foreign] = await results([cmd('node.rename', { id: ids.task, title: 'hijack' })], attacker);
-    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
-    // reusing a command id under a different user ⇒ E_OWNERSHIP
+    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
+    // reusing a command id under a different user ⇒ the id is taken, whoever has it
     const shared = cmd('settings.update', { day_reset_hour: 5 });
     await results([shared], ids.user);
     const [reused] = await results([shared], attacker);
-    expect(reused).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(reused).toMatchObject({ result: 'rejected', reject_code: 'E_DUPLICATE' });
   });
 
   it('review.resolve / review.dismiss close a synced review item; ownership + replay hold (§7.13, M10)', async () => {
@@ -624,7 +624,7 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
 
     // another user cannot close my item (ownership checked first)
     const [foreign] = await results([cmd('review.resolve', { id: a })], randomUUID());
-    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
 
     // replay of the resolve is a converged no-op (idempotency by command id)
     const [replay] = await results([resolveA], ids.user);
@@ -749,14 +749,14 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
     expect(rows[0]!['n']).toBe(1);
   });
 
-  it('tags: another user cannot place a tag on these rows (E_OWNERSHIP)', async () => {
+  it('tags: another user cannot place a tag on these rows (E_NOT_FOUND, as if it were not there)', async () => {
     const ids = await seedTree();
     const block = await seedBlock(ids);
     const attacker = randomUUID();
     const tag = randomUUID();
     await results([cmd('tag.create', { id: tag, label: 'sneaky' })], attacker); // attacker's own tag
     const [r] = await results([cmd('tag.place', { id: randomUUID(), block_id: block, tag_id: tag })], attacker);
-    expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' }); // the block isn't theirs
+    expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' }); // the block isn't theirs
   });
 
   it('a re-created row id converges idempotently (§9.4), keeping one row', async () => {
@@ -850,14 +850,14 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
       expect(row!['name']).toBe('Newer');
     });
 
-    it('rejects touching another user’s plan (E_OWNERSHIP), and a replayed create is a noop', async () => {
+    it('rejects touching another user’s plan (E_NOT_FOUND, as if it were not there), and a replayed create is a noop', async () => {
       const ids = await seedTree();
       const id = randomUUID();
       const create = cmd('plan.create', planOf(id, ids.task));
       await results([create], ids.user);
       expect((await results([create], ids.user))[0]!.result).toBe('noop');
       for (const c of [cmd('plan.update', { id, name: 'hijack' }), cmd('plan.delete', { id })]) {
-        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
       }
     });
   });
@@ -916,10 +916,10 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
       expect(late).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
     });
 
-    it('rejects touching another user’s board or criterion (E_OWNERSHIP)', async () => {
+    it('rejects touching another user’s board or criterion (E_NOT_FOUND, as if it were not there)', async () => {
       const ids = await seedBoard();
       for (const c of [cmd('board.update', { id: ids.board, title: 'mine' }), cmd('criterion.rename', { id: ids.own, label: 'mine' }), cmd('criterion.delete', { id: ids.own })]) {
-        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+        expect((await results([c], OTHER))[0]).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
       }
     });
   });
@@ -972,12 +972,12 @@ describe.skipIf(!adminUrl)('S11 command dispatcher (§8 pipeline, full catalog)'
       expect(toggle).toMatchObject({ result: 'rejected', reject_code: 'E_DONE_IMMUTABLE' });
     });
 
-    it('rejects touching another user’s step (E_OWNERSHIP)', async () => {
+    it('rejects touching another user’s step (E_NOT_FOUND, as if it were not there)', async () => {
       const ids = await seedTree();
       const s = randomUUID();
       await results([cmd('step.add', { id: s, task_id: ids.task, title: 'mine', sort_order: 'a0' })], ids.user);
       const [r] = await results([cmd('step.rename', { id: s, title: 'hijack' })], OTHER);
-      expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+      expect(r).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
     });
 
     it('deleting the parent task soft-deletes its steps (D4 cascade)', async () => {

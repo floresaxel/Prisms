@@ -13,8 +13,11 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
 import { registerFast } from './util/auth';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 /** HH:MM of an instant in New York, the zone the e2e browser + accounts are in. */

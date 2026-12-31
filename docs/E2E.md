@@ -92,7 +92,6 @@ $env:PORT = '3001'
 $env:BETTER_AUTH_URL = 'http://localhost:5173'
 $env:BETTER_AUTH_TRUSTED_ORIGINS = 'http://localhost:5173'
 $env:PRISMS_JOBS_ENABLED = 'true'
-$env:AUTH_RATE_LIMIT = '10000'
 pnpm --filter @prisms/server start
 ```
 
@@ -102,8 +101,11 @@ Why each one matters:
   exits at boot.
 - `PRISMS_JOBS_ENABLED=true` — the s20 automation backstop and auto clock-out
   specs need the job runner.
-- `AUTH_RATE_LIMIT=10000` — every spec signs up/in; the default 10/min throttle
-  would start refusing them part-way through the suite.
+
+On these secrets the server knows it is being developed on (`apps/server/src/local-dev.ts`):
+programs on this computer sign up as often as they like, changes have a much higher
+ceiling, a page on any local port is trusted, and the API answers this computer only. To
+try a limit out, set it: `AUTH_RATE_LIMIT=10` is then for everyone.
 
 ### 4. Build and serve the web app on :5173
 
@@ -116,8 +118,13 @@ pnpm --filter @prisms/web build
 pnpm --filter @prisms/web preview
 ```
 
-The origin must be exactly `http://localhost:5173` — better-auth's trusted-origin
-check rejects any other port with 403 "Invalid origin".
+Any build will do. Specs that read the local database ask for it themselves
+(`exposeDb`, `e2e/util/db.ts`).
+
+**Two branches side by side.** Give the second one ports of its own and leave the first
+alone: `PORT=3101` for its API, `PRISMS_API_URL=http://localhost:3101` and
+`vite preview --port 5273` for its pages, and `PRISMS_E2E_URL=http://localhost:5273` for
+Playwright. Nothing else has to be told: any local port is a trusted origin.
 
 ### 5. Check the stack is healthy
 
@@ -201,6 +208,7 @@ which corrupts the zip in PowerShell).
 | Spec | Enable with | Purpose |
 |---|---|---|
 | `shots.spec.ts` | `$env:SHOT_CAPTURE = '1'` | Regenerate README screenshots |
+| `capture-clock-in.spec.ts` | `$env:SHOT_DIR = '<dir>'` | Where its screenshot goes |
 
 ---
 

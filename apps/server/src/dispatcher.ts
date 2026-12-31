@@ -48,6 +48,7 @@ import {
   isCommandName,
   isPersonalVision,
   MAX_OPEN_TIMERS,
+  MAX_RULES_PER_USER,
   readRoadmapMilestones,
   referencesExternalFacts,
   renormalizedOrders,
@@ -61,6 +62,7 @@ import {
   stripTrustFields,
   withPersonalMark,
   uploadRequestSchema,
+  validateBlockerRule,
   ROW_SCHEMA_VERSION,
   MAX_JOURNAL_CONTENT_LENGTH,
   type CommandName,
@@ -110,8 +112,10 @@ import { z } from 'zod';
 
 import { loadEnabledRules, mayFire } from './automation-scope';
 import { isRetryableError, isUniqueViolation } from './pg-error';
-import type { RateLimiter } from './rate-limit';
+import type { ConsumeEntry, RateLimiter } from './rate-limit';
 import { anyId, loadLive, loadTreeScope, loadUp, type TreeScope, type Tx } from './scoped-tree';
+import { errorSummary, storable } from './storable';
+import { isKnownTimezone } from './timezone';
 
 type Db = PostgresJsDatabase;
 type Payload<N extends CommandName> = z.infer<(typeof COMMAND_SCHEMAS)[N]>;
@@ -240,11 +244,26 @@ export interface Dispatcher {
 }
 
 const reject = (code: string, reason: string): HandlerRejected => ({ status: 'rejected', code, reason });
-const ownershipReject = (kind: string, id: string, row: { user_id: string } | undefined, userId: string): HandlerRejected | null => {
-  if (!row) return reject('E_NOT_FOUND', `${kind} ${id} not found`);
-  if (row.user_id !== userId) return reject('E_OWNERSHIP', `${kind} ${id} belongs to another user`);
-  return null;
-};
+/** V-02: a row of another account reads as one that is not there. Telling the two apart would say which ids are in use. */
+const ownershipReject = (kind: string, id: string, row: { user_id: string } | undefined, userId: string): HandlerRejected | null =>
+  row?.user_id === userId ? null : reject('E_NOT_FOUND', `${kind} ${id} not found`);
+
+/**
+ * V-07: names that are no command share one small budget, whatever they are: a budget each
+ * would be no limit at all to someone making names up. And all of an account's commands
+ * together have one, several times a single verb's.
+ */
+const UNKNOWN_VERB_LIMIT = 20;
+const ALL_VERBS_FACTOR = 5;
+/** An upload carries up to 100 commands, and one that could never fit would be retried forever. */
+const MIN_ALL_VERBS_LIMIT = 100;
+
+/** V-07: the most a rejected command keeps of its payload in the log. */
+const MAX_REJECTED_PAYLOAD_BYTES = 8 * 1024;
+function rejectedPayload(payload: unknown): unknown {
+  const bytes = Buffer.byteLength(JSON.stringify(payload ?? null), 'utf8');
+  return bytes > MAX_REJECTED_PAYLOAD_BYTES ? { _truncated: true, bytes } : payload;
+}
 const fromCheck = (result: Result<void, DomainError>): HandlerRejected | null =>
   result.ok ? null : reject(result.error.code, result.error.message);
 
@@ -416,8 +435,9 @@ export function createDispatcher(
       rules,
       rows: { nodes: nodeRows as CoreNode[], edges: edgeRows as CoreEdge[] },
     });
-    // §7.13: a cascade cut off at MAX_DEPTH is surfaced as a warning (rare; deep fan-out).
-    if (out.depthLimited) {
+    // §7.13: a cascade cut off at MAX_DEPTH, or at the number of tasks one trigger may
+    // make (V-06), is surfaced as a warning (rare; deep or wide fan-out).
+    if (out.depthLimited || out.limitReached) {
       const at = nowIso();
       await tx.insert(sync_review_items).values({
         id: randomUUID(),
@@ -425,8 +445,8 @@ export function createDispatcher(
         command_id: commandId,
         item_type: 'sync_warning',
         severity: 'warning',
-        title: 'Automation cascade reached the depth limit and was truncated',
-        detail: { trigger_node_id: job.nodeId, reason: 'max_depth' },
+        title: out.limitReached ? 'Automation made as many tasks as one trigger may and was stopped' : 'Automation cascade reached the depth limit and was truncated',
+        detail: { trigger_node_id: job.nodeId, reason: out.limitReached ? 'max_spawned' : 'max_depth' },
         status: 'open',
         source_kind: 'server_job',
         created_at: at,
@@ -527,8 +547,10 @@ export function createDispatcher(
     const winner = hlcParse(winningHlc);
     const loser = hlcParse(losingHlc);
     if (winner.ok && loser.ok && winner.value.deviceId === loser.value.deviceId) return;
+    // V-20: user_settings is keyed by its user, and has no `id` to ask for
+    const key = sql.identifier(table === 'user_settings' ? 'user_id' : 'id');
     const res = (await tx.execute(
-      sql`SELECT ${sql.identifier(field)} AS v FROM ${sql.identifier(table)} WHERE id = ${rowId} LIMIT 1`,
+      sql`SELECT ${sql.identifier(field)} AS v FROM ${sql.identifier(table)} WHERE ${key} = ${rowId} AND user_id = ${userId} LIMIT 1`,
     )) as unknown as { v: unknown }[];
     const winningValue = res[0]?.v;
     if (winningValue === undefined) return;
@@ -659,7 +681,19 @@ export function createDispatcher(
     };
     // §9.4 idempotent create: an existing row (same user) is a converged no-op.
     const convergeOrOwn = (existing: { user_id: string } | undefined, kind: string, id: string): HandlerOut | null =>
-      !existing ? null : existing.user_id === userId ? { status: 'applied' } : reject('E_OWNERSHIP', `${kind} ${id} belongs to another user`);
+      !existing ? null : existing.user_id === userId ? { status: 'applied' } : reject('E_DUPLICATE', `${kind} ${id} cannot be created: the id is taken`);
+    /** The tasks put into a focus session must be the user's own. Null when they all are. */
+    const foreignFocusTask = async (ids: readonly string[]): Promise<HandlerOut | null> => {
+      if (ids.length === 0) return null;
+      const rows = await tx.select({ id: nodes.id, user_id: nodes.user_id, node_type: nodes.node_type }).from(nodes).where(anyId(nodes.id, ids));
+      for (const id of ids) {
+        const row = rows.find((r) => r.id === id);
+        const own = ownershipReject('task', id, row, userId);
+        if (own) return own;
+        if (row!.node_type !== 'task' && row!.node_type !== 'activity') return reject('E_NOT_FOUND', `${id} is not a task`);
+      }
+      return null;
+    };
     /** Ownership-checked, HLC-filtered single-row field update on `nodes`. */
     const updateNode = async (id: string, fields: Record<string, unknown>): Promise<HandlerOut> => {
       const own = ownershipReject('node', id, await loadNodeRow(tx, id), userId);
@@ -946,6 +980,8 @@ export function createDispatcher(
         }
         const bad = fromCheck(checkBlockCreate(task, p.task_id ?? null, p));
         if (bad) return bad;
+        const pool = await foreignFocusTask(p.focus_tasks ?? []);
+        if (pool) return pool;
         await tx.insert(schedule_blocks).values({
           id: p.id,
           user_id: userId,
@@ -960,6 +996,7 @@ export function createDispatcher(
           planned_minutes: p.planned_minutes ?? null,
           all_day: p.all_day ?? false,
           color: p.color ?? null,
+          focus_tasks: p.focus_tasks ?? null,
           status: 'committed',
           ...born,
         });
@@ -1001,10 +1038,19 @@ export function createDispatcher(
         }
         const bad = fromCheck(checkBlockUpdate(block!, p.id, targetTask, p));
         if (bad) return bad;
+        if (p.focus_tasks != null) {
+          if (nextKind !== 'timeblock') return reject('E_PARSE', 'only a timeblock holds focus tasks');
+          // (those it holds already were checked when they went in)
+          const held = new Set(block!.focus_tasks ?? []);
+          const pool = await foreignFocusTask(p.focus_tasks.filter((id) => !held.has(id)));
+          if (pool) return pool;
+        }
         const candidate: Record<string, unknown> = {};
         if (p.block_kind !== undefined || p.task_id !== undefined) {
           candidate['block_kind'] = nextKind;
           candidate['task_id'] = nextTaskId;
+          // a task's own block (or a break) pools nothing
+          if (nextKind !== 'timeblock' && block!.focus_tasks !== null) candidate['focus_tasks'] = null;
           if (nextKind === 'task') {
             candidate['title'] = null;
           } else if (p.title !== undefined) {
@@ -1019,6 +1065,7 @@ export function createDispatcher(
         if (p.ends_at !== undefined) candidate['ends_at'] = p.ends_at;
         if (p.anchor_type !== undefined) candidate['anchor_type'] = p.anchor_type;
         if (p.color !== undefined) candidate['color'] = p.color;
+        if (p.focus_tasks !== undefined) candidate['focus_tasks'] = p.focus_tasks;
         const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, candidate);
         if (Object.keys(win).length > 0) {
           await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));
@@ -1896,6 +1943,7 @@ export function createDispatcher(
         const conv = convergeOrOwn(await one(tx.select().from(automation_rules).where(eq(automation_rules.id, p.id)).limit(1)), 'rule', p.id);
         if (conv) return conv;
         const existingRules = await tx.select().from(automation_rules).where(and(eq(automation_rules.user_id, userId), isNull(automation_rules.deleted_at)));
+        if (existingRules.length >= MAX_RULES_PER_USER) return reject('E_RULE_LIMIT', `an account has at most ${MAX_RULES_PER_USER} automation rules`);
         const bad = fromCheck(checkRule({ trigger: p.trigger, conditions: p.conditions, actions: p.actions }, existingRules));
         if (bad) return bad;
         await tx.insert(automation_rules).values({ id: p.id, user_id: userId, trigger: p.trigger, conditions: p.conditions, actions: p.actions, enabled: p.enabled ?? true, ...born });
@@ -1937,6 +1985,8 @@ export function createDispatcher(
         const p = payload as Payload<'blocker.create'>;
         const conv = convergeOrOwn(await one(tx.select().from(blocker_rules).where(eq(blocker_rules.id, p.id)).limit(1)), 'blocker', p.id);
         if (conv) return conv;
+        const bad = fromCheck(validateBlockerRule(p));
+        if (bad) return bad;
         await tx.insert(blocker_rules).values({ id: p.id, user_id: userId, scope: p.scope, predicate: p.predicate, label: p.label, enabled: p.enabled ?? true, ...born });
         return applied();
       }
@@ -1944,6 +1994,8 @@ export function createDispatcher(
         const p = payload as Payload<'blocker.update'>;
         const own = ownershipReject('blocker', p.id, await one(tx.select().from(blocker_rules).where(eq(blocker_rules.id, p.id)).limit(1)), userId);
         if (own) return own;
+        const bad = fromCheck(validateBlockerRule(p));
+        if (bad) return bad;
         const candidate: Record<string, unknown> = {};
         if (p.scope !== undefined) candidate['scope'] = p.scope;
         if (p.predicate !== undefined) candidate['predicate'] = p.predicate;
@@ -2108,6 +2160,8 @@ export function createDispatcher(
       // --- settings ---------------------------------------------------------
       case 'settings.update': {
         const p = payload as Payload<'settings.update'>;
+        // V-20: like timezone.change. An unknown zone makes every job that works out this account's day throw.
+        if (p.timezone !== undefined && !isKnownTimezone(p.timezone)) return reject('E_INVALID_TIMEZONE', `"${p.timezone}" is not a timezone this server knows`);
         const candidate: Record<string, unknown> = {};
         if (p.day_reset_hour !== undefined) candidate['day_reset_hour'] = p.day_reset_hour;
         if (p.timezone !== undefined) candidate['timezone'] = p.timezone;
@@ -2136,7 +2190,7 @@ export function createDispatcher(
         id: cmd.id,
         user_id: userId,
         name: cmd.name,
-        payload: cmd.payload as never,
+        payload: rejectedPayload(cmd.payload) as never,
         device_id: deviceId,
         hlc: cmd.hlc,
         command_version: cmd.command_version ?? 1,
@@ -2220,7 +2274,7 @@ export function createDispatcher(
   /** The answer to a command that was already logged: what the first run returned, never a second run. */
   function answerLogged(userId: string, cmd: Cmd, prior: Logged): CommandOutcome {
     if (prior.user_id !== userId) {
-      return { id: cmd.id, result: 'rejected', reject_code: 'E_OWNERSHIP', reject_reason: 'command id belongs to another user' };
+      return { id: cmd.id, result: 'rejected', reject_code: 'E_DUPLICATE', reject_reason: 'the command id is taken' };
     }
     return { id: cmd.id, result: 'noop', original_result: prior.result === 'applied' ? 'applied' : 'rejected' };
   }
@@ -2292,7 +2346,8 @@ export function createDispatcher(
           id: cmd.id,
           user_id: userId,
           name: cmd.name,
-          payload: cmd.payload as never,
+          // what was read out of the payload, not what else came with it (V-07)
+          payload: (result.status === 'applied' ? parsed.data : rejectedPayload(parsed.data)) as never,
           device_id: deviceId,
           hlc: cmd.hlc,
           command_version: cmd.command_version ?? 1,
@@ -2344,7 +2399,7 @@ export function createDispatcher(
       // effects); reject it E_INTERNAL + a linked review item (created by the
       // caller) and let the batch continue. The real cause is logged server-side;
       // the client sees only a generic reason (no internal-error leak).
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorSummary(error);
       return rejectLogged('E_INTERNAL', 'internal error applying the command', detail);
     }
   }
@@ -2353,13 +2408,24 @@ export function createDispatcher(
     async handleUpload(userId, body): Promise<UploadResponse> {
       const parsed = uploadRequestSchema.safeParse(body);
       if (!parsed.success) return { kind: 'parse_error', issues: parsed.error.issues };
-      const { device_id, commands } = parsed.data;
+      const { device_id, commands } = storable(parsed.data);
 
       const perVerb = new Map<string, number>();
-      for (const cmd of commands) perVerb.set(cmd.name, (perVerb.get(cmd.name) ?? 0) + 1);
-      for (const [verb, count] of perVerb) {
-        const res = limiter.consume(`${userId}:${verb}`, count);
-        if (!res.allowed) return { kind: 'rate_limited', verb, retryAfterSeconds: res.retryAfterSeconds };
+      let unknown = 0;
+      for (const { name } of commands) {
+        if (isCommandName(name)) perVerb.set(name, (perVerb.get(name) ?? 0) + 1);
+        else unknown += 1;
+      }
+      // Every budget the batch draws on, asked for at once: a 429 takes nothing from any.
+      const budgets = new Map<string, ConsumeEntry>([...perVerb].map(([verb, count]) => [verb, { key: `${userId}:${verb}`, count }]));
+      // (a batch with more than the limit counts as the limit: refused outright, a client
+      // newer than this server would send the same batch again forever)
+      if (unknown > 0) budgets.set('(unknown)', { key: `${userId}:__unknown__`, count: Math.min(unknown, UNKNOWN_VERB_LIMIT), limit: UNKNOWN_VERB_LIMIT });
+      budgets.set('(all)', { key: `${userId}:__all__`, count: commands.length, limit: Math.max(limiter.limit * ALL_VERBS_FACTOR, MIN_ALL_VERBS_LIMIT) });
+      const budget = limiter.consumeAll([...budgets.values()]);
+      if (!budget.allowed) {
+        const verb = [...budgets].find(([, entry]) => entry.key === budget.key)?.[0] ?? '(all)';
+        return { kind: 'rate_limited', verb, retryAfterSeconds: budget.retryAfterSeconds };
       }
 
       // §7.2e: apply in HLC order per device (commands carry a monotonic HLC).
@@ -2387,16 +2453,6 @@ export function createDispatcher(
       return { kind: 'ok', results: commands.map((c) => byId.get(c.id)!) };
     },
   };
-}
-
-/** An IANA zone this runtime knows — an unknown one would make every later Intl call throw. */
-function isKnownTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

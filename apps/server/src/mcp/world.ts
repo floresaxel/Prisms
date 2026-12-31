@@ -492,10 +492,16 @@ export class World {
     const task = b.task_id ? this.full.byId.get(b.task_id) : undefined;
     return {
       id: b.id,
-      kind: b.all_day ? 'all_day' : b.block_kind,
+      kind: b.all_day ? 'all_day' : b.focus_tasks ? 'focus' : b.block_kind,
       title: task?.title ?? b.title ?? (b.block_kind === 'break' ? 'Break' : ''),
       task: task ? (this.short(task) ?? task.id) : null,
       project: task ? this.above(task, 'project')?.title : null,
+      focus_tasks: b.focus_tasks
+        ? b.focus_tasks.flatMap((id) => {
+            const t = this.full.byId.get(id);
+            return t ? [{ task: this.short(t) ?? t.id, title: t.title, done: t.completed_at !== null || null }] : [];
+          })
+        : null,
       starts: b.all_day ? null : this.time(b.starts_at),
       ends: b.all_day ? null : this.time(b.ends_at),
       first_day: b.all_day ? bucketDate(b.starts_at, 0, this.tz) : null,

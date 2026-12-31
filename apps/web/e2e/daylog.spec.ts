@@ -23,6 +23,7 @@ import { addDays, asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { exposeDb } from './util/db';
 import { goto } from './util/nav';
 import { registerFast } from './util/auth';
 
@@ -50,6 +51,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<void> {
+  await exposeDb(page);
   await registerFast(page, 'daylog', { name: 'Day Log User', email: `e2e-${label}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 

@@ -6,6 +6,9 @@
  * is clocked asks, today, whether to start its timer or count it as done. On an
  * earlier day a press checks it off for that day, and taking a check-off back asks
  * first, as on Habits & Skills.
+ *
+ * My Day has them on one line at its foot (`look="line"`): the round check instead of the
+ * door, and what a clocked one has so far ("18/30m").
  */
 import { useRef, useState, type ReactNode } from 'react';
 
@@ -14,6 +17,7 @@ import { Ic, useCommands, type CommandContext } from '@prisms/ui';
 
 import { hm, isDailyMode, PERIOD_THIS } from '../habit-board';
 import { AnchorPop } from './AnchorPop';
+import { CheckFace } from './CheckFace';
 import { Door } from './Door';
 import { nowText, useHabitClock } from './HabitCard';
 import { dayLabel } from '../journal-dates';
@@ -35,7 +39,17 @@ export function habitDayText({ entry: e, day, mark, met }: DayHabit, date: IsoDa
 
 type Ask = { id: string; kind: 'clock' } | { id: string; kind: 'undo'; days: IsoDate[] };
 
-export function DayHabits({ date, today, ctx, onToast }: { date: IsoDate; today: IsoDate; ctx: CommandContext; onToast: (message: ReactNode) => void }) {
+/** What a clocked habit has so far of its goal: "18/30m", or nothing once it is met. */
+function soFar(h: DayHabit): string | null {
+  const e = h.entry;
+  const goal = e.target ?? e.quota;
+  if (h.met || goal === null || goal <= 0) return null;
+  const minutes = Math.floor(e.target !== null ? h.day.minutes : (e.view.quota?.minutes ?? 0));
+  return goal % 60 === 0 && goal > 60 ? `${hm(minutes)}/${hm(goal)}` : `${minutes}/${goal}m`;
+}
+
+export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date: IsoDate; today: IsoDate; ctx: CommandContext; onToast: (message: ReactNode) => void; look?: 'doors' | 'line' }) {
+  const line = look === 'line';
   const now = useBoardNow();
   const habits = useDayHabits(now, date);
   const clock = useHabitClock(now, ctx);
@@ -76,14 +90,15 @@ export function DayHabits({ date, today, ctx, onToast }: { date: IsoDate; today:
   const close = () => setAsk(null);
 
   return (
-    <div className="px-dl-habits" data-testid="day-habits" role="group" aria-label="Habits">
+    <div className={line ? 'px-dy-habits' : 'px-dl-habits'} data-testid="day-habits" role="group" aria-label="Habits">
+      {line && <h2>Habits</h2>}
       {habits.map((h) => {
         const text = habitDayText(h, date, today);
         return (
           <button
             key={h.entry.id}
             type="button"
-            className="px-dl-habit"
+            className={line ? 'px-dy-habit' : 'px-dl-habit'}
             data-testid={`day-habit-${h.entry.id}`}
             data-met={h.met}
             aria-pressed={h.met}
@@ -91,8 +106,9 @@ export function DayHabits({ date, today, ctx, onToast }: { date: IsoDate; today:
             aria-label={`${h.entry.view.habit.title}: ${text}`}
             onClick={(e) => press(h, e.currentTarget)}
           >
-            <Door share={h.progress * 0.97} hex={h.entry.hex} size={26} done={h.met} />
+            {line ? <i className={`px-ckb${h.met ? ' px-ckb--done' : ''}`}><CheckFace /></i> : <Door share={h.progress * 0.97} hex={h.entry.hex} size={26} done={h.met} />}
             <span>{h.entry.view.habit.title}</span>
+            {line && soFar(h) !== null && <small>{soFar(h)}</small>}
           </button>
         );
       })}

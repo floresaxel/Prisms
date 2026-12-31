@@ -10,7 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { asEpochMillis, bucketDate, rescheduleTask } from '@prisms/core';
+import { asEpochMillis, blockTaskIds, bucketDate, rescheduleTask } from '@prisms/core';
 import { nodes, schedule_blocks, schedule_suggestion_batches, user_settings } from '@prisms/db';
 import { and, eq, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -68,13 +68,13 @@ export async function runPastdueScan(
   // Only the blocks that settle something: a committed one still ahead (it's already
   // (re)scheduled), or this scan's own suggestion.
   const blockRows = await db
-    .select({ task_id: schedule_blocks.task_id, status: schedule_blocks.status, ends_at: schedule_blocks.ends_at })
+    .select({ task_id: schedule_blocks.task_id, block_kind: schedule_blocks.block_kind, focus_tasks: schedule_blocks.focus_tasks, status: schedule_blocks.status, ends_at: schedule_blocks.ends_at })
     .from(schedule_blocks)
     .where(
       and(
         eq(schedule_blocks.user_id, userId),
         isNull(schedule_blocks.deleted_at),
-        isNotNull(schedule_blocks.task_id),
+        or(isNotNull(schedule_blocks.task_id), isNotNull(schedule_blocks.focus_tasks)),
         or(
           and(eq(schedule_blocks.status, 'committed'), gt(schedule_blocks.ends_at, nowIso)),
           and(eq(schedule_blocks.status, 'suggested'), eq(schedule_blocks.suggestion_reason, PAST_DUE_RESCHEDULE)),
@@ -84,10 +84,12 @@ export async function runPastdueScan(
   const hasFutureCommitted = new Set<string>();
   const hasPastDueSuggestion = new Set<string>();
   for (const block of blockRows) {
-    if (block.task_id === null) continue;
-    if (block.status === 'suggested') hasPastDueSuggestion.add(block.task_id);
-    // (the database keeps microseconds; "ahead" is decided in milliseconds, like `now`)
-    else if (new Date(block.ends_at).getTime() > now) hasFutureCommitted.add(block.task_id);
+    // (a task pooled in focus time still ahead has its time too)
+    for (const taskId of blockTaskIds(block)) {
+      if (block.status === 'suggested') hasPastDueSuggestion.add(taskId);
+      // (the database keeps microseconds; "ahead" is decided in milliseconds, like `now`)
+      else if (new Date(block.ends_at).getTime() > now) hasFutureCommitted.add(taskId);
+    }
   }
 
   const pastDue = taskRows.filter((t) => !hasFutureCommitted.has(t.id));

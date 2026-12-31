@@ -73,9 +73,48 @@ describe('export crypto (§13.1)', () => {
   it('decrypt rejects an out-of-range iteration count (DoS guard, S8-F3)', async () => {
     await expect(decryptExport({ ...sharedEnv, iterations: 1_000_000_000 }, 'correct horse')).rejects.toThrow(/out of the accepted range/i);
     await expect(decryptExport({ ...sharedEnv, iterations: 0 }, 'correct horse')).rejects.toThrow(/out of the accepted range/i);
+    for (const iterations of [Number.NaN, 1.5, '600000', undefined]) await expect(decryptExport({ ...sharedEnv, iterations: iterations as number }, 'correct horse')).rejects.toThrow(/out of the accepted range/i);
     // a fresh envelope still round-trips (the self-described `iterations` is honored
     // within 1..10M, so old 210k files keep decrypting — backward compatible).
     expect(await decryptExport(sharedEnv, 'correct horse')).toBe('hello world');
+  });
+});
+
+describe('V-24 — the envelope is what it says, or it does not open', () => {
+  const open = (env: object) => decryptExport(env as Parameters<typeof decryptExport>[0], 'p');
+
+  it.each([
+    ['version 0', { version: 0 }, /damaged \(version\)/],
+    ['a negative version', { version: -1 }, /damaged \(version\)/],
+    ['no version', { version: undefined }, /damaged \(version\)/],
+    ['a version that is no number', { version: Number.NaN }, /damaged \(version\)/],
+    ['another key derivation', { kdf: 'scrypt' }, /key derivation/],
+    ['another cipher', { cipher: 'AES-CBC' }, /cipher/],
+    ['a salt that is not base64', { salt: '!!!!' }, /damaged \(salt\)/],
+    ['a short salt', { salt: btoa('x'.repeat(8)) }, /damaged \(salt\)/],
+    ['a long IV', { iv: btoa('x'.repeat(16)) }, /damaged \(iv\)/],
+    ['no IV', { iv: undefined }, /damaged \(iv\)/],
+    ['a text too short to be one', { ciphertext: btoa('x') }, /damaged \(ciphertext\)/],
+    ['spaces in the text', { ciphertext: 'AAAA AAA' }, /damaged \(ciphertext\)/],
+  ])('%s', async (_, change, reason) => {
+    await expect(open({ ...(await encryptExport('x', 'p')), ...change })).rejects.toThrow(reason);
+  });
+
+  it('nothing it says about itself can be changed: it is all part of what is authenticated', async () => {
+    const env = await encryptExport('x', 'p');
+    // as version 1, the same bytes would have to have been made without that
+    await expect(open({ ...env, version: 1 })).rejects.toThrow(/decryption failed/);
+  });
+
+  it('a file from before still opens', async () => {
+    // made by version 1 of encryptExport: no additional data, 1,000 iterations to keep this quick
+    const salt = new Uint8Array(16).fill(7);
+    const iv = new Uint8Array(12).fill(9);
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode('p'), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 1_000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const text = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('from before')));
+    const b64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+    expect(await open({ format: 'prisms-export-enc', version: 1, kdf: 'PBKDF2-SHA256', cipher: 'AES-GCM', iterations: 1_000, salt: b64(salt), iv: b64(iv), ciphertext: b64(text) })).toBe('from before');
   });
 });
 
@@ -100,6 +139,17 @@ describe('serialize / parse import file (§13.1)', () => {
     await expect(
       parseImportFile(JSON.stringify({ ...manifest, format_version: EXPORT_FORMAT_VERSION + 1 })),
     ).rejects.toThrow(/not supported/i);
+  });
+
+  it('V-04: a file nested past the limit is refused, not a crash', async () => {
+    let deep = '1';
+    for (let i = 0; i < 20_000; i += 1) deep = `[${deep}]`;
+    const text = JSON.stringify({ ...manifest, tables: { nodes: [{ id: 'n1', attributes: 'HERE' }] } }).replace('"HERE"', deep);
+    await expect(parseImportFile(text)).rejects.toBeInstanceOf(ImportFormatError);
+  });
+
+  it('V-23: exportFilename has nothing in it that a file system reads', () => {
+    expect(exportFilename('../../2026\\x/y', false)).toMatch(/^prisms-export_[A-Za-z0-9_-]+\.json$/);
   });
 
   it('exportFilename encodes the timestamp and encryption flag', () => {

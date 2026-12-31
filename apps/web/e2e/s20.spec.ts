@@ -13,7 +13,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 import { registerFast } from './util/auth';
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({

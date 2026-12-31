@@ -12,6 +12,7 @@
  */
 import { expect, test } from '@playwright/test';
 
+import { exposeDb } from './util/db';
 import { goto } from './util/nav';
 
 const EMAIL = process.env.SHOT_EMAIL ?? 'alex@prisms.test';
@@ -27,6 +28,7 @@ test('capture', async ({ page }) => {
   test.skip(process.env.SHOT_CAPTURE !== '1', 'set SHOT_CAPTURE=1 to regenerate README screenshots');
   test.setTimeout(300_000);
 
+  await exposeDb(page);
   await page.goto('/');
   await page.getByTestId('email').fill(EMAIL);
   await page.getByTestId('password').fill(PASSWORD);

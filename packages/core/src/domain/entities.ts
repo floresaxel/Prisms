@@ -22,6 +22,7 @@ import {
   jsonObjectSchema,
   jsonValueSchema,
   uuidSchema,
+  type Uuid,
 } from './primitives';
 
 /**
@@ -30,6 +31,23 @@ import {
  * and payloads already imports this module — the other direction would cycle.
  */
 export const MAX_TITLE_LENGTH = 500;
+/** Free-text description ceiling (SEC-3/F6): node descriptions, and what an automation writes into one. */
+export const MAX_DESCRIPTION_LENGTH = 20_000;
+
+// --- number ceilings (V-20) ----------------------------------------------------
+// The columns are 32-bit integers and `real`s: a larger value is refused by
+// Postgres (or turns a weighted average into Infinity) long after the check that
+// should have caught it. Far past any real plan, far below either.
+/** Minutes of an estimate, a daily target, or the lag on a dependency (either way). */
+export const MAX_PLAN_MINUTES = 1_000_000;
+/** Hours toward mastering a skill. */
+export const MAX_TARGET_HOURS = 1_000_000;
+/** Hour marks of a skill's levels: how high one may be, and how many there may be. */
+export const MAX_LEVEL_HOURS = 100_000;
+export const MAX_LEVELS = 50;
+export const MAX_CRITERION_WEIGHT = 1_000_000;
+/** A place on a diagram, either way from its origin. */
+export const MAX_COORDINATE = 1_000_000_000;
 
 /** Provenance origin (1.3 §7.8). `legacy` = pre-migration rows ("origin unknown"). */
 export const SOURCE_KINDS = ['user', 'automation', 'scheduler', 'server_job', 'import', 'system', 'legacy'] as const;
@@ -160,6 +178,14 @@ export const BLOCK_KINDS = ['task', 'timeblock', 'break'] as const;
 export const blockKindSchema = z.enum(BLOCK_KINDS);
 export type BlockKind = z.infer<typeof blockKindSchema>;
 
+/** The most tasks one focus session holds: as many as can be clocked into at once (MAX_OPEN_TIMERS). */
+export const MAX_FOCUS_TASKS = 5;
+/** The tasks pooled in a focus session, in the order they were added; each once. */
+export const focusTasksSchema = z
+  .array(uuidSchema)
+  .max(MAX_FOCUS_TASKS)
+  .refine((ids) => new Set(ids).size === ids.length, 'a task is in a focus session once');
+
 export const scheduleBlockSchema = z.strictObject({
   ...baseRow,
   task_id: uuidSchema.nullable(),
@@ -183,6 +209,12 @@ export const scheduleBlockSchema = z.strictObject({
   all_day: z.boolean(),
   /** The colour picked for a timeblock on the Agenda: a vision palette id, null for none (0035). */
   color: z.string().nullable(),
+  /**
+   * Focus time (0042): a timeblock that holds up to MAX_FOCUS_TASKS tasks to work
+   * through in its one stretch. Null for every other block; an empty list is a
+   * focus session with nothing pooled yet.
+   */
+  focus_tasks: focusTasksSchema.nullable(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,
@@ -200,6 +232,28 @@ export const scheduleBlockSchema = z.strictObject({
   superseded_at: isoDateTimeSchema.nullable(),
 });
 export type ScheduleBlock = z.infer<typeof scheduleBlockSchema>;
+
+/** A stored pool of focus tasks (a list, or its JSON text): null when there is none, empty when it is damaged. */
+export function readFocusTasks(value: unknown): Uuid[] | null {
+  if (value === null || value === undefined) return null;
+  let list: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value) as unknown;
+    } catch {
+      return [];
+    }
+    if (list === null) return null;
+  }
+  return focusTasksSchema.safeParse(list).data ?? [];
+}
+
+const NO_TASKS: readonly Uuid[] = Object.freeze([]);
+/** The tasks a block gives time to: its own, or those pooled in a focus session. */
+export function blockTaskIds(block: { task_id: Uuid | null; block_kind?: BlockKind; focus_tasks?: readonly Uuid[] | null }): readonly Uuid[] {
+  if (block.task_id != null) return [block.task_id];
+  return (block.block_kind ?? 'timeblock') === 'timeblock' ? (block.focus_tasks ?? NO_TASKS) : NO_TASKS;
+}
 
 // --- TIME TRACKING (append-only facts) -------------------------------------------
 
@@ -500,7 +554,7 @@ export type CommandLogEntry = z.infer<typeof commandLogEntrySchema>;
 export const weatherLocationSchema = z.strictObject({
   lat: z.number().min(-90).max(90),
   lon: z.number().min(-180).max(180),
-  label: z.string(),
+  label: z.string().max(200),
 });
 export type WeatherLocation = z.infer<typeof weatherLocationSchema>;
 

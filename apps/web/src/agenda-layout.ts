@@ -151,3 +151,14 @@ export function itemTextFit(height: number, lines: number, actions: boolean): It
   if (height >= full) return 'full';
   return height >= ITEM_BORDER_PX + ITEM_SMALL_LINE_PX ? 'compact' : 'none';
 }
+
+/**
+ * How much of a focus session's pool fits in a block `height` px tall, a line a
+ * task under its title and its time: `shown` names, then a line for the `more`
+ * there are. Both 0 when there is no room for a line at all.
+ */
+export function focusLines(height: number, count: number): { shown: number; more: number } {
+  const room = Math.floor((height - ITEM_CHROME_PX - 2 * ITEM_LINE_PX - ITEM_GAP_PX) / (ITEM_LINE_PX + ITEM_GAP_PX));
+  if (room <= 0 || count <= 0) return { shown: 0, more: 0 };
+  return count <= room ? { shown: count, more: 0 } : { shown: room - 1, more: count - room + 1 };
+}

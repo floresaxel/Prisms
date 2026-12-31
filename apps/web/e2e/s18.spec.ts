@@ -15,7 +15,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 import { registerFast } from './util/auth';
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -62,7 +65,7 @@ test('daily-target ring fills during an offline clock-in on a skill task', async
   await context.setOffline(true);
   await goto(page, 'myday');
   await page.getByTestId(`clock-in-${ids.task}`).click();
-  await expect(page.getByTestId('running-timer')).toBeVisible();
+  await expect(page.getByTestId('run-banner')).toBeVisible();
 
   // back to habits — the ring fills live from the running timer
   await goto(page, 'habits');

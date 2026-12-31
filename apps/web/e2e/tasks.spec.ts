@@ -175,6 +175,8 @@ test('the capture bars list projects under their vision, last worked on first, o
   const order = ['Charlie', 'Bravo', 'Alpha'];
   for (const [screen, testId] of [['tasks', 'capture-project'], ['myday', 'myday-capture-project']] as const) {
     await goto(page, screen);
+    // (My Day's bar shows where it goes once there is something to add)
+    if (screen === 'myday') await page.getByTestId('myday-capture-title').fill('Anything');
     await page.getByTestId(testId).click();
     const opts = page.locator(`[data-testid^="${testId}-opt-"]:not([data-testid$="-opt-none"])`);
     await expect(opts).toHaveText(order, { timeout: 30_000 });

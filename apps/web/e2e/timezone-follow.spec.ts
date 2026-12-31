@@ -68,6 +68,7 @@ test('the account follows the device’s timezone mid-session; logged time stays
   });
   expect(res.ok()).toBeTruthy();
 
+  await goto(page, 'tasks'); // (My Day shows the timer itself, so the top bar's is away there)
   // ── New York: the account's zone already; the device's is only remembered ──
   const clock = page.getByTestId('now-clock');
   await expect(clock).toHaveAttribute('title', /New York/);

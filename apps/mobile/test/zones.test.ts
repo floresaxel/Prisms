@@ -122,7 +122,7 @@ describe('a 24-hour clock', () => {
         expect(times.map((t) => ours.formatToParts(t)), `${locale} ${timeZone}`).toEqual(times.map((t) => real.formatToParts(t)));
       }
     }
-  });
+  }, 30_000); // 44,000 dates written out: 0.4 s here, but 3.5 s and more on CI's runner
 
   it('keeps the afternoon in the afternoon where the phone would not', () => {
     const wish = { ...dated, timeZone: 'America/New_York' };

@@ -5,7 +5,8 @@
  * upload (M8). The same sync and command path as the web — only the SQLite
  * driver differs (react-native-quick-sqlite under @powersync/react-native).
  */
-import { PowerSyncDatabase } from '@powersync/react-native';
+import { Platform } from 'react-native';
+import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/react-native';
 import {
   clearReadCaches,
   CLIENT_TABLE_NAMES,
@@ -49,7 +50,11 @@ export async function connectDb(db: PowerSyncDatabase, origin: string, { onRejec
     if (res.status === 401) onSignedOut();
     return res;
   };
-  await db.connect(createConnector({ ...endpoints, deviceId }), { retryDelayMs: 3000 });
+  await db.connect(createConnector({ ...endpoints, deviceId }), {
+    retryDelayMs: 3000,
+    // an iPhone's WebSockets go past the place where the computer's key is checked (Pairing.swift); its requests don't
+    ...(Platform.OS === 'ios' && { connectionMethod: SyncStreamConnectionMethod.HTTP }),
+  });
   // local-only overlay writes never fire uploadData, so uploads are driven from the queue
   return startCommandUpload(db as unknown as WatchableDb, { apiBaseUrl: endpoints.apiBaseUrl, deviceId, onReject, fetch: send });
 }

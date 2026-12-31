@@ -159,7 +159,7 @@ describe.skipIf(!adminUrl)('M0 spike — client command identity (V2)', () => {
     const res = await upload(attacker, 'web-evil', [cmd]);
     expect(res.kind).toBe('ok');
     if (res.kind !== 'ok') return;
-    expect(res.results[0]).toMatchObject({ id: cmd.id, result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(res.results[0]).toMatchObject({ id: cmd.id, result: 'rejected', reject_code: 'E_NOT_FOUND' });
 
     const [row] = await sql`SELECT title FROM nodes WHERE id = ${p.task}`;
     expect(row!['title']).toBe('T'); // untouched

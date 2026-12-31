@@ -4,6 +4,7 @@ import {
   allDayDates,
   allDayLength,
   asEpochMillis,
+  blockTaskIds,
   earliestFit,
   expandWindows,
   freeRegions,
@@ -71,7 +72,7 @@ function clashes(w: World, start: number, end: number, own: ReadonlySet<string>)
 export const getAgenda = defineTool({
   name: 'get_agenda',
   title: 'The Agenda',
-  description: 'What is on the Agenda, day by day: tasks, events, breaks and all-day items, plus any suggested times still to be accepted. Default: today and the next 6 days.',
+  description: 'What is on the Agenda, day by day: tasks, focus time (one stretch for several tasks, listed in focus_tasks), events, breaks and all-day items, plus any suggested times still to be accepted. Default: today and the next 6 days.',
   access: 'read',
   input: z.strictObject({ from: daySchema.optional().describe(DAY), to: daySchema.optional().describe(DAY) }),
   async run(a, c) {
@@ -84,7 +85,7 @@ export const getAgenda = defineTool({
       const at = byDay.get(d);
       if (!at) return;
       at.items.push(w.blockView(b));
-      if (b.block_kind === 'task' && !b.all_day) at.minutes += (Date.parse(b.ends_at) - Date.parse(b.starts_at)) / MIN;
+      if ((b.block_kind === 'task' || b.focus_tasks !== null) && !b.all_day) at.minutes += (Date.parse(b.ends_at) - Date.parse(b.starts_at)) / MIN;
     };
     for (const b of w.blocksBetween(range.start, range.end)) {
       if (b.all_day) for (const d of allDayDates(asEpochMillis(Date.parse(b.starts_at)), asEpochMillis(Date.parse(b.ends_at)), w.tz)) add(d, b);
@@ -289,7 +290,7 @@ export const suggestSchedule = defineTool({
     // the job writes its rows itself, so this call's own count of changes knows nothing of them
     const now = await World.load(c.db, c.userId);
     const suggestions = now.blocksBetween(now.now, now.now + 60 * 86_400_000, true);
-    const placed = new Set([...suggestions.map((b) => b.task_id), ...now.blocks.filter((b) => b.status === 'committed' && Date.parse(b.ends_at) > now.now).map((b) => b.task_id)]);
+    const placed = new Set([...suggestions.map((b) => b.task_id), ...now.blocks.filter((b) => b.status === 'committed' && Date.parse(b.ends_at) > now.now).flatMap((b) => blockTaskIds(b))]);
     const open = [...now.tree.byId.values()].filter((n) => n.node_type === 'task' && n.completed_at === null);
     return {
       suggestions: suggestions.map((b) => ({ ...now.blockView(b), moves_from: b.replaces_block_id ? now.blocks.filter((x) => x.id === b.replaces_block_id).map((x) => now.time(x.starts_at))[0] : null })),

@@ -14,6 +14,8 @@
 import { composeDayMarkdown, type DayLogEntries } from '@prisms/core';
 import { strToU8, zipSync } from 'fflate';
 
+import { fileStamp } from './file-stamp';
+
 /** A day's note as returned by `GET /sync/journal/export` — the archive input. */
 export interface JournalExportEntry {
   entry_date: string; // 'YYYY-MM-DD'
@@ -22,14 +24,20 @@ export interface JournalExportEntry {
   day_log?: DayLogEntries | null;
 }
 
-/** `YYYY-MM-DD.md` — the single-day export filename. */
-export const journalDayFilename = (entryDate: string): string => `${entryDate}.md`;
+/**
+ * V-23: a day becomes a file name, and in the archive a path. Whatever sent it, it has to
+ * be a day: `../../x` would be written outside the folder by a careless unzipper.
+ */
+function dayOf(entryDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) throw new RangeError(`not a day: ${JSON.stringify(String(entryDate).slice(0, 40))}`);
+  return entryDate;
+}
 
-/** Stamp an ISO instant the same way `exportFilename` does (sortable, filename-safe). */
-const stamp = (atIso: string): string => atIso.replace(/[:.]/g, '-').replace('T', '_').replace('Z', '');
+/** `YYYY-MM-DD.md` — the single-day export filename. */
+export const journalDayFilename = (entryDate: string): string => `${dayOf(entryDate)}.md`;
 
 /** `prisms-journal_<stamp>.zip` — the full-archive download filename. */
-export const journalArchiveFilename = (atIso: string): string => `prisms-journal_${stamp(atIso)}.zip`;
+export const journalArchiveFilename = (atIso: string): string => `prisms-journal_${fileStamp(atIso)}.zip`;
 
 /**
  * A zip of one `journal/YYYY/YYYY-MM-DD.md` per entry, content UTF-8-encoded
@@ -45,8 +53,8 @@ export function buildJournalArchive(
   const files: Record<string, Uint8Array> = {};
   const sorted = [...entries].sort((a, b) => (a.entry_date < b.entry_date ? -1 : a.entry_date > b.entry_date ? 1 : 0));
   for (const e of sorted) {
-    const year = e.entry_date.slice(0, 4);
-    files[`journal/${year}/${e.entry_date}.md`] = strToU8(
+    const name = journalDayFilename(e.entry_date);
+    files[`journal/${name.slice(0, 4)}/${name}`] = strToU8(
       composeDayMarkdown(e.content, e.day_log ?? null, { timezone: options.timezone }),
     );
   }

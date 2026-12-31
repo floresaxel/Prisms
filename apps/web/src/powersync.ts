@@ -49,12 +49,29 @@ export function dbFor(userId: string): PowerSyncDatabase {
 
 /**
  * Let the next `dbFor` for this account build a fresh instance: after sign-out
- * (whose `disconnectAndClear` already ran on this one), or when the boot guessed
- * the wrong account. The instance itself is left as it is, as sign-out always
- * has: nothing queries it once its screens are gone.
+ * (whose `disconnectAndClear` already ran on this one).
  */
 export function forgetDb(userId: string): void {
   openDbs.delete(userId);
+}
+
+/**
+ * The boot opened the remembered account's database, and someone else is signed in
+ * (V-17): it is closed, and emptied when everything in it has reached the server. What
+ * has not is kept for the account it belongs to, in a file only that account opens;
+ * throwing it away would lose work that nobody was asked about.
+ */
+export async function dropDb(userId: string): Promise<void> {
+  const db = openDbs.get(userId);
+  openDbs.delete(userId);
+  if (!db) return;
+  try {
+    const [row] = await db.getAll<{ n: number }>("SELECT count(*) AS n FROM client_commands WHERE status = 'pending'");
+    if ((row?.n ?? 0) === 0) await db.disconnectAndClear();
+  } catch (e) {
+    console.error('could not clear the last account’s data', e);
+  }
+  await db.close().catch(() => undefined);
 }
 
 export async function connectDb(db: PowerSyncDatabase, onReject: (r: CommandRejection[]) => void): Promise<() => void> {

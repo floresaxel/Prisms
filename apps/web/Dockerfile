@@ -2,7 +2,7 @@
 # /api, /sync → api and /powersync → powersync) with nginx. Built from the repo
 # root context so the pnpm workspace resolves.
 # syntax=docker/dockerfile:1
-FROM node:26-bookworm-slim AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.5.3
 COPY . .
@@ -18,8 +18,10 @@ RUN pnpm --filter @prisms/web build
 # default. Going fully rootless means the `nginxinc/nginx-unprivileged` image, a
 # listen-port move off :80 and a matching docker-compose port remap; that is a
 # deployment-topology change, deliberately NOT bundled into a security pass that
-# cannot be end-to-end tested here. Tracked in the playbook.
-FROM nginx:1.27-alpine
+# cannot be end-to-end tested here. Tracked in the playbook. docker-compose.prod.yml
+# leaves that master the four capabilities it uses, of the usual fourteen (V-22).
+FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY infra/nginx/headers.conf /etc/nginx/prisms/headers.conf
 COPY infra/nginx/web.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

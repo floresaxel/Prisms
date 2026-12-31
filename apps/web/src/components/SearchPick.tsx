@@ -47,6 +47,7 @@ export function SearchPick({
   testId,
   onPick,
   nothing = 'Nothing left to add',
+  autoFocus,
 }: {
   options: readonly SearchPickOption[];
   placeholder: string;
@@ -55,6 +56,8 @@ export function SearchPick({
   onPick: (id: string) => void;
   /** Said in the list when there is nothing to add at all. */
   nothing?: string;
+  /** Takes the typing, its list open, as soon as it is shown. */
+  autoFocus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -81,6 +84,7 @@ export function SearchPick({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={open && lit >= 0 ? `${listId}-${lit}` : undefined}
+          autoFocus={autoFocus}
           autoComplete="off"
           spellCheck={false}
           data-testid={testId}

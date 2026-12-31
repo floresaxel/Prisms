@@ -11,11 +11,15 @@
  * deployment has (infra/nginx/web.conf), with the same two rules:
  *
  *   /api/, /sync/   → the API server
- *   /powersync/     → PowerSync, prefix stripped, streams and WebSockets included
+ *   /powersync/     → PowerSync, prefix stripped, streams and WebSockets included (what the apps use of it)
  *
  * What it will and won't do:
  *   - it answers private-network addresses only (home Wi-Fi, a VPN such as
  *     Tailscale), whatever the firewall lets through;
+ *   - what is private goes over TLS only, under a certificate made from this computer's
+ *     own key, which is what the app knows it by (phone-tls.mjs). The same port still
+ *     answers plain http with the page that puts the app on a phone, which a phone
+ *     without the app has to be able to open, and with nothing else;
  *   - accounts are not made through it: that stays on the computer;
  *   - it states who is calling (X-Real-IP) itself, so sign-in attempts are
  *     limited per device and a caller cannot pretend to be another;
@@ -24,6 +28,8 @@
  * Environment: PRISMS_PHONE_PORT (8787), PRISMS_API_URL (http://localhost:3001),
  * PRISMS_SYNC_URL (http://localhost:8081), PRISMS_WEB_ORIGIN (http://localhost:5173),
  * PRISMS_APK (the file /phone offers; default ~/.prisms/phone/prisms.apk).
+ * PRISMS_PHONE_TLS_CERT and PRISMS_PHONE_TLS_KEY: a certificate of your own for a name
+ * (`tailscale cert my-pc.tail1234.ts.net` makes one), used for whoever asks for that name.
  *
  * A computer's address changes with the network it is on. Phones find it again by
  * calling out on the network (Android: UDP, same port; iPhones: Bonjour, see
@@ -31,18 +37,21 @@
  * (~/.prisms/phone/identity.pem): only then does a phone's sign-in go to the new
  * address.
  */
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { createReadStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import http from 'node:http';
-import { connect } from 'node:net';
+import https from 'node:https';
+import { connect, createServer } from 'node:net';
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
+import { createSecureContext } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 import { advertise } from './phone-mdns.mjs';
-import { qrSvg } from './phone-qr.mjs';
+import { qrMatrix, qrPath } from '../packages/ui/src/model/qr.ts';
+import { computerCode, namesOf, selfSigned } from './phone-tls.mjs';
 
 // ── the rules (pure; tested in apps/mobile/test/gateway.test.ts) ─────────────
 
@@ -60,32 +69,53 @@ export function isPrivatePeer(address) {
   return ip === '::1' || /^fe[89ab]/.test(ip) || /^f[cd]/.test(ip);
 }
 
-/** A name a home network uses. A public name pointing here is a web page trying to reach in. */
-export function isPrivateHostHeader(host) {
+/**
+ * A name a home network uses. A public name pointing here is a web page trying to reach in.
+ * Anyone can have a name under ts.net, so of those only this computer's own counts: the one
+ * Tailscale gives it, after what it is called, and any in a certificate it was given.
+ */
+export function isPrivateHostHeader(host, own = [hostname()]) {
   const name = (host ?? '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   if (isPrivatePeer(name)) return true;
-  return /^[a-z0-9-]+$/.test(name) || /\.(local|lan|home|localhost|ts\.net)$/.test(name);
+  if (own.some((n) => n.toLowerCase() === name)) return true;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/.test(name)) return own.some((n) => n.toLowerCase().split('.')[0] === name.split('.')[0]);
+  return /^[a-z0-9-]+$/.test(name) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(local|lan|home|localhost)$/.test(name);
 }
 
 /**
- * The Origin the API is told. The app is not a web page, so it has none of its
- * own: it is given the one the API trusts. A browser says where a request came
- * from, and that is passed on as it is (the API then turns foreign sites away).
+ * The Origin the API is told. The app is not a web page: it names the address it talks to
+ * itself, and that becomes the one origin the API trusts. Anything else a request says is
+ * passed on as it is (the API then turns foreign sites away), and a request that says
+ * nothing is not vouched for.
  */
-export function originFor(headers, own, trusted) {
-  const origin = headers.origin;
-  if (origin !== undefined) return origin === own ? trusted : origin;
-  const site = headers['sec-fetch-site'];
-  return site === undefined || site === 'same-origin' || site === 'none' ? trusted : undefined;
-}
+export const originFor = (headers, own, trusted) => (headers.origin === own ? trusted : headers.origin);
 
-/** Which server a path belongs to, and the path it has there. */
+/**
+ * What the apps ask the sync service. It has doors for its operator as well (its rules, its
+ * tables, SQL), shut unless someone sets a key for them; no phone needs to get as far.
+ */
+const SYNC_PATHS = new Set(['/powersync/sync/stream', '/powersync/write-checkpoint.json', '/powersync/write-checkpoint2.json']);
+
+/**
+ * Which server a path belongs to, and the path it has there.
+ *
+ * What is decided here has to be about the same path the server behind then reads (V-10).
+ * So a path that can be read two ways (dots, doubled slashes, slashes and percent signs
+ * written as %2f and %25) goes nowhere: the app sends none.
+ */
 export function routeFor(url) {
-  const path = url.split('?')[0];
-  if (/^\/api\/auth\/sign-up(\/|$)/.test(path)) return { kind: 'refused' };
+  const raw = url.split(/[?#]/)[0];
+  if (!raw.startsWith('/') || /%(2e|2f|5c|25|0)|\\|\/\/|\/\.{1,2}(\/|$)/i.test(raw)) return { kind: 'none' };
+  let path;
+  try {
+    path = decodeURIComponent(raw);
+  } catch {
+    return { kind: 'none' };
+  }
+  if (/^\/api\/auth\/sign-?up/i.test(path)) return { kind: 'refused' };
   if (path.startsWith('/api/') || path.startsWith('/sync/')) return { kind: 'api', url };
-  if (path === '/powersync' || path.startsWith('/powersync/')) return { kind: 'sync', url: url.slice('/powersync'.length) || '/' };
-  if (path === '/phone/hello') return { kind: 'hello', challenge: /[?&]challenge=([\w-]{16,128})(&|$)/.exec(url)?.[1] ?? null };
+  if (SYNC_PATHS.has(path)) return { kind: 'sync', url: url.slice('/powersync'.length) };
+  if (path === '/phone/hello') return { kind: 'hello' };
   if (path === '/phone/prisms.apk') return { kind: 'apk' };
   if (path === '/phone' || path === '/phone/') return { kind: 'page' };
   if (path === '/') return { kind: 'home' };
@@ -119,16 +149,17 @@ export function loadIdentity(path) {
     key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
     try {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, key.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+      // never over one that is there and could not be read just now: every phone goes by it
+      writeFileSync(path, key.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
     } catch (e) {
-      console.error(`Could not keep this computer's key (${e.message}): phones will ask for the password again after a restart.`);
+      console.error(`Using a key for this run only (${e.message}). Phones that are paired won't take this for the same computer until the one in ${path} can be read.`);
     }
   }
   return {
     /** What phones know it by. */
     id: createPublicKey(key).export({ type: 'spki', format: 'der' }).toString('base64'),
-    /** Shows that the key is really here: a phone makes up the challenge. */
-    prove: (challenge) => sign('sha256', Buffer.from(`prisms-phone\n${challenge}`), key).toString('base64'),
+    /** What it shows for itself on every connection: only the holder of the key can finish the handshake. */
+    tls: { key: key.export({ type: 'pkcs8', format: 'pem' }), cert: selfSigned(key) },
   };
 }
 
@@ -158,10 +189,22 @@ export function phoneOf(userAgent) {
   return /iphone|ipad|ipod/i.test(userAgent ?? '') ? 'iphone' : null;
 }
 
-function page({ address, port, name, apk, phone, mayBeIpad }) {
+/** With four light modules all round: a scanner needs the border. */
+function qr(text) {
+  const rows = qrMatrix(text);
+  if (rows === null) return '';
+  return `<svg viewBox="-4 -4 ${rows.length + 8} ${rows.length + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code"><path fill="#0e1726" d="${qrPath(rows)}"/></svg>`;
+}
+
+/**
+ * `code` is for this computer's own screen only. This page travels unprotected, so on a
+ * phone it could be somebody else's, code and all: there it says where to look instead.
+ */
+function page({ address, port, name, apk, phone, mayBeIpad, code }) {
   const origin = `http://${address ?? 'localhost'}:${port}`;
+  const connect = `prisms://connect?server=${encodeURIComponent(`https://${address ?? 'localhost'}:${port}`)}`;
   const size = apk ? `${Math.round(apk.size / 1e6)} MB` : '';
-  const openHere = `<li><a class="btn${phone === 'iphone' ? '' : ' plain'}" href="prisms://connect?server=${encodeURIComponent(origin)}">Open it here</a><small>Then sign in with the email and password you use on ${esc(name)}.</small></li>`;
+  const openHere = `<li><a class="btn${phone === 'iphone' ? '' : ' plain'}" href="${connect}">Open it here</a><small>The app shows a code. Say yes if it is the one on ${esc(name)}'s own screen (this page there: localhost:${port}/phone), then sign in as you do on it.</small></li>`;
   let body;
   if (phone === 'iphone') {
     body = `<h1>Prisms on this iPhone</h1>
@@ -177,11 +220,13 @@ ${openHere}
 </ol>`;
   } else if (address) {
     body = `<h1>Prisms on your phone</h1>
-<div class="qr">${qrSvg(`${origin}/phone`)}</div>
+<div class="qr">${qr(`${origin}/phone`)}</div>
 <p>Join the same Wi-Fi as this computer and point the phone's camera here,<br>or open <b>${esc(address)}:${port}/phone</b> in its browser.</p>
 <p class="dim">Already have the app? The address it asks for is <b>${esc(address)}</b>.</p>
+${code ? `<p class="code"><small>Before you sign in, the phone shows this computer's code. Only say yes if it is</small><b>${code}</b></p>` : ''}
+${code && apk ? `<p class="dim sum">The app, ${size}. SHA-256 <span>${apk.sha256}</span></p>` : ''}
 ${apk ? '' : '<p class="warn">The app has not been built on this computer yet.</p>'}
-${mayBeIpad ? `<p class="dim">On an iPad with the app? <a href="prisms://connect?server=${encodeURIComponent(origin)}">Open it here</a>.</p>` : ''}`;
+${mayBeIpad ? `<p class="dim">On an iPad with the app? <a href="${connect}">Open it here</a>.</p>` : ''}`;
   } else {
     body = '<h1>Prisms on your phone</h1><p>This computer is not on a network a phone can join. Connect it to your Wi-Fi, then reload.</p>';
   }
@@ -193,6 +238,8 @@ svg.mark{width:72px;height:72px}h1{font:500 30px/1.25 "Space Grotesk",Inter,syst
 p{margin:18px 0 0;max-width:460px}.dim{color:#5b6678}.warn{color:#8a4b05}ol{list-style:none;margin:0;padding:0;display:grid;gap:26px;width:min(340px,86vw)}
 .btn{display:block;background:#2459e6;color:#fff;text-decoration:none;font-weight:600;border-radius:99px;padding:15px 20px}.plain{background:#e9ebf0;color:#0e1726}
 small{display:block;color:#5b6678;margin-top:9px;font-size:14px}
+.code b{display:block;margin-top:6px;font:600 27px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.04em}
+.sum{font-size:12px}.sum span{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
 </style>
 <svg class="mark" viewBox="6 0 188 188" fill="none" stroke-linejoin="round" stroke-width="7"><g stroke="#0e1726"><path d="M100 18 179.9 76 149.4 170H50.6L20.1 76Z"/><path d="M100 57.5 159.1 100.4 136.6 170H63.4L40.9 100.4Z"/></g><path d="M100 124.4 124 141.8 114.8 170H85.2L76 141.8Z" fill="#2f6bff" stroke="#2f6bff"/></svg>
 ${body}</html>`;
@@ -207,10 +254,15 @@ export function createGateway({
   webOrigin = 'http://localhost:5173',
   apkPath = join(homedir(), '.prisms', 'phone', 'prisms.apk'),
   identityPath = join(homedir(), '.prisms', 'phone', 'identity.pem'),
+  /** Who this computer is, for a caller that has loaded it already. */
+  identity = loadIdentity(identityPath),
   name = hostname(),
+  /** A certificate of the user's own ({ cert, key } as PEM), for the names it is for. */
+  tls = null,
 } = {}) {
   const targets = { api: new URL(apiUrl), sync: new URL(syncUrl) };
-  const identity = loadIdentity(identityPath);
+  const code = computerCode(identity.id);
+  const ownNames = [hostname(), ...(tls ? namesOf(tls.cert) : [])];
 
   /** The caller's headers as the server behind should see them. */
   const forwarded = (req, target) => {
@@ -218,11 +270,11 @@ export function createGateway({
     const peer = bareIp(req.socket.remoteAddress);
     headers['x-real-ip'] = peer;
     headers['x-forwarded-for'] = peer;
-    headers['x-forwarded-proto'] = 'http';
+    headers['x-forwarded-proto'] = 'https';
     delete headers['x-forwarded-host'];
     // trailers are not passed on, and announcing them on a request that isn't sent in chunks makes Node throw
     delete headers.trailer;
-    const origin = originFor(req.headers, `http://${req.headers.host}`, webOrigin);
+    const origin = originFor(req.headers, `https://${req.headers.host}`, webOrigin);
     if (origin === undefined) delete headers.origin;
     else headers.origin = origin;
     return headers;
@@ -235,7 +287,9 @@ export function createGateway({
 
   const proxy = (req, res, target, url) => {
     const out = http.request({ protocol: target.protocol, hostname: target.hostname, port: target.port, method: req.method, path: url, headers: forwarded(req, target) }, (answer) => {
-      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      // the API behind speaks http, and leaves this out; a phone should never send them over anything but this
+      const cookies = answer.headers['set-cookie']?.map((c) => (/;\s*secure\b/i.test(c) ? c : `${c}; Secure`));
+      res.writeHead(answer.statusCode ?? 502, { ...answer.headers, ...(cookies && { 'set-cookie': cookies }) });
       // the sync stream trickles: send its headers now, not with its first line
       res.flushHeaders();
       answer.pipe(res);
@@ -251,13 +305,31 @@ export function createGateway({
   };
 
   const apkFile = () => stat(apkPath).then((s) => (s.isFile() ? s : null), () => null);
+  /** The app file with its checksum, worked out once for each build of it. */
+  const summed = { of: '', sha256: '' };
+  const apkSummed = async () => {
+    const file = await apkFile();
+    if (!file) return null;
+    const of = `${file.mtimeMs}/${file.size}`;
+    if (summed.of !== of) {
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(apkPath)) hash.update(chunk);
+      Object.assign(summed, { of, sha256: hash.digest('hex') });
+    }
+    return { size: file.size, sha256: summed.sha256 };
+  };
 
-  const server = http.createServer(async (req, res) => {
-    if (!isPrivatePeer(req.socket.remoteAddress) || !isPrivateHostHeader(req.headers.host)) {
+  const answer = (secure) => async (req, res) => {
+    if (!isPrivatePeer(req.socket.remoteAddress) || !isPrivateHostHeader(req.headers.host, ownNames)) {
       text(res, 403, 'Prisms only answers on your own network.');
       return;
     }
     const route = routeFor(req.url ?? '/');
+    if (!secure && (route.kind === 'api' || route.kind === 'sync')) {
+      // V-10: passwords, sessions and everything written down. An app from before this asks here.
+      text(res, 426, JSON.stringify({ error: 'E_TLS', message: "Update Prisms on this phone: your computer's phone page has the new one." }), 'application/json');
+      return;
+    }
     switch (route.kind) {
       case 'api':
       case 'sync':
@@ -267,7 +339,8 @@ export function createGateway({
         text(res, 403, JSON.stringify({ message: 'Create your account on the computer first.' }), 'application/json');
         return;
       case 'hello':
-        text(res, 200, JSON.stringify({ app: 'prisms', name, id: identity.id, ...(route.challenge && { proof: identity.prove(route.challenge) }) }), 'application/json');
+        // over plain http anyone could say this; what counts is the key the connection was made with
+        text(res, 200, JSON.stringify({ app: 'prisms', ...(secure && { name, id: identity.id }) }), 'application/json');
         return;
       case 'apk': {
         const file = await apkFile();
@@ -285,9 +358,12 @@ export function createGateway({
         else createReadStream(apkPath).on('error', () => res.destroy()).pipe(res);
         return;
       }
-      case 'page':
-        text(res, 200, page({ address: lanAddresses()[0], port, name, apk: await apkFile(), phone: phoneOf(req.headers['user-agent']), mayBeIpad: /macintosh/i.test(req.headers['user-agent'] ?? '') }), 'text/html; charset=utf-8');
+      case 'page': {
+        const here = /^(127\.|::1$)/.test(bareIp(req.socket.remoteAddress));
+        const apk = await (here ? apkSummed() : apkFile()).catch(() => null);
+        text(res, 200, page({ address: lanAddresses()[0], port, name, apk, phone: phoneOf(req.headers['user-agent']), mayBeIpad: /macintosh/i.test(req.headers['user-agent'] ?? ''), code: here ? code : null }), 'text/html; charset=utf-8');
         return;
+      }
       case 'home':
         res.writeHead(302, { location: '/phone' });
         res.end();
@@ -295,12 +371,25 @@ export function createGateway({
       default:
         text(res, 404, 'Not found');
     }
-  });
+  };
+
+  const plain = http.createServer(answer(false));
+  const secure = https.createServer(
+    {
+      ...identity.tls,
+      minVersion: 'TLSv1.2',
+      // under a name the user has a certificate for, that one
+      SNICallback: (asked, done) => done(null, own && namesOf(tls.cert).includes(asked.toLowerCase()) ? own : undefined),
+    },
+    answer(true),
+  );
+  const own = tls ? createSecureContext({ ...tls, minVersion: 'TLSv1.2' }) : null;
 
   // WebSockets: hand the raw connection over once the request line is rewritten
-  server.on('upgrade', (req, socket, head) => {
+  plain.on('upgrade', (_req, socket) => socket.destroy());
+  secure.on('upgrade', (req, socket, head) => {
     const route = routeFor(req.url ?? '/');
-    if (route.kind !== 'sync' || !isPrivatePeer(req.socket.remoteAddress) || !isPrivateHostHeader(req.headers.host)) {
+    if (route.kind !== 'sync' || !isPrivatePeer(req.socket.remoteAddress) || !isPrivateHostHeader(req.headers.host, ownNames)) {
       socket.destroy();
       return;
     }
@@ -322,15 +411,51 @@ export function createGateway({
   });
 
   // a sync stream stays open for as long as the app does
-  server.requestTimeout = 0;
-  server.timeout = 0;
-  return Object.assign(server, { computerId: identity.id });
+  for (const s of [plain, secure]) {
+    s.requestTimeout = 0;
+    s.timeout = 0;
+  }
+
+  // One port for both, so there is one address to type and one hole in the firewall: the
+  // first byte of a TLS connection is 22, and no http request starts with that.
+  const waiting = new Set();
+  const server = createServer({ noDelay: true }, (socket) => {
+    waiting.add(socket);
+    const give = setTimeout(() => socket.destroy(), 10_000);
+    const done = () => {
+      clearTimeout(give);
+      waiting.delete(socket);
+    };
+    socket.once('close', done);
+    socket.on('error', () => socket.destroy());
+    socket.once('readable', () => {
+      const first = socket.read(1);
+      if (first === null) return; // closed without a word: somebody looking whether the door is open
+      done();
+      socket.unshift(first);
+      (first[0] === 0x16 ? secure : plain).emit('connection', socket);
+    });
+  });
+  return Object.assign(server, {
+    computerId: identity.id,
+    closeAllConnections: () => {
+      for (const socket of waiting) socket.destroy();
+      plain.closeAllConnections();
+      secure.closeAllConnections();
+    },
+  });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { env } = process;
   const port = Number(env.PRISMS_PHONE_PORT) || 8787;
+  const { PRISMS_PHONE_TLS_CERT: cert, PRISMS_PHONE_TLS_KEY: key } = env;
+  if (Boolean(cert) !== Boolean(key)) {
+    console.error('PRISMS_PHONE_TLS_CERT and PRISMS_PHONE_TLS_KEY go together: set both, or neither.');
+    process.exit(1);
+  }
   const server = createGateway({
+    tls: cert ? { cert: readFileSync(cert, 'utf8'), key: readFileSync(key, 'utf8') } : null,
     port,
     apiUrl: env.PRISMS_API_URL || undefined,
     syncUrl: env.PRISMS_SYNC_URL || undefined,

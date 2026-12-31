@@ -22,6 +22,13 @@ export const UNUSED_SQLITE_ASSET =
   /\/assets\/(?:mc-wa-sqlite[\w-]*|wa-sqlite-(?!async-)[\w-]+|OPFSCoopSyncVFS-[\w-]+|OPFSWriteAheadVFS-[\w-]+|AccessHandlePoolVFS-[\w-]+)\.(?:wasm|js)$/;
 
 /**
+ * Where the pages find the API: PRISMS_API_URL, so that two branches can run side by side.
+ * `xfwd` says who opened the page (X-Forwarded-For): the API lifts its sign-in limit for this
+ * computer, and must not for the rest of the network when Vite is started with --host.
+ */
+const API = { target: process.env['PRISMS_API_URL'] ?? 'http://localhost:3001', changeOrigin: false, xfwd: true };
+
+/**
  * Dev: the API and /sync are reverse-proxied so the browser treats them as
  * same-origin (cookies + CSRF just work). PowerSync's wa-sqlite WASM is
  * excluded from dep optimization. vite-plugin-pwa generates the Workbox
@@ -95,8 +102,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: 'http://localhost:3001', changeOrigin: false },
-      '/sync': { target: 'http://localhost:3001', changeOrigin: false },
+      '/api': API,
+      '/sync': API,
     },
   },
   // `vite preview` serves the production build (with the precaching SW) — the
@@ -104,8 +111,8 @@ export default defineConfig({
   preview: {
     port: 5173,
     proxy: {
-      '/api': { target: 'http://localhost:3001', changeOrigin: false },
-      '/sync': { target: 'http://localhost:3001', changeOrigin: false },
+      '/api': API,
+      '/sync': API,
     },
   },
 });

@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { installMemoryStorage } from './util/memory-storage';
+
 const timers = [
   { entry: { id: 'e1', task_id: 't1', started_at: '2026-12-20T08:00:00.000Z' }, task: { id: 't1', title: 'Answer email' } },
   { entry: { id: 'e2', task_id: 't2', started_at: '2026-12-20T08:05:00.000Z' }, task: { id: 't2', title: 'Write the report' } },
@@ -15,6 +17,7 @@ const timers = [
 /** Each clock-out waits until the test lets it finish. */
 const pending: (() => void)[] = [];
 const clockOut = vi.fn(() => new Promise<void>((resolve) => pending.push(resolve)));
+const review = vi.fn(async () => undefined);
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
@@ -22,7 +25,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
   const tree = buildTreeIndex([]);
   return {
     ...actual,
-    useCommands: () => ({ clockOut, review: vi.fn(async () => undefined), clockIn: vi.fn(async () => undefined), logBreak: vi.fn(async () => undefined) }),
+    useCommands: () => ({ clockOut, review, clockIn: vi.fn(async () => undefined), logBreak: vi.fn(async () => undefined) }),
     useNodeTree: () => tree,
     useRunningTimers: () => ({ timers, splitWays: timers.length }),
     // the dialog as plain markup: its own motion is not this test's business
@@ -41,6 +44,7 @@ function ClockOutBoth() {
 afterEach(() => {
   cleanup();
   clockOut.mockClear();
+  review.mockClear();
   pending.length = 0;
 });
 
@@ -68,5 +72,27 @@ describe('Review later, pressed twice while the first clock-out is written', () 
     expect(clockOut).toHaveBeenLastCalledWith('e2', expect.any(String));
     await act(async () => pending.shift()!());
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('Break, pressed on My Day', () => {
+  function BreakNow() {
+    const { takeBreak, activeBreak } = useTimers();
+    return createElement('button', { 'data-testid': 'break', onClick: () => void takeBreak() }, activeBreak ? `back to ${activeBreak.tasks.map((t) => t.title).join(', ')}` : 'Break');
+  }
+
+  it('stops every timer, accepts its session as it was, and asks nothing', async () => {
+    installMemoryStorage();
+    render(createElement(TimersProvider, { ctx: { userId: 'u1', deviceId: 'd1' } }, createElement(BreakNow)));
+    await act(async () => fireEvent.click(screen.getByTestId('break')));
+    await act(async () => pending.shift()!());
+    await act(async () => pending.shift()!());
+    expect(clockOut.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['e1', 'e2']);
+    expect(review.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      { entryId: 'e1', focusFactor: 1, completedSession: false, taskId: 't1' },
+      { entryId: 'e2', focusFactor: 1, completedSession: false, taskId: 't2' },
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('break').textContent).toBe('back to Answer email, Write the report');
   });
 });

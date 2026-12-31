@@ -88,6 +88,7 @@ import { markCompleted, markReopened } from '../row-exit';
 import { allLiveProjects, buildProjectGroups, legendSectionsForGroups, visionOptionsForProjects, type ProjectFilter, type ProjectGroup } from '../tasks-by-project';
 import { leaveOnlyClosed, NO_CLOSED, type ClosedShown, type LightKey } from '../tasks-once';
 import { AVAILABLE_ROWS, byUrgency, dayKeyOf, daysLate, GROUP_ROWS, minutesOf, nodeSnapshots, openNote, passesFilter, projectOf, shortMinutes, shownRows, sortOrderAtEnd, tasksLayout, waitsOn, type DayKey } from '../tasks-page';
+import { useRecentOrder } from '../tasks-recent';
 import { tr } from '../terms';
 import { useTypeToCapture } from '../type-to-capture';
 import { useMeasuredLayout } from '../use-measured-width';
@@ -396,7 +397,10 @@ interface ListTools {
   hydrated: boolean;
   todayDate: string;
   filter: ProjectFilter;
-  /** The late and day filters, on an open task. */
+  /** The order inside a group: the most urgent first, or by recency. */
+  order: (a: Node, b: Node) => number;
+  recent: boolean;
+  /** The day filter, on an open task. */
   passes: (task: Node) => boolean;
   filtering: boolean;
   isBlocked: (id: string) => boolean;
@@ -413,7 +417,7 @@ const Empty = ({ children }: { children: ReactNode }) => <li className="px-trow 
 function ProjectList({ tools, groups, activities, onAdd }: { tools: ListTools; groups: ProjectGroup[]; activities: Node[]; onAdd: (projectId: string | null) => void }) {
   const { tree, filter, passes, filtering } = tools;
   const sections = useMemo(() => legendSectionsForGroups(tree, buildProjectGroups(tree, groups, { includeEmpty: false, filter })), [tree, groups, filter]);
-  const order = byUrgency(tools.isBlocked);
+  const { order } = tools;
   const loose = filter.kind === 'all' ? activities.filter(passes).sort(order) : [];
   const add = (projectId: string | null) => (
     <button type="button" className="px-tl-add" data-testid={`tasks-add-${projectId ?? UNASSIGNED}`} onClick={() => onAdd(projectId)}>
@@ -472,10 +476,21 @@ const Nothing = ({ children }: { children: ReactNode }) => (
   </p>
 );
 
+/** By recency on Project, and on Date with its days: every task by itself, in one group. */
+function RecentList({ tools, tasks }: { tools: ListTools; tasks: Node[] }) {
+  const shown = tasks.filter(tools.passes).sort(tools.order);
+  if (shown.length === 0) return <Nothing>{!tools.hydrated ? 'Loading…' : tools.filtering ? tr('No open tasks match.') : tr('No open tasks.')}</Nothing>;
+  return (
+    <TaskGroup listTestId="tasks-recent" title="By recency" note={openNote(shown)} order={ids(shown)}>
+      {shown.map((t) => tools.line(t))}
+    </TaskGroup>
+  );
+}
+
 /** Tasks › Date without the room for the days: a group per day instead. */
 function DayList({ tools, tasks, projects }: { tools: ListTools; tasks: Node[]; projects: ReadonlyMap<string, Node> }) {
   const { todayDate } = tools;
-  const open = tasks.filter(tools.passes).sort(byUrgency(tools.isBlocked));
+  const open = tasks.filter(tools.passes).sort(tools.order);
   const on = (test: (key: DayKey | null, t: Node) => boolean) => open.filter((t) => test(dayKeyOf(t.due_date, todayDate), t));
   const late = (t: Node) => daysLate(t.due_date, todayDate) > 0;
   const all: { key: string; title: string; tasks: Node[] }[] = [
@@ -509,13 +524,11 @@ function StatusList({ tools, now, activities, projects }: { tools: ListTools; no
   const available = useMyDayAvailable(now);
   const doneToday = useDoneToday(now).filter((d) => inFilter(d.projectId));
   const showDone = useLinger(doneToday.length > 0);
-  const order = byUrgency(tools.isBlocked);
+  const { order, recent } = tools;
   // the decision board's priority orders what can be done now; with no scores there, what is due soonest does
-  const scored = available.some((a) => a.priority !== null);
-  const can = pinnedNodesFirst(
-    available.filter((a) => inFilter(a.projectId)).map((a) => a.task).filter(passes).sort(scored ? () => 0 : order),
-    isPinnedOnAllTasks,
-  );
+  const scored = !recent && available.some((a) => a.priority !== null);
+  const free = available.filter((a) => inFilter(a.projectId)).map((a) => a.task).filter(passes).sort(scored ? () => 0 : order);
+  const can = recent ? free : pinnedNodesFirst(free, isPinnedOnAllTasks);
   const held = [...projects.keys()].filter((id) => tools.isBlocked(id)).flatMap((id) => tree.byId.get(id) ?? []).filter((t) => inFilter(projects.get(t.id)?.id ?? null) && passes(t)).sort(order);
   const loose = filter.kind === 'all' ? activities.filter(passes).sort(order) : [];
   const a = tools.rows('status:available', can, AVAILABLE_ROWS);
@@ -568,7 +581,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const headsRef = useRef<HTMLDivElement | null>(null);
   const [panelRef, swap] = useTabSwap(headsRef);
   const [filter, setFilter] = useState<ProjectFilter>({ kind: 'all' });
-  const [lateOnly, setLateOnly] = useState(false);
+  const [recent, setRecent] = useState(false); // "By recency": every task by itself, last touched first
   const [dayOnly, setDayOnly] = useState<DayKey | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [light, setLight] = useState<LightKey>('all');
@@ -594,12 +607,23 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     });
   };
 
+  /** Projects picked in the top bar's menu, or "By recency" there: another page, so it swaps like one. */
+  const showRecent = (on: boolean, next: ProjectFilter) => {
+    if (on === recent) setFilter(next);
+    else swap(() => {
+      setRecent(on);
+      setFilter(next);
+      setOpenId(null);
+    });
+  };
+
   const groups = useTasksByProject(now);
   const activities = useActivityInbox();
   const blockedTasks = useBlockedTasks(now);
   const stepsByTask = useTaskStepsByTask();
   const pickGroups = useProjectPickGroups(usePromoteTargets());
   const newProject = useNewProject(commands);
+  const byRecency = useRecentOrder(stepsByTask, openId !== null);
   const folds = useCollapsedSet(FOLDS_KEY); // remembered on this device
   const [full, setFull] = useState<ReadonlySet<string>>(() => new Set());
   /** Captured since this screen opened: shown even past the rows a group shows. */
@@ -622,7 +646,6 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     () => [...(filter.kind === 'all' ? activities : []), ...groups.filter((g) => passesFilter(tree, g.project.id, filter)).flatMap((g) => g.tasks.map((t) => t.task))],
     [activities, groups, tree, filter],
   );
-  const lateCount = open.filter((t) => daysLate(t.due_date, todayDate) > 0).length;
   const liveProjects = useMemo(() => allLiveProjects(tree), [tree]);
   const visions = useMemo(() => visionOptionsForProjects(tree, liveProjects), [tree, liveProjects]);
 
@@ -692,7 +715,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       tone={tone}
       withProject={view !== 'byproject' && !showsDays}
       days={showsDays}
-      draggable={view === 'byproject' || view === 'once' || showsDays}
+      draggable={!recent && (view === 'byproject' || view === 'once' || showsDays)}
       open={openId === task.id}
       blocked={state === 'open' && blockedBy.has(task.id)}
       blockedBy={blockedBy.get(task.id) ?? ''}
@@ -707,14 +730,16 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     />
   );
   const addTo = (projectId: string | null) => setAim({ projectId, at: Date.now() });
-  const filtering = lateOnly || (showsDays && dayOnly !== null);
+  const filtering = showsDays && dayOnly !== null;
   const tools: ListTools = {
     tree,
     hydrated,
     todayDate,
     filter,
+    order: recent ? byRecency : byUrgency((id) => blockedBy.has(id)),
+    recent,
     filtering,
-    passes: (t) => (!lateOnly || daysLate(t.due_date, todayDate) > 0) && (!showsDays || dayOnly === null || dayKeyOf(t.due_date, todayDate) === dayOnly),
+    passes: (t) => !showsDays || dayOnly === null || dayKeyOf(t.due_date, todayDate) === dayOnly,
     isBlocked: (id) => blockedBy.has(id),
     line,
     rows: (key, tasks, limit = GROUP_ROWS) => {
@@ -754,17 +779,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     </div>
   );
 
-  const filters = (
-    <>
-      {(lateCount > 0 || lateOnly) && (
-        <button type="button" className={`px-tl-late${lateOnly ? ' px-tl-late--on' : ''}`} data-testid="tasks-late" aria-pressed={lateOnly} title={lateOnly ? tr('Show every task') : 'Show only what is late'} onClick={() => { setLateOnly(!lateOnly); showClosed(leaveOnlyClosed(closed)); }}>
-          {lateCount} late
-          {lateOnly && <Ic name="x" />}
-        </button>
-      )}
-      <ProjectFilterPicker tree={tree} liveProjects={liveProjects} visions={visions} filter={filter} onChange={setFilter} />
-    </>
-  );
+  const filters = <ProjectFilterPicker tree={tree} liveProjects={liveProjects} visions={visions} filter={filter} onChange={(next) => showRecent(false, next)} recent={recent} onRecent={() => showRecent(true, { kind: 'all' })} />;
 
   return (
     <section ref={viewRef} className={`px-tl${layout.className}${showsDays ? ' px-tl--days' : ''}${view === 'once' ? ' px-tl--once' : ''}`}>
@@ -813,20 +828,20 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       <div ref={panelRef} role="tabpanel" className="px-tl-panel" data-testid="tasks-panel" data-view={view}>
         {showsDays && <TaskDayRules />}
         {view === 'once' ? (
-          // "N late" in the top bar and the Late light are one switch
           <TasksOnce
             tree={tree}
             hydrated={hydrated}
             now={now}
             todayDate={todayDate}
             filter={filter}
+            recent={recent ? byRecency : null}
             groups={groups}
             activities={activities}
             commands={commands}
             isBlocked={tools.isBlocked}
             line={line}
-            light={lateOnly ? 'late' : light}
-            onLight={(next) => { setLateOnly(next === 'late'); setLight(next === 'late' ? 'all' : next); showClosed(leaveOnlyClosed(closed)); }}
+            light={light}
+            onLight={(next) => { setLight(next); showClosed(leaveOnlyClosed(closed)); }}
             closed={closed}
             onClosed={showClosed}
             onAdd={addTo}
@@ -835,6 +850,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
           <StatusList tools={tools} now={now} activities={activities} projects={projects} />
         ) : view === 'bydate' && !layout.days ? (
           <DayList tools={tools} tasks={open} projects={projects} />
+        ) : recent ? (
+          <RecentList tools={tools} tasks={open} />
         ) : (
           <ProjectList tools={tools} groups={groups} activities={activities} onAdd={addTo} />
         )}

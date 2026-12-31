@@ -1,7 +1,7 @@
 /**
  * Breaks (Timers.tsx + break.ts) against the live stack: "Take a break" in the
  * clock-out review stops every running timer for 5–30 min (slider in steps of 5);
- * the topbar and My Day count it down and Clock in is off; with a minute left a
+ * My Day counts it down (the topbar does on the other screens) and nothing can be started; with a minute left a
  * prompt (listing the tasks) offers to clock back in, and its countdown goes
  * negative past the end; 10 min past the end the break closes by itself with
  * nothing clocked in. Each break is recorded (`breaks`) and shown as an event in
@@ -16,7 +16,10 @@ import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { registerFast } from './util/auth';
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 test.setTimeout(240_000);
 
@@ -68,31 +71,38 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
 
-  // Clock out all → the review → Take a break → the slider
-  await page.getByTestId('timer-clock-out').click();
+  // Stop on one of them → the review → Take a break → the slider
+  await page.getByTestId(`run-clock-out-${ids.a}`).click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await expect(page.getByTestId('break-picker')).toBeHidden(); // folded shut until Take a break
-  // Take a break GROWS open (the card grows with it) rather than popping in: sampled on
-  // every animation frame, the picker's height passes through values between 0 and its
-  // full height. (Reduced-motion users skip the animation, so this pins the default.)
-  const heights = page.evaluate(
-    () =>
-      new Promise<number[]>((resolve) => {
-        const out: number[] = [];
-        const t0 = performance.now();
-        const tick = () => {
-          out.push(document.querySelector('[data-testid=break-unfold]')!.getBoundingClientRect().height);
-          if (performance.now() - t0 < 600) requestAnimationFrame(tick);
-          else resolve(out);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
+  // Take a break GROWS open (the card grows with it) rather than popping in. The transition is
+  // held halfway and measured there: counting the frames drawn on the way failed on a busy machine.
+  // (Reduced-motion users skip the animation, so this pins the default.)
+  const unfold = await page.getByTestId('break-unfold').elementHandle();
+  const grown = await page.evaluateHandle((el) => {
+    const seen = new Promise<{ from: number; half: number; full: number }>((resolve) => {
+      const from = el!.getBoundingClientRect().height;
+      // popped open with no transition: nothing halfway, so the check below says so
+      setTimeout(() => resolve({ from, half: 0, full: el!.getBoundingClientRect().height }), 5_000);
+      el!.addEventListener('transitionrun', function run(e) {
+        if (e.target !== el || (e as TransitionEvent).propertyName !== 'grid-template-rows') return;
+        el!.removeEventListener('transitionrun', run);
+        const grow = el!.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'grid-template-rows')!;
+        grow.pause();
+        grow.currentTime = Number(grow.effect!.getComputedTiming().duration) / 2;
+        const half = el!.getBoundingClientRect().height;
+        grow.finish();
+        resolve({ from, half, full: el!.getBoundingClientRect().height });
+      });
+    });
+    return { seen };
+  }, unfold);
   await page.getByTestId('review-break').click();
-  const sampled = await heights;
-  const full = Math.max(...sampled);
+  const { from, half, full } = await grown.evaluate((g) => g.seen);
+  expect(from).toBeLessThan(2);
   expect(full).toBeGreaterThan(100);
-  expect(sampled.filter((h) => h > 2 && h < full - 2).length).toBeGreaterThanOrEqual(2);
+  expect(half).toBeGreaterThan(full * 0.1);
+  expect(half).toBeLessThan(full * 0.9);
   // open, the picker owns the footer: its Start replaces Review later / Cancel / Save …
   await expect(page.getByTestId('break-start')).toBeVisible();
   await expect(page.getByTestId('review-save')).toHaveCount(0);
@@ -122,17 +132,19 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId('break-picker')).toContainText('Beta Task');
   await page.getByTestId('break-start').click();
 
-  // on the break: both stopped, countdown in the topbar and on My Day, clock-in off
+  // on the break: both stopped, the countdown on My Day (and in the topbar elsewhere), nothing can be started
   await expect(page.getByTestId('review-save')).toHaveCount(0);
   await expect(page.getByTestId('run-banner')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
-  await expect(page.getByTestId('break-pill')).toBeVisible();
-  await expect(page.getByTestId('break-countdown')).toHaveText(/^[45]:\d\d$/);
   await expect(page.getByTestId('myday-break')).toContainText('Alpha Task');
   await expect(page.getByTestId('myday-break-countdown')).toHaveText(/^[45]:\d\d$/);
   const c = page.getByTestId(`clock-in-${ids.c}`);
   await expect(c).toBeDisabled();
   await expect(c).toHaveAttribute('title', /on a break/);
+  await expect(page.getByTestId('break-pill')).toHaveCount(0); // My Day says it itself
+  await goto(page, 'tasks');
+  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  await expect(page.getByTestId('break-pill')).toBeVisible();
+  await expect(page.getByTestId('break-countdown')).toHaveText(/^[45]:\d\d$/);
 
   // nothing is clocked in on the server either
   const sql = postgres(DB_URL, { max: 1 });
@@ -173,6 +185,7 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     // Clock back in → both tasks running again
     await page.getByTestId('break-prompt-resume').click();
     await expect(page.getByTestId('break-pill')).toHaveCount(0);
+    await goto(page, 'myday');
     await expect(page.getByTestId('myday-break')).toHaveCount(0);
     await expect(page.getByTestId('run-banner')).toHaveCount(2);
     await expect(page.getByTestId(`clock-in-${ids.c}`)).toBeEnabled();
@@ -186,18 +199,17 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     expect((await sql`SELECT count(*)::int AS n FROM journal_entries WHERE user_id = ${userId}`)[0]!['n']).toBe(0);
 
     // ── a second break that runs 10+ min over closes by itself, nothing clocked back in ──
-    await page.getByTestId('timer-clock-out').click();
+    await page.getByTestId(`run-clock-out-${ids.a}`).click();
     await page.getByTestId('review-break').click();
     await page.getByTestId('break-minutes').focus();
     for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
     await expect(page.getByTestId('break-minutes-label')).toHaveText('5 min');
     await page.getByTestId('break-start').click();
-    await expect(page.getByTestId('break-pill')).toBeVisible();
+    await expect(page.getByTestId('myday-break')).toBeVisible();
     await age(page, 4 * 60_000 + 10_000);
     await expect(page.getByTestId('break-prompt')).toBeVisible();
     await age(page, 11 * 60_000); // 10 min past the end
     await expect(page.getByTestId('break-prompt')).toHaveCount(0);
-    await expect(page.getByTestId('break-pill')).toHaveCount(0);
     await expect(page.getByTestId('myday-break')).toHaveCount(0);
     await expect(page.getByTestId('run-banner')).toHaveCount(0);
     // the second break started earlier (it was aged further), so it lists first; capped at 5 + 10 min

@@ -31,6 +31,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import { todayHead } from './util/agenda';
+import { exposeDb } from './util/db';
 import { goto } from './util/nav';
 import { registerFast } from './util/auth';
 
@@ -68,6 +69,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<void> {
+  await exposeDb(page);
   await registerFast(page, 'journal', { name: 'J6 User', email: `e2e-${label}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 

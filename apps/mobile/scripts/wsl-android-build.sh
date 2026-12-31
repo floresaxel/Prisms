@@ -87,6 +87,11 @@ if [ ! -e "$WORK/.gated" ]; then
   find "$WORK/node_modules" "$WORK/apps/mobile" -type d -name .cxx -prune -exec rm -rf {} + 2>/dev/null || true
   touch "$WORK/.gated"
 fi
+# Expo writes its list of native packages again only when a module's settings change, not
+# when a package class is added. With an old list the app starts without the one that
+# checks the computer's key (PrismsNativePackage), and then trusts no computer at all.
+LIST="$WORK/apps/mobile/node_modules/expo/android/build/generated/expo/src/main/java/expo/modules/ExpoModulesPackageList.java"
+rm -f "$LIST"
 COMMON=(
   -PreactNativeArchitectures="$ABIS"
   --max-workers="${PRISMS_GRADLE_WORKERS:-4}"
@@ -113,6 +118,11 @@ else
     APK="${APK%.apk}-signed.apk"
     "$APKSIGNER" verify --print-certs "$APK"
   fi
+fi
+
+if ! grep -q 'nativebits.PrismsNativePackage' "$LIST"; then
+  echo "Expo left PrismsNativePackage out of $LIST: this app could not connect to a computer at home" >&2
+  exit 1
 fi
 
 if [ -n "$OUT" ]; then

@@ -18,6 +18,14 @@ import {
   completionDispositionSchema,
   edgeTypeSchema,
   focusFactorSchema,
+  focusTasksSchema,
+  MAX_COORDINATE,
+  MAX_CRITERION_WEIGHT,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_LEVEL_HOURS,
+  MAX_LEVELS,
+  MAX_PLAN_MINUTES,
+  MAX_TARGET_HOURS,
   MAX_TITLE_LENGTH,
   nodeTypeSchema,
   planActiveSchema,
@@ -41,9 +49,9 @@ const idOnly = z.strictObject({ id: uuidSchema });
 // worse, becomes the SUBJECT a blocker rule's `matches` regex is tested against
 // (SEC-4/F2), where input length is what turns backtracking into an outage.
 // These are generous next to real use; they exist to have a ceiling at all.
-// MAX_TITLE_LENGTH now lives in domain/entities (the entity schemas need it too,
-// and this module already imports that one — see the note there).
-export const MAX_DESCRIPTION_LENGTH = 20_000;
+// MAX_TITLE_LENGTH and MAX_DESCRIPTION_LENGTH live in domain/entities (the entity
+// schemas and the automation templates need them too, and this module already imports
+// that one — see the note there).
 export const MAX_LABEL_LENGTH = 200;
 /** Fractional index keys (§7.10a) — a handful of chars in practice. */
 export const MAX_SORT_ORDER_LENGTH = 200;
@@ -56,6 +64,11 @@ const titleSchema = z.string().max(MAX_TITLE_LENGTH);
 const descriptionSchema = z.string().max(MAX_DESCRIPTION_LENGTH);
 const labelSchema = z.string().max(MAX_LABEL_LENGTH);
 const sortOrderSchema = z.string().min(1).max(MAX_SORT_ORDER_LENGTH);
+const minutesSchema = z.number().int().positive().max(MAX_PLAN_MINUTES);
+const targetHoursSchema = z.number().int().positive().max(MAX_TARGET_HOURS);
+const levelHoursSchema = z.array(z.number().int().nonnegative().max(MAX_LEVEL_HOURS)).max(MAX_LEVELS);
+const weightSchema = z.number().positive().max(MAX_CRITERION_WEIGHT);
+const coordinateSchema = z.number().min(-MAX_COORDINATE).max(MAX_COORDINATE);
 // SEC-4/F7: reject an unparseable or sub-daily recurrence at the boundary. A
 // FREQ=SECONDLY habit expands to tens of millions of dates in the nightly
 // all-users recompute, so it must never reach storage.
@@ -77,7 +90,7 @@ export const nodeCreateSchema = z.strictObject({
   description: descriptionSchema.optional(),
   start_date: isoDateSchema.nullable().optional(),
   due_date: isoDateSchema.nullable().optional(),
-  estimate_minutes: z.number().int().positive().nullable().optional(),
+  estimate_minutes: minutesSchema.nullable().optional(),
   attributes: boundedJsonObjectSchema.optional(),
   /** The template a task is made from: its number becomes part of the task's ID. */
   template_id: uuidSchema.optional(),
@@ -109,7 +122,7 @@ export const nodeSetDatesSchema = z
   .refine((p) => 'start_date' in p || 'due_date' in p, 'set_dates needs at least one date');
 export const nodeSetEstimateSchema = z.strictObject({
   id: uuidSchema,
-  estimate_minutes: z.number().int().positive().nullable(),
+  estimate_minutes: minutesSchema.nullable(),
 });
 export const nodeReorderSchema = z.strictObject({ id: uuidSchema, sort_order: sortOrderSchema });
 export const nodeCheckOffSchema = z.strictObject({
@@ -143,7 +156,7 @@ export const edgeCreateSchema = z.strictObject({
   predecessor_id: uuidSchema,
   successor_id: uuidSchema,
   edge_type: edgeTypeSchema.optional(),
-  lag_minutes: z.number().int().optional(),
+  lag_minutes: z.number().int().min(-MAX_PLAN_MINUTES).max(MAX_PLAN_MINUTES).optional(),
 });
 export const edgeDeleteSchema = idOnly;
 
@@ -169,9 +182,14 @@ export const blockCreateSchema = z
     planned_minutes: z.number().int().min(1).max(240).nullable().optional(),
     all_day: z.boolean().optional(),
     color: blockColorSchema.optional(),
+    /** Given (even empty), the timeblock is focus time holding these tasks. */
+    focus_tasks: focusTasksSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
+    if (kind !== 'timeblock' && data.focus_tasks != null) {
+      ctx.addIssue({ code: 'custom', path: ['focus_tasks'], message: 'only a timeblock holds focus tasks' });
+    }
     if (kind === 'task') {
       if (!data.task_id) {
         ctx.addIssue({
@@ -223,8 +241,13 @@ export const blockUpdateSchema = z
     ends_at: isoDateTimeSchema.optional(),
     anchor_type: anchorTypeSchema.optional(),
     color: blockColorSchema.optional(),
+    /** The whole pool, as it should be now; null makes it an ordinary timeblock again. */
+    focus_tasks: focusTasksSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.focus_tasks != null && ((data.block_kind !== undefined && data.block_kind !== 'timeblock') || data.task_id != null)) {
+      ctx.addIssue({ code: 'custom', path: ['focus_tasks'], message: 'only a timeblock holds focus tasks' });
+    }
     if (data.block_kind === 'task' && data.task_id === null) {
       ctx.addIssue({
         code: 'custom',
@@ -346,9 +369,9 @@ export const habitCreateSchema = z.strictObject({
   title: titleSchema,
   rrule: rruleSchema,
   streak_mode: streakModeSchema,
-  daily_target_minutes: z.number().int().positive().nullable().optional(),
-  mastery_target_hours: z.number().int().positive().nullable().optional(),
-  level_thresholds_hours: z.array(z.number().int().nonnegative()).optional(),
+  daily_target_minutes: minutesSchema.nullable().optional(),
+  mastery_target_hours: targetHoursSchema.nullable().optional(),
+  level_thresholds_hours: levelHoursSchema.optional(),
   /** Time quota (both or neither): the vision or a project inside it, and minutes per period. */
   quota_node_id: uuidSchema.nullable().optional(),
   quota_minutes: quotaMinutesSchema.nullable().optional(),
@@ -360,9 +383,9 @@ export const habitUpdateSchema = z
     title: titleSchema.optional(),
     rrule: rruleSchema.optional(),
     streak_mode: streakModeSchema.optional(),
-    daily_target_minutes: z.number().int().positive().nullable().optional(),
-    mastery_target_hours: z.number().int().positive().nullable().optional(),
-    level_thresholds_hours: z.array(z.number().int().nonnegative()).optional(),
+    daily_target_minutes: minutesSchema.nullable().optional(),
+    mastery_target_hours: targetHoursSchema.nullable().optional(),
+    level_thresholds_hours: levelHoursSchema.optional(),
     quota_node_id: uuidSchema.nullable().optional(),
     quota_minutes: quotaMinutesSchema.nullable().optional(),
     starts_on: habitStartsOnSchema.nullable().optional(),
@@ -406,14 +429,14 @@ export const criterionCreateSchema = z.strictObject({
   id: uuidSchema,
   board_id: uuidSchema,
   label: labelSchema,
-  weight: z.number().positive(),
+  weight: weightSchema,
   /** What Prisms scores it from; absent = the user does. */
   source: z.enum(CRITERION_SOURCES).optional(),
 });
 export const criterionRenameSchema = z.strictObject({ id: uuidSchema, label: labelSchema });
 /** Take a criterion off its board, with every score given on it. */
 export const criterionDeleteSchema = idOnly;
-export const criterionSetWeightSchema = z.strictObject({ id: uuidSchema, weight: z.number().positive() });
+export const criterionSetWeightSchema = z.strictObject({ id: uuidSchema, weight: weightSchema });
 export const scoreSetSchema = z.strictObject({
   id: uuidSchema,
   criterion_id: uuidSchema,
@@ -593,8 +616,8 @@ export const blockerDeleteSchema = idOnly;
 export const layoutSetPositionSchema = z.strictObject({
   diagram_id: uuidSchema,
   node_id: uuidSchema,
-  x: z.number(),
-  y: z.number(),
+  x: coordinateSchema,
+  y: coordinateSchema,
   group_id: uuidSchema.nullable().optional(),
 });
 export const layoutSetCollapsedSchema = z.strictObject({
@@ -731,6 +754,7 @@ export const COMMAND_SCHEMAS = {
 export type CommandName = keyof typeof COMMAND_SCHEMAS;
 export const COMMAND_NAMES = Object.keys(COMMAND_SCHEMAS) as CommandName[];
 
+/** V-16: own names only. `in` would also find "toString" and "constructor", which are not schemas. */
 export function isCommandName(name: string): name is CommandName {
-  return name in COMMAND_SCHEMAS;
+  return Object.hasOwn(COMMAND_SCHEMAS, name);
 }
