@@ -77,6 +77,9 @@ importers:
       '@journeyapps/react-native-quick-sqlite':
         specifier: ^2.5.2
         version: 2.5.2(react-native@0.79.7(@babel/core@7.29.21)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@types/react@19.2.17)(react@19.0.0))(react@19.0.0)
+      '@powersync/common':
+        specifier: ^1.54.0
+        version: 1.54.0
       '@powersync/react':
         specifier: ^1.10.0
         version: 1.10.0(@powersync/common@1.54.0)(react@19.0.0)
@@ -360,11 +363,11 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@powersync/react':
-        specifier: ^1.10.0
-        version: 1.10.0(@powersync/common@1.54.0)(react@19.2.7)
+        specifier: ^2.3.1
+        version: 2.3.1(@powersync/common@2.5.1)(react@19.2.7)
       '@powersync/web':
-        specifier: ^1.38.3
-        version: 1.38.3(@journeyapps/wa-sqlite@1.7.0)(@powersync/common@1.54.0)
+        specifier: ^2.7.2
+        version: 2.7.2(@powersync/common@2.5.1)(@powersync/shared-internals@1.6.1(@powersync/common@2.5.1))
       '@prisms/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -531,11 +534,11 @@ importers:
   packages/ui:
     dependencies:
       '@powersync/common':
-        specifier: ^1.54.0
-        version: 1.54.0
+        specifier: ^2.5.1
+        version: 2.5.1
       '@powersync/react':
-        specifier: ^1.10.0
-        version: 1.10.0(@powersync/common@1.54.0)(react@19.2.7)
+        specifier: ^2.3.1
+        version: 2.3.1(@powersync/common@2.5.1)(react@19.2.7)
       '@prisms/core':
         specifier: workspace:*
         version: link:../core
@@ -2435,8 +2438,8 @@ packages:
       react: '*'
       react-native: '*'
 
-  '@journeyapps/wa-sqlite@1.7.0':
-    resolution: {integrity: sha512-xQZ670aKDo4FWxIFpLqY0AGDpURr09aYIO08UkLdWvFw8C018nCiqY0ILJudGRhRdXORhv7K2xD2OXZ2QxU39w==}
+  '@journeyapps/wa-sqlite@2.0.11':
+    resolution: {integrity: sha512-Q512rHgtqc9yjJW64T7gqmZc214lgAw9TdT6VrbeYn4MA2fmvKoyrLOZv7NT7NlJBPX2MDM+dF2pLnLLEaJW2w==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2528,6 +2531,9 @@ packages:
   '@powersync/common@1.54.0':
     resolution: {integrity: sha512-/gzitw4iQL4UI7ILf7TUzCy/cfbDJGU3/aiN/ciaLtDd2Uts3wYARVKclSW0OJhPPisKCX0E8Ev/iZGQPbTgDA==}
 
+  '@powersync/common@2.5.1':
+    resolution: {integrity: sha512-u9ZmcW3X1IIQz5OGGDViEXhDejbrWnepYkb0HWriLxravaAdookVizvVa7UrXDVChkyqztdwM13cCEHn+VD2BA==}
+
   '@powersync/react-native@1.35.4':
     resolution: {integrity: sha512-ACL31m1hrMoEzW1RKvZVVDxA07LLQxe4dRDaBExBAZb8BJSObRAd3dSAe97R0hhjizIgFWu2znYpLnCJkwdkIg==}
     peerDependencies:
@@ -2545,18 +2551,32 @@ packages:
       '@powersync/common': ^1.51.0
       react: '*'
 
+  '@powersync/react@2.3.1':
+    resolution: {integrity: sha512-jrr7oNLu3ngJWbNu+Z46vIRwPYFaQFNJS4vUzFPSlEZgf7RT9X5UIZXzptqgiWRG0ZRL9EyKq8ZxMEJ+Hi8KRw==}
+    peerDependencies:
+      '@powersync/common': ^2.5.1
+      react: '*'
+
   '@powersync/service-jsonbig@0.17.13':
     resolution: {integrity: sha512-S90x8xgYYaiNBi6pnBbSxqiZlXUhEDb10HfTs5maLPVYIlDKXG5YlhP1DVv/csFNCuIuMC1F5ABXnN2rNjfajg==}
 
   '@powersync/service-sync-rules@0.37.0':
     resolution: {integrity: sha512-9uGwM3EPI4DZfabClth1nDikiqerlKhiG+uS/oie4yUxk6VZGua0UsgfZSGSsulBeiHomzTSQ5MiwIT2KnRzPw==}
 
-  '@powersync/web@1.38.3':
-    resolution: {integrity: sha512-rID0jWVhON68IxqfyomQzAK6kTKG6LH9PCjRovKDD3tuMRNiLrcZCS584JEbh7y6N+UHxIuDUckcUbi3ckeOmA==}
+  '@powersync/shared-internals@1.6.1':
+    resolution: {integrity: sha512-ynrF6g9mrBSnYfcsNX54WL3vaSuAkm2jAvMbKnrZ82PlReU467xP4nyJ+TB4ikgJJztXSVmswS2UQtzU3FirLQ==}
+    peerDependencies:
+      '@powersync/common': ^2.5.1
+    peerDependenciesMeta:
+      '@powersync/common':
+        optional: true
+
+  '@powersync/web@2.7.2':
+    resolution: {integrity: sha512-5tjw1l7605WxqqboaNCDl+fmM8pchOEESALhCtKCfaea/xJy6sCwFnBv7hgsrUHNoHKAakMuhFZZORSGeOVhBQ==}
     hasBin: true
     peerDependencies:
-      '@journeyapps/wa-sqlite': ^1.5.0
-      '@powersync/common': ^1.54.0
+      '@powersync/common': ^2.5.1
+      '@powersync/shared-internals': ^1.6.1
 
   '@react-native-community/cli-clean@20.2.0':
     resolution: {integrity: sha512-krqbhFiwHN8l5wZ2XTcrNq9N+DqDWHxW8RK0bIcrK0O+fMvjYi9e/1Pnx2W0CTotOVcZpHzUbgZ4TQVF231Skw==}
@@ -10588,7 +10608,7 @@ snapshots:
       react: 19.0.0
       react-native: 0.79.7(@babel/core@7.29.21)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@types/react@19.2.17)(react@19.0.0)
 
-  '@journeyapps/wa-sqlite@1.7.0': {}
+  '@journeyapps/wa-sqlite@2.0.11': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -10687,6 +10707,8 @@ snapshots:
       event-iterator: 2.0.0
       js-logger: 1.6.1
 
+  '@powersync/common@2.5.1': {}
+
   '@powersync/react-native@1.35.4(@journeyapps/react-native-quick-sqlite@2.5.2(react-native@0.79.7(@babel/core@7.29.21)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@types/react@19.2.17)(react@19.0.0))(react@19.0.0))(@powersync/common@1.54.0)(react-native@0.79.7(@babel/core@7.29.21)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@types/react@19.2.17)(react@19.0.0))(react@19.0.0)':
     dependencies:
       '@powersync/common': 1.54.0
@@ -10701,9 +10723,9 @@ snapshots:
       '@powersync/common': 1.54.0
       react: 19.0.0
 
-  '@powersync/react@1.10.0(@powersync/common@1.54.0)(react@19.2.7)':
+  '@powersync/react@2.3.1(@powersync/common@2.5.1)(react@19.2.7)':
     dependencies:
-      '@powersync/common': 1.54.0
+      '@powersync/common': 2.5.1
       react: 19.2.7
 
   '@powersync/service-jsonbig@0.17.13':
@@ -10719,10 +10741,15 @@ snapshots:
       uuid: 14.0.0
       yaml: 2.9.0
 
-  '@powersync/web@1.38.3(@journeyapps/wa-sqlite@1.7.0)(@powersync/common@1.54.0)':
+  '@powersync/shared-internals@1.6.1(@powersync/common@2.5.1)':
+    optionalDependencies:
+      '@powersync/common': 2.5.1
+
+  '@powersync/web@2.7.2(@powersync/common@2.5.1)(@powersync/shared-internals@1.6.1(@powersync/common@2.5.1))':
     dependencies:
-      '@journeyapps/wa-sqlite': 1.7.0
-      '@powersync/common': 1.54.0
+      '@journeyapps/wa-sqlite': 2.0.11
+      '@powersync/common': 2.5.1
+      '@powersync/shared-internals': 1.6.1(@powersync/common@2.5.1)
       comlink: 4.4.2
       commander: 12.1.0
 

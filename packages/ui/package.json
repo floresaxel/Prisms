@@ -18,8 +18,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@powersync/common": "^1.54.0",
-    "@powersync/react": "^1.10.0",
+    "@powersync/common": "^2.5.1",
+    "@powersync/react": "^2.3.1",
     "@prisms/core": "workspace:*",
     "fflate": "^0.8.3"
   },

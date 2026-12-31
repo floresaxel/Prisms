@@ -19,6 +19,7 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@journeyapps/react-native-quick-sqlite": "^2.5.2",
+    "@powersync/common": "^1.54.0",
     "@powersync/react": "^1.10.0",
     "@powersync/react-native": "^1.23.0",
     "@prisms/core": "workspace:*",

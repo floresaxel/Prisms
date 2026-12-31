@@ -13,7 +13,7 @@
  * `getCrudBatch → crudToCommand → newId()`-at-upload path (V2: the stored id+HLC
  * upload verbatim).
  */
-import type { AbstractPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/common';
+import type { PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/common';
 
 import { createSqlOverlayStore, type SqlExecutor } from './overlay-store';
 import { uploadClientCommands, UploadClientError } from './upload-commands';
@@ -35,6 +35,9 @@ export interface ConnectorOptions {
   fetch?: typeof fetch;
 }
 
+/** Taken from the connector, as the type's own name differs between PowerSync 2 (web) and 1 (the phone). */
+type UploadDatabase = Parameters<PowerSyncBackendConnector['uploadData']>[0];
+
 export function createConnector(options: ConnectorOptions): PowerSyncBackendConnector {
   const doFetch = options.fetch ?? fetch;
 
@@ -46,7 +49,7 @@ export function createConnector(options: ConnectorOptions): PowerSyncBackendConn
       return { endpoint: options.powersyncUrl, token: body.token };
     },
 
-    async uploadData(database: AbstractPowerSyncDatabase): Promise<void> {
+    async uploadData(database: UploadDatabase): Promise<void> {
       // R15/§7.2: optimistic writes land in the LOCAL-ONLY overlay
       // (`client_commands` + `overlay_effects`), so the replica CRUD queue stays
       // EMPTY — the only trusted upload is the named command envelope

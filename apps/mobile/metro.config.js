@@ -20,8 +20,11 @@
 //      null — surfacing on the first authed render as
 //      "Cannot read property 'currentStatus' of null" inside useStatus.
 //      Only packages declared in THIS app's package.json can be forced this way,
-//      since resolution is re-rooted at the app; @powersync/common is not, and
-//      follows the singleton react/@powersync/react anyway.
+//      since resolution is re-rooted at the app.
+//   4. …and `@powersync/common`. The web is on PowerSync 2, and ui with it; this app is on 1,
+//      because 2 swaps the SQLite driver (op-sqlite for quick-sqlite), which needs a new native
+//      build and a look at where the databases already on people's phones are. ui's schema has to
+//      be made of the classes the database here knows. tsconfig.json says the same to tsc.
 //
 // NOTE: this file is only exercised by a real Metro bundle (device/emulator) — it
 // is NOT covered by the JS gate (lint/typecheck/vitest). Verify with a dev build.
@@ -39,7 +42,7 @@ config.resolver.nodeModulesPaths = [
   path.resolve(workspaceRoot, 'node_modules'),
 ];
 
-const forcedSingletons = ['react', 'react-native', '@powersync/react'];
+const forcedSingletons = ['react', 'react-native', '@powersync/react', '@powersync/common'];
 const originFromApp = path.join(projectRoot, 'index.ts');
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
