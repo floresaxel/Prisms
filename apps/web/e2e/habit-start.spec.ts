@@ -24,7 +24,6 @@ async function onHabits(page: Page, tag: string, more: (vision: string) => Retur
     email: `e2e-hstart-${tag}-${Date.now()}@prisms.test`,
     commands: [cmd('node.create', { id: vision, node_type: 'vision', title: 'Wellness', sort_order: 'a0' }), ...more(vision)],
   });
-  expect(((await seed.json()) as { results: { result: string }[] }).results.map((r) => r.result)).not.toContain('rejected');
   await goto(page, 'habits');
   return vision;
 }

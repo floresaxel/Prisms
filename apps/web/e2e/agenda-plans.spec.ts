@@ -154,7 +154,7 @@ test('agenda plans: a word that starts with p still goes into the day’s note',
   await expect(page.getByTestId('plans-overview')).toHaveCount(0);
   // on its own, it is the shortcut
   await page.locator('h1', { hasText: 'Agenda' }).click();
-  await expect(page.locator('.px-journal')).not.toHaveClass(/px-journal--focused/);
+  await page.waitForTimeout(700); // a letter within 600 ms of the last one is part of a word (TYPING_MS, lone-key.ts)
   await page.keyboard.press('p');
   await expect(page.getByTestId('plans-overview')).toBeVisible();
   await expect(editor).toHaveText('plan the trip');

@@ -47,6 +47,9 @@ export async function registerFast(
       data: { device_id: 'e2e-seed', commands: opts.commands },
     });
     expect(seed.ok(), `seed upload failed (${seed.status()}): ${await seed.text()}`).toBeTruthy();
+    // an upload with refused commands in it still answers 200
+    const { results } = (await seed.json()) as { results: { result: string }[] };
+    expect(results.filter((r) => r.result === 'rejected'), 'seed commands were rejected').toEqual([]);
   }
 
   await page.goto(opts.route ?? '/');
