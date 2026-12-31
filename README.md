@@ -169,6 +169,10 @@ running task's ancestry all the way up to its vision.
   auto-scroll. The calendar advises rather than refuses: overlaps and drops
   inside reserved hours land with a caution mark beside what they clash with,
   while anchored/locked blocks refuse moves.
+- **Focus time.** One session for up to **five tasks**: the header button drafts
+  it in the first free hour and opens on a search for what to work through. The
+  pooled tasks count as scheduled, the block lists them, and they are checked off
+  from its card; one click makes the session as long as their estimates.
 - **Rich timeblocks & live history.** Create **all-day** items, non-task
   **Block time** reservations (appointments, commute, lunch, focus buffers),
   per-task Agenda colours, and **confirmable yes/no event tags**. Past time

@@ -4,7 +4,7 @@
  * until the next committed block. Pure functions of `now`; they need no
  * incremental/canonical split because they aggregate nothing.
  */
-import type { Node, ScheduleBlock, TimeEntry } from '../domain/entities';
+import { blockTaskIds, type Node, type ScheduleBlock, type TimeEntry } from '../domain/entities';
 import { bucketDate, localInstant } from '../time/bucket';
 import { addDays } from '../time/dates';
 import { msToMinutes } from '../time/duration';
@@ -47,7 +47,7 @@ export function minutesUntilNextBlock(
     if (block.deleted_at !== null || block.status !== 'committed') continue;
     if (block.all_day) continue; // a day's marker starts at no particular time
     if (taskId === undefined && block.block_kind === 'break') continue;
-    if (taskId !== undefined && block.task_id !== taskId) continue;
+    if (taskId !== undefined && !blockTaskIds(block).includes(taskId)) continue;
     const start = isoToEpochMillis(block.starts_at);
     if (start <= now) continue;
     if (nextStart === null || start < nextStart) nextStart = start;

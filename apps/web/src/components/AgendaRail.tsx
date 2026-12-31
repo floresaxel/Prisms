@@ -20,6 +20,7 @@ import { Ic, type AgendaBlock } from '@prisms/ui';
 import { fmtDuration, weekdayLongOf, MONTHS, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { fmtGridClock } from '../agenda-snap';
 import type { ClockFormat } from '../clock-format';
+import { focusCount, isFocus, runsIn, tasksOf } from '../focus-session';
 import { PENTAGON_HEIGHT, PENTAGON_WIDTH, roundedPentagonPath } from './pentagon';
 import { RunningDot } from './RunningDot';
 import { useScrollFade } from './useScrollFade';
@@ -102,6 +103,7 @@ function blockSub(b: AgendaBlock, project: string | null): string {
   const len = fmtDuration((b.endsAt - b.startsAt) / MIN);
   if (b.status === 'suggested') return `${len} · suggested`;
   if (b.blockKind === 'break') return `${len} · break`;
+  if (isFocus(b)) return `${len} · ${tr(focusCount(b.focusTasks))}`;
   if (b.blockKind === 'timeblock') return b.blocksOthers ? `${len} · blocked off` : `${len} · timeblock`;
   if (!b.justified) return `${len} · ${tr('no vision')}`;
   return project ? `${len} · ${project}` : len;
@@ -144,7 +146,7 @@ export const AgendaRail = memo(function AgendaRail({
   fillStart: number | null;
   /** The clock running now (today only). */
   live: RailLive | null;
-  /** Today's next block of a task, when no clock runs. */
+  /** Today's next block of a task, or focus time with something left to do, when no clock runs. */
   next: AgendaBlock | null;
   selectedBlockId: string | null;
   running: ReadonlySet<string>;
@@ -171,7 +173,7 @@ export const AgendaRail = memo(function AgendaRail({
   type Row = { at: number; key: string; node: ReactNode };
   const rows: Row[] = [];
   for (const { block: b, first, days } of allDay) {
-    const what = b.blockKind === 'timeblock' && b.blocksOthers ? 'Blocked off' : (projectOf(b.taskId) ?? 'All day');
+    const what = isFocus(b) ? tr(focusCount(b.focusTasks)) : b.blockKind === 'timeblock' && b.blocksOthers ? 'Blocked off' : (projectOf(b.taskId) ?? 'All day');
     rows.push({
       at: -1,
       key: b.id,
@@ -201,7 +203,7 @@ export const AgendaRail = memo(function AgendaRail({
           sub={blockSub(b, projectOf(b.taskId))}
           color={colorOf(b)}
           past={b.endsAt <= now}
-          live={isToday && b.taskId !== null && running.has(b.taskId) && b.startsAt <= now && now < b.endsAt}
+          live={isToday && runsIn(b, running) && b.startsAt <= now && now < b.endsAt}
           selected={b.id === selectedBlockId}
           onPress={onPressBlock}
           onClick={onClickBlock}
@@ -359,6 +361,7 @@ const RailBlockRow = memo(function RailBlockRow({
       <span className="px-ag-rr-bar" aria-hidden="true" />
       <span className="px-ag-rr-tx">
         <b>
+          {isFocus(b) && <Ic name="target" className="px-ag-rr-focus" />}
           {b.anchored && <Ic name="lock" className="px-ag-rr-lock" />}
           <RunningDot running={live} />
           {b.title}
@@ -399,7 +402,7 @@ function NowCard({
 }) {
   if (live) {
     // the block the clock is running in, if it has one: its span, what is left, how far along
-    const block = timed.find((b) => b.taskId === live.taskId && b.startsAt <= now && now < b.endsAt) ?? null;
+    const block = timed.find((b) => tasksOf(b).includes(live.taskId) && b.startsAt <= now && now < b.endsAt) ?? null;
     // …and what comes after it: not a break, and not this same task's own later block
     const from = block ? block.endsAt : now;
     const after = timed.find((b) => b.startsAt >= from && b.blockKind !== 'break' && b.taskId !== live.taskId) ?? null;
@@ -428,9 +431,11 @@ function NowCard({
       </div>
     );
   }
-  if (next && next.taskId !== null) {
-    const taskId = next.taskId;
-    const project = projectOf(taskId);
+  // focus time starts with the first of its tasks still to do
+  const first = next && isFocus(next) ? (next.focusTasks.find((t) => !t.done) ?? null) : null;
+  const taskId = next?.taskId ?? first?.id ?? null;
+  if (next && taskId !== null) {
+    const project = first ? `starts with ${first.title}` : projectOf(taskId);
     return (
       <div className="px-ag-nowc" data-testid="rail-now-card" data-state="next">
         <span className="px-ag-nowc-k">

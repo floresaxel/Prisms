@@ -18,6 +18,7 @@ import {
   completionDispositionSchema,
   edgeTypeSchema,
   focusFactorSchema,
+  focusTasksSchema,
   MAX_TITLE_LENGTH,
   nodeTypeSchema,
   planActiveSchema,
@@ -169,9 +170,14 @@ export const blockCreateSchema = z
     planned_minutes: z.number().int().min(1).max(240).nullable().optional(),
     all_day: z.boolean().optional(),
     color: blockColorSchema.optional(),
+    /** Given (even empty), the timeblock is focus time holding these tasks. */
+    focus_tasks: focusTasksSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
+    if (kind !== 'timeblock' && data.focus_tasks != null) {
+      ctx.addIssue({ code: 'custom', path: ['focus_tasks'], message: 'only a timeblock holds focus tasks' });
+    }
     if (kind === 'task') {
       if (!data.task_id) {
         ctx.addIssue({
@@ -223,8 +229,13 @@ export const blockUpdateSchema = z
     ends_at: isoDateTimeSchema.optional(),
     anchor_type: anchorTypeSchema.optional(),
     color: blockColorSchema.optional(),
+    /** The whole pool, as it should be now; null makes it an ordinary timeblock again. */
+    focus_tasks: focusTasksSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.focus_tasks != null && ((data.block_kind !== undefined && data.block_kind !== 'timeblock') || data.task_id != null)) {
+      ctx.addIssue({ code: 'custom', path: ['focus_tasks'], message: 'only a timeblock holds focus tasks' });
+    }
     if (data.block_kind === 'task' && data.task_id === null) {
       ctx.addIssue({
         code: 'custom',

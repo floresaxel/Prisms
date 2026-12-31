@@ -48,6 +48,10 @@
  * Settings preference — 15 minutes unless changed — so the pointer places
  * things at a minute, not at an o'clock.
  *
+ * Focus time (the header's button) is one timeblock that holds up to five tasks
+ * (components/FocusPool.tsx): it goes in the first free hour, its card opens on the
+ * search for its tasks, and they count as scheduled for as long as it holds them.
+ *
  * Saved plans are one step behind the calendar (agenda-planner.tsx): the Plan
  * button, P or a pinch out shrinks the sheet to a card among its alternates.
  * Inside one of those the sheet draws the plan's times instead of the calendar's,
@@ -101,7 +105,7 @@ import { addMonths, allDayRows, allDayRun, allDaySlot, dayLoad, daySpanText, fir
 import { edgeScroller } from '../agenda-edge-scroll';
 import { useAgendaPlanner, type PlanMarks } from '../agenda-planner';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
-import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
+import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, focusLines, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { monthStrip, paintDays, paintMonth, usePagePan } from '../agenda-pan';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
@@ -109,12 +113,14 @@ import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agend
 import { useClockFormatPref, type ClockFormat } from '../clock-format';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
+import { focusCount, FOCUS_TITLE, isFocus, MAX_FOCUS_TASKS, runsIn } from '../focus-session';
 import { AgendaMonth, type MonthDay } from '../components/AgendaMonth';
 import { BehindButton, PlanBar, PlanBlockCard, PlanButton, PlanChanges, PlansOverview } from '../components/AgendaPlans';
 import { unfoldSwap } from '../components/agendaUnfold';
 import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '../components/AgendaRail';
 import { AgendaTaskList } from '../components/AgendaTaskList';
 import { DayJournalPanel } from '../components/DayJournal';
+import { FocusBlockPool } from '../components/FocusPool';
 import { projectVisionHex } from '../components/ProjectDot';
 import { AgendaEventColor, AgendaTaskColor } from '../components/AgendaTaskColor';
 import { agendaHexOf, blockColorOf, blockHexOf } from '../agenda-color';
@@ -491,7 +497,13 @@ const INITIAL_DRAFT_FIELDS: CreateDraftFields = {
   allDay: false,
   allDayDays: 1,
   color: null,
+  focusTasks: null,
 };
+/** How long the header's Focus time proposes, until its card (or its edge) says otherwise. */
+const FOCUS_MINUTES = 60;
+/** Focus time nobody has touched: a press elsewhere drops it, as it does an empty title. */
+const isBareFocus = (f: CreateDraftFields): boolean =>
+  f.focusTasks !== null && f.focusTasks.length === 0 && f.note.trim() === '' && (f.title.trim() === '' || f.title.trim() === FOCUS_TITLE);
 /**
  * A day's head splits along a U under its name and number: inside the U picks
  * the day, the corners below it (and the all-day lane under the head) draft a
@@ -514,6 +526,8 @@ function headZone(e: ReactMouseEvent<HTMLElement>): 'day' | 'allday' {
 
 /** The colour a task under no vision wears on the grid (the mockup's grey). */
 const NO_VISION_HEX = '#8a94a6';
+/** …and what focus time wears until it is given a colour: its tasks may be of several visions. */
+const FOCUS_HEX = 'var(--px-blue)';
 
 /** An hour label in the gutter, in the Settings clock format: `9am` or `09:00` (the mockup's 24-hour face). */
 function fmtHour(h: number, format: ClockFormat): string {
@@ -718,6 +732,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
   draft,
   draftFields,
   todo,
+  allTasks,
   createCardRef,
   dragActive,
   dragDurationMs,
@@ -751,6 +766,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
   draft: DraftSlot | null;
   draftFields: CreateDraftFields | null;
   todo: readonly AgendaTask[];
+  allTasks: readonly AgendaTask[];
   createCardRef: RefObject<HTMLDivElement | null>;
   dragActive: boolean;
   dragDurationMs: number;
@@ -891,7 +907,10 @@ const AgendaDayBody = memo(function AgendaDayBody({
           const { lane, lanes: laneCount } = lanes.get(b.id) ?? DEFAULT_LANE;
           // the title over its time (the mockup's block), and the "superseded" line when there is one
           const fit = itemTextFit(p.height, 2 + (b.superseded ? 1 : 0), b.status === 'suggested');
-          const blockLive = isToday && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+          const blockLive = isToday && b.status === 'committed' && runsIn(b, running);
+          // focus time lists the tasks it holds, as many as it has the height for
+          const focus = isFocus(b) ? b.focusTasks : null;
+          const listed = focus && fit === 'full' ? focusLines(p.height, focus.length) : null;
           // a task block wears its picked colour or its vision's, as the mockup's do — the
           // mockup's grey for a task under no vision (an event wears the one picked for it, if any; a break keeps its own look)
           const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : colorOf(b);
@@ -904,6 +923,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
             b.blockKind === 'task' && b.blocksOthers ? 'px-cal-block--blocking' : '',
             b.blockKind === 'timeblock' && !b.blocksOthers ? 'px-cal-block--timeblock' : '',
             b.blockKind === 'timeblock' && b.blocksOthers ? 'px-cal-block--blocked-off' : '',
+            focus ? 'px-cal-block--focus' : '',
             b.blockKind === 'break' ? 'px-cal-block--break' : '',
             b.anchored ? 'px-cal-block--anchored' : '',
             clash ? 'px-cal-block--clash' : '',
@@ -917,13 +937,14 @@ const AgendaDayBody = memo(function AgendaDayBody({
               data-testid={tid(`block-${b.id}`)}
               data-bid={b.id}
               data-block-kind={b.blockKind}
+              data-focus={focus ? focus.length : undefined}
               data-blocking={b.blocksOthers ? 'true' : 'false'}
               data-duration-min={Math.round((endForDisplay - b.startsAt) / MS_PER_MIN)}
               data-conflict={clash ? 'true' : 'false'}
               data-text-fit={fit}
               data-plan={plan ? (plan.moved.has(b.id) ? 'moved' : plan.done.has(b.id) ? 'done' : 'same') : undefined}
               data-clip-px={p.clipPx > 0 ? p.clipPx : undefined}
-              title={isBreak ? `${b.title} · ${breakTakenText(b.endsAt - b.startsAt)} taken` : undefined}
+              title={isBreak ? `${b.title} · ${breakTakenText(b.endsAt - b.startsAt)} taken` : focus ? [`${b.title} · ${tr(focusCount(focus))}`, ...focus.map((t) => `${t.done ? '✓' : '•'} ${t.title}`)].join('\n') : undefined}
               style={{
                 top: p.top,
                 height: p.height,
@@ -968,9 +989,16 @@ const AgendaDayBody = memo(function AgendaDayBody({
                       <Ic name="coffee" />
                     </span>
                   )}
+                  {focus && (
+                    <span className="px-cal-block-kind-ic" aria-hidden="true">
+                      <Ic name="target" />
+                    </span>
+                  )}
                   {b.anchored && <span aria-label="anchored">🔒 </span>}
                   <RunningDot running={blockLive} />
                   {b.title}
+                  {/* no room for a line a task: how many there are */}
+                  {focus && focus.length > 0 && !(listed && listed.shown + listed.more > 0) && ` · ${focus.length}`}
                 </span>
               )}
               {/* its time, under the title (before it, on one line, when the block is short);
@@ -981,6 +1009,17 @@ const AgendaDayBody = memo(function AgendaDayBody({
                   {' – '}
                   {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
                 </span>
+              )}
+              {focus && listed && listed.shown + listed.more > 0 && (
+                <ul className="px-cal-focus" data-testid={tid(`focus-list-${b.id}`)}>
+                  {focus.slice(0, listed.shown).map((t) => (
+                    <li key={t.id} className={t.done ? 'px-cal-focus--done' : undefined}>
+                      <i aria-hidden="true" />
+                      <span>{t.title}</span>
+                    </li>
+                  ))}
+                  {listed.more > 0 && <li className="px-cal-focus-more">{listed.shown === 0 ? tr(focusCount(focus)) : `${listed.more} more`}</li>}
+                </ul>
               )}
               {b.superseded && fit !== 'none' && (
                 <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
@@ -1013,7 +1052,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
         {/* a new timeblock being drawn here */}
         {draft && draftFields && (
           <div
-            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${draft.resizing ? ' px-cal-draft--resizing' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}`}
+            className={`px-cal-draft${draft.phase === 'naming' ? ' px-cal-draft--naming' : ''}${draft.moving ? ' px-cal-draft--moving' : ''}${draft.resizing ? ' px-cal-draft--resizing' : ''}${!draftFields.isTask && draftFields.blocksOthers ? ' px-cal-draft--blocked' : ''}${draftFields.focusTasks ? ' px-cal-draft--focus' : ''}`}
             data-testid="slot-draft"
             data-start-min={draft.startMin}
             data-end-min={draft.endMin}
@@ -1034,6 +1073,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 endMinOfDay={GRID_START_HOUR * 60 + draft.endMin}
                 fields={draftFields}
                 availableTasks={todo}
+                allTasks={allTasks}
                 cardRef={createCardRef}
                 placement={col >= daysCount - 1 && daysCount > 1 ? 'left' : 'right'}
                 onChangeFields={(patch) => actionsRef.current.patchDraftFields(patch)}
@@ -1655,13 +1695,13 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   /** Today's block of a task whose timer is running wears the live dot; its blocks on other days do not. */
   const isLive = (b: AgendaBlock, date: string) =>
-    date === todayDate && b.status === 'committed' && b.taskId !== null && running.has(b.taskId);
+    date === todayDate && b.status === 'committed' && runsIn(b, running);
 
   // --- the day rail, the loads, the colours ---------------------------------
   const tree = useNodeTree();
   /** The colour picked for a block on the Agenda (its card's Colour row), or null: a task's own, or an event's. */
   const pickedHexOf = useCallback(
-    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : blockHexOf(b)),
+    (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : (blockHexOf(b) ?? (isFocus(b) ? FOCUS_HEX : null))),
     [tree],
   );
   /**
@@ -1728,7 +1768,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [liveSessions],
   );
   const railNext = useMemo(
-    () => (railDay === todayDate ? (railTimed.find((b) => b.status === 'committed' && b.blockKind === 'task' && b.taskId !== null && b.startsAt > now) ?? null) : null),
+    () => (railDay === todayDate ? (railTimed.find((b) => b.status === 'committed' && b.startsAt > now && ((b.blockKind === 'task' && b.taskId !== null) || (isFocus(b) && b.focusTasks.some((t) => !t.done)))) ?? null) : null),
     [railDay, todayDate, railTimed, now],
   );
   /** The vision colours of the first few tasks to schedule, for the dots on the To schedule button. */
@@ -2250,6 +2290,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
       ...(b.allDay ? { allDay: true } : null),
       ...(b.color ? { color: b.color } : null),
+      ...(isFocus(b) ? { focusTasks: b.focusTasks.map((t) => t.id) } : null),
       ...(b.anchored ? { anchorType: 'both' as const } : null),
     });
   }
@@ -2344,7 +2385,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       return;
     }
 
-    const title = f.title.trim();
+    const title = f.title.trim() || (f.focusTasks ? FOCUS_TITLE : '');
     if (title === '') return;
     await commands.createBlock({
       taskId: null,
@@ -2355,6 +2396,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       ...(anchorType ? { anchorType } : {}),
       blocksOthers: f.blocksOthers,
       ...(f.color ? { color: f.color } : {}),
+      ...(f.focusTasks ? { focusTasks: f.focusTasks } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
       ...allDay,
     });
@@ -2371,8 +2413,25 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
    * press on the grid keeps it), dropped if it is still empty.
    */
   function settleDraft() {
-    if (draftRef.current?.phase === 'naming') void commitDraft();
+    if (draftRef.current?.phase !== 'naming') return;
+    if (isBareFocus(draftFieldsRef.current)) cancelDraft();
+    else void commitDraft();
   }
+  /**
+   * Focus time is filled in over several clicks, so its title losing the focus does
+   * not save it, as it does the others: a press outside its card and its slot does.
+   */
+  const settleLatest = useRef(settleDraft);
+  settleLatest.current = settleDraft;
+  const namingFocus = draft?.phase === 'naming' && draftFields.focusTasks !== null;
+  useEffect(() => {
+    if (!namingFocus) return undefined;
+    const onDown = (e: MouseEvent) => {
+      if (e.target instanceof Element && !e.target.closest('.px-tb-popover, .px-cal-draft, .px-cal-allday-item--draft')) settleLatest.current();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [namingFocus]);
 
   /**
    * A press on empty grid while something is selected — a placed block's card
@@ -2410,6 +2469,28 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     setSelectedBlockId(null);
     setDraftFields({ ...INITIAL_DRAFT_FIELDS, isTask: false, blocksOthers: true });
     setDraft({ col, date, startMin, endMin: startMin + 60, phase: 'naming' });
+  }
+
+  /**
+   * The header's Focus time: a session drafted in the first free hour of the day
+   * picked, else of the days shown from today on; with none free, now (or 9 am on
+   * a page without today).
+   */
+  function openFocusDraft() {
+    const minuteOf = (at: number, date: string) => Math.round((at - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN);
+    let date = days.includes(todayDate) ? todayDate : days[0]!;
+    let startMin = date === todayDate ? Math.min(BODY_MINUTES - FOCUS_MINUTES, Math.ceil(Math.max(0, minuteOf(now, date)) / snap) * snap) : 9 * 60;
+    for (const d of [railDay, ...days]) {
+      if (d < todayDate || !days.includes(d)) continue;
+      const free = firstFreeStart(d, FOCUS_MINUTES, blocksByDate.get(d) ?? EMPTY_BLOCKS, windows, tz, { from: d === todayDate ? now : undefined, snapMin: snap });
+      if (free === null) continue;
+      date = d;
+      startMin = minuteOf(free, d);
+      break;
+    }
+    setSelectedBlockId(null);
+    setDraftFields({ ...INITIAL_DRAFT_FIELDS, isTask: false, title: FOCUS_TITLE, focusTasks: [] });
+    setDraft({ col: days.indexOf(date), date, startMin, endMin: startMin + FOCUS_MINUTES, phase: 'naming' });
   }
 
   /**
@@ -2902,14 +2983,23 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     void commands.createActivity({ title, sortOrder });
   };
 
-  /** Block off: a draft on the grid — from the month, the week opens first. */
-  const [blockOffNext, setBlockOffNext] = useState(false);
+  /** Focus time and Block time: a draft on the grid — from the month, the week opens first. */
+  const [draftNext, setDraftNext] = useState<'focus' | 'block' | null>(null);
+  const openHeaderDraft = (kind: 'focus' | 'block') => (kind === 'focus' ? openFocusDraft() : openBlockOffDraft());
   useEffect(() => {
-    if (!blockOffNext || isMonth) return;
-    setBlockOffNext(false);
-    openBlockOffDraft();
+    if (!draftNext || isMonth) return;
+    setDraftNext(null);
+    openHeaderDraft(draftNext);
     // (once the grid is back)
-  }, [blockOffNext, isMonth]);
+  }, [draftNext, isMonth]);
+  const draftFromHeader = (kind: 'focus' | 'block') => {
+    if (!isMonth) {
+      openHeaderDraft(kind);
+      return;
+    }
+    setDraftNext(kind);
+    chooseView('week', pageFor('week', railDay));
+  };
 
   /**
    * The page a view would show `date` on: what Day · Week · Month open at.
@@ -3008,20 +3098,25 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
           <button
             type="button"
             className="px-btn"
+            data-testid="agenda-focus-time"
+            aria-label="Focus time"
+            title={tr(`Focus time: one session for up to ${MAX_FOCUS_TASKS} tasks`)}
+            disabled={planner.open || planner.look !== null}
+            onClick={() => draftFromHeader('focus')}
+          >
+            <Ic name="target" /> <span className="px-ag-hb-t">Focus time</span>
+          </button>
+          <button
+            type="button"
+            className="px-btn"
             data-testid="agenda-block-time"
+            aria-label="Block time"
             title="Block time with a reason"
             // (a plan arranges tasks; blocked time is the calendar's, the same in every plan)
             disabled={planner.open || planner.look !== null}
-            onClick={() => {
-              if (!isMonth) {
-                openBlockOffDraft();
-                return;
-              }
-              setBlockOffNext(true);
-              chooseView('week', pageFor('week', railDay));
-            }}
+            onClick={() => draftFromHeader('block')}
           >
-            <Ic name="lock" /> Block time
+            <Ic name="lock" /> <span className="px-ag-hb-t px-ag-hb-t--first">Block time</span>
           </button>
         </PageActions>
       </PageHead>
@@ -3171,6 +3266,20 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               onOpenTask={(taskId) => detail?.open(taskId)}
               onClose={() => setSelectedBlockId(null)}
               onDelete={deleteWithUndo}
+              pool={
+                isFocus(selectedBlock) && (
+                  <FocusBlockPool
+                    key={selectedBlock.id}
+                    block={selectedBlock}
+                    tasks={selectedBlock.focusTasks}
+                    all={agenda.allTasks}
+                    now={now}
+                    isToday={bucketDate(selectedBlock.startsAt, 0, tz) === todayDate}
+                    commands={commands}
+                    onOpen={(taskId) => detail?.open(taskId)}
+                  />
+                )
+              }
             >
               {selectedTask && (
                 <AgendaTaskColor
@@ -3362,6 +3471,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                             endMinOfDay={GRID_START_HOUR * 60 + allDayDraft.endMin}
                             fields={draftFields}
                             availableTasks={agenda.todo}
+                            allTasks={agenda.allTasks}
                             cardRef={createCardRef}
                             placement={col >= days.length - 1 && days.length > 1 ? 'left' : 'right'}
                             onChangeFields={patchDraftFields}
@@ -3497,6 +3607,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 draft={colDraft}
                 draftFields={colDraft ? draftFields : null}
                 todo={agenda.todo}
+                allTasks={agenda.allTasks}
                 createCardRef={createCardRef}
                 dragActive={drag !== null}
                 dragDurationMs={drag?.durationMs ?? 0}

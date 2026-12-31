@@ -10,6 +10,8 @@ import {
   findAncestor,
   isProjectComplete,
   asEpochMillis,
+  blockTaskIds,
+  committedBlocksOf,
   expiredRoadmapIds,
   roadmapExpiresOn,
   buildTreeIndex,
@@ -504,10 +506,13 @@ const worklistOf = sharedMemo(
     const liveConsumed = liveNow === undefined ? consumedByTask : consumedMinutesByTask(timeEntries, liveNow);
     const blocksByTask = new Map<string, ScheduleBlock[]>();
     for (const b of scheduleBlocks) {
-      if (b.status !== 'committed' || b.task_id === null) continue;
-      const list = blocksByTask.get(b.task_id);
-      if (list) list.push(b);
-      else blocksByTask.set(b.task_id, [b]);
+      if (b.status !== 'committed') continue;
+      // (focus time is the block of every task pooled in it)
+      for (const taskId of blockTaskIds(b)) {
+        const list = blocksByTask.get(taskId);
+        if (list) list.push(b);
+        else blocksByTask.set(taskId, [b]);
+      }
     }
     const items: WorklistItem[] = [];
     for (const node of ctx.tree.byId.values()) {
@@ -553,7 +558,7 @@ export function useTimeBlocksForDay(now: Instant): TimeBlockOption[] {
       .filter(
         (b) =>
           b.status === 'committed' &&
-          b.task_id !== null &&
+          (b.task_id !== null || b.focus_tasks !== null) &&
           (b.all_day
             ? allDayDates(isoToEpochMillis(b.starts_at), isoToEpochMillis(b.ends_at), ctx.timezone).includes(today)
             : bucketDate(isoToEpochMillis(b.starts_at), ctx.dayResetHour, ctx.timezone) === today),
@@ -916,6 +921,13 @@ export function useNextBlockMinutes(now: Instant, taskId?: string): number | nul
   return useMemo(() => minutesUntilNextBlock(mappedScheduleBlocks, now, taskId), [mappedScheduleBlocks, now, taskId]);
 }
 
+/** A task pooled in a focus session. */
+export interface FocusTask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface AgendaBlock {
   id: string;
   taskId: string | null;
@@ -928,6 +940,8 @@ export interface AgendaBlock {
   allDay: boolean;
   /** A timeblock's picked colour, a vision palette id (blockHexOf reads it). */
   color?: string | null;
+  /** Focus time: the tasks it holds, in order (a deleted one is left out). Null or absent: not focus time. */
+  focusTasks?: readonly FocusTask[] | null;
   startsAt: Instant;
   endsAt: Instant;
   status: 'committed' | 'suggested';
@@ -1001,18 +1015,22 @@ export interface Agenda {
 /** Assumed block length when dragging a task that has no estimate of its own. */
 export const DEFAULT_DRAG_MINUTES = 30;
 
-const committedBlocksOf = sharedMemo((scheduleBlocks: readonly ScheduleBlock[]): CommittedBlock[] =>
+const committedOf = sharedMemo((scheduleBlocks: readonly ScheduleBlock[]): CommittedBlock[] =>
   scheduleBlocks
     // an all-day item is a day's marker, not busy time
     .filter((b) => b.status === 'committed' && !b.all_day)
-    .map((b) => ({
-      id: b.id,
-      taskId: b.task_id,
-      startsAt: isoToEpochMillis(b.starts_at),
-      endsAt: isoToEpochMillis(b.ends_at),
-      anchored: b.anchor_type !== 'none',
-      blocksOthers: b.blocks_others,
-    })),
+    .flatMap((b) =>
+      committedBlocksOf(
+        {
+          id: b.id,
+          startsAt: isoToEpochMillis(b.starts_at),
+          endsAt: isoToEpochMillis(b.ends_at),
+          anchored: b.anchor_type !== 'none',
+          blocksOthers: b.blocks_others,
+        },
+        b,
+      ),
+    ),
 );
 
 const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly ScheduleBlock[], legacyBreaks: readonly DayLogBreak[]): AgendaBlock[] => {
@@ -1034,6 +1052,13 @@ const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly Sch
       plannedMinutes: b.planned_minutes,
       allDay: b.all_day,
       color: b.color,
+      focusTasks:
+        kind === 'timeblock' && b.focus_tasks !== null
+          ? b.focus_tasks.flatMap((id) => {
+              const t = tree.byId.get(id);
+              return t ? [{ id, title: t.title, done: t.completed_at !== null }] : [];
+            })
+          : null,
       startsAt: isoToEpochMillis(b.starts_at),
       endsAt: isoToEpochMillis(b.ends_at),
       status: b.status,
@@ -1133,9 +1158,9 @@ const agendaTasksOf = sharedMemo((tree: TreeIndex, edgeRows: readonly Row[], spr
     byId.set(node.id, t);
   }
 
-  // an all-day item schedules its task too, though it is no busy time (not in `committedBlocksOf`)
+  // an all-day item schedules its task too, though it is no busy time (not in `committedOf`)
   const scheduledTaskIds = new Set(
-    scheduleBlocks.filter((b) => b.status === 'committed' && b.task_id !== null).map((b) => b.task_id as string),
+    scheduleBlocks.filter((b) => b.status === 'committed').flatMap((b) => blockTaskIds(b)),
   );
 
   // The full list. Two things `tasks` above deliberately excludes have to come
@@ -1214,7 +1239,7 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
   // where work may land: every hour not reserved (Settings › Reserved hours)
   const { reservedHours } = useUserSettings();
 
-  const committed = useMemo(() => committedBlocksOf(mappedScheduleBlocks), [mappedScheduleBlocks]);
+  const committed = useMemo(() => committedOf(mappedScheduleBlocks), [mappedScheduleBlocks]);
   const blocks = useMemo(() => agendaBlocksOf(tree, mappedScheduleBlocks, legacyBreaks), [tree, mappedScheduleBlocks, legacyBreaks]);
   const entries = useMemo(() => agendaEntriesOf(tree, mappedTimeEntries), [tree, mappedTimeEntries]);
   const tasks = useMemo(
@@ -2183,13 +2208,16 @@ export function useGantt(projectId: string | null, now: Instant): GanttView {
     // committed-block span per task
     const span = new Map<string, { start: IsoDate; end: IsoDate }>();
     for (const b of mappedScheduleBlocks) {
-      if (b.status !== 'committed' || b.task_id === null || !taskIds.has(b.task_id)) continue;
+      const held = b.status === 'committed' ? blockTaskIds(b).filter((id) => taskIds.has(id)) : [];
+      if (held.length === 0) continue;
       // an all-day item covers its calendar dates; its end is the midnight after the last
       const whole = b.all_day ? allDayDates(isoToEpochMillis(b.starts_at), isoToEpochMillis(b.ends_at), tz) : null;
       const s = whole ? whole[0]! : bucketDate(b.starts_at, dr, tz);
       const e = whole ? whole.at(-1)! : bucketDate(b.ends_at, dr, tz);
-      const cur = span.get(b.task_id);
-      span.set(b.task_id, { start: cur && cur.start < s ? cur.start : s, end: cur && cur.end > e ? cur.end : e });
+      for (const id of held) {
+        const cur = span.get(id);
+        span.set(id, { start: cur && cur.start < s ? cur.start : s, end: cur && cur.end > e ? cur.end : e });
+      }
     }
 
     const cp = criticalPath(tasks, allEdges.filter((e) => taskIds.has(e.predecessor_id) && taskIds.has(e.successor_id)));
