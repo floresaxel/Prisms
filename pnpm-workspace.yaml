@@ -6,6 +6,13 @@ allowBuilds:
   esbuild: true
   better-sqlite3: true
   '@journeyapps/wa-sqlite': true
+minimumReleaseAgeExclude:
+  - '@cloudflare/workers-types@5.20261229.1'
+  - framer-motion@15.0.4
+  - motion-dom@15.0.4
+  - motion-utils@15.0.4
+  - motion@15.0.4
+  - resend@6.51.3
 # drizzle-orm has several optional peers (kysely via better-auth, pg via
 # pg-boss). Each present peer makes pnpm materialize a SEPARATE drizzle-orm
 # instance whose types clash with @prisms/db's instance. We only use the
@@ -17,6 +24,7 @@ overrides:
 # came up): the patch itself says why. Try without it after an update.
 patchedDependencies:
   react-native-reanimated@3.17.5: patches/react-native-reanimated@3.17.5.patch
+
 # S9-F3: no workspace-wide `react` override. @prisms/ui declares react as a
 # PEER dependency, so each app supplies its own single React instance — web its
 # 19.2.x, mobile Expo 53's 19.0.x (the supported RN 0.79 pairing) — instead of
