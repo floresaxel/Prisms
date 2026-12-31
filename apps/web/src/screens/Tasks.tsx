@@ -459,7 +459,7 @@ function ProjectList({ tools, groups, activities, onAdd }: { tools: ListTools; g
   return (
     <>
       {filter.kind === 'all' && (!filtering || loose.length > 0) && (
-        <TaskGroup listTestId="inbox" title="Unassigned" note={openNote(loose)} fold={tools.fold(UNASSIGNED, 'Unassigned')} action={add(null)} order={ids(unassigned.shown)} tail={unassigned.tail}>
+        <TaskGroup listTestId="inbox" title={<span className="px-tl-un">Unassigned</span>} note={openNote(loose)} fold={tools.fold(UNASSIGNED, 'Unassigned')} action={add(null)} order={ids(unassigned.shown)} tail={unassigned.tail}>
           {loose.length === 0 && <Empty>{tools.hydrated ? 'Nothing unassigned.' : 'Loading…'}</Empty>}
           {unassigned.shown.map((t) => tools.line(t))}
         </TaskGroup>
@@ -547,7 +547,7 @@ function StatusList({ tools, now, activities, projects }: { tools: ListTools; no
         </TaskGroup>
       )}
       {filter.kind === 'all' && (
-        <TaskGroup listTestId="status-inbox" title="Unassigned" cut note={openNote(loose)} fold={tools.fold('status:unassigned', 'Unassigned')} order={ids(u.shown)} tail={u.tail}>
+        <TaskGroup listTestId="status-inbox" title={<span className="px-tl-un">Unassigned</span>} cut note={openNote(loose)} fold={tools.fold('status:unassigned', 'Unassigned')} order={ids(u.shown)} tail={u.tail}>
           {loose.length === 0 && <Empty>Nothing unassigned.</Empty>}
           {u.shown.map((t) => tools.line(t))}
         </TaskGroup>
