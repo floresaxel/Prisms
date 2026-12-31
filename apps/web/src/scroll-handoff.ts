@@ -59,6 +59,21 @@ export function scrollPageFrom(el: HTMLElement, dy: number): boolean {
   return false;
 }
 
+/** About how long the browser takes to scroll a list smoothly. */
+const SENT_MS = 250;
+/** Where the browser was last sent to scroll a list. */
+let sent: { list: HTMLElement | null; top: number; at: number } = { list: null, top: 0, at: 0 };
+
+/** Have the browser scroll `list` to `top`, smoothly unless `jump`. */
+export function sendList(list: HTMLElement, top: number, jump = false): void {
+  const to = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, top));
+  sent = { list, top: to, at: performance.now() };
+  list.scrollTo({ top: to, behavior: jump ? 'auto' : 'smooth' });
+}
+
+/** Where `list` is going, while the browser is still taking it there (`sendList`), else where it is. */
+export const headingOf = (list: HTMLElement): number => (sent.list === list && performance.now() - sent.at < SENT_MS ? sent.top : list.scrollTop);
+
 /**
  * Attach wheel and touch boundary handoff to a CSS-scrolled list `el`.
  * When `isSelfManaged()` returns true (WebGL glass mode, where `glass-edges.ts`

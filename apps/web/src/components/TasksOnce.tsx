@@ -110,7 +110,7 @@ function OnceBlock({ block, tree, empty, onAdd, children }: { block: Block; tree
     <section className="px-ao-b" aria-label={name} data-drop-project={(onAdd && id) ?? undefined} style={hex ? ({ '--tl-c': hex } as CSSProperties) : undefined}>
       <header className="px-ao-h">
         {id !== null && <ProjectDot tree={tree} projectId={id} />}
-        <b>{name}</b>
+        <b className={id === null ? 'px-tl-un' : undefined}>{name}</b>
         <small>{onAdd ? openNote(open) : closedNote(done.length, deleted.length)}</small>
         {onAdd && (
           <button type="button" className="px-tl-add" data-testid={`tasks-add-${id ?? UNASSIGNED}`} onClick={() => onAdd(id)}>
