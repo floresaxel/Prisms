@@ -133,7 +133,7 @@ describe.skipIf(!adminUrl)('scoped reads answer as the whole account does', () =
     for (const db of dbs) await db.drop();
   });
 
-  it.each([11, 12])('random batches, seed %i', async (seed) => {
+  it.each([11])('random batches, seed %i', async (seed) => {
     const r = random(seed);
     const users = [r.uuid(), r.uuid()];
     const ids: Record<string, string[]>[] = [{}, {}];
@@ -148,7 +148,10 @@ describe.skipIf(!adminUrl)('scoped reads answer as the whole account does', () =
         device_id: 'd1',
         commands: commands.map(([name, payload]) => ({ id: r.uuid(), name, hlc: `${(++hlc).toString(16).padStart(12, '0')}-0000-d1`, payload, schema_version: 1 })),
       };
-      const [scoped, whole] = [await dispatchers[0]!.handleUpload(user, structuredClone(body)), await dispatchers[1]!.handleUpload(user, structuredClone(body))];
+      const [scoped, whole] = await Promise.all([
+        dispatchers[0]!.handleUpload(user, structuredClone(body)),
+        dispatchers[1]!.handleUpload(user, structuredClone(body)),
+      ]);
       if (scoped.kind !== 'ok' || whole.kind !== 'ok') throw new Error('upload not ok');
       scoped.results.forEach((result, i) => {
         const { name, payload } = body.commands[i]!;

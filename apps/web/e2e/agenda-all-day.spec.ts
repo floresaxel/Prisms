@@ -12,6 +12,7 @@ import { expect, test, type Locator } from '@playwright/test';
 import postgres from 'postgres';
 
 import { clickGrid, nextWeek, openToSchedule, showHour, showNextWeek } from './util/agenda';
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
@@ -45,13 +46,7 @@ test('agenda: a task dropped on a day header is scheduled all day, and moves bet
     return rows[0] ?? null;
   };
   try {
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Register' }).click();
-    await page.locator('input[autocomplete="name"]').fill('All Day');
-    await page.getByTestId('email').fill(`e2e-all-day-${Date.now()}@prisms.test`);
-    await page.getByTestId('password').fill('e2e-password-123');
-    await page.getByTestId('submit').click();
-    await expect(page.getByTestId('sync-state')).toBeVisible();
+    await registerFast(page, 'all-day', { name: 'All Day', email: `e2e-all-day-${Date.now()}@prisms.test` });
 
     // two tasks: one to drop on a header, one already placed at a time (next Thursday, 2pm New York).
     // Next week is shown whole, every day of it to come: its columns are week[0] (Monday) … week[6].
@@ -188,14 +183,8 @@ async function pickUntil(card: Locator, day: string): Promise<void> {
 test('agenda: an all-day item runs over several days, as one bar across them', async ({ page }) => {
   const sql = postgres(DB_URL);
   try {
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Register' }).click();
-    await page.locator('input[autocomplete="name"]').fill('Many Days');
     const email = `e2e-many-days-${Date.now()}@prisms.test`;
-    await page.getByTestId('email').fill(email);
-    await page.getByTestId('password').fill('e2e-password-123');
-    await page.getByTestId('submit').click();
-    await expect(page.getByTestId('sync-state')).toBeVisible();
+    await registerFast(page, 'many-days', { name: 'Many Days', email });
     await goto(page, 'agenda');
     const week = await showNextWeek(page, TZ);
 

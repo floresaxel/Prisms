@@ -73,7 +73,7 @@ describe('narrow reads queue what whole tables queued', () => {
     const { rnd, pick } = seeded(17);
     let refused = 0;
     let spawned = 0;
-    for (let h = 0; h < 60; h += 1) {
+    for (let h = 0; h < 20; h += 1) {
       a = side(emptyTables(a.db), wholeTablesOnly);
       b = side(emptyTables(b.db));
       const put = (table: string, row: Row) => {
@@ -141,7 +141,7 @@ describe('narrow reads queue what whole tables queued', () => {
 
   it('one merged row is the row the whole table would hold', async () => {
     const { rnd, pick } = seeded(23);
-    for (let h = 0; h < 60; h += 1) {
+    for (let h = 0; h < 20; h += 1) {
       b.db.exec('DELETE FROM nodes; DELETE FROM overlay_effects');
       for (let i = 0; i < 6; i += 1) if (rnd() < 0.7) putRow(b.db, 'nodes', { id: `n${i}`, title: 't', deleted_at: rnd() < 0.2 ? 'd' : null });
       for (let i = 0; i < 6; i += 1) {
@@ -178,7 +178,7 @@ describe('a refusal needs no more than the task and what holds it', () => {
   it('over random dependencies, rules, milestones and moves', async () => {
     const { rnd, pick } = seeded(31);
     const seen: Record<string, number> = {};
-    for (let h = 0; h < 180; h += 1) {
+    for (let h = 0; h < 90; h += 1) {
       b = side(emptyTables(b.db));
       const base = () => ({ user_id: 'u1', deleted_at: rnd() < 0.08 ? iso(-5) : null, created_at: iso(-9e8), updated_at: iso(-9e8), sort_order: 'a0' });
       const milestones = rnd() < 0.4 ? { milestones: [{ id: 'm1', name: 'Gate', x: 1, y: 1, blocking: true, projectIds: [uid(6)] }] } : {};

@@ -25,6 +25,7 @@ import { strFromU8, unzipSync } from 'fflate';
 
 import { exposeDb } from './util/db';
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 const TZ = 'America/New_York'; // a fresh account's default timezone
 /**
@@ -51,13 +52,7 @@ const cmd = (name: string, payload: unknown) => ({
 
 async function register(page: Page, label: string): Promise<void> {
   await exposeDb(page);
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Day Log User');
-  await page.getByTestId('email').fill(`e2e-${label}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'daylog', { name: 'Day Log User', email: `e2e-${label}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** I3: a task needs an ancestor project — the minimum legal tree. */
