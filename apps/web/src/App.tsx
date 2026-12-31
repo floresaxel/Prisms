@@ -408,17 +408,17 @@ function Shell({
       brandHref="/"
       // the roadmap is a canvas: the board runs edge to edge under the top bar (the
       // sidebar is wherever the pin keeps it, as on every screen)
-      // the journal is a sheet in a frame, and scrolls inside itself
-      bleed={route === '/roadmap' || route === '/journal'}
+      // the journal is a sheet in a frame, and scrolls inside itself; so is my day
+      bleed={route === '/roadmap' || route === '/journal' || route === '/'}
       // the agenda too, though its page still scrolls (the rail goes under the calendar in a small window),
       // and tasks: their projects' names are on the ground, the tasks on the sheet
-      frame={route === '/journal' || route === '/agenda' || route === '/tasks'}
+      frame={route === '/journal' || route === '/agenda' || route === '/tasks' || route === '/'}
       active={navRoute}
       onNavigate={navigate}
       onIntent={preloadHref}
       breadcrumb={crumbFor(navRoute, terms)}
       clock={<TimezoneClock ctx={ctx} />}
-      timer={<GlobalTimer />}
+      timer={<GlobalTimer away={navRoute === '/'} />}
       user={{ name: user.name, email: user.email }}
       sync={<SyncChip connected={connected} />}
       footer={

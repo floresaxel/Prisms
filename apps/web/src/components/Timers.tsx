@@ -12,7 +12,7 @@
  *  - REVIEW: every clock-out queues the focus review (§1.2) — one at a time,
  *    with "Later for all" when several stopped together.
  *
- *  - BREAK: the review's "Take a break" clocks out of EVERY running timer for
+ *  - BREAK: the review's "Take a break" (or Break on My Day) clocks out of EVERY running timer for
  *    5–30 minutes (`break.ts`). Clock-in is off until it ends; with a minute left
  *    a prompt (once) offers to clock back in to those tasks, its countdown runs
  *    negative for up to 10 minutes past the end, and then the break closes by
@@ -48,7 +48,6 @@ import {
 } from '../break';
 import { formatElapsed } from '../format';
 import { FOCUS_MAX, FOCUS_POPUP_MIN } from '../focus-factor';
-import { markClockedIn } from '../row-exit';
 import { StepSlider } from './StepSlider';
 import { Unfold } from './Unfold';
 import { useSecondClock } from './useSecondClock';
@@ -97,6 +96,8 @@ export interface TimersApi {
   clockOut: (timers: readonly RunningTimer[]) => Promise<void>;
   /** The break this device is on, or null. Clock-in is refused while there is one. */
   activeBreak: ActiveBreak | null;
+  /** Go on a break now, from every running timer, for as long as a break usually is. */
+  takeBreak: () => Promise<void>;
   /** End the break now and clock back in to the tasks it clocked out of. */
   resumeFromBreak: () => Promise<void>;
   /** End the break now and stay clocked out. */
@@ -156,7 +157,6 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
           // They were running before the break: a task that has since become blocked
           // is taken back up as it was (force); one that is done or gone is skipped.
           for (const t of running.tasks) {
-            markClockedIn(t.taskId);
             await commands.clockIn(t.taskId, { force: true }).catch(() => undefined);
           }
         }
@@ -201,10 +201,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   );
 
   const start = useCallback(
-    (taskId: string, force: boolean) => {
-      markClockedIn(taskId);
-      return commands.clockIn(taskId, force ? { force: true } : undefined).catch(() => undefined);
-    },
+    (taskId: string, force: boolean) => commands.clockIn(taskId, force ? { force: true } : undefined).catch(() => undefined),
     [commands],
   );
 
@@ -284,21 +281,20 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   }, [reviews, timers]);
 
   /**
-   * Start a break of `breakMinutes`: the reviewed timers stop at the moment Clock
+   * Start a break of `minutes`: the reviewed timers stop at the moment Clock
    * out was pressed, every other running timer stops now, and the break begins.
    *
    * Going on a break accepts every session it ends as accurate: each is reviewed
    * on the spot — the one on screen with its slider (and Completed pill) as set,
    * the rest at ×1.0 — so none waits on the Review tab.
    */
-  async function startBreak() {
+  async function startBreak(minutes: number) {
     const held = reviews;
     const head = held[0];
     const headFocus = focus;
     const headCompleted = completed;
     // a task this session finished is not one to clock back in to
     const tasks = headCompleted && head ? breakTasks.filter((t) => t.taskId !== head.taskId) : breakTasks;
-    const minutes = breakMinutes;
     setReviews([]);
     setFocus(1.0);
     setCompleted(false);
@@ -327,9 +323,13 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     }
   }
 
+  const breakNow = useRef(startBreak);
+  breakNow.current = startBreak;
+  const takeBreakNow = useCallback(() => breakNow.current(BREAK_DEFAULT_MINUTES), []);
+
   const api = useMemo<TimersApi>(
-    () => ({ requestClockIn, clockOut, activeBreak, resumeFromBreak, endBreak }),
-    [requestClockIn, clockOut, activeBreak, resumeFromBreak, endBreak],
+    () => ({ requestClockIn, clockOut, activeBreak, takeBreak: takeBreakNow, resumeFromBreak, endBreak }),
+    [requestClockIn, clockOut, activeBreak, takeBreakNow, resumeFromBreak, endBreak],
   );
   const kept = timers.filter((t) => toKeep.has(t.entry.id)).length;
   const atLimit = kept >= MAX_OPEN_TIMERS;
@@ -414,7 +414,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
               key="break-start"
               className="px-btn px-btn--primary px-review-act-in"
               data-testid="break-start"
-              onClick={() => void startBreak()}
+              onClick={() => void startBreak(breakMinutes)}
             >
               Start {breakMinutes}-min break
             </button>

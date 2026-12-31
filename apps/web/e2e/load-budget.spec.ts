@@ -13,6 +13,7 @@
  * Budgets apply to the BUILT app (vite preview, as CI runs it). Against the dev
  * server — unbundled, compiled on demand — both kinds are skipped.
  */
+import { openOnAllAvailable } from './util/myday';
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
@@ -44,6 +45,8 @@ const cmd = (name: string, payload: unknown) => ({
   payload,
   schema_version: 1,
 });
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 /** Skip on the dev server: its index.html loads the Vite client, not a bundle. */
 async function skipUnlessBuilt(page: Page): Promise<string> {

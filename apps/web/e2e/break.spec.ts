@@ -1,7 +1,7 @@
 /**
  * Breaks (Timers.tsx + break.ts) against the live stack: "Take a break" in the
  * clock-out review stops every running timer for 5–30 min (slider in steps of 5);
- * the topbar and My Day count it down and Clock in is off; with a minute left a
+ * My Day counts it down (the topbar does on the other screens) and nothing can be started; with a minute left a
  * prompt (listing the tasks) offers to clock back in, and its countdown goes
  * negative past the end; 10 min past the end the break closes by itself with
  * nothing clocked in. Each break is recorded (`breaks`) and shown as an event in
@@ -15,7 +15,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 test.setTimeout(240_000);
 
@@ -73,8 +76,8 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
 
-  // Clock out all → the review → Take a break → the slider
-  await page.getByTestId('timer-clock-out').click();
+  // Stop on one of them → the review → Take a break → the slider
+  await page.getByTestId(`run-clock-out-${ids.a}`).click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await expect(page.getByTestId('break-picker')).toBeHidden(); // folded shut until Take a break
   // Take a break GROWS open (the card grows with it) rather than popping in: sampled on
@@ -127,17 +130,19 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId('break-picker')).toContainText('Beta Task');
   await page.getByTestId('break-start').click();
 
-  // on the break: both stopped, countdown in the topbar and on My Day, clock-in off
+  // on the break: both stopped, the countdown on My Day (and in the topbar elsewhere), nothing can be started
   await expect(page.getByTestId('review-save')).toHaveCount(0);
   await expect(page.getByTestId('run-banner')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
-  await expect(page.getByTestId('break-pill')).toBeVisible();
-  await expect(page.getByTestId('break-countdown')).toHaveText(/^[45]:\d\d$/);
   await expect(page.getByTestId('myday-break')).toContainText('Alpha Task');
   await expect(page.getByTestId('myday-break-countdown')).toHaveText(/^[45]:\d\d$/);
   const c = page.getByTestId(`clock-in-${ids.c}`);
   await expect(c).toBeDisabled();
   await expect(c).toHaveAttribute('title', /on a break/);
+  await expect(page.getByTestId('break-pill')).toHaveCount(0); // My Day says it itself
+  await goto(page, 'tasks');
+  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  await expect(page.getByTestId('break-pill')).toBeVisible();
+  await expect(page.getByTestId('break-countdown')).toHaveText(/^[45]:\d\d$/);
 
   // nothing is clocked in on the server either
   const sql = postgres(DB_URL, { max: 1 });
@@ -178,6 +183,7 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     // Clock back in → both tasks running again
     await page.getByTestId('break-prompt-resume').click();
     await expect(page.getByTestId('break-pill')).toHaveCount(0);
+    await goto(page, 'myday');
     await expect(page.getByTestId('myday-break')).toHaveCount(0);
     await expect(page.getByTestId('run-banner')).toHaveCount(2);
     await expect(page.getByTestId(`clock-in-${ids.c}`)).toBeEnabled();
@@ -191,18 +197,17 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     expect((await sql`SELECT count(*)::int AS n FROM journal_entries WHERE user_id = ${userId}`)[0]!['n']).toBe(0);
 
     // ── a second break that runs 10+ min over closes by itself, nothing clocked back in ──
-    await page.getByTestId('timer-clock-out').click();
+    await page.getByTestId(`run-clock-out-${ids.a}`).click();
     await page.getByTestId('review-break').click();
     await page.getByTestId('break-minutes').focus();
     for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowLeft');
     await expect(page.getByTestId('break-minutes-label')).toHaveText('5 min');
     await page.getByTestId('break-start').click();
-    await expect(page.getByTestId('break-pill')).toBeVisible();
+    await expect(page.getByTestId('myday-break')).toBeVisible();
     await age(page, 4 * 60_000 + 10_000);
     await expect(page.getByTestId('break-prompt')).toBeVisible();
     await age(page, 11 * 60_000); // 10 min past the end
     await expect(page.getByTestId('break-prompt')).toHaveCount(0);
-    await expect(page.getByTestId('break-pill')).toHaveCount(0);
     await expect(page.getByTestId('myday-break')).toHaveCount(0);
     await expect(page.getByTestId('run-banner')).toHaveCount(0);
     // the second break started earlier (it was aged further), so it lists first; capped at 5 + 10 min

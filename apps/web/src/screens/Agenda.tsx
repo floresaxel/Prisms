@@ -100,6 +100,7 @@ import { PageActions, PageHead } from '../components/PageHead';
 import { addMonths, allDayRows, allDayRun, allDaySlot, dayLoad, daySpanText, firstFreeStart, fmtDuration, freeAllDayRow, freeGaps, MONTHS_SHORT, monthWeeks, weekdayLabels, weekdayOf, weekStartOf, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { edgeScroller } from '../agenda-edge-scroll';
 import { useAgendaPlanner, type PlanMarks } from '../agenda-planner';
+import { blockAgain } from '../block-again';
 import { blockedInDay, conflictMessage, fitProblems, laneLayout, mergeIntervals, regionsInDay, type DayRegion, type FitProblem, type Lane } from '../agenda-fit';
 import { AGENDA_VIEWS, agendaLayout, fitHourPx, fitViewportPx, HOUR_PX, itemTextFit, MAX_HOUR_PX, viewDays, viewFromStored, type AgendaView } from '../agenda-layout';
 import { planSize, planSlide, useCalMotion } from '../agenda-motion';
@@ -2238,20 +2239,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     showToast(isTask ? <><b>{b.title}</b> is back on the list</> : <>Deleted <b>{b.title}</b></>, () => recreateBlock(b));
   };
   function recreateBlock(b: AgendaBlock, id?: string) {
-    void commands.createBlock({
-      ...(id ? { id } : null),
-      taskId: b.taskId,
-      blockKind: b.blockKind,
-      startsAt: epochMillisToIso(b.startsAt),
-      endsAt: epochMillisToIso(b.endsAt),
-      ...(b.blockKind !== 'task' ? { title: b.title } : null),
-      ...(b.note ? { note: b.note } : null),
-      blocksOthers: b.blocksOthers,
-      ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
-      ...(b.allDay ? { allDay: true } : null),
-      ...(b.color ? { color: b.color } : null),
-      ...(b.anchored ? { anchorType: 'both' as const } : null),
-    });
+    void commands.createBlock({ ...blockAgain(b), ...(id ? { id } : null) });
   }
 
   // --- a new timeblock, drawn straight onto an empty slot or opened via toolbar -

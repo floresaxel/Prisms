@@ -11,7 +11,10 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -71,30 +74,29 @@ test('inbox → promote → clock in/out → review, offline then synced; double
   await goto(page, 'myday');
   const promoted = page.getByTestId('worklist').locator('li', { hasText: 'Promoted Task' });
   await expect(promoted).toBeVisible();
-  // available → it offers a Clock in button (My Day rows, W2)
-  await expect(promoted.getByRole('button', { name: 'Clock in' })).toBeVisible();
+  // available → it can be started
+  await promoted.hover();
+  await expect(promoted.getByRole('button', { name: 'Start' })).toBeEnabled();
 
-  // clock in → the task lifts into the run banner + the global running-timer pill
-  await promoted.getByRole('button', { name: 'Clock in' }).click();
-  await expect(page.getByTestId('running-timer')).toBeVisible();
-  await expect(page.getByTestId('running-timer')).toContainText('Promoted Task');
+  // start it → it goes to the top of My Day as what is running now
+  await promoted.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByTestId('run-banner')).toContainText('Promoted Task');
 
-  // split focus: another task's Clock in ASKS (switch, or run together) — never a
+  // split focus: another task's Start ASKS (switch, or run together) — never a
   // silent second timer. Cancelling leaves the one timer running.
   const existing = page.getByTestId('worklist').locator('li', { hasText: 'Existing Task' });
-  await existing.getByRole('button', { name: 'Clock in' }).click();
+  await existing.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByTestId('clockin-dialog')).toBeVisible();
   await expect(page.getByTestId('clockin-split')).toContainText('Split 2 ways');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByTestId('clockin-dialog')).toHaveCount(0);
   await expect(page.getByTestId('run-banner')).toHaveCount(1);
 
-  // task progress bar shows its numeric % (estimate 60, nothing logged yet)
-  await expect(existing.getByTestId(`progress-pct-${ids.existing}`)).toHaveText('0%');
+  // the line says what the task still takes (estimate 60, nothing logged yet)
+  await expect(existing.getByTestId(`day-left-${ids.existing}`)).toHaveText('1h');
 
   // clock out → focus review modal
-  await page.getByTestId('timer-clock-out').click();
+  await page.getByTestId('run-banner').getByRole('button', { name: /^Stop/ }).click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   // the slider runs 0.3 … 1.0 by tenths: two to the left of 1.0 is ×0.8
   await page.getByTestId('review-focus').focus();
@@ -106,7 +108,7 @@ test('inbox → promote → clock in/out → review, offline then synced; double
   await page.getByTestId('review-save').click();
 
   // status transition: completed → leaves the worklist; timer is gone
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  await expect(page.getByTestId('run-banner')).toHaveCount(0);
   await expect(page.getByTestId('worklist')).not.toContainText('Promoted Task');
 
   // --- back online: queued commands sync, state persists -----------------

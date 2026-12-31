@@ -1,10 +1,14 @@
 /**
  * My Day shows the time logged against a task even when it has no estimate (so
- * there is no progress bar to fill). Requires the live stack.
+ * there is nothing left of it to say). Requires the live stack.
  */
 import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '@playwright/test';
+
+import { openOnAllAvailable } from './util/myday';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -47,13 +51,8 @@ test('My Day: an unestimated task still shows what has been logged in it', async
   expect(seed.ok()).toBeTruthy();
 
   await expect(page.getByTestId(`myday-row-${ids.worked}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId(`logged-${ids.worked}`)).toHaveText('45m logged');
-  await expect(page.getByTestId(`logged-${ids.fresh}`)).toHaveText('0h 00m');
-  // a task WITH an estimate keeps its progress bar, not this cell
-  await expect(page.getByTestId(`logged-${ids.est}`)).toHaveCount(0);
-  await expect(page.getByTestId(`progress-${ids.est}`)).toBeAttached(); // 0% wide, so not "visible"
-
-  // while it runs, the banner carries the same figure
-  await page.getByTestId(`clock-in-${ids.worked}`).click();
-  await expect(page.getByTestId('run-banner').getByTestId(`logged-${ids.worked}`)).toContainText('logged');
+  await expect(page.getByTestId(`day-left-${ids.worked}`)).toHaveText('45m in');
+  await expect(page.getByTestId(`day-left-${ids.fresh}`)).toHaveText('');
+  // a task WITH an estimate says what is left of it
+  await expect(page.getByTestId(`day-left-${ids.est}`)).toHaveText('30m');
 });

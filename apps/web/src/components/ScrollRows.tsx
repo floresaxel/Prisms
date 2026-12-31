@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { attachGlassEdges } from '../glass-edges';
-import { CARD_EXIT_MS, CARD_FADE_AT, ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
+import { ROW_ENTER_CLASS, ROW_ENTER_END } from '../row-exit';
 import { FlipRows } from '../row-flip';
 import { measured, measuredNextFrame, watchSize, type Measured } from '../shared-observers';
 import { useScrollFade } from './useScrollFade';
@@ -27,8 +27,7 @@ import { useScrollFade } from './useScrollFade';
  * `swapKey` names what the card is showing. When it changes — another list put
  * in its place — the card grows or shrinks from its old height to its new one
  * rather than jumping (its overflow is already hidden, so the rows are clipped
- * while it moves). Passing `resizeAnim` lets dynamic viewport-fit changes
- * animate the same way.
+ * while it moves).
  *
  * `flipOrder`, when provided, FLIP-animates existing rows whenever their
  * rendered order changes (pinning / unpinning).
@@ -87,7 +86,7 @@ function layoutScale(el: HTMLElement): number {
  * all, and a list of bare titles budgets them a second line each. Rows drawn
  * as separate cards (the Agenda's To schedule list) count the gap under them.
  */
-export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
+function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
   // in layout px: the card may be mid-scale (the Agenda's side cards grow in from
   // 0.94 when the span changes), and a limit measured through that would stay short
   const scale = layoutScale(probeHost);
@@ -106,12 +105,6 @@ export function twoLineRow(row: HTMLElement, probeHost: HTMLElement): number {
 /** How long the card takes to grow or shrink to a swapped-in list. */
 export const SWAP_GROW_MS = 280;
 const SWAP_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-
-export type ScrollResizeAnim =
-  | { kind: 'none' }
-  | { kind: 'smooth'; duration?: number; easing?: string }
-  | { kind: 'timer-enter'; duration?: number; easing?: string }
-  | { kind: 'timer-exit'; duration?: number; easing?: string };
 
 let reducedMotionQuery: MediaQueryList | null | undefined;
 let reducedMotionCached = false;
@@ -139,14 +132,11 @@ export function ScrollRows({
   maxHeightPx,
   fillHeight = false,
   fill = false,
-  resizeAnim,
   swapKey,
   flipOrder,
   className,
   listClassName,
   rowExit = true,
-  cardRef: extCardRef,
-  listRef: extListRef,
   children,
 }: {
   testId: string;
@@ -163,8 +153,6 @@ export function ScrollRows({
    * over the cut. The Agenda's To schedule list, which runs to the panel's foot.
    */
   fill?: boolean;
-  /** Controls how `maxHeightPx` changes animate; omit to animate only on `swapKey`. */
-  resizeAnim?: ScrollResizeAnim | null;
   swapKey?: string;
   /** Rendered row IDs in order; when supplied, order changes (e.g. pin/unpin) FLIP-animate. */
   flipOrder?: readonly string[];
@@ -174,8 +162,6 @@ export function ScrollRows({
   listClassName?: string;
   /** false while the whole list is being replaced: its old rows go without an exit each. */
   rowExit?: boolean;
-  cardRef?: RefObject<HTMLDivElement | null>;
-  listRef?: RefObject<HTMLUListElement | null>;
   children: ReactNode;
 }) {
   // the fade lengths live on the card: its list masks itself by them and its two
@@ -185,7 +171,6 @@ export function ScrollRows({
   // the card's height as last laid out, the key it was showing, and its grow/shrink
   const lastH = useRef<number | null>(null);
   const lastKey = useRef(swapKey);
-  const lastMaxH = useRef<string | null>(null);
   const targetWant = useRef('');
   const grow = useRef<Animation | null>(null);
   const lastMeasureSig = useRef<string>('');
@@ -249,7 +234,7 @@ export function ScrollRows({
     if (ul.style.height !== wantH) ul.style.height = wantH;
   };
 
-  const startGrow = (from: number | null, to: number, spec: Exclude<ScrollResizeAnim, { kind: 'none' }>, want: string) => {
+  const startGrow = (from: number | null, to: number, want: string) => {
     const c = card.current;
     const ul = ref.current;
     if (!c || !ul || from === null || Math.abs(from - to) < 1 || !canAnimate(c)) return;
@@ -258,16 +243,7 @@ export function ScrollRows({
     // shrinking never exposes a blank white band above the bottom border.
     if (want !== '') ul.style.maxHeight = '100%';
     c.dataset.swapping = '1';
-    const anim =
-      spec.kind === 'timer-exit'
-        ? c.animate([{ height: `${from}px` }, { height: `${from}px`, offset: CARD_FADE_AT }, { height: `${to}px` }], {
-            duration: spec.duration ?? CARD_EXIT_MS,
-            easing: spec.easing ?? 'cubic-bezier(0.4, 0, 0.2, 1)',
-          })
-        : c.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-            duration: spec.duration ?? SWAP_GROW_MS,
-            easing: spec.easing ?? SWAP_EASE,
-          });
+    const anim = c.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: SWAP_GROW_MS, easing: SWAP_EASE });
     grow.current = anim;
     const finish = () => {
       if (grow.current !== anim) return;
@@ -280,7 +256,7 @@ export function ScrollRows({
     anim.oncancel = finish;
   };
 
-  const tracksHeight = swapKey !== undefined || resizeAnim !== undefined;
+  const tracksHeight = swapKey !== undefined;
 
   /** Measure the rows afresh; hands back what sets the limit (every list's on the page: measured, then set). */
   const applySettled: Measured = () => {
@@ -295,7 +271,6 @@ export function ScrollRows({
       }
       if (want !== null) {
         applySizing(ul, want);
-        lastMaxH.current = want;
       }
       if (!tracksHeight) return;
       measured(() => {
@@ -317,7 +292,6 @@ export function ScrollRows({
 
     const want = computeWant();
     const swapChanged = swapKey !== lastKey.current;
-    const maxChanged = want !== null && lastMaxH.current !== null && want !== lastMaxH.current;
 
     if (swapChanged) {
       lastKey.current = swapKey;
@@ -326,30 +300,16 @@ export function ScrollRows({
       grow.current = null;
       if (want !== null) {
         applySizing(ul, want);
-        lastMaxH.current = want;
       }
       const to = c.offsetHeight;
       lastH.current = to;
-      startGrow(from, to, { kind: 'smooth', duration: SWAP_GROW_MS, easing: SWAP_EASE }, want ?? ul.style.maxHeight);
-      return;
-    }
-
-    if (maxChanged && resizeAnim) {
-      const from = growing() ? c.getBoundingClientRect().height : lastH.current;
-      grow.current?.cancel();
-      grow.current = null;
-      applySizing(ul, want);
-      lastMaxH.current = want;
-      const to = c.offsetHeight;
-      lastH.current = to;
-      if (resizeAnim.kind !== 'none') startGrow(from, to, resizeAnim, want);
+      startGrow(from, to, want ?? ul.style.maxHeight);
       return;
     }
 
     if (!growing()) {
       if (want !== null) {
         applySizing(ul, want);
-        lastMaxH.current = want;
       }
       if (tracksHeight) lastH.current = c.offsetHeight;
     } else if (want !== null) {
@@ -396,18 +356,12 @@ export function ScrollRows({
 
   return (
     <div
-      ref={(el) => {
-        card.current = el;
-        if (extCardRef) extCardRef.current = el;
-      }}
+      ref={card}
       className={`px-rows px-rows--scroll${fill ? ' px-rows--fill' : ''}${className ? ` ${className}` : ''}`}
     >
       <FlipRows enabled={flipOrder !== undefined} orderIds={flipOrder} swapKey={swapKey} listRef={ref}>
         <ul
-          ref={(el) => {
-            ref.current = el;
-            if (extListRef) extListRef.current = el;
-          }}
+          ref={ref}
           id={id}
           className={`px-rows-scroll${listClassName ? ` ${listClassName}` : ''}`}
           data-testid={testId}

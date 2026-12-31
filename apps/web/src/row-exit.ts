@@ -5,15 +5,10 @@
  * React removes a row's DOM node the moment its item is gone (checked off,
  * deleted, moved to another project, cleared from Review…), and every list in
  * the app would need its own exit bookkeeping to keep it around. Instead ONE
- * observer watches the page area: when a list row (`li.px-trow`, or the steps
- * panel under one) is taken out of a list that is still on the page, a copy of
- * it — a "ghost" — goes back in its place and collapses: it fades and its
- * height closes to nothing, so the rows below slide up rather than jump. Then
- * the ghost is removed.
- *
- * My Day's running-task cards (`.px-run-card` in a `[data-card-list]`) come and
- * go through the same observer, with a bigger entrance and exit of their own:
- * see `arrive` and `depart`.
+ * observer watches the page area: when a list row (`li.px-trow`) is taken out of
+ * a list that is still on the page, a copy of it — a "ghost" — goes back in its
+ * place and collapses: it fades and its height closes to nothing, so the rows
+ * below slide up rather than jump. Then the ghost is removed.
  *
  * The ghost is inert and aria-hidden, and carries no `data-testid` or `id`, so
  * nothing can click it, read it out, or find it in place of the real row.
@@ -35,25 +30,17 @@ import { playCompleteSound, playReopenSound, primeCompleteSound } from './comple
 /** How long a leaving row takes to fade and close. */
 export const ROW_EXIT_MS = 240;
 
-const CARD_CLASS = 'px-run-card';
-const BANNER_CLASS = 'px-day-banner';
-/** Containers whose children can animate in: lists, the stack of running cards, and My Day status banners. */
-const LIST_SELECTOR = 'ul, ol, [data-card-list], [data-banner-list]';
+/** Containers whose children can animate in. */
+const LIST_SELECTOR = 'ul, ol';
 const GHOST_CLASS = 'px-row-ghost';
-export const CARD_FADE_AT = 0.45;
 
-const isListEl = (el: Element): boolean =>
-  el.tagName === 'UL' || el.tagName === 'OL' || el.hasAttribute('data-card-list') || el.hasAttribute('data-banner-list');
+const isListEl = (el: Element): boolean => el.tagName === 'UL' || el.tagName === 'OL';
 
 const isExitRow = (el: HTMLElement): boolean =>
-  (el.tagName === 'LI' && ((el.classList.contains('px-trow') && !el.classList.contains('px-muted')) || el.classList.contains('px-sub-wrap'))) ||
-  el.classList.contains(CARD_CLASS) ||
-  el.classList.contains(BANNER_CLASS);
+  el.tagName === 'LI' && el.classList.contains('px-trow') && !el.classList.contains('px-muted');
 
 const isEnterRow = (el: HTMLElement): boolean =>
-  (el.tagName === 'LI' && el.classList.contains('px-trow') && !el.classList.contains('px-muted') && !el.classList.contains('px-ag-skel')) ||
-  el.classList.contains(CARD_CLASS) ||
-  el.classList.contains(BANNER_CLASS);
+  isExitRow(el) && !el.classList.contains('px-ag-skel');
 
 let reducedMotionQuery: MediaQueryList | null | undefined;
 let reducedMotionCached = false;
@@ -177,31 +164,6 @@ function soundMarks(play: () => void) {
 }
 
 const completing = soundMarks(() => playCompleteSound());
-const clockingIn = new Map<string, number>();
-
-/**
- * Call right before clocking into a task so its running-timer card still
- * animates into My Day's card stack even when clocked in right after navigating.
- */
-export function markClockedIn(taskId: string): void {
-  clockingIn.set(taskId, Date.now() + COMPLETE_MARK_TTL_MS);
-}
-
-function takeClockIn(card: HTMLElement): boolean {
-  if (clockingIn.size === 0) return false;
-  const now = Date.now();
-  for (const [id, until] of clockingIn) {
-    if (until < now) {
-      clockingIn.delete(id);
-      continue;
-    }
-    if (card.querySelector(`[data-task="${id}"], [data-testid="run-clock-out-${id}"]`)) {
-      clockingIn.delete(id);
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * Call from the click that checks a task off: its row leaves with the completion
@@ -292,68 +254,6 @@ function collapse(ghost: HTMLElement, box: GhostBox, together: Leaving, delay = 
       { height: '0px', opacity: 0, paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', borderBottomWidth: '0px' },
     ],
     { duration, delay, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
-  );
-  goWhenDone(ghost, anim, together);
-}
-
-/**
- * A task CLOCKED IN arrives as a card: it opens its own space (the page below
- * slides down), drops the last few pixels into place as it fades in, and one blue
- * ring leaves its edge — "this one is live now".
- */
-export const CARD_ENTER_MS = 380;
-export const CARD_RING_MS = 900;
-/** Clocked out, it lets go: fades and draws back first, then the space closes. */
-export const CARD_EXIT_MS = 360;
-
-function boxOf(cs: CSSStyleDeclaration, h: number): Keyframe {
-  return { height: `${h}px`, marginTop: cs.marginTop, marginBottom: cs.marginBottom };
-}
-const NO_BOX: Keyframe = { height: '0px', marginTop: '0px', marginBottom: '0px' };
-
-function arrive(card: HTMLElement, withRing = true): void {
-  const h = card.getBoundingClientRect().height;
-  if (!(h > 0)) return;
-  const cs = getComputedStyle(card);
-  card.classList.add(ROW_ENTER_CLASS);
-  const grow = card.animate(
-    [
-      { ...NO_BOX, transform: 'translateY(-10px) scale(0.97)' },
-      { ...boxOf(cs, h), transform: 'none' },
-    ],
-    { duration: CARD_ENTER_MS, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
-  );
-  // its own, even timing: on the opening's curve the fade would be over in a blink
-  card.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CARD_ENTER_MS, easing: 'linear' });
-  const done = () => card.classList.remove(ROW_ENTER_CLASS);
-  grow.onfinish = done;
-  grow.oncancel = done;
-  if (!withRing) return;
-  const banner = card.firstElementChild;
-  if (!(banner instanceof HTMLElement)) return;
-  const own = getComputedStyle(banner);
-  const ring = own.getPropertyValue('--px-blue').trim() || '#2459e6';
-  const rest = own.boxShadow && own.boxShadow !== 'none' ? `${own.boxShadow}, ` : '';
-  banner.animate(
-    [
-      { boxShadow: `${rest}0 0 0 0 color-mix(in srgb, ${ring} 45%, transparent)` },
-      { boxShadow: `${rest}0 0 0 9px color-mix(in srgb, ${ring} 0%, transparent)` },
-    ],
-    // after the card has opened: while it opens it clips, and would cut the ring off
-    { duration: CARD_RING_MS, delay: CARD_ENTER_MS, easing: 'ease-out' },
-  );
-}
-
-function depart(ghost: HTMLElement, { height, marginTop, marginBottom }: GhostBox, together: Leaving): void {
-  const full: Keyframe = { height, marginTop, marginBottom };
-  const gone: Keyframe = { opacity: 0, transform: 'scale(0.95)' };
-  const anim = ghost.animate(
-    [
-      { ...full, opacity: 1, transform: 'none' },
-      { ...full, ...gone, offset: CARD_FADE_AT },
-      { ...NO_BOX, ...gone },
-    ],
-    { duration: CARD_EXIT_MS, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
   );
   goWhenDone(ghost, anim, together);
 }
@@ -454,27 +354,13 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       }
     }
     for (const [list, rows] of added) {
-      const isCardStack = list.hasAttribute('data-card-list');
-      const isBannerList = list.hasAttribute('data-banner-list');
-      // (a break resumed brings every card back at once, and each of them should arrive)
-      if (list.dataset.rowExit === 'off' || (rows.length > ROW_ENTER_MAX && !isCardStack)) continue;
-      const settled = now - (seen.get(list) ?? now) >= (isBannerList ? 100 : ROW_ENTER_SETTLED_MS);
+      if (list.dataset.rowExit === 'off' || rows.length > ROW_ENTER_MAX) continue;
+      if (now - (seen.get(list) ?? now) < ROW_ENTER_SETTLED_MS) continue;
       const gone = left.get(list);
       for (const row of rows) {
         const id = row.getAttribute('data-testid');
         if (row.querySelector('[aria-busy="true"]') || (id && gone?.has(id))) continue;
         if (removedSet.has(row)) continue; // moved
-        if (row.classList.contains(CARD_CLASS)) {
-          if (!settled && !takeClockIn(row)) continue;
-          arrive(row, true);
-          continue;
-        }
-        if (row.classList.contains(BANNER_CLASS)) {
-          if (!settled) continue;
-          arrive(row, false);
-          continue;
-        }
-        if (!settled) continue;
         open(row);
       }
     }
@@ -505,7 +391,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
     enter(relevant, now, removedSet);
     // Every ghost goes in first, then all are measured, then all start: put in, measured
     // and started one by one, a refilter that drops a hundred rows laid the list out a hundred times.
-    const leaving: { ghost: HTMLElement; how: 'done' | 'reopened' | 'card' | 'row' }[] = [];
+    const leaving: { ghost: HTMLElement; how: 'done' | 'reopened' | 'row' }[] = [];
     // what each list still holds, by test id (ghosts have none)
     const still = new Map<HTMLElement, Set<string>>();
     const holds = (list: HTMLElement, testId: string): boolean => {
@@ -538,8 +424,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
         if (completion) celebrate(ghost, completion.ding);
         if (reopened) uncelebrate(ghost, reopened.sound);
         insertAt(list, ghost, rec.previousSibling, rec.nextSibling);
-        const card = ghost.classList.contains(CARD_CLASS) || ghost.classList.contains(BANNER_CLASS);
-        leaving.push({ ghost, how: done ? 'done' : card ? 'card' : reopened ? 'reopened' : 'row' });
+        leaving.push({ ghost, how: done ? 'done' : reopened ? 'reopened' : 'row' });
       }
     }
     const boxes = leaving.map(({ ghost }) => ghostBox(ghost));
@@ -549,8 +434,7 @@ export function watchRowExits(root: HTMLElement | null): () => void {
       if (how === 'done') {
         runGlass(ghost);
         collapse(ghost, box, together, COMPLETE_HOLD_MS, COMPLETE_EXIT_MS);
-      } else if (how === 'card') depart(ghost, box, together);
-      else if (how === 'reopened') collapse(ghost, box, together, REOPEN_HOLD_MS);
+      } else if (how === 'reopened') collapse(ghost, box, together, REOPEN_HOLD_MS);
       else collapse(ghost, box, together);
     });
   });

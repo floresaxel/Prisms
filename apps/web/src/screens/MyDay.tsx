@@ -1,483 +1,124 @@
 /**
- * My Day (§1.2, web redesign W2/D5) — the re-skinned worklist. The main card's
- * title is a dropdown of which list it shows (myday-lists.ts): All Available (the
- * default), Blocked, Bottlenecks or Overdue — newest task first, Bottlenecks by
- * how many tasks each holds up. A pin at each row's right end keeps that task at
- * the top of that list, on every device (stored on the task). Done today (the same white rows, struck
- * through) is collapsed by default, state in localStorage. Each running task (split focus: up to MAX_OPEN_TIMERS at once)
- * lifts into its own run card with its own Clock out; clocking into another task
- * while one runs asks whether to switch or split (TimersProvider). The topbar
- * pill still clocks out from anywhere (D7). A right rail shows today's plan (with suggestion accept/
- * reject) and a habit summary. Client-side project filter chips scope the list.
+ * My Day: what is running, what is next, and the rest of today, beside the hours it has to
+ * fit in. In the Journal's frame (Layout `frame`): the hours are on the grey ground,
+ * the work is on the white sheet.
  *
- * Load-bearing testids preserved from the old Worklist: worklist, clock-in-*,
- * check-*, progress-* + progress-pct-*, force-clock-in-*. Checking a task off
- * completes it at once, as on Tasks — no confirmation.
+ *   • The hours (DayHours): how much time is to spare before you stop, then the day from
+ *     now on. A free stretch, pressed, lists what fits in it.
+ *   • Now and next (DayNow): the running task large, with its next step. The top bar's own
+ *     timer stays away here (App.tsx).
+ *   • To decide (DayAsk): one question at a time.
+ *   • The capture bar (DayCapture), then the list: Today, All available, and behind More
+ *     the rarer ones. "I have 30m" keeps only what fits. Under Today, a few tasks that
+ *     would still fit. A task opens under its own line (DayLine) and drags onto the hours.
+ *   • Habits, one line at the foot, and the keyboard shortcuts.
+ *
+ * Today's tasks are those planned for today on the Agenda, due by today, or picked for it
+ * ("Today" on a row): a pick is kept on the task (`attributes.my_day`), so its due date
+ * stays what it was. The rules are in myday-page.ts, the data in useMyDay.ts, what a
+ * press does in useDayActions.ts.
+ *
+ * Load-bearing testids: worklist, day-tab-<list>, day-more, day-more-<list>, day-have,
+ * day-have-<minutes>, day-keys, day-toast, day-undo; the rest are listed in the components.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 
+import { asEpochMillis, isoToEpochMillis, MAX_OPEN_TIMERS, type Instant, type Node, type TaskStep } from '@prisms/core';
 import {
-  ancestorsOf,
-  asEpochMillis,
-  allDayDates,
-  bucketDate,
-  initialSortOrder,
-  isImplicitDefaultRoadmap,
-  isoToEpochMillis,
-  MAX_OPEN_TIMERS,
-  sortOrderBetween,
-  type Instant,
-  type Node,
-  type NodeType,
-  type ProgressValue,
-  type TaskStep,
-  type TreeIndex,
-} from '@prisms/core';
-import {
-  DepthPrism,
-  ThresholdMark,
+  DEFAULT_DRAG_MINUTES,
+  Ic,
   Skeleton,
   useActivityInbox,
-  useAgenda,
-  useBlockedTasks,
   useCommands,
-  useDayTimeLeft,
-  useDoneToday,
-  useFactContext,
-  useHabits,
   useIsHydrated,
-  useMyDayAvailable,
+  useLongSessions,
   usePromoteTargets,
-  useRunningTimers,
-  useTaskProgress,
-  useTaskStepsByTask,
-  useTimeBlocksForDay,
-  Ic,
-  type BlockedTask,
+  useReviewInbox,
   type CommandContext,
-  type DoneTodayItem,
-  type MyDayItem,
-  type PrismsCommands,
 } from '@prisms/ui';
-import { PageActions, PageHead } from '../components/PageHead';
 
-import { CheckFace } from '../components/CheckFace';
-import { CompleteInboxDialog, InboxCheck } from '../components/CompleteInbox';
-import { DoneCollapse } from '../components/DoneCollapse';
-import { DueDate } from '../components/DueDate';
-import { InboxDelete } from '../components/InboxDelete';
-import { ListPicker } from '../components/ListPicker';
-import { PinButton } from '../components/PinButton';
-import { ProjectDot } from '../components/ProjectDot';
-import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
-import { ProjectPicker, UNASSIGNED_PICK } from '../components/ProjectPicker';
-import { ScrollRows, twoLineRow, type ScrollResizeAnim } from '../components/ScrollRows';
-import { useFocusAfterRender } from '../components/useFocusAfterRender';
-import { RunMark } from '../components/RunMark';
-import { useSecondClock } from '../components/useSecondClock';
-import { StepsToggle, SubstepPanel } from '../components/Substeps';
-import { EditableTitle, useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
+import { ON_BREAK_TITLE } from '../break';
+import { agendaHexOf } from '../agenda-color';
+import { useClockFormatPref } from '../clock-format';
+import { AnchorPop } from '../components/AnchorPop';
+import { CompleteInboxDialog } from '../components/CompleteInbox';
+import { DayAsk, questionsOf } from '../components/DayAsk';
+import { DayCapture } from '../components/DayCapture';
+import { DayHabits } from '../components/DayHabits';
+import { DayHours, DaySpare, type Logged } from '../components/DayHours';
+import { DayDoneLine, DayLine } from '../components/DayLine';
+import { DayNow } from '../components/DayNow';
+import { Fading } from '../components/Fading';
+import { GlassToast } from '../components/GlassToast';
+import { PageHead } from '../components/PageHead';
+import { projectVisionHex } from '../components/ProjectDot';
+import { useTaskDetail } from '../components/TaskDetail';
 import { useTimers } from '../components/Timers';
-import { CaptureClockIn, NO_PROJECT_TITLE, useCaptureClockIn } from '../components/CaptureClockIn';
-import { TitleLimitRing, titleOverLimit, titleRingShown } from '../components/TitleLimitRing';
-import { breakEndsAt, breakRemainingMs, formatCountdown, ON_BREAK_TITLE } from '../break';
-import { hourOptions, useClockFormatPref, type ClockFormat } from '../clock-format';
-import { UnfocusedTag } from '../components/UnfocusedTag';
-import { useNewProject, type NewProjectApi } from '../components/useNewProject';
-import { AutomatedMark } from '../components/Why';
-import { usePersistedText } from '../drafts';
-import { formatElapsed, formatMinutes, loggedAmount } from '../format';
-import { listLayout, listLayoutClass } from '../list-layout';
+import { useDayActions } from '../components/useDayActions';
+import { useHoursDrag, type HoursNow } from '../components/useHoursDrag';
+import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
+import { useMyDay } from '../components/useMyDay';
+import { useNewProject } from '../components/useNewProject';
+import { emptyText } from '../myday-lists';
 import {
-  fitMyDayLists,
-  MYDAY_DEFAULT_ROW_PX,
-  MYDAY_DONE_MIN_ROWS,
-  MYDAY_RESIZE_EASE,
-  MYDAY_RESIZE_MS,
-  MYDAY_WORK_MIN_ROWS,
-  type MyDayFitResult,
-} from '../myday-fit';
-import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, isUniversallyPinned, MYDAY_LIST_LABEL, pinnedFirst, pinnedNodesFirst, withPin, type MyDayListKey } from '../myday-lists';
-import { useLinger } from '../linger';
-import { findPick, useProjectPickGroups, type ProjectPickGroup } from '../project-pick-groups';
-import { useLastClockInByTask } from '../recent-projects';
-import { CARD_ENTER_MS, markCompleted, markReopened, ROW_ENTER_CLASS } from '../row-exit';
-import { useMeasuredWidth } from '../use-measured-width';
-import { useVisibleRows } from '../visible-rows';
+  clockText,
+  DAY_LIST_LABEL,
+  fitsIn,
+  hoursRange,
+  isDayListKey,
+  MORE_LISTS,
+  myDayLayout,
+  nextUp,
+  pushOut,
+  rowsOf,
+  runningNeeds,
+  sessionDay,
+  wouldFit,
+  type DayListKey,
+  type DayTask,
+  type HourItem,
+} from '../myday-page';
+import { useProjectPickGroups } from '../project-pick-groups';
+import { FlipRows } from '../row-flip';
+import { shortMinutes } from '../tasks-page';
 import { tr } from '../terms';
+import { keysTaken, takesTyping } from '../type-to-capture';
+import { useMeasuredLayout } from '../use-measured-width';
 
-/** A wall-clock time in the user's Settings › Clock format ("9:10 PM" / "21:10"). */
-function fmtClock(at: string | number, format: ClockFormat): string {
-  return new Date(at).toLocaleTimeString([], hourOptions(format));
-}
+const LIMIT_TITLE = `${MAX_OPEN_TIMERS} timers are already running. Stop one first`;
+const NO_STEPS: readonly TaskStep[] = [];
+const NO_ROWS: DayTask[] = [];
+/** How long a toast offers Undo. */
+const UNDO_MS = 6000;
+const TOAST_MS = 3500;
+/** The lengths "I have" offers. */
+const HAVE = [15, 30, 60, 120] as const;
 
-/** Collapse state persisted per view (D5); sections start collapsed. */
-function useCollapsed(key: string): [boolean, () => void] {
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(key) !== '0';
-    } catch {
-      return true;
-    }
-  });
-  const toggle = () =>
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(key, next ? '1' : '0');
-      } catch {
-        /* private mode — in-memory only */
-      }
-      return next;
-    });
-  return [collapsed, toggle];
-}
-
-const LIST_KEY = 'prisms.myday.list';
-
-/** The list last picked in the main card's title, remembered per device. */
-function readSavedList(): MyDayListKey {
+const LIST_KEY = 'prisms.myday.tab';
+/** The list last picked, remembered per device. */
+function savedList(): DayListKey {
   try {
     const v = localStorage.getItem(LIST_KEY);
-    return isMyDayListKey(v) ? v : DEFAULT_MYDAY_LIST;
+    return isDayListKey(v) ? v : 'today';
   } catch {
-    return DEFAULT_MYDAY_LIST;
+    return 'today';
   }
 }
 
-function saveList(key: MyDayListKey) {
-  try {
-    localStorage.setItem(LIST_KEY, key);
-  } catch {
-    /* the choice is remembered best-effort */
-  }
+function nothing(list: DayListKey, have: number): string {
+  if (have > 0) return `Nothing here takes ${shortMinutes(have)} or less.`;
+  if (list === 'today') return 'Nothing left for today. Look under All available.';
+  if (list === 'available') return 'Nothing available.';
+  if (list === 'done') return 'Nothing done yet today.';
+  return emptyText(list);
 }
 
-/**
- * Logged time against the estimate. `finished` is for a task already checked off:
- * with nothing logged it says so, rather than calling a finished task "not started".
- */
-function ProgressCell({ id, progress, finished = false }: { id: string; progress: ProgressValue; finished?: boolean }) {
-  if (progress.estimateMinutes === null) {
-    // No estimate means no bar to fill — but the time already spent is still
-    // worth seeing, so the cell reports it on its own.
-    const spent = progress.consumedMinutes;
-    return (
-      <div className="px-pbar-sm px-muted" style={{ fontSize: 11 }} data-testid={`logged-${id}`} title="No estimate set">
-        {spent > 0 ? `${loggedAmount(spent)} logged` : finished ? 'no time logged' : '0h 00m'}
-      </div>
-    );
-  }
-  const over = progress.ratio !== null && progress.ratio > 1;
-  const pct = Math.round((progress.ratio ?? 0) * 100);
-  const label = progress.consumedMinutes <= 0 ? (finished ? 'no time logged' : 'not started') : `${loggedAmount(progress.consumedMinutes)} logged`;
-  return (
-    <div className="px-pbar-sm">
-      <div className="px-pbar-lbl">
-        <span>{label}</span>
-        <span data-testid={`progress-pct-${id}`} style={over ? { color: 'var(--px-danger)' } : undefined}>{pct}%</span>
-      </div>
-      <div className="px-pbar-trk">
-        <div className={`px-pbar-fil${over ? ' px-pbar-fil--over' : ''}`} data-testid={`progress-${id}`} style={{ width: `${progress.percent}%` }} />
-      </div>
-    </div>
-  );
-}
-
-/**
- * A run card's progress: the session running now counts as logged, up to the
- * second clock (the list's own progress moves once a minute, and reads nothing
- * of a session started since its last tick).
- */
-function RunProgressCell({ id, fallback }: { id: string; fallback: ProgressValue }) {
-  const live = useTaskProgress(id, useSecondClock());
-  return <ProgressCell id={id} progress={live ?? fallback} />;
-}
-
-/** One running timer's elapsed time: on its own, so only it renders each second. */
-function RunClock({ startedAt }: { startedAt: string }) {
-  const now = useSecondClock();
-  return <div className="px-run-clock">{formatElapsed(Math.max(0, now - isoToEpochMillis(startedAt)))}</div>;
-}
-
-/**
- * The Clock in button, as the My Day draft drew it: a plain bordered button with
- * a SOLID play triangle (the shared icon is an outline) and the label. In compact
- * rows the label hides and the triangle carries it (`aria-label` keeps the name).
- */
-function ClockInButton({ testId, disabled, title, danger, label = 'Clock in', onClick }: { testId: string; disabled: boolean; title?: string; danger?: boolean; label?: string; onClick: () => void }) {
-  return (
-    <button
-      className={`px-btn px-btn--sm px-clockin-btn${danger ? ' px-btn--danger' : ''}`}
-      disabled={disabled}
-      title={title}
-      data-testid={testId}
-      aria-label={label}
-      onClick={onClick}
-    >
-      <Ic name="play" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">{label}</span>
-    </button>
-  );
-}
-
-const LIMIT_TITLE = `${MAX_OPEN_TIMERS} timers are already running — clock out of one first`;
-
-/** A heading figure still loading: a shimmer the width of a value, so nothing shifts when it lands. */
-function StatWait() {
-  return <span className="px-skeleton px-head-wait" aria-hidden="true" />;
-}
-
-/**
- * The break, in place of the run cards: what it will take you back to, when it
- * ends, and the time left (negative and red once it has run over). Clock back in
- * ends it and restarts those tasks; End break ends it and leaves them stopped.
- */
-function BreakCard() {
-  const { activeBreak, resumeFromBreak, endBreak } = useTimers();
-  const clockFormat = useClockFormatPref();
-  const now = useSecondClock(activeBreak !== null);
-  if (!activeBreak) return null;
-  const left = breakRemainingMs(activeBreak, now);
-  const over = left <= -1000;
-  return (
-    <div className={`px-run-banner px-break-banner${over ? ' px-break-banner--over' : ''}`} data-testid="myday-break">
-      <Ic name="coffee" className="px-ic px-break-cup px-break-cup--lg" />
-      <div className="px-run-main">
-        <div className="px-run-title">On a break · {activeBreak.minutes} min</div>
-        <div className="px-run-sub">
-          {over ? 'ran over · ' : `until ${fmtClock(breakEndsAt(activeBreak), clockFormat)} · `}
-          back to {activeBreak.tasks.map((t) => t.title).join(', ')}
-        </div>
-      </div>
-      <div className="px-run-clock" data-testid="myday-break-countdown">{formatCountdown(left)}</div>
-      <button className="px-btn px-btn--sm" data-testid="myday-break-end" onClick={() => void endBreak()}>
-        End break
-      </button>
-      <button className="px-btn px-btn--sm px-btn--primary" data-testid="myday-break-resume" onClick={() => void resumeFromBreak()}>
-        <Ic name="play" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock back in</span>
-      </button>
-    </div>
-  );
-}
-
-
-const NO_STEPS: readonly TaskStep[] = [];
-
-/**
- * Only a task that already has steps gets the steps bubble here (Tasks is where
- * a bare task gets its first one). Clicking it expands the checklist under the
- * row; the same open state follows the task into its run card when clocked in.
- */
-/** Bottlenecks: how many open tasks wait on this one. */
-function HoldsUpTag({ id, count }: { id: string; count: number }) {
-  return (
-    <span className="px-tag px-tag--amber" data-testid={`holds-up-${id}`} title={tr('Open tasks that depend on this one, all the way down the chain')}>
-      <Ic name="net" />holds up {count}
-    </span>
-  );
-}
-
-const AvailableRow = memo(function AvailableRow({ item, tree, clockInLock, todayDate, commands, detail, steps, stepsOpen, onToggleSteps, onCheck, onClockIn, holdsUp, pinned, onPin }: { item: MyDayItem; tree: TreeIndex; clockInLock: string | null; todayDate: string; commands: PrismsCommands; detail: TaskDetailApi; steps: readonly TaskStep[]; stepsOpen: boolean; onToggleSteps: (id: string) => void; onCheck: (item: MyDayItem) => void; onClockIn: (id: string) => void; holdsUp?: number; pinned: boolean; onPin: (task: Node) => void }) {
-  const id = item.task.id;
-  const hasSteps = steps.length > 0;
-  return (
-    <>
-    <li className={`px-trow${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-row-${id}`} data-flip-id={id} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
-      <button className="px-ckb" data-testid={`check-${id}`} aria-label="check off" onClick={() => onCheck(item)}><CheckFace /></button>
-      <div className="px-t-main">
-        <div className="px-t-title">
-          <EditableTitle node={item.task} commands={commands} />
-          <AutomatedMark row={item.task} testId={`why-task-${id}`} />
-        </div>
-        <div className="px-t-meta">
-          {item.projectTitle && (
-            <span className="px-proj"><ProjectDot tree={tree} projectId={item.projectId} />{item.projectTitle}</span>
-          )}
-          {item.progress.estimateMinutes !== null && <span>est {formatMinutes(item.progress.estimateMinutes)}</span>}
-          {item.priority !== null && <span className="px-prio" title={tr('Parent-project priority — Projects › Decisions')}>prio {item.priority.toFixed(1)}</span>}
-        </div>
-      </div>
-      {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
-      {hasSteps && <StepsToggle taskId={id} steps={steps} open={stepsOpen} onToggle={() => onToggleSteps(id)} />}
-      <ProgressCell id={id} progress={item.progress} />
-      {item.task.due_date && <DueDate chip date={item.task.due_date} todayDate={todayDate} />}
-      <ClockInButton testId={`clock-in-${id}`} disabled={clockInLock !== null} title={clockInLock ?? undefined} onClick={() => onClockIn(id)} />
-      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(item.task)} onToggle={() => onPin(item.task)} />
-    </li>
-    {hasSteps && stepsOpen && (
-      <li className="px-sub-wrap" data-flip-id={`sub-${id}`}>
-        <SubstepPanel taskId={id} steps={steps} commands={commands} />
-      </li>
-    )}
-    </>
-  );
-});
-
-/**
- * A blocked task (muted): what blocks it, and Force clock in to override that.
- * Shown under Blocked, and under Bottlenecks / Overdue when it is blocked too.
- */
-const BlockedRow = memo(function BlockedRow({ b, tree, projectId, projectTitle, todayDate, clockInLock, commands, detail, onForce, holdsUp, pinned, onPin }: { b: BlockedTask; tree: TreeIndex; projectId: string | null; projectTitle: string | null; todayDate: string; clockInLock: string | null; commands: PrismsCommands; detail: TaskDetailApi; onForce: (id: string) => void; holdsUp?: number; pinned: boolean; onPin: (task: Node) => void }) {
-  const id = b.task.id;
-  return (
-    <li className={`px-trow px-trow--blocked${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-blocked-${id}`} data-flip-id={id} data-project={projectId ?? ''} {...detail.rowProps(id)}>
-      <span className="px-ckb" style={{ opacity: 0.4 }}><CheckFace /></span>
-      <div className="px-t-main">
-        <div className="px-t-title" style={{ color: 'var(--px-text-dim)' }}><EditableTitle node={b.task} commands={commands} /></div>
-        <div className="px-t-meta">
-          {projectTitle && (
-            <span className="px-proj"><ProjectDot tree={tree} projectId={projectId} />{projectTitle}</span>
-          )}
-          {b.blockedBy.length > 0 && <span data-testid={`blocked-by-${id}`}>{b.blockedBy.join(', ')}</span>}
-        </div>
-      </div>
-      {holdsUp !== undefined && <HoldsUpTag id={id} count={holdsUp} />}
-      {b.blockedBy.length > 0 ? <span className="px-tag px-tag--red"><Ic name="alert" />{b.blockedBy[0]}</span> : <span className="px-tag px-tag--red"><Ic name="alert" />{tr('waiting on a task')}</span>}
-      {b.task.due_date && <DueDate chip date={b.task.due_date} todayDate={todayDate} />}
-      <ClockInButton
-        testId={`force-clock-in-${id}`}
-        danger
-        label="Force clock in"
-        disabled={clockInLock !== null}
-        title={clockInLock ?? 'Override the blocker and start the timer'}
-        onClick={() => onForce(id)}
-      />
-      <PinButton id={id} pinned={pinned} universal={isUniversallyPinned(b.task)} onToggle={() => onPin(b.task)} />
-    </li>
-  );
-});
-
-/**
- * A task finished today, laid out like an All Available row (same card, same
- * project / estimate line, same logged-vs-estimate cell) so the two lists read
- * as one: the filled green tick and the struck-through title are what say "done".
- */
-const DoneRow = memo(function DoneRow({ item, tree, commands, detail }: { item: DoneTodayItem; tree: TreeIndex; commands: PrismsCommands; detail: TaskDetailApi }) {
-  const id = item.task.id;
-  return (
-    <li className="px-trow px-trow--done" data-testid={`myday-done-${id}`} data-project={item.projectId ?? ''} {...detail.rowProps(id)}>
-      <button className="px-ckb px-ckb--done" data-testid={`reopen-${id}`} aria-label="Reopen" title="Reopen" onClick={() => {
-          markReopened(id); // its check drains, with the reopen sound
-          void commands.uncheck(id);
-        }}><CheckFace /></button>
-      <div className="px-t-main">
-        <div className="px-t-title"><EditableTitle node={item.task} commands={commands} /></div>
-        <div className="px-t-meta">
-          {item.projectTitle && (
-            <span className="px-proj"><ProjectDot tree={tree} projectId={item.projectId} />{item.projectTitle}</span>
-          )}
-          {item.progress.estimateMinutes !== null && <span>est {formatMinutes(item.progress.estimateMinutes)}</span>}
-        </div>
-      </div>
-      <ProgressCell id={id} progress={item.progress} finished />
-      {item.unfocused && <UnfocusedTag />}
-    </li>
-  );
-});
-
-const MyDayCaptureForm = memo(function MyDayCaptureForm({
-  pickGroups,
-  newProject,
-  clockInLock,
-  ctxFacts,
-  activities,
-  commands,
-  requestClockIn,
-}: {
-  pickGroups: readonly ProjectPickGroup[];
-  newProject: NewProjectApi | undefined;
-  clockInLock: string | null;
-  ctxFacts: ReturnType<typeof useFactContext>;
-  activities: Node[];
-  commands: PrismsCommands;
-  requestClockIn: (taskId: string) => void;
-}) {
-  const [captureTitle, setCaptureTitle] = usePersistedText('myday.capture');
-  // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
-  // until assigned). Held while you stay on My Day; a project since gone counts as none.
-  const [captureTo, setCaptureTo] = useState('');
-  const captureTarget = findPick(pickGroups, captureTo)?.row.target ?? null;
-  // Choosing where captures go moves focus on, so Enter captures: to Capture when a
-  // title is typed, else back to the title field to type one first.
-  const captureInput = useRef<HTMLInputElement>(null);
-  const captureButton = useRef<HTMLButtonElement>(null);
-  const focusAfter = useFocusAfterRender();
-  const pickCaptureTo = (id: string) => {
-    setCaptureTo(id);
-    focusAfter(captureTitle.trim() === '' || titleOverLimit(captureTitle) ? captureInput : captureButton);
-  };
-  // "Clock in" beside Capture: clock into the new task at once (a project is needed)
-  const [captureClockIn, setCaptureClockIn] = useCaptureClockIn();
-  const clockInBlocked = clockInLock ?? (captureTarget ? null : tr(NO_PROJECT_TITLE));
-  // past the title limit the ring turns red and Capture greys out (the core would refuse it)
-  const overLimit = titleOverLimit(captureTitle);
-  async function capture(e: FormEvent) {
-    e.preventDefault();
-    const t = captureTitle.trim();
-    if (t === '' || overLimit) return;
-    // read "today" at the moment of capture, not the minute clock — right at the day reset they differ.
-    const dueDate = ctxFacts.today(asEpochMillis(Date.now()));
-    if (captureTarget) {
-      // straight into the chosen project, at the end of its list, due today — so it joins Available now
-      const last = ctxFacts.tree.childrenByParent.get(captureTarget.id)?.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      const id = await commands.createTask({ parentId: captureTarget.id, title: t, sortOrder, dueDate });
-      if (captureClockIn && clockInBlocked === null) requestClockIn(id);
-    } else {
-      const last = activities.at(-1)?.sort_order ?? null;
-      const sortOrder = last === null ? initialSortOrder() : sortOrderBetween(last, null);
-      await commands.createActivity({ title: t, sortOrder, dueDate });
-    }
-    setCaptureTitle('');
-  }
-  return (
-    <form className="px-capture px-capture--day" onSubmit={capture}>
-      <span className={`px-capture-title${titleRingShown(captureTitle) ? ' px-capture-title--ring' : ''}`}>
-        <input
-          ref={captureInput}
-          data-testid="myday-capture-title"
-          aria-label={tr('Capture a task for today')}
-          placeholder={tr('Capture task')}
-          aria-invalid={overLimit || undefined}
-          value={captureTitle}
-          onChange={(e) => setCaptureTitle(e.target.value)}
-        />
-        <TitleLimitRing text={captureTitle} testId="myday-capture-title-limit" />
-      </span>
-      <span className="px-capture-to">
-        <ProjectPicker
-          variant="field"
-          groups={pickGroups}
-          value={captureTarget?.id ?? ''}
-          onChange={pickCaptureTo}
-          testId="myday-capture-project"
-          ariaLabel="Capture into"
-          title="Where new captures go — stays selected until you leave My Day"
-          none={UNASSIGNED_PICK}
-          newProject={newProject}
-        />
-      </span>
-      <button ref={captureButton} className="px-btn px-btn--primary" type="submit" data-testid="myday-capture-add" disabled={overLimit}>Capture</button>
-      <CaptureClockIn checked={captureClockIn} onChange={setCaptureClockIn} disabledReason={clockInBlocked} testId="myday-capture-clockin" />
-    </form>
-  );
-});
-
-export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (href: string) => void }) {
-  // The screen's own width (not the window's — the sidebar rail changes it too)
-  // decides whether the right rail sits beside the list or under it.
-  const [viewRef, viewWidth] = useMeasuredWidth();
-  // "Available now" shows this many rows and scrolls for the rest: 10 in a
-  // maximised window, proportionally fewer as it shrinks, never under 3.
-  const availableRows = useVisibleRows();
-  // The screen itself moves once a minute (`nowMin`: status, agenda, habits). What
-  // counts seconds (RunClock, RunProgressCell, BreakCard) reads the second clock on
-  // its own, shared with the topbar timer so every counter ticks together.
-  const clockFormat = useClockFormatPref();
-  const [nowMin, setNowMin] = useState<Instant>(asEpochMillis(Date.now()));
+/** The minute, on the minute. */
+function useMinute(): Instant {
+  const [now, setNow] = useState<Instant>(() => asEpochMillis(Date.now()));
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | undefined;
-    const tick = () => setNowMin(asEpochMillis(Date.now()));
+    const tick = () => setNow(asEpochMillis(Date.now()));
     const first = setTimeout(() => {
       tick();
       interval = setInterval(tick, 60_000);
@@ -487,723 +128,400 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
       if (interval !== undefined) clearInterval(interval);
     };
   }, []);
+  return now;
+}
 
-  const ctxFacts = useFactContext();
+type Command = 'run' | 'check' | 'today' | 'tomorrow' | 'pin' | 'open' | 'add' | 'up' | 'down';
+const KEYS: readonly { cmd: Command; key: string; label: string }[] = [
+  { cmd: 'run', key: 'S', label: 'Start' },
+  { cmd: 'check', key: 'D', label: 'Done' },
+  { cmd: 'today', key: 'T', label: 'Today' },
+  { cmd: 'tomorrow', key: 'M', label: 'Tomorrow' },
+  { cmd: 'pin', key: 'P', label: 'Pin or unpin' },
+  { cmd: 'open', key: '↵', label: 'Open' },
+  { cmd: 'add', key: 'N', label: 'New task' },
+  { cmd: 'up', key: '↑', label: 'Up' },
+  { cmd: 'down', key: '↓', label: 'Down' },
+];
+const KEY_CMD: Record<string, Command> = { s: 'run', d: 'check', t: 'today', m: 'tomorrow', p: 'pin', n: 'add', k: 'up', j: 'down', ArrowUp: 'up', ArrowDown: 'down', Enter: 'open' };
+
+/** The screen's shortcuts, while no field, menu or dialog has the keyboard. Escape shuts the open task. */
+function useDayKeys(run: (cmd: Command) => void, shut: () => void): void {
+  const latest = useRef({ run, shut });
+  latest.current = { run, shut };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const cmd = KEY_CMD[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if ((!cmd && e.key !== 'Escape') || keysTaken(e.target) || takesTyping(document.activeElement)) return;
+      if (!cmd) return latest.current.shut();
+      if (e.repeat && cmd !== 'up' && cmd !== 'down') return;
+      // Enter on something that is pressed with it is its own
+      if (cmd === 'open' && e.target instanceof Element && e.target.closest('button, a, [role="button"]')) return;
+      e.preventDefault();
+      latest.current.run(cmd);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
+/** A button that opens a small menu under it. */
+function Menu({ label, button, className = 'px-dy-tb', width = 210, testId, children }: { label: string; button: ReactNode; className?: string; width?: number; testId: string; children: (close: () => void) => ReactNode }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button ref={anchor} type="button" className={className} data-testid={testId} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {button}
+      </button>
+      {open && (
+        <AnchorPop anchor={anchor} onClose={close} width={width} label={label} className="px-pjf-pop px-tl-pop" testId={`${testId}-menu`}>
+          {children(close)}
+        </AnchorPop>
+      )}
+    </>
+  );
+}
+
+/** Point at a task's row or its block, and both light up. */
+function useTwins(root: RefObject<HTMLElement | null>): (e: ReactPointerEvent<HTMLElement>) => void {
+  const lit = useRef<string | null>(null);
+  return useCallback(
+    (e) => {
+      const on = e.type !== 'pointerleave' && e.target instanceof Element ? e.target.closest<HTMLElement>('[data-day-task]') : null;
+      const id = on?.dataset.dayTask ?? null;
+      if (id === lit.current) return;
+      lit.current = id;
+      root.current?.querySelectorAll('[data-lit]').forEach((el) => el.removeAttribute('data-lit'));
+      if (id) root.current?.querySelectorAll(`[data-day-task="${id}"]`).forEach((el) => el.setAttribute('data-lit', ''));
+    },
+    [root],
+  );
+}
+
+export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (href: string) => void }) {
+  const [viewRef, layout] = useMeasuredLayout(myDayLayout);
+  const now = useMinute();
+  const format = useClockFormatPref();
+  const hydrated = useIsHydrated();
   const commands = useCommands(ctx);
   const detail = useTaskDetail();
-  const hydrated = useIsHydrated();
-  // split focus: up to MAX_OPEN_TIMERS run at once; each gets its own card below
-  const { timers: runningTimers, splitWays } = useRunningTimers(nowMin);
-  const running = runningTimers.at(-1) ?? null; // the latest — "Why this matters" follows it
   const timersApi = useTimers();
-  const atLimit = runningTimers.length >= MAX_OPEN_TIMERS;
-  const onBreak = timersApi.activeBreak;
-  /** Why Clock in is off right now (a break, or the timer limit), or null when it is on. */
-  const clockInLock = onBreak ? ON_BREAK_TITLE : atLimit ? LIMIT_TITLE : null;
-
-  const allActionable = useMyDayAvailable(nowMin);
-  const blocked = useBlockedTasks(nowMin);
-  const done = useDoneToday(nowMin);
-  // (kept a moment once empty, so the last row reopened still drains and closes)
-  const showDone = useLinger(done.length > 0);
-  const dayLeft = useDayTimeLeft(nowMin);
-  const timeBlocks = useTimeBlocksForDay(nowMin);
-  const agenda = useAgenda(nowMin);
-  const habits = useHabits(nowMin);
-
-  const stepsByTask = useTaskStepsByTask();
-  /** Tasks whose steps are expanded (a row and its run card share it). */
-  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleSteps = useCallback((taskId: string) =>
-    setOpenSteps((s) => {
-      const next = new Set(s);
-      if (!next.delete(taskId)) next.add(taskId);
-      return next;
-    }), []);
-
-  const runningTaskIds = useMemo(() => new Set(runningTimers.map((t) => t.entry.task_id)), [runningTimers]);
-  const todayDate = ctxFacts.today(nowMin);
-
-  // ── the main card's list: All Available, Blocked, Bottlenecks or Overdue ──
-  const [listKey, setListKey] = useState<MyDayListKey>(readSavedList);
-  const chooseList = useCallback((key: MyDayListKey) => {
-    setListKey(key);
-    saveList(key);
-  }, []);
-  // Started: tasks with time logged (last clock-in) or a step ticked off
-  const lastClockIn = useLastClockInByTask();
-  const stepsDone = useMemo(() => new Set([...stepsByTask].filter(([, steps]) => steps.some((s) => s.done)).map(([id]) => id)), [stepsByTask]);
-  const lists = useMemo(
-    () => buildMyDayLists({ available: allActionable, blocked, running: runningTaskIds, tree: ctxFacts.tree, edges: ctxFacts.edgeIndex, today: todayDate, lastClockIn, stepsDone }),
-    [allActionable, blocked, runningTaskIds, ctxFacts.tree, ctxFacts.edgeIndex, todayDate, lastClockIn, stepsDone],
-  );
+  const brk = timersApi.activeBreak;
+  const day = useMyDay(now, brk);
+  const { facts, clock, at, stop, all, running, timers, today, lists, fit } = day;
+  const { tree } = facts;
+  /** Why nothing can be started right now (a break, or the timer limit), or null. */
+  const lock = brk ? ON_BREAK_TITLE : timers.length >= MAX_OPEN_TIMERS ? LIMIT_TITLE : null;
   // pins live on the task (attributes.myday_pins), so they follow you to every device
-  useMigrateLocalPins(hydrated, ctxFacts.tree, commands);
-  const listRows = useMemo(() => pinnedFirst(lists.rows(listKey), (task) => isPinnedIn(task, listKey)), [lists, listKey]);
-  const togglePin = useCallback((task: Node) => {
-    const latest = ctxFacts.tree.byId.get(task.id) ?? task;
-    void commands.setNodeAttributes(task.id, withPin(latest, listKey, !isPinnedIn(latest, listKey)));
-  }, [ctxFacts.tree, commands, listKey]);
+  useMigrateLocalPins(hydrated, tree, commands);
 
-  const [projectFilter, setProjectFilter] = useState<string | null>(null); // null = All
-  // chip set = the projects present in the list shown, in its order.
-  const projectChips = useMemo(
-    () =>
-      Array.from(
-        listRows.reduce((m, r) => {
-          if (r.projectId && r.projectTitle && !m.has(r.projectId)) m.set(r.projectId, r.projectTitle);
-          return m;
-        }, new Map<string, string>()),
-      ),
-    [listRows],
+  const [list, setList] = useState<DayListKey>(savedList);
+  const [have, setHave] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [early, setEarly] = useState(false);
+  const [completing, setCompleting] = useState<Node | null>(null); // the capture whose "complete" dialog is open
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: ReactNode; undo?: () => void } | null>(null);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = window.setTimeout(() => setToast(null), toast.undo ? UNDO_MS : TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+  const attempt = useCallback((run: Promise<unknown>) => {
+    setError(null);
+    run.catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  const toggle = useCallback((id: string) => {
+    setPicked((p) => (p === null ? p : id));
+    setOpenId((o) => (o === id ? null : id));
+  }, []);
+
+  const act = useDayActions(
+    { day, commands, timers: timersApi, detail, format },
+    {
+      attempt,
+      toggle,
+      say: (message, undo) => setToast({ message, undo }),
+      shut: (id) => setOpenId((o) => (o === id ? null : o)),
+      complete: setCompleting,
+    },
   );
-  // a project with nothing in the list now shown filters nothing
-  const activeFilter = projectChips.some(([pid]) => pid === projectFilter) ? projectFilter : null;
-  const filtered = useMemo(() => (activeFilter ? listRows.filter((r) => r.projectId === activeFilter) : listRows), [activeFilter, listRows]);
 
-  // ── capture (same Inbox as Tasks, but dated today: it was captured FOR today) ──
-  // An Inbox item has no parent, so it is not in the worklist above; the ones due
-  // today are listed under the bar until they are promoted into a project, where
-  // they join Available now with their date intact.
-  const activities = useActivityInbox();
+  const captures = useActivityInbox();
   const pickGroups = useProjectPickGroups(usePromoteTargets());
   const newProject = useNewProject(commands);
-  const capturedToday = useMemo(
-    () => pinnedNodesFirst(activities.filter((a) => a.due_date === todayDate), isUniversallyPinned),
-    [activities, todayDate],
-  );
-  // the capture whose "complete" dialog is open
-  const [completing, setCompleting] = useState<Node | null>(null);
 
-  const [doneCollapsed, toggleDone] = useCollapsed('prisms.myday.done');
-  const { stacked } = listLayout(viewWidth);
-  const doneOpen = showDone && !doneCollapsed;
-  const filteredIds = useMemo(() => filtered.map((r) => r.task.id), [filtered]);
-  const requestClockIn = timersApi.requestClockIn;
-  const clockInTask = useCallback((id: string) => requestClockIn(id), [requestClockIn]);
-  const forceClockInTask = useCallback((id: string) => requestClockIn(id, { force: true }), [requestClockIn]);
-
-  // ── fit the viewport without outer page scrolling when side-by-side ──
-  const colsRef = useRef<HTMLDivElement>(null);
-  const leftRef = useRef<HTMLDivElement>(null);
-  const bannerListRef = useRef<HTMLDivElement>(null);
-  const runStackRef = useRef<HTMLDivElement>(null);
-  const workCardRef = useRef<HTMLDivElement>(null);
-  const workListRef = useRef<HTMLUListElement>(null);
-  const doneWrapRef = useRef<HTMLDivElement>(null);
-  const doneCardRef = useRef<HTMLDivElement>(null);
-  const doneListRef = useRef<HTMLUListElement>(null);
-
-  interface MyDayFitState extends MyDayFitResult {
-    doneOpen: boolean;
-    resizeAnim: ScrollResizeAnim;
-    doneResizeAnim: ScrollResizeAnim;
-  }
-
-  const [fit, setFit] = useState<MyDayFitState | null>(null);
-  const fitRef = useRef<MyDayFitState | null>(null);
-  fitRef.current = fit;
-  const prevFitCtx = useRef({ hydrated, timersCount: runningTimers.length, viewWidth, contentH: 0 });
-
-  const recomputeFit = (trigger: 'layout' | 'resize') => {
-    const cols = colsRef.current;
-    const left = leftRef.current;
-    if (stacked || !cols || !left) {
-      if (fitRef.current !== null) setFit(null);
-      return;
+  // ── the list ──
+  const pickList = (next: DayListKey) => {
+    setList(next);
+    setOpenId(null);
+    setPicked(null);
+    try {
+      localStorage.setItem(LIST_KEY, next);
+    } catch {
+      /* the choice is remembered best-effort */
     }
-    const content = cols.closest<HTMLElement>('.px-content');
-    if (!content) {
-      if (fitRef.current !== null) setFit(null);
-      return;
+  };
+  const counts = useMemo(() => {
+    const n = new Map<DayListKey, number>();
+    for (const key of ['today', 'available', ...MORE_LISTS] as const) n.set(key, key === 'done' ? day.done.length : key === 'today' ? today.length : rowsOf(key, all, lists).length);
+    return n;
+  }, [all, lists, today, day.done]);
+  // by priority only says something once a decision board does
+  const more = MORE_LISTS.filter((key) => key !== 'priority' || lists.options.some((o) => o.key === 'priority'));
+  const rows = useMemo(() => (list === 'today' ? today : rowsOf(list, all, lists)).filter((t) => have === 0 || fitsIn(t, have)), [list, today, all, lists, have]);
+  const spare = useMemo(() => (list === 'today' && have === 0 && hydrated ? wouldFit(all, fit.spare) : NO_ROWS), [list, have, hydrated, all, fit.spare]);
+  const order = useMemo(() => (list === 'done' ? day.done.map((d) => d.task.id) : [...rows, ...spare].map((t) => t.id)), [list, day.done, rows, spare]);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const noteOf = (t: DayTask): string => {
+    if (t.blocked) return t.blockedBy;
+    if (list === 'bottlenecks') {
+      const n = day.holds.get(t.id) ?? 0;
+      return tr(`holds up ${n} ${n === 1 ? 'task' : 'tasks'}`);
     }
-    const padBot = parseFloat(getComputedStyle(content).paddingBottom) || 0;
-    const top = cols.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
-    const availPx = content.clientHeight - top - padBot;
-
-    const animDelta = (container: HTMLElement | null): number => {
-      if (!container) return 0;
-      let delta = 0;
-      for (const child of Array.from(container.children)) {
-        if (!(child instanceof HTMLElement)) continue;
-        if (child.classList.contains('px-row-ghost')) {
-          const cs = getComputedStyle(child);
-          delta -= child.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-        } else if (child.classList.contains(ROW_ENTER_CLASS)) {
-          const curH = child.getBoundingClientRect().height;
-          const fullH = child.scrollHeight;
-          if (fullH > curH) delta += fullH - curH;
-        }
-      }
-      return delta;
-    };
-
-    const rowHeightOf = (ul: HTMLUListElement | null, card: HTMLDivElement | null): number => {
-      if (!ul || !card) return MYDAY_DEFAULT_ROW_PX;
-      let maxH = NaN;
-      let seen = 0;
-      for (const el of Array.from(ul.children)) {
-        if (!(el instanceof HTMLElement) || !el.classList.contains('px-trow') || el.classList.contains('px-row-ghost') || el.classList.contains(ROW_ENTER_CLASS)) {
-          continue;
-        }
-        const h = twoLineRow(el, card);
-        if (h > 0) maxH = Number.isNaN(maxH) ? h : Math.max(maxH, h);
-        seen += 1;
-        if (seen >= 5) break;
-      }
-      return maxH > 0 ? maxH : MYDAY_DEFAULT_ROW_PX;
-    };
-
-    const workCard = workCardRef.current;
-    const workUl = workListRef.current;
-    const doneWrap = doneWrapRef.current;
-    const doneCard = doneCardRef.current;
-    const doneUl = doneListRef.current;
-    const workBorder = workCard ? workCard.offsetHeight - workCard.clientHeight : 0;
-    const doneBorder = doneOpen && doneCard ? doneCard.offsetHeight - doneCard.clientHeight : 0;
-    const leftBase = left.offsetHeight - (workCard?.offsetHeight ?? 0) - (doneWrap?.offsetHeight ?? 0);
-    const chromePx = Math.max(0, leftBase + workBorder + doneBorder + animDelta(runStackRef.current) + animDelta(bannerListRef.current));
-
-    const result = fitMyDayLists({
-      availPx,
-      chromePx,
-      workNaturalPx: workUl ? workUl.scrollHeight : 0,
-      workMinPx: Math.ceil(MYDAY_WORK_MIN_ROWS * rowHeightOf(workUl, workCard)) + 2,
-      doneOpen,
-      doneNaturalPx: doneUl ? doneUl.scrollHeight : 0,
-      doneMinPx: Math.ceil(MYDAY_DONE_MIN_ROWS * rowHeightOf(doneUl, doneCard)) + 2,
-    });
-
-    const prev = fitRef.current;
-    const ctxPrev = prevFitCtx.current;
-    const contentH = content.clientHeight;
-    let resizeAnim: ScrollResizeAnim;
-    if (
-      trigger === 'resize' ||
-      !ctxPrev.hydrated ||
-      !hydrated ||
-      prev === null ||
-      viewWidth !== ctxPrev.viewWidth ||
-      Math.abs(contentH - ctxPrev.contentH) >= 1
-    ) {
-      resizeAnim = { kind: 'none' };
-    } else if (runningTimers.length < ctxPrev.timersCount) {
-      resizeAnim = { kind: 'timer-exit' };
-    } else if (runningTimers.length > ctxPrev.timersCount) {
-      resizeAnim = { kind: 'timer-enter', duration: CARD_ENTER_MS, easing: MYDAY_RESIZE_EASE };
-    } else {
-      resizeAnim = { kind: 'smooth', duration: MYDAY_RESIZE_MS, easing: MYDAY_RESIZE_EASE };
-    }
-    prevFitCtx.current = { hydrated, timersCount: runningTimers.length, viewWidth, contentH };
-
-    if (!result) {
-      if (prev !== null) setFit(null);
-      return;
-    }
-    const doneJustOpened = doneOpen && prev !== null && !prev.doneOpen;
-    const doneResizeAnim: ScrollResizeAnim = doneJustOpened ? { kind: 'none' } : resizeAnim;
-    if (
-      prev !== null &&
-      prev.workMaxPx === result.workMaxPx &&
-      prev.doneMaxPx === result.doneMaxPx &&
-      prev.railMaxPx === result.railMaxPx &&
-      prev.doneOpen === doneOpen
-    ) {
-      return;
-    }
-    setFit({ ...result, doneOpen, resizeAnim, doneResizeAnim });
+    return t.projectTitle ?? (t.task.habit_id !== null ? 'Habit' : tr('No project'));
   };
 
-  const latestRecomputeFit = useRef(recomputeFit);
-  latestRecomputeFit.current = recomputeFit;
+  // ── the hours ──
+  const hexOf = useCallback((t: { task: Node; projectId: string | null }) => agendaHexOf(t.task) ?? (t.projectId ? projectVisionHex(tree, t.projectId) : null), [tree]);
+  const lead = timers.at(-1);
+  const runFrom = lead ? clock.of(isoToEpochMillis(lead.entry.started_at)) : null;
+  const items = useMemo<HourItem[]>(() => {
+    const out: HourItem[] = [];
+    // (a break that is over is history: it shows with this morning)
+    for (const e of day.taken) if (!e.rest || e.to > at) out.push({ key: e.id, kind: e.rest ? 'rest' : 'event', title: e.title, from: e.from, to: e.to, minutes: e.to - e.from });
+    for (const t of all.values()) {
+      for (const span of t.spans) out.push({ key: span.id, kind: span.to <= at ? 'past' : 'task', title: t.task.title, taskId: t.id, span, hex: hexOf(t), from: span.from, to: span.to, minutes: span.to - span.from });
+    }
+    for (const s of day.suggested) {
+      const task = tree.byId.get(s.taskId);
+      if (task) out.push({ key: s.span.id, kind: 'suggested', title: task.title, taskId: s.taskId, span: s.span, from: s.span.from, to: s.span.to, minutes: s.span.to - s.span.from });
+    }
+    running.forEach((t) => {
+      const timer = timers.find((x) => x.entry.task_id === t.id);
+      if (!timer) return;
+      // (started ahead of its block, it is drawn where it is happening, not twice)
+      const needs = runningNeeds(t, at);
+      out.push({ key: timer.entry.id, kind: 'run', title: t.task.title, taskId: t.id, from: clock.of(isoToEpochMillis(timer.entry.started_at)), to: Math.max(at + 2, at + needs), minutes: needs });
+    });
+    return out;
+  }, [day.taken, day.suggested, all, running, timers, clock, at, tree, hexOf]);
+  const morning = Math.min(clock.wall(8), at, ...day.sessions.map((s) => s.from));
+  const range = useMemo(() => hoursRange({ now: at, stop, clock, items, runFrom, early: early ? morning : null }), [at, stop, clock, items, runFrom, early, morning]);
+  const logged = useMemo<Logged[]>(() => {
+    if (!early) return [];
+    const done = day.sessions.map((s) => {
+      const task = tree.byId.get(s.taskId);
+      const project = task && [...parentsOf(task, tree.byId)].find((n) => n.node_type === 'project');
+      return { ...s, hex: (task && hexOf({ task, projectId: project?.id ?? null })) ?? '#75819a' };
+    });
+    return [...done, ...day.taken.filter((e) => e.rest && e.to <= at).map((e) => ({ id: e.id, title: e.title, from: e.from, to: e.to, hex: null }))];
+  }, [early, day.sessions, day.taken, at, tree, hexOf]);
 
-  useLayoutEffect(() => {
-    latestRecomputeFit.current('layout');
-  }, [
-    stacked,
-    viewWidth,
-    hydrated,
-    runningTimers.length,
-    splitWays,
-    onBreak,
-    doneOpen,
-    showDone,
-    capturedToday.length,
-    openSteps.size,
-    listKey,
-    filtered.length,
-    done.length,
-    projectChips.length,
-    activeFilter,
-  ]);
+  const hoursBox = useRef<HTMLDivElement>(null);
+  const hoursNow = useRef<HoursNow>({ range, at, timeText: String });
+  hoursNow.current = { range, at, timeText: (m) => clockText(clock, m, format) };
+  const latest = useRef({ all, act });
+  latest.current = { all, act };
+  const grab = useHoursDrag(hoursBox, hoursNow, (id, minute) => {
+    const t = latest.current.all.get(id);
+    if (t) latest.current.act.time(t, minute);
+  });
+  const grabFrom = (from: 'row' | 'hours') => (e: ReactPointerEvent<HTMLElement>, id: string) => {
+    const t = latest.current.all.get(id);
+    if (t) grab(e, { id, title: t.task.title, minutes: t.span ? t.span.to - t.span.from : Math.max(5, t.left || DEFAULT_DRAG_MINUTES) }, from);
+  };
+  const [grabRow] = useState(() => grabFrom('row'));
+  const [grabBlock] = useState(() => grabFrom('hours'));
+  const openDetails = useCallback((id: string) => latest.current.act.details(id), []);
+  const pressGap = useCallback((minutes: number) => {
+    setHave((h) => (h === minutes ? 0 : minutes));
+    setList((l) => (l === 'today' ? 'available' : l));
+    setOpenId(null);
+    setPicked(null);
+  }, []);
+  const { setStop } = day;
 
-  useEffect(() => {
-    if (stacked) return undefined;
-    let raf = 0;
-    const onResize = () => latestRecomputeFit.current('resize');
-    const onObserve = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        latestRecomputeFit.current('resize');
-      });
-    };
-    window.addEventListener('resize', onResize, { passive: true });
-    const content = colsRef.current?.closest<HTMLElement>('.px-content') ?? null;
-    const ro = content && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onObserve) : null;
-    if (ro && content) ro.observe(content);
-    // and once the web fonts are in: swapping them in after the first fit changes the
-    // headers' height with nothing above noticing, which left the lists' fit a pixel
-    // stale until the next unrelated refit (opening a steps panel, say). Not a
-    // ResizeObserver on the column: that refits mid-animation and cuts it short.
-    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-    fonts?.addEventListener?.('loadingdone', onObserve);
-    void fonts?.ready?.then(onObserve);
-    return () => {
-      if (raf) cancelAnimationFrame(raf);
-      window.removeEventListener('resize', onResize);
-      fonts?.removeEventListener?.('loadingdone', onObserve);
-      ro?.disconnect();
-    };
-  }, [stacked]);
+  // ── what waits for an answer ──
+  const reviews = useReviewInbox();
+  const longSessions = useLongSessions(reviews);
+  const sessions = reviews.flatMap((item) => {
+    const s = longSessions.get(item.id);
+    if (!s?.entry) return [];
+    const from = isoToEpochMillis(s.entry.started_at);
+    const minutes = ((s.entry.ended_at ? isoToEpochMillis(s.entry.ended_at) : now) - from) / 60_000;
+    const when = sessionDay(from, clock, facts.dayResetHour);
+    return [{ itemId: item.id, title: s.taskTitle, why: s.entry.ended_at === null ? `Running for ${shortMinutes(minutes)}` : `${shortMinutes(minutes)} ${when === 'today' ? when : `on ${when}`}` }];
+  });
+  const questions = hydrated ? questionsOf({ all, today, suggested: day.suggested, sessions, titleOf: (id) => tree.byId.get(id)?.title ?? null }) : [];
 
-  const doneReady = fit === null || fit.doneOpen === doneOpen;
+  const next = nextUp(today, at);
+  const over = -fit.spare;
+  const out = over > 0.5 ? pushOut(today, over, at) : null;
 
-  const plannedMin = useMemo(() => timeBlocks.reduce((sum, b) => sum + (b.allDay ? 0 : (b.endsAt - b.startsAt) / 60_000), 0), [timeBlocks]);
-  const dateLabel = useMemo(() => new Date(nowMin).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), [nowMin]);
+  // ── the keyboard ──
+  const captureInput = useRef<HTMLInputElement>(null);
+  const run = (cmd: Command) => {
+    if (cmd === 'add') return captureInput.current?.focus();
+    const shown = [...rows, ...spare];
+    if (shown.length === 0) return;
+    const i = shown.findIndex((t) => t.id === picked);
+    const t = shown[i];
+    // the first key only picks a row
+    if (!t || cmd === 'up' || cmd === 'down') {
+      const to = shown[!t ? 0 : Math.max(0, Math.min(shown.length - 1, i + (cmd === 'up' ? -1 : 1)))]!;
+      setPicked(to.id);
+      setOpenId(null);
+      return;
+    }
+    if (cmd === 'open') return act.toggle(t.id);
+    if (cmd === 'pin') return act.pin(t);
+    if (cmd === 'today') return t.today ? undefined : act.today(t);
+    if ((cmd === 'run' && (t.capture || lock !== null)) || (cmd === 'check' && t.blocked) || (cmd === 'tomorrow' && !t.today)) return;
+    setPicked((shown[i + 1] ?? shown[i - 1])?.id ?? null);
+    act[cmd === 'run' ? 'start' : cmd](t);
+  };
+  useDayKeys(run, () => setOpenId(null));
+  const twins = useTwins(viewRef);
 
-  // ── check-off: straight from the row, as on Tasks (the row leaves with the completion flourish) ──
-  const checkOff = useCallback((item: MyDayItem) => {
-    markCompleted(item.task.id);
-    // a task scheduled on today's plan is still logged to its block, without asking
-    void commands.checkOff(item.task.id, item.scheduled ? { completedInBlockId: item.committedBlockId } : undefined);
-  }, [commands]);
+  const dateLabel = new Date(`${clock.date}T12:00:00Z`).toLocaleDateString([], { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
+  const line = (t: DayTask) => (
+    <DayLine
+      key={t.id}
+      t={t}
+      note={noteOf(t)}
+      byHour={list === 'today' && t.today}
+      open={openId === t.id}
+      picked={picked === t.id}
+      steps={day.steps.get(t.id) ?? NO_STEPS}
+      lock={lock}
+      clock={clock}
+      format={format}
+      taken={day.taken}
+      at={at}
+      pickGroups={pickGroups}
+      newProject={newProject}
+      act={act}
+      onGrab={grabRow}
+    />
+  );
+  const tab = (key: DayListKey) => (
+    <button key={key} type="button" role="tab" className="px-dy-tb" aria-selected={key === list} data-testid={`day-tab-${key}`} onClick={() => pickList(key)}>
+      {DAY_LIST_LABEL[key]} <small>{hydrated ? counts.get(key) : ''}</small>
+    </button>
+  );
+
+  const hours = (
+    <aside className="px-dy-day" aria-label="Hours">
+      <DaySpare fit={fit} at={at} stop={stop} clock={clock} format={format} out={out} hydrated={hydrated} onStop={setStop} onPushOut={act.tomorrow} />
+      <DayHours box={hoursBox} range={range} items={items} logged={logged} at={at} stop={stop} clock={clock} format={format} have={have} onGap={pressGap} onStop={setStop} onOpen={openDetails} onGrab={grabBlock} />
+      <button type="button" className="px-dy-tb px-dy-early" data-testid="day-early" aria-pressed={early} onClick={() => setEarly(!early)}>
+        {early ? 'Hide this morning' : `${shortMinutes(day.logged)} logged so far`}
+      </button>
+    </aside>
+  );
 
   return (
-    <section ref={viewRef} className={`px-list${listLayoutClass(viewWidth)}`}>
-      {/* the day's numbers sit in the heading as plain text, not chips: they are read, not pressed */}
-      <PageHead className="px-page-head--stats">
+    <section ref={viewRef} className={`px-dy${layout.className}`} onPointerOver={twins} onPointerLeave={twins}>
+      <PageHead>
         <h1>My Day</h1>
         <span className="px-page-sub">{dateLabel}</span>
-        {/* The figures wait for the data like the rest of the page: before it is in,
-            time left is reckoned from default settings and Done counts nothing, so
-            showing them early meant numbers that changed a moment later. */}
-        <span className="px-head-stats" aria-busy={!hydrated}>
-          <span className="px-head-stat"><Ic name="clock" /> Time left today {hydrated ? <b className="px-num" data-testid="day-left">{formatMinutes(dayLeft)}</b> : <StatWait />}</span>
-          <span className="px-head-stat"><Ic name="cal" /> Planned {hydrated ? <b className="px-num">{formatMinutes(Math.round(plannedMin))}</b> : <StatWait />}</span>
-          <span className="px-head-stat"><Ic name="check" /> Done {hydrated ? <b data-testid="chip-done">{done.length}</b> : <StatWait />}</span>
-          {hydrated && blocked.length > 0 && (
-            <button type="button" className="px-head-stat px-head-stat--warn" title={tr('Show the blocked tasks')} onClick={() => chooseList('blocked')}>
-              <Ic name="alert" /> <b data-testid="chip-blocked">{blocked.length} blocked</b>
-            </button>
-          )}
-        </span>
-        <PageActions>
-          <button className="px-btn px-btn--sm" onClick={() => onNavigate?.('/agenda')}><Ic name="cal" /> {tr('Open agenda')}</button>
-        </PageActions>
       </PageHead>
-
-      <div
-        ref={colsRef}
-        className="px-day-cols"
-        style={!stacked && fit ? ({ '--px-day-avail': `${fit.railMaxPx}px` } as CSSProperties) : undefined}
-      >
-        <div ref={leftRef} className="px-day-left">
-          <div ref={bannerListRef} data-banner-list>
-            {onBreak && (
-              <div className="px-day-banner">
-                <BreakCard />
-              </div>
-            )}
+      {!layout.stacked && hours}
+      <div className="px-dy-sheet">
+        <DayNow timers={timers} splitWays={day.splitWays} brk={brk} next={next} steps={day.steps} lock={lock} clock={clock} format={format} hydrated={hydrated} act={act} commands={commands} api={timersApi} />
+        <DayAsk
+          questions={questions}
+          clock={clock}
+          format={format}
+          pickGroups={pickGroups}
+          newProject={newProject}
+          act={act}
+          onKeep={(id) => attempt(commands.acceptSuggestion(id))}
+          onSkip={(id) => attempt(commands.rejectSuggestion(id))}
+          onYes={(id) => attempt(commands.resolveReviewItem(id))}
+          onFix={() => onNavigate?.('/review')}
+        />
+        <DayCapture input={captureInput} pickGroups={pickGroups} newProject={newProject} lock={lock} facts={facts} captures={captures} commands={commands} onStart={timersApi.requestClockIn} attempt={attempt} />
+        {error && <p className="px-error" role="alert" data-testid="day-error">{error}</p>}
+        <div className="px-dy-flt">
+          <div role="tablist" aria-label={tr('Which tasks')}>
+            {tab('today')}
+            {tab('available')}
+            {more.includes(list) && tab(list)}
           </div>
-          {/* cards arrive and depart with an animation (row-exit.ts). The stack mounts
-              once data is in, so a timer already running does not "arrive" on load. */}
-          {hydrated && (
-            <div ref={runStackRef} data-card-list data-testid="run-stack">
-              {runningTimers.map((t) => {
-                const item = allActionable.find((it) => it.openEntryId === t.entry.id) ?? null;
-                const taskId = t.entry.task_id;
-                const steps = stepsByTask.get(taskId) ?? NO_STEPS;
-                const stepsOpen = steps.length > 0 && openSteps.has(taskId);
-                return (
-                  <div key={t.entry.id} className={`px-run-card${stepsOpen ? ' px-run-card--steps' : ''}`} data-testid={`run-card-${t.entry.id}`}>
-                    <div className="px-run-banner" data-testid="run-banner" data-task={taskId} {...detail.rowProps(taskId)}>
-                      <RunMark tone="blue" shape="pentagon" testId="run-mark" />
-                      <div className="px-run-main">
-                        <div className="px-run-title">{t.task?.title ?? tr('Running task')}</div>
-                        <div className="px-run-sub">
-                          {item?.projectTitle && (
-                            <>
-                              <span className="px-proj"><ProjectDot tree={ctxFacts.tree} projectId={item.projectId} />{item.projectTitle}</span>
-                              {' · '}
-                            </>
-                          )}
-                          clocked in {fmtClock(t.entry.started_at, clockFormat)}
-                          {splitWays > 1 && ` · logging 1/${splitWays}`}
-                        </div>
-                      </div>
-                      {steps.length > 0 && <StepsToggle taskId={taskId} steps={steps} open={stepsOpen} onToggle={() => toggleSteps(taskId)} />}
-                      {item && <RunProgressCell id={item.task.id} fallback={item.progress} />}
-                      <RunClock startedAt={t.entry.started_at} />
-                      <button
-                        className="px-btn px-btn--sm px-run-stop"
-                        data-testid={`run-clock-out-${t.entry.task_id}`}
-                        aria-label={`Clock out of ${t.task?.title ?? tr('this task')}`}
-                        onClick={() => void timersApi.clockOut([t])}
-                      >
-                        <Ic name="stop" className="px-ic px-ic--solid" /> <span className="px-btn-lbl">Clock out</span>
-                      </button>
-                    </div>
-                    {stepsOpen && (
-                      <div className="px-run-steps">
-                        <SubstepPanel taskId={taskId} steps={steps} commands={commands} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="px-sec px-sec--pick">
-            <ListPicker
-              value={listKey}
-              label={MYDAY_LIST_LABEL[listKey]}
-              groups={[{ options: lists.options }]}
-              onChange={chooseList}
-              testId="myday-list-pick"
-            />
-            <span className="px-sec-cnt" data-testid="myday-list-count">· {filtered.length}</span>
-            {projectChips.length > 1 && (
-              <span className="px-fchips" data-testid="myday-filters">
-                <button className={`px-fchip${activeFilter === null ? ' px-fchip--on' : ''}`} data-testid="filter-all" onClick={() => setProjectFilter(null)}>All</button>
-                {projectChips.map(([pid, title]) => (
-                  <button key={pid} className={`px-fchip${activeFilter === pid ? ' px-fchip--on' : ''}`} data-testid={`filter-${pid}`} onClick={() => setProjectFilter(pid)}>
-                    <ProjectDot tree={ctxFacts.tree} projectId={pid} />{title}
+          <Menu label="More lists" testId="day-more" button={<>More<Ic name="chevd" /></>}>
+            {(close) =>
+              more.map((key) => (
+                <button key={key} type="button" className={`px-tl-mi${key === list ? ' px-tl-mi--on' : ''}`} data-testid={`day-more-${key}`} onClick={() => { close(); pickList(key); }}>
+                  {DAY_LIST_LABEL[key]}
+                  <small>{counts.get(key)}</small>
+                </button>
+              ))
+            }
+          </Menu>
+          <span className="px-grow" />
+          {have > 0 ? (
+            <button type="button" className="px-dy-tb px-dy-tb--on" data-testid="day-have" title="Show all again" onClick={() => setHave(0)}>
+              Fits in {shortMinutes(have)}
+              <Ic name="x" />
+            </button>
+          ) : (
+            <Menu label="How long you have" testId="day-have" width={132} button={<><span className="px-dy-ihave">I have</span>any time<Ic name="chevd" /></>}>
+              {(close) =>
+                HAVE.map((m) => (
+                  <button key={m} type="button" className="px-tl-mi" data-testid={`day-have-${m}`} onClick={() => { close(); setHave(m); setOpenId(null); }}>
+                    {shortMinutes(m)}
                   </button>
-                ))}
-              </span>
-            )}
-            <span className="px-sec-ln" />
-          </div>
-          <ScrollRows
-            testId="worklist"
-            maxRows={availableRows}
-            maxHeightPx={fit?.workMaxPx ?? null}
-            resizeAnim={fit?.resizeAnim ?? null}
-            swapKey={listKey}
-            flipOrder={filteredIds}
-            cardRef={workCardRef}
-            listRef={workListRef}
-          >
-            {filtered.length === 0 &&
-              (hydrated ? (
-                <li className="px-trow px-muted">{emptyText(listKey)}</li>
-              ) : (
-                <li className="px-trow"><Skeleton testId="worklist-skeleton" /></li>
-              ))}
-            {filtered.map((row) => {
-              const id = row.task.id;
-              const pinned = isPinnedIn(row.task, listKey);
-              return row.item ? (
-                <AvailableRow
-                  key={id}
-                  item={row.item}
-                  tree={ctxFacts.tree}
-                  clockInLock={clockInLock}
-                  todayDate={todayDate}
-                  commands={commands}
-                  detail={detail}
-                  steps={stepsByTask.get(id) ?? NO_STEPS}
-                  stepsOpen={openSteps.has(id)}
-                  onToggleSteps={toggleSteps}
-                  onCheck={checkOff}
-                  onClockIn={clockInTask}
-                  holdsUp={row.holdsUp}
-                  pinned={pinned}
-                  onPin={togglePin}
-                />
-              ) : row.blocked ? (
-                <BlockedRow
-                  key={id}
-                  b={row.blocked}
-                  tree={ctxFacts.tree}
-                  projectId={row.projectId}
-                  projectTitle={row.projectTitle}
-                  todayDate={todayDate}
-                  clockInLock={clockInLock}
-                  commands={commands}
-                  detail={detail}
-                  onForce={forceClockInTask}
-                  holdsUp={row.holdsUp}
-                  pinned={pinned}
-                  onPin={togglePin}
-                />
-              ) : null;
-            })}
-          </ScrollRows>
-
-          <MyDayCaptureForm
-            pickGroups={pickGroups}
-            newProject={newProject}
-            clockInLock={clockInLock}
-            ctxFacts={ctxFacts}
-            activities={activities}
-            commands={commands}
-            requestClockIn={timersApi.requestClockIn}
-          />
-          {capturedToday.length > 0 && (
-            <>
-              <div className="px-sec">
-                Captured for today <span className="px-sec-cnt">· {capturedToday.length} {tr('— assign to a project to work on it')}</span>
-                <span className="px-sec-ln" />
-              </div>
-              <ul className="px-rows" data-testid="myday-captured">
-                {capturedToday.map((a) => (
-                  <CapturedRow key={a.id} activity={a} pickGroups={pickGroups} newProject={newProject} commands={commands} detail={detail} onComplete={setCompleting} />
-                ))}
-              </ul>
-            </>
-          )}
-          <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
-
-          {showDone && (
-            <>
-              <button className="px-sec px-sec--clps" data-testid="sec-done" aria-expanded={!doneCollapsed} onClick={toggleDone}>
-                <Ic name="chevd" className="px-ic px-sec-cv" /> Done today <span className="px-sec-cnt">· {done.length}</span><span className="px-sec-ln" />
-              </button>
-              {/* as tall as Available now at most, scrolling (with its glass ends) for the rest */}
-              <DoneCollapse open={!doneCollapsed} ready={doneReady} testId="done-collapse" wrapRef={doneWrapRef}>
-                <ScrollRows
-                  testId="done-list"
-                  maxRows={availableRows}
-                  maxHeightPx={fit?.doneMaxPx ?? null}
-                  resizeAnim={fit?.doneResizeAnim ?? null}
-                  cardRef={doneCardRef}
-                  listRef={doneListRef}
-                >
-                  {done.map((d) => (
-                    <DoneRow key={d.task.id} item={d} tree={ctxFacts.tree} commands={commands} detail={detail} />
-                  ))}
-                </ScrollRows>
-              </DoneCollapse>
-            </>
+                ))
+              }
+            </Menu>
           )}
         </div>
-
-        <div className="px-day-rail">
-          {running && <WhyThisMatters taskId={running.entry.task_id} tree={ctxFacts.tree} />}
-          <TodayPlan blocks={agenda.blocks} now={nowMin} ctxFacts={ctxFacts} commands={commands} onNavigate={onNavigate} />
-          <HabitsToday habits={habits} onNavigate={onNavigate} />
+        {/* keyed: another list is another page, not rows coming and going */}
+        <Fading key={`${list}:${have}`} className="px-dy-list" fadePx={34}>
+          <FlipRows enabled orderIds={order} listRef={listRef}>
+            <ul ref={listRef} className="px-dy-rows" data-testid="worklist" data-list={list}>
+              {order.length === spare.length && (hydrated ? <li className="px-trow px-dy-none px-muted">{nothing(list, have)}</li> : <li className="px-trow px-dy-none px-muted"><Skeleton testId="worklist-skeleton" /></li>)}
+              {list === 'done' ? day.done.map((d) => <DayDoneLine key={d.task.id} item={d} clock={clock} format={format} act={act} />) : rows.map(line)}
+              {spare.length > 0 && <li className="px-dy-hdr" data-testid="day-spare-rows">These would still fit today</li>}
+              {spare.map(line)}
+            </ul>
+          </FlipRows>
+        </Fading>
+        <div className="px-dy-foot">
+          <DayHabits date={clock.date} today={clock.date} ctx={ctx} look="line" onToast={(message) => setToast({ message })} />
+          <Menu label="Shortcuts" testId="day-keys" className="px-dy-tb px-dy-keys" button="Shortcuts">
+            {(close) =>
+              KEYS.map(({ cmd, key, label }) => (
+                <button key={cmd} type="button" className="px-tl-mi px-dy-key" data-testid={`day-key-${cmd}`} onClick={() => { close(); run(cmd); }}>
+                  <kbd>{key}</kbd>
+                  {label}
+                </button>
+              ))
+            }
+          </Menu>
         </div>
       </div>
+      {layout.stacked && hours}
 
+      <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
+      <GlassToast
+        message={toast?.message ?? null}
+        action={toast?.undo ? { label: 'Undo', testId: 'day-undo', onClick: () => { toast.undo?.(); setToast(null); } } : undefined}
+        className="px-rf-toast px-ag-toast px-dy-toast"
+        role="status"
+        data-testid="day-toast"
+      />
     </section>
   );
 }
 
-/**
- * An Inbox item captured for today. It has no parent yet, so it cannot be clocked
- * into from here — promoting it (as on Tasks) makes it a real task, which keeps
- * its due date and moves up into Available now.
- */
-const CapturedRow = memo(function CapturedRow({ activity, pickGroups, newProject, commands, detail, onComplete }: { activity: Node; pickGroups: readonly ProjectPickGroup[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: (activity: Node) => void }) {
-  // Same as the Tasks Inbox row: nothing preselected, so Assign waits for a choice —
-  // and picking a project moves focus on to Assign, so pick + Enter assigns.
-  const [parentId, setParentId] = useState('');
-  const selected = findPick(pickGroups, parentId) ? parentId : '';
-  const assign = useRef<HTMLButtonElement>(null);
-  const focusAfter = useFocusAfterRender();
-  const pinned = isUniversallyPinned(activity);
-  return (
-    <li className={`px-trow px-trow--inbox${pinned ? ' px-trow--pinned' : ''}`} data-testid={`myday-captured-${activity.id}`} {...detail.rowProps(activity.id)}>
-      <InboxCheck activity={activity} onComplete={() => onComplete(activity)} testId={`myday-captured-check-${activity.id}`} />
-      <div className="px-t-main">
-        <div className="px-t-title">
-          <EditableTitle node={activity} commands={commands} />
-          {pinned && <span className="px-t-pinned" title="Pinned to top"><Ic name="pinned" /></span>}
-        </div>
-      </div>
-      <span className="px-due px-due--today"><Ic name="cal" />Today</span>
-      <span className="px-promote">
-        <ProjectPicker
-          groups={pickGroups}
-          value={selected}
-          onChange={(id) => {
-            setParentId(id);
-            if (id !== '') focusAfter(assign);
-          }}
-          testId={`myday-promote-target-${activity.id}`}
-          newProject={newProject}
-        />
-        <button
-          ref={assign}
-          className="px-btn px-btn--sm px-btn--primary"
-          data-testid={`myday-promote-${activity.id}`}
-          disabled={selected === ''}
-          onClick={() => void commands.promoteActivity(activity.id, { parentId: selected })}
-        >
-          Assign
-        </button>
-      </span>
-      <InboxDelete title={activity.title} testId={`myday-captured-delete-${activity.id}`} onDelete={() => void commands.softDelete(activity.id)} />
-    </li>
-  );
-});
-
-/** Right-rail "Today's plan": today's blocks with suggestion accept/reject (D5). */
-const TodayPlan = memo(function TodayPlan({
-  blocks: allBlocks,
-  now,
-  ctxFacts,
-  commands,
-  onNavigate,
-}: {
-  blocks: ReturnType<typeof useAgenda>['blocks'];
-  now: Instant;
-  ctxFacts: ReturnType<typeof useFactContext>;
-  commands: ReturnType<typeof useCommands>;
-  onNavigate?: (href: string) => void;
-}) {
-  const clockFormat = useClockFormatPref();
-  const today = ctxFacts.today(now);
-  const blocks = useMemo(
-    () =>
-      allBlocks
-        .filter(
-          (b) =>
-            !b.superseded &&
-            (b.allDay
-              ? allDayDates(b.startsAt, b.endsAt, ctxFacts.timezone).includes(today)
-              : bucketDate(b.startsAt, ctxFacts.dayResetHour, ctxFacts.timezone) === today),
-        )
-        .sort((a, b) => a.startsAt - b.startsAt),
-    [allBlocks, ctxFacts.dayResetHour, ctxFacts.timezone, today],
-  );
-
-  return (
-    <div className="px-card">
-      <div className="px-card-h">Today’s plan <span className="px-hint">{tr('from Agenda')}</span></div>
-      <div style={{ padding: '4px 0 6px' }}>
-        {blocks.length === 0 && <div className="px-rail-block" style={{ borderStyle: 'dashed' }}><span className="px-grow px-muted">Nothing planned yet.</span></div>}
-        {blocks.map((b) => {
-          const node = b.taskId ? ctxFacts.tree.byId.get(b.taskId) : undefined;
-          const isHabit = node?.habit_id != null;
-          const now2 = !b.allDay && b.startsAt <= now && now <= b.endsAt;
-          const tone = b.status === 'suggested' ? 'sugg' : b.anchored ? 'anchored' : isHabit ? 'habit' : 'committed';
-          const range = b.allDay ? 'All day' : `${fmtClock(b.startsAt, clockFormat)} – ${fmtClock(b.endsAt, clockFormat)}`;
-          return (
-            <div className={`px-rail-block px-rail-block--${tone}`} key={b.id}>
-              <span className="px-rail-time">{range}</span>
-              <span className="px-grow">{b.title}</span>
-              {b.status === 'suggested' ? (
-                <span className="px-mini-act">
-                  <button className="px-mini-btn px-mini-btn--ok" data-testid={`rail-accept-${b.id}`} title="Accept suggestion" onClick={() => void commands.acceptSuggestion(b.id)}><Ic name="check" /></button>
-                  <button className="px-mini-btn px-mini-btn--no" data-testid={`rail-reject-${b.id}`} title="Reject suggestion" onClick={() => void commands.rejectSuggestion(b.id)}><Ic name="x" /></button>
-                </span>
-              ) : b.anchored ? (
-                <Ic name="lock" style={{ color: 'var(--px-slate)', width: 13, height: 13 }} />
-              ) : now2 ? (
-                <span className="px-tag px-tag--now"><ThresholdMark size={11} compact />now</span>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-      <div className="px-rail-foot"><button className="px-linklike" onClick={() => onNavigate?.('/agenda')}>Open the week →</button></div>
-    </div>
-  );
-});
-
-/** Prism depth per layer of the plan (one prism per layer, vision outermost). */
-const LAYER_DEPTH: Record<NodeType, number> = { vision: 0, roadmap: 1, project: 2, milestone: 3, task: 4, activity: 5, template: 5 };
-const LAYER_LABEL: Record<NodeType, string> = {
-  get vision() {
-    return tr('Vision');
-  },
-  get roadmap() {
-    return tr('Roadmap');
-  },
-  get project() {
-    return tr('Project');
-  },
-  get milestone() {
-    return tr('Task group');
-  },
-  get task() {
-    return tr('Task');
-  },
-  activity: 'Activity',
-  template: 'Template',
-};
-
-/**
- * Right-rail "Why this matters": the running task walked back to its vision,
- * outermost prism first. Each row's glyph is that layer's prism at its depth; the
- * running task's prism is the filled one, because it is the one happening now.
- * A task with no parents (a habit occurrence, an inbox capture) shows nothing —
- * there is no chain to draw.
- */
-const WhyThisMatters = memo(function WhyThisMatters({ taskId, tree }: { taskId: string; tree: TreeIndex }) {
-  const self = tree.byId.get(taskId);
-  if (!self) return null;
-  const chain = [...ancestorsOf(tree, taskId).reverse().filter((n) => !isImplicitDefaultRoadmap(n)), self];
-  if (chain.length < 2) return null;
-  return (
-    <div className="px-card" data-testid="why-this-matters">
-      <div className="px-card-h">Why this matters <span className="px-hint">{chain.length} prisms</span></div>
-      <ol className="px-trail">
-        {chain.map((n) => {
-          const now = n.id === taskId;
-          return (
-            <li key={n.id} className={`px-trail-row${now ? ' px-trail-row--now' : ''}`} aria-current={now ? 'step' : undefined}>
-              <DepthPrism depth={LAYER_DEPTH[n.node_type]} now={now} size={24} />
-              <span className="px-trail-txt">
-                <span className="px-trail-lvl">{LAYER_LABEL[n.node_type]}</span>
-                <span className="px-trail-name">{n.title}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-});
-
-/** Right-rail habit summary (read-only; toggle happens on the Habits screen). */
-const HabitsToday = memo(function HabitsToday({ habits, onNavigate }: { habits: ReturnType<typeof useHabits>; onNavigate?: (href: string) => void }) {
-  const doneCount = habits.filter((h) => h.doneToday).length;
-  return (
-    <div className="px-card">
-      <div className="px-card-h">Habits today <span className="px-hint">{doneCount} of {habits.length} done</span></div>
-      <div>
-        {habits.length === 0 && <div className="px-rail-habit px-muted">No habits yet.</div>}
-        {habits.map((h) => (
-          <div className="px-rail-habit" key={h.habit.id}>
-            {h.ringFill !== null && !h.doneToday ? (
-              <span className="px-ring-sm">
-                <svg width="26" height="26" viewBox="0 0 38 38">
-                  <circle cx="19" cy="19" r="15.5" strokeWidth="5" fill="none" stroke="var(--px-surface-2)" />
-                  <circle cx="19" cy="19" r="15.5" strokeWidth="5" fill="none" stroke="var(--px-teal)" strokeDasharray={`${(h.ringFill * 97.4).toFixed(1)} 97.4`} strokeLinecap="round" />
-                </svg>
-              </span>
-            ) : (
-              <span className={`px-mini-ckb${h.doneToday ? ' px-mini-ckb--done' : ''}`}><Ic name="check" /></span>
-            )}
-            <span>{h.habit.title}</span>
-            {h.quota && !h.doneToday && (
-              <span style={{ color: 'var(--px-faint)', fontSize: 11 }} data-testid={`rail-quota-${h.habit.id}`}>
-                {formatMinutes(h.quota.minutes)} / {formatMinutes(h.quota.quotaMinutes).replace(/ 0m$/, '')}
-              </span>
-            )}
-            {!h.quota && h.dailyTargetMinutes != null && !h.doneToday && (
-              <span style={{ color: 'var(--px-faint)', fontSize: 11 }}>{Math.round(h.todayMinutes)} / {h.dailyTargetMinutes} m</span>
-            )}
-            <span className="px-streak"><Ic name="flame" />{h.streak.current}</span>
-          </div>
-        ))}
-      </div>
-      <div className="px-rail-foot"><button className="px-linklike" onClick={() => onNavigate?.('/habits')}>All habits →</button></div>
-    </div>
-  );
-});
+function* parentsOf(node: Node, byId: ReadonlyMap<string, Node>): Generator<Node> {
+  for (let n = node.parent_id ? byId.get(node.parent_id) : undefined, hops = 0; n && hops < 64; n = n.parent_id ? byId.get(n.parent_id) : undefined, hops += 1) yield n;
+}
