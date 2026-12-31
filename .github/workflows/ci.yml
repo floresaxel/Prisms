@@ -83,7 +83,7 @@ jobs:
     # PLUS the v1.4 surface — m9 (suggestions/provenance/force clock-in), m10
     # (review inbox + freshness), m13 (import/export round-trip), and v14 (§7.15
     # read-path: no empty-then-fill flash + warm synchronous tab revisit).
-    name: Web Playwright e2e (offline + convergence + graph/rules + read-path + portability) vs live stack
+    name: Browser tests ${{ matrix.shard }} (Playwright, live stack)
     # Pinned, not ubuntu-latest: that label moved to 26.04, where this Playwright
     # (1.60) refuses to install Chromium ("does not support chromium on
     # ubuntu26.04-x64") and the job dies before a single test runs. Move back to
