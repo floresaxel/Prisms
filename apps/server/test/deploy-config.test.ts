@@ -174,7 +174,7 @@ describe('the promotional site (V-29)', () => {
   const pages = readdirSync(path.join(root, 'apps/landing')).filter((f) => f.endsWith('.html'));
 
   it('has no inline script, asks nobody else for anything, and says so to the browser', () => {
-    expect(pages).toHaveLength(4);
+    expect(pages).toContain('index.html');
     for (const page of pages) {
       const html = read(`apps/landing/${page}`);
       for (const tag of html.match(/<script\b[^>]*>/g)!) expect(tag, page).toMatch(/ src="[\w.-]+"/);

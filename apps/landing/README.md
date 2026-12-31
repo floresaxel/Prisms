@@ -15,8 +15,6 @@ Pages:
   `#habits` `#automations`.
 - `platforms.html` — two-device offline→sync convergence playback, web/desktop/
   mobile cards, sync guarantees.
-- `self-host.html` — 3-step quickstart, compose snippet, stack chips, hardware
-  callout, trust/portability lists, FAQ.
 
 Notes:
 

@@ -569,37 +569,11 @@ code { font-family: Consolas, 'SF Mono', Menlo, monospace; font-size: .92em; bac
 .lp-plat p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--px-text-dim); }
 .lp-plat .lp-points { margin-top: 14px; }
 
-/* ── self-host: steps, stack, callout, columns, faq ──────────────────── */
-.lp-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; max-width: 880px; margin: 0 auto; }
-.lp-step { background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 13px; padding: 18px 18px 16px; box-shadow: var(--px-shadow); }
-.lp-step .n { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; background: var(--px-blue); color: #fff; font-size: 12px; font-weight: 650; border-radius: 8px; margin-bottom: 10px; }
-.lp-step > b:not(.n) { display: block; font-size: 14.5px; font-weight: 640; margin-bottom: 4px; }
-.lp-step p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--px-text-dim); }
-.lp-stack { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 4px 0 0; }
-.lp-stack-chip { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 560; color: var(--px-text-dim); background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 9px; padding: 7px 13px; box-shadow: var(--px-shadow); }
-.lp-stack-chip .lp-ic { width: 14px; height: 14px; color: var(--px-blue); }
-.lp-callout { display: flex; gap: 14px; align-items: flex-start; max-width: 720px; margin: 36px auto 0; background: var(--px-amber-bg); border: 1px solid var(--px-amber-brd); border-radius: 13px; padding: 16px 18px; }
-.lp-callout > .lp-ic { width: 20px; height: 20px; color: var(--px-amber); margin-top: 2px; }
-.lp-callout p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--px-text-dim); }
-.lp-callout b { color: var(--px-text); }
-.lp-twocol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; margin-top: 36px; }
-.lp-twocol h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; font-size: 16.5px; font-weight: 650; letter-spacing: -.1px; }
-.lp-twocol h3 .lp-ic { color: var(--px-blue); }
-.lp-faq { max-width: 720px; margin: 30px 0 0; display: flex; flex-direction: column; gap: 10px; }
-.lp-faq details { background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 11px; padding: 0 18px; box-shadow: var(--px-shadow); }
-.lp-faq summary { cursor: pointer; padding: 14px 0; font-size: 14px; font-weight: 590; list-style: none; display: flex; align-items: center; }
-.lp-faq summary::-webkit-details-marker { display: none; }
-.lp-faq summary::after { content: '+'; margin-left: auto; font-size: 17px; font-weight: 400; color: var(--px-faint); }
-.lp-faq details[open] summary::after { content: '–'; }
-.lp-faq details p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.65; color: var(--px-text-dim); }
-.lp-faq-sec .lp-ctas { justify-content: flex-start; margin-top: 34px; }
-
 /* ── responsive (site-wide additions) ────────────────────────────────── */
 @media (max-width: 980px) {
   .lp-tease-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .lp-tease .lp-scenecard { min-height: 0; }
-  .lp-plats, .lp-steps { grid-template-columns: minmax(0, 1fr); }
-  .lp-twocol { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .lp-plats { grid-template-columns: minmax(0, 1fr); }
   .lp-foot-inner { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
 @media (max-width: 720px) {

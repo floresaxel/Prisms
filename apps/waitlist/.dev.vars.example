@@ -1,0 +1,11 @@
+# Local Cloudflare Pages Functions secrets (`pnpm --filter @prisms/waitlist dev:pages`)
+DATABASE_URL=postgresql://user:password@ep-example.us-east-2.aws.neon.tech/prisms_waitlist?sslmode=require
+RESEND_API_KEY=re_xxxxxxxxx
+RESEND_FROM_EMAIL="Prisms <hello@mail.prisms.app>"
+RESEND_AUDIENCE_ID=
+RESEND_WEBHOOK_SECRET=whsec_xxxxxxxxx
+TURNSTILE_SECRET_KEY=
+PUBLIC_SITE_URL=http://localhost:8788
+PUBLIC_APP_CLAIM_URL=https://app.prisms.app/claim
+FOUNDING_CAP=500
+REFERRAL_GOAL=3

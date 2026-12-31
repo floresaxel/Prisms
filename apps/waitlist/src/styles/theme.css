@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@import "@fontsource/space-grotesk/400.css";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+@theme {
+  --color-ink: #0e1726;
+  --color-paper: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0f2f5;
+  --color-floor: #d5dae3;
+  --color-dim: #4a5568;
+  --color-door: #2f6bff;
+  --color-accent: #2459e6;
+  --color-accent-press: #1a45b8;
+  --color-blue-deep: #1a45b8;
+  --color-blue-tint: #eef3ff;
+  --color-blue-border: #c9d8ff;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+
+  --font-display: "Space Grotesk", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --px-ink: #0e1726;
+  --px-bg: #f4f5f7;
+  --px-surface: #ffffff;
+  --px-surface-2: #f0f2f5;
+  --px-floor: #d5dae3;
+  --px-dim: #4a5568;
+  --px-door: #2f6bff;
+  --px-accent: #2459e6;
+  --px-accent-press: #1a45b8;
+  --px-blue-deep: #1a45b8;
+  --px-blue-bg: #eef3ff;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--px-bg);
+  color: var(--px-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--px-bg);
+  color: var(--px-ink);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
