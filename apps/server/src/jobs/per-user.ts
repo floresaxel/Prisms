@@ -1,3 +1,5 @@
+
+import { errorSummary } from '../storable';
 /**
  * SEC-6/F9: per-user isolation for the all-users cron entry points.
  *
@@ -49,7 +51,7 @@ export async function forEachUserIsolated<T>(
           msg: 'job failed for one user; continuing',
           job: jobName,
           user_id: userIdOf(item),
-          error: error instanceof Error ? error.message : String(error),
+          error: errorSummary(error),
         }),
       );
     }

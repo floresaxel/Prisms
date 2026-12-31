@@ -12,6 +12,7 @@ import { tr } from '@prisms/ui/model/terms';
 import { onShare, onShortcut, setShortcuts, takeSharedText, takeShortcut } from '../../modules/prisms-native';
 import { goTab } from '../nav';
 import { displayAddress } from '../session/address';
+import { confirmComputer } from '../session/confirm';
 import { checkServer, getServer, pairWith } from '../session/server';
 import { openCapture } from '../tasks/capture';
 import { openTask } from '../tasks/sheet';
@@ -68,20 +69,22 @@ export function Links() {
         else goTab('Today', 'myday');
         return;
       case 'resume':
-        if (now.activeBreak) void now.resumeFromBreak();
-        else goTab('Today', 'myday');
+        // V-27: any app or web page can open a link, and this one starts clocks
+        if (now.activeBreak) {
+          askFirst({
+            title: 'End your break?',
+            text: 'Your clock starts again on what you were doing.',
+            yes: 'Back to work',
+            no: 'Not yet',
+            onYes: () => void latest.current.resumeFromBreak(),
+          });
+        } else goTab('Today', 'myday');
         return;
       case 'connect':
         if (target.origin === getServer()) return;
-        askFirst({
-          title: `Use the computer at ${displayAddress(target.origin)}?`,
-          text: 'This phone will sync with it from now on. Only say yes if it is yours.',
-          yes: 'Use it',
-          onYes: () =>
-            void checkServer(target.origin).then((r) => {
-              if (r.kind === 'ok') pairWith(r.computer);
-              else showToast({ text: `Prisms did not answer at ${displayAddress(target.origin)}.`, icon: 'alert', tone: 'bad' });
-            }),
+        void checkServer(target.origin).then((r) => {
+          if (r.kind === 'ok') void confirmComputer(r.computer, { onYes: () => pairWith(r.computer) });
+          else showToast({ text: `Prisms did not answer at ${displayAddress(target.origin)}.`, icon: 'alert', tone: 'bad' });
         });
     }
   }, []);

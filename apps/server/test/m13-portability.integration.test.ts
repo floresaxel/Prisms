@@ -109,7 +109,7 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     expect(manifest.tables['user_settings']).toHaveLength(1);
     expect((manifest.command_history ?? []).length).toBeGreaterThan(0);
     // secrets are never exported (auth/push tables are not in the registry)
-    for (const secret of ['user', 'session', 'account', 'verification', 'push_subscriptions']) {
+    for (const secret of ['user', 'session', 'account', 'verification', 'two_factor', 'mcp_tokens', 'push_subscriptions']) {
       expect(manifest.tables[secret]).toBeUndefined();
     }
   });
@@ -271,9 +271,10 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     const b = randomUUID();
 
     const result = await runImportRestore(db, b, manifest, clock);
-    // every node id collides with account A → all skipped as "another account"
+    // every node id collides with account A → all skipped, without saying whose they are
     expect(result.restored['nodes'] ?? 0).toBe(0);
-    expect(result.conflicts.some((c) => /another account/.test(c.reason))).toBe(true);
+    expect(result.conflicts.some((c) => /id conflict/.test(c.reason))).toBe(true);
+    expect(JSON.stringify(result)).not.toMatch(/another account/);
     // A still owns its rows; B stole nothing
     expect((await sql`SELECT user_id FROM nodes WHERE id = ${a.t}`)[0]!['user_id']).toBe(a.user);
     expect(await nodeCount(b)).toBe(0);

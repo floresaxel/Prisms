@@ -527,11 +527,14 @@ Beyond the main gate:
 | `pnpm --filter @prisms/mobile test:device` | The Android app on an emulator or phone, from first launch to sign-out, checked against a live stack |
 | `pnpm --filter @prisms/mobile test:ios` | On a Mac: the iPhone app in the simulator, watched from the computer's side |
 
+Changing the platform? [docs/DEVELOPING.md](docs/DEVELOPING.md) says what is easier on your
+own computer, and what a new command, table or package has to bring along.
+
 The e2e suite needs the full stack running and the API started with
 `BETTER_AUTH_URL=http://localhost:5173`,
-`BETTER_AUTH_TRUSTED_ORIGINS=http://localhost:5173`, `PRISMS_JOBS_ENABLED=true`,
-and a raised `AUTH_RATE_LIMIT`. Cookie-authenticated POSTs require a trusted
-`Origin`; the API's own origin is always trusted, and cross-origin clients like
-the Vite dev server are added through that variable. To regenerate README
+`BETTER_AUTH_TRUSTED_ORIGINS=http://localhost:5173` and
+`PRISMS_JOBS_ENABLED=true`. Cookie-authenticated POSTs require a trusted `Origin`:
+the API's own, those that variable lists, and, on the development secrets, any port of
+this computer. To regenerate README
 screenshots against a prepared demo account, run
 `SHOT_CAPTURE=1 pnpm --filter @prisms/web exec playwright test shots`.

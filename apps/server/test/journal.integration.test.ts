@@ -140,7 +140,7 @@ describe.skipIf(!adminUrl)('J2 journal dispatcher + export', () => {
       const id = randomUUID();
       ok(await logBreak(user, id, '2026-11-24T10:26:00.000Z', '2026-11-24T10:40:00.000Z', 10));
       const [theirs] = ok(await logBreak(randomUUID(), id, '2026-11-24T10:26:00.000Z', '2026-11-24T10:40:00.000Z', 10));
-      expect(theirs).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+      expect(theirs).toMatchObject({ result: 'rejected', reject_code: 'E_DUPLICATE' });
     });
 
     it('the journal export puts it in the day log section, not the note', async () => {
@@ -202,7 +202,7 @@ describe.skipIf(!adminUrl)('J2 journal dispatcher + export', () => {
       const id = randomUUID();
       ok(await change(user, id, 'America/New_York', 'Asia/Tokyo', hlcOf(2)));
       const [theirs] = ok(await change(randomUUID(), id, 'America/New_York', 'Asia/Tokyo', hlcOf(3)));
-      expect(theirs).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+      expect(theirs).toMatchObject({ result: 'rejected', reject_code: 'E_DUPLICATE' });
     });
 
     it('the journal export lists it in the day log', async () => {
@@ -342,13 +342,13 @@ describe.skipIf(!adminUrl)('J2 journal dispatcher + export', () => {
     expect(rows[0]!['content']).toBe('second');
   });
 
-  it('rejects a foreign row (E_OWNERSHIP) and an id rebound to a different day (E_DUPLICATE)', async () => {
+  it('rejects a foreign row (E_NOT_FOUND, as if it were not there) and an id rebound to a different day (E_DUPLICATE)', async () => {
     const owner = randomUUID();
     const other = randomUUID();
     const id = randomUUID();
     ok(await write(owner, id, '2026-09-01', 'mine', hlcOf(1)));
     const foreign = ok(await write(other, id, '2026-09-01', 'theirs', hlcOf(2)));
-    expect(foreign[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(foreign[0]).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
     const dup = ok(await write(owner, id, '2026-09-02', 'elsewhere', hlcOf(3)));
     expect(dup[0]).toMatchObject({ result: 'rejected', reject_code: 'E_DUPLICATE' });
   });

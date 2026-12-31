@@ -29,6 +29,17 @@ Notes:
 - `prefers-reduced-motion` renders every scene as its static final state.
 - Preview locally: the `landing` entry in `.claude/launch.json`
   (`npx http-server apps/landing -p 4174`).
-- Deploy: copy the folder to any static host (nginx/Caddy/Pages). Self-contained
-  except the Google Fonts stylesheet (Inter, Space Grotesk), which degrades to
-  system fonts.
+- Deploy: copy the folder to any static host (nginx/Caddy/Pages). Self-contained:
+  the two fonts are in `fonts/`, and a visit asks nobody else for anything.
+- No inline scripts and nothing from elsewhere, so the pages carry a strict
+  content security policy (a `<meta>` in each). A page cannot say all of it about
+  itself: where the host lets you set headers, send these too.
+
+  ```nginx
+  add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always; # over https only
+  ```

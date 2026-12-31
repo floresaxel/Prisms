@@ -5,14 +5,20 @@ on:
     branches: [main]
   pull_request:
 
+# the jobs only read the code: whatever runs in them (a test, an install script) gets no more
+permissions:
+  contents: read
+
 jobs:
   checks:
     name: Lint, typecheck, test, coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 26
           cache: pnpm
@@ -33,9 +39,11 @@ jobs:
     name: DB + API against compose postgres/powersync
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 26
           cache: pnpm
@@ -85,9 +93,11 @@ jobs:
     # The web client's default powersyncUrl (:8080) matches compose's default
     # container mapping — no port remap needed (audit S1-F7/S9-F4).
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 26
           cache: pnpm
@@ -121,21 +131,17 @@ jobs:
           BETTER_AUTH_URL: http://localhost:5173
           BETTER_AUTH_TRUSTED_ORIGINS: http://localhost:5173
           PRISMS_JOBS_ENABLED: 'true'
-          # SEC-2: the credential throttle keys on the reverse proxy's X-Real-IP
-          # and FAILS CLOSED — with no proxy in front (Playwright hits the API
-          # directly here) every caller shares one bucket. The suite signs in
-          # once per spec, which is exactly the traffic shape the default
-          # 10/min is meant to stop, so it must be raised for the run. This
-          # relaxes the LIMIT only; the keying and fail-closed behaviour are
-          # unchanged and are covered by apps/server/test/auth-throttle.test.ts.
-          AUTH_RATE_LIMIT: '10000'
+          # (on the published secrets the sign-in limit is lifted for this computer,
+          # apps/server/src/local-dev.ts; that it holds for everyone else is tested there)
 
       - name: Start web (vite preview)
         run: pnpm --filter @prisms/web preview &
 
       - name: Wait for API + web
         run: |
-          npx --yes wait-on http://localhost:3001/health http://localhost:5173 --timeout 60000
+          for url in http://localhost:3001/health http://localhost:5173; do
+            curl --silent --show-error --fail --output /dev/null --retry 60 --retry-delay 1 --retry-all-errors "$url"
+          done
 
       - name: Run Playwright e2e
         run: pnpm --filter @prisms/web e2e
@@ -147,7 +153,7 @@ jobs:
 
       - name: Upload traces on failure
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: playwright-traces
           path: apps/web/test-results

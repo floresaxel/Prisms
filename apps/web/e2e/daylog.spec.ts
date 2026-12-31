@@ -23,6 +23,7 @@ import { addDays, asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { exposeDb } from './util/db';
 import { goto } from './util/nav';
 
 const TZ = 'America/New_York'; // a fresh account's default timezone
@@ -49,6 +50,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<void> {
+  await exposeDb(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Day Log User');

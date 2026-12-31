@@ -108,7 +108,8 @@ export async function runLongSessionScan(
     const taskIds = [...new Set(plan.flag.map((f) => f.task_id))];
     const titles = new Map<string, string>();
     if (taskIds.length > 0) {
-      for (const t of await tx.select({ id: nodes.id, title: nodes.title }).from(nodes).where(inArray(nodes.id, taskIds))) titles.set(t.id, t.title);
+      // this account's tasks only: a session naming another's must not read out its title (V-02)
+      for (const t of await tx.select({ id: nodes.id, title: nodes.title }).from(nodes).where(and(eq(nodes.user_id, userId), inArray(nodes.id, taskIds)))) titles.set(t.id, t.title);
     }
     for (const f of plan.flag) {
       const taskTitle = titles.get(f.task_id) ?? 'a task';

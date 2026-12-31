@@ -106,7 +106,7 @@ describe.skipIf(!adminUrl)('SEC-7/F13 — habit_id references are ownership-chec
       cmd('node.create', { id: uuid(), node_type: 'task', title: 'Borrowed justification', sort_order: 'd0', habit_id: foreignHabit }),
     );
     expect(result!.result).toBe('rejected');
-    expect(result!.reject_code).toBe('E_OWNERSHIP');
+    expect(result!.reject_code).toBe('E_NOT_FOUND');
   });
 
   it('REGRESSION: refuses a habit id that does not exist', async () => {
@@ -137,7 +137,7 @@ describe.skipIf(!adminUrl)('SEC-7/F13 — habit_id references are ownership-chec
 
       const [result] = await send(USER_A, cmd('activity.promote', { id: activityId, habit_id: foreignHabit }));
       expect(result!.result).toBe('rejected');
-      expect(result!.reject_code).toBe('E_OWNERSHIP');
+      expect(result!.reject_code).toBe('E_NOT_FOUND');
     });
 
     it('accepts promoting via an owned habit', async () => {

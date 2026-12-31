@@ -2,13 +2,23 @@
  * The other end of the sync: what the server holds for the test's account, and
  * changes made there by "another device", as the web app would.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const { env } = process;
 const API = env.PRISMS_API_URL ?? 'http://localhost:3001';
 const ORIGIN = env.PRISMS_WEB_ORIGIN ?? 'http://localhost:5173';
+
+/** What an authenticator app shows right now for a base32 key (RFC 6238). */
+export function codeNow(key) {
+  const bits = [...key].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(step).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
 
 export class Web {
   #cookie = '';
@@ -31,6 +41,19 @@ export class Web {
     const res = await globalThis.fetch(API + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: this.#cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${path} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     return res;
+  }
+
+  /** Two-step sign-in, as in Settings › Account. Resolves with the key an authenticator app would have. */
+  async turnOnTwoStep() {
+    const { totpURI } = await (await this.#post('/api/auth/two-factor/enable', { password: this.password })).json();
+    const key = new globalThis.URL(totpURI).searchParams.get('secret');
+    const res = await this.#post('/api/auth/two-factor/verify-totp', { code: codeNow(key) });
+    // turning it on starts a new session
+    this.#cookie = res.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    return key;
   }
 
   /** Sign this account out everywhere else, the phone included. */

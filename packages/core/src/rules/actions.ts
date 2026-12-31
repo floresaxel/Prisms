@@ -9,7 +9,7 @@
 import { z } from 'zod';
 
 import type { Node } from '../domain/entities';
-import { edgeTypeSchema } from '../domain/entities';
+import { edgeTypeSchema, MAX_DESCRIPTION_LENGTH, MAX_PLAN_MINUTES, MAX_TITLE_LENGTH } from '../domain/entities';
 import { uuidSchema, type IsoDate } from '../domain/primitives';
 import type { FactContext } from '../status/context';
 import { parseIsoDurationMs } from '../time/duration';
@@ -26,9 +26,9 @@ export const TEMPLATE_VERSION = 1;
 
 export const spawnTaskTemplateSchema = z.strictObject({
   /** Supports `{trigger.title}` / `{trigger.description}` / `{trigger.type}` / `{trigger.id}`. */
-  title: z.string().min(1),
-  description: z.string().optional(),
-  estimate_minutes: z.number().int().positive().optional(),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  description: z.string().max(MAX_DESCRIPTION_LENGTH).optional(),
+  estimate_minutes: z.number().int().positive().max(MAX_PLAN_MINUTES).optional(),
   /**
    * 'same_as_trigger' (default) copies the trigger's justification — both
    * parent_id and habit_id (§6.7 I3 holds because the trigger held it). An
@@ -36,11 +36,11 @@ export const spawnTaskTemplateSchema = z.strictObject({
    */
   parent: z.union([z.literal('same_as_trigger'), uuidSchema]).optional(),
   /** Trigger-relative date, e.g. 'trigger.completed_at + P2D' (§9.3). */
-  due: z.string().optional(),
+  due: z.string().max(100).optional(),
   /** Dependency from an earlier slot's spawned task to this one. */
   edge_from_slot: z.number().int().nonnegative().optional(),
   edge_type: edgeTypeSchema.optional(),
-  lag_minutes: z.number().int().optional(),
+  lag_minutes: z.number().int().min(-MAX_PLAN_MINUTES).max(MAX_PLAN_MINUTES).optional(),
 });
 export type SpawnTaskTemplate = z.infer<typeof spawnTaskTemplateSchema>;
 
@@ -79,22 +79,38 @@ export const automationActionsSchema = z
 
 const INTERPOLATION_REGEX = /\{trigger\.(\w+)\}/g;
 
-/** `{trigger.*}` placeholders; unknown ones stay literal (visible, deterministic). */
-export function interpolate(template: string, trigger: Node): string {
-  return template.replace(INTERPOLATION_REGEX, (whole, field: string) => {
-    switch (field) {
-      case 'title':
-        return trigger.title;
-      case 'description':
-        return trigger.description;
-      case 'type':
-        return trigger.node_type;
-      case 'id':
-        return trigger.id;
-      default:
-        return whole;
-    }
-  });
+/** What a `{trigger.*}` placeholder stands for; an unknown one stays literal. */
+function placeholderValue(whole: string, field: string, trigger: Node): string {
+  switch (field) {
+    case 'title':
+      return trigger.title;
+    case 'description':
+      return trigger.description;
+    case 'type':
+      return trigger.node_type;
+    case 'id':
+      return trigger.id;
+    default:
+      return whole;
+  }
+}
+
+/**
+ * `{trigger.*}` placeholders; unknown ones stay literal (visible, deterministic).
+ *
+ * At most `maxLength` characters, and never more than one placeholder past it on the
+ * way there (V-06): a template naming `{trigger.description}` hundreds of times would
+ * otherwise grow a 20 KB text into megabytes, and the task it makes into gigabytes.
+ */
+export function interpolate(template: string, trigger: Node, maxLength = MAX_DESCRIPTION_LENGTH): string {
+  let out = '';
+  let from = 0;
+  for (const match of template.matchAll(INTERPOLATION_REGEX)) {
+    out += template.slice(from, match.index) + placeholderValue(match[0], match[1]!, trigger);
+    from = match.index + match[0].length;
+    if (out.length >= maxLength) return out.slice(0, maxLength);
+  }
+  return (out + template.slice(from)).slice(0, maxLength);
 }
 
 const DATE_EXPRESSION_REGEX =

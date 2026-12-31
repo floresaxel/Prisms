@@ -180,7 +180,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('- [ ] Proof it');
-  await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
+  await expect(details.locator('ul[data-type="taskList"] li > div')).toHaveText('Proof it');
   await expect(details).not.toContainText('[ ]');
   // ── the tools floating under the text do the same with a click, and the caret stays in it ──
   await page.keyboard.press('Enter');
@@ -203,7 +203,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(details.locator('h1')).toHaveText('Brief', { timeout: 30_000 });
   await expect(details.locator('li strong')).toHaveText('Quote');
   await expect(details.locator('li em')).toHaveText('Embargo');
-  await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
+  await expect(details.locator('ul[data-type="taskList"] li > div')).toHaveText('Proof it');
   await expect(details.locator('blockquote')).toHaveText('She said yes');
   await expect(page.getByTestId('td-due')).toHaveValue('2026-12-01');
   await expect(page.getByTestId('td-hours')).toHaveValue('2.5');

@@ -39,4 +39,28 @@ describe('per-user+verb rate limiter (§13)', () => {
     // the failed batch consumed nothing — one more single still fits
     expect(limiter.consume('k', 1).allowed).toBe(true);
   });
+
+  it('takes from every key of a batch or from none (V-07)', () => {
+    const limiter = createRateLimiter({ limit: 3, windowMs: 60_000, now: () => 0 });
+    limiter.consume('b', 3);
+    expect(limiter.consumeAll([{ key: 'a', count: 2 }, { key: 'b' }])).toMatchObject({ allowed: false, key: 'b', remaining: 0 });
+    expect(limiter.consumeAll([{ key: 'a', count: 3 }])).toMatchObject({ allowed: true, remaining: 0 }); // untouched by the refusal
+    expect(limiter.consumeAll([{ key: 'c', count: 5, limit: 5 }]).allowed).toBe(true); // a ceiling of its own
+  });
+
+  it('remembers a bounded number of keys, and forgets the one unused longest (V-07)', () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 60_000, maxKeys: 100, now: () => 0 });
+    limiter.consume('mine', 2);
+    for (let i = 0; i < 5_000; i += 1) {
+      limiter.consume(`made-up-${i}`);
+      expect(limiter.consume('mine').allowed).toBe(false); // in use, so never the one to go
+    }
+    expect(limiter.size).toBe(100);
+  });
+
+  it('keeps nothing for a key that never fit (V-07)', () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 60_000, now: () => 0 });
+    for (let i = 0; i < 100; i += 1) expect(limiter.consume(`k${i}`, 3).allowed).toBe(false);
+    expect(limiter.size).toBe(0);
+  });
 });

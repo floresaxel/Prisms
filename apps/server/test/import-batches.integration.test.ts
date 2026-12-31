@@ -62,9 +62,9 @@ function manifest(): ExportManifest {
     device_id: 'd',
     ...(i % 4 ? { focus_factor: 0.5 } : {}),
   }));
-  // the same row again, right after itself and with other columns the second time: the later one stands
-  sessions.splice(2, 0, { ...sessions[1]!, focus_factor: 0.1 });
-  sessions.push({ ...sessions[21]!, id: String(sessions[21]!['id']).toUpperCase(), focus_factor: 0.2, device_id: 'capitals' });
+  // the same row again, right after itself and with other columns the second time: the newer one stands
+  sessions.splice(2, 0, { ...sessions[1]!, hlc: hlcAt(5000), focus_factor: 0.1 });
+  sessions.push({ ...sessions[21]!, id: String(sessions[21]!['id']).toUpperCase(), hlc: hlcAt(5000), focus_factor: 0.2, device_id: 'capitals' });
   return {
     format: EXPORT_FORMAT,
     format_version: EXPORT_FORMAT_VERSION,
@@ -102,8 +102,8 @@ async function occupy(sql: postgres.Sql): Promise<void> {
 
 /** One statement per row, in the order the import takes them (templates, then parents first). */
 async function rowByRow(db: PostgresJsDatabase, m: ExportManifest): Promise<Record<string, number>> {
-  // the file's Personal vision becomes ours, wherever its id appears
-  const exported = JSON.parse(JSON.stringify(m.tables).replaceAll(THEIR_PERSONAL, MY_PERSONAL)) as Record<string, Row[]>;
+  // the file's Personal vision becomes ours, wherever its id stands on its own (not inside a text)
+  const exported = JSON.parse(JSON.stringify(m.tables).replaceAll(`"${THEIR_PERSONAL}"`, `"${MY_PERSONAL}"`)) as Record<string, Row[]>;
   const detail = importSourceDetail(m);
   const counts: Record<string, number> = {};
   const values = (row: Row, cols: Record<string, PgColumn>) => {
@@ -120,6 +120,7 @@ async function rowByRow(db: PostgresJsDatabase, m: ExportManifest): Promise<Reco
       counts[name] = 0;
       for (const row of ordered) {
         if (name === 'nodes' && [uuid(4, 5), uuid(4, 7)].includes(row['id'] as string)) continue; // newer here, not ours
+        if ([row['task_id'], row['predecessor_id'], row['successor_id']].includes(uuid(4, 7))) continue; // points at someone's row
         const v: Row = { ...values(row, cols), source_kind: 'import', source_detail: detail, source_id: null };
         const { id: _id, ref_number: _ref, template_number: _template, ...set } = v;
         void [_id, _ref, _template];
@@ -154,13 +155,16 @@ describe.skipIf(!adminUrl)('an import in batches', () => {
     const result = await runImportRestore(drizzle(batched), ME, m, { now: () => NOW_MS });
     expect(JSON.stringify(m)).toBe(untouched); // the caller's file is not written to
     expect(result.ok).toBe(true);
-    expect(result.restored).toEqual({ nodes: 798, edges: 300, time_entries: 602, command_log: 1200 }); // a row given twice counts twice, as it always did
+    expect(result.restored).toEqual({ nodes: 798, edges: 298, time_entries: 601, command_log: 1200 }); // a row given twice counts twice, as it always did
     expect(result.restored).toEqual(await rowByRow(drizzle(reference), m));
     expect(result.conflicts).toEqual([
       { table: 'nodes', id: MY_PERSONAL, reason: 'existing row overwritten by newer imported row' },
       { table: 'nodes', id: uuid(4, 5), reason: 'a newer local row was kept (LWW); import skipped' },
       { table: 'nodes', id: uuid(4, 6), reason: 'existing row overwritten by newer imported row' },
-      { table: 'nodes', id: uuid(4, 7), reason: 'id belongs to another account; import skipped (cross-account import needs id remapping)' },
+      { table: 'nodes', id: uuid(4, 7), reason: 'id conflict; import skipped' },
+      { table: 'edges', id: uuid(5, 6), reason: 'invalid row skipped (successor_id: points at nothing in this file or account)' },
+      { table: 'edges', id: uuid(5, 7), reason: 'invalid row skipped (predecessor_id: points at nothing in this file or account)' },
+      { table: 'time_entries', id: uuid(0xabc, 7), reason: 'invalid row skipped (task_id: points at nothing in this file or account)' },
     ]);
 
     for (const table of ['nodes', 'edges', 'time_entries', 'command_log', 'ref_counters']) {
@@ -181,6 +185,6 @@ describe.skipIf(!adminUrl)('an import in batches', () => {
     const twice = await batched`SELECT focus_factor, device_id FROM time_entries WHERE id IN (${uuid(0xabc, 1)}, ${uuid(0xabc, 20)}) ORDER BY id`;
     expect(twice).toMatchObject([{ focus_factor: 0.1, device_id: 'd' }, { focus_factor: 0.2, device_id: 'capitals' }]);
     const [roadmap] = await batched`SELECT parent_id, attributes FROM nodes WHERE id = ${uuid(3, 2)}`;
-    expect(roadmap).toEqual({ parent_id: MY_PERSONAL, attributes: { waits: { [MY_PERSONAL]: [`see ${MY_PERSONAL}`, 3, null] } } });
+    expect(roadmap).toEqual({ parent_id: MY_PERSONAL, attributes: { waits: { [MY_PERSONAL]: [`see ${THEIR_PERSONAL}`, 3, null] } } });
   });
 });

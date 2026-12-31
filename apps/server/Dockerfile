@@ -8,15 +8,12 @@
 # no unrelated workspace packages.
 # syntax=docker/dockerfile:1
 
-# NOTE on the Node major: 26 is the "Current" line (released 2026-04, first
-# published 26.5.0 on 2026-07-08) and does NOT enter Active LTS until 2026-10.
-# Until then it carries no LTS security-backport guarantee — Node 24 ("Krypton")
-# is the Active LTS line. This is pinned to 26 deliberately; if you would rather
-# a production deployment track LTS, change these two FROMs (and .nvmrc, the
-# `engines.node` floor, and the CI `node-version`) back to 24 until October.
+# NOTE on the Node major: 26 was "Current" when this was first pinned and has been an
+# LTS line, with security backports, since 2026-10. The digest fixes the exact image;
+# .github/dependabot.yml proposes the next one.
 
 # --- deps: lockfile-first package fetch (cache-friendly) ---------------------
-FROM node:26-bookworm-slim AS deps
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS deps
 WORKDIR /app
 RUN npm install -g pnpm@11.5.3
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -37,7 +34,7 @@ COPY apps/server apps/server
 RUN pnpm install --frozen-lockfile --offline --filter "@prisms/server..."
 
 # --- runtime: the server subtree only (no pnpm store, no fetch cache) --------
-FROM node:26-bookworm-slim AS runtime
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS runtime
 WORKDIR /app
 RUN npm install -g pnpm@11.5.3
 COPY --from=build /app /app

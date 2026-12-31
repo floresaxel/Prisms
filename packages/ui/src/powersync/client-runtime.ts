@@ -5,6 +5,8 @@
  */
 import { asEpochMillis, hlcCompare, hlcEncode, hlcParse, hlcTick, uuidV7, type Clock, type Hlc, type Rng } from '@prisms/core';
 
+import { onAccountCleared } from '../model/account-state';
+
 export const browserClock: Clock = { now: () => asEpochMillis(Date.now()) };
 
 // Import HLC floor (1.3 §13.1, R20): after an import the device clock must be
@@ -14,6 +16,12 @@ export const browserClock: Clock = { now: () => asEpochMillis(Date.now()) };
 // next tick observes it — and it is persisted so a reload re-observes it.
 const HLC_FLOOR_KEY = 'prisms.hlc_floor';
 let hlcFloor: Hlc | null = null;
+
+// V-17: how far one account's import moved the clock is nothing to the next account's.
+// (The last tick and the last id, below, are the device's own: they only ever go up.)
+onAccountCleared(() => {
+  hlcFloor = null;
+});
 
 /** Raise the in-memory import floor to `encoded` if it dominates the current one. */
 export function observeImportedHlc(encoded: string): void {

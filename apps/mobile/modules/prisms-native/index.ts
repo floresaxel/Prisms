@@ -33,8 +33,10 @@ interface NativeBits {
   lanAddresses(): string[];
   discover(port: number, call: string, ms: number): Promise<string[]>;
   knock(hosts: string[], port: number, ms: number): Promise<string[]>;
-  verifyProof(key: string, message: string, proof: string): boolean;
+  trustComputer(keys: string[]): void;
+  identify(host: string, port: number, ms: number): Promise<{ key: string; body: string } | null>;
   copyCookies(from: string, to: string): boolean;
+  forgetShared(): void;
   /** iPhone only. */
   takeShortcut?(): string | null;
   zoneOffset?(zone: string, at: number): number | null;
@@ -55,6 +57,8 @@ export const hideLive = (): void => native?.hideLive();
 
 /** Text shared into the app before it was running (read once). */
 export const takeSharedText = (): string | null => native?.takeSharedText() ?? null;
+/** Drop what was shared and not taken yet: it belongs to whoever just signed out. */
+export const forgetShared = (): void => native?.forgetShared();
 /** …and while it was already open. On an iPhone it waits for as long as `ready` says no. Returns the unsubscribe. */
 export function onShare(listener: (text: string) => void, ready: () => boolean): () => void {
   if (Platform.OS === 'ios') return onArrived(() => (ready() ? takeSharedText() : null), listener);
@@ -90,7 +94,13 @@ export const lanAddresses = (): string[] => native?.lanAddresses() ?? [];
 export const discover = async (port: number, call: string, ms: number): Promise<string[]> => (await native?.discover(port, call, ms)) ?? [];
 /** Which of these addresses take a connection. Ends soon after the first does, so ask again about the others when that is not the one. */
 export const knock = async (hosts: string[], port: number, ms: number): Promise<string[]> => (await native?.knock(hosts, port, ms)) ?? [];
-/** Whether `proof` signs `message` with the private half of `key`. */
-export const verifyProof = (key: string, message: string, proof: string): boolean => native?.verifyProof(key, message, proof) ?? false;
-/** Take the sign-in along to the same server's new address. */
+/**
+ * From now on a server whose certificate carries this key is trusted, along with those
+ * the phone trusts anyway. It is the key of the user's own computer, base64 of DER; null
+ * when there is none.
+ */
+export const trustComputer = (key: string | null): void => native?.trustComputer(key === null ? [] : [key]);
+/** Which key the server there has, and what it says at `/phone/hello`. Whoever answers is listened to, so nothing goes along but the question. */
+export const identify = async (host: string, port: number, ms: number): Promise<{ key: string; body: string } | null> => (await native?.identify(host, port, ms)) ?? null;
+/** Take the sign-in along to the same server's new address, and leave none at the old one. */
 export const copyCookies = (from: string, to: string): boolean => native?.copyCookies(from, to) ?? false;

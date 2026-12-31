@@ -37,7 +37,9 @@ import {
   type ReadinessGate,
 } from '@prisms/ui';
 
-import { checkSession, signOut, type SessionUser } from './auth';
+import { claimAccountClientState, clearAccountClientState } from '@prisms/ui/model/account-state';
+
+import { bootSession, signOut, type SessionUser } from './auth';
 import { GlobalTimer } from './components/GlobalTimer';
 import { TaskDetailProvider } from './components/TaskDetail';
 import { TimersProvider } from './components/Timers';
@@ -52,7 +54,7 @@ import { rejectionMessage } from './format';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
-import { clearLocalAccount, connectDb, dbFor, forgetDb } from './powersync';
+import { clearLocalAccount, connectDb, dbFor, dropDb, forgetDb } from './powersync';
 import { warmGlassEdges } from './glass-edges';
 import { watchRowExits } from './row-exit';
 import { useTerms, type Terms, tr } from './terms';
@@ -175,6 +177,15 @@ function resolveBootRoute(): Route {
 // Start fetching the screen this page opens on now, while the rest of the
 // startup chunk is still being evaluated (see `screens.ts`).
 preloadScreen(landingFor(window.location.pathname, window.location.hash).route);
+
+/**
+ * A browser test wants the local database on `window.__db` (e2e/util/db.ts). It says so
+ * before any of the page's own code runs, which only whoever drives the browser can do;
+ * asked for later, by a script that got into the page, it is too late (V-26). Any build
+ * will do, so there is no special one to make for the tests, or to ship by mistake.
+ */
+const TEST_WANTS_DB =
+  ['localhost', '127.0.0.1'].includes(window.location.hostname) && (window as unknown as { __PRISMS_TEST__?: boolean }).__PRISMS_TEST__ === true;
 
 /** The element around the current screen that a page switch blurs (see navigate). */
 const PAGE_SWAP_ID = 'px-page';
@@ -328,6 +339,8 @@ function Shell({
   connected,
   rejections,
   onClearRejections,
+  trouble,
+  onClearTrouble,
   onSignOut,
 }: {
   user: SessionUser;
@@ -341,6 +354,8 @@ function Shell({
   connected: boolean;
   rejections: CommandRejection[];
   onClearRejections: () => void;
+  trouble: string | null;
+  onClearTrouble: () => void;
   onSignOut: () => void;
 }) {
   const inboxCount = useActivityInbox().length;
@@ -439,6 +454,11 @@ function Shell({
       }
     >
       <SchemaUpgradeBanner />
+      {trouble !== null && (
+        <div className="px-error" role="alert" data-testid="sign-out-trouble" onClick={onClearTrouble}>
+          {trouble}
+        </div>
+      )}
       {rejections.length > 0 && (
         <div className="px-error" data-testid="rejection-toast" onClick={onClearRejections}>
           {rejections.map((r) => rejectionMessage(r.reject_code)).join(' ')}
@@ -489,7 +509,10 @@ function AuthedApp({
       if (!cleared) return; // user cancelled at the unsynced-changes warning
       clearedRef.current = true; // signal the unmount cleanup not to double-disconnect
     } catch (e) {
+      // V-17: a sign-in form on screen would say this browser holds nothing of theirs any more
       console.error('sign-out cleanup failed', e);
+      setTrouble('Your data could not be removed from this browser, so you are still signed in. Close other Prisms tabs and try again.');
+      return;
     }
     onSignOut();
   }, [db, onSignOut]);
@@ -503,15 +526,17 @@ function AuthedApp({
   }
 
   const [rejections, setRejections] = useState<CommandRejection[]>([]);
+  /** Why signing out did not work. */
+  const [trouble, setTrouble] = useState<string | null>(null);
   const [route, setRoute] = useState<Route>(resolveBootRoute);
   const [connected, setConnected] = useState(false);
 
   // e2e-only: expose the PowerSync handle so a Playwright spec can page-eval the
   // LOCAL replica — e.g. the journal lazy-load proof asserts the seeded past-month
-  // rows are NOT local until their month is viewed. Guarded to a LOCAL host (dev
-  // server AND the CI `vite preview` build both serve on localhost); a real
-  // deployment (Tailscale/prod hostname) never exposes it.
-  if (import.meta.env.DEV || ['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+  // rows are NOT local until their month is viewed. V-26: only on the dev server, or
+  // when the test asked for it (below). Being served on localhost says nothing: that is
+  // where people run the real thing too.
+  if (import.meta.env.DEV || TEST_WANTS_DB) {
     (window as unknown as { __db?: PowerSyncDatabase }).__db = db;
   }
 
@@ -583,6 +608,8 @@ function AuthedApp({
           connected={connected}
           rejections={rejections}
           onClearRejections={() => setRejections([])}
+          trouble={trouble}
+          onClearTrouble={() => setTrouble(null)}
           onSignOut={() => void handleSignOut()}
         />
       </PrismsDataProvider>
@@ -598,6 +625,8 @@ export function App() {
   const [user, setUser] = useState<SessionUser | null>(remembered);
   // The server has answered (or could not be asked). Until then nothing syncs.
   const [sessionChecked, setSessionChecked] = useState(false);
+  /** Said on the sign-in form after a sign-out that the server does not know of yet. */
+  const [left, setLeft] = useState<string | null>(null);
   const userRef = useRef(user);
   userRef.current = user;
   // Bumped by every sign-in and sign-out, so a boot check that answers AFTER one
@@ -607,29 +636,37 @@ export function App() {
   useEffect(() => {
     let live = true;
     const epoch = authEpoch.current;
-    void checkSession().then((answer) => {
+    void bootSession().then((answer) => {
       if (!live || authEpoch.current !== epoch) return;
       const outcome = settleBootSession(remembered, answer);
       // The remembered account's screens may already have filled the in-memory
       // read cache; another account must never see a frame of them (S8-F2).
       const dropRemembered = () => {
         if (!remembered) return;
-        forgetDb(remembered.id);
         clearReadCaches();
         clearDrafts();
       };
       switch (outcome.action) {
         case 'keep':
+          claimAccountClientState(outcome.user.id);
           rememberUser(outcome.user);
           setUser(outcome.user);
           break;
         case 'switch':
           dropRemembered();
+          if (remembered) {
+            void dropDb(remembered.id);
+            clearAccountClientState(remembered.id);
+          }
+          claimAccountClientState(outcome.user.id);
           rememberUser(outcome.user);
           setUser(outcome.user);
           break;
         case 'sign-in':
+          // the session ran out. What this device keeps for the account waits for it, and
+          // goes if the next one to sign in is somebody else (claimAccountClientState)
           dropRemembered();
+          if (remembered) forgetDb(remembered.id);
           forgetCachedUser();
           setUser(null);
           break;
@@ -647,25 +684,34 @@ export function App() {
 
   const handleAuthed = useCallback((u: SessionUser) => {
     authEpoch.current += 1;
+    claimAccountClientState(u.id);
     rememberUser(u);
+    setLeft(null);
     setUser(u);
     setSessionChecked(true); // signing in IS the server's answer
   }, []);
 
   const handleSignOut = useCallback(async () => {
     authEpoch.current += 1;
-    await signOut();
+    // V-17: this device first, whatever becomes of the request. Offline it fails, and
+    // everything below used to be skipped with it.
+    const leaving = userRef.current;
     forgetCachedUser();
     clearDrafts(); // what was typed belongs to the account that just left
-    // its database was just cleared: the next sign-in gets a fresh instance
-    if (userRef.current) forgetDb(userRef.current.id);
+    if (leaving) {
+      clearAccountClientState(leaving.id);
+      // its database was just cleared: the next sign-in gets a fresh instance
+      forgetDb(leaving.id);
+    }
+    const told = await signOut();
+    setLeft(told ? null : 'You are signed out here, and your data is gone from this browser. The server could not be reached to end the session there; that happens the next time Prisms opens in this browser.');
     setUser(null);
     setSessionChecked(true); // nobody is signed in: known, so the form shows (not "Loading…")
   }, []);
 
   // Only a browser with nobody remembered waits for the server before it shows anything.
   if (!user && !sessionChecked) return <div className="px-auth" data-testid="loading">Loading…</div>;
-  if (!user) return <Login onAuthed={handleAuthed} />;
+  if (!user) return <Login onAuthed={handleAuthed} notice={left} />;
   // keyed by account: a switch is a fresh app, not this one re-pointed
   return <AuthedApp key={user.id} user={user} sessionChecked={sessionChecked} onSignOut={handleSignOut} />;
 }

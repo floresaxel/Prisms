@@ -25,18 +25,7 @@
         "NSLocalNetworkUsageDescription": "Prisms finds your own computer on this network and keeps this iPhone in step with it.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
-          "NSAllowsLocalNetworking": true,
-          "NSExceptionDomains": {
-            "10.0.0.0/8": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "172.16.0.0/12": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "192.168.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "169.254.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "100.64.0.0/10": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "127.0.0.0/8": { "NSExceptionAllowsInsecureHTTPLoads": true },
-            "ts.net": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true },
-            "lan": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true },
-            "home": { "NSIncludesSubdomains": true, "NSExceptionAllowsInsecureHTTPLoads": true }
-          }
+          "NSAllowsLocalNetworking": true
         }
       },
       "privacyManifests": {
@@ -74,7 +63,7 @@
       ["expo-notifications", { "icon": "./assets/brand/notification-icon.png", "color": "#2459e6" }],
       ["expo-splash-screen", { "ios": { "image": "./assets/brand/splash-icon.png", "imageWidth": 220, "backgroundColor": "#0E1726" } }],
       ["react-native-edge-to-edge", { "android": { "parentTheme": "Light", "enforceNavigationBarContrast": false } }],
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": false } }],
       [
         "expo-font",
         {

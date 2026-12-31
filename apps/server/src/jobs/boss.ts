@@ -12,6 +12,7 @@ import { AUTO_CLOCK_OUT_HOURS } from '@prisms/core';
 import { PgBoss, type Job } from 'pg-boss';
 
 import { createPgClient } from '../pg-client';
+import { errorSummary } from '../storable';
 
 import { runAggregatesRecomputeAll } from './aggregates-recompute';
 import { runAutomationBackstop, type BackstopJob } from './automation-backstop';
@@ -102,8 +103,11 @@ export async function startJobs(connectionString: string, options: StartJobsOpti
   const db = drizzle(client);
 
   const pushAdapters = options.pushAdapters ?? createPushAdapters();
-  const boss = new PgBoss({ connectionString });
-  const logError = (error: unknown): void => console.error(JSON.stringify({ msg: 'pg-boss error', error: String(error) }));
+  // V-22: where the API is not the database's superuser, the queue's schema was made for it
+  // (packages/db/src/roles.ts) and it may not make one: Postgres refuses even IF NOT EXISTS.
+  const [queueSchema] = await client`SELECT to_regnamespace('pgboss') IS NOT NULL AS made`;
+  const boss = new PgBoss({ connectionString, createSchema: queueSchema?.['made'] !== true });
+  const logError = (error: unknown): void => console.error(JSON.stringify({ msg: 'pg-boss error', error: errorSummary(error) }));
   boss.on('error', logError);
   await boss.start();
   for (const queue of Object.values(QUEUES)) await boss.createQueue(queue);

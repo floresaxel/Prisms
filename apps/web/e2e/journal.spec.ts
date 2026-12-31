@@ -31,6 +31,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import { todayHead } from './util/agenda';
+import { exposeDb } from './util/db';
 import { goto } from './util/nav';
 
 const TZ = 'America/New_York'; // a fresh account's default day-reset timezone
@@ -67,6 +68,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<void> {
+  await exposeDb(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('J6 User');

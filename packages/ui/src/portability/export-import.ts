@@ -10,6 +10,7 @@
 import { exportManifestSchema, isSupportedExportVersion, type ExportManifest } from '@prisms/core';
 
 import { decryptExport, encryptExport, isEncryptedExport } from './crypto';
+import { fileStamp } from './file-stamp';
 
 export interface SerializeOptions {
   /** When set, the file is AES-GCM encrypted under this passphrase (§13.1). */
@@ -83,6 +84,5 @@ export async function parseImportFile(text: string, opts: ParseOptions = {}): Pr
 
 /** A stable, sortable export filename for a download. `at` is an ISO timestamp. */
 export function exportFilename(at: string, encrypted: boolean): string {
-  const stamp = at.replace(/[:.]/g, '-').replace('T', '_').replace('Z', '');
-  return `prisms-export_${stamp}${encrypted ? '.enc' : ''}.json`;
+  return `prisms-export_${fileStamp(at)}${encrypted ? '.enc' : ''}.json`;
 }

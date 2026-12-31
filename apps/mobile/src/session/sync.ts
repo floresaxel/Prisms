@@ -7,18 +7,21 @@
  *
  * When the computer goes quiet, its connection is given a moment to repair
  * itself; then the server is asked what is wrong (the sign-in may have ended),
- * and if nobody answers, the computer is looked for at another address.
+ * and if nobody answers, the computer is looked for at another address. It is let
+ * in there without asking: the connection itself shows that it is the one this phone
+ * was paired with (server.ts), and nobody in between can read it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import type { CommandRejection } from '@prisms/ui';
+import { clearAccountClientState } from '@prisms/ui/model/account-state';
 import { rememberUser, settleBootSession, type SessionUser } from '@prisms/ui/model/session-boot';
 
 import { lanAddresses } from '../../modules/prisms-native';
 import type { SyncPhase } from '../lib/app';
 import { checkSession } from './auth';
-import { connectDb, dbFor } from './db';
+import { connectDb, dbFor, wipeAccount } from './db';
 import { findServer, getServer, pairedId, pairWith } from './server';
 
 const RETRY_MS = 15_000;
@@ -35,13 +38,13 @@ const LOOK_AGAIN_MS = 5 * 60_000;
 const looked = { nets: '', at: 0 };
 
 /** The computer may be at another address by now. When it is, the app moves over (which starts the syncing anew). */
-async function lookElsewhere(signal: AbortSignal): Promise<void> {
+async function lookElsewhere(signal: AbortSignal, everywhere: boolean): Promise<void> {
   const id = pairedId();
   const nets = lanAddresses().join();
   if (id === null || nets === '' || AppState.currentState !== 'active') return;
   if (nets === looked.nets && Date.now() - looked.at < LOOK_AGAIN_MS) return;
   Object.assign(looked, { nets, at: Date.now() });
-  const found = await findServer(signal, id);
+  const found = await findServer(signal, { id, everywhere });
   if (found !== null && !signal.aborted && found.origin !== getServer()) pairWith(found);
 }
 
@@ -60,6 +63,8 @@ export function useSync({
   const [phase, setPhase] = useState<SyncPhase>('checking');
   const [caughtUp, setCaughtUp] = useState(false);
   const [round, setRound] = useState(0);
+  /** "Try again" was pressed: then the whole network may be searched, once. */
+  const pressed = useRef(false);
   const latest = useRef({ user, onSwitch, onReject });
   latest.current = { user, onSwitch, onReject };
   /** Set at sign-out: the database is being wiped, so the clean-up below must not touch it. */
@@ -68,6 +73,8 @@ export function useSync({
   useEffect(() => {
     const db = dbFor(user.id);
     const over = new AbortController();
+    const everywhere = pressed.current;
+    pressed.current = false;
     let connected = false;
     let stopUpload: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +94,7 @@ export function useSync({
       if (asking || over.signal.aborted || stopped.current) return;
       asking = true;
       clearTimeout(timer);
-      const slow = setTimeout(() => void lookElsewhere(over.signal), SLOW_MS);
+      const slow = setTimeout(() => void lookElsewhere(over.signal, everywhere), SLOW_MS);
       const outcome = settleBootSession(latest.current.user, await checkSession(origin));
       clearTimeout(slow);
       asking = false;
@@ -110,7 +117,11 @@ export function useSync({
           return;
         }
         case 'switch':
-          disconnect();
+          // V-17: this phone is someone else's now, and what it holds is not theirs
+          stopped.current = true;
+          stopUpload?.();
+          await wipeAccount(user.id).catch(() => undefined);
+          clearAccountClientState(user.id);
           latest.current.onSwitch(outcome.user);
           return;
         case 'sign-in':
@@ -121,7 +132,7 @@ export function useSync({
           // once connected, PowerSync and the upload loop keep trying by themselves
           if (!db.currentStatus.connected) setPhase('offline');
           timer = setTimeout(() => void ask(), RETRY_MS);
-          void lookElsewhere(over.signal);
+          void lookElsewhere(over.signal, everywhere);
       }
     };
 
@@ -167,6 +178,7 @@ export function useSync({
   const retry = useCallback(() => {
     // asked for: look around again even where that was just done
     looked.at = 0;
+    pressed.current = true;
     setRound((r) => r + 1);
   }, []);
   const stop = useCallback(() => {

@@ -4441,6 +4441,22 @@ button.px-hb-hk:disabled { cursor: default; }
   animation: px-note-in 160ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) { .px-set-saved { animation: none; } }
+/* Settings › Account: small forms in the rows of the page */
+.px-acc { font-size: 13px; line-height: 1.5; }
+.px-acc form, .px-acc > div { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.px-acc p { margin: 0 0 10px; color: var(--px-text-dim); }
+.px-acc form p, .px-acc > div p, .px-acc .px-error { margin: 0; }
+.px-acc-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.px-acc-qr { width: 196px; height: 196px; border-radius: 12px; background: #fff; }
+.px-acc-qr path { fill: #0e1726; }
+.px-acc-key { font-family: var(--px-font-mono); font-size: 13px; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere; }
+.px-acc-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 22px; font-family: var(--px-font-mono); }
+.px-acc-devices { list-style: none; margin: 0 0 12px; padding: 0; }
+.px-acc-devices li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; }
+.px-acc-devices li + li { border-top: 1px solid var(--px-border); }
+.px-acc-devices li:first-child { padding-top: 0; }
+.px-acc-devices b { display: block; font-weight: 560; }
+.px-acc-devices small { color: var(--px-faint); font-size: 11.5px; }
 @media (max-width: 640px) {
   .px-set-row { flex-direction: column; gap: 8px; }
   .px-set-lbl { width: auto; }
