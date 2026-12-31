@@ -1,5 +1,5 @@
 /** PowerSync web SDK setup (wa-sqlite/OPFS, §12.3) — two-layer store (M8). */
-import { PowerSyncDatabase } from '@powersync/web';
+import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/web';
 import {
   clearReadCaches,
   CLIENT_TABLE_NAMES,
@@ -77,7 +77,9 @@ export async function dropDb(userId: string): Promise<void> {
 export async function connectDb(db: PowerSyncDatabase, onReject: (r: CommandRejection[]) => void): Promise<() => void> {
   const deviceId = getDeviceId();
   const connector = createConnector({ apiBaseUrl: config.apiBaseUrl, powersyncUrl: config.powersyncUrl, deviceId });
-  await db.connect(connector);
+  // said outright: PowerSync 2 streams over HTTP unless told, and the proxy (infra/nginx/web.conf)
+  // is set up for the WebSocket this app has always used
+  await db.connect(connector, { connectionMethod: SyncStreamConnectionMethod.WEB_SOCKET });
   // Uploads are the named command envelopes read from client_commands (not the
   // CRUD queue, which local-only writes never fill). Drive them from the pending
   // queue; on rejection the overlay has already rolled back, so just surface it.
