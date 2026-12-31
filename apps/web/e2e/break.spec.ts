@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
+import { registerFast } from './util/auth';
 import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
 
@@ -39,13 +40,7 @@ async function age(page: Page, ms: number): Promise<string> {
 }
 
 test('take a break from the clock-out review, get asked back, and it is logged', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Break User');
-  await page.getByTestId('email').fill(`e2e-break-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'break', { name: 'Break User' });
 
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID() };
   // The breaks below are aged into the past and then read from TODAY's day log, so

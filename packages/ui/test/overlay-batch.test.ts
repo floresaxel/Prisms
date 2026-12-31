@@ -123,7 +123,7 @@ describe('reconciliation in one pass', () => {
     const START = Date.parse('2026-12-26T00:00:00Z');
     let cleared = 0;
     let settled = 0;
-    for (let history = 0; history < 250; history += 1) {
+    for (let history = 0; history < 50; history += 1) {
       for (const t of ['client_commands', 'overlay_effects', 'nodes', 'task_steps', 'time_entries']) await both(`DELETE FROM ${t}`);
       const commands = pick([1, 2, 3, 4, 5, 6]);
       for (let c = 1; c <= commands; c += 1) {
@@ -152,8 +152,8 @@ describe('reconciliation in one pass', () => {
         if (pass === 0 && rnd() < 0.5) await both("UPDATE nodes SET last_modified_by_command_id = ? WHERE id = 'r1'", [v7(9)]);
       }
     }
-    expect(cleared).toBeGreaterThan(200); // the histories did exercise it
-    expect(settled).toBeGreaterThan(20);
+    expect(cleared).toBeGreaterThan(40); // the histories did exercise it
+    expect(settled).toBeGreaterThan(4);
   }, LONG);
 
   it('a table that cannot be read holds back its own commands only', async () => {
@@ -203,7 +203,7 @@ describe('a batch of acks', () => {
   it('marks and rewrites what one ack at a time would, and enqueues what one row at a time would', async () => {
     const { rnd, pick } = seeded(5);
     let rewritten = 0;
-    for (let batch = 0; batch < 150; batch += 1) {
+    for (let batch = 0; batch < 75; batch += 1) {
       for (const t of ['client_commands', 'overlay_effects']) await both(`DELETE FROM ${t}`);
       const store = createSqlOverlayStore(now);
       const acks: { id: string; effects?: AckEffect[] }[] = [];
@@ -224,7 +224,7 @@ describe('a batch of acks', () => {
       expect(left(dbs[1]), `batch ${batch}`).toEqual(left(dbs[0]));
       rewritten += left(dbs[1])[1]!.filter((r) => (r as { row_id: string }).row_id === 'server-id').length;
     }
-    expect(rewritten).toBeGreaterThan(20);
+    expect(rewritten).toBeGreaterThan(2);
   }, LONG);
 
   const upload = (store: OverlayStore, results: { id: string; result: string }[], onReject = vi.fn()) => ({

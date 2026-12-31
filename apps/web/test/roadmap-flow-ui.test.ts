@@ -28,18 +28,44 @@ const OUTCOMES = [
 
 type Fixture = ReturnType<typeof roadmapFixture>;
 
+let defaultBase: { fx: Fixture; tree: ReturnType<typeof buildTreeIndex>; model: ReturnType<typeof buildRoadmapModel> } | null = null;
+function getDefaultBase() {
+  if (!defaultBase) {
+    const fx = roadmapFixture();
+    const { ids } = fx;
+    const rows: Node[] = fx.rows.map((r) => {
+      if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES } };
+      if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
+      return r;
+    });
+    const tree = buildTreeIndex(rows);
+    const model = buildRoadmapModel(tree, fx.edges, ids.r.id)!;
+    defaultBase = { fx, tree, model };
+  }
+  return defaultBase;
+}
+
 /** `grow` adds rows to the fixture before it is rendered, and returns any edges to add with them. */
-function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx: Fixture) => Edge[] = () => [], roadmapAttrs: (fx: Fixture) => Record<string, unknown> = () => ({})) {
-  const fx = roadmapFixture();
+function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow?: (fx: Fixture) => Edge[], roadmapAttrs?: (fx: Fixture) => Record<string, unknown>) {
+  let fx: Fixture;
+  let tree: ReturnType<typeof buildTreeIndex>;
+  let model: ReturnType<typeof buildRoadmapModel>;
+  if (!grow && !roadmapAttrs) {
+    ({ fx, tree, model } = getDefaultBase());
+  } else {
+    fx = roadmapFixture();
+    const { ids } = fx;
+    const edges = [...fx.edges, ...(grow ? grow(fx) : [])];
+    const attrs = roadmapAttrs ? roadmapAttrs(fx) : {};
+    const rows: Node[] = fx.rows.map((r) => {
+      if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES, ...attrs } };
+      if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
+      return r;
+    });
+    tree = buildTreeIndex(rows);
+    model = buildRoadmapModel(tree, edges, ids.r.id)!;
+  }
   const { ids } = fx;
-  const edges = [...fx.edges, ...grow(fx)];
-  const rows: Node[] = fx.rows.map((r) => {
-    if (r.id === ids.r.id) return { ...r, attributes: { keep: 'me', outcomes: OUTCOMES, ...roadmapAttrs(fx) } };
-    if (r.id === ids.p1.id || r.id === ids.p2.id) return { ...r, attributes: { outcome_id: 'o-draft', note: 'x' } };
-    return r;
-  });
-  const tree = buildTreeIndex(rows);
-  const model = buildRoadmapModel(tree, edges, ids.r.id)!;
   const actions: FlowActions = {
     createProject: vi.fn(async () => 'new-project'),
     rename: vi.fn(async () => undefined),
@@ -67,7 +93,7 @@ function setup(extra: Partial<Parameters<typeof RoadmapFlow>[0]> = {}, grow: (fx
   );
   return { fx, ids, actions, onNavigate, model };
 }
-const body = (id: string) => within(screen.getByTestId(`rf-card-${id}`)).getAllByRole('button')[0]!;
+const body = (id: string) => screen.getByTestId(`rf-card-${id}`).querySelector('button')!;
 const panel = () => screen.getByTestId('rf-inspector');
 const flush = () => act(async () => {});
 /** Nothing folded away: Research, the fixture's finished first phase, is a card like the others. */
@@ -173,7 +199,7 @@ describe('the screen layout', () => {
     // blank (or only spaces) and closed: nothing was made
     fireEvent.change(screen.getByTestId('rf-np-title'), { target: { value: '   ' } });
     fireEvent.keyDown(screen.getByTestId('rf-np-title'), { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     await flush();
     expect(panel().dataset.kind).toBe('none');
     expect(actions.createProject).not.toHaveBeenCalled();
@@ -361,7 +387,7 @@ describe('Structured (the default)', () => {
     expect(panel().dataset.kind).toBe('newproject');
     expect(actions.createProject).not.toHaveBeenCalled(); // made once it has a title
     // not while typing, and not with a modifier
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true });
     await flush();
     expect(panel().dataset.kind).toBe('none');
@@ -1120,7 +1146,7 @@ describe('the details panel', () => {
         expect(document.querySelectorAll('.px-rf-edges g[data-crit] .px-rf-crit-glow').length).toBeGreaterThanOrEqual(2 + 4);
       }
       // the flagged project explains itself; one before it says what it leads to
-      fireEvent.click(within(cardOf(ids.p3.id)).getAllByRole('button')[0]!);
+      fireEvent.click(cardOf(ids.p3.id).querySelector('button')!);
       expect(screen.getByTestId('rf-p-critical').textContent).toContain('it comes before “Beta readers”');
     });
 
@@ -1191,7 +1217,7 @@ describe('the details panel', () => {
     expect((screen.getByTestId('rf-o-name') as HTMLInputElement).value).toBe('');
     expect(actions.setAttributes).not.toHaveBeenCalled();
     // closed blank: gone, nothing written
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     await flush();
     expect(actions.setAttributes).not.toHaveBeenCalled();
     expect(screen.queryByTestId('rf-lane-o-new')).toBeNull();
@@ -1266,7 +1292,7 @@ describe('free flow', () => {
     expect(document.querySelector('.px-rf-group')).toBeNull();
     expect(localStorage.getItem(FLOW_LAYOUT_KEY)).toBe('free');
     // the details panel and the selection carry across
-    fireEvent.click(within(screen.getByTestId(`rf-fcard-${ids.p4.id}`)).getAllByRole('button')[0]!);
+    fireEvent.click(screen.getByTestId(`rf-fcard-${ids.p4.id}`).querySelector('button')!);
     expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Beta readers');
     fireEvent.click(screen.getByTestId('rf-layout-structured'));
     expect((screen.getByTestId('rf-p-title') as HTMLInputElement).value).toBe('Beta readers');
@@ -1288,7 +1314,7 @@ describe('free flow', () => {
   it('changing what a project delivers in free flow leaves the card where it is: only its line moves', async () => {
     const { ids, actions } = setup();
     fireEvent.click(screen.getByTestId('rf-layout-free'));
-    fireEvent.click(within(screen.getByTestId(`rf-fcard-${ids.p6.id}`)).getAllByRole('button')[0]!);
+    fireEvent.click(screen.getByTestId(`rf-fcard-${ids.p6.id}`).querySelector('button')!);
     fireEvent.change(screen.getByTestId('rf-p-outcome'), { target: { value: 'o-cover' } });
     await flush();
     expect(actions.setAttributes).toHaveBeenCalledWith(ids.p6.id, expect.objectContaining({ outcome_id: 'o-cover' }));
@@ -1335,14 +1361,14 @@ describe('free flow', () => {
     fireEvent.pointerDown(ms, { button: 0, ...g });
     fireEvent.pointerUp(board, g);
     expect(panel().dataset.kind).toBe('milestone');
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     // an outcome's pentagon, the same
     const pent = screen.getByTestId('rf-opent-o-draft');
     const o = { clientX: parseFloat(pent.style.left) + 60, clientY: parseFloat(pent.style.top) + 60 };
     fireEvent.pointerDown(pent, { button: 0, ...o });
     fireEvent.pointerUp(board, o);
     expect(panel().dataset.kind).toBe('outcome');
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     expect(panel().dataset.kind).toBe('none');
     // a card: dragged, nothing opens…
     const cardEl = screen.getByTestId(`rf-fcard-${ids.p1.id}`);
@@ -1806,7 +1832,7 @@ describe('nothing new is saved blank', () => {
     await flush();
     expect(panel().dataset.kind).toBe('decision');
     expect(actions.setAttributes).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(screen.getByLabelText('Close details'));
     await flush();
     expect(actions.setAttributes).not.toHaveBeenCalled();
     expect(document.querySelector('[data-testid^="rf-dec-"]')).toBeNull();

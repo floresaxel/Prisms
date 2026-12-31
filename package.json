@@ -15,6 +15,7 @@
     "test:integration": "pnpm --filter @prisms/db --filter @prisms/server test",
     "test:e2e": "pnpm --filter @prisms/web e2e",
     "test:perf": "pnpm --filter @prisms/core test -- load.perf",
+    "test:perf:server": "pnpm --filter @prisms/server test:perf",
     "build": "turbo run build",
     "ci": "turbo run lint typecheck test"
   },

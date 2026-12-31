@@ -16,6 +16,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 test.beforeEach(({ page }) => openOnAllAvailable(page));
 
@@ -29,13 +30,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('M13 User');
-  await page.getByTestId('email').fill(`e2e-m13-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'm13', { name: 'M13 User', email: `e2e-m13-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 test('encrypted export downloads, re-imports with the passphrase, and restores', async ({ page }) => {

@@ -14,6 +14,8 @@
  */
 import { expect, test, type Locator } from '@playwright/test';
 
+import { registerFast } from './util/auth';
+
 /** Comfortably inside the page, far from the sidebar. */
 const AWAY = { x: 900, y: 400 };
 /** The middle of the rail's icons, and the strip between them and its border (`RAIL_EDGE_X` 40 to 52px). */
@@ -30,13 +32,7 @@ const EDGE_DELAY_MS = 1300;
 
 test('sidebar: collapses by unpinning, peeks on a resting pointer, and pins open', async ({ page }) => {
   const email = `e2e-sidebar-${Date.now()}@prisms.test`;
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Sidebar User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'sidebar', { name: 'Sidebar User', email });
 
   const sidebar = page.locator('.px-sidebar');
   const pin = page.getByTestId('sidebar-pin');

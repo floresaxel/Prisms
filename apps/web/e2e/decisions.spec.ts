@@ -12,6 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { openOnAllAvailable, pickList } from './util/myday';
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 test.beforeEach(({ page }) => openOnAllAvailable(page));
 
@@ -32,13 +33,7 @@ const day = (n: number): string => {
 };
 
 async function register(page: Page, tag: string) {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Decisions User');
-  await page.getByTestId('email').fill(`e2e-dec-${tag}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'decisions', { name: 'Decisions User', email: `e2e-dec-${tag}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** Portal (20h, due in four weeks), Exam (5h, due in ten days) and Garden (8h, undated). */

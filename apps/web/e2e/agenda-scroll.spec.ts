@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 /** Where the pointer is. */
@@ -34,13 +35,7 @@ const plus = (date: string, days: number) => {
 };
 
 test('agenda: the days, weeks and months scroll and settle on a whole page', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Agenda Scroll');
-  await page.getByTestId('email').fill(`e2e-agenda-scroll-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'agenda-scroll', { name: 'Agenda Scroll' });
   await goto(page, 'agenda');
 
   await page.getByTestId('view-week').click();
