@@ -105,7 +105,7 @@ export interface OnceCut extends OnceSizes {
 }
 
 /** From roomy to tight; the last two may use one more column than reads best. */
-const SIZES: readonly (OnceSizes & { squeeze: boolean })[] = [
+export const SIZES: readonly (OnceSizes & { squeeze: boolean })[] = [
   { row: 36, head: 42, gap: 14, type: 14, squeeze: false },
   { row: 33, head: 40, gap: 12, type: 13.5, squeeze: false },
   { row: 30, head: 38, gap: 12, type: 13.5, squeeze: false },
@@ -114,7 +114,7 @@ const SIZES: readonly (OnceSizes & { squeeze: boolean })[] = [
   { row: 25, head: 33, gap: 9, type: 12.5, squeeze: true },
 ];
 /** What it settles for when nothing fits: the page scrolls then. */
-const SCROLLING = 2;
+export const SCROLLING = 2;
 
 /** How many columns a sheet `width` px wide reads well with, and how many it can take. */
 export function columnsFor(width: number): { reads: number; most: number } {

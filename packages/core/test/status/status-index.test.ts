@@ -102,6 +102,18 @@ describe('StatusIndex — a synced row corrects an optimistic created_at', () =>
   });
 });
 
+describe('StatusIndex — when a task was last edited', () => {
+  it('takes updated_at from an update, and keeps it when an update omits it', () => {
+    const w = world(2);
+    const index = new StatusIndex(factRows(w), NOW, SETTINGS);
+    const id = w.tasks[0]!.id;
+    index.apply([{ table: 'nodes', op: 'update', row_id: id, fields: { title: 'renamed', updated_at: '2026-06-15 12:00:01.250000+00' } }]);
+    expect(index.freshView().tree.byId.get(id)?.updated_at).toBe('2026-06-15 12:00:01.250000+00');
+    index.apply([{ table: 'nodes', op: 'update', row_id: id, fields: { title: 'again' } }]);
+    expect(index.freshView().tree.byId.get(id)?.updated_at).toBe('2026-06-15 12:00:01.250000+00');
+  });
+});
+
 describe('StatusIndex — transitions + locality (instrumented)', () => {
   it('check_off makes the task done and unblocks its FS successor — touching only those two', () => {
     const w = world(10);
