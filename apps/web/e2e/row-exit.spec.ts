@@ -15,7 +15,10 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({

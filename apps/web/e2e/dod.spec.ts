@@ -14,7 +14,10 @@ import { randomUUID } from 'node:crypto';
 import { MAX_VISIONS } from '@prisms/core';
 import { expect, test } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({

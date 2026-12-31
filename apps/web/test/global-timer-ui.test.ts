@@ -7,7 +7,7 @@
  */
 import { createElement } from 'react';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const timer = (id: string, title: string, elapsedMs: number) => ({
@@ -25,7 +25,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
 vi.mock('../src/components/Timers', () => ({ useTimers: () => ({ clockOut: vi.fn(), activeBreak: null, resumeFromBreak: vi.fn() }) }));
 vi.mock('../src/components/TaskDetail', () => ({ useTaskDetail: () => ({ open: vi.fn() }) }));
 
-const { GlobalTimer } = await import('../src/components/GlobalTimer');
+const { GlobalTimer, PILL_EXIT_MS } = await import('../src/components/GlobalTimer');
 const { formatElapsed } = await import('../src/format');
 
 const H = 3_600_000;
@@ -51,5 +51,23 @@ describe('top-bar timer bubble with several tasks clocked in', () => {
     expect(pill().textContent).toContain('Review PR');
     expect(screen.getByTestId('timer-elapsed').textContent).toBe(formatElapsed(H));
     expect(screen.getByTestId('timer-more').textContent).toBe('+1');
+  });
+});
+
+describe('on My Day, which shows the timer itself', () => {
+  it('is not there, leaves as you arrive and is back on the next screen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      state.timers = [timer('old', 'Write report', H)];
+      const view = render(createElement(GlobalTimer, { away: true }));
+      expect(screen.queryByTestId('running-timer')).toBeNull();
+      view.rerender(createElement(GlobalTimer, { away: false }));
+      expect(pill().textContent).toContain('Write report');
+      view.rerender(createElement(GlobalTimer, { away: true }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(PILL_EXIT_MS + 200)));
+      expect(screen.queryByTestId('running-timer')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

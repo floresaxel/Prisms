@@ -2,8 +2,8 @@
  * The "Clock in" tick beside the capture bars' Capture button (CaptureClockIn.tsx):
  *   - greyed out while Unassigned is picked (an Unassigned capture can't be clocked into);
  *   - with a project picked and the tick on, the captured task is clocked into at once;
- *   - the tick is remembered on this device and shared by Tasks and My Day; a second
- *     capture while a timer runs asks switch-or-split, like any other clock-in.
+ *   - My Day has Add and start instead; pressed while a timer runs, it asks
+ *     switch-or-split, like any other clock-in.
  *
  * Requires the live stack (see playwright.config.ts).
  */
@@ -11,7 +11,10 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -64,19 +67,19 @@ test('the capture bar can clock into the task it just captured', async ({ page }
   await page.getByTestId('activity-add').click();
   await expect(page.getByTestId(`project-group-${ids.p}`)).toContainText('Write the press release');
 
-  // My Day shows its timer running — and the tick is still on there
+  // My Day shows its timer running
   await goto(page, 'myday');
   await expect(page.getByTestId('run-banner')).toContainText('Write the press release', { timeout: 30_000 });
+  await page.getByTestId('myday-capture-title').fill('Book the venue');
+  await expect(page.getByTestId('myday-capture-start')).toBeDisabled();
   await page.getByTestId('myday-capture-project').click();
   await page.getByTestId(`myday-capture-project-opt-${ids.p}`).click();
-  await expect(page.getByTestId('myday-capture-clockin')).toBeChecked();
 
-  // a second capture while one runs asks switch-or-split, like any clock-in
-  await page.getByTestId('myday-capture-title').fill('Book the venue');
-  await page.getByTestId('myday-capture-add').click();
+  // a second one while the first runs asks switch-or-split, like any clock-in
+  await page.getByTestId('myday-capture-start').click();
   await expect(page.getByTestId('clockin-dialog')).toBeVisible();
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2, { timeout: 30_000 });
-  await expect(page.getByTestId('run-stack')).toContainText('Book the venue');
+  await expect(page.getByTestId('day-now')).toContainText('Book the venue');
   await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/capture-clock-in.png` : 'test-results/capture-clock-in.png' });
 });

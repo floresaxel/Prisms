@@ -10,7 +10,10 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable, pickList } from './util/myday';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -135,8 +138,7 @@ test('the priority lists follow the order in use, not the one being tried out', 
   await expect(page.getByTestId('dp-since')).toContainText('moved since');
 
   await goto(page, 'myday');
-  await page.getByTestId('myday-list-pick').click();
-  await page.getByTestId('myday-list-pick-opt-priority').click();
+  await pickList(page, 'priority');
   const list = page.locator('[data-testid^="myday-row-"]');
   await expect(list).toHaveCount(3);
   await expect(list.nth(0)).toContainText('Plant the garden');
