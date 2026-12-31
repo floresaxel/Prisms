@@ -148,6 +148,13 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await page.keyboard.press('ArrowUp');
   await expect.poll(firstHour).toBe(2);
   await expect(head).toHaveAttribute('data-date', plus(start, 7));
+  // moved by something else and a key pressed at once, before the glass has heard of the move: every press counts
+  await page.waitForTimeout(400);
+  await hours.evaluate((e) => {
+    e.scrollTop = 0;
+    for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  });
+  await expect.poll(firstHour).toBe(3);
   // …but in the day's note the arrows move the caret
   const note = page.getByTestId('agenda-side').locator('[contenteditable="true"]').first();
   await note.click();

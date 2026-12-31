@@ -1073,12 +1073,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     // 1. where the list is this frame. Moved by someone else since the last one
     // (a row it is kept level with) and the `scroll` event not in yet: take that
     // as where it is — else this frame would put the old place back.
-    if (!press?.live && Math.abs(list.scrollTop - mine) >= 0.5) {
-      mine = list.scrollTop;
-      s.pos = s.target = mine;
-      s.vel = 0;
-      stale.top = stale.bot = true;
-    }
+    catchUp();
     if (press?.live) moving = true;
     else moving = stepScroll(s, dt, max) || moving;
     const y = Math.round(s.pos * dpr) / dpr; // on whole device pixels: no shimmer in the text
@@ -1182,6 +1177,14 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   };
   const kick = () => {
     if (on && !raf) raf = requestAnimationFrame(frame);
+  };
+  /** Moved by someone else, and the `scroll` event not in yet: that is where the list is now. */
+  const catchUp = () => {
+    if (press?.live || Math.abs(list.scrollTop - mine) < 0.5) return;
+    mine = list.scrollTop;
+    s.pos = s.target = mine;
+    s.vel = 0;
+    stale.top = stale.bot = true;
   };
   const touched = () => {
     stale.top = stale.bot = true;
@@ -1389,6 +1392,7 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
     if (!on || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     const d = wheelDeltaPx(e, list);
     if (d === 0) return;
+    catchUp(); // else this goes on from where the list was, and the next frame takes it back
     const max = effMax();
     // nothing to scroll, or already at that end: the page scrolls on natively
     if (max <= 0 || (d < 0 && s.target <= 0.5) || (d > 0 && s.target >= max - 0.5)) {
