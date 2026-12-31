@@ -27,7 +27,7 @@
  * The capture bar finds tasks too (components/TaskFind.tsx), but only once its switch
  * (components/FindSwitch.tsx) is on: it then searches every task, open or closed, with
  * the capture controls dimmed. Switching it off goes back to capturing (as do Escape
- * and a click elsewhere).
+ * and a click elsewhere, another window included). The words typed stay in the bar either way.
  * The bar can preselect a project: captures then land straight in it as tasks (not in
  * Unassigned), and the choice holds until you leave this screen.
  *
@@ -181,24 +181,23 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
     setCaptureTo(aim.projectId ?? '');
     captureInput.current?.focus({ preventScroll: true });
   }, [aim]);
-  // The same field finds tasks (TaskFind). `finding`: it holds a search, not a title; the
-  // title typed so far waits in `title` and is back when the search closes. Only the
-  // switch starts a search: typing always captures.
+  // The same field finds tasks (TaskFind). `finding`: its words are searched for, not
+  // captured. There is one text, `title`, so switching either way keeps what was typed.
+  // Only the switch starts a search: typing always captures.
   const [finding, setFinding] = useState(false);
-  const [query, setQuery] = useState('');
+  // whether Capture was out when the search began: it stays so, or the bar would change length as you search
+  const [goHeld, setGoHeld] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const findKeys = useRef<TaskFindKeys | null>(null);
   const findId = useId();
   const [picked, setPicked] = useState<string | undefined>(undefined); // the picked result's element id
-  const held = useHeld(finding ? query : null, FIND_OUT_MS);
+  const held = useHeld(finding ? title : null, FIND_OUT_MS);
   const startFind = () => {
+    setGoHeld(goReady);
     setFinding(true);
     captureInput.current?.focus({ preventScroll: true });
   };
-  const leaveFind = () => {
-    setFinding(false);
-    setQuery('');
-  };
+  const leaveFind = () => setFinding(false);
   const stopFind = () => {
     leaveFind();
     captureInput.current?.focus({ preventScroll: true });
@@ -221,8 +220,17 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
       if (t && (inBar || t.closest(IN_DIALOG))) return;
       leaveFind();
     };
+    // Out of the window altogether (another app, the address bar): no press is seen here, only
+    // the window's blur. With a card open over the search the bar isn't in use, so it stays.
+    const onAway = () => {
+      if (document.activeElement === captureInput.current) leaveFind();
+    };
     document.addEventListener('mousedown', onDown, true);
-    return () => document.removeEventListener('mousedown', onDown, true);
+    window.addEventListener('blur', onAway);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('blur', onAway);
+    };
   }, [finding]);
   // typing anywhere on Tasks goes into the capture bar, unless another field has focus
   useTypeToCapture(captureInput);
@@ -276,7 +284,8 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   }
 
   const ringShown = !finding && titleRingShown(title);
-  const goShown = title.trim() !== '' || captureTarget !== null;
+  const goReady = title.trim() !== '' || captureTarget !== null;
+  const goShown = finding ? goHeld : goReady;
   return (
     <div
       ref={wrap}
@@ -303,8 +312,8 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
           autoComplete="off"
           placeholder={finding ? tr('Search all tasks by title') : tr('Capture task')}
           aria-invalid={(!finding && overLimit) || undefined}
-          value={finding ? query : title}
-          onChange={(e) => (finding ? setQuery : setTitle)(e.target.value)}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
           onKeyDown={onFindKey}
         />
         {!finding && <TitleLimitRing text={title} testId="activity-title-limit" />}
@@ -348,7 +357,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
             onCompleteCapture(capture);
           }}
           onCaptureInstead={() => {
-            setTitle(query.trim());
+            setTitle(title.trim());
             stopFind();
           }}
         />
