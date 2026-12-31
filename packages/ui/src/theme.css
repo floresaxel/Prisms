@@ -6229,6 +6229,8 @@ button.px-tl-gb { cursor: pointer; } button.px-tl-gb:hover { background: rgba(14
 .px-tl-fold[data-folded] { grid-template-rows: 0fr; }
 .px-tl-fold[data-folded] > div { min-height: 0; overflow: hidden; visibility: hidden; }
 .px-tl-rows { margin: 0; padding: 0; list-style: none; }
+/* gliding open or shut on "N more" (rowsReveal.ts): cut at its foot, not at its sides */
+.px-tl-rows.px-tl-rows--moving { margin: 0 -12px; padding: 0 12px; overflow: clip; }
 .px-tl-more { height: 28px; margin: 7px 0 0 27px; padding: 0 9px; border: 0; border-radius: 8px; background: var(--tl-ink-1); color: var(--px-text); font: inherit; font-size: 13px; font-weight: 520; cursor: pointer; transition: background-color .12s; }
 .px-tl-more:hover { background: var(--tl-ink-2); }
 .px-tl-more:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 0; }
