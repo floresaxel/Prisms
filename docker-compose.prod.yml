@@ -58,7 +58,7 @@ services:
       dockerfile: apps/server/Dockerfile
     image: prisms-prod-api
     restart: 'no'
-    command: ['pnpm', '--filter', '@prisms/db', 'db:migrate']
+    command: ['sh', '-c', 'cd packages/db && exec node --import tsx src/cli/db-migrate.ts']
     mem_limit: 512m
     pids_limit: 100
     depends_on:

@@ -4,7 +4,7 @@
  * PRISMS_DISABLE_SIGNUP=1 was in the file, and registration was open. (Reads the files;
  * no Docker needed.)
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error a plain script, no types
 import { newSince, sortAdvisories } from '../../../scripts/audit-deps.mjs';
+// @ts-expect-error a plain script, no types
+import { broughtIn, findingsOf } from '../../../scripts/audit-images.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n');
@@ -266,5 +268,40 @@ describe('the audit gate (scripts/audit-deps.mjs)', () => {
     expect(sort(ok).accepted).toHaveLength(1);
     expect(sort(ok).failing).toHaveLength(1);
     expect(sort(ok, '2027-02-01').failing).toHaveLength(2);
+  });
+});
+
+describe('the images', () => {
+  const server = read('apps/server/Dockerfile').replace(/^#.*$/gm, '');
+
+  it('the server image gets every manifest and patch its lockfile names', () => {
+    const workspaces = ['apps', 'packages'].flatMap((d) => readdirSync(path.join(root, d)).map((n) => `${d}/${n}`)).filter((d) => existsSync(path.join(root, d, 'package.json')));
+    expect(workspaces.length).toBeGreaterThan(6);
+    for (const w of workspaces) expect(server, w).toMatch(new RegExp(`^COPY ${w}(/package\\.json)? ${w}/?$`, 'm'));
+    // the patches are read by the first thing pnpm does
+    expect(server).toMatch(/^COPY patches patches$/m);
+    expect(server.indexOf('COPY patches')).toBeLessThan(server.indexOf('RUN pnpm fetch'));
+  });
+
+  it('the server image ships what the server runs on, and nothing that builds or installs', () => {
+    expect(server).toMatch(/rm -rf node_modules && pnpm install --prod --frozen-lockfile/);
+    const runtime = server.split(' AS runtime')[1]!;
+    expect(runtime).not.toMatch(/\b(pnpm|npx|npm install)\b(?!\s*\/)/m);
+    expect(service('migrate')).not.toContain('pnpm');
+    // both are started with it, so a production install has to bring it
+    for (const file of ['apps/server/package.json', 'packages/db/package.json']) expect(JSON.parse(read(file)).dependencies, file).toHaveProperty('tsx');
+  });
+
+  it('are built and scanned for a pull request too, which is stopped for what it brings in', () => {
+    const images = workflows.find(([file]) => file === 'security.yml')![1].split('\n  images:\n')[1]!;
+    expect(images.split('steps:')[0]).not.toMatch(/\bif:/);
+    expect(images).toMatch(/if: github\.event_name == 'pull_request'\n\s+run: node scripts\/audit-images\.mjs found\.json before\.json/);
+
+    const report = { Results: [{ Target: 'os', Vulnerabilities: [{ VulnerabilityID: 'CVE-1', PkgName: 'a', Severity: 'HIGH' }, { VulnerabilityID: 'CVE-1', PkgName: 'b', Severity: 'HIGH' }] }, { Target: '/app/k', Secrets: [{ RuleID: 'key', Severity: 'CRITICAL' }] }, { Target: 'd', Misconfigurations: [{ ID: 'M', Status: 'PASS' }] }, {}] };
+    const found = findingsOf(report) as { id: string; where: string }[];
+    expect(found.map((f) => `${f.id} ${f.where}`)).toEqual(['CVE-1 a', 'CVE-1 b', 'key /app/k']);
+    expect(broughtIn(found, found.slice(0, 1))).toEqual(found.slice(1));
+    expect(broughtIn(found, found)).toEqual([]);
+    expect(findingsOf({})).toEqual([]);
   });
 });
