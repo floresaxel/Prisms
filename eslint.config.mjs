@@ -54,6 +54,7 @@ export default tseslint.config(
       '**/src-tauri/target/**',
       '**/test-results/**',
       '**/playwright-report/**',
+      '**/.wrangler/**',
     ],
   },
   js.configs.recommended,
@@ -82,6 +83,7 @@ export default tseslint.config(
         { type: 'web', pattern: 'apps/web' },
         { type: 'mobile', pattern: 'apps/mobile' },
         { type: 'desktop', pattern: 'apps/desktop' },
+        { type: 'waitlist', pattern: 'apps/waitlist' },
       ],
       'import/resolver': {
         // One project, not every package's: with a list the resolver looks for
@@ -119,6 +121,10 @@ export default tseslint.config(
             {
               from: { type: 'desktop' },
               allow: { to: { type: ['desktop', 'core', 'ui'] } },
+            },
+            {
+              from: { type: 'waitlist' },
+              allow: { to: { type: ['waitlist'] } },
             },
           ],
         },

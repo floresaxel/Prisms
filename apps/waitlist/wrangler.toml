@@ -1,0 +1,22 @@
+name = "prisms-waitlist"
+compatibility_date = "2025-05-01"
+pages_build_output_dir = "./dist"
+
+[vars]
+PUBLIC_SITE_URL = "https://prisms.app"
+RESEND_FROM_EMAIL = "Prisms <hello@mail.prisms.app>"
+FOUNDING_CAP = "500"
+REFERRAL_GOAL = "3"
+
+# Optional KV namespace for distributed edge rate limiting:
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "<your-kv-namespace-id>"
+
+# Configure secrets in Cloudflare Pages dashboard or `wrangler pages secret put`:
+# - DATABASE_URL
+# - RESEND_API_KEY
+# - RESEND_WEBHOOK_SECRET
+# - RESEND_AUDIENCE_ID (optional)
+# - TURNSTILE_SECRET_KEY
+# - PUBLIC_APP_CLAIM_URL (e.g. https://app.prisms.app/claim)
