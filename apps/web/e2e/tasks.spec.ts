@@ -91,7 +91,7 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   await expect(page.getByTestId('inbox-complete-promote')).toHaveCount(0);
   await target.click();
   // the list is as wide as its field, the projects are rows in it, and "New project" stays at its foot
-  const list = page.locator('.px-ppick-pop--rows');
+  const list = page.locator('.px-ppick-pop');
   await expect(list.getByRole('option')).toHaveText(['Launch', 'Offsite']);
   await expect(list.getByTestId('inbox-complete-target-new-open')).toBeInViewport({ ratio: 1 });
   await expect.poll(async () => Math.round((await list.boundingBox())!.width)).toBe(Math.round((await target.boundingBox())!.width));
@@ -160,38 +160,30 @@ test('the capture bar counts down to the title limit and greys out Capture past 
   await expect(add).toBeEnabled();
 });
 
-test('the capture bars list projects last clocked into first, on Tasks and My Day', async ({ page }) => {
+test('the capture bars list projects under their vision, last worked on first, on Tasks and My Day', async ({ page }) => {
   await register(page, 'recentprojects');
   const ids = { v: randomUUID(), r: randomUUID(), a: randomUUID(), b: randomUUID(), c: randomUUID(), tb: randomUUID(), tc: randomUUID() };
-  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-  const [e1, e2] = [randomUUID(), randomUUID()];
-  const seed = await page.request.post('/sync/upload', {
-    data: {
-      device_id: 'e2e-seed',
-      commands: [
-        cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
-        cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
-        cmd('node.create', { id: ids.a, node_type: 'project', title: 'Alpha', sort_order: 'a0', parent_id: ids.r }),
-        cmd('node.create', { id: ids.b, node_type: 'project', title: 'Bravo', sort_order: 'a1', parent_id: ids.r }),
-        cmd('node.create', { id: ids.c, node_type: 'project', title: 'Charlie', sort_order: 'a2', parent_id: ids.r }),
-        cmd('node.create', { id: ids.tb, node_type: 'task', title: 'Bravo work', sort_order: 'a0', parent_id: ids.b }),
-        cmd('node.create', { id: ids.tc, node_type: 'task', title: 'Charlie work', sort_order: 'a0', parent_id: ids.c }),
-        // Bravo two hours ago, Charlie an hour ago: Charlie is the last clocked into
-        cmd('timer.clock_in', { entry_id: e1, task_id: ids.tb, started_at: ago(120) }),
-        cmd('timer.clock_out', { entry_id: e1, ended_at: ago(90) }),
-        cmd('timer.clock_in', { entry_id: e2, task_id: ids.tc, started_at: ago(60) }),
-        cmd('timer.clock_out', { entry_id: e2, ended_at: ago(30) }),
-      ],
-    },
-  });
-  expect(seed.ok()).toBeTruthy();
-
+  const seed = async (commands: ReturnType<typeof cmd>[]) => {
+    const sent = await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands } });
+    expect(sent.ok()).toBeTruthy();
+  };
+  await seed([
+    cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Work', sort_order: 'a0' }),
+    cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+    cmd('node.create', { id: ids.a, node_type: 'project', title: 'Alpha', sort_order: 'a0', parent_id: ids.r }),
+    cmd('node.create', { id: ids.b, node_type: 'project', title: 'Bravo', sort_order: 'a1', parent_id: ids.r }),
+    cmd('node.create', { id: ids.c, node_type: 'project', title: 'Charlie', sort_order: 'a2', parent_id: ids.r }),
+  ]);
+  // Charlie got its task after Bravo; nothing ever happened in Alpha (clock-ins: recent-projects.test.ts)
+  await seed([cmd('node.create', { id: ids.tb, node_type: 'task', title: 'Bravo work', sort_order: 'a0', parent_id: ids.b })]);
+  await seed([cmd('node.create', { id: ids.tc, node_type: 'task', title: 'Charlie work', sort_order: 'a0', parent_id: ids.c })]);
   const order = ['Charlie', 'Bravo', 'Alpha'];
   for (const [screen, testId] of [['tasks', 'capture-project'], ['myday', 'myday-capture-project']] as const) {
     await goto(page, screen);
     await page.getByTestId(testId).click();
     const opts = page.locator(`[data-testid^="${testId}-opt-"]:not([data-testid$="-opt-none"])`);
     await expect(opts).toHaveText(order, { timeout: 30_000 });
+    await expect(page.locator('.px-ppick-pop').getByRole('group', { name: 'Work' }).getByRole('option')).toHaveCount(3);
     await page.keyboard.press('Escape');
   }
 });
@@ -213,13 +205,12 @@ test('the capture bar can preselect a project; it sticks until you leave Tasks',
 
   await goto(page, 'tasks');
   const pick = page.getByTestId('capture-project');
-  // the capture picker is a bubble picker: open it and click a choice
   const choose = async (id: string) => {
     await pick.click();
     await page.getByTestId(`capture-project-opt-${id === '' ? 'none' : id}`).click();
   };
   await expect(pick).toHaveAttribute('data-value', ''); // Inbox by default
-  await expect(pick).toContainText('Unassigned — assign later');
+  await expect(pick).toHaveText('Unassigned');
   await pick.click();
   await expect(page.getByTestId(`capture-project-opt-${ids.p}`)).toBeVisible({ timeout: 30_000 });
   await page.getByTestId(`capture-project-opt-${ids.p}`).click();
@@ -399,8 +390,7 @@ test('capture → promote lands the task under its project group; the Inbox grou
   await expect(picker).toBeEnabled({ timeout: 30_000 });
   await expect(picker).toContainText('Assign project');
   await picker.click();
-  // (the picker's own bubbles — the capture bar's project <select> has a "Launch" option too)
-  await page.locator('.px-ppick-opt', { hasText: 'Launch' }).click();
+  await page.locator('.px-ppick-pop').getByRole('option', { name: 'Launch' }).click();
 
   // it leaves the Inbox group and now lives under the "Launch" project group
   await expect(page.getByTestId('inbox')).not.toContainText('Sharpen the gouges');

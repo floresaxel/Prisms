@@ -4468,18 +4468,19 @@ button.px-hb-hk:disabled { cursor: default; }
 .px-t-hasnote .px-ic { width: 14px; height: 14px; }
 .px-trow--inbox .px-promote select { flex: 1 1 0; width: 100%; max-width: none; min-width: 0; text-overflow: ellipsis; }
 .px-trow--inbox .px-promote .px-btn { flex: none; }
-/* Inbox project picker: projects are bubbles styled like the Journal tags (blue pill, no #) */
+/* The project picker (ProjectPicker). Closed in a row, its project is a bubble styled like the Journal tags (blue pill, no #). */
 .px-ppick { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: var(--px-faint); cursor: pointer; font: inherit; text-align: left; }
-.px-ppick:focus-visible, .px-ppick-opt:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 2px; border-radius: 999px; }
+.px-ppick:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 2px; border-radius: 999px; }
 .px-ppick:disabled { cursor: default; opacity: .7; }
 .px-ppick .px-ic { width: 12px; height: 12px; flex: none; }
-.px-ppick-tag, .px-ppick-opt { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: 11.5px; font-weight: 560; color: var(--px-blue-deep); background: var(--px-blue-bg); border-radius: 999px; padding: 2px 9px; }
+.px-ppick-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: 11.5px; font-weight: 560; color: var(--px-blue-deep); background: var(--px-blue-bg); border-radius: 999px; padding: 2px 9px; }
 .px-ppick-empty { padding: 2px 0; font-size: 12px; color: var(--px-faint); }
 .px-ppick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ppick-kind { font-weight: 500; opacity: .7; }
-/* the popover is the card (border, shadow, and with .px-rows--scroll the blur strips);
-   .px-ppick-list inside it scrolls with no scroll bar, its ends fading (ProjectPicker's PopCard).
-   Grows away from the trigger (downward when below, upward when flipped above) and shrinks back
+.px-ppick > .px-vmark { width: 13px; height: auto; }
+.px-vmark--none { fill: none; stroke: var(--px-faint); stroke-width: 1.3; stroke-dasharray: 2.2 1.8; }
+/* the popover: a search field, the projects under their visions (the app dropdown's own rows,
+   .px-sel-*), "+ New project". Only the rows scroll. Grows away from the trigger (downward when below, upward when flipped above) and shrinks back
    on close (POP_EXIT_MS = 140 in ProjectPicker.tsx). */
 @keyframes px-ppick-in {
   from { opacity: 0; transform: translateY(var(--px-ppick-dy, -4px)) scale(0.92, 0.82); }
@@ -4490,8 +4491,8 @@ button.px-hb-hk:disabled { cursor: default; }
   to { opacity: 0; transform: translateY(var(--px-ppick-dy, -4px)) scale(0.92, 0.82); }
 }
 .px-ppick-pop {
-  position: fixed; z-index: 60; display: flex; flex-direction: column; max-height: 260px; overflow: hidden;
-  background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 10px; box-shadow: var(--px-shadow-pop);
+  position: fixed; z-index: 60; display: flex; flex-direction: column; max-height: 360px; overflow: hidden;
+  background: var(--px-surface); border: 1px solid var(--px-border); border-radius: 12px; box-shadow: var(--px-shadow-pop);
   --px-ppick-dy: -4px;
   transform-origin: top right;
   animation: px-ppick-in 150ms cubic-bezier(0.2, 0, 0, 1);
@@ -4503,10 +4504,6 @@ button.px-hb-hk:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .px-ppick-pop, .px-ppick-pop--out { animation: none; }
 }
-.px-ppick-list { flex: 0 1 auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; overscroll-behavior: contain; padding: 8px; }
-.px-ppick-opt { border: 0; cursor: pointer; font-family: inherit; opacity: .75; }
-.px-ppick-opt:hover { opacity: 1; }
-.px-ppick-opt--on { opacity: 1; box-shadow: inset 0 0 0 1.5px var(--px-blue); }
 /* field variant (capture bar, complete-capture dialog): boxed like a text input */
 .px-ppick--field { min-height: 34px; padding: 4px 10px; border: 1px solid var(--px-border); border-radius: 8px; background: var(--px-surface); }
 .px-ppick--field:hover:not(:disabled) { border-color: var(--px-border-2); }
@@ -4515,55 +4512,60 @@ button.px-hb-hk:disabled { cursor: default; }
 .px-ppick--field .px-ppick-empty { font-size: 13px; }
 .px-promote--field { display: flex; align-items: stretch; }
 .px-td-v .px-ppick--field { flex: 1 1 200px; }
-/* the plain "clear" choice (e.g. Inbox — assign later): grey text on its own line, no bubble */
-.px-ppick-none { flex: 1 1 100%; padding: 3px 4px; border: 0; border-radius: 6px; background: none; color: var(--px-faint); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.px-ppick-none:hover, .px-ppick-none--on { color: var(--px-text-dim); background: var(--px-surface-2); }
-.px-ppick-none:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
-/* "+ New project" row and its name form, inside the picker popover */
-.px-ppick-add { flex: 1 1 100%; display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; padding: 5px 4px 2px; border: 0; border-top: 1px solid var(--px-border); border-radius: 0; background: none; color: var(--px-text-dim); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.px-ppick-add .px-ic { width: 12px; height: 12px; }
-.px-ppick-add:hover { color: var(--px-blue-deep); }
-.px-ppick-add:focus-visible { outline: 2px solid var(--px-blue); outline-offset: 1px; }
-.px-ppick-new { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.px-ppick-new-in { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--px-border); border-radius: 8px; background: var(--px-surface); color: var(--px-text); min-width: 0; }
-.px-ppick-new-in:focus { outline: none; border-color: var(--px-blue); box-shadow: 0 0 0 3px var(--px-blue-bg); }
-.px-ppick-new-rm { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.px-ppick-new-lbl { font-size: 11px; color: var(--px-faint); margin-right: 2px; }
-.px-ppick-new-act { display: flex; justify-content: flex-end; gap: 6px; }
-/* the picker's list as rows (ProjectPicker `groups`, the complete-capture dialog): a search
-   field, the projects under their visions (the app dropdown's own rows, .px-sel-*), "+ New
-   project". Only the rows scroll; the popover is as wide as its field. */
-.px-ppick--rows { min-height: 40px; gap: 10px; padding: 0 12px; border-radius: 9px; }
-.px-ppick--rows:focus-visible, .px-ppick--rows[aria-expanded="true"] { border-radius: 9px; }
-.px-ppick--rows > .px-ic { width: 14px; height: 14px; transition: transform .2s ease; }
-.px-ppick--rows[aria-expanded="true"] > .px-ic { transform: rotate(180deg); }
-.px-ppick--rows .px-rsel-name { color: var(--px-text); }
-.px-ppick-pop--rows { max-height: 336px; border-radius: 12px; }
+/* a field that names the vision too (the complete-capture dialog) */
+.px-ppick--wide { min-height: 40px; gap: 10px; padding: 0 12px; border-radius: 9px; }
+.px-ppick--wide:focus-visible, .px-ppick--wide[aria-expanded="true"] { border-radius: 9px; }
+.px-ppick--field > .px-ic { transition: transform .2s ease; }
+.px-ppick--field[aria-expanded="true"] > .px-ic { transform: rotate(180deg); }
+.px-ppick--wide > .px-ic { width: 14px; height: 14px; }
+.px-ppick--field .px-rsel-name { color: var(--px-text); }
+.px-ppick--field:not(.px-ppick--wide) .px-rsel-name { font-size: 13px; font-weight: 520; }
 .px-ppl-find { flex: none; display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--px-border); color: var(--px-faint); cursor: text; }
 .px-ppl-find .px-ic { flex: none; width: 14px; height: 14px; }
 .px-ppl-find input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; font: inherit; font-size: 13.5px; color: var(--px-text); }
 .px-ppl-find input::placeholder { color: var(--px-faint); opacity: 1; }
-.px-ppl-scroll { flex: 0 1 auto; min-height: 0; }
+/* No white over the rows that slip away: they blur, under their vision's name at the top and
+   into the foot at the bottom. The blur eases to nothing inward (its strip is masked), so there
+   is no edge to see. The list has a ground of its own: a mask makes it a world apart to the
+   blur, and blurred letters on nothing would let the sharp ones show through. Unprefixed `backdrop-filter` only, as at .px-scrim. */
+.px-ppl-scroll { position: relative; flex: 0 1 auto; min-height: 0; --px-edge-len: 28px; }
+.px-ppl-scroll > .px-td-fade-in { background: var(--px-surface); mask-image: linear-gradient(to top, rgba(0, 0, 0, calc(1 - .6 * var(--px-edge-bot))) 0, #000 var(--px-edge-len)); }
+.px-ppl-scroll::after { content: ''; --px-edge-bot: inherit; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; pointer-events: none; backdrop-filter: blur(calc(6px * var(--px-edge-bot))); mask-image: linear-gradient(to top, #000, transparent); }
+.px-ppl-scroll[data-fade='off']::after { display: none; }
 .px-ppl-rows { padding: 6px; outline: none; }
-.px-ppl-rows .px-sel-group + .px-sel-group { margin-top: 6px; padding-top: 0; border-top: 0; }
-.px-ppl-rows .px-sel-opt { min-height: 32px; }
-.px-ppl-rows .px-ppl-child { padding-left: 22px; }
-.px-ppl-rows .px-sel-opt--in.px-ppl-child { padding-left: 42px; }
+.px-ppl-rows .px-sel-group + .px-sel-group { margin-top: 2px; padding-top: 0; border-top: 0; }
+.px-ppl-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 9px; height: 34px; margin: 0 -6px; padding: 0 10px 0 16px; font-size: 12.5px; font-weight: 640; color: var(--px-text); }
+.px-ppl-head::before { content: ''; position: absolute; z-index: -1; inset: 0 0 -8px; pointer-events: none; backdrop-filter: blur(12px); mask-image: linear-gradient(#000 80%, transparent); }
+.px-ppl-head:has(+ .px-sel-opt--lit)::before { bottom: 0; } /* the lit row under it keeps its top edge */
+.px-ppl-head > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.px-ppl-head, .px-ppl-rows .px-sel-opt) > .px-vmark { width: 13px; height: auto; }
+.px-ppl-plus { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--px-text-dim); cursor: pointer; opacity: .6; transition: opacity .12s ease, background-color .12s ease; }
+.px-ppl-plus:hover { opacity: 1; background: var(--px-surface-2); color: var(--px-ink); }
+.px-ppl-plus .px-ic { width: 13px; height: 13px; }
+/* a vision over its roadmaps in the form: a label, not something to pick */
+.px-ppl-head--still { position: static; font-weight: 520; color: var(--px-text-dim); }
+.px-ppl-head--still::before { content: none; }
+.px-ppl-rows .px-sel-opt { min-height: 32px; gap: 9px; }
+.px-ppl-rows .px-sel-opt--in { padding-left: 32px; }
+.px-ppl-rows .px-sel-opt--in.px-ppl-child { padding-left: 46px; }
+@media (prefers-reduced-transparency: reduce) { .px-ppl-head::before { background: var(--px-surface); } }
 .px-ppl-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--px-faint); }
 .px-ppl-none { margin: 0; padding: 9px 10px; font-size: 13px; color: var(--px-text-dim); overflow-wrap: anywhere; }
 .px-ppl-new { flex: none; display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 14px; border: 0; border-top: 1px solid var(--px-border); background: none; color: var(--px-text-dim); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
 .px-ppl-new > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ppl-new .px-ic { flex: none; width: 14px; height: 14px; }
 .px-ppl-new:hover, .px-ppl-new:focus-visible { outline: none; background: var(--px-surface-2); color: var(--px-ink); }
-.px-ppick-pop--rows .px-ppick-new { padding: 12px; gap: 10px; }
-.px-ppick-pop--rows .px-ppick-new-rm { flex-direction: column; align-items: stretch; gap: 1px; }
-.px-ppick-pop--rows .px-ppick-new-lbl { margin: 0; padding: 2px 10px 4px; font-size: 12px; }
-.px-ppick-pop--rows .px-ppick-opt { min-height: 32px; padding: 0 10px; border-radius: 7px; background: none; box-shadow: none; opacity: 1; font-size: 13.5px; font-weight: 400; color: var(--px-text); }
-.px-ppick-pop--rows .px-ppick-opt:hover { background: var(--px-surface-2); }
-.px-ppick-pop--rows .px-ppick-opt--on { font-weight: 600; color: var(--px-ink); }
-.px-ppick-pop--rows .px-ppick-opt .px-ic { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--px-accent); }
-.px-ppick-pop--rows .px-ppick-opt:focus-visible { outline-offset: -2px; border-radius: 7px; }
-@media (prefers-reduced-motion: reduce) { .px-ppick--rows > .px-ic { transition: none; } }
+/* the "New project" form in the list's place: a name, where it goes, Back and Create */
+.px-ppn { flex: 0 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.px-ppn-name { flex: none; height: 46px; padding: 0 14px; border: 0; outline: none; background: none; font: 500 16px/1.2 var(--px-font-display); color: var(--px-text); }
+.px-ppn-name::placeholder { color: var(--px-faint); opacity: 1; }
+.px-ppn .px-ppl-scroll { border-top: 1px solid var(--px-border); }
+.px-ppn button.px-sel-opt { width: 100%; border: 0; background: none; font-family: inherit; text-align: left; }
+.px-ppn button.px-sel-opt:hover { background: var(--px-surface-2); }
+.px-ppn button.px-sel-opt:focus-visible { outline: 2px solid var(--px-blue); outline-offset: -2px; }
+.px-ppn-act { flex: none; display: flex; justify-content: space-between; padding: 8px 10px; border-top: 1px solid var(--px-border); }
+.px-ppn-act .px-btn { padding: 5px 11px; font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) { .px-ppick--field > .px-ic { transition: none; } }
 .px-list--stack .px-day-cols { flex-direction: column; align-items: stretch; gap: 0; }
 .px-list--stack .px-day-left { flex: none; width: 100%; }
 .px-list--stack .px-day-rail { width: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; margin-top: 18px; }

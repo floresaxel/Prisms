@@ -5,13 +5,13 @@
  * project yet: either give it one (promote, then check off — it becomes an
  * ordinary completed task) or complete it as it is, an unfocused task.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Node } from '@prisms/core';
-import { Modal, useNodeTree, type PrismsCommands, type PromoteTarget } from '@prisms/ui';
+import { Modal, type PrismsCommands } from '@prisms/ui';
 
 import { primeCompleteSound } from '../complete-sound';
-import { projectPickGroups } from '../project-pick-groups';
+import { findPick, type ProjectPickGroup } from '../project-pick-groups';
 import { markCompleted } from '../row-exit';
 import { CheckFace } from './CheckFace';
 import { ProjectPicker } from './ProjectPicker';
@@ -38,13 +38,11 @@ export function assignAndComplete(commands: PrismsCommands, id: string, parentId
   void commands.promoteActivity(id, { parentId }).then(() => commands.checkOff(id));
 }
 
-export function CompleteInboxDialog({ activity, targets, newProject, commands, onClose }: { activity: Node | null; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
+export function CompleteInboxDialog({ activity, groups, newProject, commands, onClose }: { activity: Node | null; groups: readonly ProjectPickGroup[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; onClose: () => void }) {
   // Like the Inbox row: nothing preselected, so the dialog opens on "Complete as unfocused task".
   const [parentId, setParentId] = useState('');
-  const selected = targets.some((t) => t.id === parentId) ? parentId : '';
+  const selected = findPick(groups, parentId) ? parentId : '';
   const submittedRef = useRef(false);
-  const tree = useNodeTree();
-  const groups = useMemo(() => projectPickGroups(tree, targets), [tree, targets]);
 
   useEffect(() => {
     if (activity) submittedRef.current = false;
@@ -95,8 +93,8 @@ export function CompleteInboxDialog({ activity, targets, newProject, commands, o
           <span className="px-promote px-promote--field">
             <ProjectPicker
               variant="field"
+              withVision
               groups={groups}
-              targets={targets}
               value={selected}
               onChange={setParentId}
               testId="inbox-complete-target"

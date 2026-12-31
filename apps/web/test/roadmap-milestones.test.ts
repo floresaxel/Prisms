@@ -100,7 +100,7 @@ describe('Optional Roadmaps — implicit_default auto-create, reuse & shape coll
 
     const api = newProjectFor(tree, commands);
     expect(api).toBeDefined();
-    expect(api!.roadmaps).toEqual([{ id: 'vision:v1', title: 'Health', kind: 'vision' }]);
+    expect(api!.roadmaps).toMatchObject([{ id: 'vision:v1', title: 'Health', kind: 'vision', vision: { id: 'v1' } }]);
 
     const pid = await api!.create('Morning runs', 'vision:v1');
     expect(pid).toBe('proj-1');
@@ -148,7 +148,7 @@ describe('Optional Roadmaps — implicit_default auto-create, reuse & shape coll
     expect(createRoadmap).not.toHaveBeenCalled();
 
     const api = newProjectFor(tree, commands)!;
-    expect(api.roadmaps).toEqual([{ id: 'rm-auto', title: 'Health', kind: 'vision' }]);
+    expect(api.roadmaps).toMatchObject([{ id: 'rm-auto', title: 'Health', kind: 'vision', vision: { id: 'v1' } }]);
     await api.create('Strength', 'rm-auto');
     expect(createRoadmap).not.toHaveBeenCalled();
     expect(createProject).toHaveBeenCalledWith({

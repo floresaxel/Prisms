@@ -71,7 +71,7 @@ export function isMyDayListKey(v: unknown): v is MyDayListKey {
 /** Stamp → epoch ms. A sort asks for each task's stamp some twenty times, and reading one is most of what a comparison costs. */
 const stamps = new Map<string, number>();
 const MAX_STAMPS = 10_000;
-function msOf(stamp: string): number {
+export function stampMs(stamp: string): number {
   let ms = stamps.get(stamp);
   if (ms === undefined) {
     if (stamps.size >= MAX_STAMPS) stamps.clear();
@@ -88,8 +88,8 @@ function msOf(stamp: string): number {
  * places after a reload). An unreadable stamp falls back to the string.
  */
 export function newestFirst(a: Node, b: Node): number {
-  const ta = msOf(a.created_at);
-  const tb = msOf(b.created_at);
+  const ta = stampMs(a.created_at);
+  const tb = stampMs(b.created_at);
   if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
     if (ta !== tb) return tb - ta;
   } else if (a.created_at !== b.created_at) {

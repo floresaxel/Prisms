@@ -58,7 +58,6 @@ import {
   type DoneTodayItem,
   type MyDayItem,
   type PrismsCommands,
-  type PromoteTarget,
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
@@ -71,7 +70,7 @@ import { ListPicker } from '../components/ListPicker';
 import { PinButton } from '../components/PinButton';
 import { ProjectDot } from '../components/ProjectDot';
 import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
-import { ProjectPicker } from '../components/ProjectPicker';
+import { ProjectPicker, UNASSIGNED_PICK } from '../components/ProjectPicker';
 import { ScrollRows, twoLineRow, type ScrollResizeAnim } from '../components/ScrollRows';
 import { useFocusAfterRender } from '../components/useFocusAfterRender';
 import { RunMark } from '../components/RunMark';
@@ -100,7 +99,8 @@ import {
 } from '../myday-fit';
 import { buildMyDayLists, DEFAULT_MYDAY_LIST, emptyText, isMyDayListKey, isPinnedIn, isUniversallyPinned, MYDAY_LIST_LABEL, pinnedFirst, pinnedNodesFirst, withPin, type MyDayListKey } from '../myday-lists';
 import { useLinger } from '../linger';
-import { useCaptureTargets, useLastClockInByTask } from '../recent-projects';
+import { findPick, useProjectPickGroups, type ProjectPickGroup } from '../project-pick-groups';
+import { useLastClockInByTask } from '../recent-projects';
 import { CARD_ENTER_MS, markCompleted, markReopened, ROW_ENTER_CLASS } from '../row-exit';
 import { useMeasuredWidth } from '../use-measured-width';
 import { useVisibleRows } from '../visible-rows';
@@ -376,8 +376,7 @@ const DoneRow = memo(function DoneRow({ item, tree, commands, detail }: { item: 
 });
 
 const MyDayCaptureForm = memo(function MyDayCaptureForm({
-  captureTargets,
-  promoteTargets,
+  pickGroups,
   newProject,
   clockInLock,
   ctxFacts,
@@ -385,8 +384,7 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
   commands,
   requestClockIn,
 }: {
-  captureTargets: ReturnType<typeof useCaptureTargets>;
-  promoteTargets: PromoteTarget[];
+  pickGroups: readonly ProjectPickGroup[];
   newProject: NewProjectApi | undefined;
   clockInLock: string | null;
   ctxFacts: ReturnType<typeof useFactContext>;
@@ -398,7 +396,7 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
   // The project captures go into, as on Tasks. '' = Unassigned (listed under the bar
   // until assigned). Held while you stay on My Day; a project since gone counts as none.
   const [captureTo, setCaptureTo] = useState('');
-  const captureTarget = promoteTargets.find((t) => t.id === captureTo) ?? null;
+  const captureTarget = findPick(pickGroups, captureTo)?.row.target ?? null;
   // Choosing where captures go moves focus on, so Enter captures: to Capture when a
   // title is typed, else back to the title field to type one first.
   const captureInput = useRef<HTMLInputElement>(null);
@@ -449,14 +447,13 @@ const MyDayCaptureForm = memo(function MyDayCaptureForm({
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"
-          targets={captureTargets}
+          groups={pickGroups}
           value={captureTarget?.id ?? ''}
           onChange={pickCaptureTo}
           testId="myday-capture-project"
           ariaLabel="Capture into"
           title="Where new captures go — stays selected until you leave My Day"
-          placeholder="Unassigned — assign later"
-          noneLabel="Unassigned — assign later"
+          none={UNASSIGNED_PICK}
           newProject={newProject}
         />
       </span>
@@ -569,9 +566,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
   // today are listed under the bar until they are promoted into a project, where
   // they join Available now with their date intact.
   const activities = useActivityInbox();
-  const promoteTargets = usePromoteTargets();
-  // the capture bar lists projects last clocked into first (recent-projects.ts)
-  const captureTargets = useCaptureTargets();
+  const pickGroups = useProjectPickGroups(usePromoteTargets());
   const newProject = useNewProject(commands);
   const capturedToday = useMemo(
     () => pinnedNodesFirst(activities.filter((a) => a.due_date === todayDate), isUniversallyPinned),
@@ -949,8 +944,7 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
           </ScrollRows>
 
           <MyDayCaptureForm
-            captureTargets={captureTargets}
-            promoteTargets={promoteTargets}
+            pickGroups={pickGroups}
             newProject={newProject}
             clockInLock={clockInLock}
             ctxFacts={ctxFacts}
@@ -966,12 +960,12 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
               </div>
               <ul className="px-rows" data-testid="myday-captured">
                 {capturedToday.map((a) => (
-                  <CapturedRow key={a.id} activity={a} targets={promoteTargets} newProject={newProject} commands={commands} detail={detail} onComplete={setCompleting} />
+                  <CapturedRow key={a.id} activity={a} pickGroups={pickGroups} newProject={newProject} commands={commands} detail={detail} onComplete={setCompleting} />
                 ))}
               </ul>
             </>
           )}
-          <CompleteInboxDialog activity={completing} targets={promoteTargets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
+          <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
 
           {showDone && (
             <>
@@ -1013,11 +1007,11 @@ export function MyDay({ ctx, onNavigate }:{ ctx: CommandContext; onNavigate?: (h
  * into from here — promoting it (as on Tasks) makes it a real task, which keeps
  * its due date and moves up into Available now.
  */
-const CapturedRow = memo(function CapturedRow({ activity, targets, newProject, commands, detail, onComplete }: { activity: Node; targets: PromoteTarget[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: (activity: Node) => void }) {
+const CapturedRow = memo(function CapturedRow({ activity, pickGroups, newProject, commands, detail, onComplete }: { activity: Node; pickGroups: readonly ProjectPickGroup[]; newProject: NewProjectApi | undefined; commands: PrismsCommands; detail: TaskDetailApi; onComplete: (activity: Node) => void }) {
   // Same as the Tasks Inbox row: nothing preselected, so Assign waits for a choice —
   // and picking a project moves focus on to Assign, so pick + Enter assigns.
   const [parentId, setParentId] = useState('');
-  const selected = targets.some((t) => t.id === parentId) ? parentId : '';
+  const selected = findPick(pickGroups, parentId) ? parentId : '';
   const assign = useRef<HTMLButtonElement>(null);
   const focusAfter = useFocusAfterRender();
   const pinned = isUniversallyPinned(activity);
@@ -1033,7 +1027,7 @@ const CapturedRow = memo(function CapturedRow({ activity, targets, newProject, c
       <span className="px-due px-due--today"><Ic name="cal" />Today</span>
       <span className="px-promote">
         <ProjectPicker
-          targets={targets}
+          groups={pickGroups}
           value={selected}
           onChange={(id) => {
             setParentId(id);

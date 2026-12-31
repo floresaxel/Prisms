@@ -208,7 +208,7 @@ test('My Day: the capture bar captures into a project, and a capture checks off 
 
   const title = page.getByTestId('myday-capture-title');
   const pick = page.getByTestId('myday-capture-project');
-  await expect(pick).toContainText('Unassigned — assign later');
+  await expect(pick).toHaveText('Unassigned');
   await expect(page.getByTestId('worklist-skeleton')).toHaveCount(0);
 
   // ── at the bottom of the window, the dropdown opens upward ──

@@ -27,12 +27,13 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import type { IsoDate, Node, TaskStep } from '@prisms/core';
-import { Ic, useNodeTree, type PrismsCommands, type PromoteTarget, type RunningTimer } from '@prisms/ui';
+import { Ic, useNodeTree, type PrismsCommands, type RunningTimer } from '@prisms/ui';
 
 import { isPinnedOnAllTasks } from '../all-tasks';
 import { ON_BREAK_TITLE } from '../break';
 import { formatDueDate, useDueDateFormatPref } from '../due-date-format';
 import { isUniversallyPinned } from '../myday-lists';
+import type { ProjectPickGroup } from '../project-pick-groups';
 import { daysLate, dueWord, shortMinutes } from '../tasks-page';
 import { tr } from '../terms';
 import { CheckFace } from './CheckFace';
@@ -96,7 +97,7 @@ export interface TaskLineProps {
   timer: RunningTimer | undefined;
   todayDate: IsoDate;
   unfocused?: boolean;
-  targets: PromoteTarget[];
+  pickGroups: readonly ProjectPickGroup[];
   newProject: NewProjectApi | undefined;
   timersApi: TimersApi;
   act: LineActions;
@@ -214,7 +215,7 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
                   <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" />
                 </button>
               )}
-              {live && capture && <ProjectPicker targets={p.targets} value="" onChange={(id) => id !== '' && act.assign(task, id)} testId={`promote-target-${task.id}`} newProject={p.newProject} />}
+              {live && capture && <ProjectPicker groups={p.pickGroups} value="" onChange={(id) => id !== '' && act.assign(task, id)} testId={`promote-target-${task.id}`} newProject={p.newProject} />}
             </span>
 
             {p.withProject && (
@@ -277,7 +278,7 @@ function Opened(p: TaskLineProps & { clock: ReturnType<typeof clockOf>; capture:
           </button>
         )}
         <span className="px-tl-proj">
-          <ProjectPicker targets={p.targets} value={capture ? '' : (task.parent_id ?? '')} onChange={(id) => id !== '' && id !== task.parent_id && act.assign(task, id)} testId={`task-project-${task.id}`} ariaLabel={tr('Project')} newProject={p.newProject} />
+          <ProjectPicker groups={p.pickGroups} value={capture ? '' : (task.parent_id ?? '')} onChange={(id) => id !== '' && id !== task.parent_id && act.assign(task, id)} testId={`task-project-${task.id}`} ariaLabel={tr('Project')} newProject={p.newProject} />
         </span>
         <span className="px-grow" />
         <button type="button" className="px-tl-b" data-testid={`task-details-${task.id}`} aria-haspopup="dialog" onClick={() => act.openDetails(task.id)}>

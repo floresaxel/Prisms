@@ -54,8 +54,7 @@ function show() {
       'div',
       null,
       createElement(TasksCaptureForm, {
-        targets: [],
-        captureTargets: [],
+        pickGroups: [],
         newProject: undefined,
         tree: state.tree as TreeIndex,
         activities: [],

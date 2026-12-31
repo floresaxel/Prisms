@@ -41,7 +41,7 @@ const timersApi = (extra: Partial<TimersApi> = {}) => ({ requestClockIn: vi.fn()
 let act: ReturnType<typeof actions>;
 const propsOf = (props: Partial<TaskLineProps> = {}): TaskLineProps => ({
     task, state: 'open', testId: 'row', projectId: 'p', projectTitle: 'Kitchen', withProject: false, days: false, draggable: true, open: false, blocked: false, blockedBy: '',
-    steps, timer: undefined, todayDate: TODAY, targets: [{ id: 'p', title: 'Kitchen', type: 'project' }] as TaskLineProps['targets'], newProject: undefined, timersApi: timersApi(), act, ...props,
+    steps, timer: undefined, todayDate: TODAY, pickGroups: [{ vision: null, rows: [{ target: { id: 'p', title: 'Kitchen', type: 'project' }, project: null }] }] as TaskLineProps['pickGroups'], newProject: undefined, timersApi: timersApi(), act, ...props,
 });
 const show = (props: Partial<TaskLineProps> = {}) => render(createElement('ul', null, createElement(TaskLine, propsOf(props))));
 const row = () => screen.getByTestId('row');

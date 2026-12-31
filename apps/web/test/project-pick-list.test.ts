@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The project picker's rows (the "Complete …" dialog): projects under their visions,
- * milestones under their project, a search that Enter answers, and "+ New project"
- * starting from what was typed.
+ * The project picker's list: projects under their visions, milestones under their
+ * project, a search that Enter answers, "Unassigned" on top where it is offered, and
+ * "+ New project" starting from what was typed, in the vision it was asked for.
  */
 import { createElement, useState } from 'react';
 
@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectPicker } from '../src/components/ProjectPicker';
-import { bestPick, filterPickGroups, isPickName, projectPickGroups } from '../src/project-pick-groups';
+import { bestPick, filterPickGroups, findPick, isPickName, projectPickGroups } from '../src/project-pick-groups';
 
 const node = (id: string, node_type: Node['node_type'], title: string, parent_id: string | null, sort_order = 'a0') =>
   ({ id, node_type, title, parent_id, sort_order, attributes: {}, deleted_at: null, completed_at: null }) as unknown as Node;
@@ -61,6 +61,8 @@ describe('projectPickGroups', () => {
     expect(bestPick([], 'nope')).toBe(-1);
     expect(isPickName(groups, ' errands ')).toBe(true);
     expect(isPickName(groups, 'errand')).toBe(false);
+    expect(findPick(groups, 'm1')).toMatchObject({ row: { project: 'Beta Test' }, vision: { id: 'v1' } });
+    expect(findPick(groups, '')).toBeNull();
   });
 });
 
@@ -68,20 +70,22 @@ describe('the picker with rows', () => {
   afterEach(cleanup);
 
   const create = vi.fn(async () => 'new-id');
-  function Host({ offered = targets }: { offered?: PromoteTarget[] }) {
-    const [value, setValue] = useState('');
+  type Props = Parameters<typeof ProjectPicker>[0];
+  function Host({ offered = targets, start = '', props }: { offered?: PromoteTarget[]; start?: string; props?: Partial<Props> }) {
+    const [value, setValue] = useState(start);
     return createElement(ProjectPicker, {
-      targets: offered,
       groups: projectPickGroups(tree, offered),
       value,
       onChange: setValue,
       testId: 'pp',
       variant: 'field',
+      withVision: true,
       newProject: { roadmaps: [{ id: 'r1', title: 'Launch road' }], create },
+      ...props,
     });
   }
-  const openIt = (offered?: PromoteTarget[]) => {
-    render(createElement(Host, { offered }));
+  const openIt = (offered?: PromoteTarget[], more: { start?: string; props?: Partial<Props> } = {}) => {
+    render(createElement(Host, { offered, ...more }));
     fireEvent.click(screen.getByTestId('pp'));
   };
 
@@ -137,7 +141,7 @@ describe('the picker with rows', () => {
         const field = screen.getByTestId('pp');
         vi.spyOn(field, 'getBoundingClientRect').mockReturnValue({ top, bottom: top + 40, left: 100, right: 500, width: 400, height: 40, x: 100, y: top, toJSON: () => ({}) } as DOMRect);
         fireEvent.click(field);
-        const pop = document.querySelector('.px-ppick-pop--rows') as HTMLElement;
+        const pop = document.querySelector('.px-ppick-pop') as HTMLElement;
         expect([pop.dataset.side, pop.style.maxHeight, pop.style.width]).toEqual([side, maxHeight, '400px']);
         cleanup();
       }
@@ -153,5 +157,47 @@ describe('the picker with rows', () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'End' });
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Enter' });
     expect(screen.getByTestId('pp').dataset.value).toBe('art');
+  });
+
+  it('puts the choice of no project first, and leaves it out of a search', () => {
+    openIt(targets, { start: 'art', props: { none: { label: 'Unassigned', hint: 'assign later' } } });
+    const find = screen.getByTestId('pp-find');
+    expect(screen.getAllByRole('option')[0]).toBe(screen.getByTestId('pp-opt-none'));
+    expect(find.getAttribute('aria-activedescendant')).toBe(screen.getByTestId('pp-opt-art').id);
+    fireEvent.change(find, { target: { value: 'tab' } });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Agenda Tab', 'Tasks Tab']);
+    fireEvent.change(find, { target: { value: '' } });
+    fireEvent.keyDown(find, { key: 'Enter' }); // the first row again
+    expect(screen.getByTestId('pp').dataset.value).toBe('');
+    expect(screen.getByTestId('pp').textContent).toBe('Unassigned');
+  });
+
+  describe('a new project', () => {
+    const [prisms, personal] = [tree.byId.get('v1')!, tree.byId.get('v2')!];
+    const roadmaps = [
+      { id: 'r1', title: 'Launch road', kind: 'roadmap' as const, vision: prisms },
+      { id: 'r9', title: 'Prisms (direct)', kind: 'vision' as const, vision: prisms },
+      { id: 'r2', title: 'Personal', kind: 'vision' as const, vision: personal },
+    ];
+    const places = () => screen.getAllByRole('radio').map((r) => [r.textContent, r.getAttribute('aria-checked')]);
+
+    it('lists the roadmaps under their vision, and a vision without any as itself', () => {
+      openIt(targets, { props: { newProject: { roadmaps, create } } });
+      fireEvent.click(screen.getByTestId('pp-new-open'));
+      expect(screen.getByRole('group', { name: 'Prisms' }).textContent).toBe('PrismsLaunch roadDirectly in the vision');
+      expect(places()).toEqual([['Launch road', 'true'], ['Directly in the vision', 'false'], ['Personal', 'false']]);
+    });
+
+    it('starts in the vision of the project picked now, or the one whose + was pressed', async () => {
+      openIt(targets, { start: 'art', props: { newProject: { roadmaps, create } } });
+      fireEvent.click(screen.getByTestId('pp-new-open'));
+      expect(places().at(-1)).toEqual(['Personal', 'true']);
+      fireEvent.click(screen.getByText('Back'));
+      fireEvent.click(screen.getByTestId('pp-new-in-v1'));
+      expect(places()[0]).toEqual(['Launch road', 'true']);
+      fireEvent.change(screen.getByTestId('pp-new-name'), { target: { value: 'Site' } });
+      fireEvent.keyDown(screen.getByTestId('pp-new-name'), { key: 'Enter' });
+      await waitFor(() => expect(create).toHaveBeenLastCalledWith('Site', 'r1'));
+    });
   });
 });

@@ -100,6 +100,7 @@ import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
 import { formatElapsed, loggedAmount, rejectionMessage } from '../format';
 import { isUniversallyPinned, withUniversalPin } from '../myday-lists';
+import { useProjectPickGroups } from '../project-pick-groups';
 import { markCompleted, markReopened } from '../row-exit';
 import { fitHeight, usePinnedTop } from './detailCard';
 import { DetailsMark } from './DetailsMark';
@@ -1156,7 +1157,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
     const parent = facts.tree.byId.get(facts.tree.byId.get(t.id)?.parent_id ?? '');
     return parent ? `${parent.title} › ${t.title}` : `${t.title}${tr(' (task group)')}`;
   };
-  const sorted = [...targets].sort((a, b) => label(a).localeCompare(label(b)));
+  const groups = useProjectPickGroups(targets);
 
   function choose(parentId: string) {
     if (parentId === '' || parentId === current) return;
@@ -1175,7 +1176,7 @@ function ProjectField({ node, facts, targets, commands, run }: FieldProps & { fa
         variant="field"
         id="td-project"
         testId="td-project"
-        targets={sorted}
+        groups={groups}
         value={current}
         onChange={choose}
         labelOf={label}

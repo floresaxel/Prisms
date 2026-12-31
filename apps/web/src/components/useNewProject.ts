@@ -13,6 +13,7 @@ import {
   isImplicitDefaultRoadmap,
   sortOrderBetween,
   withImplicitDefault,
+  type Node,
   type TreeIndex,
 } from '@prisms/core';
 import { useNodeTree, type PrismsCommands } from '@prisms/ui';
@@ -22,6 +23,8 @@ export interface NewProjectDestination {
   title: string;
   /** `'vision'` when placing directly under a vision via an implicit default roadmap. */
   kind?: 'roadmap' | 'vision';
+  /** The vision it is under, or is. */
+  vision?: Node;
 }
 
 export interface NewProjectApi {
@@ -67,17 +70,17 @@ export function newProjectFor(tree: TreeIndex, commands: PrismsCommands): NewPro
     if (explicit.length > 0) {
       for (const rm of explicit) {
         seenRoadmapIds.add(rm.id);
-        destinations.push({ id: rm.id, title: rm.title, kind: 'roadmap' });
+        destinations.push({ id: rm.id, title: rm.title, kind: 'roadmap', vision });
       }
       if (implicit) {
         seenRoadmapIds.add(implicit.id);
-        destinations.push({ id: implicit.id, title: `${vision.title} (direct)`, kind: 'vision' });
+        destinations.push({ id: implicit.id, title: `${vision.title} (direct)`, kind: 'vision', vision });
       }
     } else if (implicit) {
       seenRoadmapIds.add(implicit.id);
-      destinations.push({ id: implicit.id, title: vision.title, kind: 'vision' });
+      destinations.push({ id: implicit.id, title: vision.title, kind: 'vision', vision });
     } else {
-      destinations.push({ id: `${VISION_PREFIX}${vision.id}`, title: vision.title, kind: 'vision' });
+      destinations.push({ id: `${VISION_PREFIX}${vision.id}`, title: vision.title, kind: 'vision', vision });
     }
   }
 

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POP_EXIT_MS, ProjectPicker } from '../src/components/ProjectPicker';
 
-const targets = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, title: `Project ${i}`, type: 'project' as const }));
+const groups = [{ vision: null, rows: Array.from({ length: 30 }, (_, i) => ({ target: { id: `p${i}`, title: `Project ${i}`, type: 'project' as const }, project: null })) }];
 
 function open() {
   render(
@@ -19,7 +19,7 @@ function open() {
       'div',
       null,
       createElement('div', { 'data-testid': 'page' }),
-      createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp', noneLabel: 'Inbox — assign later' }),
+      createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp', none: { label: 'Unassigned' } }),
     ),
   );
   fireEvent.click(screen.getByTestId('pp'));
@@ -67,11 +67,11 @@ describe('the project dropdown', () => {
 
     function openAt(top: number, height = popHeight) {
       popHeight = height;
-      render(createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }));
+      render(createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp' }));
       const trigger = screen.getByTestId('pp');
       vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ top, bottom: top + 30, left: 100, right: 340, width: 240, height: 30, x: 100, y: top, toJSON: () => ({}) } as DOMRect);
       fireEvent.click(trigger);
-      return screen.getByRole('listbox');
+      return document.querySelector('.px-ppick-pop') as HTMLElement;
     }
 
     it('opens downward when it fits under its trigger', () => {
@@ -98,9 +98,9 @@ describe('the project dropdown', () => {
     });
 
     it('takes the roomier side and scrolls when it fits neither', () => {
-      const up = openAt(400, 600); // 388 px above, 326 below → up, capped at 388
+      const up = openAt(560, 600); // 548 px above, 166 below → up, capped at 548
       expect(up.dataset.side).toBe('up');
-      expect(up.style.maxHeight).toBe('388px');
+      expect(up.style.maxHeight).toBe('548px');
       cleanup();
       const down = openAt(300, 600); // 288 above, 426 below → down, capped at 426
       expect(down.dataset.side).toBe('down');
@@ -138,7 +138,7 @@ describe('the project dropdown', () => {
           'div',
           null,
           createElement('div', { 'data-testid': 'page' }),
-          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp', variant: 'field' }),
+          createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp', variant: 'field' }),
         ),
       );
       fireEvent.click(screen.getByTestId('pp'));
@@ -169,7 +169,7 @@ describe('the project dropdown', () => {
           'div',
           null,
           createElement('div', { 'data-testid': 'page' }),
-          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+          createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp' }),
         ),
       );
       fireEvent.click(screen.getByTestId('pp'));
@@ -195,7 +195,7 @@ describe('the project dropdown', () => {
           'div',
           null,
           createElement('div', { 'data-testid': 'page' }),
-          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+          createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp' }),
         ),
       );
       fireEvent.click(screen.getByTestId('pp'));
@@ -204,32 +204,31 @@ describe('the project dropdown', () => {
       expect(document.querySelector('.px-ppick-pop')).toBeNull();
     });
 
-    it('supports ArrowDown/ArrowUp/Home/End navigation and restores focus on Escape', () => {
+    it('opens on an arrow key, moves with ArrowDown/ArrowUp/Home/End, and restores focus on Escape', () => {
       stubMotion(true);
-      render(createElement(ProjectPicker, { targets: targets.slice(0, 3), value: 'p1', onChange: () => undefined, testId: 'pp' }));
+      render(createElement(ProjectPicker, { groups: [{ vision: null, rows: groups[0]!.rows.slice(0, 3) }], value: 'p1', onChange: () => undefined, testId: 'pp' }));
       const trigger = screen.getByTestId('pp');
       trigger.focus();
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p1'));
       const listbox = screen.getByRole('listbox');
-      fireEvent.keyDown(listbox, { key: 'ArrowDown' });
-      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p2'));
-      fireEvent.keyDown(listbox, { key: 'Home' });
-      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p0'));
-      fireEvent.keyDown(listbox, { key: 'End' });
-      expect(document.activeElement).toBe(screen.getByTestId('pp-opt-p2'));
+      expect(document.activeElement).toBe(listbox);
+      const lit = () => document.getElementById(listbox.getAttribute('aria-activedescendant')!)!.dataset.testid;
+      expect(lit()).toBe('pp-opt-p1');
+      for (const [key, at] of [['ArrowDown', 'p2'], ['Home', 'p0'], ['End', 'p2'], ['ArrowUp', 'p1']] as const) {
+        fireEvent.keyDown(listbox, { key });
+        expect(lit()).toBe(`pp-opt-${at}`);
+      }
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(document.activeElement).toBe(trigger);
       expect(screen.queryByRole('listbox')).toBeNull();
     });
-
     it('traps wheel scroll at the top and bottom of its own list without scrolling the page', () => {
       stubMotion(true);
       render(
         createElement(
           'div',
           { 'data-testid': 'content', style: { overflowY: 'auto' } },
-          createElement(ProjectPicker, { targets, value: '', onChange: () => undefined, testId: 'pp' }),
+          createElement(ProjectPicker, { groups, value: '', onChange: () => undefined, testId: 'pp' }),
         ),
       );
       const content = screen.getByTestId('content');
@@ -238,7 +237,7 @@ describe('the project dropdown', () => {
       content.scrollTop = 200;
 
       fireEvent.click(screen.getByTestId('pp'));
-      const list = document.querySelector('.px-ppick-list') as HTMLElement;
+      const list = document.querySelector('.px-ppl-scroll > .px-td-fade-in') as HTMLElement;
       Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
       Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 600 });
 
