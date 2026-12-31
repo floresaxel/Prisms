@@ -15,6 +15,8 @@ import { useSyncExternalStore } from 'react';
 
 import type { DayLogFilter, DayLogRef } from '@prisms/core';
 
+import { onAccountCleared } from './account-state';
+
 export interface JournalFilter {
   /** A canonical tag (see `normalizeJournalTag`), or null for any. */
   tag: string | null;
@@ -67,6 +69,9 @@ function set(next: JournalFilter): void {
   }
   for (const l of listeners) l();
 }
+
+// its names are the last account's: the next one starts unfiltered (V-17)
+onAccountCleared(() => set(NO_JOURNAL_FILTER));
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

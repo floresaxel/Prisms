@@ -92,12 +92,12 @@ describe.skipIf(!adminUrl)('focus time', () => {
     const { user, project, tasks } = await seed(6);
     const other = await seed(1);
     expect(await send(user, cmd('block.create', focus(tasks)))).toEqual(['E_PARSE']);
-    expect(await send(user, cmd('block.create', focus([tasks[0]!, other.tasks[0]!])))).toEqual(['E_OWNERSHIP']);
+    expect(await send(user, cmd('block.create', focus([tasks[0]!, other.tasks[0]!])))).toEqual(['E_NOT_FOUND']);
     expect(await send(user, cmd('block.create', focus([randomUUID()])))).toEqual(['E_NOT_FOUND']);
     expect(await send(user, cmd('block.create', focus([project])))).toEqual(['E_NOT_FOUND']);
     const b = focus([tasks[0]!]);
     await send(user, cmd('block.create', b));
-    expect(await send(user, cmd('block.update', { id: b.id, focus_tasks: [tasks[0], other.tasks[0]] }))).toEqual(['E_OWNERSHIP']);
+    expect(await send(user, cmd('block.update', { id: b.id, focus_tasks: [tasks[0], other.tasks[0]] }))).toEqual(['E_NOT_FOUND']);
     expect((await pool(b.id))['focus_tasks']).toEqual([tasks[0]]);
   });
 

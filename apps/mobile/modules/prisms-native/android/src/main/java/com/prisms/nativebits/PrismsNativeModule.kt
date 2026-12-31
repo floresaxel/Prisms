@@ -12,7 +12,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Base64
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -37,9 +36,6 @@ import java.net.SocketTimeoutException
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
 import java.nio.channels.SocketChannel
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -105,6 +101,11 @@ class PrismsNativeModule : Module() {
       text
     }
 
+    /** Signed out: what was shared and never taken goes too. */
+    Function("forgetShared") {
+      appContext.currentActivity?.intent?.let { if (sharedText(it) != null) it.removeExtra(Intent.EXTRA_TEXT).also { _ -> appContext.currentActivity?.intent?.removeExtra(Intent.EXTRA_SUBJECT) } }
+    }
+
     OnNewIntent { intent ->
       sharedText(intent)?.let { sendEvent("onShare", Bundle().apply { putString("text", it) }) }
     }
@@ -120,8 +121,11 @@ class PrismsNativeModule : Module() {
     /** Which of [hosts] take a connection on [port], after [ms] at most. */
     AsyncFunction("knock") Coroutine { hosts: List<String>, port: Int, ms: Int -> withContext(Dispatchers.IO) { knock(hosts, port, ms) } }
 
-    /** Whether [proof] signs [message] with the private half of [key] (P-256, SHA-256). */
-    Function("verifyProof") { key: String, message: String, proof: String -> verifyProof(key, message, proof) }
+    /** Trust servers whose certificate carries one of [keys] (ComputerTrust.kt). */
+    Function("trustComputer") { keys: List<String> -> ComputerTrust.trust(keys) }
+
+    /** Which key the server at [host] has, and what it says of itself, within [ms]. */
+    AsyncFunction("identify") Coroutine { host: String, port: Int, ms: Int -> withContext(Dispatchers.IO) { ComputerTrust.identify(host, port, ms) } }
 
     /** Give the server at [to] the cookies of the one at [from]: the same one, at a new address. */
     Function("copyCookies") { from: String, to: String -> copyCookies(from, to) }
@@ -154,10 +158,10 @@ class PrismsNativeModule : Module() {
       context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
     val icon = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
-    val builder = NotificationCompat.Builder(context, LIVE_CHANNEL)
+    fun clock(title: String, text: String?) = NotificationCompat.Builder(context, LIVE_CHANNEL)
       .setSmallIcon(if (icon != 0) icon else context.applicationInfo.icon)
-      .setContentTitle(o.title)
-      .setContentText(o.text)
+      .setContentTitle(title)
+      .setContentText(text)
       .setColor(BRAND_BLUE)
       .setWhen(o.at.toLong())
       .setShowWhen(true)
@@ -167,7 +171,10 @@ class PrismsNativeModule : Module() {
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+    val builder = clock(o.title, o.text)
+      // V-28: on a locked screen, for a phone set to hide private things there: the clock, and not what it is for
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(clock(if (o.countdown) "On a break" else "Timer running", null).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build())
       .setContentIntent(link(o.url, 1))
       // Android 16+: ask for the status-bar chip (ignored everywhere else)
       .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
@@ -187,7 +194,8 @@ class PrismsNativeModule : Module() {
       subject.isEmpty() || text.contains(subject) -> text
       else -> "$subject\n$text"
     }
-    return both.ifEmpty { null }
+    // V-27: another app writes this. As much as an iPhone's share sheet hands over
+    return both.take(MOST_SHARED).ifEmpty { null }
   }
 
   private fun setShortcuts(items: List<ShortcutSpec>): Boolean {
@@ -250,9 +258,12 @@ class PrismsNativeModule : Module() {
             }
             val answer = runCatching { JSONObject(String(packet.data, 0, packet.length)) }.getOrNull()
             if (answer?.optString("app") == "prisms") {
-              found.add("${packet.address.hostAddress}:${answer.optInt("port", port)}")
-              // someone is there: give another computer a moment, not the whole wait
-              until = minOf(until, SystemClock.elapsedRealtime() + 150)
+              val at = answer.optInt("port", port)
+              if (at in 1..65535) {
+                found.add("${packet.address.hostAddress}:$at")
+                // someone is there: give another computer a moment, not the whole wait
+                until = minOf(until, SystemClock.elapsedRealtime() + 150)
+              }
             }
             packet.length = packet.data.size
           }
@@ -324,22 +335,22 @@ class PrismsNativeModule : Module() {
     return open
   }
 
-  private fun verifyProof(key: String, message: String, proof: String): Boolean = try {
-    val public = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.decode(key, Base64.DEFAULT)))
-    Signature.getInstance("SHA256withECDSA").run {
-      initVerify(public)
-      update(message.toByteArray())
-      verify(Base64.decode(proof, Base64.DEFAULT))
-    }
-  } catch (_: Exception) {
-    false
-  }
-
+  /**
+   * The same computer at a new address: it gets the sign-in, and the old address, which may
+   * be somebody else's by tomorrow, keeps none (V-09). Android hands out names and values
+   * only, so what else the server said about them is said again here.
+   */
   private fun copyCookies(from: String, to: String): Boolean {
+    val (old, new) = Uri.parse(from) to Uri.parse(to)
+    if (new.scheme != "https") return false
+    // cookies don't tell ports apart: on the same host it has them already
+    if (old.host == new.host) return true
     val jar = CookieManager.getInstance()
     val cookies = jar.getCookie(from)?.split(";")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-    // how long they are good for is the server's to say; this is only how long they are kept
-    for (cookie in cookies) jar.setCookie(to, "$cookie; Path=/; Max-Age=604800; HttpOnly")
+    for (cookie in cookies) {
+      jar.setCookie(to, "$cookie; Path=/; Max-Age=$KEEP_SECONDS; Secure; HttpOnly; SameSite=Lax")
+      jar.setCookie(from, "${cookie.substringBefore('=')}=; Path=/; Max-Age=0; Secure; HttpOnly")
+    }
     jar.flush()
     return cookies.isNotEmpty()
   }
@@ -351,5 +362,9 @@ class PrismsNativeModule : Module() {
     const val LIVE_CHANNEL = "live"
     const val LIVE_ID = 4108
     const val BRAND_BLUE = 0xFF2459E6.toInt()
+    const val MOST_SHARED = 8_000
+
+    /** Two days: the server gives a new cookie, with its own date, once the old one is a day old. */
+    const val KEEP_SECONDS = 172_800
   }
 }

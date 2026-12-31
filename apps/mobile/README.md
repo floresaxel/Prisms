@@ -14,8 +14,12 @@ Both phones run the same code. What an iPhone does its own way is under
    shortcut). Its last row, **Phone app**, opens <http://localhost:8787/phone>.
 2. Join the same Wi-Fi with the phone, scan the code on that page, download the
    app and open the file. Android asks once whether the browser may install apps.
-3. Open Prisms. It finds the computer by itself; sign in with your usual email
-   and password.
+3. Open Prisms. It finds the computer by itself and shows a code of twelve
+   characters. Compare it with the one on that page **on the computer's own screen**,
+   say yes if they are the same, and sign in with your usual email and password.
+
+The app and the computer have to be of the same age: since 2026-12-30 they only talk
+over an encrypted connection, so an app from before has to be replaced by a new one.
 
 To build the app again after changing it:
 
@@ -59,7 +63,8 @@ Apple lets no web page install an app, and only a Mac can build one. So:
   or later first.
 
 Then open Prisms and allow it to use the local network when iOS asks. It finds the
-computer by itself; sign in with your usual email and password.
+computer by itself; compare the code it shows with the one on the computer's phone page,
+and sign in with your usual email and password.
 
 ## Away from home
 
@@ -97,13 +102,23 @@ defaults, importing and restoring, and making an account.
   what "today", "late" or "level 3" means.
 - **One address.** The app talks to `scripts/phone-gateway.mjs` on the computer
   (port 8787), which passes on to the API and PowerSync. It answers private
-  networks only and does not open accounts. The traffic is plain http, so use it
-  on networks you trust, or through a VPN. A server on the internet must be https;
-  the app refuses anything else.
+  networks only and does not open accounts. The page to download the app from is plain
+  http; everything else is TLS, also at home, and the app speaks nothing else.
+- **Which computer.** At home there is nobody to vouch for a certificate, so the
+  computer makes its own (`scripts/phone-tls.mjs`), once, and the phone goes by its key:
+  you compare a code made from it the first time, and from then on every connection,
+  the sync's and the requests', is refused unless it is made with that key
+  (`ComputerTrust.kt`, `Pairing.swift`). The key is kept in `~/.prisms/phone`. Lose it
+  and the phones have to be paired again. A server on the internet needs a certificate
+  the phone trusts anyway.
 - **Finding the computer** (`src/session/server.ts`). A laptop's address changes with
-  the network. The app calls out on the Wi-Fi, and a computer that answers has to
-  prove it is the one this phone is paired with (it signs a challenge with a key
-  it made once) before the sign-in moves to the new address.
+  the network. The app calls out on the Wi-Fi, and only a computer that makes the
+  connection with the key this phone knows gets the sign-in. *Find it for me* and
+  *Try again* also knock at every address of the network; by itself the app does not.
+- **What is on the phone.** The pairing and the sign-in are in the phone's keystore. The
+  database is a file of the app's own, which other apps can't read and which is left out
+  of backups. It is not encrypted by Prisms: it is as safe as the phone, so set a
+  screen lock.
 - **Offline.** Screens only ever read the phone's own database. Changes queue on the
   phone and go out in order; what the server turns down is undone and explained in
   Review. If a sign-in ends (7 days without contact), the app says so and keeps
@@ -119,7 +134,9 @@ defaults, importing and restoring, and making an account.
   shown anew when you next open Prisms.
 - **Finding the computer** goes by Bonjour: the gateway answers for `_prisms._tcp`
   (`scripts/phone-mdns.mjs`), since iOS lets no app shout on the network the way the
-  Android one does. When that is not heard, both knock at every address in turn.
+  Android one does.
+- **Syncing** goes over streamed HTTP instead of a WebSocket: that is the connection the
+  app can check the computer's key on.
 - **Share → Prisms** opens the app with what was shared. iOS has no proper way for a
   share sheet to do that and has broken the usual one before; if it does again, the
   text is kept and Prisms asks about it the next time it is opened.
@@ -211,8 +228,8 @@ bash apps/mobile/scripts/ios-build.sh simulator && pnpm --filter @prisms/mobile 
 ```
 
 The second line builds the app as it ships and runs it in the simulator, where
-`e2e/ios.mjs` watches it from the computer's side: it starts, finds the computer,
-checks its proof, opens the database and begins to sync.
+`e2e/ios.mjs` watches it from the computer's side: it starts, finds the computer, waits
+to be told that it is the right one, and with that opens the database and begins to sync.
 
 ## Building the Android app on Windows
 

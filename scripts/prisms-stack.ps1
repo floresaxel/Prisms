@@ -943,6 +943,10 @@ $Engine = {
         BETTER_AUTH_URL             = $sync.Url
         BETTER_AUTH_TRUSTED_ORIGINS = $sync.Url
         PRISMS_JOBS_ENABLED         = 'true'
+        # The phone gateway says which phone is calling (X-Real-IP), so sign-in
+        # attempts are counted per phone. Believed from this computer only: the
+        # API's own port is open to the network too.
+        TRUST_PROXY                 = 'loopback'
       }
       $sync.Owned.apiCode = Get-ApiCode
     } else {
@@ -973,7 +977,7 @@ $Engine = {
   # The gateway the phone app talks to (scripts/phone-gateway.mjs): the API and
   # PowerSync under one address that a phone on the same Wi-Fi can use.
   function Get-PhoneCode {
-    $files = @('phone-gateway.mjs', 'phone-qr.mjs', 'phone-mdns.mjs' | ForEach-Object { Join-Path $sync.Src "scripts\$_" } | Where-Object { Test-Path -LiteralPath $_ })
+    $files = @('scripts\phone-gateway.mjs', 'scripts\phone-mdns.mjs', 'scripts\phone-tls.mjs', 'packages\ui\src\model\qr.ts' | ForEach-Object { Join-Path $sync.Src $_ } | Where-Object { Test-Path -LiteralPath $_ })
     if (-not $files -or $files[0] -notlike '*phone-gateway.mjs') { return $null }
     @(Get-FileHash -LiteralPath $files -Algorithm SHA256).Hash -join ','
   }

@@ -101,6 +101,6 @@ describe.skipIf(!adminUrl)('M1 layout.renormalize_order (server applier)', () =>
     const attacker = randomUUID();
     const ids = await collidingSiblings(owner);
     const res = await upload(attacker, [cmd('layout.renormalize_order', { parent_id: ids.project, node_ids: [ids.t1, ids.t2, ids.t3] })]);
-    expect(res.kind === 'ok' && res.results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(res.kind === 'ok' && res.results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
   });
 });

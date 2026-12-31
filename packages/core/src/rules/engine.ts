@@ -14,9 +14,13 @@
  * Replay safety: outputs whose rows already exist (same UUIDv5 id, or the
  * same dependency pair) are skipped — re-running a trigger is a no-op, and
  * partially-synced outputs are completed rather than duplicated.
+ *
+ * Size (V-06): depth alone bounds nothing much, since each task a rule makes can set
+ * off a rule that makes twenty more. One trigger makes at most MAX_TOTAL_SPAWNED_NODES
+ * tasks in all, and past that the run stops where it is (`limitReached`).
  */
 import type { AutomationRule, Edge, Node } from '../domain/entities';
-import { SYNC_ROW_DEFAULTS } from '../domain/entities';
+import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH, SYNC_ROW_DEFAULTS } from '../domain/entities';
 import { uuidV5 } from '../domain/ids';
 import type { IsoDateTime, Uuid } from '../domain/primitives';
 import { findEdgeBetween } from '../graph/dag';
@@ -34,6 +38,13 @@ import {
 } from './actions';
 
 export const MAX_DEPTH = 5;
+/**
+ * V-06: the most tasks, and the most dependencies, one trigger may make over the whole
+ * cascade. Tasks found already there count as well: they are this trigger's output from
+ * an earlier run, and a re-run must stop where that one did rather than go on from there.
+ */
+export const MAX_TOTAL_SPAWNED_NODES = 100;
+export const MAX_TOTAL_SPAWNED_EDGES = 100;
 
 export interface TriggerEvent {
   kind: 'task_completed' | 'task_created';
@@ -66,6 +77,8 @@ export interface RulesEngineOutput {
   firedRuleIds: Uuid[];
   /** True when a cascade reached MAX_DEPTH and was cut off. */
   depthLimited: boolean;
+  /** True when the run stopped at MAX_TOTAL_SPAWNED_NODES or MAX_TOTAL_SPAWNED_EDGES (V-06). */
+  limitReached: boolean;
   /** Attribution for each spawned node/edge id → its producing rule + slot (§7.8). */
   provenance: SpawnProvenance[];
   /**
@@ -196,8 +209,9 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
 
   let queue: TriggerEvent[] = [input.trigger];
   let wave = 1;
+  let limitReached = false;
 
-  while (listening(queue) && wave <= MAX_DEPTH) {
+  cascade: while (listening(queue) && wave <= MAX_DEPTH) {
     // Context for this wave: base rows + everything spawned so far.
     const ctx = contextNow();
     const nextQueue: TriggerEvent[] = [];
@@ -221,7 +235,12 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
         const nodeIdBySlot = new Map<number, Uuid>();
         let fired = false;
 
-        actions.forEach((action: AutomationAction, index) => {
+        for (const [index, action] of actions.entries()) {
+          if (spawnedNodes.length + replayedNodes.length >= MAX_TOTAL_SPAWNED_NODES || spawnedEdges.length >= MAX_TOTAL_SPAWNED_EDGES) {
+            limitReached = true;
+            if (fired) firedRuleIds.push(rule.id);
+            break cascade;
+          }
           const id = spawnedTaskId(rule.id, trigger.node.id, action.slot);
           nodeIdBySlot.set(action.slot, id);
 
@@ -239,11 +258,11 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
             parent_id:
               parentMode === 'same_as_trigger' ? trigger.node.parent_id : parentMode,
             node_type: 'task',
-            title: interpolate(template.title, trigger.node),
+            title: interpolate(template.title, trigger.node, MAX_TITLE_LENGTH),
             description:
               template.description === undefined
                 ? ''
-                : interpolate(template.description, trigger.node),
+                : interpolate(template.description, trigger.node, MAX_DESCRIPTION_LENGTH),
             sort_order: slotOrders[index]!,
             start_date: null,
             due_date:
@@ -304,7 +323,7 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
               fired = true;
             }
           }
-        });
+        }
 
         if (fired) firedRuleIds.push(rule.id);
       }
@@ -318,7 +337,7 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
   // only when one of them would actually have fired a rule (precise, no
   // false alarm when the cascade merely *ended* on the last allowed wave).
   let depthLimited = false;
-  if (listening(queue)) {
+  if (!limitReached && listening(queue)) {
     const ctx = contextNow();
     depthLimited = queue.some((trigger) =>
       enabledRules.some(
@@ -334,5 +353,5 @@ export function runAutomations(input: RulesEngineInput): RulesEngineOutput {
     );
   }
 
-  return { nodes: spawnedNodes, edges: spawnedEdges, firedRuleIds, depthLimited, provenance: spawnedProvenance, replayedNodes };
+  return { nodes: spawnedNodes, edges: spawnedEdges, firedRuleIds, depthLimited, limitReached, provenance: spawnedProvenance, replayedNodes };
 }

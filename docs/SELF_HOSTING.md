@@ -11,7 +11,8 @@ up the whole stack.
 |---|---|---|
 | `postgres` | `postgres:16` | Source of truth (logical replication on) |
 | `powersync` | `journeyapps/powersync-service` | Sync Streams (edition-3, `packages/db/sync-streams.yaml`): `bootstrap`/`active` tiers auto-sync live rows, `history` (Tier 2, soft-deleted tombstones) + `journal_month` (day-notes, by month) lazily; every stream JWT-scoped by `user_id` — a subscription parameter (journal's `month`) may only NARROW within the user's own rows, never widen |
-| `api` | `apps/server/Dockerfile` | Hono + Better Auth + command dispatcher + pg-boss jobs; runs migrations on start |
+| `migrate` | `apps/server/Dockerfile` | Runs once per `up`, as the database's superuser: applies the migrations and makes the two roles the services below connect as |
+| `api` | `apps/server/Dockerfile` | Hono + Better Auth + command dispatcher + pg-boss jobs; connects as `prisms_app` (rows, no tables) |
 | `web` | `apps/web/Dockerfile` → nginx | Static SPA; reverse-proxies `/api`, `/sync` → api and `/powersync` → powersync (single-origin) |
 
 The desktop app (Tauri) and mobile app (Expo) are **clients** of this same
@@ -27,16 +28,17 @@ cp .env.example .env
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-The web app is then served on `http://<host>:${WEB_PORT:-8088}`. The `api`
-container applies forward-only migrations before serving, so a fresh database
+The web app is then served on `http://127.0.0.1:${WEB_PORT:-8088}`. The `migrate`
+service applies forward-only migrations before the others start, so a fresh database
 is initialized automatically.
 
-> **Terminate TLS in front.** The `web` container serves plain HTTP; put a reverse
-> proxy (nginx/Caddy/Traefik) or a Tailscale HTTPS front in front of it. The bundled
-> `infra/nginx/web.conf` already sets `X-Content-Type-Options`, `Referrer-Policy`,
-> and a SPA/PowerSync-compatible CSP; its `Strict-Transport-Security` header is
-> commented out — enable it once TLS is terminated. Auth cookies are `Secure`, so
-> sign-in only works over HTTPS (or `localhost`).
+> **Terminate TLS in front.** The `web` container serves plain HTTP, and listens on this
+> machine only. Put a TLS front on the same machine: `tailscale serve --bg 8088`, or a
+> reverse proxy (nginx/Caddy/Traefik) that sets `X-Forwarded-Proto`. The security headers
+> (`infra/nginx/headers.conf`), `Strict-Transport-Security` included, then need nothing
+> from you. Auth cookies are `Secure`, so sign-in only works over HTTPS (or `localhost`).
+> If the front runs on ANOTHER machine, set `WEB_BIND` to the address it reaches this one
+> by, never `0.0.0.0`: passwords would cross that network in the clear.
 
 ## Secrets (`.env`)
 
@@ -46,20 +48,42 @@ Generate strong values (`openssl rand -base64 48`) for:
   (`openssl rand -hex 32`): it goes into the `postgresql://…` connection URIs,
   and a base64 value can contain `/`, which breaks URI parsing and stops the
   `api` and `powersync` services from connecting.
-- `BETTER_AUTH_SECRET` — session/JWT signing for auth.
-- `PS_JWT_SECRET` — the API signs short-lived HS256 PowerSync tokens with this
-  (§13).
-- `PS_JWT_K_B64URL` — the **same** secret, base64url-encoded, for the PowerSync
-  `jwks` key. They must match:
-  ```sh
-  printf %s "$PS_JWT_SECRET" | basenc --base64url | tr -d '='
-  ```
+- `PRISMS_APP_DB_PASSWORD`, `PRISMS_REPL_DB_PASSWORD` — for the roles the API and the
+  sync service connect as. URL-safe too (`openssl rand -hex 32`).
+- `BETTER_AUTH_SECRET` — session/JWT signing for auth. At least 32 bytes.
+- `PS_JWT_SECRET` — the API makes the key pair that signs sync tokens from this (§13).
+  At least 32 bytes. Only the API has it: the sync service fetches the public key from
+  `http://api:3001/.well-known/jwks.json`, inside the compose network. To rotate it,
+  change it and run `up` again; devices fetch a new token within minutes.
 - `PUBLIC_URL` — the public origin (feeds Better Auth + CSRF trusted origins).
 
-`PS_JWT_KID` / `PS_JWT_AUDIENCE` default to `prisms` and must be identical on the
-API and in `infra/powersync/powersync.prod.yaml` — the compose file wires all
-four `PS_JWT_*` values to both services (the sync service reads them directly;
-the API reads them as its internal `POWERSYNC_JWT_*` vars).
+Once your accounts exist, set `PRISMS_DISABLE_SIGNUP=1`.
+
+## Accounts
+
+Each person looks after their own under **Settings → Account**: change the password (which
+signs out every other device), see and sign out devices, and turn on two-step sign-in, a
+code from an authenticator app after the password. Turn it on if the server can be reached
+from the internet.
+
+Somebody who has lost both their authenticator app and their backup codes needs you to turn
+it off for them. So does everyone who uses it once you change `BETTER_AUTH_SECRET`, which
+the keys are encrypted with:
+
+```sh
+docker compose -f docker-compose.prod.yml exec postgres psql -U prisms -d prisms -c \
+  "WITH u AS (UPDATE \"user\" SET two_factor_enabled = false WHERE email = 'them@example.com' RETURNING id) DELETE FROM two_factor WHERE user_id IN (SELECT id FROM u)"
+```
+
+There is no mail, so no "forgot password" either: keep passwords in a password manager.
+
+### Upgrading a deployment from before the roles
+
+Add `PRISMS_APP_DB_PASSWORD` and `PRISMS_REPL_DB_PASSWORD` to `.env`, remove
+`PS_JWT_K_B64URL` and `PS_JWT_KID`, and run `up -d --build`. `migrate` makes the roles and
+hands them what they need in the existing database; no data moves. Two things change:
+the web port is no longer open to the network (see "Terminate TLS in front"), and
+signed-in devices ask for a new sync token once.
 
 > Local SQLite persistence on the desktop runs through the web SDK
 > (wa-sqlite/OPFS) inside the Tauri WebView — PowerSync needs its own SQLite
@@ -72,10 +96,14 @@ the API reads them as its internal `POWERSYNC_JWT_*` vars).
 (PowerSync storage and client SQLite are derived and rebuild from it):
 
 ```sh
-./scripts/backup.sh ./backups            # pg_dump -Fc → ./backups/prisms-*.dump
+./scripts/backup.sh ./backups            # pg_dump -Fc → ./backups/prisms-*.dump (readable by you alone)
 ./scripts/restore.sh ./backups/prisms-*.dump
 docker compose -f docker-compose.prod.yml restart powersync   # re-replicate
 ```
+
+A dump holds password hashes, live sessions and every private note. Before it leaves this
+machine, encrypt it: `BACKUP_AGE_RECIPIENT=age1… ./scripts/backup.sh` (or
+`BACKUP_GPG_RECIPIENT`); `restore.sh` reads both back.
 
 **Per-user portable export/import (§13.1, in-app).** Each user can export their
 own data from **Settings → Backup & restore** to a versioned `prisms-export`
@@ -91,7 +119,7 @@ No vendor lock-in: an export from one self-hosted instance restores into another
 
 ```sh
 git pull
-docker compose -f docker-compose.prod.yml up -d --build   # migrations run on api start
+docker compose -f docker-compose.prod.yml up -d --build   # `migrate` runs first
 ```
 
 Migrations are forward-only and sync rules are versioned alongside the schema

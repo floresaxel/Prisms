@@ -49,6 +49,7 @@ enum Shortcuts {
 public final class PrismsAppDelegate: ExpoAppDelegateSubscriber {
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     keepOutOfBackups()
+    Pairing.install()
     return false
   }
 

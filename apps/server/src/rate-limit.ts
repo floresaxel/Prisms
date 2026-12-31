@@ -5,11 +5,14 @@
  *
  * Keys are `${userId}:${verb}`. Batches consume atomically: a batch larger
  * than the remaining budget is rejected whole and consumes nothing, so a 429
- * never leaves an upload half-applied.
+ * never leaves an upload half-applied. That holds over several keys too
+ * (`consumeAll`): either every one of them has room, or none is touched.
  */
 export interface RateLimiterOptions {
   limit: number;
   windowMs: number;
+  /** V-07: how many keys are remembered at once; past it the one unused longest goes. */
+  maxKeys?: number;
   /** Injected for tests. */
   now?: () => number;
 }
@@ -20,8 +23,22 @@ export interface ConsumeResult {
   retryAfterSeconds: number;
 }
 
+export interface ConsumeEntry {
+  key: string;
+  /** Default 1. */
+  count?: number;
+  /** A ceiling of this key's own, instead of the limiter's. */
+  limit?: number;
+}
+
 export interface RateLimiter {
-  consume(key: string, count?: number): ConsumeResult;
+  /** The default ceiling per key. */
+  readonly limit: number;
+  /** Keys held right now. */
+  readonly size: number;
+  consume(key: string, count?: number, limit?: number): ConsumeResult;
+  /** All of them or none. When refused, `key` is the first without room. Keys must differ. */
+  consumeAll(entries: readonly ConsumeEntry[]): ConsumeResult & { key?: string };
 }
 
 /**
@@ -29,21 +46,20 @@ export interface RateLimiter {
  * Amortised so the common path stays O(1)-ish rather than O(keys).
  */
 const SWEEP_EVERY = 512;
+const DEFAULT_MAX_KEYS = 50_000;
 
 export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
-  const { limit, windowMs } = options;
+  const { limit, windowMs, maxKeys = DEFAULT_MAX_KEYS } = options;
   const now = options.now ?? Date.now;
+  /** By key, the one used longest ago first (a key is put back at the end each time it is used). */
   const hits = new Map<string, number[]>();
   let sinceSweep = 0;
 
   /**
-   * SEC-6/F11: drop keys whose window has fully elapsed.
-   *
-   * `hits` previously only ever grew: a key was written back even when its
-   * filtered array was EMPTY, so every distinct key seen since boot was retained
-   * forever. Keys include the auth limiter's per-client-IP entries, so an
-   * unauthenticated caller could inflate the map indefinitely — an unbounded
-   * memory leak on a long-lived single-node process.
+   * SEC-6/F11: drop keys whose window has fully elapsed. Keys include the auth
+   * limiter's per-client-IP entries, so an unauthenticated caller could otherwise
+   * inflate the map indefinitely — an unbounded memory leak on a long-lived
+   * single-node process.
    */
   const sweep = (t: number): void => {
     const cutoff = t - windowMs;
@@ -52,34 +68,51 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
     }
   };
 
-  return {
-    consume(key: string, count = 1): ConsumeResult {
-      const t = now();
-      const cutoff = t - windowMs;
+  /** Keep `stamps` for `key`, or forget the key: an empty array carries no information. */
+  const keep = (key: string, stamps: number[]): void => {
+    hits.delete(key);
+    if (stamps.length === 0) return;
+    hits.set(key, stamps);
+    // V-07: sweeping only takes what has expired, and within one window nothing has.
+    if (hits.size > maxKeys) hits.delete(hits.keys().next().value!);
+  };
 
-      sinceSweep += 1;
-      if (sinceSweep >= SWEEP_EVERY) {
-        sinceSweep = 0;
-        sweep(t);
-      }
+  const consumeAll = (entries: readonly ConsumeEntry[]): ConsumeResult & { key?: string } => {
+    const t = now();
+    const cutoff = t - windowMs;
+    sinceSweep += entries.length;
+    if (sinceSweep >= SWEEP_EVERY) {
+      sinceSweep = 0;
+      sweep(t);
+    }
 
-      const recent = (hits.get(key) ?? []).filter((ts) => ts > cutoff);
+    const wanted = entries.map(({ key, count = 1, limit: max = limit }) => ({ key, count, max, recent: (hits.get(key) ?? []).filter((ts) => ts > cutoff) }));
+    const full = wanted.find(({ recent, count, max }) => recent.length + count > max);
+    if (full !== undefined) {
+      keep(full.key, full.recent);
+      return {
+        allowed: false,
+        key: full.key,
+        remaining: Math.max(0, full.max - full.recent.length),
+        retryAfterSeconds: Math.max(1, Math.ceil(((full.recent[0] ?? t) + windowMs - t) / 1000)),
+      };
+    }
 
-      if (recent.length + count > limit) {
-        hits.set(key, recent);
-        const oldest = recent[0] ?? t;
-        return {
-          allowed: false,
-          remaining: Math.max(0, limit - recent.length),
-          retryAfterSeconds: Math.max(1, Math.ceil((oldest + windowMs - t) / 1000)),
-        };
-      }
-
+    let remaining = Infinity;
+    for (const { key, count, max, recent } of wanted) {
       for (let i = 0; i < count; i += 1) recent.push(t);
-      // An empty array carries no information — don't retain the key for it.
-      if (recent.length === 0) hits.delete(key);
-      else hits.set(key, recent);
-      return { allowed: true, remaining: limit - recent.length, retryAfterSeconds: 0 };
+      keep(key, recent);
+      remaining = Math.min(remaining, max - recent.length);
+    }
+    return { allowed: true, remaining, retryAfterSeconds: 0 };
+  };
+
+  return {
+    limit,
+    get size() {
+      return hits.size;
     },
+    consume: (key, count = 1, max = limit) => consumeAll([{ key, count, limit: max }]),
+    consumeAll,
   };
 }

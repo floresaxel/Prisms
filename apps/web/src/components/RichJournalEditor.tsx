@@ -32,8 +32,18 @@ import { useStrayTyping } from '../type-to-capture';
 import { followCaret, growDown, track, useGrow } from './editor-grow';
 import { tr } from '../terms';
 
-/** Link schemes allowed in a note; everything else is refused (matches MarkdownView, D2). */
-const SAFE_PROTOCOLS = ['http', 'https', 'mailto'];
+/**
+ * Which links a note may hold (matches MarkdownView's SAFE_URL, D2): http, https and mailto.
+ *
+ * V-25: TipTap's own `protocols` option adds to its list instead of being it, so ftp:, tel:,
+ * sms: and the like went through, and so did addresses that take the page's own scheme or
+ * place ("//evil.example", "/x"). This is asked instead. It is also asked about what is
+ * being typed, before a scheme is put in front: "example.com" becomes http://example.com.
+ */
+export const isAllowedLink = (url: string): boolean => {
+  const u = url.trim();
+  return /^(https?:|mailto:)/i.test(u) || /^[a-z0-9][^\s:\\]*\.[a-z]{2,}([/?#][^\s\\]*)?$/i.test(u);
+};
 
 // tiptap-markdown augments the editor's storage at runtime but doesn't type it.
 const getMd = (editor: Editor): string =>
@@ -113,7 +123,18 @@ const BulletToTask = Extension.create({
           if ($from.depth !== 3) return null;
           if ($from.node(-1).type.name !== 'listItem' || $from.node(-2).type.name !== 'bulletList') return null;
           const checked = (match[1] ?? ' ').toLowerCase() === 'x';
-          chain().deleteRange(range).liftListItem('listItem').toggleTaskList().updateAttributes('taskItem', { checked }).run();
+          chain()
+            // lifted out first: on a transaction that has taken text out already, the lift
+            // counts wrong and does nothing, and the toggle would then turn the whole list
+            .liftListItem('listItem')
+            .command(({ tr }) => {
+              const { $from: caret } = tr.selection;
+              tr.delete(caret.start(), caret.pos); // the brackets: the rule only matches from the start of the line
+              return true;
+            })
+            .toggleTaskList()
+            .updateAttributes('taskItem', { checked })
+            .run();
         },
       }),
     ];
@@ -156,7 +177,7 @@ export function richMarkdownExtensions() {
       link: {
         openOnClick: false, // clicking a link while editing shouldn't navigate
         autolink: true,
-        protocols: SAFE_PROTOCOLS,
+        isAllowedUri: isAllowedLink,
         HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' },
       },
     }),

@@ -14,9 +14,12 @@
  *
  * Requires the live stack (see playwright.config.ts).
  */
+import { openOnAllAvailable } from './util/myday';
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+import { exposeDb } from './util/db';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -31,6 +34,7 @@ const PASSWORD = 'e2e-password-123';
 
 async function register(page: Page, tag: string): Promise<string> {
   const email = `e2e-boot-${tag}-${Date.now()}@prisms.test`;
+  await exposeDb(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Boot User');
@@ -40,6 +44,8 @@ async function register(page: Page, tag: string): Promise<string> {
   await expect(page.getByTestId('sync-state')).toBeVisible();
   return email;
 }
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 /** A vision → roadmap → project → task tree (I3); returns the task id. */
 async function seedTask(page: Page, title: string): Promise<string> {
@@ -135,8 +141,8 @@ test('another account signed in meanwhile: the app switches to it and never offe
     await route.abort();
   });
 
-  await row.getByRole('button', { name: 'Clock in' }).click();
-  await expect(page.getByTestId('running-timer')).toBeVisible();
+  await page.getByTestId(`clock-in-${taskId}`).click();
+  await expect(page.getByTestId('run-banner')).toBeVisible();
   const queued = await page.evaluate(async () => {
     const db = (window as unknown as { __db: { getAll<T>(sql: string): Promise<T[]> } }).__db;
     return (await db.getAll<{ id: string }>("SELECT id FROM client_commands WHERE status = 'pending'")).map((r) => r.id);
@@ -161,7 +167,7 @@ test('another account signed in meanwhile: the app switches to it and never offe
   await expect(page.getByText(emailB)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('sync-state')).toHaveText('synced', { timeout: 30_000 });
   await expect(page.getByText('A Task')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  await expect(page.getByTestId('run-banner')).toHaveCount(0);
   expect(await page.evaluate(() => (JSON.parse(localStorage.getItem('prisms.user') ?? 'null') as { email?: string } | null)?.email)).toBe(emailB);
 
   // and not one of A's queued commands was offered to the server under B's session

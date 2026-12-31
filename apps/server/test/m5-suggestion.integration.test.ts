@@ -155,6 +155,6 @@ describe.skipIf(!adminUrl)('M5 — §7.5 suggestion accept/reject', () => {
     const attacker = randomUUID();
     const p = await project(owner);
     const s = await insertBlock(owner, p.task, D(10), D(11));
-    expect(await result(attacker, cmd('block.accept_suggestion', { id: s }))).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(await result(attacker, cmd('block.accept_suggestion', { id: s }))).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
   });
 });

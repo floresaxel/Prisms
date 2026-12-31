@@ -7,7 +7,7 @@
  * carries a high-water HLC so an importer advances its clock past it and HLC
  * monotonicity is preserved. Secrets (auth/provider) are never exported.
  */
-import { deviceIdSchema, hlcStringSchema, isoDateTimeSchema, jsonObjectSchema } from '../domain/primitives';
+import { deviceIdSchema, hlcStringSchema, isoDateTimeSchema, jsonObjectSchema, MAX_JSON_DEPTH, withinJsonLimits, type JsonLimits } from '../domain/primitives';
 import { z } from 'zod';
 
 export const EXPORT_FORMAT = 'prisms-export';
@@ -23,6 +23,20 @@ export const MAX_IMPORT_ROWS_PER_TABLE = 200_000;
 export const MAX_IMPORT_COMMAND_HISTORY = 200_000;
 
 /**
+ * V-04: ceilings on the JSON itself, checked before the recursive schemas run (deep
+ * nesting overflows their stack, on the server and in the browser that reads the file
+ * first). A row is one level of the table's list, a column another, and a command's
+ * payload holds a free-form field one level further in: hence the room above
+ * MAX_JSON_DEPTH. A real 32 MB export has well under two million values.
+ *
+ * No string limit: a file this account exported has to come back, and the history in
+ * it may hold a command refused for its length. Each row's columns are checked when
+ * it is restored.
+ */
+export const MANIFEST_JSON_LIMITS: JsonLimits = { depth: MAX_JSON_DEPTH + 6, nodes: 4_000_000 };
+const bounded = withinJsonLimits(MANIFEST_JSON_LIMITS);
+
+/**
  * A versioned portable export. `tables` is rows-as-data keyed by table name;
  * `command_history` is included for recoverability but is non-replayable.
  */
@@ -34,10 +48,12 @@ export const exportManifestSchema = z.strictObject({
   device_id: deviceIdSchema,
   /** Max HLC in the export; an importer advances its clock past this (monotonicity). */
   hlc_high_water: hlcStringSchema,
-  tables: z
-    .record(z.string().max(200), z.array(jsonObjectSchema).max(MAX_IMPORT_ROWS_PER_TABLE))
-    .refine((t) => Object.keys(t).length <= MAX_IMPORT_TABLES, `an export may not carry more than ${MAX_IMPORT_TABLES} tables`),
-  command_history: z.array(jsonObjectSchema).max(MAX_IMPORT_COMMAND_HISTORY).optional(),
+  tables: bounded.pipe(
+    z
+      .record(z.string().max(200), z.array(jsonObjectSchema).max(MAX_IMPORT_ROWS_PER_TABLE))
+      .refine((t) => Object.keys(t).length <= MAX_IMPORT_TABLES, `an export may not carry more than ${MAX_IMPORT_TABLES} tables`),
+  ),
+  command_history: bounded.pipe(z.array(jsonObjectSchema).max(MAX_IMPORT_COMMAND_HISTORY)).optional(),
 });
 export type ExportManifest = z.infer<typeof exportManifestSchema>;
 

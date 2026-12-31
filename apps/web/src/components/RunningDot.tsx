@@ -1,6 +1,6 @@
 /**
  * The pulsing "this task's timer is live" dot, for task lists (Tasks, Agenda): the
- * same mark as My Day's run card and the task card, small, in front of the title.
+ * same mark as the top bar's timer and the task card, small, in front of the title.
  */
 import { RunMark } from './RunMark';
 

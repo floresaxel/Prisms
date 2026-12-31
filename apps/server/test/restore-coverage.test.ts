@@ -8,7 +8,7 @@ import { tables } from '@prisms/db';
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
-import { RESTORE_ORDER, RESTORED_APART } from '../src/jobs/import-restore';
+import { RESTORE_ORDER, RESTORED_APART } from '../src/jobs/import-rows';
 
 const order: readonly string[] = RESTORE_ORDER;
 const configOf = (name: string) => getTableConfig((tables as Record<string, PgTable>)[name]!);

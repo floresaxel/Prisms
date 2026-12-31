@@ -51,7 +51,8 @@ tokens.
 - **What a token can do.** It opens one account. *Read only* gets the 25 tools that
   look things up; *Read and change* gets all 69. Neither can sign in to the app,
   make another token, export or import a backup, or reach another account.
-- **Revoking** is immediate: Settings › AI assistants.
+- **Revoking** is immediate: Settings › AI assistants. Changing your password signs out
+  devices, not assistants: if somebody else knew it, look at the list.
 - **Your data goes to the assistant.** What a tool returns is sent to the company
   that runs it, journal notes included, if it reads them.
 - **Changes are ordinary changes.** They go through the same checks as the apps' and
@@ -111,7 +112,8 @@ Everything is in [`apps/server/src/mcp`](../apps/server/src/mcp).
   connections. Only a token's SHA-256 is stored (`mcp_tokens`, never synced or exported).
 
 Limits: 240 calls a minute per connection, and the usual number of changes a minute
-per kind (`COMMAND_RATE_LIMIT`), counted apart from the apps' own.
+per kind (`COMMAND_RATE_LIMIT`), counted apart from the apps' own. On your own computer, in
+development, both are far higher (`docs/DEVELOPING.md`).
 
 To add a tool, write it in `tools/` with `defineTool` and list the commands it sends.
 The tests fail when a command in the catalog has no tool, or a tool is missing from

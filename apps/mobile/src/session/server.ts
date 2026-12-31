@@ -3,15 +3,21 @@
  * when its address changes.
  *
  * A laptop has another address on every network, so a phone knows its computer
- * by more than that: by a key the computer made for itself and can prove it
- * holds (scripts/phone-gateway.mjs). When the computer stops answering, the phone
- * calls out on the network it is on. Whoever proves to be that same computer is
- * used at its new address and is given the sign-in; anyone else gets nothing.
+ * by more than that: by a key the computer made for itself (scripts/phone-tls.mjs).
+ * Every connection is encrypted under that key, so whoever answers has shown that
+ * they hold it, and someone who only passes the bytes along can read none of them.
+ * When the computer stops answering, the phone calls out on the network it is on.
+ * The one with that key is used at its new address and is given the sign-in;
+ * anyone else gets nothing.
+ *
+ * What it is paired with is kept in the phone's keystore, not with the preferences:
+ * it decides whom the sign-in is given to (V-18).
  */
 import { useSyncExternalStore } from 'react';
 
-import { copyCookies, discover, knock, lanAddresses, verifyProof } from '../../modules/prisms-native';
-import { GATEWAY_PORT, neighbours, parseAddress } from './address';
+import { copyCookies, discover, identify, knock, lanAddresses, trustComputer } from '../../modules/prisms-native';
+import { mobileSecureStorage } from '../secure-storage';
+import { GATEWAY_PORT, hostAndPort, isPrivateHost, neighbours, parseAddress } from './address';
 
 const KEY = 'prisms.server';
 const WHO = 'prisms.server.who';
@@ -20,7 +26,7 @@ export interface Computer {
   origin: string;
   /** What it calls itself. A real deployment, without the gateway, says nothing. */
   name: string | null;
-  /** Its key, only when it has shown that it holds it. */
+  /** Its key, only when the connection was made with it. */
   id: string | null;
 }
 
@@ -30,6 +36,9 @@ const BUILT_IN = (() => {
   return parsed.ok ? parsed.origin : null;
 })();
 
+const NOBODY = { origin: null, name: null, id: null };
+let paired: { origin: string | null; name: string | null; id: string | null } = NOBODY;
+
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
   listeners.add(l);
@@ -38,30 +47,58 @@ const subscribe = (l: () => void) => {
   };
 };
 
-function who(): { name: string | null; id: string | null } {
+const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+function read(origin: string | null, who: string | null): typeof paired {
+  const parsed = parseAddress(origin ?? '');
+  if (!parsed.ok) return NOBODY;
   try {
-    const w = JSON.parse(localStorage.getItem(WHO) ?? 'null') as { name?: unknown; id?: unknown } | null;
-    return { name: typeof w?.name === 'string' ? w.name : null, id: typeof w?.id === 'string' ? w.id : null };
+    const w = JSON.parse(who ?? 'null') as { name?: unknown; id?: unknown } | null;
+    return { origin: parsed.origin, name: text(w?.name), id: text(w?.id) };
   } catch {
-    return { name: null, id: null };
+    return { origin: parsed.origin, name: null, id: null };
   }
 }
 
-export const getServer = (): string | null => localStorage.getItem(KEY) ?? BUILT_IN;
-export const pairedId = (): string | null => who().id;
+const keep = async (): Promise<void> => {
+  await mobileSecureStorage.set(KEY, paired.origin ?? '');
+  await mobileSecureStorage.set(WHO, JSON.stringify({ name: paired.name, id: paired.id }));
+};
+
+/** Read who this phone is paired with. Once, at startup, before anything is asked of the server. */
+export async function loadServer(): Promise<void> {
+  const origin = await mobileSecureStorage.get(KEY);
+  if (origin !== null) paired = read(origin, await mobileSecureStorage.get(WHO));
+  else if (localStorage.getItem(KEY) !== null) {
+    // an app from before this kept it with the preferences, and spoke plain http: the same computer
+    // answers at the same address and port with TLS, under the key it was known by already
+    paired = read(localStorage.getItem(KEY), localStorage.getItem(WHO));
+    await keep();
+  }
+  localStorage.removeItem(KEY);
+  localStorage.removeItem(WHO);
+  trustComputer(paired.id);
+  for (const l of listeners) l();
+}
+
+export const getServer = (): string | null => paired.origin ?? BUILT_IN;
+export const pairedId = (): string | null => paired.id;
 
 export const useServer = (): string | null => useSyncExternalStore(subscribe, getServer);
-export const useServerName = (): string | null => useSyncExternalStore(subscribe, () => who().name);
+export const useServerName = (): string | null => useSyncExternalStore(subscribe, () => paired.name);
 
 /**
- * Talk to this computer from now on. When it has shown to be the one this phone
- * already knows, only its address is new and the sign-in goes along.
+ * Talk to this computer from now on. When it is the one this phone already knows
+ * (the connection was made with its key), only its address is new and the sign-in
+ * goes along.
  */
 export function pairWith(next: Computer): void {
+  // V-09: nothing goes anywhere unencrypted, whoever asks
+  if (!next.origin.startsWith('https://')) return;
   const before = getServer();
-  if (before !== null && before !== next.origin && next.id !== null && next.id === who().id) copyCookies(before, next.origin);
-  localStorage.setItem(KEY, next.origin);
-  localStorage.setItem(WHO, JSON.stringify({ name: next.name, id: next.id }));
+  if (before !== null && before !== next.origin && next.id !== null && next.id === paired.id) copyCookies(before, next.origin);
+  paired = { origin: next.origin, name: next.name, id: next.id };
+  trustComputer(next.id);
+  void keep().catch(() => undefined); // it is asked for again after a restart
   for (const l of listeners) l();
 }
 
@@ -79,17 +116,28 @@ export async function fetchWithin(ms: number, url: string, init?: RequestInit): 
   }
 }
 
-const newChallenge = (): string => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** What a gateway says of itself; null when it isn't one. A name is only shown, and anyone can send one. */
+function hello(body: string): { name: string | null; id: string | null } | null {
+  try {
+    const said = JSON.parse(body) as { app?: unknown; name?: unknown; id?: unknown } | null;
+    if (said?.app !== 'prisms') return null;
+    // eslint-disable-next-line no-control-regex
+    return { name: text(said.name)?.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, '').slice(0, 40) || null, id: text(said.id) };
+  } catch {
+    return null;
+  }
+}
 
-/** Ask an address whether Prisms is there, and have it show who it is. */
-async function hello(origin: string, ms: number): Promise<Computer | null> {
-  const challenge = newChallenge();
-  const res = await fetchWithin(ms, `${origin}/phone/hello?challenge=${challenge}`);
-  const body = res.ok ? ((await res.json().catch(() => null)) as { app?: unknown; name?: unknown; id?: unknown; proof?: unknown } | null) : null;
-  if (body?.app !== 'prisms') return null;
-  const { id, proof } = body;
-  const proven = typeof id === 'string' && typeof proof === 'string' && verifyProof(id, `prisms-phone\n${challenge}`, proof);
-  return { origin, name: typeof body.name === 'string' ? body.name : null, id: proven ? id : null };
+/**
+ * Ask an address whether Prisms is there and which key it has. No sign-in goes along:
+ * the key is not known to be anyone's yet.
+ */
+async function meet(origin: string, ms: number): Promise<Computer | null> {
+  const { host, port } = hostAndPort(origin);
+  const seen = await identify(host, port, ms);
+  const said = seen === null ? null : hello(seen.body);
+  // under a certificate of another kind (one Tailscale made, say) it is a server like any other: see checkServer
+  return said === null ? null : { origin, name: said.name, id: said.id !== null && said.id === seen!.key ? seen!.key : null };
 }
 
 export type ServerCheck =
@@ -100,11 +148,17 @@ export type ServerCheck =
   | { kind: 'unreachable' };
 
 export async function checkServer(origin: string, ms = 5000): Promise<ServerCheck> {
+  if (isPrivateHost(hostAndPort(origin).host)) {
+    const computer = await meet(origin, ms);
+    if (computer !== null && computer.id !== null) return { kind: 'ok', computer };
+  }
+  // no key of its own to know it by: then its certificate has to be one the phone trusts anyway
   try {
-    const computer = await hello(origin, ms);
-    if (computer) return { kind: 'ok', computer };
+    const greeting = await fetchWithin(ms, `${origin}/phone/hello`, { credentials: 'omit' });
+    const said = greeting.ok ? hello(await greeting.text()) : null;
+    if (said) return { kind: 'ok', computer: { origin, name: said.name, id: null } };
     // a deployment without the phone gateway: its API answers for it
-    const session = await fetchWithin(ms, `${origin}/api/auth/get-session`);
+    const session = await fetchWithin(ms, `${origin}/api/auth/get-session`, { credentials: 'omit' });
     const type = session.headers.get('content-type') ?? '';
     return session.status < 500 && type.includes('json') ? { kind: 'ok', computer: { origin, name: null, id: null } } : { kind: 'other' };
   } catch {
@@ -120,18 +174,26 @@ const ANSWER_MS = 4_000;
 const KNOCK_MS = 2_200;
 const KNOCK_AT_ONCE = 256;
 
-/**
- * Look for the computer on the network this phone is on. With `id` only that very
- * computer will do; without one (the first time) the first that says it runs Prisms.
- */
-export async function findServer(signal: AbortSignal, id: string | null = null): Promise<Computer | null> {
+export interface Search {
+  /** Only this very computer will do. Without it, the first that says it runs Prisms and has a key. */
+  id?: string | null;
+  /** Computers that were turned down. */
+  not?: ReadonlySet<string>;
+  /**
+   * When nobody hears the call, knock at every address of the network. A thousand doors
+   * in a row looks like an attack to whoever runs that network, so only when the user
+   * asked for it (V-28).
+   */
+  everywhere?: boolean;
+}
+
+/** Look for the computer on the network this phone is on. */
+export async function findServer(signal: AbortSignal, { id = null, not, everywhere = false }: Search = {}): Promise<Computer | null> {
   const ask = async (at: string): Promise<Computer | null> => {
-    try {
-      const c = await hello(`http://${at}`, ANSWER_MS);
-      return c !== null && (id === null || c.id === id) ? c : null;
-    } catch {
-      return null;
-    }
+    const parsed = parseAddress(`https://${at}`);
+    if (!parsed.ok) return null;
+    const c = await meet(parsed.origin, ANSWER_MS);
+    return c === null || c.id === null || not?.has(c.id) || (id !== null && c.id !== id) ? null : c;
   };
   // a computer that hears the call answers at once
   for (const at of await discover(GATEWAY_PORT, CALL, CALL_MS)) {
@@ -139,9 +201,11 @@ export async function findServer(signal: AbortSignal, id: string | null = null):
     const c = await ask(at);
     if (c) return signal.aborted ? null : c;
   }
+  if (!everywhere) return null;
   // some routers keep such calls to themselves: knock at every address, nearest numbers first
-  const last = /^http:\/\/([\d.]+)/.exec(getServer() ?? '')?.[1];
-  let hosts = [...new Set([...(last ? [last] : []), ...lanAddresses().flatMap(neighbours)])];
+  const server = getServer();
+  const last = server === null ? null : hostAndPort(server).host;
+  let hosts = [...new Set([...(last !== null && /^[\d.]+$/.test(last) ? [last] : []), ...lanAddresses().flatMap(neighbours)])];
   while (hosts.length > 0 && !signal.aborted) {
     const open = await knock(hosts.slice(0, KNOCK_AT_ONCE), GATEWAY_PORT, KNOCK_MS);
     for (const host of open) {

@@ -130,19 +130,24 @@ five views:
 
 ### My Day & time tracking — focus on what moves the needle
 
-**My Day** surfaces what is actionable right now with a switchable smart
-worklist (**All Available**, **Started**, **Blocked** with force-clock-in,
-**Bottlenecks** ranked by how many downstream tasks they hold up, and
-**Overdue**), project filter chips, cross-device pins, inline checklists, quick
-capture with one-click immediate **Clock in**, and right-hand **Today's plan**
-and **Habits today** rails. While timing, **Why this matters** traces the
-running task's ancestry all the way up to its vision.
+**My Day** sets today's work beside the hours it has to fit in. The figure on top
+says how much time is to spare before you stop (or how much too much there is,
+with one press that makes it fit). Drag a task onto the hours to give it a time,
+off them to let it happen whenever, or press a free stretch to see what fits in
+it. On the sheet: the running task with its next step, what comes next, **one
+question at a time** (a suggested time, a late task, a capture with no project),
+a capture bar that reads durations ("Call the bank 15m"), and the list: **Today**,
+**All available**, and behind **More** the rarer ones (**Started**, **Overdue**,
+**Bottlenecks**, **Blocked**, **Done today**). **Today** on a task picks it for
+the day without touching its due date. Habits are one line at the foot, and
+everything has a key (**Shortcuts**).
 
 - **Split-focus timers.** Run up to **5 concurrent timers** (at most one per
   task — double clock-in on the same task is impossible by construction, even
   offline across devices). Overlapping sessions automatically split wall-clock
   time `1/N` at read time so logged totals never exceed elapsed reality. Active
-  timers hang from a centered top-bar tab accessible from any screen.
+  timers hang from a centered top-bar tab on every screen but My Day, which shows
+  them itself.
 - **Session review, breaks & editable time logs.** Clocking out opens a focus
   review (`×0.3`–`×1.0`, or `×0.0` in Review), a completion checkbox, **Review
   later**, and a built-in **Take a break** countdown (5–30 min) that logs synced
@@ -531,11 +536,14 @@ Beyond the main gate:
 | `pnpm --filter @prisms/mobile test:device` | The Android app on an emulator or phone, from first launch to sign-out, checked against a live stack |
 | `pnpm --filter @prisms/mobile test:ios` | On a Mac: the iPhone app in the simulator, watched from the computer's side |
 
+Changing the platform? [docs/DEVELOPING.md](docs/DEVELOPING.md) says what is easier on your
+own computer, and what a new command, table or package has to bring along.
+
 The e2e suite needs the full stack running and the API started with
 `BETTER_AUTH_URL=http://localhost:5173`,
-`BETTER_AUTH_TRUSTED_ORIGINS=http://localhost:5173`, `PRISMS_JOBS_ENABLED=true`,
-and a raised `AUTH_RATE_LIMIT`. Cookie-authenticated POSTs require a trusted
-`Origin`; the API's own origin is always trusted, and cross-origin clients like
-the Vite dev server are added through that variable. To regenerate README
+`BETTER_AUTH_TRUSTED_ORIGINS=http://localhost:5173` and
+`PRISMS_JOBS_ENABLED=true`. Cookie-authenticated POSTs require a trusted `Origin`:
+the API's own, those that variable lists, and, on the development secrets, any port of
+this computer. To regenerate README
 screenshots against a prepared demo account, run
 `SHOT_CAPTURE=1 pnpm --filter @prisms/web exec playwright test shots`.

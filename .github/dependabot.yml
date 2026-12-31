@@ -1,0 +1,39 @@
+# Everything that is pinned (packages by the lockfile, images by digest, actions by commit)
+# stays as it is until somebody moves it. This is that somebody: one pull request a week per
+# kind. Security fixes come on their own, at once.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5 # long enough for a hijacked release to be noticed
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Expo decides on these together: `npx expo install --fix`, with a build on a phone
+      - dependency-name: 'expo*'
+      - dependency-name: 'react-native*'
+      - dependency-name: '@expo/*'
+      - dependency-name: '@react-native/*'
+
+  - package-ecosystem: docker
+    directories: [/apps/server, /apps/web]
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

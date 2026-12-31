@@ -3,9 +3,11 @@
  * limiter must not leak keys (F11), and Web Push must not become an SSRF probe
  * (F12). No DB needed — these exercise the units directly.
  */
+import https from 'node:https';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { isAllowedWebPushEndpoint } from '../src/jobs/push';
+import { isAllowedWebPushEndpoint, isPublicAddress, publicOnlyAgent } from '../src/jobs/push';
 import { forEachUserIsolated } from '../src/jobs/per-user';
 import { createRateLimiter } from '../src/rate-limit';
 
@@ -38,7 +40,7 @@ describe('SEC-6/F9 — one user cannot abort the batch', () => {
 
     expect(log).toHaveBeenCalledTimes(1);
     const line = JSON.parse(log.mock.calls[0]![0] as string) as Record<string, unknown>;
-    expect(line).toMatchObject({ job: 'aggregates.recompute', user_id: 'b', error: 'boom' });
+    expect(line).toMatchObject({ job: 'aggregates.recompute', user_id: 'b', error: expect.stringMatching(/^Error: boom( at |$)/) as string });
   });
 
   it('survives a non-Error throw', async () => {
@@ -90,6 +92,8 @@ describe('SEC-6/F12 — Web Push endpoints are restricted to public https', () =
     'https://fcm.googleapis.com/fcm/send/abc123',
     'https://updates.push.services.mozilla.com/wpush/v2/gAAA',
     'https://wns2-par02p.notify.windows.com/w/?token=abc',
+    'https://web.push.apple.com/QGuQ',
+    'https://api.push.apple.com/3/device/abc',
   ])('allows the real vendor endpoint %s', (endpoint) => {
     expect(isAllowedWebPushEndpoint(endpoint)).toBe(true);
   });
@@ -105,9 +109,36 @@ describe('SEC-6/F12 — Web Push endpoints are restricted to public https', () =
     'https://100.101.102.103/tailscale-peer', // Tailscale CGNAT
     'https://[::1]/probe',
     'https://db.internal/dump',
+    'https://[::]/probe',
+    'https://[::ffff:127.0.0.1]/probe',
+    'https://[::ffff:169.254.169.254]/latest/meta-data/',
+    'https://[fe90::1]/probe',
+    'https://example.com/push', // a real host, and no browser's
+    'https://fcm.googleapis.com.evil.example/x',
+    'https://evilnotify.windows.com/x',
+    'https://.push.apple.com/x',
+    'https://fcm.googleapis.com:8443/x',
+    'https://user:pass@fcm.googleapis.com/x',
     'file:///etc/passwd',
     'not a url',
   ])('rejects %s', (endpoint) => {
     expect(isAllowedWebPushEndpoint(endpoint)).toBe(false);
+  });
+
+  it('V-15: knows a public address from every other', () => {
+    for (const ip of ['142.250.80.10', '17.57.144.1', '2607:f8b0:4005:80a::200a', '2a00:1450:4001:82a::200a']) expect(isPublicAddress(ip), ip).toBe(true);
+    const others = ['0.0.0.0', '10.1.2.3', '100.100.1.1', '127.0.0.1', '169.254.169.254', '172.31.0.1', '192.168.0.1', '255.255.255.255', '::', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:169.254.169.254', '::ffff:8.8.8.8', 'fc00::1', 'fd7a:115c:a1e0::1', 'fe80::1', 'fe90::1', 'febf::1', '64:ff9b::7f00:1', '2002:7f00:1::', '2001:db8::1', '', 'localhost'];
+    for (const ip of others) expect(isPublicAddress(ip), ip).toBe(false);
+  });
+
+  it('V-15: a vendor name that resolves inwards is never connected to', async () => {
+    const attempt = (addresses: string[]) =>
+      new Promise<string>((resolve) => {
+        const agent = publicOnlyAgent(async () => addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })));
+        https.get({ hostname: 'fcm.googleapis.com', agent, timeout: 2_000 }, () => resolve('connected')).on('error', (e) => resolve(e.message));
+      });
+    for (const addresses of [['127.0.0.1'], ['169.254.169.254'], ['142.250.80.10', '10.0.0.5'], ['::ffff:127.0.0.1'], []]) {
+      expect(await attempt(addresses), addresses.join()).toMatch(/does not resolve to a public address/);
+    }
   });
 });

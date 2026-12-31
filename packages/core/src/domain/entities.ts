@@ -31,6 +31,23 @@ import {
  * and payloads already imports this module — the other direction would cycle.
  */
 export const MAX_TITLE_LENGTH = 500;
+/** Free-text description ceiling (SEC-3/F6): node descriptions, and what an automation writes into one. */
+export const MAX_DESCRIPTION_LENGTH = 20_000;
+
+// --- number ceilings (V-20) ----------------------------------------------------
+// The columns are 32-bit integers and `real`s: a larger value is refused by
+// Postgres (or turns a weighted average into Infinity) long after the check that
+// should have caught it. Far past any real plan, far below either.
+/** Minutes of an estimate, a daily target, or the lag on a dependency (either way). */
+export const MAX_PLAN_MINUTES = 1_000_000;
+/** Hours toward mastering a skill. */
+export const MAX_TARGET_HOURS = 1_000_000;
+/** Hour marks of a skill's levels: how high one may be, and how many there may be. */
+export const MAX_LEVEL_HOURS = 100_000;
+export const MAX_LEVELS = 50;
+export const MAX_CRITERION_WEIGHT = 1_000_000;
+/** A place on a diagram, either way from its origin. */
+export const MAX_COORDINATE = 1_000_000_000;
 
 /** Provenance origin (1.3 §7.8). `legacy` = pre-migration rows ("origin unknown"). */
 export const SOURCE_KINDS = ['user', 'automation', 'scheduler', 'server_job', 'import', 'system', 'legacy'] as const;
@@ -537,7 +554,7 @@ export type CommandLogEntry = z.infer<typeof commandLogEntrySchema>;
 export const weatherLocationSchema = z.strictObject({
   lat: z.number().min(-90).max(90),
   lon: z.number().min(-180).max(180),
-  label: z.string(),
+  label: z.string().max(200),
 });
 export type WeatherLocation = z.infer<typeof weatherLocationSchema>;
 

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePowerSync } from '@powersync/react';
 import { addDays, asEpochMillis, bucketDate, type ImportReport } from '@prisms/core';
 import { Ic, subscribeHistory, useCommands, useUserSettings, type CommandContext, type StreamSubscriber } from '@prisms/ui';
+import { AccountSecurity } from '../components/AccountSecurity';
 import { AssistantConnections } from '../components/AssistantConnections';
 import { PageHead } from '../components/PageHead';
 import { ReservedHoursField } from '../components/ReservedHoursField';
@@ -533,20 +534,7 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
 
         {tab === 'assistants' && <AssistantConnections />}
 
-        {tab === 'account' && (
-          <div className="px-set-sections">
-            <section className="px-card">
-              <div className="px-set-grid">
-                <div className="px-set-row">
-                  <div className="px-set-lbl"><b>Account</b><span>This account&rsquo;s session on this device.</span></div>
-                  <div className="px-set-ctl px-muted" style={{ lineHeight: 1.5 }}>
-                    Sign out from the sidebar. On a shared device, signing out wipes this account&rsquo;s local replica and command queue so nothing survives for the next login (§13.2).
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
+        {tab === 'account' && <AccountSecurity />}
       </div>
     </section>
   );

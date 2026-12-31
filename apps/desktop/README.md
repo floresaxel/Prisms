@@ -17,31 +17,26 @@ and the *same PowerSync interface* literally — only the host (WebView vs.
 browser tab) differs. OS notifications use the Tauri notification plugin via
 `apps/web/src/desktop.ts` (`osNotify`, guarded by `isDesktop()`).
 
-## Security — pin the CSP origin before you distribute a build (SEC-5/F8)
+## Security — the app talks to its own server only (SEC-5/F8, V-26)
 
-`src-tauri/tauri.conf.json` ships two policies:
+A script that got a foothold in the window could read your whole local database. What
+it could do with it is up to the content security policy: `connect-src` lists where the
+window may connect to. The policy in `src-tauri/tauri.conf.json` lists no server at all,
+because the repo cannot know yours. `scripts/build.mjs`, which is what `pnpm build` runs,
+adds the two addresses the bundle is built for and refuses to build without them:
 
-- `csp` (production) — `connect-src 'self' https: wss:`
-- `devCsp` — the same plus `http://localhost:*` / `ws://localhost:*` for `tauri dev`
-
-Splitting them means a **packaged** build can no longer open connections to
-arbitrary localhost ports on the user's machine; that grant now exists only in
-dev.
-
-`https:`/`wss:` are still SCHEME sources — they match *any* host, so a script
-that got a foothold could stream your replica to an attacker. They are the
-default only because this repo cannot know your server's origin: the desktop app
-loads the same `apps/web` bundle, whose API and sync URLs are baked in at build
-time from `VITE_API_URL` / `VITE_POWERSYNC_URL`.
-
-**Before distributing a build, replace them with your own origin**, e.g.:
-
-```json
-"csp": "default-src 'self'; connect-src 'self' https://prisms.example.com wss://prisms.example.com; ..."
+```bash
+VITE_API_URL=https://prisms.example.com \
+VITE_POWERSYNC_URL=https://prisms.example.com/powersync \
+  pnpm --filter @prisms/desktop build
 ```
 
-That makes exfiltration to a third-party host a CSP violation rather than an
-allowed request.
+(PowerShell: `$env:VITE_API_URL = '…'` first.) They have to be https, or on this computer.
+`tauri dev` uses `devCsp`, which allows localhost and nothing else.
+
+The local database is not encrypted by Prisms: it is as private as your account on the
+computer. Turn on BitLocker or FileVault, and sign out on a computer you share, which
+wipes it.
 
 ## Run / build (needs the Rust toolchain)
 

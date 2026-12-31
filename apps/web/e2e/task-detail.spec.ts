@@ -11,8 +11,11 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable, pickList } from './util/myday';
 import { goto } from './util/nav';
 import { openDetails } from './util/tasks';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -180,7 +183,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('- [ ] Proof it');
-  await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
+  await expect(details.locator('ul[data-type="taskList"] li > div')).toHaveText('Proof it');
   await expect(details).not.toContainText('[ ]');
   // ── the tools floating under the text do the same with a click, and the caret stays in it ──
   await page.keyboard.press('Enter');
@@ -203,7 +206,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(details.locator('h1')).toHaveText('Brief', { timeout: 30_000 });
   await expect(details.locator('li strong')).toHaveText('Quote');
   await expect(details.locator('li em')).toHaveText('Embargo');
-  await expect(details.locator('ul[data-type="taskList"] li')).toHaveText('Proof it');
+  await expect(details.locator('ul[data-type="taskList"] li > div')).toHaveText('Proof it');
   await expect(details.locator('blockquote')).toHaveText('She said yes');
   await expect(page.getByTestId('td-due')).toHaveValue('2026-12-01');
   await expect(page.getByTestId('td-hours')).toHaveValue('2.5');
@@ -217,7 +220,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   await expect(page.getByTestId('td-deps').locator('.px-td-dep-link')).toHaveText('Pick a date');
 });
 
-test('My Day: clicking the running-timer banner opens that task’s card; Clock out still just clocks out', async ({ page }) => {
+test('My Day: clicking the running task’s title opens its card; Stop still just clocks out', async ({ page }) => {
   await register(page);
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), task: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
@@ -238,13 +241,13 @@ test('My Day: clicking the running-timer banner opens that task’s card; Clock 
   const banner = page.getByTestId('run-banner');
   await expect(banner).toContainText('Clocked task');
 
-  await banner.locator('.px-run-sub').click();
+  await page.getByTestId(`run-open-${ids.task}`).click();
   await expect(page.getByTestId('td-dialog')).toBeVisible();
   await expect(page.getByTestId('td-title')).toHaveValue('Clocked task');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('td-dialog')).toHaveCount(0);
 
-  // the Clock out button keeps its own click (the review's Save then stops the timer)
+  // the Stop button keeps its own click (the review's Save then stops the timer)
   await page.getByTestId(`run-clock-out-${ids.task}`).click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await page.getByTestId('review-save').click();
@@ -270,7 +273,8 @@ test('the task card clocks the task in and out', async ({ page }) => {
 
   const row = page.getByTestId(`myday-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.px-t-meta').click();
+  await page.getByTestId(`title-${ids.task}`).click();
+  await page.getByTestId(`open-details-${ids.task}`).click();
   await expect(page.getByTestId('td-dialog')).toBeVisible();
   await expect(page.getByTestId('td-running')).toHaveCount(0);
 
@@ -278,7 +282,7 @@ test('the task card clocks the task in and out', async ({ page }) => {
   await page.getByTestId('td-clock-in').click();
   await expect(page.getByTestId('td-running')).toBeVisible();
   await expect(page.getByTestId('td-clock-in')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toContainText('Card clocked task');
+  await expect(page.getByTestId('run-banner')).toContainText('Card clocked task');
   await expect(page.getByTestId('td-dialog')).toBeVisible();
 
   // ── Cancel in the clock-out review keeps the user clocked in ──
@@ -286,20 +290,20 @@ test('the task card clocks the task in and out', async ({ page }) => {
   await expect(page.getByTestId('review-save')).toBeVisible();
   await page.getByTestId('review-cancel').click();
   await expect(page.getByTestId('review-save')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toContainText('Card clocked task');
+  await expect(page.getByTestId('run-banner')).toContainText('Card clocked task');
   await expect(page.getByTestId('td-running')).toBeVisible();
   // …and so does Escape
   await page.getByTestId('td-clock-out').click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('review-save')).toHaveCount(0);
-  await expect(page.getByTestId('running-timer')).toContainText('Card clocked task');
+  await expect(page.getByTestId('run-banner')).toContainText('Card clocked task');
 
   // ── clock out from the card: the usual session review, then the card offers Clock in again ──
   await page.getByTestId('td-clock-out').click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await page.getByTestId('review-save').click();
-  await expect(page.getByTestId('running-timer')).toHaveCount(0);
+  await expect(page.getByTestId('run-banner')).toHaveCount(0);
   await expect(page.getByTestId('td-clock-in')).toBeVisible();
   await expect(page.getByTestId('td-running')).toHaveCount(0);
 });
@@ -324,35 +328,39 @@ test('a done task reopens from its green tick or from its card, and the card com
   const doneRow = page.getByTestId(`myday-done-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
 
-  // ── check off, then click the green tick: back in Available now ──
+  // ── check off, then click the green tick under Done today: back in All available ──
   await page.getByTestId(`check-${ids.task}`).click();
-  await expect(doneRow).toHaveCount(1);
-  // "Done today" starts collapsed
-  if ((await page.getByTestId('sec-done').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('sec-done').click();
+  await expect(row).toHaveCount(0);
+  await pickList(page, 'done');
   await expect(doneRow).toBeVisible();
   await page.getByTestId(`reopen-${ids.task}`).click();
-  await expect(row).toBeVisible();
   await expect(doneRow).toHaveCount(0);
+  await page.getByTestId('day-tab-available').click();
+  await expect(row).toBeVisible();
 
   // ── done again; reopen from the details card instead ──
   await page.getByTestId(`check-${ids.task}`).click();
+  await pickList(page, 'done');
   await expect(doneRow).toBeVisible();
-  await doneRow.locator('.px-t-meta').click();
+  await doneRow.getByTestId(`title-${ids.task}`).click();
   await expect(page.getByTestId('td-status')).toContainText('done');
   await page.getByTestId('td-reopen').click();
   await expect(page.getByTestId('td-status')).toHaveCount(0);
   await expect(page.getByTestId('td-reopen')).toHaveCount(0);
   await page.getByTestId('td-done').click();
+  await page.getByTestId('day-tab-available').click();
   await expect(row).toBeVisible();
   await expect(doneRow).toHaveCount(0);
 
   // ── and complete it from the card: it stays open, marked done, with Reopen ──
-  await row.locator('.px-t-meta').click();
+  await page.getByTestId(`title-${ids.task}`).click();
+  await page.getByTestId(`open-details-${ids.task}`).click();
   await page.getByTestId('td-complete').click();
   await expect(page.getByTestId('td-status')).toContainText('done');
   await expect(page.getByTestId('td-complete')).toHaveCount(0);
   await expect(page.getByTestId('td-reopen')).toBeVisible();
   await page.getByTestId('td-done').click();
-  await expect(doneRow).toBeVisible();
   await expect(row).toHaveCount(0);
+  await pickList(page, 'done');
+  await expect(doneRow).toBeVisible();
 });
