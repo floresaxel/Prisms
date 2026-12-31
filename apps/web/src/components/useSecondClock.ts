@@ -1,6 +1,6 @@
 /**
  * One shared once-a-second clock for every live timer readout (the topbar pill
- * and My Day's run cards). Each readout used to run its own `setInterval`, so
+ * and My Day's running tasks). Each readout used to run its own `setInterval`, so
  * the two counters ticked at different moments and could disagree by a second.
  * Here there is a single timeout chain, aligned to the wall-clock second, and
  * every subscriber gets the same `now` in the same tick — so the same timer

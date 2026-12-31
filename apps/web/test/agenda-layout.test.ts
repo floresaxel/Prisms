@@ -17,6 +17,7 @@ import {
   GUTTER_W,
   HOUR_PX,
   isAgendaView,
+  focusLines,
   itemTextFit,
   MAX_HOUR_PX,
   MIN_DAY_W,
@@ -190,5 +191,17 @@ describe('the views', () => {
     expect(viewFromStored(null, '1')).toBe('day');
     for (const span of ['3', '5', '7', '14', null]) expect(viewFromStored(null, span)).toBe('week');
     expect(viewFromStored('month', '1')).toBe('month'); // a view already picked wins
+  });
+});
+
+describe('the tasks a focus session lists', () => {
+  it('are as many as fit, a line each, the last line saying how many more there are', () => {
+    expect(focusLines(56, 3)).toEqual({ shown: 0, more: 0 }); // title and time, and 16px to spare
+    expect(focusLines(57, 3)).toEqual({ shown: 0, more: 3 });
+    expect(focusLines(57, 1)).toEqual({ shown: 1, more: 0 });
+    expect(focusLines(74, 3)).toEqual({ shown: 1, more: 2 });
+    expect(focusLines(91, 3)).toEqual({ shown: 3, more: 0 });
+    expect(focusLines(400, 5)).toEqual({ shown: 5, more: 0 });
+    expect(focusLines(400, 0)).toEqual({ shown: 0, more: 0 });
   });
 });

@@ -6,9 +6,8 @@
  * Unassigned, or one project's. Picking another fades the old rows out and fades
  * the new ones in; the list keeps the panel's height whatever it holds.
  *
- * Needs the live stack (see playwright.config.ts). As in inbox-scroll.spec.ts, the
- * page gets a fixed 1080 px screen so the row limit has a real "maximised" to
- * measure against.
+ * Needs the live stack (see playwright.config.ts). The page gets a fixed 1080 px
+ * screen so the row limit has a real "maximised" to measure against.
  */
 import { randomUUID } from 'node:crypto';
 

@@ -2,6 +2,8 @@
  * What a task keeps in its `attributes`: where it happens, the project outcome it
  * works toward, its pin and the colour picked for it on the Agenda.
  */
+import type { IsoDate } from '../domain/primitives';
+
 import { VISION_COLORS, type VisionColor } from './vision';
 
 type Attrs = Readonly<Record<string, unknown>>;
@@ -10,6 +12,8 @@ type Attrs = Readonly<Record<string, unknown>>;
 export const UNIVERSAL_PIN_ATTR = 'pinned';
 /** The task attribute holding its own Agenda colour, a vision palette id. */
 export const AGENDA_COLOR_KEY = 'agenda_color';
+/** The task attribute holding the day it was picked for on My Day. Its due date is a promise; this is only a plan. */
+export const MY_DAY_KEY = 'my_day';
 
 const MAX_LOCATION = 200;
 const MAX_OUTCOME_ID = 64;
@@ -47,5 +51,19 @@ export function withTaskDetails(attributes: Attrs, patch: Partial<TaskDetails>):
   if (patch.outcomeId !== undefined) put('outcome_id', (patch.outcomeId ?? '').trim().slice(0, MAX_OUTCOME_ID));
   if (patch.pinned !== undefined) put(UNIVERSAL_PIN_ATTR, patch.pinned);
   if (patch.agendaColor !== undefined) put(AGENDA_COLOR_KEY, patch.agendaColor);
+  return next;
+}
+
+/** The day a task (or an Inbox capture) was picked for on My Day, or null; anything malformed reads as null. */
+export function pickedDayOf(attributes: unknown): IsoDate | null {
+  const day = attributes && typeof attributes === 'object' ? (attributes as Attrs)[MY_DAY_KEY] : undefined;
+  return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+/** The task's attributes with it picked for `day` (null takes the pick off); every other key is kept. */
+export function withPickedDay(attributes: Attrs, day: IsoDate | null): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...attributes };
+  if (day === null) delete next[MY_DAY_KEY];
+  else next[MY_DAY_KEY] = day;
   return next;
 }

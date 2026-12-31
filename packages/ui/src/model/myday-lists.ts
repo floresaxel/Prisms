@@ -1,6 +1,6 @@
 /**
- * The lists My Day's main card can show, picked from the dropdown in its title:
- * All Available (the default), Blocked, Bottlenecks and Overdue.
+ * The lists of open tasks My Day can show: the phone's as they are; on the web, beside
+ * Today, Done today and the captures, which that page adds (apps/web/src/myday-page.ts).
  *
  * - All Available — every task you could clock into now.
  * - By priority — the same tasks in the order in use on Projects › Decisions (by the
@@ -17,7 +17,7 @@
  * Every list but By priority, Bottlenecks and Started reads newest first (the task added last
  * on top); Bottlenecks falls back to newest first between tasks that hold up as
  * many. Tasks with a timer running are left out of every list — they have their
- * own run cards above the list.
+ * own place above the list.
  *
  * Pinned tasks go to the top of the list they were pinned in, keeping the
  * list's order among themselves (`pinnedFirst`); a pin belongs to one list. A

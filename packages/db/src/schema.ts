@@ -207,6 +207,8 @@ export const schedule_blocks = pgTable(
     all_day: boolean('all_day').notNull().default(false),
     // the colour picked for a timeblock, a vision palette id (0035)
     color: text('color'),
+    // focus time: the tasks pooled in this timeblock, in order (null: an ordinary block) (0042)
+    focus_tasks: jsonb('focus_tasks').$type<string[]>(),
     // recurrence (habit-generated blocks)
     rrule: text('rrule'),
     status: text('status').$type<BlockStatus>().notNull().default('committed'),
@@ -235,6 +237,10 @@ export const schedule_blocks = pgTable(
     check(
       'blocks_planned_minutes_check',
       sql`${t.planned_minutes} IS NULL OR (${t.planned_minutes} BETWEEN 1 AND 240)`,
+    ),
+    check(
+      'blocks_focus_tasks_check',
+      sql`${t.focus_tasks} IS NULL OR CASE WHEN jsonb_typeof(${t.focus_tasks}) = 'array' THEN jsonb_array_length(${t.focus_tasks}) <= 5 ELSE false END`,
     ),
     // §6.7 I6
     check('blocks_interval_check', sql`${t.ends_at} > ${t.starts_at}`),

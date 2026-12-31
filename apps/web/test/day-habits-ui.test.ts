@@ -110,6 +110,24 @@ describe('DayHabits', () => {
   });
 });
 
+describe('DayHabits on one line (My Day)', () => {
+  it('wears the round check, and says how far a clocked one has got until it is met', () => {
+    state.habits = [
+      habit('stretch', TODAY, { met: true, days: [day(TODAY, { done: true, checkedAt: 'x' })] }),
+      habit('read', TODAY, { target: 30, days: [day(TODAY, { minutes: 18.4 })] }),
+      habit('piano', TODAY, { target: 120, days: [day(TODAY, { minutes: 65 })] }),
+      habit('done', TODAY, { met: true, target: 15, days: [day(TODAY, { minutes: 20 })] }),
+    ];
+    render(createElement(DayHabits, { date: TODAY, today: TODAY, ctx: {} as never, onToast, look: 'line' }));
+    const text = (id: string) => screen.getByTestId(`day-habit-${id}`).textContent;
+    expect(['stretch', 'read', 'piano', 'done'].map(text)).toEqual(['stretch', 'read18/30m', 'piano1h 5m/2h', 'done']);
+    expect(screen.getByTestId('day-habit-stretch').querySelector('.px-ckb--done')).toBeTruthy();
+    expect(screen.getByTestId('day-habit-read').querySelector('.px-ckb--done')).toBeNull();
+    press('stretch'); // the same press as in the journal
+    expect(commands.uncheckHabit).toHaveBeenCalledWith({ habitId: 'stretch', occurrenceDate: TODAY });
+  });
+});
+
 describe('AnchorPop — a card opened from inside another', () => {
   function Nested() {
     const outer = useRef<HTMLButtonElement>(null);

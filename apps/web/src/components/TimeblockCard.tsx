@@ -4,6 +4,7 @@
  * Supports:
  * - Task timeblocks (default non-blocking, optional "Blocks other items")
  * - Non-task timeblocks & Blocked-off time with a reason (never creates a fake task node)
+ * - Focus time: a timeblock that holds up to five tasks (FocusPool)
  * - Logged breaks (rendered in the same unified timeblock model)
  * - Start/end time & quick duration chips, lock/anchor, optional note, quick-open Task Details, unschedule/delete
  */
@@ -13,8 +14,11 @@ import { createPortal } from 'react-dom';
 import { addDays, allDayLength, daysBetween, type Instant } from '@prisms/core';
 import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands, type VisionColor } from '@prisms/ui';
 
+import { fmtDuration } from '../agenda-days';
 import { breakTakenText } from '../break';
+import { fitLength, FOCUS_TITLE, isFocus } from '../focus-session';
 import { AgendaEventColor } from './AgendaTaskColor';
+import { FocusPool } from './FocusPool';
 import { MonthGrid } from './MonthGrid';
 import { shiftMonth } from './project-detail-dates';
 import { tr } from '../terms';
@@ -26,6 +30,31 @@ const QUICK_DURATIONS = [
   { label: '1h', minutes: 60 },
   { label: '2h', minutes: 120 },
 ] as const;
+
+
+/** The lengths a click sets, and on focus time the one its tasks add up to. */
+function QuickDurations({ duration, fit, onPick }: { duration: number; fit: number | null; onPick: (minutes: number) => void }) {
+  return (
+    <div className="px-tb-chips" aria-label="Quick duration">
+      {QUICK_DURATIONS.map((d) => (
+        <button
+          key={d.minutes}
+          type="button"
+          className={`px-tb-chip${duration === d.minutes ? ' px-tb-chip--on' : ''}`}
+          data-testid={`tb-dur-${d.minutes}`}
+          onClick={() => onPick(d.minutes)}
+        >
+          {d.label}
+        </button>
+      ))}
+      {fit !== null && !QUICK_DURATIONS.some((d) => d.minutes === fit) && (
+        <button type="button" className={`px-tb-chip${duration === fit ? ' px-tb-chip--on' : ''}`} data-testid="tb-dur-fit" title={tr('As long as its tasks add up to')} onClick={() => onPick(fit)}>
+          {tr('Fit tasks')} · {fmtDuration(fit)}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** The longest an all-day item runs: a year at most. */
 const MAX_ALL_DAY_DAYS = 366;
@@ -148,6 +177,8 @@ export interface CreateDraftFields {
   allDayDays: number;
   /** An event's colour (a task has its vision's, or its own). */
   color: VisionColor | null;
+  /** Focus time: the tasks pooled in it so far (null: not focus time). */
+  focusTasks: string[] | null;
 }
 
 export interface TimeblockCreateCardProps {
@@ -160,6 +191,8 @@ export interface TimeblockCreateCardProps {
   endMinOfDay: number;
   fields: CreateDraftFields;
   availableTasks: readonly AgendaTask[];
+  /** Every task still to do: what focus time can hold. */
+  allTasks?: readonly AgendaTask[];
   cardRef: RefObject<HTMLDivElement | null>;
   placement: 'right' | 'left';
   onChangeFields: (patch: Partial<CreateDraftFields>) => void;
@@ -284,6 +317,7 @@ export function TimeblockCreateCard({
   endMinOfDay,
   fields,
   availableTasks,
+  allTasks = availableTasks,
   cardRef,
   placement,
   onChangeFields,
@@ -292,6 +326,11 @@ export function TimeblockCreateCard({
   onCancel,
 }: TimeblockCreateCardProps) {
   const duration = Math.max(15, endMinOfDay - startMinOfDay);
+  const focus = fields.focusTasks;
+  const pooled = (focus ?? []).flatMap((id) => {
+    const t = allTasks.find((x) => x.task.id === id);
+    return t ? [{ id, title: t.task.title, done: false }] : [];
+  });
   const modeSummary = fields.isTask
     ? fields.blocksOthers
       ? tr('Scheduled task · blocks other items & scheduler')
@@ -299,7 +338,7 @@ export function TimeblockCreateCard({
     : fields.blocksOthers
       ? 'Blocked-off time · marks this window unavailable'
       : 'Timeblock · note on schedule (non-blocking)';
-  const summary = fields.allDay ? `All day · ${fields.isTask ? tr('scheduled task') : 'timeblock'} for ${fields.allDayDays > 1 ? `${fields.allDayDays} days` : 'the whole day'}` : modeSummary;
+  const summary = focus ? null : fields.allDay ? `All day · ${fields.isTask ? tr('scheduled task') : 'timeblock'} for ${fields.allDayDays > 1 ? `${fields.allDayDays} days` : 'the whole day'}` : modeSummary;
 
   const handleToggleTask = () => {
     const nextIsTask = !fields.isTask;
@@ -336,8 +375,9 @@ export function TimeblockCreateCard({
       }}
     >
       <div className="px-tb-head">
-        <span className="px-tb-badge" data-kind={fields.isTask ? 'task' : fields.blocksOthers ? 'blocked' : 'timeblock'}>
-          {fields.isTask ? tr('Task timeblock') : fields.blocksOthers ? 'Blocked-off time' : 'Timeblock'}
+        <span className="px-tb-badge" data-kind={focus ? 'focus' : fields.isTask ? 'task' : fields.blocksOthers ? 'blocked' : 'timeblock'}>
+          {focus && <Ic name="target" />}
+          {focus ? FOCUS_TITLE : fields.isTask ? tr('Task timeblock') : fields.blocksOthers ? 'Blocked-off time' : 'Timeblock'}
         </span>
         <button
           type="button"
@@ -354,8 +394,8 @@ export function TimeblockCreateCard({
         className="px-input px-tb-title-input"
         data-testid="slot-draft-title"
         aria-label={fields.isTask ? tr('New task title') : 'Timeblock title or reason'}
-        placeholder={fields.isTask ? tr('Add a task') : 'Reason (e.g., Appointment, Commute, Lunch)'}
-        autoFocus
+        placeholder={focus ? FOCUS_TITLE : fields.isTask ? tr('Add a task') : 'Reason (e.g., Appointment, Commute, Lunch)'}
+        autoFocus={!focus} // focus time has its name: the search for its tasks takes the typing
         value={fields.title}
         onChange={(e) => onChangeFields({ title: e.target.value, linkedTaskId: null })}
         onKeyDown={(e) => {
@@ -368,13 +408,18 @@ export function TimeblockCreateCard({
           }
         }}
         onBlur={(e) => {
+          if (focus) return; // its card is filled in over several clicks: a press outside it saves it (Agenda.tsx)
           const next = e.relatedTarget as Node | null;
           if (next && cardRef.current?.contains(next)) return;
           onCommit();
         }}
       />
 
-      {!fields.isTask && (
+      {focus && (
+        <FocusPool tasks={pooled} all={allTasks} minutes={fields.allDay ? null : duration} autoFocus onChange={(focusTasks) => onChangeFields({ focusTasks })} />
+      )}
+
+      {!fields.isTask && !focus && (
         <div className="px-tb-chips" aria-label="Quick reasons">
           {QUICK_REASONS.map((reason) => (
             <button
@@ -417,6 +462,7 @@ export function TimeblockCreateCard({
       )}
 
       <div className="px-tb-toggles">
+        {!focus && (
         <button
           type="button"
           className={`px-tb-toggle${fields.isTask ? ' px-tb-toggle--on' : ''}`}
@@ -427,6 +473,7 @@ export function TimeblockCreateCard({
           <Ic name="tasklist" />
           <span>{tr('Task')}</span>
         </button>
+        )}
         <button
           type="button"
           className={`px-tb-toggle${fields.blocksOthers ? ' px-tb-toggle--on px-tb-toggle--block' : ''}`}
@@ -460,9 +507,10 @@ export function TimeblockCreateCard({
           <span>All day</span>
         </button>
       </div>
-      <div className="px-tb-hint">{summary}</div>
+      {summary !== null && <div className="px-tb-hint">{summary}</div>}
 
-      {!fields.isTask && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
+      {/* (focus time wears its own colour until its card gives it another) */}
+      {!fields.isTask && !focus && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
 
       {fields.allDay ? (
         <AllDaySpan date={date} days={fields.allDayDays} todayDate={todayDate} onDays={(allDayDays) => onChangeFields({ allDayDays })} />
@@ -500,19 +548,7 @@ export function TimeblockCreateCard({
         </label>
       </div>
 
-      <div className="px-tb-chips" aria-label="Quick duration">
-        {QUICK_DURATIONS.map((d) => (
-          <button
-            key={d.minutes}
-            type="button"
-            className={`px-tb-chip${duration === d.minutes ? ' px-tb-chip--on' : ''}`}
-            data-testid={`tb-dur-${d.minutes}`}
-            onClick={() => onChangeTimes(startMinOfDay, Math.min(24 * 60 - 1, startMinOfDay + d.minutes))}
-          >
-            {d.label}
-          </button>
-        ))}
-      </div>
+      <QuickDurations duration={duration} fit={focus && fitLength(allTasks, focus)} onPick={(m) => onChangeTimes(startMinOfDay, Math.min(24 * 60 - 1, startMinOfDay + m))} />
       </>
       )}
 
@@ -533,10 +569,10 @@ export function TimeblockCreateCard({
           type="button"
           className="px-btn px-btn--primary"
           data-testid="tb-save"
-          disabled={fields.title.trim() === '' && !fields.linkedTaskId}
+          disabled={!focus && fields.title.trim() === '' && !fields.linkedTaskId}
           onClick={onCommit}
         >
-          {fields.isTask ? tr('Schedule task') : fields.blocksOthers ? 'Block off time' : 'Save timeblock'}
+          {focus ? 'Schedule focus time' : fields.isTask ? tr('Schedule task') : fields.blocksOthers ? 'Block off time' : 'Save timeblock'}
         </button>
         <button type="button" className="px-btn px-btn--ghost" onClick={onCancel}>
           Cancel
@@ -564,6 +600,8 @@ export interface TimeblockEditCardProps {
   onClose: () => void;
   /** Unschedule / Delete, when the screen does it itself (the Agenda: with an Undo); else the card deletes and closes. */
   onDelete?: (block: AgendaBlock) => void;
+  /** Under the title: the tasks a focus session holds. */
+  pool?: ReactNode;
   /** More about the block, between its note and its footer (the Agenda's tags). */
   children?: ReactNode;
 }
@@ -586,12 +624,14 @@ export function TimeblockEditCard({
   onOpenTask,
   onClose,
   onDelete,
+  pool,
   children,
 }: TimeblockEditCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   useExitCopy(cardRef, 'px-tb-card--out');
   const isTask = block.blockKind === 'task' && block.taskId !== null;
   const isBreak = block.blockKind === 'break';
+  const focus = isFocus(block) ? block.focusTasks : null;
 
   const [titleDraft, setTitleDraft] = useState(block.title);
   const [noteDraft, setNoteDraft] = useState(block.note);
@@ -613,6 +653,8 @@ export function TimeblockEditCard({
       ? 'Suggested timeblock'
       : isBreak
         ? 'Break'
+        : focus
+        ? FOCUS_TITLE
         : isTask
           ? block.blocksOthers
             ? tr('Blocking task timeblock')
@@ -686,9 +728,10 @@ export function TimeblockEditCard({
         <div className="px-tb-head-left">
           <span
             className="px-tb-badge"
-            data-kind={isBreak ? 'break' : isTask ? 'task' : block.blocksOthers ? 'blocked' : 'timeblock'}
+            data-kind={isBreak ? 'break' : focus ? 'focus' : isTask ? 'task' : block.blocksOthers ? 'blocked' : 'timeblock'}
           >
             {isBreak && <Ic name="coffee" />}
+            {focus && <Ic name="target" />}
             {kindLabel}
           </span>
         </div>
@@ -728,8 +771,10 @@ export function TimeblockEditCard({
         </div>
       )}
 
+      {pool}
+
       <div className="px-tb-toggles">
-        {!isBreak && (
+        {!isBreak && !focus && (
           <button
             type="button"
             className={`px-tb-toggle${isTask || pickingTask ? ' px-tb-toggle--on' : ''}`}
@@ -857,19 +902,7 @@ export function TimeblockEditCard({
       {isBreak ? null : block.anchored ? (
         <div className="px-tb-hint">Time is locked. Unlock above to change start or end time.</div>
       ) : (
-        <div className="px-tb-chips" aria-label="Quick duration">
-          {QUICK_DURATIONS.map((d) => (
-            <button
-              key={d.minutes}
-              type="button"
-              className={`px-tb-chip${duration === d.minutes ? ' px-tb-chip--on' : ''}`}
-              data-testid={`tb-dur-${d.minutes}`}
-              onClick={() => applyTimes(startMin, Math.min(24 * 60 - 1, startMin + d.minutes))}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
+        <QuickDurations duration={duration} fit={focus && fitLength(allTasks, focus.map((t) => t.id))} onPick={(m) => applyTimes(startMin, Math.min(24 * 60 - 1, startMin + m))} />
       )}
       </>
       )}
@@ -926,7 +959,7 @@ export function TimeblockEditCard({
           }}
         >
           <Ic name="trash" />
-          <span>{isTask ? 'Unschedule' : 'Delete timeblock'}</span>
+          <span>{isTask ? 'Unschedule' : focus ? 'Delete focus time' : 'Delete timeblock'}</span>
         </button>
         {isTask && block.taskId && (
           <button

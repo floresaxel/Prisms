@@ -14,7 +14,9 @@ import type { AgendaBlock } from '@prisms/ui';
 import { dayBounds, fmtDuration } from '@prisms/ui/model/agenda-days';
 import { blockedInDay, laneLayout, regionsInDay } from '@prisms/ui/model/agenda-fit';
 import { useSnapPref } from '@prisms/ui/model/agenda-snap';
+import { focusCount, isFocus, poolLines, runsIn } from '@prisms/ui/model/focus-session';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
+import { tr } from '@prisms/ui/model/terms';
 
 import { mix, withAlpha } from '../color';
 import { useCmd } from '../lib/app';
@@ -38,6 +40,9 @@ const LEFT = 52;
 const RIGHT = 14;
 /** A block is never drawn shorter than a finger can press. */
 const MIN_H = 27;
+/** A block's title, its time and its padding; under them, a line for each task of a focus session. */
+const HEAD_H = 46;
+const TASK_H = 19;
 const OPEN_AT = 7;
 
 const HOURS = Array.from({ length: 25 }, (_, h) => h);
@@ -328,10 +333,12 @@ const Placed = memo(function Placed({
   }));
 
   const hex = blockHex(tree, b);
-  const live = b.taskId !== null && runningIds.has(b.taskId) && b.startsAt <= days.now && b.endsAt > days.now;
-  const busy = b.blockKind === 'timeblock';
+  const pool = isFocus(b) ? b.focusTasks : null;
+  const listed = pool && poolLines(Math.floor((h - HEAD_H) / TASK_H), pool.length);
+  const live = runsIn(b, runningIds) && b.startsAt <= days.now && b.endsAt > days.now;
+  const busy = b.blockKind === 'timeblock' && !pool;
   const tint = hex ?? (b.blockKind === 'break' ? C.teal : C.slate);
-  const done = b.taskId !== null && (tree.byId.get(b.taskId)?.completed_at ?? null) !== null;
+  const done = pool ? pool.length > 0 && pool.every((t) => t.done) : b.taskId !== null && (tree.byId.get(b.taskId)?.completed_at ?? null) !== null;
   const times = held ? spanText(base + held.from * 60_000, base + held.to * 60_000, tz, format) : spanText(b.startsAt, b.endsAt, tz, format);
   const small = h < 44;
   return (
@@ -341,13 +348,14 @@ const Placed = memo(function Placed({
     >
       <GestureDetector gesture={gestureFor(1)}>
         <View style={[s.block, { backgroundColor: suggested ? C.surface : busy ? C.slateBg : mix(tint, 0.13), borderColor: suggested ? tint : held ? tint : 'transparent' }, suggested && s.dashed, held && s.held]}>
-          {busy && b.blocksOthers && <Stripes />}
-          <Press style={[s.blockIn, small && s.blockSmall]} dim={0.7} onPress={() => onOpen(b)} accessibilityLabel={`${b.title}, ${times}`} testID={`open-block-${b.id}`}>
+          {b.blockKind === 'timeblock' && b.blocksOthers && <Stripes />}
+          <Press style={[s.blockIn, small && s.blockSmall]} dim={0.7} onPress={() => onOpen(b)} accessibilityLabel={`${b.title}, ${times}${pool ? `, ${tr(focusCount(pool))}` : ''}`} testID={`open-block-${b.id}`}>
             <View style={[s.edge, { backgroundColor: busy ? withAlpha(C.slate, 0.4) : tint }]} />
             <View style={s.text}>
               <View style={s.titleLine}>
                 {live && <View style={s.live} />}
                 {b.anchored && <Ic name="lock" size={12} color={C.dim} weight={2.2} />}
+                {pool && <Ic name="target" size={13} color={tint} weight={2.2} />}
                 {b.blockKind === 'break' && <Ic name="coffee" size={13} color={C.teal} weight={2} />}
                 <Txt v="smallMedium" color={done ? C.dim : C.ink} numberOfLines={small ? 1 : 2} style={[s.shrink, done && s.done]}>
                   {b.title}
@@ -362,8 +370,21 @@ const Placed = memo(function Placed({
                 <Txt style={s.times} numberOfLines={1}>
                   {suggested ? 'Suggested · ' : ''}
                   {times}
-                  {held ? ` · ${fmtDuration(held.to - held.from)}` : ''}
+                  {held ? ` · ${fmtDuration(held.to - held.from)}` : pool && pool.length > 0 && !(listed && listed.shown > 0) ? ` · ${tr(focusCount(pool))}` : ''}
                 </Txt>
+              )}
+              {pool && listed && listed.shown > 0 && (
+                <View style={s.pool}>
+                  {pool.slice(0, listed.shown).map((t) => (
+                    <View key={t.id} style={s.poolRow}>
+                      <View style={[s.ring, { borderColor: t.done ? C.green : tint }, t.done && s.ringDone]} />
+                      <Txt style={[s.times, s.shrink, { color: t.done ? C.dim : C.ink }, t.done && s.done]} numberOfLines={1}>
+                        {t.title}
+                      </Txt>
+                    </View>
+                  ))}
+                  {listed.more > 0 && <Txt style={s.times}>{listed.more} more</Txt>}
+                </View>
               )}
             </View>
           </Press>
@@ -421,6 +442,10 @@ const s = StyleSheet.create({
   done: { textDecorationLine: 'line-through' },
   times: { fontFamily: F.text, fontSize: 12, lineHeight: 16, color: C.dim, includeFontPadding: false },
   live: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.door },
+  pool: { gap: 3, paddingTop: 3 },
+  poolRow: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 16 },
+  ring: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
+  ringDone: { backgroundColor: C.green },
   // held anywhere along the bottom edge; its bar is at the right, clear of the words in a short block
   grip: { position: 'absolute', left: 0, right: 4, bottom: -2, height: 15, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 12 },
   gripBar: { width: 24, height: 4, borderRadius: 2 },

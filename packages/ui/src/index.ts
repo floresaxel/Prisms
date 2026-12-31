@@ -232,6 +232,7 @@ export {
   type PromoteTarget,
   type Agenda,
   type AgendaBlock,
+  type FocusTask,
   type AgendaEntry,
   type TodoTask,
   type AgendaTask,

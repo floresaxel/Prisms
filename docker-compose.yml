@@ -32,7 +32,7 @@ services:
       start_period: 10s
 
   powersync:
-    image: journeyapps/powersync-service:1.22.0
+    image: journeyapps/powersync-service:1.32.4
     restart: unless-stopped
     depends_on:
       postgres:

@@ -10,8 +10,11 @@
  * ("Closed") puts the open tasks away and shows only closed ones; it, or any light, brings
  * them back. Only then does "Show older" reach further back than the last week.
  *
+ * "By recency" (ecent) puts the projects away: every task in one list, closed ones too when
+ * they show, that runs down the columns (tasks-recent.ts).
+ *
  * Testids: tasks-once, once-light-<key>, once-only, once-done, once-deleted, once-archived,
- * once-older; the lists are `inbox` and project-group-<id>, as in the Project view, their
+ * once-older; the lists are `inbox` and project-group-<id>, as in the Project view, or tasks-recent-<column>; their
  * closed rows done-<id> and deleted-<id>.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
@@ -28,6 +31,7 @@ import { FlipRows } from '../row-flip';
 import { buildProjectGroups, legendSectionsForGroups, type ProjectFilter } from '../tasks-by-project';
 import { closedNote, doneLately, DONE_DAYS, endWord, LIGHTS, litBy, OLDER_DAYS, onceCut, toggleClosed, toggleOnlyClosed, weightOf, type ClosedKey, type ClosedShown, type LightKey, type OnceCut } from '../tasks-once';
 import { byUrgency, daysLate, openNote, passesFilter } from '../tasks-page';
+import { recentCut, type RecentCut } from '../tasks-recent';
 import { tr } from '../terms';
 import { ArchivedBlock, archivedRows, useArchivedGroups } from './OnceArchived';
 import { ProjectDot, projectVisionHex } from './ProjectDot';
@@ -125,6 +129,20 @@ function OnceBlock({ block, tree, empty, onAdd, children }: { block: Block; tree
   );
 }
 
+/** By recency: a column of the one list, under no name. */
+function RecentColumn({ at, order, children }: { at: number; order: readonly string[]; children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  return (
+    <section className="px-ao-b" aria-label="By recency">
+      <FlipRows enabled orderIds={order} listRef={list}>
+        <ul ref={list} className="px-tl-rows" data-testid={`tasks-recent-${at}`}>
+          {children}
+        </ul>
+      </FlipRows>
+    </section>
+  );
+}
+
 const CLOSED: readonly { key: ClosedKey; label: string; icon: IconName; title: () => string }[] = [
   { key: 'done', label: 'Done', icon: 'check', title: () => tr('Tasks finished lately') },
   { key: 'deleted', label: 'Deleted', icon: 'trash', title: () => tr(`Tasks deleted in the last ${RECENTLY_DELETED_DAYS} days, which can still be restored`) },
@@ -137,6 +155,7 @@ export function TasksOnce({
   now,
   todayDate,
   filter,
+  recent,
   groups,
   activities,
   commands,
@@ -153,6 +172,8 @@ export function TasksOnce({
   now: Instant;
   todayDate: string;
   filter: ProjectFilter;
+  /** By recency: the order of the one list. null: a block per project. */
+  recent: ((a: Node, b: Node) => number) | null;
   groups: ProjectTasksGroup[];
   activities: readonly Node[];
   commands: PrismsCommands;
@@ -200,7 +221,7 @@ export function TasksOnce({
   // a block whose last closed task was reopened stays a moment, so that its row can leave
   const seen = useRef(new Map<string, Block['project']>());
   for (const b of filled) seen.current.set(b.key, b.project);
-  const scope = `${on.join()} ${only} ${JSON.stringify(filter)}`;
+  const scope = `${on.join()} ${only} ${JSON.stringify(filter)} ${recent !== null}`;
   const blocks = useLingerGroups(only ? filled.filter((b) => b.items.length > 0) : filled, (b) => b.key, (key) => blockOf(seen.current.get(key) ?? null), { scope });
   const put = on.includes('archived') ? archived : [];
 
@@ -214,23 +235,38 @@ export function TasksOnce({
     last.current = { sign, cut };
   });
 
+  // by recency: the rows of every block as one list
+  const flat = recent ? blocks.flatMap((b) => b.items).sort(recent) : [];
+  const frame = `${width}x${height} ${scope}`;
+  const lastRecent = useRef<{ frame: string; cut: RecentCut } | null>(null);
+  const columns = recent ? recentCut(flat.map((t) => t.id), width, height, lastRecent.current?.frame === frame ? lastRecent.current.cut : null) : null;
+  useLayoutEffect(() => {
+    lastRecent.current = columns && { frame, cut: columns };
+  });
+
   const lit = litBy(light);
   // closed tasks are nothing a light points out; alone, they are all there is to see
   const shut = `px-ao-w4${light === 'all' || only ? '' : ' px-ao-dim'}`;
+  const rows = (b: Block): ReactNode[] => [
+    ...b.open.map((t) => {
+      const dim = !lit(t, todayDate, isBlocked(t.id));
+      const late = daysLate(t.due_date, todayDate) > 0;
+      return line(t, { project: b.project, end: endWord(t, todayDate, format, light), tone: `px-ao-w${weightOf(t.due_date, todayDate)}${late ? ' px-ao-late' : ''}${dim ? ' px-ao-dim' : ''}` });
+    }),
+    ...b.done.map((d) => line(d.task, { state: 'done', testId: `done-${d.task.id}`, project: b.project, unfocused: d.unfocused, end: dayLabel(d.task.completed_at ?? '', nowMs), tone: shut })),
+    ...b.deleted.map((d) => line(d.task, { state: 'deleted', testId: `deleted-${d.task.id}`, project: b.project, end: dayLabel(d.deletedAt, nowMs), tone: shut })),
+  ];
   const block = (b: Block) => (
     <OnceBlock key={b.key} block={b} tree={tree} empty={only || b.project ? null : hydrated ? 'Nothing unassigned.' : 'Loading…'} onAdd={!only && (b.project === null || b.open.length > 0) ? onAdd : null}>
-      {[
-        ...b.open.map((t) => {
-          const dim = !lit(t, todayDate, isBlocked(t.id));
-          const late = daysLate(t.due_date, todayDate) > 0;
-          return line(t, { project: b.project, end: endWord(t, todayDate, format, light), tone: `px-ao-w${weightOf(t.due_date, todayDate)}${late ? ' px-ao-late' : ''}${dim ? ' px-ao-dim' : ''}` });
-        }),
-        ...b.done.map((d) => line(d.task, { state: 'done', testId: `done-${d.task.id}`, project: b.project, unfocused: d.unfocused, end: dayLabel(d.task.completed_at ?? '', nowMs), tone: shut })),
-        ...b.deleted.map((d) => line(d.task, { state: 'deleted', testId: `deleted-${d.task.id}`, project: b.project, end: dayLabel(d.deletedAt, nowMs), tone: shut })),
-      ]}
+      {rows(b)}
     </OnceBlock>
   );
-  const sheets = [...blocks.map(block), ...put.map((g) => <ArchivedBlock key={g.key} group={g} dim={light !== 'all' && !only} />)];
+  const away = put.map((g) => <ArchivedBlock key={g.key} group={g} dim={light !== 'all' && !only} />);
+  const sheets = recent ? [] : [...blocks.map(block), ...away];
+  /** By recency: each task's row, drawn as in its block (ows keeps the order of items). */
+  const rowOf = new Map(recent ? blocks.flatMap((b) => { const drawn = rows(b); return b.items.map((t, i) => [t.id, drawn[i]] as const); }) : []);
+  const nothing = recent ? flat.length + away.length === 0 : sheets.length === 0;
+  const size = columns ?? cut;
   // no number for Deleted until its rows are here (HistoryNote)
   const count: Record<ClosedKey, number | null> = { done: done.length, deleted: on.includes('deleted') ? deleted.length : null, archived: archived.reduce((n, g) => n + g.tasks.length, 0) };
   return (
@@ -255,8 +291,14 @@ export function TasksOnce({
         ))}
       </div>
       <div className="px-ao-main">
-        <div ref={sheet} className="px-ao-sheet" style={{ '--n': cut.columns, '--ao-row': `${cut.row}px`, '--ao-head': `${cut.head}px`, '--ao-gap': `${cut.gap}px`, '--ao-type': `${cut.type}px` } as CSSProperties}>
-          {sheets.length === 0 && <p className="px-tl-nothing" data-testid="tasks-nothing">{only ? tr('No closed tasks to show.') : tr('No matching projects with open tasks.')}</p>}
+        <div ref={sheet} className="px-ao-sheet" style={{ '--n': columns?.columns.length ?? cut.columns, '--ao-row': `${size.row}px`, '--ao-head': `${size.head}px`, '--ao-gap': `${size.gap}px`, '--ao-type': `${size.type}px` } as CSSProperties}>
+          {nothing && <p className="px-tl-nothing" data-testid="tasks-nothing">{only ? tr('No closed tasks to show.') : recent ? (hydrated ? tr('No open tasks.') : 'Loading…') : tr('No matching projects with open tasks.')}</p>}
+          {!nothing && columns?.columns.map((ids, c) => (
+            <div key={c} className="px-ao-col">
+              <RecentColumn at={c} order={ids}>{ids.map((id) => rowOf.get(id))}</RecentColumn>
+              {away.filter((_a, i) => i % columns.columns.length === c)}
+            </div>
+          ))}
           {sheets.length > 0 && Array.from({ length: cut.columns }, (_, c) => (
             <div key={c} className="px-ao-col">{sheets.filter((_s, i) => cut.at[i] === c)}</div>
           ))}

@@ -11,8 +11,11 @@ import { randomUUID } from 'node:crypto';
 import { asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
 
+import { openOnAllAvailable } from './util/myday';
 import { dateIn, dayBody, openToSchedule } from './util/agenda';
 import { goto } from './util/nav';
+
+test.beforeEach(({ page }) => openOnAllAvailable(page));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
