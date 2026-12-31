@@ -2,7 +2,8 @@
  * Plan › Roadmap: a vision's current roadmap, its alternates, and the archive
  * (graph/archive.ts), against the live stack.
  *
- * Picking an alternate asks: switch the vision over to it, or just view it.
+ * Picking an alternate only views it; switching the vision over to it is asked
+ * for from the roadmap itself.
  * Switching archives the roadmap that was current: its projects and tasks leave
  * every list and the project pickers, and show only under Projects › Archived and
  * Tasks › Archived — until the roadmap is restored. Requires the live stack.
@@ -60,28 +61,24 @@ test('switching roadmaps archives the old one’s projects and tasks, and restor
   });
   expect(seed.ok()).toBeTruthy();
 
-  // --- the switcher: Plan A is the current roadmap; picking Plan B asks first ---
+  // --- the switcher: Plan A is the current roadmap; picking Plan B only views it ---
   await goto(page, 'roadmap');
   await page.getByTestId('rm-switch').click({ timeout: 30_000 });
   await expect(page.getByTestId(`rm-standing-${id.ra}`)).toHaveText('Current');
   await expect(page.getByTestId(`rm-item-${id.rb}`)).toHaveAttribute('data-standing', 'alternate');
   await page.getByTestId(`rm-item-${id.rb}`).click();
+  // no question: Plan B opens as an alternate, nothing changes
   const dialog = page.getByTestId('rm-switch-dialog');
-  await expect(dialog).toBeVisible();
-  await expect(page.getByTestId('rm-switch-archives')).toContainText('“Plan A” is archived');
-  await expect(page.getByTestId('rm-switch-archives')).toContainText('1 project and 1 task');
-
-  // Just view: Plan B opens as an alternate, nothing changes
-  await page.getByTestId('rm-switch-view').click();
-  await expect(dialog).toBeHidden();
   await expect(page.getByTestId('rm-detail')).toHaveAttribute('data-roadmap', id.rb);
+  await expect(dialog).toBeHidden();
   await expect(page.getByTestId('rm-standing-note')).toContainText('Alternate');
   await expect(page.getByTestId('rm-standing-text')).toContainText('“Plan A”');
 
-  // --- switch, from the roadmap itself: no "Just view" now, it is already on screen ---
+  // --- switch, from the roadmap itself: that one confirms first ---
   await page.getByTestId('rm-note-switch').click();
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId('rm-switch-view')).toHaveCount(0);
+  await expect(page.getByTestId('rm-switch-archives')).toContainText('“Plan A” is archived');
+  await expect(page.getByTestId('rm-switch-archives')).toContainText('1 project and 1 task');
   await page.getByTestId('rm-switch-confirm').click();
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId('rm-standing-note')).toHaveCount(0);

@@ -65,6 +65,7 @@ import { PageActions, PageHead } from '../components/PageHead';
 import { ProjectDot, projectVisionHex } from '../components/ProjectDot';
 import { ProjectFilterPicker } from '../components/ProjectFilterPicker';
 import { ProjectPicker } from '../components/ProjectPicker';
+import { revealRows } from '../components/rowsReveal';
 import { useTabSwap } from '../components/tabSwap';
 import { TaskDayHeads, TaskDayRules } from '../components/TaskDayTrack';
 import { useTaskDetail, type TaskDetailApi } from '../components/TaskDetail';
@@ -713,7 +714,8 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     line,
     rows: (key, tasks, limit = GROUP_ROWS) => {
       const all = full.has(key);
-      const shown = shownRows(tasks, limit, all || filtering, (t) => fresh.has(t.id) || t.id === openId || timerOf.has(t.id));
+      const keep = (t: Node) => fresh.has(t.id) || t.id === openId || timerOf.has(t.id);
+      const shown = shownRows(tasks, limit, all || filtering, keep);
       const rest = tasks.length - shown.length;
       const flip = () => setFull((s) => {
         const next = new Set(s);
@@ -721,7 +723,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         return next;
       });
       const more = rest > 0 ? `${rest} more` : all && !filtering && tasks.length > limit + 1 ? 'Show fewer' : null;
-      return { shown, tail: more && <button type="button" className="px-tl-more" data-testid={`tasks-more-${key}`} aria-expanded={rest === 0} onClick={flip}>{more}</button> };
+      return { shown, tail: more && <button type="button" className="px-tl-more" data-testid={`tasks-more-${key}`} aria-expanded={rest === 0} onClick={(e) => revealRows(e.currentTarget, all, flip, new Set(ids(shownRows(tasks, limit, false, keep))))}>{more}</button> };
     },
     fold: (key, name) => ({
       folded: folds.isCollapsed(key),
