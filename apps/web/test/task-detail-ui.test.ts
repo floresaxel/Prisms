@@ -78,6 +78,8 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useCommands: () => commands,
     useFactContext: () => state.facts,
     usePromoteTargets: () => state.targets,
+    useNodeTree: () => state.facts.tree,
+    useCoreData: () => ({ rows: { time_entries: [] } }),
     useTaskSteps: (taskId: string) => state.steps.filter((s) => s.task_id === taskId),
     useTaskTimeEntries: (taskId: string) => state.entries.filter((e) => e.task_id === taskId),
     useTaskProgress: () => ({ consumedMinutes: 45, estimateMinutes: 60, ratio: 0.75, percent: 75 }),
@@ -728,7 +730,7 @@ describe('details mark', () => {
 });
 
 describe('project', () => {
-  /** Opens the project picker and clicks one of its bubbles. */
+  /** Opens the project picker and clicks one of its rows. */
   const choose = (id: string) => {
     fireEvent.click(screen.getByTestId('td-project'));
     fireEvent.click(screen.getByTestId(`td-project-opt-${id}`));
@@ -742,14 +744,14 @@ describe('project', () => {
     expect(command('moveNode')).toHaveBeenCalledWith(task.id, p2.id, sortOrderBetween(last.sort_order, null));
   });
 
-  it('milestones are named with their project', () => {
+  it('milestones come under their project', () => {
     mount();
     openCard();
     fireEvent.click(screen.getByTestId('td-project'));
     const options = within(screen.getByRole('listbox', { name: 'Project' }))
       .getAllByRole('option')
-      .map((o) => o.textContent);
-    expect(options).toEqual(['Garden', 'Garden › Beds', 'Launch']);
+      .map((o) => o.querySelector('.px-sel-opt-name')!.textContent);
+    expect(options).toEqual(['Launch', 'Garden', 'Beds']);
   });
 
   it('offers a new project under a roadmap, and a task moves into it', async () => {

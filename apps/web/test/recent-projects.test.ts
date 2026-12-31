@@ -1,10 +1,11 @@
 /**
  * The capture bars' project list: last clocked into first (apps/web/src/recent-projects.ts).
  */
+import { buildTreeIndex, type Node } from '@prisms/core';
 import type { PromoteTarget } from '@prisms/ui';
 import { describe, expect, it } from 'vitest';
 
-import { byLastClockIn, lastClockInByTarget, lastClockInByTask } from '../src/recent-projects';
+import { byLastActivity, byLastClockIn, lastClockInByTarget, lastClockInByTask } from '../src/recent-projects';
 import { shapeFixture } from './util/shape-fixture';
 
 const { tree, ids } = shapeFixture();
@@ -64,5 +65,26 @@ describe('byLastClockIn', () => {
     ];
     expect(titles(byLastClockIn(azTargets, tree, entries)).slice(0, 2)).toEqual(['Draft act two', 'Newsletter']);
     expect(lastClockInByTarget(tree, entries).has(ids.p2.id)).toBe(false);
+  });
+});
+
+describe('byLastActivity', () => {
+  /** The fixture's tree, with some of its tasks added at these times. */
+  const added = (at: Record<string, string>) =>
+    buildTreeIndex([...tree.byId.values()].map((n) => ({ ...n, created_at: at[n.id] ?? '2026-01-01T00:00:00Z' }) as Node));
+
+  it('goes by whichever came last, a clock-in or a task added', () => {
+    const at = added({ [ids.t9.id]: '2026-12-02T09:00:00Z', [ids.t2.id]: '2026-11-01T09:00:00Z' });
+    expect(titles(byLastActivity(azTargets, at, []))[0]).toBe('Newsletter');
+    // clocked into after Newsletter got its task…
+    expect(titles(byLastActivity(azTargets, at, [clock(ids.t2, '2026-12-03T09:00:00Z')])).slice(0, 2)).toEqual(['Draft act two', 'Newsletter']);
+    // …and before it
+    expect(titles(byLastActivity(azTargets, at, [clock(ids.t2, '2026-12-01T09:00:00Z')])).slice(0, 2)).toEqual(['Newsletter', 'Draft act two']);
+  });
+
+  it('a task added to a milestone moves it and its project up; untouched projects stay A–Z at the end', () => {
+    expect(titles(byLastActivity(azTargets, added({ [ids.t6.id]: '2026-12-02 09:00:00+00' }), [])).slice(0, 2)).toEqual(['Opening', 'Revise act one']);
+    const bare = buildTreeIndex([...tree.byId.values()].filter((n) => n.node_type !== 'task'));
+    expect(titles(byLastActivity(azTargets, bare, []))).toEqual(azTargets.map((t) => t.title));
   });
 });

@@ -64,7 +64,7 @@ import { GlassToast } from '../components/GlassToast';
 import { PageActions, PageHead } from '../components/PageHead';
 import { ProjectDot, projectVisionHex } from '../components/ProjectDot';
 import { ProjectFilterPicker } from '../components/ProjectFilterPicker';
-import { ProjectPicker } from '../components/ProjectPicker';
+import { ProjectPicker, UNASSIGNED_PICK } from '../components/ProjectPicker';
 import { revealRows } from '../components/rowsReveal';
 import { useTabSwap } from '../components/tabSwap';
 import { TaskDayHeads, TaskDayRules } from '../components/TaskDayTrack';
@@ -83,7 +83,7 @@ import { useRowDrag } from '../components/useRowDrag';
 import { usePersistedText } from '../drafts';
 import { useLinger } from '../linger';
 import { pinnedNodesFirst } from '../myday-lists';
-import { useCaptureTargets } from '../recent-projects';
+import { findPick, useProjectPickGroups, type ProjectPickGroup } from '../project-pick-groups';
 import { markCompleted, markReopened } from '../row-exit';
 import { allLiveProjects, buildProjectGroups, legendSectionsForGroups, visionOptionsForProjects, type ProjectFilter, type ProjectGroup } from '../tasks-by-project';
 import { leaveOnlyClosed, NO_CLOSED, type ClosedShown, type LightKey } from '../tasks-once';
@@ -138,8 +138,7 @@ function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
 const IN_DIALOG = '[role="dialog"], .px-scrim, .px-ppick-pop';
 
 export const TasksCaptureForm = memo(function TasksCaptureForm({
-  targets,
-  captureTargets,
+  pickGroups,
   newProject,
   tree,
   activities,
@@ -151,8 +150,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   detail,
   onCompleteCapture,
 }: {
-  targets: ReturnType<typeof usePromoteTargets>;
-  captureTargets: ReturnType<typeof useCaptureTargets>;
+  pickGroups: readonly ProjectPickGroup[];
   newProject: NewProjectApi | undefined;
   tree: ReturnType<typeof useNodeTree>;
   activities: Node[];
@@ -172,7 +170,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   // screen's state, so it holds across the views and resets
   // when you leave Tasks. A project that has since gone away falls back to Inbox.
   const [captureTo, setCaptureTo] = useState('');
-  const captureTarget = targets.find((t) => t.id === captureTo) ?? null;
+  const captureTarget = findPick(pickGroups, captureTo)?.row.target ?? null;
   // Choosing where captures go moves focus on, so Enter captures: to Capture when a
   // title is typed, else back to the title field to type one first.
   const captureInput = useRef<HTMLInputElement>(null);
@@ -328,14 +326,13 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
       <span className="px-capture-to">
         <ProjectPicker
           variant="field"
-          targets={captureTargets}
+          groups={pickGroups}
           value={captureTarget?.id ?? ''}
           onChange={pickCaptureTo}
           testId="capture-project"
           ariaLabel="Capture into"
           title={tr('Where new captures go — stays selected until you leave Tasks')}
-          placeholder="Unassigned — assign later"
-          noneLabel="Unassigned — assign later"
+          none={UNASSIGNED_PICK}
           newProject={newProject}
         />
       </span>
@@ -601,8 +598,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const activities = useActivityInbox();
   const blockedTasks = useBlockedTasks(now);
   const stepsByTask = useTaskStepsByTask();
-  const targets = usePromoteTargets();
-  const captureTargets = useCaptureTargets(); // last clocked into first (recent-projects.ts)
+  const pickGroups = useProjectPickGroups(usePromoteTargets());
   const newProject = useNewProject(commands);
   const folds = useCollapsedSet(FOLDS_KEY); // remembered on this device
   const [full, setFull] = useState<ReadonlySet<string>>(() => new Set());
@@ -704,7 +700,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
       timer={timerOf.get(task.id)}
       todayDate={todayDate}
       unfocused={unfocused}
-      targets={targets}
+      pickGroups={pickGroups}
       newProject={newProject}
       timersApi={timersApi}
       act={act}
@@ -794,8 +790,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
               {open.length} open{minutesOf(open) > 0 && <small>{shortMinutes(minutesOf(open))}</small>}
             </div>
             <TasksCaptureForm
-              targets={targets}
-              captureTargets={captureTargets}
+              pickGroups={pickGroups}
               newProject={newProject}
               tree={tree}
               activities={activities}
@@ -845,7 +840,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         )}
       </div>
 
-      <CompleteInboxDialog activity={completing} targets={targets} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
+      <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
       <GlassToast
         message={toast?.message ?? null}
         action={toast ? { label: 'Undo', testId: 'tasks-undo', onClick: () => { toast.undo(); setToast(null); } } : undefined}

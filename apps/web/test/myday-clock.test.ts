@@ -68,9 +68,12 @@ vi.mock('../src/components/TaskDetail', () => {
   };
 });
 vi.mock('../src/recent-projects', () => {
-  const none: never[] = [];
   const last = new Map();
-  return { useCaptureTargets: () => none, useLastClockInByTask: () => last };
+  return { useLastClockInByTask: () => last };
+});
+vi.mock('../src/project-pick-groups', async (importOriginal) => {
+  const none: never[] = [];
+  return { ...(await importOriginal<typeof import('../src/project-pick-groups')>()), useProjectPickGroups: () => none };
 });
 vi.mock('../src/use-measured-width', () => ({ useMeasuredWidth: () => [{ current: null }, 1200] }));
 

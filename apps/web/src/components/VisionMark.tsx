@@ -10,12 +10,22 @@
  * compositor mask layer, which scrolls out of step with the page.
  */
 import { PERSONAL_VISION_HEX } from '@prisms/ui';
+import { pentagonRing } from '@prisms/ui/model/pentagon';
 import { VISION_MARKS as MARKS, type PentagonCount } from '@prisms/ui/model/vision-mark';
 
 export type { PentagonCount };
 
 /** A mark's width, px: what a column of marks leaves for its widest. */
 export const visionMarkWidth = (count: PentagonCount): number => MARKS[count].width;
+
+/** Where a vision's mark would be when there is none: one pentagon, dashed and empty. */
+export function NoVisionMark() {
+  return (
+    <svg className="px-vmark px-vmark--none" width="13" viewBox="-8 -8.2 16 15.4" aria-hidden="true">
+      <path d={pentagonRing(7.3)} />
+    </svg>
+  );
+}
 
 export function VisionMark({ hex, color, testId, pentagons: count = 2 }: { hex: string; color?: string; testId?: string; pentagons?: PentagonCount }) {
   const pentagons = hex === PERSONAL_VISION_HEX ? 1 : count;

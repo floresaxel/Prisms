@@ -109,7 +109,8 @@ vi.mock('../src/components/TaskDetail', () => ({
 }));
 
 vi.mock('../src/components/useSecondClock', () => ({ useSecondClock: () => Date.parse(T0) }));
-vi.mock('../src/recent-projects', () => ({ useCaptureTargets: () => [], useLastClockInByTask: () => new Map() }));
+vi.mock('../src/recent-projects', () => ({ useLastClockInByTask: () => new Map() }));
+vi.mock('../src/project-pick-groups', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/project-pick-groups')>()), useProjectPickGroups: () => [] }));
 vi.mock('../src/use-measured-width', () => ({ useMeasuredWidth: () => [{ current: null }, uiState.measuredWidth] }));
 
 const { MyDay } = await import('../src/screens/MyDay');

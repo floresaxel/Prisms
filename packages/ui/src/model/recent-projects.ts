@@ -5,6 +5,9 @@
  * so a task under a milestone moves both up. Projects never clocked into follow,
  * in the usual A–Z order (`usePromoteTargets`).
  *
+ * The web's project pickers go by what happened in a project last, a clock-in or a
+ * task added (`byLastActivity`), within each vision (project-pick-groups.ts).
+ *
  * Pure over the node tree and the time-entry rows, so the order is unit-tested
  * without a store; `useCaptureTargets` wires it to the live data.
  */
@@ -13,6 +16,7 @@ import { useMemo } from 'react';
 import { ancestorsOf, type TreeIndex } from '@prisms/core';
 import { useCoreData, useNodeTree, usePromoteTargets, type PromoteTarget } from '../index';
 import { sharedMemo } from '../shared-memo';
+import { stampMs } from './myday-lists';
 
 /** What a time-entry row needs to carry here (a synced row has more). */
 export interface ClockInLike {
@@ -52,18 +56,29 @@ export function lastClockInByTarget(tree: TreeIndex, entries: readonly ClockInLi
   return last;
 }
 
+/** When something last happened in each project / milestone, as epoch ms: a clock-in, or a task added. */
+export function lastActivityByTarget(tree: TreeIndex, entries: readonly ClockInLike[]): Map<string, number> {
+  const last = lastClockInByTarget(tree, entries);
+  for (const n of tree.byId.values()) {
+    if (n.node_type !== 'task' || n.parent_id === null) continue;
+    const at = stampMs(n.created_at);
+    if (Number.isNaN(at)) continue;
+    for (const a of ancestorsOf(tree, n.id)) {
+      if (a.node_type !== 'project' && a.node_type !== 'milestone') break; // a project holds milestones hold tasks
+      if (at > (last.get(a.id) ?? -Infinity)) last.set(a.id, at);
+    }
+  }
+  return last;
+}
+
 /** Each task's last clock-in, live (for My Day › Started). */
 export function useLastClockInByTask(): Map<string, number> {
   const entries = useCoreData().rows.time_entries as unknown as readonly ClockInLike[];
   return useMemo(() => lastClockInsOf(entries), [entries]);
 }
 
-/**
- * `targets` most recently clocked into first; the never-clocked keep the order
- * they came in (A–Z). Never drops or adds a target.
- */
-export function byLastClockIn(targets: readonly PromoteTarget[], tree: TreeIndex, entries: readonly ClockInLike[]): PromoteTarget[] {
-  const last = lastClockInByTarget(tree, entries);
+/** `targets`, the latest in `last` first; the ones not in it keep the order they came in. */
+function latestFirst(targets: readonly PromoteTarget[], last: ReadonlyMap<string, number>): PromoteTarget[] {
   return targets
     .map((t, i) => ({ t, i, at: last.get(t.id) }))
     .sort((a, b) => {
@@ -74,7 +89,20 @@ export function byLastClockIn(targets: readonly PromoteTarget[], tree: TreeIndex
     .map((x) => x.t);
 }
 
-/** The capture bars' project list, last clocked into first. */
+/**
+ * `targets` most recently clocked into first; the never-clocked keep the order
+ * they came in (A–Z). Never drops or adds a target.
+ */
+export function byLastClockIn(targets: readonly PromoteTarget[], tree: TreeIndex, entries: readonly ClockInLike[]): PromoteTarget[] {
+  return latestFirst(targets, lastClockInByTarget(tree, entries));
+}
+
+/** `targets` by what happened in them last, a clock-in or a task added; the untouched keep the order they came in (A–Z). */
+export function byLastActivity(targets: readonly PromoteTarget[], tree: TreeIndex, entries: readonly ClockInLike[]): PromoteTarget[] {
+  return latestFirst(targets, lastActivityByTarget(tree, entries));
+}
+
+/** The phone's capture bar: its project list, last clocked into first. */
 export function useCaptureTargets(): PromoteTarget[] {
   const targets = usePromoteTargets();
   const tree = useNodeTree();

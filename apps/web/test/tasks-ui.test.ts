@@ -118,7 +118,7 @@ describe('CompleteInboxDialog unfocused ding timing', () => {
     render(
       createElement(CompleteInboxDialog, {
         activity: inboxAct,
-        targets: [],
+        groups: [],
         newProject: undefined,
         commands,
         onClose,
