@@ -1,5 +1,3 @@
-import { handle } from 'hono/cloudflare-pages';
-
 import { createWaitlistApp } from '../../src/api/app.js';
 import { NeonWaitlistRepository } from '../../src/api/db/neon-repo.js';
 import { ResendEmailProvider } from '../../src/api/email/resend.js';
@@ -46,5 +44,10 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     devMode: false,
   });
 
-  return handle(app)(context as unknown as Parameters<ReturnType<typeof handle>>[0]);
+  // hono 5 has no Pages adapter any more; this is all its `handle` did. (waitUntil keeps its `this`.)
+  return app.fetch(context.request, env, {
+    waitUntil: (promise) => context.waitUntil(promise),
+    passThroughOnException: () => context.passThroughOnException(),
+    props: {},
+  });
 };
