@@ -197,12 +197,27 @@ describe('searching', () => {
     toggle();
     expect(panel()).not.toBeNull();
     fireEvent.mouseDown(screen.getByTestId('elsewhere'));
-    expect(bar().value).toBe('');
+    expect(bar().value).toBe('plumber');
     settle();
     expect(panel()).toBeNull();
   });
 
-  it('the switch turns searching on and off, and the half-typed title waits', () => {
+  it('leaving the window goes back to capturing, unless a card is open over the search', () => {
+    show();
+    toggle();
+    type('plumber');
+    key('Enter'); // the card has the keyboard now
+    fireEvent.blur(window);
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+    act(() => detail.open.mock.calls[0]![1]());
+    fireEvent.blur(window);
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(bar().value).toBe('plumber');
+    settle();
+    expect(panel()).toBeNull();
+  });
+
+  it('the switch turns searching on and off, and the words stay in the bar', () => {
     show();
     const on = () => screen.getByRole('switch').getAttribute('aria-checked');
     type('half a thought');
@@ -216,16 +231,34 @@ describe('searching', () => {
     expect(solid()).toEqual([icon]);
     expect([...field.querySelectorAll('.px-findsw-ghost use')].map((u) => u.getAttribute('href'))).toEqual(['#i-list', '#i-search']);
     expect(on()).toBe('true');
-    expect(bar().value).toBe('');
+    expect(bar().value).toBe('half a thought');
+    expect(screen.getByTestId('task-find-none').textContent).toContain('“half a thought”'); // searched for at once
     expect(document.activeElement).toBe(bar());
-    expect(rows().length).toBeGreaterThan(0); // the newest ones, before anything is typed
+    type('');
+    expect(rows().length).toBeGreaterThan(0); // the newest ones, with nothing typed
     expect(pickedRow()).toBeNull();
+    type('plumber');
     toggle();
     expect(on()).toBe('false');
-    expect(bar().value).toBe('half a thought');
+    expect(bar().value).toBe('plumber');
     expect(document.activeElement).toBe(bar());
     settle();
     expect(panel()).toBeNull();
+  });
+
+  it('Capture comes out for words searched only once back to capturing, so the bar keeps its length', () => {
+    show();
+    const out = () => document.querySelector('.px-capture-go')!.classList.contains('px-capture-go--on');
+    toggle();
+    type('plumber');
+    expect(out()).toBe(false);
+    toggle();
+    expect(out()).toBe(true);
+    toggle();
+    type('');
+    expect(out()).toBe(true);
+    toggle();
+    expect(out()).toBe(false);
   });
 
   it('Escape goes back to capturing too', () => {
@@ -233,7 +266,7 @@ describe('searching', () => {
     toggle();
     type('plumber');
     key('Escape');
-    expect(bar().value).toBe('');
+    expect(bar().value).toBe('plumber');
     settle();
     expect(panel()).toBeNull();
   });
