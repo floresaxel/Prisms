@@ -12,7 +12,7 @@
  * plan, so a press opens its details at once. On a grouped list the line also drags
  * onto another project (useRowDrag).
  *
- * All at once (TasksOnce) draws the line short: the check, the title, and one thing at its
+ * Tasks › All (TasksOnce) draws the line short: the check, the title, and one thing at its
  * end (`end`): for a deleted task, what brings it back. Opening it, dragging it and checking
  * it off are the same.
  *

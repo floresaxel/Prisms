@@ -56,7 +56,7 @@ test('inbox → promote → clock in/out → review, offline then synced; double
   await context.setOffline(true);
 
   // create an activity in the inbox
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await page.getByTestId('activity-title').fill('Promoted Task');
   await page.getByTestId('activity-add').click();
   const inboxRow = page.getByTestId('inbox').locator('li', { hasText: 'Promoted Task' });

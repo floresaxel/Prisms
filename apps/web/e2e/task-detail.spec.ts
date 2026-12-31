@@ -51,7 +51,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
 
@@ -154,7 +154,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   // ── the server took all of it: reload and read it back ──
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
   await page.reload();
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const back = page.getByTestId(`project-group-${ids.p2}`).getByTestId(`task-row-${ids.task}`);
   await expect(back).toContainText('Write the launch note', { timeout: 30_000 });
   await openDetails(back);
@@ -197,7 +197,7 @@ test('rename a task in place, then edit every detail in its card — all of it s
   // ── stored as markdown: after a reload it renders the same ──
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
   await page.reload();
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await expect(back).toContainText('Write the launch note', { timeout: 30_000 });
   await openDetails(back);
   await expect(details.locator('h1')).toHaveText('Brief', { timeout: 30_000 });
