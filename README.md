@@ -183,17 +183,17 @@ quick captures into **Unassigned** (Inbox) without forcing a parent — promote
 them into a project later, assign & complete in one click, or complete directly
 as an unfocused task.
 
-- One page, one line per task, the project names in the margin. **Project** groups
-  tasks under their visions; drag a task onto another project to move it.
+- **All**, the view Tasks opens on, puts every open task on one sheet, in columns
+  sized to fit the window: the bolder a title, the sooner it is due. *Late*, *Today*,
+  *15m or less* and the rest dim the other tasks without moving any. *Done* (the last
+  week; the tick reopens), *Deleted* (**Restore** for 30 days) and *Archived*
+  (roadmaps, paths not taken, projects set aside) add closed tasks to the sheet, and
+  the *Closed* line above them shows only those.
+- **Project** has one line per task, the project names in the margin, under their
+  visions; drag a task onto another project to move it.
 - **Date** draws the next week beside every task: click a day to plan the task for
   it, drag its mark to move it, or pull the mark off the days to clear the date.
   Each day adds up what is planned on it, and shows alone when clicked.
-- **All at once** puts every open task on one sheet, in columns sized to fit the
-  window: the bolder a title, the sooner it is due. *Late*, *Today*, *15m or less*
-  and the rest dim the other tasks without moving any. *Done* (the last week; the
-  tick reopens), *Deleted* (**Restore** for 30 days) and *Archived* (roadmaps,
-  paths not taken, projects set aside) add closed tasks to the sheet, and the
-  *Closed* line above them shows only those.
 - **Status** groups tasks into Available, Blocked, Unassigned, and Done today.
   *N late* and the vision/project filter narrow every view.
 - Clicking a task opens it in place: its **Steps**, date, duration, project and

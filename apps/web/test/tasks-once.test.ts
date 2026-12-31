@@ -1,4 +1,4 @@
-/** The rules of Tasks › All at once (src/tasks-once.ts): the lights, a row's weight and end, the columns. */
+/** The rules of Tasks › All (src/tasks-once.ts): the lights, a row's weight and end, the columns. */
 import { describe, expect, it } from 'vitest';
 import type { Node } from '@prisms/core';
 

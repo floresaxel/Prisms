@@ -27,7 +27,7 @@ export function useLinger(active: boolean, ms = LINGER_MS): boolean {
 
 /**
  * Groups (by `key`), each kept a moment after it has gone, in its old place with
- * no items: a project on Tasks › All at once whose last closed task was reopened. Only
+ * no items: a project on Tasks › All whose last closed task was reopened. Only
  * within one `scope` (what the list is showing): groups put away by a switch or a filter go
  * at once.
  */

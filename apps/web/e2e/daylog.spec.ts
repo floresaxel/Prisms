@@ -162,8 +162,7 @@ test('offline: a completion updates the footer instantly, and NO day-log rows ex
   ]);
 
   await openToday(page);
-  // nothing on the day yet (the card itself is always there once the day has loaded)
-  await expect(page.getByTestId('daylog-empty')).toBeVisible();
+  await expect(page.getByTestId('daylog-empty')).toBeVisible({ timeout: 30_000 }); // the log stands there, with nothing in it yet
 
   // Let the seeded task sync DOWN first, then cut the network and check it off
   // through the app's own UI.

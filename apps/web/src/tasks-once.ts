@@ -1,5 +1,5 @@
 /**
- * The rules of Tasks › All at once that need no browser: which tasks each light picks out,
+ * The rules of Tasks › All that need no browser: which tasks each light picks out,
  * how heavy a title is, what a row says at its end, and how the projects are cut into
  * columns so that every task fits the window. Pure, so they are unit-tested on their own.
  */

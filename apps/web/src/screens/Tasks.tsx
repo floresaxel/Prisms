@@ -2,6 +2,9 @@
  * Tasks — every task there is, on one page: a capture bar, then the tasks one line
  * each, with the names they are grouped under in the margin. The views are words in
  * the top bar:
+ *   • All, the one it opens on — every open task on one sheet, in columns that fit
+ *     the window (TasksOnce). Its lights dim what they do not pick out, and move nothing. Done,
+ *     Deleted and Archived add closed tasks to it, or show them alone.
  *   • Project — Unassigned first, then each vision's projects. A project's name folds
  *     its tasks away (remembered per device), "Add" beside it aims the capture bar at
  *     it, and a task drags onto another project.
@@ -11,9 +14,6 @@
  *     press a day to plan the task for it, drag its mark to move it. The days' headings
  *     add up what is planned, and show one day alone when pressed. Without the room for
  *     the days (tasks-page.ts), a group per day instead.
- *   • All at once — every open task on one sheet, in columns that fit the window
- *     (TasksOnce). Its lights dim what they do not pick out, and move nothing. Done,
- *     Deleted and Archived add closed tasks to it, or show them alone.
  * "N late" and the project filter, at the top bar's right, narrow every view.
  *
  * The screen is in the Journal's and the Agenda's frame (Layout `frame`): the names are on
@@ -27,7 +27,7 @@
  * The capture bar finds tasks too (components/TaskFind.tsx), but only once its switch
  * (components/FindSwitch.tsx) is on: it then searches every task, open or closed, with
  * the capture controls dimmed. Switching it off goes back to capturing (as do Escape
- * and a click elsewhere).
+ * and a click elsewhere, another window included). The words typed stay in the bar either way.
  * The bar can preselect a project: captures then land straight in it as tasks (not in
  * Unassigned), and the choice holds until you leave this screen.
  *
@@ -107,7 +107,7 @@ function reopenDone(commands: PrismsCommands, taskId: string): void {
 
 /**
  * The frozen header's height, kept on the page as `--px-tasks-top-h`, so what else stays
- * put (the lights of All at once) parks just under it — the capture bar wraps on narrow windows.
+ * put (the lights of All) parks just under it — the capture bar wraps on narrow windows.
  */
 function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null);
@@ -182,24 +182,23 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
     setCaptureTo(aim.projectId ?? '');
     captureInput.current?.focus({ preventScroll: true });
   }, [aim]);
-  // The same field finds tasks (TaskFind). `finding`: it holds a search, not a title; the
-  // title typed so far waits in `title` and is back when the search closes. Only the
-  // switch starts a search: typing always captures.
+  // The same field finds tasks (TaskFind). `finding`: its words are searched for, not
+  // captured. There is one text, `title`, so switching either way keeps what was typed.
+  // Only the switch starts a search: typing always captures.
   const [finding, setFinding] = useState(false);
-  const [query, setQuery] = useState('');
+  // whether Capture was out when the search began: it stays so, or the bar would change length as you search
+  const [goHeld, setGoHeld] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const findKeys = useRef<TaskFindKeys | null>(null);
   const findId = useId();
   const [picked, setPicked] = useState<string | undefined>(undefined); // the picked result's element id
-  const held = useHeld(finding ? query : null, FIND_OUT_MS);
+  const held = useHeld(finding ? title : null, FIND_OUT_MS);
   const startFind = () => {
+    setGoHeld(goReady);
     setFinding(true);
     captureInput.current?.focus({ preventScroll: true });
   };
-  const leaveFind = () => {
-    setFinding(false);
-    setQuery('');
-  };
+  const leaveFind = () => setFinding(false);
   const stopFind = () => {
     leaveFind();
     captureInput.current?.focus({ preventScroll: true });
@@ -222,8 +221,17 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
       if (t && (inBar || t.closest(IN_DIALOG))) return;
       leaveFind();
     };
+    // Out of the window altogether (another app, the address bar): no press is seen here, only
+    // the window's blur. With a card open over the search the bar isn't in use, so it stays.
+    const onAway = () => {
+      if (document.activeElement === captureInput.current) leaveFind();
+    };
     document.addEventListener('mousedown', onDown, true);
-    return () => document.removeEventListener('mousedown', onDown, true);
+    window.addEventListener('blur', onAway);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      window.removeEventListener('blur', onAway);
+    };
   }, [finding]);
   // typing anywhere on Tasks goes into the capture bar, unless another field has focus
   useTypeToCapture(captureInput);
@@ -277,7 +285,8 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   }
 
   const ringShown = !finding && titleRingShown(title);
-  const goShown = title.trim() !== '' || captureTarget !== null;
+  const goReady = title.trim() !== '' || captureTarget !== null;
+  const goShown = finding ? goHeld : goReady;
   return (
     <div
       ref={wrap}
@@ -304,8 +313,8 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
           autoComplete="off"
           placeholder={finding ? tr('Search all tasks by title') : tr('Capture task')}
           aria-invalid={(!finding && overLimit) || undefined}
-          value={finding ? query : title}
-          onChange={(e) => (finding ? setQuery : setTitle)(e.target.value)}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
           onKeyDown={onFindKey}
         />
         {!finding && <TitleLimitRing text={title} testId="activity-title-limit" />}
@@ -349,7 +358,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
             onCompleteCapture(capture);
           }}
           onCaptureInstead={() => {
-            setTitle(query.trim());
+            setTitle(title.trim());
             stopFind();
           }}
         />
@@ -360,12 +369,12 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
 
 // ── the list ──
 
-type View = 'byproject' | 'bystatus' | 'bydate' | 'once';
+type View = 'once' | 'byproject' | 'bystatus' | 'bydate';
 const VIEWS: readonly { key: View; label: () => string }[] = [
+  { key: 'once', label: () => 'All' },
   { key: 'byproject', label: () => tr('Project') },
   { key: 'bystatus', label: () => 'Status' },
   { key: 'bydate', label: () => 'Date' },
-  { key: 'once', label: () => 'All at once' },
 ];
 
 const EMPTY_STEPS: TaskStep[] = [];
@@ -379,7 +388,7 @@ interface LineOptions {
   state?: LineState;
   project?: { id: string; title: string } | null;
   unfocused?: boolean;
-  /** All at once: drawn short, with this at its end. */
+  /** All: drawn short, with this at its end. */
   end?: string;
   tone?: string;
 }
@@ -558,7 +567,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const timersApi = useTimers();
   const { timers } = useRunningTimers(now); // which timers run; a row's clock ticks by itself
 
-  const [view, setView] = useState<View>('byproject');
+  const [view, setView] = useState<View>('once');
   const headsRef = useRef<HTMLDivElement | null>(null);
   const [panelRef, swap] = useTabSwap(headsRef);
   const [filter, setFilter] = useState<ProjectFilter>({ kind: 'all' });
@@ -579,7 +588,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     viewRef.current?.closest('.px-content')?.scrollTo?.({ top: 0 });
   };
 
-  /** All at once: closed tasks beside the open ones, or alone (a page of its own, so it swaps like one). */
+  /** All: closed tasks beside the open ones, or alone (a page of its own, so it swaps like one). */
   const showClosed = (next: ClosedShown) => {
     if (next.only === closed.only) setClosed(next);
     else swap(() => {
