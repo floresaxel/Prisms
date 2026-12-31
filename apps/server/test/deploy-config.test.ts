@@ -177,7 +177,7 @@ describe('the promotional site (V-29)', () => {
     expect(pages).toContain('index.html');
     for (const page of pages) {
       const html = read(`apps/landing/${page}`);
-      for (const tag of html.match(/<script\b[^>]*>/g)!) expect(tag, page).toMatch(/ src="[\w.-]+"/);
+      for (const tag of html.match(/<script\b[^>]*>/gi)!) expect(tag, page).toMatch(/ src="[\w.-]+"/);
       expect(html, page).not.toMatch(/\son\w+=/);
       // what a page loads by itself; links people click are another matter
       expect(html.match(/<(?:link|script|img|iframe|source)\b[^>]*(?:src|href)="(?:https?:)?\/\//g), page).toBeNull();

@@ -254,12 +254,13 @@ export function createGateway({
   webOrigin = 'http://localhost:5173',
   apkPath = join(homedir(), '.prisms', 'phone', 'prisms.apk'),
   identityPath = join(homedir(), '.prisms', 'phone', 'identity.pem'),
+  /** Who this computer is, for a caller that has loaded it already. */
+  identity = loadIdentity(identityPath),
   name = hostname(),
   /** A certificate of the user's own ({ cert, key } as PEM), for the names it is for. */
   tls = null,
 } = {}) {
   const targets = { api: new URL(apiUrl), sync: new URL(syncUrl) };
-  const identity = loadIdentity(identityPath);
   const code = computerCode(identity.id);
   const ownNames = [hostname(), ...(tls ? namesOf(tls.cert) : [])];
 

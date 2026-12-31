@@ -15,16 +15,12 @@
  */
 import { spawn } from 'node:child_process';
 import console from 'node:console';
-import { X509Certificate } from 'node:crypto';
-import { once } from 'node:events';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 import { lanAddresses } from '../../../scripts/phone-gateway.mjs';
-import { computerCode } from '../../../scripts/phone-tls.mjs';
 import { back, fill, find, gone, launch, network, open, picture, press, screen, scrollTo, see, sh, stop, tap, troubles, type, wipe } from './device.mjs';
 import { codeNow, Web } from './web.mjs';
 
@@ -55,13 +51,12 @@ const openTask = async (title) => {
   await see('#task-sheet');
 };
 
-/** The code of the computer at the gateway's usual port, worked out from the key it makes a connection with. */
+/** The code on the computer's own screen (localhost:8787/phone), where its owner looks to compare. */
 const codeHere = async () => {
-  const socket = tlsConnect({ host: '127.0.0.1', port: 8787, rejectUnauthorized: false });
-  await once(socket, 'secureConnect');
-  const { publicKey } = new X509Certificate(socket.getPeerCertificate().raw);
-  socket.destroy();
-  return computerCode(publicKey.export({ type: 'spki', format: 'der' }).toString('base64'));
+  const page = await (await globalThis.fetch('http://127.0.0.1:8787/phone')).text();
+  const code = /<b>([0-9A-Z]{4}(?:-[0-9A-Z]{4}){2})<\/b>/.exec(page)?.[1];
+  if (!code) throw new Error('localhost:8787/phone shows no code to compare: is this computer on a network?');
+  return code;
 };
 
 const web = await Web.withNewAccount();

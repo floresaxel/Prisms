@@ -7,7 +7,7 @@ import https from 'node:https';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connect as tlsConnect, type TLSSocket } from 'node:tls';
+import { connect as tlsConnect, type PeerCertificate, type TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // @ts-expect-error a plain script, no types
@@ -152,11 +152,17 @@ describe('the gateway at work', () => {
     await once(s, 'listening');
     return (s.address() as AddressInfo).port;
   };
-  /** One request over TLS, the way the app makes it: whoever answers is known by their key. */
-  const ask = (path: string, { method = 'GET', headers = {}, body, at = port, servername }: { method?: string; headers?: Record<string, string>; body?: string; at?: number; servername?: string } = {}) =>
+  const keyOf = (cert: PeerCertificate) => new X509Certificate(cert.raw).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  /** Whom the app trusts: only the computer it was paired with, known by its key and not by a name. */
+  const trust = (who = identity) => ({
+    ca: who.tls.cert as string,
+    checkServerIdentity: (_name: string, cert: PeerCertificate) => (keyOf(cert) === who.id ? undefined : new Error('not the computer it was paired with')),
+  });
+  /** One request over TLS, the way the app makes it, to a computer it was paired with (`by`). */
+  const ask = (path: string, { method = 'GET', headers = {}, body, at = port, servername, by = identity }: { method?: string; headers?: Record<string, string>; body?: string; at?: number; servername?: string; by?: typeof identity } = {}) =>
     new Promise<Answer>((done, fail) => {
-      const req = https.request({ host: '127.0.0.1', port: at, path, method, headers, rejectUnauthorized: false, agent: false, ...(servername && { servername }) }, (res) => {
-        const key = new X509Certificate((res.socket as TLSSocket).getPeerCertificate().raw).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+      const req = https.request({ host: '127.0.0.1', port: at, path, method, headers, ...trust(by), agent: false, ...(servername && { servername }) }, (res) => {
+        const key = keyOf((res.socket as TLSSocket).getPeerCertificate());
         let text = '';
         res.setEncoding('utf8').on('data', (d) => (text += d));
         res.on('end', () => done({ status: res.statusCode!, headers: res.headers, text, key }));
@@ -187,7 +193,7 @@ describe('the gateway at work', () => {
       socket.on('error', () => undefined);
     });
     writeFileSync(join(dir, 'prisms.apk'), 'an app');
-    gateway = createGateway({ apiUrl: `http://127.0.0.1:${await listen(api)}`, syncUrl: `http://127.0.0.1:${await listen(sync)}`, webOrigin: 'http://localhost:5173', apkPath: join(dir, 'prisms.apk'), identityPath: join(dir, 'keys', 'identity.pem'), name: 'Homebox' });
+    gateway = createGateway({ apiUrl: `http://127.0.0.1:${await listen(api)}`, syncUrl: `http://127.0.0.1:${await listen(sync)}`, webOrigin: 'http://localhost:5173', apkPath: join(dir, 'prisms.apk'), identity, name: 'Homebox' });
     port = await listen(gateway);
     plain = `http://127.0.0.1:${port}`;
   });
@@ -245,11 +251,14 @@ describe('the gateway at work', () => {
     relay.close();
   });
 
-  it('V-09: a stranger with a certificate of their own is seen to be one', async () => {
-    const stranger = createGateway({ identityPath: join(dir, 'stranger.pem'), name: 'Homebox' }) as Server;
+  it('V-09: a stranger with a certificate of their own is turned away', async () => {
+    const theirs = loadIdentity(join(dir, 'stranger.pem'));
+    const stranger = createGateway({ identity: theirs, name: 'Homebox' }) as Server;
     const at = await listen(stranger);
     // they can repeat the computer's name and its key, but not make a connection with it
-    expect((await ask('/phone/hello', { at })).key).not.toBe(identity.id);
+    await expect(ask('/phone/hello', { at })).rejects.toThrow(/self-signed certificate|not the computer/);
+    expect((await ask('/phone/hello', { at, by: theirs })).key).toBe(theirs.id);
+    expect(theirs.id).not.toBe(identity.id);
     stranger.closeAllConnections();
     stranger.close();
   });
@@ -257,9 +266,9 @@ describe('the gateway at work', () => {
   it('uses a certificate of the user’s own for the name it is for, and nobody else’s', async () => {
     const other = loadIdentity(join(dir, 'tail.pem'));
     // selfSigned() names every certificate prisms.local, which will do for a name here
-    const named = createGateway({ identityPath: join(dir, 'keys', 'identity.pem'), tls: { cert: other.tls.cert, key: other.tls.key } }) as Server;
+    const named = createGateway({ identity, tls: { cert: other.tls.cert, key: other.tls.key } }) as Server;
     const at = await listen(named);
-    expect((await ask('/phone/hello', { at, servername: 'prisms.local' })).key).toBe(other.id);
+    expect((await ask('/phone/hello', { at, servername: 'prisms.local', by: other })).key).toBe(other.id);
     expect((await ask('/phone/hello', { at })).key).toBe(identity.id);
     named.closeAllConnections();
     named.close();
@@ -267,7 +276,7 @@ describe('the gateway at work', () => {
   });
 
   it('speaks nothing older than TLS 1.2', async () => {
-    const old = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false, maxVersion: 'TLSv1.1', minVersion: 'TLSv1', ciphers: 'DEFAULT@SECLEVEL=0' });
+    const old = tlsConnect({ host: '127.0.0.1', port, ...trust(), maxVersion: 'TLSv1.1', minVersion: 'TLSv1', ciphers: 'DEFAULT@SECLEVEL=0' });
     await expect(once(old, 'secureConnect')).rejects.toThrow(/protocol version/);
   });
 
@@ -330,7 +339,7 @@ describe('the gateway at work', () => {
   it('is not brought down by an odd request, or by someone who only knocks', async () => {
     // Node's own client won't send it; a stranger on the network does as they like
     const said = async (lines: string) => {
-      const socket = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false });
+      const socket = tlsConnect({ host: '127.0.0.1', port, ...trust() });
       await once(socket, 'secureConnect');
       socket.write(`${lines}\r\nHost: 127.0.0.1\r\nTrailer: X\r\nConnection: close\r\n\r\n`);
       const [bytes] = (await once(socket, 'data')) as [Buffer];
@@ -368,7 +377,7 @@ describe('the gateway at work', () => {
     const lines: string[] = [];
     await new Promise<void>((done, fail) => {
       https
-        .get({ host: '127.0.0.1', port, path: '/powersync/sync/stream', rejectUnauthorized: false, agent: false }, (res) => {
+        .get({ host: '127.0.0.1', port, path: '/powersync/sync/stream', ...trust(), agent: false }, (res) => {
           res.setEncoding('utf8').on('data', (d: string) => lines.push(d));
           res.on('end', done);
         })
@@ -379,7 +388,7 @@ describe('the gateway at work', () => {
   });
 
   it('carries a WebSocket', async () => {
-    const socket = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false });
+    const socket = tlsConnect({ host: '127.0.0.1', port, ...trust() });
     await once(socket, 'secureConnect');
     socket.write(`GET /powersync/sync/stream HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: x\r\n\r\n`);
     const [hello] = (await once(socket, 'data')) as [Buffer];
@@ -399,7 +408,7 @@ describe('the gateway at work', () => {
   });
 
   it('says so when the platform is not running', async () => {
-    const alone = createGateway({ apiUrl: 'http://127.0.0.1:1', syncUrl: 'http://127.0.0.1:1', apkPath: join(dir, 'none.apk'), identityPath: join(dir, 'alone.pem') }) as Server;
+    const alone = createGateway({ apiUrl: 'http://127.0.0.1:1', syncUrl: 'http://127.0.0.1:1', apkPath: join(dir, 'none.apk'), identity }) as Server;
     const at = await listen(alone);
     expect((await ask('/api/x', { at })).status).toBe(502);
     expect((await fetch(`http://127.0.0.1:${at}/phone/prisms.apk`)).status).toBe(404);
@@ -408,6 +417,8 @@ describe('the gateway at work', () => {
   });
 
   it('keeps its key as a public one: what it shows is all a phone needs', () => {
+    // and the same one for good, from the file
+    expect(loadIdentity(join(dir, 'keys', 'identity.pem')).id).toBe(identity.id);
     expect(createPublicKey({ key: Buffer.from(identity.id, 'base64'), format: 'der', type: 'spki' }).asymmetricKeyType).toBe('ec');
   });
 });
