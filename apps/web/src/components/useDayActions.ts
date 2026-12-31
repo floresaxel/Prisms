@@ -4,7 +4,7 @@
  * drawn again for its own data.
  *
  * Whatever moves a task out of sight says so in a toast, with an Undo that puts back
- * all of it: its dates, its pick for the day and its blocks on the Agenda.
+ * all of it: its dates, its pick for the day, its blocks on the Agenda and its place in a focus session.
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
@@ -13,7 +13,8 @@ import { DEFAULT_DRAG_MINUTES, type AgendaBlock, type PrismsCommands, type Runni
 
 import { blockAgain } from '../block-again';
 import type { ClockFormat } from '../clock-format';
-import { clockText, isPinnedToday, withDayPin, type DayTask } from '../myday-page';
+import { MAX_FOCUS_TASKS } from '../focus-session';
+import { clockText, isPinnedToday, isPooled, withDayPin, type DayTask } from '../myday-page';
 import { markCompleted, markReopened } from '../row-exit';
 import { sortOrderAtEnd } from '../tasks-page';
 import type { TaskDetailApi } from './TaskDetail';
@@ -96,6 +97,20 @@ export function useDayActions(
     const setDue = async (id: string, fallback: Node, due: IsoDate | null) => {
       if (fresh(id, fallback).due_date !== due) await cmds().setDates(id, { dueDate: due });
     };
+    /** Take a task out of today's focus sessions; what comes back puts it where it was, in those that still have room. */
+    const offFocus = async (id: string): Promise<() => Promise<void>> => {
+      const idsOf = (s: { tasks: readonly { id: string }[] }) => s.tasks.map((x) => x.id);
+      const held = latest.current.day.focus.filter((s) => idsOf(s).includes(id)).map((s) => ({ block: s.block.id, at: idsOf(s).indexOf(id), rest: idsOf(s).filter((x) => x !== id) }));
+      for (const h of held) await cmds().updateBlock({ id: h.block, focusTasks: h.rest });
+      return async () => {
+        for (const h of held) {
+          const now = latest.current.day.focus.find((s) => s.block.id === h.block);
+          if (!now || idsOf(now).includes(id) || now.tasks.length >= MAX_FOCUS_TASKS) continue;
+          const ids = idsOf(now);
+          await cmds().updateBlock({ id: h.block, focusTasks: [...ids.slice(0, h.at), id, ...ids.slice(h.at)] });
+        }
+      };
+    };
     /** Take a task's blocks off today. One that runs on over the days to come only gives up today. */
     const offToday = async (t: DayTask): Promise<() => Promise<void>> => {
       const { clock } = latest.current.day;
@@ -106,9 +121,11 @@ export function useDayActions(
         if (clock.of(t.allDay.endsAt) > tomorrow + 1) cut = t.allDay;
         else gone.push(t.allDay);
       }
+      const intoFocus = await offFocus(t.id);
       for (const b of gone) await cmds().deleteBlock(b.id);
       if (cut) await cmds().moveBlock(cut.id, epochMillisToIso(clock.at(tomorrow)), epochMillisToIso(cut.endsAt), true);
       return async () => {
+        await intoFocus();
         for (const b of gone) await cmds().createBlock(blockAgain(b));
         if (cut) await cmds().moveBlock(cut.id, epochMillisToIso(cut.startsAt), epochMillisToIso(cut.endsAt), true);
       };
@@ -178,7 +195,9 @@ export function useDayActions(
       estimate: (t, minutes) => attempt(cmds().setEstimate(t.id, minutes)),
       time: (t, minute) => {
         const { clock } = latest.current.day;
-        const span = t.span;
+        // in a focus session it has no hour of its own yet: it gets one, and leaves the session
+        const pooled = isPooled(t);
+        const span = pooled ? null : t.span;
         if (minute === null) {
           const stays = t.task.due_date !== null && t.task.due_date <= clock.date;
           const wasPick = pickedDayOf(t.task.attributes);
@@ -201,7 +220,7 @@ export function useDayActions(
         const from = epochMillisToIso(clock.at(minute));
         const to = epochMillisToIso(clock.at(minute + long));
         const message = `“${t.task.title}” at ${clockText(clock, minute, latest.current.format)}`;
-        const held = span?.block ?? t.allDay;
+        const held = span?.block ?? (pooled ? null : t.allDay);
         if (held) {
           const crossed = held.allDay;
           attempt(crossed ? cmds().moveBlock(held.id, from, to, false) : cmds().moveBlock(held.id, from, to));
@@ -209,9 +228,17 @@ export function useDayActions(
           say(message, () => attempt(crossed ? cmds().moveBlock(...back, true) : cmds().moveBlock(...back)));
           return;
         }
-        const made = cmds().createBlock({ taskId: t.id, startsAt: from, endsAt: to });
+        let putBack: () => Promise<void> = async () => undefined;
+        const made = (async () => {
+          const id = await cmds().createBlock({ taskId: t.id, startsAt: from, endsAt: to });
+          if (t.focus) putBack = await offFocus(t.id);
+          return id;
+        })();
         attempt(made);
-        say(message, () => attempt(made.then((id) => cmds().deleteBlock(id))));
+        say(message, () => attempt(made.then(async (id) => {
+          await putBack();
+          await cmds().deleteBlock(id);
+        })));
       },
       assign: (task, parentId) => {
         const node = fresh(task.id, task);

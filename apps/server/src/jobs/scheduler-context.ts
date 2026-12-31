@@ -10,8 +10,10 @@
 import {
   archivedSubtreeIds,
   asEpochMillis,
+  blockTaskIds,
   bucketDate,
   type CommittedBlock,
+  committedBlocksOf,
   type EdgeType,
   type SchedulableTask,
   type SchedulerDependency,
@@ -71,6 +73,8 @@ export async function loadSchedulerInput(
       .select({
         id: schedule_blocks.id,
         task_id: schedule_blocks.task_id,
+        block_kind: schedule_blocks.block_kind,
+        focus_tasks: schedule_blocks.focus_tasks,
         status: schedule_blocks.status,
         all_day: schedule_blocks.all_day,
         starts_at: schedule_blocks.starts_at,
@@ -108,9 +112,14 @@ export async function loadSchedulerInput(
 
   // work that is archived, or set aside for now, is off every list: nothing suggests a time for it
   const hidden = archivedSubtreeIds(nodeRows);
+  // …nor for a task held by focus time still to come: that is its time
+  const pooled = new Set<string>();
+  for (const b of blockRows) {
+    if (b.task_id === null && b.status === 'committed' && new Date(b.ends_at).getTime() > options.now) for (const id of blockTaskIds(b)) pooled.add(id);
+  }
   const tasks: SchedulableTask[] = [];
   for (const node of nodeRows) {
-    if (hidden.has(node.id)) continue;
+    if (hidden.has(node.id) || pooled.has(node.id)) continue;
     if (node.node_type !== 'task' || node.completed_at !== null) continue;
     if (node.estimate_minutes === null || node.estimate_minutes <= 0) continue;
     tasks.push({
@@ -125,14 +134,18 @@ export async function loadSchedulerInput(
   const committed: CommittedBlock[] = blockRows
     // an all-day item is a day's marker, not busy time
     .filter((b) => b.status === 'committed' && !b.all_day)
-    .map((b) => ({
-      id: b.id,
-      taskId: b.task_id,
-      startsAt: asEpochMillis(new Date(b.starts_at).getTime()),
-      endsAt: asEpochMillis(new Date(b.ends_at).getTime()),
-      anchored: b.anchor_type !== 'none',
-      blocksOthers: b.blocks_others,
-    }));
+    .flatMap((b) =>
+      committedBlocksOf(
+        {
+          id: b.id,
+          startsAt: asEpochMillis(new Date(b.starts_at).getTime()),
+          endsAt: asEpochMillis(new Date(b.ends_at).getTime()),
+          anchored: b.anchor_type !== 'none',
+          blocksOthers: b.blocks_others,
+        },
+        b,
+      ),
+    );
 
   return {
     tasks,

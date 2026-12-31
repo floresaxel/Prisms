@@ -70,6 +70,8 @@ const schedule_blocks = new Table({
   planned_minutes: column.integer,
   all_day: column.integer,
   color: column.text,
+  // focus time: the pooled tasks' ids, JSON (0042)
+  focus_tasks: column.text,
   rrule: column.text,
   status: column.text,
   suggestion_reason: column.text,

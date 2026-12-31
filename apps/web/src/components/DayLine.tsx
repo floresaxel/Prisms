@@ -23,7 +23,7 @@ import { Ic, type DoneTodayItem } from '@prisms/ui';
 import type { ClockFormat } from '../clock-format';
 import { useDueDateFormatPref } from '../due-date-format';
 import { isUniversallyPinned } from '../myday-lists';
-import { clockText, type DayClock, type DayTask, type Span } from '../myday-page';
+import { clockText, isPooled, type DayClock, type DayTask, type Span } from '../myday-page';
 import type { ProjectPickGroup } from '../project-pick-groups';
 import { dueWord, shortMinutes } from '../tasks-page';
 import { tr } from '../terms';
@@ -75,7 +75,7 @@ function sameTask(a: DayTask, b: DayTask): boolean {
   return (
     a === b ||
     (a.task === b.task && a.projectTitle === b.projectTitle && a.blocked === b.blocked && a.blockedBy === b.blockedBy && a.today === b.today && a.late === b.late && a.pinned === b.pinned &&
-      Math.round(a.logged) === Math.round(b.logged) && a.item?.committedBlockId === b.item?.committedBlockId && a.spans.length === b.spans.length && sameSpan(a.span, b.span) && a.allDay?.id === b.allDay?.id)
+      Math.round(a.logged) === Math.round(b.logged) && a.item?.committedBlockId === b.item?.committedBlockId && a.spans.length === b.spans.length && sameSpan(a.span, b.span) && sameSpan(a.slot, b.slot) && a.focus?.session.block.title === b.focus?.session.block.title && isPooled(a) === isPooled(b) && a.allDay?.id === b.allDay?.id)
   );
 }
 
@@ -89,11 +89,13 @@ export const DayLine = memo(
     const dates = useDueDateFormatPref();
     const row = useRef<HTMLLIElement>(null);
     const why = noStart(t) ?? lock;
-    const timed = p.byHour && t.span !== null;
+    const timed = p.byHour && t.slot !== null;
+    /** At its focus session's hour: the time is shared, so what it takes is its own estimate. */
+    const pooled = isPooled(t);
     // with an hour of its own today, what it takes is the block's length, as drawn beside it
-    const left = timed || t.left === null ? (t.span ? t.span.to - t.span.from : null) : t.left;
+    const left = (timed && !pooled) || t.left === null ? (t.span ? t.span.to - t.span.from : null) : t.left;
     const when = timed
-      ? clockText(clock, t.span!.from, format)
+      ? clockText(clock, t.slot!.from, format)
       : t.late > 0
         ? lateText(t.late)
         : task.due_date === null || (p.byHour && task.due_date === clock.date)
@@ -173,7 +175,7 @@ export const DayLine = memo(
           <span className="px-dy-left" data-testid={`day-left-${task.id}`} title={t.logged >= 1 ? `${shortMinutes(t.logged)} logged${task.estimate_minutes ? ` of ${shortMinutes(task.estimate_minutes)}` : ''}` : undefined}>
             {left !== null ? shortMinutes(left) : t.logged >= 1 ? `${shortMinutes(t.logged)} in` : ''}
           </span>
-          <span className={`px-dy-when${timed ? ' px-dy-when--hour' : t.late > 0 ? ' px-dy-late' : ''}`} data-testid={`day-when-${task.id}`}>{when}</span>
+          <span className={`px-dy-when${timed ? ' px-dy-when--hour' : t.late > 0 ? ' px-dy-late' : ''}`} data-testid={`day-when-${task.id}`} title={timed && pooled ? `In “${t.focus!.session.block.title}”` : undefined}>{timed && pooled && <Ic name="target" />}{when}</span>
         </div>
         <SlideOpen open={open} className="px-dy-slide">
           <Opened {...p} why={why} />
@@ -217,6 +219,9 @@ function Note({ t, act }: { t: DayTask; act: DayActions }) {
   );
 }
 
+/** No time in the menu is the one a pooled task has: its session's own hour can be picked for it too. */
+const POOLED = -1;
+
 /** What opens under a line: its note and steps, then everything a task is planned with. */
 function Opened({ t, act, clock, format, taken, at, steps, why, pickGroups, newProject }: DayLineProps & { why: string | null }) {
   const { task } = t;
@@ -227,6 +232,7 @@ function Opened({ t, act, clock, format, taken, at, steps, why, pickGroups, newP
   const takes = useRef<HTMLButtonElement>(null);
   const flip = (which: typeof pop) => setPop(pop === which ? null : which);
   const next = Math.ceil(at / 15) * 15;
+  const pooled = isPooled(t);
   const close = () => setPop(null);
   const plan = (date: IsoDate | null) => act.plan(t, date);
   return (
@@ -241,9 +247,9 @@ function Opened({ t, act, clock, format, taken, at, steps, why, pickGroups, newP
           <Ic name="cal" />
           {task.due_date === null ? 'No date' : t.late > 0 ? lateText(t.late) : `Due ${dueWord(task.due_date, clock.date, dates).replace('Today', 'today').replace('Tomorrow', 'tomorrow')}`}
         </button>
-        <button ref={time} type="button" className="px-dy-tb" data-testid={`day-time-${task.id}`} aria-haspopup="dialog" aria-expanded={pop === 'time'} disabled={t.span?.anchored} title={t.span?.anchored ? tr('Fixed on the Agenda') : undefined} onClick={() => flip('time')}>
-          <Ic name="clock" />
-          {t.span ? clockText(clock, t.span.from, format) : 'Any time'}
+        <button ref={time} type="button" className="px-dy-tb" data-testid={`day-time-${task.id}`} aria-haspopup="dialog" aria-expanded={pop === 'time'} disabled={!pooled && t.span?.anchored} title={pooled ? `In ${t.focus!.session.block.title}. Another time takes it out` : t.span?.anchored ? tr('Fixed on the Agenda') : undefined} onClick={() => flip('time')}>
+          <Ic name={pooled ? 'target' : 'clock'} />
+          {t.slot ? clockText(clock, t.slot.from, format) : pooled ? 'All day' : 'Any time'}
         </button>
         <button ref={takes} type="button" className="px-dy-tb" data-testid={`day-takes-${task.id}`} aria-haspopup="dialog" aria-expanded={pop === 'takes'} onClick={() => flip('takes')}>
           {task.estimate_minutes ? `Takes ${shortMinutes(task.estimate_minutes)}` : 'Set how long'}
@@ -267,7 +273,7 @@ function Opened({ t, act, clock, format, taken, at, steps, why, pickGroups, newP
           anchor={time}
           clock={clock}
           format={format}
-          value={t.span ? t.span.from : null}
+          value={pooled ? POOLED : (t.span?.from ?? null)}
           from={next}
           to={Math.max(24 * 60 - 15, Math.min(next + 180, clock.end - 15))}
           off={(m) => taken.some((s) => m >= s.from && m < s.to)}

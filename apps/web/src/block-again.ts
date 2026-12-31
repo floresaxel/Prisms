@@ -17,6 +17,7 @@ export function blockAgain(b: AgendaBlock): Parameters<PrismsCommands['createBlo
     ...(b.plannedMinutes !== null ? { plannedMinutes: b.plannedMinutes } : null),
     ...(b.allDay ? { allDay: true } : null),
     ...(b.color ? { color: b.color } : null),
+    ...(b.focusTasks ? { focusTasks: b.focusTasks.map((t) => t.id) } : null),
     ...(b.anchored ? { anchorType: 'both' as const } : null),
   };
 }

@@ -4,7 +4,8 @@
  * when it does not, the one press that makes it fit.
  *
  * A task's block is white with its vision's colour at the edge, an event is grey, what
- * runs is blue, a suggestion is an outline. A free stretch says how long it is; pressed, it
+ * runs is blue, a suggestion is an outline. Focus time is white too, says how its tasks stand,
+ * and pressed opens them. A free stretch says how long it is; pressed, it
  * lists the tasks that fit in it. Tasks are dragged here from their rows, and a block
  * is dragged to another time, or off the hours to happen any time (useHoursDrag). The
  * black line is when you stop: press its time to change it.
@@ -14,9 +15,13 @@
  */
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
+import { Ic } from '@prisms/ui';
+
 import type { ClockFormat } from '../clock-format';
+import { focusCount } from '../focus-session';
 import { clockText, gapsOf, hourText, layLanes, quarterRows, type DayClock, type DayFit, type DayTask, type HourItem, type Span } from '../myday-page';
 import { shortMinutes } from '../tasks-page';
+import { tr } from '../terms';
 import { AnchorPop } from './AnchorPop';
 
 /** Past the day's last hour there is nothing left to plan. */
@@ -131,7 +136,7 @@ export interface Logged extends Span {
   hex: string | null;
 }
 
-export const DayHours = memo(function DayHours({ box: outer, range, items, logged, at, stop, clock, format, have, onGap, onStop, onOpen, onGrab }: {
+export const DayHours = memo(function DayHours({ box: outer, range, items, logged, at, stop, clock, format, have, onGap, onStop, onOpen, onSession, onGrab }: {
   /** Where the drag looks for the hours. */
   box: RefObject<HTMLDivElement | null>;
   range: Span;
@@ -147,6 +152,8 @@ export const DayHours = memo(function DayHours({ box: outer, range, items, logge
   onGap: (minutes: number) => void;
   onStop: (minute: number) => void;
   onOpen: (taskId: string) => void;
+  /** A focus session was pressed: its tasks open by its block. */
+  onSession: (blockId: string, block: HTMLElement) => void;
   onGrab: (e: React.PointerEvent<HTMLElement>, taskId: string) => void;
 }) {
   const [box, measured] = useBoxHeight();
@@ -198,16 +205,22 @@ export const DayHours = memo(function DayHours({ box: outer, range, items, logge
           ...(wide ? null : { left: `calc(var(--dy-gut) + (100% - var(--dy-gut)) * ${b.lane / b.lanes})`, right: `calc((100% - var(--dy-gut)) * ${(b.lanes - b.lane - 1) / b.lanes}${b.lane < b.lanes - 1 ? ' + 2px' : ''})` }),
           ...(h < LINE_PX ? { paddingBlock: 0, lineHeight: `${h}px` } : null),
         };
-        const title = `${b.title}, ${clockText(clock, b.from, format)} to ${clockText(clock, b.to, format)}`;
+        const count = b.session && tr(focusCount(b.session.tasks));
+        const title = `${b.title}, ${clockText(clock, b.from, format)} to ${clockText(clock, b.to, format)}${count ? `, ${count}` : ''}`;
         const text = (
           <>
+            {b.session && <Ic name="target" />}
             <span>{b.title}</span>
-            {wide && <small>{shortMinutes(b.minutes)}</small>}
+            {wide && <small>{count ?? shortMinutes(b.minutes)}</small>}
           </>
         );
         const cls = `px-dy-hb px-dy-hb--${b.kind}`;
-        const { taskId } = b;
-        return taskId ? (
+        const { taskId, session } = b;
+        return session ? (
+          <button key={b.key} type="button" className={`${cls}${b.to <= at ? ' px-dy-hb--past' : ''}`} data-testid={`hour-${b.key}`} data-day-tasks={session.tasks.map((t) => t.id).join(' ')} data-fixed aria-haspopup="dialog" style={style} title={title} onClick={(e) => onSession(b.key, e.currentTarget)}>
+            {text}
+          </button>
+        ) : taskId ? (
           <button key={b.key} type="button" className={cls} data-testid={`hour-${b.key}`} data-day-task={taskId} data-fixed={b.kind === 'run' || b.span?.anchored || undefined} style={style} title={title} onClick={() => onOpen(taskId)} onPointerDown={b.kind === 'run' || b.span?.anchored ? undefined : (e) => onGrab(e, taskId)}>
             {text}
           </button>

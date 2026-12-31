@@ -18,7 +18,7 @@ import {
   type Node,
   type ReservedRange,
 } from '@prisms/core';
-import type { AgendaBlock, MyDayItem } from '@prisms/ui';
+import type { AgendaBlock, FocusTask, MyDayItem } from '@prisms/ui';
 
 import { formatClock, type ClockFormat } from './clock-format';
 import { isUniversallyPinned, newestFirst, pinnedLists, PINS_ATTR, UNIVERSAL_PIN_ATTR, withPin, type MyDayListKey, type MyDayLists } from './myday-lists';
@@ -103,6 +103,14 @@ export interface DaySpan {
   block: AgendaBlock;
 }
 
+/** A focus session today: one stretch for several tasks. `span` is null when it is on all day. */
+export interface DaySession {
+  block: AgendaBlock;
+  span: DaySpan | null;
+  /** In the order they were pooled, the finished ones too. */
+  tasks: readonly FocusTask[];
+}
+
 /** One open task, or an Inbox capture, with all the page needs of it. */
 export interface DayTask {
   id: string;
@@ -126,6 +134,10 @@ export interface DayTask {
   span: DaySpan | null;
   /** Its all-day block, when it is on today without a time. */
   allDay: AgendaBlock | null;
+  /** The focus session it is pooled in today (on now or next, else the last), and its place in it. */
+  focus: { session: DaySession; at: number } | null;
+  /** The time that counts, its own block's or that session's: on now or next, else the last. */
+  slot: DaySpan | null;
   today: boolean;
   /** Days past due, 0 when it is not. */
   late: number;
@@ -158,21 +170,27 @@ export interface TodayBlocks {
   suggested: { taskId: string; span: DaySpan }[];
   /** Taken time that is no task: events, and breaks (`done`: already over). */
   taken: { id: string; title: string; from: number; to: number; rest: boolean; color?: string | null }[];
+  /** Focus time: work, not taken time. By start, all-day ones last. */
+  focus: DaySession[];
 }
 
 /** Sort today's blocks out of the Agenda's. */
 export function todayBlocks(blocks: readonly AgendaBlock[], clock: DayClock, dayResetHour: number, now: number): TodayBlocks {
-  const out: TodayBlocks = { timed: new Map(), allDay: new Map(), suggested: [], taken: [] };
+  const out: TodayBlocks = { timed: new Map(), allDay: new Map(), suggested: [], taken: [], focus: [] };
   for (const b of blocks) {
     if (b.superseded) continue;
     if (b.allDay) {
-      if (b.taskId !== null && b.status === 'committed' && allDayDates(b.startsAt, b.endsAt, clock.timezone).includes(clock.date)) out.allDay.set(b.taskId, b);
+      if (b.status !== 'committed' || !allDayDates(b.startsAt, b.endsAt, clock.timezone).includes(clock.date)) continue;
+      if (b.taskId !== null) out.allDay.set(b.taskId, b);
+      else if (b.focusTasks) out.focus.push({ block: b, span: null, tasks: b.focusTasks });
       continue;
     }
     if (bucketDate(b.startsAt, dayResetHour, clock.timezone) !== clock.date) continue;
     const span: DaySpan = { id: b.id, from: clock.of(b.startsAt), to: clock.of(b.endsAt), anchored: b.anchored, block: b };
     if (b.taskId === null) {
-      if (b.status === 'committed') out.taken.push({ id: b.id, title: b.title, from: span.from, to: span.to, rest: b.blockKind === 'break', color: b.color });
+      if (b.status !== 'committed') continue;
+      if (b.focusTasks) out.focus.push({ block: b, span, tasks: b.focusTasks });
+      else out.taken.push({ id: b.id, title: b.title, from: span.from, to: span.to, rest: b.blockKind === 'break', color: b.color });
     } else if (b.status === 'suggested') {
       if (span.to > now) out.suggested.push({ taskId: b.taskId, span });
     } else {
@@ -185,11 +203,38 @@ export function todayBlocks(blocks: readonly AgendaBlock[], clock: DayClock, day
   for (const own of out.timed.values()) own.sort(byStart);
   out.taken.sort(byStart);
   out.suggested.sort((a, b) => byStart(a.span, b.span));
+  out.focus.sort((a, b) => (a.span?.from ?? Infinity) - (b.span?.from ?? Infinity) || 0);
   return out;
 }
 
 /** The block of a task that counts at `now`: the first not over yet, else its last. */
 export const spanNow = (spans: readonly DaySpan[], now: number): DaySpan | null => spans.find((s) => s.to > now) ?? spans.at(-1) ?? null;
+
+/** The focus session that counts for a task at `now`: the first not over yet, else the last with an hour, else one on all day. */
+export function focusOf(sessions: readonly DaySession[], taskId: string, now: number): DayTask['focus'] {
+  const held = sessions.filter((s) => s.tasks.some((t) => t.id === taskId));
+  const session = held.find((s) => s.span !== null && s.span.to > now) ?? held.filter((s) => s.span !== null).at(-1) ?? held[0];
+  return session ? { session, at: session.tasks.findIndex((t) => t.id === taskId) } : null;
+}
+
+/** The time that counts for a task: of its own blocks and its focus session, the first not over yet, else the last. */
+export function slotOf(spans: readonly DaySpan[], focus: DayTask['focus'], now: number): DaySpan | null {
+  const pooled = focus?.session.span;
+  return spanNow(pooled ? [...spans, pooled].sort((a, b) => a.from - b.from) : spans, now);
+}
+
+/** Its time is a focus session's, not one of its own. */
+export const isPooled = (t: Pick<DayTask, 'slot' | 'focus' | 'allDay'>): boolean => t.focus !== null && (t.slot === null ? t.allDay === null : t.slot === t.focus.session.span);
+
+/** What is left of a session's stretch for the tasks still to do in it, but for what those running take. Nothing once all are done: the time is free again. */
+export function sessionNeeds(s: DaySession, running: readonly DayTask[], now: number): number {
+  if (!s.span || !isOpenSession(s, running)) return 0;
+  const on = running.filter((t) => s.tasks.some((x) => x.id === t.id)).reduce((sum, t) => sum + runningNeeds(t, now), 0);
+  return Math.max(0, s.span.to - Math.max(s.span.from, now) - on);
+}
+
+/** Whether a session still has its time: nothing pooled yet, or a task left that is not running (what runs is drawn, and counted, by itself). */
+export const isOpenSession = (s: DaySession, running: readonly DayTask[]): boolean => s.tasks.length === 0 || s.tasks.some((t) => !t.done && !running.some((r) => r.id === t.id));
 
 /** Pinned first, blocked last; between them what is due soonest, then the newest. */
 export function byUrgency(a: DayTask, b: DayTask): number {
@@ -201,8 +246,17 @@ export function byUrgency(a: DayTask, b: DayTask): number {
   return newestFirst(a.task, b.task);
 }
 
-/** The order of the day: what has a time, by it, then the rest by urgency. */
-export const byTheDay = (a: DayTask, b: DayTask): number => (a.span?.from ?? Infinity) - (b.span?.from ?? Infinity) || byUrgency(a, b);
+/** The order of the day: what has a time, by it (a focus session's tasks together, as they were pooled), then the rest by urgency. */
+export function byTheDay(a: DayTask, b: DayTask): number {
+  const from = (a.slot?.from ?? Infinity) - (b.slot?.from ?? Infinity);
+  if (from) return from; // (NaN, between two with no time, is no difference)
+  if (a.slot && b.slot && (isPooled(a) || isPooled(b))) {
+    if (isPooled(a) !== isPooled(b)) return isPooled(a) ? 1 : -1;
+    if (a.slot.id !== b.slot.id) return a.slot.id < b.slot.id ? -1 : 1;
+    return a.focus!.at - b.focus!.at;
+  }
+  return byUrgency(a, b);
+}
 
 // ── the lists ──
 
@@ -272,17 +326,22 @@ export function minutesTaken(spans: readonly Span[], from: number, to: number): 
   return sum;
 }
 
-/** How much of the day a task still takes: the rest of its blocks where it has a time, else what is left of its estimate. */
+/**
+ * How much of the day a task still takes: the rest of its blocks where it has a time, else what is
+ * left of its estimate. In a focus session still to come it takes that session's time (`sessionNeeds`),
+ * none of its own.
+ */
 export function needsOf(t: DayTask, now: number): number {
   const ahead = t.spans.reduce((sum, s) => sum + Math.max(0, s.to - Math.max(s.from, now)), 0);
   if (ahead > 0) return ahead;
+  if (t.focus?.session.span && t.focus.session.span.to > now) return 0;
   return t.left ?? (t.span ? t.span.to - t.span.from : 0);
 }
 
 /** The same for a task running now: what is left of its estimate, else the rest of the block it is in. */
 export function runningNeeds(t: DayTask, now: number): number {
   if (t.left !== null) return t.left;
-  const on = t.spans.find((s) => s.from <= now && s.to > now);
+  const on = [...t.spans, ...(t.focus?.session.span ? [t.focus.session.span] : [])].find((s) => s.from <= now && s.to > now);
   return on ? on.to - now : 0;
 }
 
@@ -310,7 +369,7 @@ export function pushOut(rows: readonly DayTask[], over: number, now: number): Da
 /** What to do next: the next thing with a time, else the first of the day's list. */
 export function nextUp(rows: readonly DayTask[], now: number): DayTask | null {
   const can = rows.filter((t) => !t.blocked && !t.capture);
-  return can.find((t) => t.span !== null && t.span.to > now) ?? can[0] ?? null;
+  return can.find((t) => t.slot !== null && t.slot.to > now) ?? can[0] ?? null;
 }
 
 /** How many tasks "These would still fit today" offers, and the least time worth offering for. */
@@ -337,7 +396,7 @@ export function quarterRows(from: number, to: number): number[][] {
 
 // ── the hours ──
 
-export type HourKind = 'event' | 'rest' | 'task' | 'past' | 'suggested' | 'run';
+export type HourKind = 'event' | 'rest' | 'task' | 'past' | 'suggested' | 'run' | 'focus';
 
 export interface HourItem extends Span {
   key: string;
@@ -345,6 +404,8 @@ export interface HourItem extends Span {
   title: string;
   taskId?: string;
   span?: DaySpan;
+  /** Focus time: what it holds. */
+  session?: DaySession;
   hex?: string | null;
   /** How long it still takes, for its label. */
   minutes: number;

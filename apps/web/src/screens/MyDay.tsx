@@ -4,7 +4,8 @@
  * the work is on the white sheet.
  *
  *   • The hours (DayHours): how much time is to spare before you stop, then the day from
- *     now on. A free stretch, pressed, lists what fits in it.
+ *     now on. A free stretch, pressed, lists what fits in it. Focus time, pressed, opens the
+ *     tasks pooled in it.
  *   • Now and next (DayNow): the running task large, with its next step. The top bar's own
  *     timer stays away here (App.tsx).
  *   • To decide (DayAsk): one question at a time.
@@ -13,7 +14,7 @@
  *     would still fit. A task opens under its own line (DayLine) and drags onto the hours.
  *   • Habits, one line at the foot, and the keyboard shortcuts.
  *
- * Today's tasks are those planned for today on the Agenda, due by today, or picked for it
+ * Today's tasks are those planned for today on the Agenda (in a block or in focus time), due by today, or picked for it
  * ("Today" on a row): a pick is kept on the task (`attributes.my_day`), so its due date
  * stays what it was. The rules are in myday-page.ts, the data in useMyDay.ts, what a
  * press does in useDayActions.ts.
@@ -38,7 +39,7 @@ import {
 } from '@prisms/ui';
 
 import { ON_BREAK_TITLE } from '../break';
-import { agendaHexOf } from '../agenda-color';
+import { agendaHexOf, blockHexOf } from '../agenda-color';
 import { useClockFormatPref } from '../clock-format';
 import { AnchorPop } from '../components/AnchorPop';
 import { CompleteInboxDialog } from '../components/CompleteInbox';
@@ -49,6 +50,7 @@ import { DayHours, DaySpare, type Logged } from '../components/DayHours';
 import { DayDoneLine, DayLine } from '../components/DayLine';
 import { DayNow } from '../components/DayNow';
 import { Fading } from '../components/Fading';
+import { FocusPool } from '../components/FocusPool';
 import { GlassToast } from '../components/GlassToast';
 import { PageHead } from '../components/PageHead';
 import { projectVisionHex } from '../components/ProjectDot';
@@ -66,6 +68,8 @@ import {
   fitsIn,
   hoursRange,
   isDayListKey,
+  isOpenSession,
+  isPooled,
   MORE_LISTS,
   myDayLayout,
   nextUp,
@@ -185,17 +189,17 @@ function Menu({ label, button, className = 'px-dy-tb', width = 210, testId, chil
   );
 }
 
-/** Point at a task's row or its block, and both light up. */
+/** Point at a task's row or its block, and both light up; focus time lights with each of its tasks. */
 function useTwins(root: RefObject<HTMLElement | null>): (e: ReactPointerEvent<HTMLElement>) => void {
   const lit = useRef<string | null>(null);
   return useCallback(
     (e) => {
-      const on = e.type !== 'pointerleave' && e.target instanceof Element ? e.target.closest<HTMLElement>('[data-day-task]') : null;
-      const id = on?.dataset.dayTask ?? null;
-      if (id === lit.current) return;
-      lit.current = id;
+      const on = e.type !== 'pointerleave' && e.target instanceof Element ? e.target.closest<HTMLElement>('[data-day-task], [data-day-tasks]') : null;
+      const ids = on?.dataset.dayTask ?? on?.dataset.dayTasks ?? null;
+      if (ids === lit.current) return;
+      lit.current = ids;
       root.current?.querySelectorAll('[data-lit]').forEach((el) => el.removeAttribute('data-lit'));
-      if (id) root.current?.querySelectorAll(`[data-day-task="${id}"]`).forEach((el) => el.setAttribute('data-lit', ''));
+      for (const id of ids?.split(' ').filter(Boolean) ?? []) root.current?.querySelectorAll(`[data-day-task="${id}"], [data-day-tasks~="${id}"]`).forEach((el) => el.setAttribute('data-lit', ''));
     },
     [root],
   );
@@ -291,8 +295,21 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   const hexOf = useCallback((t: { task: Node; projectId: string | null }) => agendaHexOf(t.task) ?? (t.projectId ? projectVisionHex(tree, t.projectId) : null), [tree]);
   const lead = timers.at(-1);
   const runFrom = lead ? clock.of(isoToEpochMillis(lead.entry.started_at)) : null;
+  /** The focus session whose tasks are open, by its block on the hours. */
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const sessionBlock = useRef<HTMLElement | null>(null);
+  const session = day.focus.find((s) => s.block.id === sessionId) ?? null;
+  const openSession = useCallback((id: string, block: HTMLElement) => {
+    sessionBlock.current = block;
+    setSessionId((open) => (open === id ? null : id));
+  }, []);
   const items = useMemo<HourItem[]>(() => {
     const out: HourItem[] = [];
+    for (const s of day.focus) {
+      // finished, its time is free again; with its tasks open it stays put, or they would close as the last is checked
+      if (!s.span || !(isOpenSession(s, running) || s.block.id === sessionId)) continue;
+      out.push({ key: s.block.id, kind: 'focus', title: s.block.title, session: s, hex: blockHexOf(s.block) ?? 'var(--px-blue)', from: s.span.from, to: s.span.to, minutes: s.span.to - s.span.from });
+    }
     // (a break that is over is history: it shows with this morning)
     for (const e of day.taken) if (!e.rest || e.to > at) out.push({ key: e.id, kind: e.rest ? 'rest' : 'event', title: e.title, from: e.from, to: e.to, minutes: e.to - e.from });
     for (const t of all.values()) {
@@ -310,7 +327,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
       out.push({ key: timer.entry.id, kind: 'run', title: t.task.title, taskId: t.id, from: clock.of(isoToEpochMillis(timer.entry.started_at)), to: Math.max(at + 2, at + needs), minutes: needs });
     });
     return out;
-  }, [day.taken, day.suggested, all, running, timers, clock, at, tree, hexOf]);
+  }, [day.taken, day.focus, sessionId, day.suggested, all, running, timers, clock, at, tree, hexOf]);
   const morning = Math.min(clock.wall(8), at, ...day.sessions.map((s) => s.from));
   const range = useMemo(() => hoursRange({ now: at, stop, clock, items, runFrom, early: early ? morning : null }), [at, stop, clock, items, runFrom, early, morning]);
   const logged = useMemo<Logged[]>(() => {
@@ -334,7 +351,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   });
   const grabFrom = (from: 'row' | 'hours') => (e: ReactPointerEvent<HTMLElement>, id: string) => {
     const t = latest.current.all.get(id);
-    if (t) grab(e, { id, title: t.task.title, minutes: t.span ? t.span.to - t.span.from : Math.max(5, t.left || DEFAULT_DRAG_MINUTES) }, from);
+    if (t) grab(e, { id, title: t.task.title, minutes: t.span && !isPooled(t) ? t.span.to - t.span.from : Math.max(5, t.left || DEFAULT_DRAG_MINUTES) }, from);
   };
   const [grabRow] = useState(() => grabFrom('row'));
   const [grabBlock] = useState(() => grabFrom('hours'));
@@ -346,6 +363,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
     setPicked(null);
   }, []);
   const { setStop } = day;
+  const blockedIds = useMemo(() => new Set([...all.values()].filter((t) => t.blocked).map((t) => t.id)), [all]);
 
   // ── what waits for an answer ──
   const reviews = useReviewInbox();
@@ -419,7 +437,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   const hours = (
     <aside className="px-dy-day" aria-label="Hours">
       <DaySpare fit={fit} at={at} stop={stop} clock={clock} format={format} out={out} hydrated={hydrated} onStop={setStop} onPushOut={act.tomorrow} />
-      <DayHours box={hoursBox} range={range} items={items} logged={logged} at={at} stop={stop} clock={clock} format={format} have={have} onGap={pressGap} onStop={setStop} onOpen={openDetails} onGrab={grabBlock} />
+      <DayHours box={hoursBox} range={range} items={items} logged={logged} at={at} stop={stop} clock={clock} format={format} have={have} onGap={pressGap} onStop={setStop} onOpen={openDetails} onSession={openSession} onGrab={grabBlock} />
       <button type="button" className="px-dy-tb px-dy-early" data-testid="day-early" aria-pressed={early} onClick={() => setEarly(!early)}>
         {early ? 'Hide this morning' : `${shortMinutes(day.logged)} logged so far`}
       </button>
@@ -509,6 +527,35 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
         </div>
       </div>
       {layout.stacked && hours}
+
+      {session && (
+        <AnchorPop anchor={sessionBlock} onClose={() => setSessionId(null)} width={300} label={session.block.title} className="px-pjf-pop px-tl-pop px-dy-fpop" testId="day-session" noFocus>
+          <h3>
+            {session.block.title}
+            {session.span && <small>{clockText(clock, session.span.from, format)} to {clockText(clock, session.span.to, format)}</small>}
+          </h3>
+          <FocusPool
+            tasks={session.tasks}
+            all={day.open}
+            minutes={session.span ? session.span.to - session.span.from : null}
+            blocked={blockedIds}
+            onChange={(focusTasks) => attempt(commands.updateBlock({ id: session.block.id, focusTasks }))}
+            onOpen={(id) => {
+              setSessionId(null);
+              act.details(id);
+            }}
+            onToggle={({ id, done }) => {
+              if (done) return act.reopen(id);
+              const timer = timers.find((x) => x.entry.task_id === id);
+              if (timer) return act.finish(timer);
+              const t = all.get(id);
+              if (!t) return;
+              if (t.capture) setSessionId(null); // it asks for a project first, in a dialog of its own
+              act.check(t);
+            }}
+          />
+        </AnchorPop>
+      )}
 
       <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
       <GlassToast

@@ -169,7 +169,7 @@ export function DayNow({ timers, splitWays, brk, next, steps, lock, clock, forma
       ))}
       {next && (
         <div className="px-dy-next" data-testid="day-next" data-day-task={next.id}>
-          <small>Next{next.span && next.span.to > clock.of(Date.now()) ? ` at ${clockText(clock, next.span.from, format)}` : ''}</small>
+          <small>Next{next.slot && next.slot.to > clock.of(Date.now()) ? ` at ${clockText(clock, next.slot.from, format)}` : ''}</small>
           <button type="button" className="px-dy-name" aria-haspopup="dialog" title={tr('Open task details')} onClick={() => act.details(next.id)}>{next.task.title}</button>
           <button type="button" className={lead || brk ? 'px-dy-tb' : 'px-btn px-btn--primary px-btn--sm'} data-testid="day-next-start" disabled={lock !== null} title={brk ? ON_BREAK_TITLE : (lock ?? undefined)} onClick={() => act.start(next)}>
             <Ic name="play" className="px-ic px-ic--solid" /> Start
