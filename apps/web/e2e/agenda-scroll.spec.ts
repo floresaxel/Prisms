@@ -157,3 +157,27 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await expect(note).toContainText('axb');
   await expect(head).toHaveAttribute('data-date', plus(start, 7));
 });
+
+test('agenda: when the glass steps aside for a slow machine, the hours still get to where the arrow keys sent them', async ({ page }) => {
+  // every picture of the glass takes too long, so it goes after a few frames of scrolling: on the way
+  await page.addInitScript(() => {
+    const draw = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args) {
+      for (const until = performance.now() + 14; performance.now() < until; );
+      draw.apply(this, args);
+    };
+  });
+  await registerFast(page, 'agenda-slow', { name: 'Agenda Slow' });
+  await goto(page, 'agenda');
+  await page.getByTestId('view-week').click();
+  await landed(page);
+  const hours = page.getByTestId('cal-scroll-0');
+  const glass = () => hours.evaluate((e) => e.parentElement!.classList.contains('px-rows--glass'));
+  const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
+  await hours.evaluate((e) => { e.scrollTop = 0; });
+  await page.waitForTimeout(300);
+  test.skip(!(await glass()), 'no WebGL here, so no glass to step aside');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  await expect.poll(glass).toBe(false);
+  await expect.poll(() => hours.evaluate((e, px) => Math.round((e.scrollTop / px) * 10) / 10, hourPx)).toBe(3);
+});

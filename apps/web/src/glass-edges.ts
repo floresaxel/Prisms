@@ -35,7 +35,7 @@
  */
 import { webglAvailable } from './complete-glass';
 import { backdrop, Icons, isDark, paintTree, parseColor } from './glass-paint';
-import { scrollPageFrom, wheelDeltaPx } from './scroll-handoff';
+import { scrollPageFrom, sendList, wheelDeltaPx } from './scroll-handoff';
 import { measured, measuredNextFrame, watchSize, watchView, watchWindow, type Measured } from './shared-observers';
 
 /** How long an end's glass takes to ease in or out (as the CSS transition). */
@@ -1375,7 +1375,10 @@ export function attachGlassEdges(card: HTMLElement, list: HTMLElement, opts: { o
   };
 
   const onLowResource = () => {
+    // mostly in the middle of a scroll, whose slow frames set this off: the browser takes it the rest of the way
+    const to = on && !press && Math.abs(s.target - list.scrollTop) > 0.5 ? s.target : null;
     teardownSurface();
+    if (to !== null) sendList(list, to);
     disarm();
     card.classList.add(LITE_CLASS);
   };

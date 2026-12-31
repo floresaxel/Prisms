@@ -23,6 +23,7 @@ import { flushSync } from 'react-dom';
 
 import { prefersReducedMotion } from './agenda-motion';
 import { GLASS_CLASS, GLASS_NOW } from './glass-edges';
+import { headingOf, sendList } from './scroll-handoff';
 import { keysTaken } from './type-to-capture';
 
 /** No wheel event for this long: the fingers are off (or the notch is done). */
@@ -297,11 +298,6 @@ export function usePagePan(rootRef: RefObject<HTMLElement | null>, page: number,
   return [panning, stop];
 }
 
-/** About how long the browser takes to scroll the hours smoothly. */
-const SENT_MS = 250;
-/** Where the browser was last sent to scroll the hours. */
-let sent: { list: HTMLElement | null; top: number; at: number } = { list: null, top: 0, at: 0 };
-
 /** Scroll the hours by `px` as a wheel over them would: the glass eases them there, and they count as moved by hand. */
 function scrollHours(root: HTMLElement, px: number): void {
   const list = root.querySelector<HTMLElement>('.px-cal-scroll');
@@ -310,11 +306,7 @@ function scrollHours(root: HTMLElement, px: number): void {
   if (!free || list.parentElement?.classList.contains(GLASS_CLASS)) return;
   // without the glass the browser scrolls them, which a wheel sent from here does not set off. A press
   // while they are still on their way adds to where they are going, not to where they have got to.
-  const now = performance.now();
-  const from = sent.list === list && now - sent.at < SENT_MS ? sent.top : list.scrollTop;
-  const top = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, from + px));
-  sent = { list, top, at: now };
-  list.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  sendList(list, headingOf(list) + px, prefersReducedMotion());
 }
 
 /** Place the days: every row's strip holds the page before, the one shown and the one after. */

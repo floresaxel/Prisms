@@ -6146,6 +6146,7 @@ button.px-tl-gb { cursor: pointer; } button.px-tl-gb:hover { background: rgba(14
 .px-tl-gb:focus-visible { outline: 2px solid var(--px-blue); outline-offset: -2px; }
 .px-tl-gt { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 580; line-height: 23px; overflow-wrap: anywhere; }
 .px-tl-gt > .px-pdot { transform: translateY(1px); }
+.px-tl-un { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } /* Unassigned, the one group that is no project */
 .px-tl-gn { display: block; color: var(--px-text-dim); font-size: 12.5px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .px-tl-m--mark .px-tl-gn { padding-left: 18.5px; }
 .px-tl-g--late .px-tl-gt { color: var(--px-red); }
