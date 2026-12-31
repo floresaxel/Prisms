@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 import { lanAddresses } from '../../../scripts/phone-gateway.mjs';
 import { back, fill, find, gone, launch, network, open, picture, press, screen, scrollTo, see, sh, stop, tap, troubles, type, wipe } from './device.mjs';
-import { Web } from './web.mjs';
+import { codeNow, Web } from './web.mjs';
 
 const same = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
@@ -51,6 +51,14 @@ const openTask = async (title) => {
   await see('#task-sheet');
 };
 
+/** The code on the computer's own screen (localhost:8787/phone), where its owner looks to compare. */
+const codeHere = async () => {
+  const page = await (await globalThis.fetch('http://127.0.0.1:8787/phone')).text();
+  const code = /<b>([0-9A-Z]{4}(?:-[0-9A-Z]{4}){2})<\/b>/.exec(page)?.[1];
+  if (!code) throw new Error('localhost:8787/phone shows no code to compare: is this computer on a network?');
+  return code;
+};
+
 const web = await Web.withNewAccount();
 const plan = await web.plan('Sail around the island', 'Dinghy course');
 const zone = sh('getprop persist.sys.timezone') || 'UTC';
@@ -61,8 +69,14 @@ const steps = {
   async signIn() {
     wipe();
     launch();
-    // nothing typed: it looks for the computer by itself
-    await see('#auth-email', 40_000);
+    // nothing typed: the computer hears the app's call by itself, or, on a network that carries none, is asked for
+    await see('#server-address', 40_000);
+    await see('#confirm-yes', 8_000).catch(() => tap('#find-server', 20_000));
+    // and nothing is typed before its owner has compared the codes
+    await see(await codeHere(), 40_000);
+    if (find('#auth-email')) throw new Error('it asked for the password before the computer was confirmed');
+    await tap('#confirm-yes');
+    await see('#auth-email', 20_000);
     await fill('#auth-email', web.email);
     await fill('#auth-password', web.password);
     await tap('#auth-submit');
@@ -221,7 +235,14 @@ const steps = {
     }
     // that address is dead now; the same computer still answers at its usual port
     await web.task(plan.project, 'Pack dry socks');
-    await see('=Pack dry socks', 75_000);
+    // it calls out and comes back by itself. On a network that carries no call it takes a press:
+    // the app does not knock at every door unasked
+    await see('=Pack dry socks', 60_000).catch(async () => {
+      await tap('#account');
+      await tap('#sync-retry');
+      await clear();
+      await see('=Pack dry socks', 75_000);
+    });
     await syncSays('In sync');
     if (find('#signin-again') || find('Sign in again')) throw new Error('it asked for the password again');
   },
@@ -235,12 +256,28 @@ const steps = {
     await see('#auth-email');
     if (find('Dinghy course')) throw new Error('the account is still on the phone');
   },
+
+  /** The account asks for a code after the password from now on. */
+  async twoStep() {
+    const key = await web.turnOnTwoStep();
+    await fill('#auth-email', web.email);
+    await fill('#auth-password', web.password);
+    await tap('#auth-submit');
+    await see('#auth-code', 20_000);
+    await fill('#auth-code', '000000');
+    await tap('#auth-submit');
+    await see('That code is not right', 15_000);
+    await fill('#auth-code', codeNow(key));
+    await tap('#auth-submit');
+    await ready();
+    await syncSays('In sync');
+  },
 };
 
 /** What a step needs to have happened before it. */
-const NEEDS = { finish: ['fromTheWeb'], timer: ['capture'], agenda: ['capture'] };
+const NEEDS = { finish: ['fromTheWeb'], timer: ['capture'], agenda: ['capture'], twoStep: ['signOut'] };
 const SAYS = {
-  signIn: 'finds the computer by itself and signs in',
+  signIn: 'finds the computer, shows its code, and signs in',
   fromTheWeb: 'shows what was made on the web',
   capture: 'understands a typed task and sends it',
   finish: 'finishes a task',
@@ -252,6 +289,7 @@ const SAYS = {
   expired: 'says when the sign-in has ended, and loses nothing',
   moved: 'follows the computer to a new address, still signed in',
   signOut: 'signs out and leaves nothing behind',
+  twoStep: 'asks for the code when the account wants one',
 };
 
 const asked = process.argv.slice(2);

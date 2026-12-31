@@ -19,7 +19,8 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:5173',
+    // another branch's build, on a port of its own, can be tested next to the one people use
+    baseURL: process.env['PRISMS_E2E_URL'] ?? 'http://localhost:5173',
     trace: 'retain-on-failure',
     // The account's timezone follows the device by default (device-timezone.ts), and a
     // fresh account starts in New York — so the browser is in New York too, or every

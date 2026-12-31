@@ -83,6 +83,23 @@ describe.skipIf(!adminUrl)('MCP access', () => {
     expect((await list()).tokens).toEqual([]);
   });
 
+  it('no other page can make or end a connection with the user’s session (V-13)', async () => {
+    const { id, token } = await h.token(me);
+    const ask = (path: string, method: string, headers: Record<string, string>, body?: string) => h.server.app.request(`/api/mcp/tokens${path}`, { method, headers: { cookie: me.cookie, ...headers }, ...(body && { body }) });
+    // a form on a page of the same site: the cookie goes along, and nobody asks first
+    expect((await ask('', 'POST', { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site', origin: 'http://evil.example' }, '{"name":"backdoor"}')).status).toBe(403);
+    expect((await ask('', 'POST', { 'content-type': 'text/plain' }, '{"name":"backdoor"}')).status).toBe(415);
+    expect((await ask(`/${id}`, 'DELETE', { origin: 'http://evil.example' })).status).toBe(403);
+    expect((await ask('', 'GET', { origin: 'http://evil.example' })).status).toBe(403);
+    expect((await post({ authorization: `Bearer ${token}` })).status).toBe(200);
+    expect(JSON.stringify(await h.sql`SELECT name FROM mcp_tokens`)).not.toContain('backdoor');
+  });
+
+  it('answers with nothing for a browser or a proxy to keep (V-14)', async () => {
+    const { token } = await h.token(me);
+    expect((await post({ authorization: `Bearer ${token}` })).headers.get('cache-control')).toContain('no-store');
+  });
+
   it('a token cannot manage tokens', async () => {
     const { token } = await h.token(me);
     const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
@@ -130,7 +147,11 @@ describe.skipIf(!adminUrl)('MCP access', () => {
     expect(await theirs.refused('get_item', { item: id })).toContain('There is no');
     expect(await theirs.refused('complete_tasks', { tasks: [id] })).toContain('There is no');
     // even the raw commands are held to the owner
-    expect(await theirs.refused('run_commands', { commands: [{ name: 'node.rename', payload: { id, title: 'taken' } }] })).toContain('E_OWNERSHIP');
+    // …and a row of somebody else's reads like one that is not there (security audit, V-02)
+    const rename = (of: string) => theirs.refused('run_commands', { commands: [{ name: 'node.rename', payload: { id: of, title: 'taken' } }] });
+    const nowhere = '01a2a953-8ac6-76a3-895d-5822a5240b98';
+    expect(await rename(id)).toContain('E_NOT_FOUND');
+    expect((await rename(id)).replaceAll(id, 'ID')).toBe((await rename(nowhere)).replaceAll(nowhere, 'ID'));
     expect((await mine.call('get_item', { item: id })).title).toBe('Private thought');
   });
 

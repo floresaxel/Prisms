@@ -13,6 +13,8 @@ import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
 
+import { storable } from '../storable';
+
 export const MCP_TOKEN_PREFIX = 'prisms_mcp_';
 /** Live tokens one account may hold. */
 export const MAX_MCP_TOKENS = 20;
@@ -71,7 +73,7 @@ export async function createToken(
   const token = `${MCP_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
   const view: McpTokenView = {
     id: randomUUID(),
-    name: input.name,
+    name: storable(input.name),
     hint: token.slice(-4),
     access: input.access,
     created_at: new Date().toISOString(),

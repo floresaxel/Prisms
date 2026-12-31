@@ -139,7 +139,7 @@ describe.skipIf(!adminUrl)('M5 — causal ordering + schema floor + review inbox
     const cmd = mk('node.rename', { id: p.task, title: 'hijack' });
     const res = await upload(attacker, [cmd]);
     if (res.kind !== 'ok') throw new Error(res.kind);
-    expect(res.results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(res.results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
     const items = await reviewItems(attacker, cmd.id);
     expect(items[0]).toMatchObject({ item_type: 'command_rejection', severity: 'warning' });
   });

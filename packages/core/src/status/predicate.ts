@@ -26,13 +26,16 @@
  * Key templates interpolate `{today}` and `{block_date}`; an unresolvable
  * variable makes the leaf `unknown`.
  */
+import { RE2JS } from 're2js';
 import { z } from 'zod';
 
 import type { BlockerRule, Node, NodeType } from '../domain/entities';
 import { nodeTypeSchema } from '../domain/entities';
 import {
   jsonValueSchema,
+  MAX_JSON_DEPTH,
   uuidSchema,
+  withinJsonLimits,
   type IsoDate,
   type JsonValue,
 } from '../domain/primitives';
@@ -74,14 +77,22 @@ export type PredicateNode =
 
 // all([]) ≡ 'true' and any([]) ≡ 'false' (vacuous truth) — `{all: []}` is the
 // canonical "always" predicate for automation rules that fire unconditionally.
-export const predicateSchema: z.ZodType<PredicateNode> = z.lazy(() =>
+const predicateNodeSchema: z.ZodType<PredicateNode> = z.lazy(() =>
   z.union([
-    z.strictObject({ all: z.array(predicateSchema) }),
-    z.strictObject({ any: z.array(predicateSchema) }),
-    z.strictObject({ not: predicateSchema }),
+    z.strictObject({ all: z.array(predicateNodeSchema) }),
+    z.strictObject({ any: z.array(predicateNodeSchema) }),
+    z.strictObject({ not: predicateNodeSchema }),
     conditionSchema,
   ]),
 );
+/**
+ * V-04: size and depth first, then the shape. The shape check calls itself once per
+ * level, so on a deep enough AST it would overflow the stack instead of refusing it.
+ * What passes is what a command may carry anyway (boundedJsonSchema).
+ */
+export const predicateSchema: z.ZodType<PredicateNode> = withinJsonLimits().pipe(predicateNodeSchema);
+/** No parsed predicate is nested past this; the walkers below stop there too, whoever hands them one. */
+const MAX_PREDICATE_DEPTH = MAX_JSON_DEPTH;
 
 /**
  * Fact namespaces whose values come from an external provider (weather today;
@@ -94,10 +105,12 @@ export const EXTERNAL_FACT_PREFIXES = ['weather.'] as const;
 const isExternalFact = (fact: string): boolean =>
   EXTERNAL_FACT_PREFIXES.some((prefix) => fact.startsWith(prefix));
 
-function walkForExternalFact(node: PredicateNode): boolean {
-  if ('all' in node) return node.all.some(walkForExternalFact);
-  if ('any' in node) return node.any.some(walkForExternalFact);
-  if ('not' in node) return walkForExternalFact(node.not);
+function walkForExternalFact(node: PredicateNode, depth = 1): boolean {
+  if (depth > MAX_PREDICATE_DEPTH) return false; // never evaluated either (evalNode)
+  const below = (child: PredicateNode): boolean => walkForExternalFact(child, depth + 1);
+  if ('all' in node) return node.all.some(below);
+  if ('any' in node) return node.any.some(below);
+  if ('not' in node) return below(node.not);
   return isExternalFact(node.fact);
 }
 
@@ -121,12 +134,11 @@ export function parsePredicate(predicate: unknown): PredicateNode | null {
 }
 
 /**
- * Max length of a `matches` regex pattern (§9.2, S3-F7). The `matches` op compiles
- * `new RegExp(value)` over untrusted, user-authored input, so an overlong pattern
- * is a ReDoS surface. The cap is enforced in two places: at authoring time
- * (`hasOverlongMatchesPattern`, used by validate.ts to REJECT automation rules) and
- * at evaluation time (the `matches` case fails safe to `unknown` above the cap),
- * so blocker rules and any already-stored pattern are covered without recompiling.
+ * Max length of a `matches` regex pattern (§9.2, S3-F7). The pattern is untrusted,
+ * user-authored input. The cap is enforced in two places: when a rule is written
+ * (rules/validate.ts, automation and blocker rules alike) and when it is evaluated
+ * (the `matches` case fails safe to `unknown` above the cap), so any already-stored
+ * pattern is covered too.
  */
 export const MAX_MATCHES_PATTERN_LENGTH = 200;
 
@@ -140,41 +152,69 @@ export const MAX_MATCHES_PATTERN_LENGTH = 200;
  */
 export const MAX_MATCHES_SUBJECT_LENGTH = 4_096;
 
-/** Index just past the quantifier at `i`, or null when there isn't one. */
-function quantifierEnd(pattern: string, i: number): number | null {
+/**
+ * V-05: how much repeating one pattern may ask for. The engine is linear in the
+ * subject, but its work for each character grows with the pattern once every `{n,m}`
+ * is written out, so `x{1,900}` a few times over would still be slow.
+ */
+export const MAX_MATCHES_QUANTIFIERS = 20;
+export const MAX_MATCHES_REPEAT_TOTAL = 200;
+
+interface Quantifier {
+  /** Index just past it. */
+  end: number;
+  /** How many copies of what it repeats the engine writes out. */
+  copies: number;
+}
+
+/** The quantifier at `i`, or null when there isn't one. */
+function quantifierAt(pattern: string, i: number): Quantifier | null {
   const ch = pattern[i];
   let end: number;
+  let copies = 1;
   if (ch === '*' || ch === '+' || ch === '?') {
     end = i + 1;
   } else if (ch === '{') {
     const close = pattern.indexOf('}', i);
     if (close === -1) return null; // a literal '{', not a quantifier
-    if (!/^\{\d+(,\d*)?\}$/.test(pattern.slice(i, close + 1))) return null;
+    const counts = /^\{(\d+)(?:,(\d*))?\}$/.exec(pattern.slice(i, close + 1));
+    if (counts === null) return null;
+    copies = Math.max(Number(counts[1]), Number(counts[2] ?? 0));
     end = close + 1;
   } else {
     return null;
   }
   // absorb a lazy/possessive marker so it isn't re-read as another quantifier
   if (pattern[end] === '?' || pattern[end] === '+') end += 1;
-  return end;
+  return { end, copies };
 }
+
+/**
+ * The regex engine a `matches` pattern runs on (V-05): RE2, which never backtracks.
+ * JavaScript's own does, with NO timeout, so `(a+)+$` against a moderately long
+ * subject runs effectively forever and pegs the single event loop every user on the
+ * node shares; and `.*.*.*x`, which has no group to look suspicious, is nearly as bad.
+ * No check of the pattern's shape catches every such pattern. An engine whose time is
+ * linear in the subject does not have to.
+ *
+ * `\\uXXXX` is spelled `\\x{XXXX}` there. Throws on what it does not know.
+ */
+const compileMatches = (pattern: string): RE2JS =>
+  RE2JS.compile(
+    pattern.replace(/\\(?:u([0-9a-fA-F]{4})|[^])/g, (whole, hex: string | undefined) => (hex === undefined ? whole : `\\x{${hex}}`)),
+    RE2JS.CASE_INSENSITIVE,
+  );
 
 /**
  * SEC-4/F2: why `pattern` is not safe to run, or null when it is.
  *
- * The `matches` op compiles user-authored regexes and runs them server-side, and
- * JavaScript's engine is backtracking with NO timeout — so a 6-character pattern
- * like `(a+)+$` against a moderately long subject runs effectively forever and
- * pegs the single shared event loop for every user on the node. The pre-existing
- * S3-F7 cap bounds pattern LENGTH, which is unrelated to backtracking.
- *
- * Rather than trying to detect every catastrophic pattern, this admits only a
- * conservative, linear-time-safe subset and rejects the constructs that make
- * exponential backtracking possible:
- *   - backreferences (inherently exponential),
- *   - lookaround (can hide a quantified sub-pattern),
- *   - star height > 1: a quantifier inside a quantified group — `(a+)+`,
- *   - alternation inside a quantified group — `(a|a)*`.
+ * The first line of defence is the engine (compileMatches, above). This stays in
+ * front of it, and admits only a conservative subset:
+ *   - no backreference, by number or by name (no linear engine has them),
+ *   - no lookaround (can hide a quantified sub-pattern),
+ *   - no star height > 1: a quantifier inside a quantified group — `(a+)+`,
+ *   - no alternation inside a quantified group — `(a|a)*`,
+ *   - a bounded amount of repeating (MAX_MATCHES_QUANTIFIERS, MAX_MATCHES_REPEAT_TOTAL).
  *
  * Ordinary rule patterns (`^Deploy`, `urgent|important`, `\bfoo\b`, `[A-Z]+`,
  * `report-\d{4}`) are unaffected. False rejections are acceptable here; a false
@@ -189,6 +229,15 @@ export function unsafeMatchesPatternReason(pattern: string): string | null {
   const stack: Frame[] = [];
   let frame: Frame = { quantified: false, alternation: false };
   let i = 0;
+  let quantifiers = 0;
+  let copies = 0;
+  const quantifierEnd = (at: number): number | null => {
+    const q = quantifierAt(pattern, at);
+    if (q === null) return null;
+    quantifiers += 1;
+    copies += q.copies > 1 ? q.copies : 0;
+    return q.end;
+  };
 
   while (i < pattern.length) {
     const ch = pattern[i]!;
@@ -196,6 +245,7 @@ export function unsafeMatchesPatternReason(pattern: string): string | null {
     if (ch === '\\') {
       const next = pattern[i + 1];
       if (next !== undefined && next >= '1' && next <= '9') return 'it uses a backreference';
+      if (next === 'k') return 'it uses a backreference';
       i += 2;
       continue;
     }
@@ -205,7 +255,7 @@ export function unsafeMatchesPatternReason(pattern: string): string | null {
       i += 1;
       while (i < pattern.length && pattern[i] !== ']') i += pattern[i] === '\\' ? 2 : 1;
       i += 1;
-      const q = quantifierEnd(pattern, i);
+      const q = quantifierEnd(i);
       if (q !== null) { frame.quantified = true; i = q; }
       continue;
     }
@@ -227,7 +277,7 @@ export function unsafeMatchesPatternReason(pattern: string): string | null {
       const body = frame;
       const parent = stack.pop();
       if (parent === undefined) return 'its groups are unbalanced';
-      const q = quantifierEnd(pattern, i + 1);
+      const q = quantifierEnd(i + 1);
       if (q !== null) {
         // The dangerous shapes: a repeated group whose body can itself repeat,
         // or whose branches can match the same input.
@@ -246,16 +296,18 @@ export function unsafeMatchesPatternReason(pattern: string): string | null {
 
     if (ch === '|') { frame.alternation = true; i += 1; continue; }
 
-    const q = quantifierEnd(pattern, i);
+    const q = quantifierEnd(i);
     if (q !== null) { frame.quantified = true; i = q; continue; }
 
     i += 1;
   }
 
   if (stack.length > 0) return 'its groups are unbalanced';
+  if (quantifiers > MAX_MATCHES_QUANTIFIERS) return `it repeats more than ${MAX_MATCHES_QUANTIFIERS} parts`;
+  if (copies > MAX_MATCHES_REPEAT_TOTAL) return `its counted repeats add up to more than ${MAX_MATCHES_REPEAT_TOTAL}`;
 
   try {
-    new RegExp(pattern, 'i');
+    compileMatches(pattern);
   } catch {
     return 'it is not a valid regular expression';
   }
@@ -271,10 +323,12 @@ export function hasUnsafeMatchesPattern(predicate: unknown): boolean {
   return firstUnsafeMatchesReason(predicate) !== null;
 }
 
-function walkForReason(node: PredicateNode): string | null {
-  if ('all' in node) return node.all.reduce<string | null>((found, n) => found ?? walkForReason(n), null);
-  if ('any' in node) return node.any.reduce<string | null>((found, n) => found ?? walkForReason(n), null);
-  if ('not' in node) return walkForReason(node.not);
+function walkForReason(node: PredicateNode, depth = 1): string | null {
+  if (depth > MAX_PREDICATE_DEPTH) return 'it is nested too deep';
+  const first = (nodes: readonly PredicateNode[]): string | null => nodes.reduce<string | null>((found, n) => found ?? walkForReason(n, depth + 1), null);
+  if ('all' in node) return first(node.all);
+  if ('any' in node) return first(node.any);
+  if ('not' in node) return walkForReason(node.not, depth + 1);
   if (node.op !== 'matches' || typeof node.value !== 'string') return null;
   return unsafeMatchesPatternReason(node.value);
 }
@@ -302,6 +356,11 @@ export type TriBool = 'true' | 'false' | 'unknown';
 export interface PredicateInterpolation {
   /** Set when evaluating in a block context (scheduler, §9.2 example). */
   block_date?: IsoDate;
+  /**
+   * Facts to answer `unknown`, whatever the context says. For asking what COULD hold
+   * of a node that is not in its place yet (rules/validate.ts).
+   */
+  unresolved?: ReadonlySet<string>;
 }
 
 type FactValue = string | number | boolean;
@@ -339,6 +398,7 @@ function resolveFact(
   interp: PredicateInterpolation,
 ): ResolvedFact {
   const { fact } = condition;
+  if (interp.unresolved?.has(fact)) return UNKNOWN;
 
   if (fact.startsWith('weather.')) {
     const field = fact.slice('weather.'.length);
@@ -412,17 +472,16 @@ function resolveFact(
  * The compiled regex of each `matches` leaf (null = not run: unsafe or invalid).
  * Keyed by the PARSED leaf, which nobody but this module holds.
  */
-const patterns = new WeakMap<PredicateCondition, RegExp | null>();
+const patterns = new WeakMap<PredicateCondition, RE2JS | null>();
 
-function patternOf(condition: PredicateCondition, expected: string): RegExp | null {
+function patternOf(condition: PredicateCondition, expected: string): RE2JS | null {
   let pattern = patterns.get(condition);
   if (pattern === undefined) {
-    // S3-F7 + SEC-4/F2: refuse to RUN a pattern that is overlong or capable of
-    // catastrophic backtracking; fail safe to 'unknown'. This is the guard that
-    // actually protects the server — blocker rules have no authoring validator
-    // to hook, and rules stored before this check existed still evaluate here.
+    // S3-F7 + SEC-4/F2: refuse to RUN a pattern outside the safe subset; fail safe
+    // to 'unknown'. Rules are checked when they are written, but one stored before
+    // that check existed still evaluates here.
     // (An invalid pattern is one of the reasons, so what is left compiles.)
-    pattern = unsafeMatchesPatternReason(expected) === null ? new RegExp(expected, 'i') : null;
+    pattern = unsafeMatchesPatternReason(expected) === null ? compileMatches(expected) : null;
     patterns.set(condition, pattern);
   }
   return pattern;
@@ -505,11 +564,13 @@ function evalNode(
   ctx: FactContext,
   now: Instant,
   interp: PredicateInterpolation,
+  depth = 1,
 ): TriBool {
+  if (depth > MAX_PREDICATE_DEPTH) return 'unknown';
   if ('all' in node) {
     let sawUnknown = false;
     for (const child of node.all) {
-      const r = evalNode(child, subject, ctx, now, interp);
+      const r = evalNode(child, subject, ctx, now, interp, depth + 1);
       if (r === 'false') return 'false';
       if (r === 'unknown') sawUnknown = true;
     }
@@ -518,14 +579,14 @@ function evalNode(
   if ('any' in node) {
     let sawUnknown = false;
     for (const child of node.any) {
-      const r = evalNode(child, subject, ctx, now, interp);
+      const r = evalNode(child, subject, ctx, now, interp, depth + 1);
       if (r === 'true') return 'true';
       if (r === 'unknown') sawUnknown = true;
     }
     return sawUnknown ? 'unknown' : 'false';
   }
   if ('not' in node) {
-    return triNot(evalNode(node.not, subject, ctx, now, interp));
+    return triNot(evalNode(node.not, subject, ctx, now, interp, depth + 1));
   }
   return compare(node, resolveFact(node, subject, ctx, now, interp));
 }

@@ -16,6 +16,7 @@
  * The running break lives on THIS device (localStorage, per account), shared by
  * its open tabs; the recorded break is what syncs.
  */
+import { onAccountCleared } from './account-state';
 import { useSyncExternalStore } from 'react';
 
 export const BREAK_MIN_MINUTES = 5;
@@ -157,6 +158,12 @@ export function takeBreak(userId: string, id: string, s: Storage | null = storag
   notify();
   return current;
 }
+
+// the tasks it names are the last account's (V-17)
+onAccountCleared(() => {
+  cache.clear();
+  notify();
+});
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

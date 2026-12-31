@@ -18,6 +18,8 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+import { exposeDb } from './util/db';
+
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
   id: randomUUID(),
@@ -31,6 +33,7 @@ const PASSWORD = 'e2e-password-123';
 
 async function register(page: Page, tag: string): Promise<string> {
   const email = `e2e-boot-${tag}-${Date.now()}@prisms.test`;
+  await exposeDb(page);
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Boot User');

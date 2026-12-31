@@ -1,0 +1,23 @@
+/* Inter and Space Grotesk, served from here: the same files as the app (@fontsource), under
+   the SIL Open Font License (fonts/OFL.txt). Google's copy told Google about every visitor. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(fonts/inter-latin-wght-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/space-grotesk-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(fonts/space-grotesk-latin-500-normal.woff2) format('woff2');
+}

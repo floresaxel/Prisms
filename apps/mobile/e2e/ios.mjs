@@ -9,9 +9,12 @@
  * with a small stand-in for the platform behind it sees what the app asks for, and
  * the app's own file of preferences says what it made of the answers. That covers
  * what differs on an iPhone and can't be seen in a unit test: that the JavaScript
- * runs at all, that the computer is found and has proven who it is (Bonjour or the
- * knocking, and the Swift that checks the signature), that iOS lets the app talk
- * plain http at home, and that its database opens and starts to sync.
+ * runs at all, that the computer is found (Bonjour) and its key read from the connection
+ * itself, that iOS lets the app talk to the computer it is paired with, whose certificate
+ * is its own, and that its database opens and starts to sync.
+ *
+ * Pairing takes a person who compares two codes, so that is where the first launch
+ * ends. For the rest the simulator is told the answer, as an app from before kept it.
  *
  * PRISMS_E2E_PICTURES   a folder for a picture of the screen after every step
  * PRISMS_E2E_SIMULATOR  the name of the simulator to use (default: a recent iPhone)
@@ -162,23 +165,21 @@ const steps = {
     }
     on('install', built);
     pid = start();
-    await until('look for the computer', () => askedFor('/phone/hello?challenge='), 120_000);
+    await until('look for the computer', () => askedFor('/phone/hello'), 120_000);
   },
 
-  async 'believes it only with its proof, and remembers it'() {
-    const who = await until('remember the computer', () => {
-      const p = prefs();
-      return p['prisms.server'] && p['prisms.server.who'] ? { at: p['prisms.server'], ...JSON.parse(p['prisms.server.who']) } : null;
-    }, 30_000);
-    if (who.id !== gateway.computerId) throw new Error(`it remembers ${JSON.stringify(who)}: the proof was not accepted`);
-    if (!who.at.endsWith(`:${PORT}`)) throw new Error(`it remembers the address ${who.at}`);
+  async 'does not take it for the user’s own by itself'() {
+    await sleep(4000);
+    if (!alive(pid)) throw new Error('the app is gone');
+    if (askedFor('/api/')) throw new Error('it went on to the server without having been told that it may');
   },
 
   async 'opens on an account without waiting for the server, and starts to sync'() {
     stop();
     await sleep(1000);
     signedIn = true;
-    writeFileSync(prefsFile(), JSON.stringify({ ...prefs(), 'prisms.user': JSON.stringify(USER) }));
+    const paired = { 'prisms.server': `https://127.0.0.1:${PORT}`, 'prisms.server.who': JSON.stringify({ name: 'Simulated computer', id: gateway.computerId }) };
+    writeFileSync(prefsFile(), JSON.stringify({ ...prefs(), ...paired, 'prisms.user': JSON.stringify(USER) }));
     asked.length = 0;
     pid = start();
     await until('ask who is signed in', () => askedFor('/api/auth/get-session'), 60_000);

@@ -12,7 +12,11 @@ import {
   deviceIdSchema,
   hlcStringSchema,
   jsonValueSchema,
+  MAX_JSON_DEPTH,
   uuidSchema,
+  withinJsonLimits,
+  type JsonLimits,
+  type JsonValue,
 } from '../domain/primitives';
 
 /**
@@ -21,11 +25,29 @@ import {
  */
 export const MAX_DEPENDS_ON = 32;
 
+/** A verb is short; an unbounded one is copied into the log and a review item. */
+export const MAX_COMMAND_NAME_LENGTH = 100;
+
+/**
+ * V-04: what a payload may be before its verb's own schema reads it. The payload
+ * is checked here with Zod's recursive JSON schema, which overflows the stack on
+ * deep input, and that error escapes `safeParse`.
+ *
+ * Room for the free-form fields a payload holds (two of them, in `rule.create`),
+ * and for `layout.renormalize_order`'s id list. Strings carry no limit HERE: a
+ * failure of the envelope refuses the whole batch, and a device whose batch is
+ * refused stops uploading, so an overlong note must fail its own verb's schema and
+ * be turned down alone. The request body is capped at 2 MB either way.
+ */
+export const PAYLOAD_JSON_LIMITS: JsonLimits = { depth: MAX_JSON_DEPTH + 2, nodes: 10_000 };
+
+const payloadSchema: z.ZodType<JsonValue> = withinJsonLimits(PAYLOAD_JSON_LIMITS).pipe(jsonValueSchema);
+
 export const commandEnvelopeSchema = z.strictObject({
   id: uuidSchema,
-  name: z.string().min(1),
+  name: z.string().min(1).max(MAX_COMMAND_NAME_LENGTH),
   hlc: hlcStringSchema,
-  payload: jsonValueSchema,
+  payload: payloadSchema,
   /** Command-payload version (§8); server migrates or rejects an old payload. */
   command_version: z.number().int().positive().optional(),
   /** Row schema version the client writes at (§7.11); below the floor → client_too_old. */

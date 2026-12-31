@@ -17,16 +17,23 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-/** The startup chunk, raw bytes. 722 KB at phase 4; 1.76 MB before it. */
-const STARTUP_CHUNK_BUDGET = 900_000;
+/**
+ * What loads before the first screen, raw bytes: the entry script and everything it imports
+ * statically, however the bundler cuts that up. 722 KB at phase 4; 1.76 MB before it.
+ * Until 2026-12-30 only the entry script was counted, and by then the bundler had moved
+ * 618 KB of it to a second file: 1.04 MB in all. 1.19 MB with the security audit, most of
+ * it RE2 (V-05: a rule's text pattern can no longer hang the page) and zod 4.6.
+ */
+const STARTUP_BUDGET = 1_250_000;
 /**
  * Everything the service worker precaches. 4.6 MB at phase 4; 9.8 MB before it.
  * 5.98 MB by the Agenda redesign, which brought it to 6.02 MB (its day rail,
  * month view and their styles), and 6.26 MB by Projects › Decisions (43 KB: its table,
- * panel and styles); the room above that is for features, while a second SQLite
- * build (+2.3 MB) or a library bundled twice still trips it.
+ * panel and styles), and 6.6 MB by the security audit (RE2, zod 4.6, TipTap 3.35 and the
+ * Account page); the room above that is for features, while a second SQLite build
+ * (+2.3 MB) or a library bundled twice still trips it.
  */
-const PRECACHE_BUDGET = 6_400_000;
+const PRECACHE_BUDGET = 6_700_000;
 /** Reload → first My Day row, median of five. ~0.3–0.65 s locally at phase 4. */
 const RELOAD_TO_DATA_BUDGET_MS = 1_000;
 /**
@@ -57,9 +64,17 @@ test('size budgets: a small startup chunk without the deferred libraries, and a 
 
   const src = /<script type="module"[^>]*\ssrc="([^"]+)"/.exec(html)?.[1];
   expect(src, 'index.html names its startup chunk').toBeTruthy();
-  const startup = (await (await page.request.get(src!)).body()).toString('utf8');
-  test.info().annotations.push({ type: 'startup chunk', description: `${startup.length} bytes (budget ${STARTUP_CHUNK_BUDGET})` });
-  expect(startup.length, `startup chunk ${src} is over budget`).toBeLessThanOrEqual(STARTUP_CHUNK_BUDGET);
+  const parts = new Map<string, string>();
+  const load = async (url: string): Promise<void> => {
+    if (parts.has(url)) return;
+    const code = (await (await page.request.get(url)).body()).toString('utf8');
+    parts.set(url, code);
+    for (const m of code.matchAll(/(?:^|[;}\s])(?:import|export)\s*(?:[\w*{}\s,$]*from\s*)?["'](\.\/[^"']+\.js)["']/g)) await load(new URL(m[1]!, `http://x${url}`).pathname);
+  };
+  await load(src!);
+  const startup = [...parts.values()].join('\n');
+  test.info().annotations.push({ type: 'startup', description: `${startup.length} bytes in ${parts.size} files (budget ${STARTUP_BUDGET})` });
+  expect(startup.length, `what loads at startup (${[...parts.keys()].join(', ')}) is over budget`).toBeLessThanOrEqual(STARTUP_BUDGET);
   for (const marker of DEFERRED_LIBRARY_MARKERS) {
     expect(startup.includes(marker), `"${marker}" is back in the startup chunk — a screen or its library is imported eagerly`).toBe(false);
   }

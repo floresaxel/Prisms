@@ -1,4 +1,6 @@
 /** Better Auth client calls (§13) — plain fetch against the proxied API. */
+import { codeRequest, codeTrouble, readSignIn, type SignInAnswer } from '@prisms/ui/model/two-step';
+
 import { config } from './config';
 import type { SessionAnswer, SessionUser } from './session-boot';
 
@@ -46,18 +48,83 @@ async function fail(res: Response): Promise<never> {
   throw new Error(body?.message ?? `request failed (${res.status})`);
 }
 
-export async function signIn(email: string, password: string): Promise<SessionUser> {
+/** The password. With two-step sign-in on, the answer is that a code comes next (`enterCode`). */
+export async function signIn(email: string, password: string): Promise<SignInAnswer> {
   const res = await post('/api/auth/sign-in/email', { email, password });
   if (!res.ok) return fail(res);
-  return ((await res.json()) as { user: SessionUser }).user;
+  const answer = readSignIn(await res.json());
+  if (answer === null) throw new Error('The server gave an answer this app does not know.');
+  if (answer.kind === 'user') leaveSignOut(false);
+  return answer;
+}
+
+/** A code was turned down; `over` when the password has to be given again first. */
+export class CodeError extends Error {
+  constructor(
+    message: string,
+    readonly over: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** The code after the password: from the authenticator app, or a backup code. */
+export async function enterCode(typed: string): Promise<SessionUser> {
+  const { path, body } = codeRequest(typed);
+  const res = await post(path, body);
+  const said: unknown = await res.json().catch(() => null);
+  const answer = res.ok ? readSignIn(said) : null;
+  if (answer?.kind !== 'user') {
+    const { text, over } = codeTrouble(res.status, said);
+    throw new CodeError(text, over);
+  }
+  leaveSignOut(false);
+  return answer.user;
 }
 
 export async function signUp(name: string, email: string, password: string): Promise<SessionUser> {
   const res = await post('/api/auth/sign-up/email', { name, email, password });
   if (!res.ok) return fail(res);
+  leaveSignOut(false);
   return ((await res.json()) as { user: SessionUser }).user;
 }
 
-export async function signOut(): Promise<void> {
-  await post('/api/auth/sign-out', {});
+/** Set while the server still has to be told: the session is a cookie this page cannot remove by itself. */
+const SIGN_OUT_LEFT = 'prisms.sign_out_left';
+function leaveSignOut(left: boolean): void {
+  try {
+    if (left) localStorage.setItem(SIGN_OUT_LEFT, '1');
+    else localStorage.removeItem(SIGN_OUT_LEFT);
+  } catch {
+    /* storage blocked: the caller has said so on screen */
+  }
+}
+
+/** End the session. False when the server could not be told (V-17); it is then told on the next visit, see `bootSession`. */
+export async function signOut(): Promise<boolean> {
+  let told = false;
+  try {
+    const res = await post('/api/auth/sign-out', {});
+    told = res.ok || res.status === 401; // 401: there was no session left to end
+  } catch {
+    /* no network */
+  }
+  leaveSignOut(!told);
+  return told;
+}
+
+/**
+ * Who is signed in, as a page loads. Someone who signed out while the server was away is
+ * signed out, though their cookie would still let them in: the server is told first, and
+ * until it has been, nobody is.
+ */
+export async function bootSession(): Promise<SessionAnswer> {
+  let left = false;
+  try {
+    left = localStorage.getItem(SIGN_OUT_LEFT) !== null;
+  } catch {
+    /* storage blocked */
+  }
+  if (left && !(await signOut())) return { kind: 'signed-out' };
+  return checkSession();
 }

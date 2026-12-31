@@ -14,6 +14,8 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import { external_facts, user_settings } from '@prisms/db';
 
+import { errorSummary } from '../storable';
+
 import type { JobClock } from './clock';
 
 export interface DailyForecast {
@@ -33,11 +35,17 @@ const WEATHER_KIND = 'weather_forecast';
 
 /** Open-Meteo adapter (default). 7-day daily forecast, no API key. */
 export const openMeteoFetcher: ForecastFetcher = async (lat, lon) => {
-  const url =
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max` +
-    `&forecast_days=7&timezone=auto`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  // V-11: the place is read out of a jsonb column, whose TypeScript type is only a promise
+  const within = (v: unknown, max: number): boolean => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
+  if (!within(lat, 90) || !within(lon, 180)) throw new Error('weather location is not a place on Earth');
+  const query = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lon),
+    daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max',
+    forecast_days: '7',
+    timezone: 'auto',
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`open-meteo ${res.status}`);
   const body = (await res.json()) as {
     daily: {
@@ -117,7 +125,7 @@ export async function runWeatherPoll(
           msg: 'weather.poll failed for one user; continuing',
           job: 'weather.poll',
           user_id: row.user_id,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorSummary(error),
         }),
       );
     }

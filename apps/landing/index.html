@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f4f5f7" />
   <title>Prisms — turn goals into days</title>
@@ -10,10 +12,8 @@
   <meta property="og:description" content="Local-first goal execution: visions become roadmaps, projects, tasks and time on your week. Offline-first across web, desktop and mobile." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..750&family=Space+Grotesk:wght@400..500&display=swap" rel="stylesheet" />
-  <script>document.documentElement.classList.add('js');</script>
+  <link rel="stylesheet" href="fonts.css" />
+  <script src="js.js"></script>
   <link rel="stylesheet" href="site.css" />
   <script defer src="site.js"></script>
 </head>

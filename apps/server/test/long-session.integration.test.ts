@@ -164,7 +164,7 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
 
     // someone else's entry
     const [foreign] = await apply(randomUUID(), [cmd('timer.adjust', { entry_id: closed, ended_at: ago(20) })]);
-    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
   });
 
   it('task time log: timer.adjust moves a start (running too), timer.delete takes a closed session off', async () => {
@@ -213,6 +213,6 @@ describe.skipIf(!adminUrl)('long sessions (> 6 h review, > 12 h auto clock-out)'
     expect(adjGone).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
     // someone else's
     const [foreign] = await apply(randomUUID(), [cmd('timer.delete', { entry_id: running })]);
-    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(foreign).toMatchObject({ result: 'rejected', reject_code: 'E_NOT_FOUND' });
   });
 });

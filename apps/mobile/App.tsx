@@ -10,10 +10,11 @@ import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { claimAccountClientState } from '@prisms/ui/model/account-state';
 import { readCachedUser, rememberUser, type SessionUser } from '@prisms/ui/model/session-boot';
 
 import { loadDeviceId } from './src/device';
-import { useServer } from './src/session/server';
+import { loadServer, useServer } from './src/session/server';
 import { Welcome } from './src/session/welcome';
 import { SignedIn } from './src/shell';
 import { C } from './src/theme';
@@ -31,7 +32,7 @@ export function App() {
 
   const load = useCallback(() => {
     setDevice('loading');
-    loadDeviceId().then(
+    Promise.all([loadDeviceId(), loadServer()]).then(
       () => setDevice('ready'),
       () => setDevice('failed'),
     );
@@ -39,6 +40,7 @@ export function App() {
   useEffect(load, [load]);
 
   const signedIn = useCallback((next: SessionUser) => {
+    claimAccountClientState(next.id); // what somebody else left here goes first (V-17)
     rememberUser(next);
     setUser(next);
   }, []);

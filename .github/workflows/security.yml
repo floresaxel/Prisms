@@ -1,0 +1,93 @@
+name: Security
+
+# What a test cannot see: known holes in what we depend on, patterns that lead to new
+# ones, and what is in the images we ship. Weekly as well, since most of it changes
+# without a commit of ours.
+#
+# Made not to stand in anyone's way: a pull request is only stopped by a hole it brings in
+# itself. One that was published overnight, in something we have used for months, turns up
+# on main and in the weekly run, and holds up nobody's work. The images are built there too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Known holes in dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a pull request's merge commit, and main before it
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26
+      - name: What this pull request brings in (fails on high and critical in what is deployed)
+        if: github.event_name == 'pull_request'
+        run: node scripts/audit-deps.mjs --new-since HEAD^1
+      - name: Everything (fails on high and critical in what is deployed)
+        if: github.event_name != 'pull_request'
+        run: node scripts/audit-deps.mjs
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  images:
+    name: Image (${{ matrix.app }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [server, web]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --file "apps/$APP/Dockerfile" --tag "prisms-$APP:scan" .
+        env:
+          APP: ${{ matrix.app }}
+      - name: Scan (fails on high and critical that have a fix)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: prisms-${{ matrix.app }}:scan
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'

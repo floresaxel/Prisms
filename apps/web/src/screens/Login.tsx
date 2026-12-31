@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { LAYER_PRISMS, ThresholdLockup, ThresholdMark } from '@prisms/ui';
 
-import { signIn, signUp, type SessionUser } from '../auth';
+import { CodeError, enterCode, signIn, signUp, type SessionUser } from '../auth';
 import { config } from '../config';
 
 /** The host this client signs in to: a split deploy's API, else this origin. */
@@ -42,8 +42,10 @@ function Corridor() {
   );
 }
 
-export function Login({ onAuthed }: { onAuthed: (user: SessionUser) => void }) {
-  const [mode, setMode] = useState<'in' | 'up'>('in');
+export function Login({ onAuthed, notice = null }: { onAuthed: (user: SessionUser) => void; notice?: string | null }) {
+  /** `code`: the password was right, and this account asks for a code as well. */
+  const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
+  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,10 +57,18 @@ export function Login({ onAuthed }: { onAuthed: (user: SessionUser) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const user = mode === 'in' ? await signIn(email, password) : await signUp(name, email, password);
-      onAuthed(user);
+      if (mode === 'code') return onAuthed(await enterCode(code));
+      if (mode === 'up') return onAuthed(await signUp(name, email, password));
+      const answer = await signIn(email, password);
+      if (answer.kind === 'user') return onAuthed(answer.user);
+      setCode('');
+      setMode('code');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'authentication failed');
+      if (err instanceof CodeError) {
+        setCode('');
+        if (err.over) setMode('in');
+      }
     } finally {
       setBusy(false);
     }
@@ -80,7 +90,7 @@ export function Login({ onAuthed }: { onAuthed: (user: SessionUser) => void }) {
       <main className="px-auth-main">
         <div className="px-auth">
           <div className="px-auth-head">
-            <h1>{mode === 'in' ? 'Sign in' : 'Create an account'}</h1>
+            <h1>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create an account' : 'Enter your code'}</h1>
             <p className="px-auth-server" data-testid="auth-server">
               <ThresholdMark size={14} compact /> {serverHost()}
             </p>
@@ -92,31 +102,41 @@ export function Login({ onAuthed }: { onAuthed: (user: SessionUser) => void }) {
                 <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
               </label>
             )}
-            <label className="px-field">
-              Email
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required data-testid="email" />
-            </label>
-            <label className="px-field">
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-                required
-                data-testid="password"
-              />
-            </label>
+            {mode === 'code' ? (
+              <label className="px-field">
+                The 6 digits your authenticator app shows, or a backup code
+                <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} autoFocus required data-testid="auth-code" />
+              </label>
+            ) : (
+              <>
+                <label className="px-field">
+                  Email
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required data-testid="email" />
+                </label>
+                <label className="px-field">
+                  Password
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+                    required
+                    data-testid="password"
+                  />
+                </label>
+              </>
+            )}
+            {notice !== null && error === null && <div className="px-error" role="status" data-testid="auth-notice">{notice}</div>}
             {error != null && <div className="px-error" data-testid="auth-error">{error}</div>}
             <button className="px-btn px-btn--primary px-auth-submit" type="submit" disabled={busy} data-testid="submit">
-              {busy ? '…' : mode === 'in' ? 'Sign in' : 'Create account'}
+              {busy ? '…' : mode === 'up' ? 'Create account' : 'Sign in'}
             </button>
           </form>
           <p className="px-auth-switch">
-            {mode === 'in' ? 'New here?' : 'Have an account?'}{' '}
+            {mode === 'in' ? 'New here?' : mode === 'up' ? 'Have an account?' : 'Not you?'}{' '}
             <a href="#" onClick={(e) => { e.preventDefault(); setMode(mode === 'in' ? 'up' : 'in'); setError(null); }}>
               {/* "Register" stays the link's first word: the e2e suite finds it by that name */}
-              {mode === 'in' ? 'Register on this server' : 'Sign in'}
+              {mode === 'in' ? 'Register on this server' : mode === 'up' ? 'Sign in' : 'Start again'}
             </a>
           </p>
         </div>

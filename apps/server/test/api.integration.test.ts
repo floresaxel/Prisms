@@ -202,7 +202,7 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
     // distinct subs ⇒ distinct auth.user_id() ⇒ disjoint buckets. There is NO
     // endpoint that mints a token for another user (the sub comes from the session),
     // so one account's device can never subscribe another's data. Cross-account
-    // WRITES are separately rejected E_OWNERSHIP (dispatcher.integration.test.ts).
+    // WRITES are separately rejected (dispatcher.integration.test.ts).
     expect(subA).not.toBe(subB);
   });
 
@@ -272,7 +272,7 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
     ]);
   });
 
-  it('a foreign command id is rejected with E_OWNERSHIP', async () => {
+  it('a command id another account used is taken, whoever has it', async () => {
     const signUp = await server.app.request('/api/auth/sign-up/email', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -283,7 +283,7 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
 
     const res = await upload([{ ...firstUpdate, hlc: nextHlc() }], otherCookie);
     const { results } = (await res.json()) as { results: { reject_code?: string }[] };
-    expect(results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_OWNERSHIP' });
+    expect(results[0]).toMatchObject({ result: 'rejected', reject_code: 'E_DUPLICATE' });
   });
 
   it('rate limit returns 429 with Retry-After and applies nothing (DoD)', async () => {
@@ -332,6 +332,49 @@ describe.skipIf(!adminUrl)('S10 API integration (auth, PowerSync JWT, settings.u
       body,
     });
     expect(fresh.status).toBe(200);
+  });
+
+  it('V-13: the cookie routes turn away other sites, and bodies that are not JSON', async () => {
+    const body = JSON.stringify({ device_id: 'd', commands: [command({ day_reset_hour: 7 })] });
+    const post = (path: string, headers: Record<string, string>) =>
+      server.app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...headers }, body });
+    for (const path of ['/sync/upload', '/sync/import', '/sync/import?dry_run=1']) {
+      expect((await post(path, { origin: 'http://evil.test' })).status, path).toBe(403);
+      expect((await post(path, { origin: 'null' })).status, path).toBe(403);
+      expect((await post(path, { 'sec-fetch-site': 'cross-site' })).status, path).toBe(403);
+      // what a form can send without asking first
+      for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain; application/json']) {
+        expect((await post(path, { 'content-type': type })).status, `${path} ${type}`).toBe(415);
+      }
+    }
+    for (const path of ['/api/powersync/token', '/sync/export', '/sync/journal/export']) {
+      const get = (headers: Record<string, string>) => server.app.request(path, { headers: { cookie, ...headers } });
+      expect((await get({ origin: 'http://evil.test' })).status, path).toBe(403);
+      expect((await get({ 'sec-fetch-site': 'cross-site' })).status, path).toBe(403);
+      expect((await get({ 'sec-fetch-site': 'same-origin' })).status, path).toBe(200);
+    }
+    // our own pages, the trusted one on another site (the desktop app), and a client that is no browser
+    for (const headers of [{ origin: 'http://localhost', 'sec-fetch-site': 'same-origin' }, { origin: 'http://app.prisms.test', 'sec-fetch-site': 'cross-site' }, {}] as Record<string, string>[]) {
+      expect((await post('/sync/upload', { ...headers, 'content-type': 'application/json; charset=utf-8' })).status).toBe(200);
+    }
+  });
+
+  it('V-14: tokens, sessions and exports are kept by nobody on the way', async () => {
+    for (const path of ['/api/powersync/token', '/sync/export', '/sync/journal/export', '/api/auth/get-session']) {
+      const res = await server.app.request(path, { headers: { cookie } });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('cache-control'), path).toBe('no-store, private');
+    }
+    // and a refusal is no different
+    expect((await server.app.request('/sync/export')).headers.get('cache-control')).toBe('no-store, private');
+  });
+
+  it('V-11: totals are worked out again after an import, not taken from the file', async () => {
+    const exported = (await (await server.app.request('/sync/export', { headers: { cookie } })).json()) as { tables: Record<string, unknown[]> };
+    exported.tables['computed_aggregates'] = [];
+    const res = await server.app.request('/sync/import', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(exported) });
+    expect(res.status).toBe(200);
+    expect((await res.json()) as object).toMatchObject({ ok: true, warnings: [] });
   });
 
   it('CORS: trusted origins get credentialed headers, others stay opaque', async () => {

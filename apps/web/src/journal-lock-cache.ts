@@ -21,6 +21,8 @@
  * long-lived journal cannot grow it without bound. Best-effort throughout: no
  * storage (private mode) simply means the old behaviour.
  */
+import { onAccountCleared } from '@prisms/ui/model/account-state';
+
 const KEY = 'prisms.journal.locked';
 
 /** Days remembered before the oldest are dropped. A year and a bit of journal. */
@@ -28,6 +30,11 @@ const CAP = 400;
 
 /** Insertion-ordered, so trimming from the front drops the least recently written. */
 let cache: Map<string, boolean> | null = null;
+
+// which days have a locked note is the last account's business (V-17)
+onAccountCleared(() => {
+  cache = null;
+});
 
 function load(): Map<string, boolean> {
   if (cache) return cache;

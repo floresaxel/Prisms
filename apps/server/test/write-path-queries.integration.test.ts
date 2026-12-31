@@ -179,7 +179,7 @@ describe.skipIf(!adminUrl)('the write path’s queries', () => {
       const [p, theirs] = [await project(user), await project(other)];
       const ghost = randomUUID();
       const [foreign] = await upload(user, [cmd('layout.renormalize_order', { parent_id: null, node_ids: [p.task, theirs.task, ghost] })]);
-      expect(foreign).toMatchObject({ reject_code: 'E_OWNERSHIP', reject_reason: `node ${theirs.task} belongs to another user` });
+      expect(foreign).toMatchObject({ reject_code: 'E_NOT_FOUND', reject_reason: `node ${theirs.task} not found` });
       const [missing] = await upload(user, [cmd('layout.renormalize_order', { parent_id: null, node_ids: [p.task, ghost, theirs.task] })]);
       expect(missing).toMatchObject({ reject_code: 'E_NOT_FOUND', reject_reason: `node ${ghost} not found` });
       expect((await sql`SELECT sort_order FROM nodes WHERE id = ${p.task}`)[0]).toMatchObject({ sort_order: 'a0' });

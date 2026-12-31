@@ -16,4 +16,6 @@ android {
 
 dependencies {
   implementation 'androidx.core:core-ktx:1.13.1'
+  // ComputerTrust.kt: React Native's own network client (the version is the app's)
+  implementation 'com.facebook.react:react-android'
 }

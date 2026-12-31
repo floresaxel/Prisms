@@ -19,12 +19,12 @@ import { Ic } from '../ui/icon';
 import { Notice } from '../ui/layout';
 import { Mark } from '../ui/marks';
 import { Sheet, SheetHead, SheetScroll, useSheet, type SheetHandle } from '../ui/overlay';
-import { askFirst } from '../ui/pickers';
 import { Input, Txt } from '../ui/text';
 import { displayAddress, parseAddress } from './address';
-import { signIn } from './auth';
+import { CodeError, enterCode, signIn } from './auth';
 import { MAY_BE_BARRED } from './barred';
-import { checkServer, findServer, getServer, pairedId, pairWith, useServer, useServerName, type Computer, type ServerCheck } from './server';
+import { confirmComputer } from './confirm';
+import { checkServer, findServer, pairedId, pairWith, useServer, useServerName, type Computer, type Search, type ServerCheck } from './server';
 
 // ── finding the computer ─────────────────────────────────────────────────────
 
@@ -49,12 +49,13 @@ async function reach(origin: string): Promise<ServerCheck> {
 /**
  * Look around for as long as `on`, again and again: starting Prisms on the
  * computer, or joining its Wi-Fi, is then all there is to do. With `id` only that
- * very computer counts. Says whether it has looked everywhere once without luck.
+ * very computer counts. Says whether it has looked once without luck.
  */
-function useLooking(on: boolean, id: string | null, onFound: (computer: Computer) => void): boolean {
+function useLooking(on: boolean, search: Search & { id: string | null }, onFound: (computer: Computer) => void): boolean {
   const [missed, setMissed] = useState(false);
-  const latest = useRef(onFound);
-  latest.current = onFound;
+  const latest = useRef({ onFound, search });
+  latest.current = { onFound, search };
+  const { id, everywhere } = search;
   useEffect(() => {
     if (!on) return;
     const over = new AbortController();
@@ -62,10 +63,10 @@ function useLooking(on: boolean, id: string | null, onFound: (computer: Computer
     const look = async () => {
       // with the app in the background nobody waits for it
       const looked = AppState.currentState === 'active';
-      const found = looked ? await findServer(over.signal, id) : null;
+      const found = looked ? await findServer(over.signal, latest.current.search) : null;
       if (over.signal.aborted) return;
       if (found) {
-        latest.current(found);
+        latest.current.onFound(found);
         return;
       }
       if (looked) setMissed(true);
@@ -77,7 +78,7 @@ function useLooking(on: boolean, id: string | null, onFound: (computer: Computer
       clearTimeout(timer);
       setMissed(false);
     };
-  }, [on, id]);
+  }, [on, id, everywhere]);
   return missed;
 }
 
@@ -88,14 +89,27 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wanted, setWanted] = useState(autoFind);
+  /** Asked for by hand: then every address of the network is tried (V-28). */
+  const [everywhere, setEverywhere] = useState(false);
+  /** One was found, and the user is looking whether it is theirs. */
+  const [asking, setAsking] = useState(false);
+  const turnedDown = useRef(new Set<string>());
   // whoever types an address knows better: no other computer jumps in meanwhile
-  const looking = wanted && text.trim() === '' && !busy;
-  const missed = useLooking(looking, null, (found) => {
-    haptic.done();
-    setWanted(false);
-    setText(displayAddress(found.origin));
-    onConnected(found);
-  });
+  const looking = wanted && text.trim() === '' && !busy && !asking;
+  /** The first time it is a stranger until its owner has compared the codes; the one this phone knows has shown who it is. */
+  const offer = (computer: Computer, { onNo }: { onNo?: () => void } = {}) => {
+    const take = () => {
+      haptic.done();
+      setAsking(false);
+      setWanted(false);
+      setText(displayAddress(computer.origin));
+      onConnected(computer);
+    };
+    if (computer.id !== null && computer.id === pairedId()) return take();
+    setAsking(true);
+    void confirmComputer(computer, { onYes: take, onNo: () => (setAsking(false), onNo?.()) });
+  };
+  const missed = useLooking(looking, { id: null, not: turnedDown.current, everywhere }, (found) => offer(found, { onNo: () => turnedDown.current.add(found.id!) }));
 
   const connect = async () => {
     const parsed = parseAddress(text);
@@ -109,7 +123,9 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
     setBusy(false);
     if (answer.kind === 'ok') {
       haptic.bump();
-      onConnected(answer.computer);
+      // an address on the internet was typed by hand, and its certificate is for that very name
+      if (answer.computer.id === null) onConnected(answer.computer);
+      else offer(answer.computer);
     } else {
       haptic.no();
       setError(
@@ -143,13 +159,15 @@ export function ConnectForm({ onConnected, autoFind = false }: { onConnected: (c
           <ActivityIndicator size="small" color={C.accent} />
           <Txt v="small">Looking for your computer on this Wi-Fi…</Txt>
         </View>
-      ) : (
+      ) : null}
+      {(!looking || (missed && !everywhere)) && (
         <Btn
           title="Find it for me"
           icon="search"
           onPress={() => {
             setText('');
             setError(null);
+            setEverywhere(true);
             setWanted(true);
           }}
           disabled={busy}
@@ -203,36 +221,73 @@ function ConnectSheetBody({ onConnected }: { onConnected?: () => void }) {
 
 const EMAIL = /^\S+@\S+\.\S+$/;
 
-/** Email and password. With `email` given it only asks for the password again. */
+/** Email and password, and a code when the account asks for one. With `email` given it only asks for the password again. */
 export function SignInForm({ origin, email: known, onSignedIn }: { origin: string; email?: string; onSignedIn: (user: SessionUser) => void }) {
   const [email, setEmail] = useState(known ?? '');
   const [password, setPassword] = useState('');
   const [shown, setShown] = useState(false);
+  /** What was typed for the second step; null until the password was right and one is asked for. */
+  const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const passwordBox = useRef<TextInput>(null);
 
   const submit = async () => {
     if (busy) return;
-    if (!EMAIL.test(email.trim())) return setError('Type your email address.');
-    if (password === '') return setError('Type your password.');
+    if (code === null && !EMAIL.test(email.trim())) return setError('Type your email address.');
+    if (code === null && password === '') return setError('Type your password.');
+    if (code !== null && code.trim() === '') return setError('Type the code.');
     setBusy(true);
     setError(null);
     try {
-      const user = await signIn(origin, email.trim(), password);
-      haptic.done();
-      onSignedIn(user);
+      const answer = code === null ? await signIn(origin, email.trim(), password) : { kind: 'user' as const, user: await enterCode(origin, code) };
+      if (answer.kind === 'user') {
+        haptic.done();
+        onSignedIn(answer.user);
+        return;
+      }
+      haptic.bump();
+      setCode('');
     } catch (e) {
       haptic.no();
       setError(e instanceof Error ? e.message : 'That did not work. Try again.');
-      setBusy(false);
+      if (e instanceof CodeError) setCode(e.over ? null : '');
     }
+    setBusy(false);
   };
   const edit = (set: (t: string) => void) => (t: string) => {
     set(t);
     setError(null);
   };
 
+  if (code !== null) {
+    return (
+      <View style={s.form}>
+        <Txt v="body" color={C.dim}>
+          Type the 6 digits your authenticator app shows, or one of your backup codes.
+        </Txt>
+        <FieldBox error={error !== null}>
+          <Input
+            value={code}
+            onChangeText={edit(setCode)}
+            placeholder="Code"
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="one-time-code"
+            textContentType="oneTimeCode"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+            testID="auth-code"
+            accessibilityLabel="Sign-in code"
+          />
+        </FieldBox>
+        {error && <Notice text={error} tone="red" icon="alert" testID="auth-error" />}
+        <Btn title="Sign in" kind="primary" busy={busy} onPress={() => void submit()} testID="auth-submit" />
+        <Btn title="Back" kind="plain" onPress={() => (setCode(null), setError(null))} testID="auth-back" />
+      </View>
+    );
+  }
   return (
     <View style={s.form}>
       {known === undefined && (
@@ -315,7 +370,8 @@ export function Welcome({ onSignedIn }: { onSignedIn: (user: SessionUser) => voi
   const insets = useSafeAreaInsets();
   const server = useServer();
   const name = useServerName();
-  const [connecting, setConnecting] = useState(server === null);
+  /** "Change" was pressed. Without a computer the form is there anyway, and goes the moment there is one, whoever paired it. */
+  const [connecting, setConnecting] = useState(false);
   const [reach, setReach] = useState<Reach>('checking');
 
   useEffect(() => {
@@ -332,25 +388,24 @@ export function Welcome({ onSignedIn }: { onSignedIn: (user: SessionUser) => voi
 
   // the computer this phone knows may have another address by now (one it only has an address of can't be told from others)
   const id = pairedId();
-  useLooking(server !== null && !connecting && reach === 'no' && id !== null, id, pairWith);
+  useLooking(server !== null && !connecting && reach === 'no' && id !== null, { id }, pairWith);
 
   // "Open it here" on the computer's phone page
   useEffect(() => {
     const open = (url: string | null) => {
       const target = url ? readLink(url) : null;
       if (target?.kind !== 'connect') return;
-      const { origin } = target;
-      const use = () =>
-        void checkServer(origin).then((r) => {
-          if (r.kind !== 'ok') return;
-          pairWith(r.computer);
-          setConnecting(false);
+      // V-08: any web page can open such a link, and what is typed next is a password. So it is
+      // always asked, the first time too, with the code to compare
+      void checkServer(target.origin).then((r) => {
+        if (r.kind !== 'ok') return;
+        void confirmComputer(r.computer, {
+          onYes: () => {
+            pairWith(r.computer);
+            setConnecting(false);
+          },
         });
-      const now = getServer();
-      // the first computer, at home (http is only taken for those), or the one it has: that is what the phone page is for.
-      // Any web page can open such a link though, and what is typed next is a password
-      if (origin === now || (now === null && origin.startsWith('http://'))) use();
-      else askFirst({ title: `Use the computer at ${displayAddress(origin)}?`, text: 'Your email and password will go there. Only say yes if it is yours.', yes: 'Use it', onYes: use });
+      });
     };
     void Linking.getInitialURL().then(open, () => undefined);
     const sub = Linking.addEventListener('url', (e) => open(e.url));

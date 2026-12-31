@@ -9,6 +9,8 @@ import Foundation
  */
 enum SharedInbox {
   private static let key = "shared-texts"
+  /// More than anyone shares before opening the app once, and the end of it for a program that won't stop.
+  private static let most = 20
 
   /// Nil when the app was signed without its App Group (some ways to install an app drop it).
   private static var drawer: UserDefaults? {
@@ -21,8 +23,14 @@ enum SharedInbox {
   /// Leave a text there. Says whether that worked.
   static func put(_ text: String) -> Bool {
     guard let drawer else { return false }
-    drawer.set((drawer.stringArray(forKey: key) ?? []) + [text], forKey: key)
+    let waiting = drawer.stringArray(forKey: key) ?? []
+    guard waiting.count < most else { return false }
+    drawer.set(waiting + [text], forKey: key)
     return true
+  }
+
+  static func clear() {
+    drawer?.removeObject(forKey: key)
   }
 
   /// The one that waits there longest, once. What else waits is for the next time: each becomes a task of its own.

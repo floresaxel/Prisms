@@ -11,7 +11,7 @@
  * These tables are server-internal: never synced (not in sync-rules.yaml),
  * never part of the §6.0 domain schema or its core type assertions.
  */
-import { boolean, index, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -23,6 +23,8 @@ export const user = pgTable('user', {
   image: text('image'),
   createdAt: timestamptz('created_at').notNull(),
   updatedAt: timestamptz('updated_at').notNull(),
+  /** Signing in takes a code after the password (the two-factor plugin). */
+  twoFactorEnabled: boolean('two_factor_enabled').default(false),
 });
 
 export const session = pgTable(
@@ -77,5 +79,24 @@ export const verification = pgTable(
   (t) => [index('verification_identifier').on(t.identifier)],
 );
 
+/** One row for who has set up two-step sign-in. The secret and the codes are encrypted by better-auth. */
+export const twoFactor = pgTable(
+  'two_factor',
+  {
+    id: text('id').primaryKey(),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** False until a first code has shown that the app was set up right. */
+    verified: boolean('verified').default(true),
+    /** Wrong codes in a row; at ten the account's second step is locked for a while. */
+    failedVerificationCount: integer('failed_verification_count').default(0),
+    lockedUntil: timestamptz('locked_until'),
+  },
+  (t) => [uniqueIndex('two_factor_user').on(t.userId)],
+);
+
 /** Passed to better-auth's drizzle adapter (`schema` option). */
-export const authSchema = { user, session, account, verification } as const;
+export const authSchema = { user, session, account, verification, twoFactor } as const;

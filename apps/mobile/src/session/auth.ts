@@ -3,6 +3,7 @@
  * session itself is a cookie in the phone's own cookie store, never in JS.
  */
 import type { SessionAnswer, SessionUser } from '@prisms/ui/model/session-boot';
+import { codeRequest, codeTrouble, readSignIn, type SignInAnswer } from '@prisms/ui/model/two-step';
 
 import { MAY_BE_BARRED } from './barred';
 import { fetchWithin } from './server';
@@ -47,16 +48,36 @@ async function post(origin: string, path: string, payload: unknown): Promise<Res
   }
 }
 
-async function userFrom(res: Response): Promise<SessionUser> {
-  const body = (await res.json().catch(() => null)) as { message?: string; user?: SessionUser } | null;
-  if (res.ok && body?.user) return { id: body.user.id, email: body.user.email, name: body.user.name };
+/** The password. With two-step sign-in on, the answer is that a code comes next (`enterCode`). */
+export async function signIn(origin: string, email: string, password: string): Promise<SignInAnswer> {
+  const res = await post(origin, '/api/auth/sign-in/email', { email, password });
+  const body = (await res.json().catch(() => null)) as { message?: string } | null;
+  const answer = res.ok ? readSignIn(body) : null;
+  if (answer) return answer;
   if (res.status === 429) throw new Error('Too many tries. Wait a minute, then try again.');
   if (res.status === 401) throw new Error('That email and password do not match an account.');
   throw new Error(body?.message ?? `The server said no (${res.status}).`);
 }
 
-export const signIn = async (origin: string, email: string, password: string): Promise<SessionUser> =>
-  userFrom(await post(origin, '/api/auth/sign-in/email', { email, password }));
+/** A code was turned down; `over` when the password has to be given again first. */
+export class CodeError extends Error {
+  readonly over: boolean;
+  constructor(message: string, over: boolean) {
+    super(message);
+    this.over = over;
+  }
+}
+
+/** The code after the password: from the authenticator app, or a backup code. */
+export async function enterCode(origin: string, typed: string): Promise<SessionUser> {
+  const { path, body } = codeRequest(typed);
+  const res = await post(origin, path, body);
+  const said: unknown = await res.json().catch(() => null);
+  const answer = res.ok ? readSignIn(said) : null;
+  if (answer?.kind === 'user') return answer.user;
+  const { text, over } = codeTrouble(res.status, said);
+  throw new CodeError(text, over);
+}
 
 /** Best effort: signing out must work with the computer off too. */
 export async function signOut(origin: string): Promise<void> {

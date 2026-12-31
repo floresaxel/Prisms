@@ -64,6 +64,7 @@ if (-not $apiUp) {
 `$env:BETTER_AUTH_URL = 'http://localhost:5173'
 `$env:BETTER_AUTH_TRUSTED_ORIGINS = 'http://localhost:5173'
 `$env:PRISMS_JOBS_ENABLED = 'true'
+`$env:TRUST_PROXY = 'loopback'
 Set-Location '$repo'
 pnpm --filter @prisms/server start *> '$env:TEMP\prisms-api.log'
 "@

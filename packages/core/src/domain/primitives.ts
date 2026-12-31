@@ -77,6 +77,23 @@ export const MAX_JSON_NODES = 2_000;
 export const MAX_JSON_STRING_LENGTH = 10_000;
 export const MAX_JSON_KEY_LENGTH = 200;
 
+/** Ceilings for one kind of JSON input. */
+export interface JsonLimits {
+  readonly depth: number;
+  readonly nodes: number;
+  /** Absent: strings are bounded by whatever reads them next, not here. */
+  readonly stringLength?: number;
+  readonly keyLength?: number;
+}
+
+/** The free-form command fields (node `attributes`, rule conditions, …). */
+export const FREE_FORM_JSON_LIMITS: JsonLimits = {
+  depth: MAX_JSON_DEPTH,
+  nodes: MAX_JSON_NODES,
+  stringLength: MAX_JSON_STRING_LENGTH,
+  keyLength: MAX_JSON_KEY_LENGTH,
+};
+
 /**
  * Describe the first limit `value` breaches, or null when it is within bounds.
  *
@@ -84,27 +101,33 @@ export const MAX_JSON_KEY_LENGTH = 200;
  * the very input it exists to reject, throwing a RangeError out of `safeParse`
  * (which only traps ZodError) instead of producing a clean rejection.
  */
-export function jsonLimitViolation(value: unknown): string | null {
+export function jsonLimitViolation(value: unknown, limits: JsonLimits = FREE_FORM_JSON_LIMITS): string | null {
+  const { depth: maxDepth, nodes: maxNodes, stringLength = Infinity, keyLength = Infinity } = limits;
   let nodes = 0;
   const stack: { v: unknown; depth: number }[] = [{ v: value, depth: 1 }];
+  // What is already waiting counts too, so a huge array is refused before it is spread onto the stack.
+  const tooMany = (more: number): boolean => nodes + stack.length + more > maxNodes;
   while (stack.length > 0) {
     const { v, depth } = stack.pop()!;
-    if (depth > MAX_JSON_DEPTH) return `nested deeper than ${MAX_JSON_DEPTH} levels`;
+    if (depth > maxDepth) return `nested deeper than ${maxDepth} levels`;
     nodes += 1;
-    if (nodes > MAX_JSON_NODES) return `more than ${MAX_JSON_NODES} values`;
+    if (nodes > maxNodes) return `more than ${maxNodes} values`;
 
     if (typeof v === 'string') {
-      if (v.length > MAX_JSON_STRING_LENGTH) return `a string longer than ${MAX_JSON_STRING_LENGTH} characters`;
+      if (v.length > stringLength) return `a string longer than ${stringLength} characters`;
       continue;
     }
     if (v === null || typeof v === 'number' || typeof v === 'boolean') continue;
     if (Array.isArray(v)) {
+      if (tooMany(v.length)) return `more than ${maxNodes} values`;
       for (const item of v) stack.push({ v: item, depth: depth + 1 });
       continue;
     }
     if (typeof v === 'object') {
-      for (const key of Object.keys(v)) {
-        if (key.length > MAX_JSON_KEY_LENGTH) return `a key longer than ${MAX_JSON_KEY_LENGTH} characters`;
+      const keys = Object.keys(v);
+      if (tooMany(keys.length)) return `more than ${maxNodes} values`;
+      for (const key of keys) {
+        if (key.length > keyLength) return `a key longer than ${keyLength} characters`;
         stack.push({ v: (v as Record<string, unknown>)[key], depth: depth + 1 });
       }
       continue;
@@ -115,18 +138,20 @@ export function jsonLimitViolation(value: unknown): string | null {
 }
 
 /**
- * `jsonValueSchema` plus the size/depth ceilings above. The bounds are checked
- * FIRST (see `.pipe()` below): the shape check is Zod's recursive `z.lazy`, so
- * letting it run on unbounded input is the very thing we are guarding against.
+ * Passes only what is within `limits`. Put in FRONT of a recursive schema with
+ * `.pipe()`: the shape check is Zod's recursive `z.lazy`, so letting it run on
+ * unbounded input is the very thing we are guarding against.
  */
-const withinJsonLimits = z.unknown().superRefine((value, ctx) => {
-  const violation = jsonLimitViolation(value);
-  if (violation !== null) {
-    ctx.addIssue({ code: 'custom', message: `JSON value exceeds the allowed size: ${violation}` });
-  }
-});
+export const withinJsonLimits = (limits: JsonLimits = FREE_FORM_JSON_LIMITS) =>
+  z.unknown().superRefine((value, ctx) => {
+    const violation = jsonLimitViolation(value, limits);
+    if (violation !== null) {
+      ctx.addIssue({ code: 'custom', message: `JSON value exceeds the allowed size: ${violation}` });
+    }
+  });
 
-export const boundedJsonSchema: z.ZodType<JsonValue> = withinJsonLimits.pipe(jsonValueSchema);
+/** `jsonValueSchema` plus the size/depth ceilings above. */
+export const boundedJsonSchema: z.ZodType<JsonValue> = withinJsonLimits().pipe(jsonValueSchema);
 
 /** `jsonObjectSchema` under the same ceilings (node `attributes`). */
-export const boundedJsonObjectSchema: z.ZodType<JsonObject> = withinJsonLimits.pipe(jsonObjectSchema);
+export const boundedJsonObjectSchema: z.ZodType<JsonObject> = withinJsonLimits().pipe(jsonObjectSchema);

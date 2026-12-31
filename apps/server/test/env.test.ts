@@ -92,7 +92,37 @@ describe('loadConfig — dev-secret escape hatch is loopback-only (F16)', () => 
     ).toThrow(/only honoured for a loopback BETTER_AUTH_URL/);
   });
 
-  it('leaves non-production runs alone', () => {
-    expect(() => loadConfig({ ...devSecrets, BETTER_AUTH_URL: 'https://prisms.example.com' })).not.toThrow();
+  it('leaves a local run alone, whatever NODE_ENV is', () => {
+    expect(() => loadConfig({ ...devSecrets, BETTER_AUTH_URL: 'http://localhost:5173' })).not.toThrow();
+    expect(() => loadConfig({ ...devSecrets })).not.toThrow();
+  });
+
+  it('V-19: refuses them on a reachable origin without NODE_ENV too', () => {
+    for (const NODE_ENV of [undefined, 'development', 'staging']) {
+      expect(() => loadConfig({ ...devSecrets, NODE_ENV, BETTER_AUTH_URL: 'https://prisms.example.com' })).toThrow(/only honoured for a loopback BETTER_AUTH_URL/);
+    }
+    // one of the two is enough to forge with
+    expect(() => loadConfig(baseEnv({ POWERSYNC_JWT_SECRET: DEV_POWERSYNC_SECRET, BETTER_AUTH_URL: 'https://prisms.example.com' }))).toThrow(/dev secrets/);
+  });
+});
+
+describe('loadConfig — a secret is long enough to be one (V-19)', () => {
+  const reachable = { BETTER_AUTH_URL: 'https://prisms.example.com' };
+  it.each(['BETTER_AUTH_SECRET', 'POWERSYNC_JWT_SECRET'])('%s needs 32 bytes on a reachable origin, and in production', (name) => {
+    expect(() => loadConfig(baseEnv({ ...reachable, [name]: 'x'.repeat(31) }))).toThrow(new RegExp(`${name} is 31 bytes long`));
+    expect(() => loadConfig(baseEnv({ NODE_ENV: 'production', [name]: 'short' }))).toThrow(new RegExp(`${name} is 5 bytes long`));
+    expect(() => loadConfig(baseEnv({ ...reachable, [name]: 'x'.repeat(32) }))).not.toThrow();
+    expect(() => loadConfig(baseEnv({ ...reachable, [name]: 'é'.repeat(16) }))).not.toThrow(); // bytes, not characters
+    expect(() => loadConfig(baseEnv({ [name]: 'short' }))).not.toThrow(); // a local run
+  });
+});
+
+describe('loadConfig — TRUST_PROXY (V-12)', () => {
+  it('is off unless said, and a typo stops the boot', () => {
+    expect(loadConfig(baseEnv()).trustProxy).toBe(false);
+    expect(loadConfig(baseEnv({ TRUST_PROXY: '0' })).trustProxy).toBe(false);
+    expect(loadConfig(baseEnv({ TRUST_PROXY: '1' })).trustProxy).toBe('any');
+    expect(loadConfig(baseEnv({ TRUST_PROXY: 'loopback' })).trustProxy).toBe('loopback');
+    expect(() => loadConfig(baseEnv({ TRUST_PROXY: 'yes please' }))).toThrow(/TRUST_PROXY/);
   });
 });
