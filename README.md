@@ -30,7 +30,7 @@ Three constraints shape the whole system:
 - **Local-first.** Every read and write hits a local SQLite database first. The
   UI opens your remembered local replica before the network responds, never
   waits on a round trip, and converges automatically when you reconnect.
-- **You own the server.** Vanilla PostgreSQL 16 is the source of truth; one
+- **You own the server.** Vanilla PostgreSQL 19 is the source of truth; one
   `docker compose` command runs Postgres, PowerSync, the API, background jobs,
   and the web app on your own hardware. No Redis or managed cloud service is
   required anywhere in the architecture.
@@ -454,7 +454,7 @@ pwsh scripts/prisms-stack.ps1 -Dev
 
 ## Self-hosting
 
-One command on a clean host brings up Postgres 16, PowerSync, the API (including
+One command on a clean host brings up Postgres 19, PowerSync, the API (including
 automatic migrations and `pg-boss` jobs), and the nginx-served web bundle
 (reverse-proxying `/api`, `/sync`, and `/powersync` on one origin):
 

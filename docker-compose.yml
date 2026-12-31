@@ -22,7 +22,9 @@ services:
     ports:
       - '${PRISMS_POSTGRES_PORT:-5432}:5432'
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # from 18 on the image keeps each major version in a folder of its own under here, and does
+      # not start on a volume an older one wrote (docs/SELF_HOSTING.md, "From Postgres 16 to 19")
+      - pgdata:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U prisms -d prisms']
