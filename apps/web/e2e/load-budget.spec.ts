@@ -17,6 +17,8 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
+
 /** The startup chunk, raw bytes. 722 KB at phase 4; 1.76 MB before it. */
 const STARTUP_CHUNK_BUDGET = 900_000;
 /**
@@ -88,13 +90,7 @@ test(`time budget: My Day shows data within ${RELOAD_TO_DATA_BUDGET_MS} ms of a 
     new MutationObserver(check).observe(document, { childList: true, subtree: true });
   });
 
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Budget User');
-  await page.getByTestId('email').fill(`e2e-budget-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'budget', { name: 'Budget User', email: `e2e-budget-${Date.now()}@prisms.test` });
 
   // A realistic small account: a vision → roadmap → project tree with 30 tasks.
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID() };

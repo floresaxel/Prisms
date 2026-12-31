@@ -14,6 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 /** HH:MM of an instant in New York, the zone the e2e browser + accounts are in. */
@@ -35,13 +36,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Log User');
-  await page.getByTestId('email').fill(`e2e-session-review-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'session-review', { name: 'Log User', email: `e2e-session-review-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 async function seedWorld(page: Page, titles: string[]): Promise<{ tasks: string[]; commands: ReturnType<typeof cmd>[] }> {

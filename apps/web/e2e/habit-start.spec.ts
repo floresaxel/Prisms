@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -18,15 +19,11 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00
 /** A fresh account with a vision, on the Habits page. */
 async function onHabits(page: Page, tag: string, more: (vision: string) => ReturnType<typeof cmd>[] = () => []): Promise<string> {
   const vision = randomUUID();
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Habit Start');
-  await page.getByTestId('email').fill(`e2e-hstart-${tag}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
-  const seed = await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands: [cmd('node.create', { id: vision, node_type: 'vision', title: 'Wellness', sort_order: 'a0' }), ...more(vision)] } });
-  expect(seed.ok()).toBeTruthy();
+  await registerFast(page, tag, {
+    name: 'Habit Start',
+    email: `e2e-hstart-${tag}-${Date.now()}@prisms.test`,
+    commands: [cmd('node.create', { id: vision, node_type: 'vision', title: 'Wellness', sort_order: 'a0' }), ...more(vision)],
+  });
   expect(((await seed.json()) as { results: { result: string }[] }).results.map((r) => r.result)).not.toContain('rejected');
   await goto(page, 'habits');
   return vision;

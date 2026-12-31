@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
+import { registerFast } from './util/auth';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -23,13 +24,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, tag: string): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('My Day User');
-  await page.getByTestId('email').fill(`e2e-myday-${tag}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'myday', { name: 'My Day User', email: `e2e-myday-${tag}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 test('My Day: newest first, project filter, and the collapsed Done-today section', async ({ page }) => {

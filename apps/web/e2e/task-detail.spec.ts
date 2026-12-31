@@ -13,6 +13,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
 import { openDetails } from './util/tasks';
+import { registerFast } from './util/auth';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -24,13 +25,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Detail User');
-  await page.getByTestId('email').fill(`e2e-task-detail-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'task-detail', { name: 'Detail User', email: `e2e-task-detail-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 test('rename a task in place, then edit every detail in its card — all of it survives a reload', async ({ page }) => {

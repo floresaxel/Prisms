@@ -20,11 +20,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint, typecheck, test (all packages — incl. mobile + desktop TS)
+      - name: Lint, typecheck, test (all packages — incl. mobile + desktop TS + core coverage gate)
         run: pnpm turbo lint typecheck test
-
-      - name: Core coverage gate (§16 floor — lines/functions/statements ≥ 90%)
-        run: pnpm --filter @prisms/core test:coverage
+        env:
+          CI_CORE_COVERAGE: '1'
 
       - name: Build web app (Vite bundle + PWA service worker)
         run: pnpm --filter @prisms/web build
@@ -82,6 +81,10 @@ jobs:
     # ubuntu26.04-x64") and the job dies before a single test runs. Move back to
     # ubuntu-latest once a Playwright upgrade supports 26.04.
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     # The web client's default powersyncUrl (:8080) matches compose's default
     # container mapping — no port remap needed (audit S1-F7/S9-F4).
     steps:
@@ -137,8 +140,8 @@ jobs:
         run: |
           npx --yes wait-on http://localhost:3001/health http://localhost:5173 --timeout 60000
 
-      - name: Run Playwright e2e
-        run: pnpm --filter @prisms/web e2e
+      - name: Run Playwright e2e (shard ${{ matrix.shard }})
+        run: pnpm --filter @prisms/web e2e -- --shard=${{ matrix.shard }}
         env:
           # m9/m10/s17 seed server-generated rows (suggestions, review items)
           # straight into postgres; their fallback is the local dev port 5434,
@@ -149,7 +152,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ strategy.job-index }}
           path: apps/web/test-results
           if-no-files-found: ignore
 

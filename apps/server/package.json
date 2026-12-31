@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:convergence": "vitest run test/convergence.integration.test.ts",
+    "test:perf": "vitest run test/perf.write-path.integration.test.ts",
     "dev": "tsx watch src/main.ts",
     "start": "node --import tsx src/main.ts"
   },

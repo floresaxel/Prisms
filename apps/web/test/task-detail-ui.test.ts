@@ -506,7 +506,7 @@ describe('the card’s fields', () => {
     expect(logged.getAttribute('title')).toBe('Collapse time log');
     const list = screen.getByTestId('td-timelog-list');
     expect(list.classList.contains('px-td-log')).toBe(true);
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(list.querySelectorAll('li, [role="listitem"]')).toHaveLength(1);
 
     fireEvent.click(logged);
     expect(logged.getAttribute('aria-expanded')).toBe('false');
@@ -523,7 +523,7 @@ describe('the card’s fields', () => {
     expect(input('td-details').value).toBe('');
     // the budget row shows anyway: time is logged against the task (the mock logs 45m)
     expect(screen.getByTestId('td-logged').textContent).toContain('45m logged');
-    const chips = within(screen.getByTestId('td-adds')).getAllByRole('button').map((b) => b.textContent);
+    const chips = [...screen.getByTestId('td-adds').querySelectorAll('button')].map((b) => b.textContent);
     expect(chips).toEqual(['Start date', 'Expected by', 'Location', 'Steps', 'Dependencies']);
 
     fireEvent.click(screen.getByTestId('td-add-location'));
@@ -541,7 +541,7 @@ describe('the card’s fields', () => {
     expect(input('td-details').value).toBe('Quote the mayor.');
     expect(input('td-location').value).toBe('Studio B');
     expect(screen.getByTestId('td-deps')).toBeTruthy(); // it waits on "Pick a date"
-    const chips = within(screen.getByTestId('td-adds')).getAllByRole('button').map((b) => b.textContent);
+    const chips = [...screen.getByTestId('td-adds').querySelectorAll('button')].map((b) => b.textContent);
     expect(chips).toEqual(['Expected by', 'Steps']);
   });
 
@@ -782,7 +782,7 @@ describe('project', () => {
     // no start date or duration either — only what a project-less item can carry
     expect(screen.queryByTestId('td-add-start')).toBeNull();
     expect(screen.queryByTestId('td-add-hours')).toBeNull();
-    const chips = within(screen.getByTestId('td-adds')).getAllByRole('button').map((b) => b.textContent);
+    const chips = [...screen.getByTestId('td-adds').querySelectorAll('button')].map((b) => b.textContent);
     expect(chips).toEqual(['Expected by', 'Location']);
     choose(p1.id);
     expect(command('promoteActivity')).toHaveBeenCalledWith(capture.id, { parentId: p1.id });

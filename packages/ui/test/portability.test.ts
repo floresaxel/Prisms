@@ -9,7 +9,7 @@ import {
   hlcCompareEncoded,
   type ExportManifest,
 } from '@prisms/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   createHlc,
@@ -45,36 +45,37 @@ const manifest: ExportManifest = {
 afterEach(() => __resetHlcFloorForTests());
 
 describe('export crypto (§13.1)', () => {
+  let sharedEnv: Awaited<ReturnType<typeof encryptExport>>;
+
+  beforeAll(async () => {
+    sharedEnv = await encryptExport('hello world', 'correct horse');
+  });
+
   it('encrypt → decrypt round-trips the plaintext', async () => {
-    const env = await encryptExport('hello world', 'correct horse');
-    expect(isEncryptedExport(env)).toBe(true);
-    expect(env.ciphertext).not.toContain('hello');
-    expect(await decryptExport(env, 'correct horse')).toBe('hello world');
+    expect(isEncryptedExport(sharedEnv)).toBe(true);
+    expect(sharedEnv.ciphertext).not.toContain('hello');
+    expect(await decryptExport(sharedEnv, 'correct horse')).toBe('hello world');
   });
 
   it('a wrong passphrase fails authentication (never returns garbage)', async () => {
-    const env = await encryptExport('secret', 'right');
-    await expect(decryptExport(env, 'wrong')).rejects.toThrow(/wrong passphrase|decryption failed/i);
+    await expect(decryptExport(sharedEnv, 'wrong')).rejects.toThrow(/wrong passphrase|decryption failed/i);
   });
 
   it('rejects an empty passphrase and a newer envelope version', async () => {
     await expect(encryptExport('x', '')).rejects.toThrow(/passphrase/i);
-    const env = await encryptExport('x', 'p');
-    await expect(decryptExport({ ...env, version: env.version + 1 }, 'p')).rejects.toThrow(/newer/i);
+    await expect(decryptExport({ ...sharedEnv, version: sharedEnv.version + 1 }, 'correct horse')).rejects.toThrow(/newer/i);
   });
 
-  it('new exports use the 600k OWASP SHA-256 iteration floor (S8-F3)', async () => {
-    const env = await encryptExport('x', 'p');
-    expect(env.iterations).toBe(600_000);
+  it('new exports use the 600k OWASP SHA-256 iteration floor (S8-F3)', () => {
+    expect(sharedEnv.iterations).toBe(600_000);
   });
 
   it('decrypt rejects an out-of-range iteration count (DoS guard, S8-F3)', async () => {
-    const env = await encryptExport('x', 'p');
-    await expect(decryptExport({ ...env, iterations: 1_000_000_000 }, 'p')).rejects.toThrow(/out of the accepted range/i);
-    await expect(decryptExport({ ...env, iterations: 0 }, 'p')).rejects.toThrow(/out of the accepted range/i);
+    await expect(decryptExport({ ...sharedEnv, iterations: 1_000_000_000 }, 'correct horse')).rejects.toThrow(/out of the accepted range/i);
+    await expect(decryptExport({ ...sharedEnv, iterations: 0 }, 'correct horse')).rejects.toThrow(/out of the accepted range/i);
     // a fresh envelope still round-trips (the self-described `iterations` is honored
     // within 1..10M, so old 210k files keep decrypting — backward compatible).
-    expect(await decryptExport(env, 'p')).toBe('x');
+    expect(await decryptExport(sharedEnv, 'correct horse')).toBe('hello world');
   });
 });
 

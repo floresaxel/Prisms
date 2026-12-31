@@ -32,6 +32,7 @@ import { strFromU8, unzipSync } from 'fflate';
 
 import { todayHead } from './util/agenda';
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 const TZ = 'America/New_York'; // a fresh account's default day-reset timezone
 /**
@@ -67,13 +68,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page, label: string): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('J6 User');
-  await page.getByTestId('email').fill(`e2e-${label}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'journal', { name: 'J6 User', email: `e2e-${label}-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** Replace the TipTap editor's whole content with `text` (insertText = atomic unicode). */

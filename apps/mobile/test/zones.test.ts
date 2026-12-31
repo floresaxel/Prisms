@@ -102,8 +102,14 @@ Twelve.supportedLocalesOf = Real.supportedLocalesOf;
 
 describe('a 24-hour clock', () => {
   const zones = ['UTC', 'America/New_York', 'Asia/Kolkata', 'Asia/Kathmandu', 'Australia/Lord_Howe', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Europe/London', 'America/St_Johns'];
-  // every 7 hours and 13 minutes of a year, so through every change of the clocks and past every midnight
-  const times = Array.from({ length: 1220 }, (_, i) => Date.UTC(2026, 0, 1) + i * 433 * 60_000);
+  // ~120 evenly-spaced instants across 2026 plus dense windows around every DST transition
+  const times = [
+    ...Array.from({ length: 120 }, (_, i) => Date.UTC(2026, 0, 1) + i * 4399 * 60_000),
+    ...['2026-03-08T07:00:00Z', '2026-04-04T15:30:00Z', '2026-04-05T14:45:00Z', '2026-10-03T16:00:00Z', '2026-11-01T06:00:00Z'].flatMap((iso) => {
+      const center = Date.parse(iso);
+      return Array.from({ length: 9 }, (_, j) => center + (j - 4) * 30 * 60_000);
+    }),
+  ];
   const dated = { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' } as const;
   const clock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
 

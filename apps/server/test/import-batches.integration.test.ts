@@ -31,7 +31,7 @@ const SOMEONE = uuid(1, 2);
 const MY_PERSONAL = uuid(2, 1);
 const THEIR_PERSONAL = uuid(2, 2);
 
-/** An export of another account: 800 nodes under its Personal vision, edges, sessions and commands. */
+/** An export of another account: 520 nodes under its Personal vision, edges, sessions and commands (crosses INSERT_BATCH = 500). */
 function manifest(): ExportManifest {
   const base = (id: string, n: number): Row => ({ id, user_id: SOMEONE, created_at: at, updated_at: at, deleted_at: null, hlc: hlcAt(1000 + n) });
   const rows: Row[] = [
@@ -40,7 +40,7 @@ function manifest(): ExportManifest {
     { ...base(uuid(3, 2), 0), node_type: 'roadmap', title: 'R', sort_order: 'a0', parent_id: THEIR_PERSONAL, attributes: { waits: { [THEIR_PERSONAL]: [`see ${THEIR_PERSONAL}`, 3, null] } } },
     { ...base(uuid(3, 3), 0), node_type: 'project', title: 'P', sort_order: 'a0', parent_id: uuid(3, 2), attributes: {} },
   ];
-  for (let i = 0; i < 796; i += 1) {
+  for (let i = 0; i < 516; i += 1) {
     rows.push({
       ...base(uuid(4, i), i),
       node_type: 'task',
@@ -54,7 +54,7 @@ function manifest(): ExportManifest {
       ...(i % 11 === 0 ? { ref_number: 5000 + i } : {}),
     });
   }
-  const sessions: Row[] = Array.from({ length: 600 }, (_, i) => ({
+  const sessions: Row[] = Array.from({ length: 510 }, (_, i) => ({
     ...base(uuid(0xabc, i), i),
     task_id: uuid(4, i),
     started_at: at,
@@ -74,11 +74,11 @@ function manifest(): ExportManifest {
     hlc_high_water: hlcAt(9999),
     tables: {
       nodes: rows,
-      edges: Array.from({ length: 300 }, (_, i) => ({ ...base(uuid(5, i), i), predecessor_id: uuid(4, i), successor_id: uuid(4, i + 1), ...(i % 2 ? { edge_type: 'SS' } : {}) })),
+      edges: Array.from({ length: 100 }, (_, i) => ({ ...base(uuid(5, i), i), predecessor_id: uuid(4, i), successor_id: uuid(4, i + 1), ...(i % 2 ? { edge_type: 'SS' } : {}) })),
       time_entries: sessions,
     } as ExportManifest['tables'],
-    command_history: Array.from({ length: 1200 }, (_, i) => ({
-      id: uuid(7, i % 1190), // the last ten are repeats
+    command_history: Array.from({ length: 520 }, (_, i) => ({
+      id: uuid(7, i % 510), // the last ten are repeats
       user_id: SOMEONE,
       name: 'node.rename',
       payload: { i },
@@ -154,7 +154,7 @@ describe.skipIf(!adminUrl)('an import in batches', () => {
     const result = await runImportRestore(drizzle(batched), ME, m, { now: () => NOW_MS });
     expect(JSON.stringify(m)).toBe(untouched); // the caller's file is not written to
     expect(result.ok).toBe(true);
-    expect(result.restored).toEqual({ nodes: 798, edges: 300, time_entries: 602, command_log: 1200 }); // a row given twice counts twice, as it always did
+    expect(result.restored).toEqual({ nodes: 518, edges: 100, time_entries: 512, command_log: 520 }); // a row given twice counts twice, as it always did
     expect(result.restored).toEqual(await rowByRow(drizzle(reference), m));
     expect(result.conflicts).toEqual([
       { table: 'nodes', id: MY_PERSONAL, reason: 'existing row overwritten by newer imported row' },

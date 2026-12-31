@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -33,13 +34,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Flow User');
-  await page.getByTestId('email').fill(`e2e-rmflow-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'roadmap-flow', { name: 'Flow User', email: `e2e-rmflow-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** Wait until every local write has gone up (the chip's attribute, not its lagging words). */

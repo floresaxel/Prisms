@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -43,13 +44,7 @@ test('the account follows the device’s timezone mid-session; logged time stays
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Zone User');
-  await page.getByTestId('email').fill(`e2e-tz-follow-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
+  await registerFast(page, 'tz-follow', { name: 'Zone User', email: `e2e-tz-follow-${Date.now()}@prisms.test` });
 
   const [v, r, p, task, entry] = Array.from({ length: 5 }, () => randomUUID());
   const startedAt = new Date(Date.now() - 90 * 60_000).toISOString(); // clocked in 90 minutes ago

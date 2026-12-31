@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { goto, type NavKey } from './util/nav';
+import { registerFast } from './util/auth';
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -28,13 +29,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('PWA User');
-  await page.getByTestId('email').fill(`e2e-pwa-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'pwa', { name: 'PWA User', email: `e2e-pwa-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** Every screen in the sidebar, by its nav key. */

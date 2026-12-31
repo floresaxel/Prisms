@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -40,13 +41,7 @@ const dateOf = (day: number): string => new Date(monday + day * 86_400_000).toIS
 
 async function openWeek(page: Page) {
   await page.clock.install({ time: new Date(at(2, '14:40')) });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Plan User');
-  await page.getByTestId('email').fill(`e2e-plans-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 60_000 });
+  await registerFast(page, 'plans', { name: 'Plan User', syncTimeoutMs: 60_000 });
 
   const tree = { v: randomUUID(), r: randomUUID(), p: randomUUID() };
   const make = (title: string, day: number, from: string, to: string) => ({ task: randomUUID(), block: randomUUID(), title, day, from, to });
@@ -140,7 +135,7 @@ test('agenda plans: step back, arrange a backup, use it, and find it again after
   expect(await placeOf(page, dentist)).toContain(dateOf(3));
 
   // 6. it is all still so after a reload, plan A there to come back to
-  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('sync-state')).toHaveText('synced', { timeout: 30_000 });
   await page.reload();
   await expect.poll(() => placeOf(page, t.price.block), { timeout: 30_000 }).toBe(arranged);
   await expect(page.getByTestId('agenda-plans')).toContainText('Plan B');
@@ -159,7 +154,7 @@ test('agenda plans: a word that starts with p still goes into the day’s note',
   await expect(page.getByTestId('plans-overview')).toHaveCount(0);
   // on its own, it is the shortcut
   await page.locator('h1', { hasText: 'Agenda' }).click();
-  await page.waitForTimeout(700);
+  await expect(page.locator('.px-journal')).not.toHaveClass(/px-journal--focused/);
   await page.keyboard.press('p');
   await expect(page.getByTestId('plans-overview')).toBeVisible();
   await expect(editor).toHaveText('plan the trip');

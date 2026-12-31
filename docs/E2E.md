@@ -201,9 +201,6 @@ which corrupts the zip in PowerShell).
 | Spec | Enable with | Purpose |
 |---|---|---|
 | `shots.spec.ts` | `$env:SHOT_CAPTURE = '1'` | Regenerate README screenshots |
-| `clocked-timeline.spec.ts` | `$env:CLOCKED_SHOTS = '<dir>'` | Extra screenshots |
-| `dashboard-logged-time.spec.ts` | `$env:LOGGED_SHOTS = '<dir>'` | Extra screenshots |
-| `capture-clock-in.spec.ts` | `$env:SHOT_DIR = '<dir>'` | Where its screenshot goes |
 
 ---
 
