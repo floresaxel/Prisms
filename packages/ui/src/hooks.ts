@@ -21,6 +21,8 @@ import {
   canonicalCompletion,
   canonicalPractice,
   canonicalQuota,
+  habitCreatedOn,
+  habitStartDate,
   type QuotaValue,
   periodStart,
   habitHistory,
@@ -89,6 +91,7 @@ import {
   type FactContext,
   type Habit,
   type Instant,
+  type HabitCompletion,
   type IsoDate,
   type JournalEntry,
   type LongSessionDetail,
@@ -1226,6 +1229,12 @@ export function useAgenda(now: Instant, horizonDays = 7): Agenda {
 }
 export interface HabitView {
   habit: Habit;
+  /** Its first day: nothing before it counts. */
+  startedOn: IsoDate;
+  /** The day it was made: its first day unless it was given another. */
+  madeOn: IsoDate;
+  /** Every day it is checked off for, oldest first (those before `startedOn` too: kept, not counted). */
+  checkedDays: IsoDate[];
   streak: StreakValue;
   /** Practice hours + level (skills); zero for plain habits. */
   practice: PracticeValue;
@@ -1278,6 +1287,9 @@ export function useHabits(now: Instant): HabitView[] {
 const habitOf = perRow(toHabit);
 const completionOf = perRow(toHabitCompletion);
 const byHabitTitle = (a: { habit: Habit }, b: { habit: Habit }): number => cmpText(a.habit.title, b.habit.title);
+/** Checked off in the period `today` is in, on a day that counts. */
+const checkedIn = (habit: Habit, own: readonly HabitCompletion[], start: IsoDate, today: IsoDate): boolean =>
+  own.some((c) => c.occurrence_date >= start && periodStart(c.occurrence_date, habit.streak_mode) === periodStart(today, habit.streak_mode));
 /** The live nodes as a list, which the habit selectors take. */
 const nodeListOf = sharedMemo((ctx: FactContext): Node[] => [...ctx.tree.byId.values()]);
 
@@ -1337,8 +1349,13 @@ const habitsOf = sharedMemo(
       const target = habit.daily_target_minutes;
       const q = canonicalQuota(habit, nodes, entries, settings, now);
       const quotaNode = q && habit.quota_node_id ? ctx.tree.byId.get(habit.quota_node_id) : undefined;
+      const startedOn = habitStartDate(habit, settings);
+      const own = completions.filter((c) => c.habit_id === habit.id && c.deleted_at === null);
       views.push({
         habit,
+        startedOn,
+        madeOn: habitCreatedOn(habit, settings),
+        checkedDays: [...new Set(own.map((c) => c.occurrence_date))].sort(),
         streak: q ? q.streak : streak,
         practice,
         todayMinutes,
@@ -1346,9 +1363,7 @@ const habitsOf = sharedMemo(
         ringFill: q ? q.fill : target && target > 0 ? Math.min(1, todayMinutes / target) : null,
         doneToday: q ? q.met : completions.some((c) => c.habit_id === habit.id && c.occurrence_date === today),
         quota: q ? { ...q, nodeTitle: quotaNode?.title ?? 'Deleted', nodeType: quotaNode?.node_type ?? null } : null,
-        checkedThisPeriod: completions.some(
-          (c) => c.habit_id === habit.id && periodStart(c.occurrence_date, habit.streak_mode) === periodStart(today, habit.streak_mode),
-        ),
+        checkedThisPeriod: checkedIn(habit, own, startedOn, today),
         timeGoalMet: q ? q.met : target !== null && target > 0 && todayMinutes >= target,
         tagConfirmation: tc,
         serverComputedAt: serverAt.get(habit.id) ?? null,
@@ -1388,7 +1403,7 @@ export function timeGoalsOf(ctx: FactContext, habitRows: readonly Row[], complet
       met: q
         ? q.met
         : target !== null && target > 0 && habitTodayMinutes(entries, habitTaskIds(habit, nodes), today, settings.day_reset_hour, settings.timezone, now) >= target,
-      checkedThisPeriod: own.some((c) => periodStart(c.occurrence_date, habit.streak_mode) === periodStart(today, habit.streak_mode)),
+      checkedThisPeriod: checkedIn(habit, own, habitStartDate(habit, settings), today),
       doneToday: q ? q.met : own.some((c) => c.occurrence_date === today),
     });
   }

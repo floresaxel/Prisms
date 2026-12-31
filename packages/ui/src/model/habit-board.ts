@@ -233,6 +233,12 @@ export function periodTargetDay(m: PeriodMark, today: IsoDate): IsoDate {
   return m.current ? today : m.end;
 }
 
+/**
+ * The check-offs that moving a habit's first day from `from` to a later `to` leaves
+ * behind: they are kept, but count nowhere until the day is moved back.
+ */
+export const leftBehind = (checkedDays: readonly IsoDate[], from: IsoDate, to: IsoDate): IsoDate[] => checkedDays.filter((d) => d >= from && d < to);
+
 export type AttentionFix =
   | { kind: 'quota'; minutes: number }
   | { kind: 'target'; minutes: number }

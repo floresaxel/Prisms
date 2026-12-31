@@ -299,6 +299,7 @@ export const toHabit = (r: Row): Habit => ({
   level_thresholds_hours: json(r['level_thresholds_hours'], []),
   quota_node_id: str(r['quota_node_id']),
   quota_minutes: r['quota_minutes'] == null ? null : Number(r['quota_minutes']),
+  starts_on: str(r['starts_on']),
   created_at: String(r['created_at'] ?? ''),
   updated_at: String(r['updated_at'] ?? ''),
   deleted_at: str(r['deleted_at']),

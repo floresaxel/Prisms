@@ -43,7 +43,7 @@ export interface HabitHistoryInputs {
 
 export interface HabitDay {
   date: IsoDate;
-  /** The habit existed that day (created on or before it). */
+  /** The habit existed that day (it began on or before it). */
   active: boolean;
   minutes: number;
   done: boolean;

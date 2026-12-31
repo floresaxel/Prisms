@@ -1,9 +1,62 @@
 /**
  * The small controls the habit composer and the habit sheet share: a segmented
- * choice, a − / value / + stepper you can also type into, a pressable chip, and
- * a labelled row.
+ * choice, a − / value / + stepper you can also type into, a pressable chip, the
+ * day a habit began, and a labelled row.
  */
 import { useEffect, useState, type ReactNode } from 'react';
+
+import { HABIT_STARTS_MIN, type IsoDate } from '@prisms/core';
+import { Ic } from '@prisms/ui';
+
+import { dateText } from '../date-text';
+
+/** "Today", "Mon, 1 Dec", with the year when it is not this one. */
+export function startText(day: IsoDate, today: IsoDate): string {
+  if (day === today) return 'Today';
+  const year = day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' as const };
+  return dateText(new Date(`${day}T12:00:00Z`), undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC', ...year });
+}
+
+/**
+ * The day a habit began: today, or earlier when it was kept before it was added here.
+ * A whole day up to today is taken as it is picked or typed; anything else snaps back
+ * when the field is left.
+ */
+export function StartDay({ value, today, onChange, testId }: { value: IsoDate; today: IsoDate; onChange: (day: IsoDate) => void; testId: string }) {
+  const [draft, setDraft] = useState<string>(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <span className="px-hb-day">
+      <Ic name="cal" />
+      <span className="px-hb-day-txt" aria-hidden="true">{startText(value, today)}</span>
+      <input
+        type="date"
+        className="px-hb-day-in"
+        aria-label="The day it started"
+        data-testid={testId}
+        min={HABIT_STARTS_MIN}
+        max={today}
+        value={draft}
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker?.();
+          } catch {
+            // no picker here (an older browser, or a click a script made): a date can still be typed
+          }
+        }}
+        onChange={(e) => {
+          const day = e.target.value;
+          setDraft(day);
+          if (day !== value && day >= HABIT_STARTS_MIN && day <= today) onChange(day);
+        }}
+        onBlur={() => setDraft(value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+    </span>
+  );
+}
 
 export function Seg<T extends string>({ value, options, onChange, label, testId }: {
   value: T;
