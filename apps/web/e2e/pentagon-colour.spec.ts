@@ -51,7 +51,7 @@ test('the task card’s and the roadmap’s project pentagons wear their vision�
   const style = (loc: ReturnType<Page['locator']>, prop: 'backgroundColor' | 'stroke' | 'fill') => loc.evaluate((el, p) => getComputedStyle(el)[p as 'stroke'], prop);
 
   // ── the task details card: the breadcrumb's project pentagon ──
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const row = page.getByTestId(`task-row-${ids.t}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await openDetails(row);

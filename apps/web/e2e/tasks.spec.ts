@@ -63,7 +63,7 @@ test('an Inbox capture completes from the Inbox — as an unfocused task, or add
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   for (const t of ['Water the plants', 'Draft the launch email', 'Book the venue']) {
     await page.getByTestId('activity-title').fill(t);
     await page.getByTestId('activity-add').click();
@@ -265,7 +265,7 @@ test('every project picker can mint a project on the spot, and selects it', asyn
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const pick = page.getByTestId('capture-project');
 
   // the capture bar: "+ New project" is offered even with no project yet; the new
@@ -309,7 +309,7 @@ test('every project picker can mint a project on the spot, and selects it', asyn
 
 test('a task with details shows a notebook icon right after its title, in every list', async ({ page }) => {
   await register(page, 'notebook');
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await page.getByTestId('activity-title').fill('Plan the offsite');
   await page.getByTestId('activity-add').click();
   const row = page.getByTestId('inbox').locator('li', { hasText: 'Plan the offsite' });
@@ -387,7 +387,7 @@ test('capture → promote lands the task under its project group; the Inbox grou
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await page.getByTestId('activity-title').fill('Sharpen the gouges');
   await page.getByTestId('activity-add').click();
   const inboxRow = page.getByTestId('inbox').locator('li', { hasText: 'Sharpen the gouges' });
@@ -613,7 +613,7 @@ test('a project heading folds its tasks away, and the fold survives a reload', a
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const launch = page.getByTestId(`project-toggle-${ids.p1}`);
   await expect(page.getByTestId(`task-row-${ids.a}`)).toBeVisible({ timeout: 30_000 });
   await expect(launch).toHaveAttribute('aria-expanded', 'true'); // open by default
@@ -628,7 +628,7 @@ test('a project heading folds its tasks away, and the fold survives a reload', a
 
   // a reload keeps it folded
   await page.reload();
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await expect(page.getByTestId(`task-row-${ids.b}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId(`project-toggle-${ids.p1}`)).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId(`task-row-${ids.a}`)).toBeHidden();
@@ -664,7 +664,7 @@ test('an Unassigned task: picking a project assigns it at once', async ({ page }
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const row = page.getByTestId('inbox').locator('li', { hasText: 'Call the plumber' });
   await expect(row).toBeVisible({ timeout: 30_000 });
   const picker = row.getByTestId(/^promote-target-/);
@@ -769,7 +769,7 @@ test('every list on Tasks shows an open item’s due date, in red once it is pas
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const past = /px-due--past/;
   const due = (row: ReturnType<Page['locator']>) => row.getByTestId('due-date');
   const inList = (testId: string, title: string) => page.getByTestId(testId).locator('li', { hasText: title });
@@ -812,7 +812,7 @@ test('a task pinned on Tasks leads its group, through a reload', async ({ page }
     },
   });
   expect(seed.ok()).toBeTruthy();
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const titles = page.getByTestId(`project-group-${ids.p}`).locator('li:not(.px-row-ghost) .px-tl-name');
   await expect(titles).toHaveText(['Due first', 'No date'], { timeout: 30_000 });
   await page.getByTestId(`task-row-${ids.b}`).hover();
@@ -820,6 +820,6 @@ test('a task pinned on Tasks leads its group, through a reload', async ({ page }
   await expect(titles).toHaveText(['No date', 'Due first']);
   await expect(page.getByTestId('sync-state')).toHaveAttribute('data-sync', 'synced', { timeout: 30_000 });
   await page.reload();
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await expect(titles).toHaveText(['No date', 'Due first'], { timeout: 30_000 });
 });

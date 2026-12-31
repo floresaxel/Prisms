@@ -87,7 +87,7 @@ test('a list opened from a row that is still opening stays open', async ({ page 
   await page.getByTestId('submit').click();
   await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   await page.getByTestId('activity-title').fill('First capture');
   await page.getByTestId('activity-add').click();
   await expect(page.getByTestId('inbox')).toContainText('First capture');

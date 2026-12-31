@@ -11,6 +11,7 @@ export type NavKey =
   // sidebar items
   | 'myday'
   | 'tasks'
+  | 'byproject' // Tasks › Project: full lines (the pin, the project picker, the details icon), names that fold
   | 'review'
   | 'agenda'
   | 'habits'
@@ -81,6 +82,11 @@ export async function goto(page: Page, key: NavKey): Promise<void> {
   if (AUTOMATION_TABS.has(key)) {
     await openScreen(page, 'automations');
     await page.getByTestId(`tab-${key}`).click();
+    return;
+  }
+  if (key === 'byproject') {
+    await openScreen(page, 'tasks');
+    await page.getByTestId('tasks-tab-byproject').click();
     return;
   }
   await openScreen(page, key);
