@@ -332,16 +332,9 @@ test('a long project shows its first few; a row drags onto another project; a ca
   await expect(page.getByTestId('activity-title')).toBeFocused();
 });
 
-test('late tasks alone, one project alone, and Undo after a check-off', async ({ page }) => {
+test('one project alone, and Undo after a check-off', async ({ page }) => {
   const id = await setUp(page);
   const rows = page.getByTestId('tasks-panel').locator('li.px-tl-row:not(.px-row-ghost)');
-  const late = page.getByTestId('tasks-late');
-  await expect(late).toHaveText('1 late');
-  await late.click();
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('Call the plumber');
-  await late.click();
-
   await page.getByTestId('byproject-filter-btn').click();
   await page.getByTestId(`byproject-filter-proj-${id.p2}`).click();
   await page.keyboard.press('Escape');
@@ -387,10 +380,10 @@ test('Tasks opens on All, which fits every task in the window; its lights dim an
   const before = await places();
   await page.getByTestId('once-light-late').click();
   await expect(sheet.locator('li.px-tl-row:not(.px-ao-dim)')).toHaveCount(1);
-  await expect(page.getByTestId('tasks-late')).toHaveAttribute('aria-pressed', 'true'); // one switch with the top bar's
+  await expect(page.getByTestId('once-light-late')).toHaveAttribute('aria-pressed', 'true');
   await settled(page);
   expect(await places()).toEqual(before);
-  await page.getByTestId('tasks-late').click();
+  await page.getByTestId('once-light-late').click(); // pressed again, it goes out
   await expect(sheet.locator('.px-ao-dim')).toHaveCount(0);
 
   // a task opens in place, and drags onto another project
@@ -432,4 +425,60 @@ test('Tasks opens on All, which fits every task in the window; its lights dim an
   await expect(page.getByTestId('once-only')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId(`task-row-${id.loose}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('once-done')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('By recency: every task without its project, the last one edited, clocked or added first', async ({ page }) => {
+  const id = await setUp(page, 'once');
+  const pick = async (what: string) => {
+    await page.getByTestId('byproject-filter-btn').click();
+    await page.getByTestId(`byproject-filter-${what}`).click();
+    await expect(page.getByTestId('byproject-filter-menu')).toHaveCount(0);
+  };
+  // side by side in the menu
+  await page.getByTestId('byproject-filter-btn').click();
+  const all = (await page.getByTestId('byproject-filter-all').boundingBox())!;
+  const recent = (await page.getByTestId('byproject-filter-recent').boundingBox())!;
+  expect(recent.x).toBeGreaterThanOrEqual(all.x + all.width);
+  expect(Math.abs(recent.y - all.y)).toBeLessThan(1);
+  await page.getByTestId('byproject-filter-recent').click();
+
+  const rows = page.getByTestId('tasks-once').locator('li.px-tl-row:not(.px-row-ghost)');
+  const first = rows.first();
+  await expect(page.getByTestId('byproject-filter-btn')).toHaveText('By recency');
+  await expect(rows).toHaveCount(11);
+  await expect(page.locator('[data-testid^="project-group-"], .px-ao-h')).toHaveCount(0);
+
+  // edited: it keeps its place while it is open, then goes to the top
+  const row = page.getByTestId(`task-row-${id.many[2]}`);
+  await page.getByTestId(`title-${id.many[2]}`).click();
+  await page.getByTestId(`task-estimate-${id.many[2]}`).click();
+  await page.getByTestId('task-duration-pop').getByRole('button', { name: '1h 30m' }).click();
+  await expect(page.getByTestId(`task-estimate-${id.many[2]}`)).toContainText('1h 30m');
+  await expect(page.getByTestId(`task-open-${id.many[2]}`)).toBeVisible();
+  await row.locator('.px-tl-end-w').click();
+  await expect(first).toContainText('Cupboard 3');
+
+  // clocked, long after it was added
+  const entry = randomUUID();
+  const soon = new Date(Date.now() + 5_000).toISOString();
+  expect((await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands: [cmd('timer.clock_in', { entry_id: entry, task_id: id.other, started_at: soon })] } })).ok()).toBeTruthy();
+  await expect(first).toContainText('Cut back the roses');
+
+  // the same order on Project, without the projects; any choice of projects brings them back
+  await page.getByTestId('tasks-tab-byproject').click();
+  await expect(page.getByTestId('tasks-recent').locator('li.px-tl-row')).toHaveCount(11);
+  await expect(page.getByTestId('tasks-recent').locator('li.px-tl-row').first()).toContainText('Cut back the roses');
+  await pick('all');
+  await expect(page.getByTestId(`project-group-${id.p1}`)).toBeVisible();
+  await expect(page.getByTestId('tasks-recent')).toHaveCount(0);
+
+  // added: on top
+  await page.getByTestId('tasks-tab-once').click();
+  await pick('recent');
+  await page.waitForTimeout(5_000); // past the clock-in, which was set a little ahead
+  await page.getByTestId('activity-title').fill('Buy a new tap');
+  await page.getByTestId('activity-title').press('Enter');
+  await expect(first).toContainText('Buy a new tap');
+  await page.getByTestId('byproject-filter-clear').click();
+  await expect(page.getByTestId(`project-group-${id.p2}`)).toBeVisible();
 });
