@@ -10,6 +10,7 @@ import { ancestorsOf, incomingEdges, isPersonalVision, MAX_TITLE_LENGTH, outgoin
 import { useAgenda, useBlockedTasks, useTaskProgress, useTaskSteps, visionColorOf, visionHex } from '@prisms/ui';
 import { useClockFormatPref } from '@prisms/ui/model/clock-format';
 import { dayText } from '@prisms/ui/model/day-text';
+import { isFocus, nextBlockOf } from '@prisms/ui/model/focus-session';
 import { hm } from '@prisms/ui/model/habit-board';
 import { isUniversallyPinned, withUniversalPin } from '@prisms/ui/model/myday-lists';
 import { projectVisionHex } from '@prisms/ui/model/project-mark';
@@ -21,6 +22,7 @@ import { go } from '../nav';
 import { C, F, GUTTER } from '../theme';
 import { TickBox } from '../timers/sheets';
 import { useTimers } from '../timers/timers';
+import { openBlock } from '../today/block';
 import { openSchedule } from '../today/schedule';
 import { dateOf, shortClock } from '../today/time';
 import { Btn, IconBtn, Press } from '../ui/controls';
@@ -74,11 +76,14 @@ function TaskBody({ id }: { id: string }) {
   }, [gone, close]);
 
   const next = useMemo(
-    () => agenda.blocks.filter((b) => b.taskId === id && b.status === 'committed' && !b.superseded && b.endsAt > now).sort((a, b) => a.startsAt - b.startsAt)[0],
+    () => nextBlockOf(agenda.blocks, id, now),
     [agenda.blocks, id, now],
   );
   if (!task) return <View style={s.gone} />;
 
+  /** Its time is a focus session's: that is opened, not moved for one task. */
+  const pooled = next !== undefined && isFocus(next);
+  const plan = () => (pooled ? openBlock(next.id) : openSchedule({ task, block: next }));
   const isTask = task.node_type === 'task';
   const isHabit = task.habit_id !== null;
   const done = task.completed_at !== null;
@@ -112,7 +117,7 @@ function TaskBody({ id }: { id: string }) {
   const more = () => {
     const options: Choice<string>[] = [
       { value: 'pin', label: pinned ? 'Unpin' : 'Pin to the top of every list', icon: 'pinned' },
-      ...(isTask && !done ? [{ value: 'schedule', label: next ? 'Move it on the agenda' : 'Put it on the agenda', icon: 'cal' as IconName }] : []),
+      ...(isTask && !done ? [{ value: 'schedule', label: pooled ? 'Open its focus time' : next ? 'Move it on the agenda' : 'Put it on the agenda', icon: 'cal' as IconName }] : []),
       ...(isTask && task.start_date === null ? [{ value: 'start', label: 'Give it a start date', icon: 'play' as IconName }] : []),
       ...(place === '' ? [{ value: 'place', label: 'Add a place', icon: 'pin' as IconName }] : []),
       ...(isTask && !isHabit ? [{ value: 'template', label: tr('Save as a template'), icon: 'note' as IconName }] : []),
@@ -127,7 +132,7 @@ function TaskBody({ id }: { id: string }) {
           case 'pin':
             return void attempt(() => commands.setNodeAttributes(id, withUniversalPin(tree.byId.get(id) ?? task, !pinned)));
           case 'schedule':
-            return openSchedule({ task, block: next });
+            return plan();
           case 'start':
             return pickDate('startDate', 'Start', task.start_date);
           case 'place':
@@ -236,8 +241,8 @@ function TaskBody({ id }: { id: string }) {
             </Fact>
           )}
           {!done && (
-            <Fact label="Planned" onPress={() => openSchedule({ task, block: next })} testID="task-planned">
-              <Value text={next ? `${dayWord(dateOf(next.startsAt, tz), dateOf(now, tz))}, ${next.allDay ? 'all day' : shortClock(next.startsAt, tz, format)}` : 'Give it an hour'} dim={!next} />
+            <Fact label="Planned" onPress={plan} testID="task-planned">
+              <Value text={next ? `${dayWord(dateOf(next.startsAt, tz), dateOf(now, tz))}, ${next.allDay ? 'all day' : shortClock(next.startsAt, tz, format)}` : 'Give it an hour'} sub={pooled ? next.title : null} dim={!next} />
             </Fact>
           )}
           {place !== '' && (

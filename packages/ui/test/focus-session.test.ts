@@ -1,8 +1,9 @@
 /** Focus time's rules for a screen (model/focus-session.ts), and its row read back from the store. */
 import { describe, expect, it } from 'vitest';
 
-import type { AgendaTask, FocusTask } from '../src/index';
-import { focusCount, focusMinutes, focusOptions, MAX_FOCUS_TASKS, runsIn, tasksOf, withFocusTask, withoutFocusTask } from '../src/model/focus-session';
+import type { AgendaBlock, AgendaTask, FocusTask } from '../src/index';
+import { blockAgain } from '../src/model/block-again';
+import { fitLength, focusCount, focusMinutes, focusOptions, MAX_FOCUS_TASKS, nextBlockOf, poolLines, runsIn, stillFor, tasksOf, withFocusTask, withoutFocusTask } from '../src/model/focus-session';
 import { toScheduleBlock } from '../src/powersync/rows';
 
 const task = (id: string, minutes: number, over: Partial<AgendaTask> = {}): AgendaTask => ({
@@ -52,6 +53,34 @@ describe('the pool', () => {
     expect(runsIn(session, new Set(['t1']))).toBe(true);
     expect(runsIn(session, new Set(['t9']))).toBe(false);
     expect(runsIn({ taskId: 't9' }, new Set(['t9']))).toBe(true);
+  });
+});
+
+describe('a session among the blocks', () => {
+  const block = (id: string, startsAt: number, over: object = {}) => ({ id, taskId: null, blockKind: 'timeblock', title: 'Focus time', note: '', blocksOthers: false, plannedMinutes: null, allDay: false, startsAt, endsAt: startsAt + 10, status: 'committed', anchored: false, superseded: false, ...over }) as unknown as AgendaBlock;
+  it('is the next block of each task in it', () => {
+    const blocks = [block('own', 50, { taskId: 't1', blockKind: 'task' }), block('focus', 20, { focusTasks: pooled(false, false) }), block('gone', 0, { focusTasks: pooled(false, false) })];
+    expect(nextBlockOf(blocks, 't1', 15)?.id).toBe('focus');
+    expect(nextBlockOf(blocks, 't1', 40)?.id).toBe('own');
+    expect(nextBlockOf(blocks, 't0', 40)).toBeUndefined();
+  });
+  it('is still for what is left in it', () => {
+    expect(stillFor({ taskId: null, focusTasks: pooled(true, false) })).toEqual(['t1']);
+    expect(stillFor({ taskId: null, focusTasks: pooled(true) })).toEqual([]);
+    expect(stillFor({ taskId: 'x' })).toEqual(['x']);
+    expect(stillFor({ taskId: null })).toEqual([]);
+  });
+  it('made again, has its tasks', () => {
+    expect(blockAgain(block('f', 0, { focusTasks: pooled(true, false) }))).toMatchObject({ title: 'Focus time', blockKind: 'timeblock', focusTasks: ['t0', 't1'] });
+    expect(blockAgain(block('e', 0))).not.toHaveProperty('focusTasks');
+  });
+  it('can be as long as its tasks, on the quarter hour', () => {
+    const all = [task('a', 40), task('b', 30), task('c', 30, { estimated: false })];
+    expect(fitLength(all, ['a', 'b', 'c'])).toBe(75);
+    expect(fitLength(all, ['c'])).toBeNull();
+  });
+  it('lists what there is room for', () => {
+    expect([poolLines(0, 3), poolLines(1, 3), poolLines(2, 3), poolLines(3, 3)]).toEqual([{ shown: 0, more: 0 }, { shown: 0, more: 3 }, { shown: 1, more: 2 }, { shown: 3, more: 0 }]);
   });
 });
 

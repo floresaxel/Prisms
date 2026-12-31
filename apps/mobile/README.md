@@ -78,7 +78,7 @@ computer's address there in *Settings → Your computer*.
 |---|---|
 | **Plan** | Visions, their roadmaps as a path from top to bottom (milestones, projects, outcomes, decisions), a project's tasks and hours, templates |
 | **Tasks** | By project, status and date, the closed ones, and search as its own mode |
-| **Today** | My Day (now, habits, what is due) and the Agenda: tap an hour to plan it, drag and stretch what is there |
+| **Today** | My Day (now, habits, what is due) and the Agenda: tap an hour to plan it, give up to five tasks one session of focus time, drag and stretch what is there |
 | **Habits** | Check-offs, time goals and skills, streaks, the consistency map |
 | **Journal** | A note a day with what the day held, tags, lock |
 

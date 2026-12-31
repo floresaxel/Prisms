@@ -11,6 +11,7 @@
  *    so days are dropped rather than squeezed — that is what keeps the page from
  *    ever scrolling sideways.
  */
+import { poolLines } from './focus-session';
 
 /** Narrower than this and the day rail moves BELOW the calendar. */
 export const STACK_W = 900;
@@ -159,6 +160,5 @@ export function itemTextFit(height: number, lines: number, actions: boolean): It
  */
 export function focusLines(height: number, count: number): { shown: number; more: number } {
   const room = Math.floor((height - ITEM_CHROME_PX - 2 * ITEM_LINE_PX - ITEM_GAP_PX) / (ITEM_LINE_PX + ITEM_GAP_PX));
-  if (room <= 0 || count <= 0) return { shown: 0, more: 0 };
-  return count <= room ? { shown: count, more: 0 } : { shown: room - 1, more: count - room + 1 };
+  return poolLines(room, count);
 }

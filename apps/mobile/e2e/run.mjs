@@ -144,6 +144,43 @@ const steps = {
     same('its length', (Date.parse(block.ends_at) - Date.parse(block.starts_at)) / 60_000, 45);
   },
 
+  /** One session for two tasks: planned here, kept there, one of them finished from it, and taken off and put back whole. */
+  async focus() {
+    const outline = await web.task(plan.project, 'Plan the first trip', { estimate_minutes: 45 });
+    const chart = await web.task(plan.project, 'Read the chart', { estimate_minutes: 30 });
+    await tap('#tab-today');
+    await tap('#page-agenda');
+    await tap('#agenda-focus');
+    await see('#focus-sheet');
+    for (const id of [outline, chart]) {
+      await scrollTo(`#focus-pick-${id}`);
+      await tap(`#focus-pick-${id}`);
+    }
+    await see('2 of 5');
+    await tap('#focus-fit');
+    await tap('#focus-place');
+    const live = (t) => t.schedule_blocks.find((b) => b.focus_tasks && !b.deleted_at);
+    const block = await web.has('the session', live);
+    same('its tasks', block.focus_tasks, [outline, chart]);
+    same('its length', (Date.parse(block.ends_at) - Date.parse(block.starts_at)) / 60_000, 75);
+    await clear();
+    await openTask('Read the chart');
+    await scrollTo('#task-planned');
+    await see('Focus time');
+    // its time is the session's: that opens, with its tasks
+    await tap('#task-planned');
+    await see('#block-sheet');
+    await tap(`#check-${chart}`);
+    await web.has('the finished task', (t) => t.nodes.find((n) => n.id === chart)?.completed_at);
+    await tap(`#focus-remove-${chart}`);
+    await web.has('the session without it', (t) => live(t)?.focus_tasks.length === 1);
+    await tap('#block-more');
+    await tap('=Delete it');
+    await web.has('the session gone', (t) => !live(t));
+    await tap('=Undo');
+    same('its tasks, put back', (await web.has('the session again', live)).focus_tasks, [outline]);
+  },
+
   async habit() {
     await tap('#tab-habits');
     await tap('#habit-new');
@@ -283,6 +320,7 @@ const SAYS = {
   finish: 'finishes a task',
   timer: 'keeps a timer through a restart, and reviews it',
   agenda: 'gives a task an hour',
+  focus: 'gives several tasks one session, and works through it',
   habit: 'makes a habit and checks it off',
   journal: 'writes in the journal',
   offline: 'works offline, through a restart, and catches up both ways',
