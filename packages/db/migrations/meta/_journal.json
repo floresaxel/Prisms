@@ -267,6 +267,13 @@
       "when": 1798250000000,
       "tag": "0038_habit_starts_on",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0039_mcp_tokens",
+      "breakpoints": true
     }
   ]
 }

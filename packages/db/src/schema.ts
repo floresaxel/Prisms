@@ -910,6 +910,32 @@ export const push_subscriptions = pgTable(
   ],
 );
 
+// --- MCP CONNECTIONS (server-internal; never synced) ----------------------------------
+// The access tokens an AI assistant signs in to /api/mcp with (migration 0039). Only
+// the SHA-256 of a token is kept: the token itself is shown once, when it is made.
+// Outside the PowerSync publication (0009 names its tables), so it reaches no device.
+export const mcp_tokens = pgTable(
+  'mcp_tokens',
+  {
+    id: uuid('id').primaryKey(),
+    user_id: uuid('user_id').notNull(),
+    // what the user called it ("Claude Code on my laptop")
+    name: text('name').notNull(),
+    token_hash: text('token_hash').notNull(),
+    // the token's last four characters, to tell two apart
+    hint: text('hint').notNull(),
+    // 'read' sees everything and changes nothing; 'write' does both
+    access: text('access').$type<'read' | 'write'>().notNull(),
+    created_at: timestamptz('created_at').notNull().defaultNow(),
+    last_used_at: timestamptz('last_used_at'),
+    revoked_at: timestamptz('revoked_at'),
+  },
+  (t) => [
+    check('mcp_tokens_access_check', sql`${t.access} IN ('read','write')`),
+    uniqueIndex('mcp_tokens_hash_uq').on(t.token_hash),
+    index('mcp_tokens_user').on(t.user_id),
+  ],
+);
 /**
  * A saved plan for the Agenda (migration 0033): another arrangement of a week's
  * tasks, or of one day's. `slots` holds each task's time in it, `dates` the days it

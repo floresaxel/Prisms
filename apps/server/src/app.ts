@@ -4,6 +4,8 @@
  * - *    /api/auth/*             Better Auth (email+password sessions)
  * - GET  /api/powersync/token    short-lived HS256 JWT for PowerSync
  * - POST /sync/upload            command dispatcher (settings.update, s10)
+ * - *    /api/mcp                Model Context Protocol, for AI assistants (bearer token)
+ * - *    /api/mcp/tokens         the user's MCP tokens (session)
  *
  * Returned as a factory so tests run the app in-process via app.request()
  * against a throwaway database.
@@ -22,6 +24,8 @@ import { systemClock } from './jobs/clock';
 import { runImportRestore } from './jobs/import-restore';
 import { runImportValidate } from './jobs/import-validate';
 import { runJournalExport } from './jobs/journal-export';
+import { createMcp } from './mcp/server';
+import { createToken, createTokenSchema, listTokens, MAX_MCP_TOKENS, revokeToken, verifyBearer } from './mcp/tokens';
 import { createPgClient } from './pg-client';
 import { createRateLimiter } from './rate-limit';
 import { requestLog } from './request-log';
@@ -254,10 +258,57 @@ export function createApp(options: AppOptions): PrismsServer {
     return c.json(result, result.ok ? 200 : 400);
   });
 
+  // --- MCP: Prisms for AI assistants (src/mcp) ----------------------------------------
+  // A token opens one account and says whether it may change anything. It only ever
+  // comes in the Authorization header, never a cookie, so a web page cannot use the
+  // user's session to reach this; and making or revoking one takes the session, so a
+  // token cannot make another.
+  app.get('/api/mcp/tokens', requireSession, async (c) => c.json({ tokens: await listTokens(db, c.get('userId')) }));
+  app.post('/api/mcp/tokens', requireSession, async (c) => {
+    const limited = rateGate(c, `${c.get('userId')}:mcp-token`);
+    if (limited) return limited;
+    const parsed = createTokenSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
+    const made = await createToken(db, c.get('userId'), parsed.data);
+    if (!made) return c.json({ error: 'E_LIMIT', message: `an account holds at most ${MAX_MCP_TOKENS} connections` }, 409);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ token: made.token, connection: made.view }, 201);
+  });
+  app.delete('/api/mcp/tokens/:id', requireSession, async (c) => {
+    const id = c.req.param('id');
+    const gone = /^[0-9a-f-]{36}$/i.test(id) && (await revokeToken(db, c.get('userId'), id));
+    return gone ? c.json({ ok: true }) : c.json({ error: 'E_NOT_FOUND', message: 'no such connection' }, 404);
+  });
+
+  const mcp = createMcp({
+    db,
+    // its own limiter: an assistant making many changes never holds up the user's own
+    dispatcher: createDispatcher(db, createRateLimiter(options.rateLimit), { enqueueBackstop: options.enqueueBackstop, quietRejections: true }),
+    onError: (tool, error) => {
+      console.error(JSON.stringify({ msg: 'mcp tool failed', tool, error: error instanceof Error ? error.message : String(error) }));
+    },
+  });
+  // every call reads the account whole, so the ceiling is on calls as well as changes
+  const mcpLimiter = createRateLimiter({ limit: 240, windowMs: 60_000 });
+  app.all('/api/mcp', async (c) => {
+    const principal = await verifyBearer(db, c.req.header('authorization'));
+    if (!principal) {
+      c.header('WWW-Authenticate', 'Bearer realm="prisms"');
+      return c.json({ error: 'E_UNAUTHENTICATED', message: 'send a Prisms connection token (Settings › AI assistants) as "Authorization: Bearer …"' }, 401);
+    }
+    const r = mcpLimiter.consume(principal.tokenId);
+    if (!r.allowed) {
+      c.header('Retry-After', String(r.retryAfterSeconds));
+      return c.json({ error: 'E_RATE_LIMITED', retry_after_seconds: r.retryAfterSeconds }, 429);
+    }
+    return mcp.fetch(c.req.raw, { authInfo: { token: principal.tokenId, clientId: principal.tokenId, scopes: [principal.access], extra: { principal } } });
+  });
+
   return {
     app,
     auth,
     close: async () => {
+      await mcp.close();
       await client.end({ timeout: 5 });
     },
   };

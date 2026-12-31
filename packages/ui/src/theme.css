@@ -4270,6 +4270,16 @@ button.px-hb-hk:disabled { cursor: default; }
 .px-set-ctl .px-select, .px-set-ctl .px-input { width: 100%; max-width: 340px; }
 .px-set-ctl--narrow .px-select { width: auto; min-width: 132px; }
 .px-set-hint { margin-top: 6px; font-size: 12px; color: var(--px-faint); line-height: 1.45; }
+/* Settings › AI assistants: the setup text wraps rather than scrolls, so all of it is in sight */
+.px-mcp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.px-mcp-line .px-btn { height: 29px; padding: 0 12px; font-size: 12.5px; }
+.px-mcp-none { font-size: 13px; }
+.px-mcp-code { margin: 10px 0 0; padding: 11px 13px; border: 1px solid var(--px-border); border-radius: 8px; background: var(--px-surface-2); font: 12px/1.55 ui-monospace, 'Cascadia Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.px-mcp-error { margin-top: 8px; font-size: 12px; color: var(--px-danger); }
+.px-mcp-row { align-items: center; }
+.px-mcp-row b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.px-mcp-row .px-set-hint { margin-top: 2px; }
+.px-mcp-row .px-mcp-line { margin-top: 0; flex: none; }
 /* Settings › Reserved hours: a 24-hour bar (striped = reserved, the same
    stripes as the Agenda's blocked time) with draggable edges, then one quiet
    row per stretch whose times are typed, then Add / Reset. */

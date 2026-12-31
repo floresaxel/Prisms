@@ -4,9 +4,11 @@
  * One of the vision palette's ids, so it looks the same on every client; with
  * none set, the task follows its vision again.
  */
+import { AGENDA_COLOR_KEY } from '@prisms/core';
+
 import { VISION_COLORS, visionHex, type VisionColor } from '../index';
 
-export const AGENDA_COLOR_KEY = 'agenda_color';
+export { AGENDA_COLOR_KEY };
 
 type WithAttributes = { attributes?: Record<string, unknown> | null } | null | undefined;
 

@@ -256,6 +256,12 @@ export function createDispatcher(
     nowIso?: () => string;
     /** S4-F2 kill-switch / perf-test baseline: the whole account loaded again for each command (no scoped reads, no reuse). */
     disableBatchCache?: boolean;
+    /**
+     * Leave a rejection out of the Review inbox (§7.13). For a caller that is told of it
+     * there and then and puts it right itself (the MCP tools): an assistant's wrong guess
+     * is not something for the user to review. It is still in command_log.
+     */
+    quietRejections?: boolean;
   } = {},
 ): Dispatcher {
   const nowIso = options.nowIso ?? (() => new Date().toISOString());
@@ -2371,7 +2377,7 @@ export function createDispatcher(
         if (outcome.result === 'rejected') {
           rejectedInBatch.add(cmd.id);
           // §7.13: every server rejection produces a durable review item.
-          outcome.review_item_ids = [await createReviewItem(userId, cmd, outcome.reject_code ?? 'E_INTERNAL', outcome.reject_reason ?? '')];
+          if (!options.quietRejections) outcome.review_item_ids = [await createReviewItem(userId, cmd, outcome.reject_code ?? 'E_INTERNAL', outcome.reject_reason ?? '')];
         } else if (outcome.result === 'applied') {
           appliedInBatch.add(cmd.id);
         }
