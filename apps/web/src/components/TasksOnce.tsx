@@ -1,5 +1,5 @@
 /**
- * Tasks › All at once: every open task on one sheet, a block per project, in columns cut so
+ * Tasks › All: every open task on one sheet, a block per project, in columns cut so
  * that all of it fits the window (tasks-once.ts). The heavier a title, the sooner it is due.
  *
  * The lights in the margin ("Late", "Today", "15m or less") dim the tasks they do not pick

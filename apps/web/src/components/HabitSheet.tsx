@@ -5,14 +5,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { addDays, type IsoDate } from '@prisms/core';
+import { addDays, weekStart, type IsoDate } from '@prisms/core';
 import { Ic, useCommands, useNodeTree, type CommandContext } from '@prisms/ui';
 
 import { dateText } from '../date-text';
-import { CADENCE_SHORT, CADENCES, cadenceOf, hm, isDailyMode, minutesBetween, modeOf, PERIOD_NOUN, PERIOD_THIS, quotaTargetsOf, rateBetween, ratio, rruleFor, type Cadence, type PeriodMark } from '../habit-board';
+import { CADENCE_SHORT, CADENCES, cadenceOf, hm, isDailyMode, leftBehind, minutesBetween, modeOf, PERIOD_NOUN, PERIOD_THIS, quotaTargetsOf, rateBetween, ratio, rruleFor, type Cadence, type PeriodMark } from '../habit-board';
 import { LevelEditor } from './HabitComposer';
 import { byClock, cadText, ClockButton, skillOf, type HabitClock } from './HabitCard';
-import { Chip, Row, Seg, Stepper } from './HabitControls';
+import { Chip, Row, Seg, StartDay, startText, Stepper } from './HabitControls';
 import { HabitMap } from './HabitMap';
 import { Bar, HabitPent, KindTag, Ladder } from './HabitMarks';
 import type { BoardEntry } from './useHabitBoard';
@@ -22,8 +22,10 @@ import { tr } from '../terms';
 import { Select } from './Select';
 
 const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
+/** The weeks its own map shows. */
+const MAP_WEEKS = 22;
 
-export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock, ctx, planFocus, onClose, togglePeriod }: {
+export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock, ctx, planFocus, fillIn, onClose, togglePeriod }: {
   entry: BoardEntry;
   entries: readonly BoardEntry[];
   today: IsoDate;
@@ -32,6 +34,8 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
   ctx: CommandContext;
   /** Bumped to put the caret in "Plan a session". */
   planFocus: number;
+  /** Just made with an earlier first day: open with its past days ready to mark. */
+  fillIn: boolean;
   onClose: () => void;
   togglePeriod: (e: BoardEntry, mark: PeriodMark | null, day: IsoDate, met: boolean) => void;
 }) {
@@ -48,11 +52,41 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
   useEffect(() => setTitle(h.title), [h.title, id]);
   const [backfill, setBackfill] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** A later first day that would leave check-offs behind, waiting for a yes. */
+  const [askStart, setAskStart] = useState<IsoDate | null>(null);
+  /** Its first day was just moved back: the days before are there to be marked. */
+  const [movedBack, setMovedBack] = useState(false);
   useEffect(() => {
-    setBackfill(false);
+    setBackfill(fillIn);
     setConfirmDelete(false);
+    setAskStart(null);
+    setMovedBack(false);
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [id, scrollRef]);
+  }, [id, fillIn, scrollRef]);
+  const historyRef = useRef<HTMLElement>(null);
+  const start = e.view.startedOn;
+  const saveStart = (day: IsoDate) => {
+    setAskStart(null);
+    setMovedBack(day < start);
+    // the day it was made is the default: nothing to keep then
+    update({ startsOn: day === e.view.madeOn ? null : day });
+  };
+  // what it asks or offers opens under the field, at the end of the sheet: bring it clear of the fade
+  const startRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sc = scrollRef.current;
+    const el = startRef.current;
+    if ((askStart === null && !movedBack) || !sc || !el) return;
+    const under = el.getBoundingClientRect().bottom - sc.getBoundingClientRect().bottom + 64;
+    if (under > 0) sc.scrollBy({ top: under, behavior: 'smooth' });
+  }, [askStart, movedBack, start, scrollRef]); // the saved day (and its note) comes a moment after the choice
+  const behind = askStart === null ? 0 : leftBehind(e.view.checkedDays, start, askStart).length;
+  const markDays = () => {
+    setBackfill(true);
+    const sc = scrollRef.current;
+    const el = historyRef.current;
+    if (sc && el) sc.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 24), behavior: 'smooth' });
+  };
 
   const planRef = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState('');
@@ -222,7 +256,7 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
         )}
         {periods}
 
-        <section className="px-hb-sheet-sec">
+        <section className="px-hb-sheet-sec" ref={historyRef}>
           <header>
             <span className="px-hb-eyebrow">History</span>
             <span className="px-hb-grow" />
@@ -236,7 +270,7 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
           <HabitMap
             entries={entries}
             pick={e}
-            weeks={22}
+            weeks={MAP_WEEKS}
             maxCell={16}
             today={today}
             totalMinutesByDay={totalMinutesByDay}
@@ -369,6 +403,46 @@ export function HabitSheet({ entry: e, entries, today, totalMinutesByDay, clock,
                 )}
               </>
             )}
+            <div ref={startRef}>
+              <Row
+                label="Started"
+                note={
+                  askStart !== null || !movedBack
+                    ? undefined
+                    : e.kind === 'time'
+                      ? `Time clocked since ${startText(start, today)} counts.`
+                      : start < addDays(weekStart(today), -7 * (MAP_WEEKS - 1))
+                        ? 'Days older than the map can be marked in the Journal, on their own page.'
+                        : undefined
+                }
+              >
+                <StartDay
+                  value={askStart ?? start}
+                  today={today}
+                  testId="edit-start"
+                  onChange={(day) => {
+                    if (day === start) setAskStart(null);
+                    else if (day > start && leftBehind(e.view.checkedDays, start, day).length > 0) setAskStart(day);
+                    else saveStart(day);
+                  }}
+                />
+                {movedBack && askStart === null && e.kind !== 'time' && (
+                  <Chip testId="edit-start-mark" onClick={markDays}>
+                    <Ic name="cal" />
+                    Mark the days you kept
+                  </Chip>
+                )}
+                {askStart !== null && (
+                  <div className="px-hb-danger" data-testid="edit-start-ask">
+                    <span className="px-hb-note">
+                      {behind} check-off{behind === 1 ? '' : 's'} before then would stop counting.
+                    </span>
+                    <button type="button" className="px-btn px-btn--sm" data-testid="edit-start-keep" onClick={() => setAskStart(null)}>Keep {startText(start, today)}</button>
+                    <button type="button" className="px-btn px-btn--sm" data-testid="edit-start-move" onClick={() => saveStart(askStart)}>Move it</button>
+                  </div>
+                )}
+              </Row>
+            </div>
             <Row>
               <div className="px-hb-danger">
                 {confirmDelete ? (

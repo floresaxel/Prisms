@@ -1,5 +1,5 @@
 /**
- * The archived tasks on Tasks › All at once (archive-lists.ts): a block for each project set
+ * The archived tasks on Tasks › All (archive-lists.ts): a block for each project set
  * aside, each path a roadmap decision didn't take and each archived roadmap, with what brings
  * it back. Its tasks are only what they were until then: they can't be opened or checked off.
  *

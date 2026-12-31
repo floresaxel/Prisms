@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInput } from 'react-native';
 
-import { isPersonalVision } from '@prisms/core';
+import { HABIT_STARTS_MIN, isPersonalVision } from '@prisms/core';
 import { useNodeTree, visionColorOf, visionHex } from '@prisms/ui';
 import { modeOf, quotaTargetsOf, rruleFor, type HabitKind } from '@prisms/ui/model/habit-board';
 import { lower, tr, useTerms } from '@prisms/ui/model/terms';
@@ -10,13 +10,15 @@ import { lower, tr, useTerms } from '@prisms/ui/model/terms';
 import { useCmd } from '../lib/app';
 import { openNewVision } from '../plan/new-vision';
 import { visionsOf } from '../plan/new-project';
-import { attempt } from '../tasks/parts';
+import { attempt, dayWord, useTaskFacts } from '../tasks/parts';
 import { C } from '../theme';
 import { Btn, Chip, FieldBox, Segmented } from '../ui/controls';
 import { haptic } from '../ui/haptics';
+import { FactRow } from '../ui/layout';
 import { VisionMark } from '../ui/marks';
 import { useNeeds, type Need } from '../ui/needs';
 import { openSheet, Sheet, SheetFoot, SheetHead, SheetScroll, useSheet, type SheetHandle } from '../ui/overlay';
+import { DateSheet } from '../ui/pickers';
 import { ChipStrip } from '../ui/strip';
 import { Input, Txt } from '../ui/text';
 import { RuleFields, ruleSentence, type Rules } from './rules';
@@ -65,6 +67,9 @@ function Body({ first, visionId }: { first: HabitKind; visionId?: string }) {
   const [rules, setRules] = useState<Rules>(() => blank(first));
   const [picked, setPicked] = useState<string | null>(visionId ?? null);
   const [busy, setBusy] = useState(false);
+  const { today } = useTaskFacts();
+  /** The day it began, when it was kept before today; null = today. */
+  const [startsOn, setStartsOn] = useState<string | null>(null);
   const vision = visions.find((v) => v.id === picked) ?? visions.find((v) => !isPersonalVision(v)) ?? visions[0];
 
   const switchKind = (k: HabitKind) => {
@@ -83,7 +88,7 @@ function Body({ first, visionId }: { first: HabitKind; visionId?: string }) {
     if (busy || !vision || stuck || !check()) return;
     setBusy(true);
     const mode = modeOf(rules.cadence, kind === 'habit' && rules.strict);
-    const base = { visionId: vision.id, title: title.trim(), streakMode: mode, rrule: rruleFor(mode) };
+    const base = { visionId: vision.id, title: title.trim(), streakMode: mode, rrule: rruleFor(mode), startsOn };
     const ok = await attempt(() =>
       kind === 'time'
         ? commands.createHabit({ ...base, quota: { nodeId: node!.id, minutes: rules.quota.minutes } })
@@ -154,6 +159,14 @@ function Body({ first, visionId }: { first: HabitKind; visionId?: string }) {
           </View>
         </View>
         <RuleFields kind={kind} visionId={vision?.id ?? null} rules={rules} onChange={(p) => setRules((r) => ({ ...r, ...p }))} />
+        <FactRow
+          label="Started"
+          value={dayWord(startsOn ?? today, today)}
+          hint={startsOn === null ? undefined : kind === 'time' ? 'Time clocked since then counts.' : 'Mark the days you already kept in its history.'}
+          last
+          onPress={() => openSheet((q) => <DateSheet {...q} title="When did it start?" value={startsOn ?? today} today={today} min={HABIT_STARTS_MIN} max={today} onPick={(d) => setStartsOn(d === null || d === today ? null : d)} />)}
+          testID="habit-start-day"
+        />
         <Txt v="small" center color={C.dim} testID="habit-sentence">
           {ruleSentence(kind, title, rules, node?.whole ? tr('the whole vision') : (node?.title ?? tr('its vision')))}
         </Txt>

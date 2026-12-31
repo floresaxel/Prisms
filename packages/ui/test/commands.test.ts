@@ -317,6 +317,23 @@ describe('createCommands — special cases', () => {
     expect(b.effects).toHaveLength(0); // server mints the row id → it syncs back, no overlay
   });
 
+  it('a habit carries its first day only when it was given one; null puts it back to the day it was made', async () => {
+    const a = captureStore();
+    const id = await createCommands(a.store, ctx, deps()).createHabit({ visionId: NODE, title: 'Stretch', rrule: 'FREQ=DAILY', streakMode: 'daily', startsOn: '2026-06-01' });
+    expect(a.commands[0]).toMatchObject({ name: 'habit.create', payload: { id, starts_on: '2026-06-01' } });
+    expect(a.effects[0]).toMatchObject({ table: 'habits', op: 'insert', fields: { starts_on: '2026-06-01' } });
+
+    const b = captureStore();
+    await createCommands(b.store, ctx, deps()).createHabit({ visionId: NODE, title: 'Stretch', rrule: 'FREQ=DAILY', streakMode: 'daily', startsOn: null });
+    expect(b.commands[0]!.payload).not.toHaveProperty('starts_on'); // an older server knows no such field
+    expect(b.effects[0]).toMatchObject({ fields: { starts_on: null } });
+
+    const c = captureStore();
+    await createCommands(c.store, ctx, deps()).updateHabit(TASK, { startsOn: null });
+    expect(c.commands[0]).toMatchObject({ name: 'habit.update', payload: { id: TASK, starts_on: null } });
+    expect(c.effects[0]).toMatchObject({ table: 'habits', row_id: TASK, op: 'update', fields: { starts_on: null } });
+  });
+
   it('clockIn with force → timer.clock_in carries force:true (§8 blocked-task override)', async () => {
     const { store, commands } = captureStore();
     await createCommands(store, ctx, deps()).clockIn(TASK, { force: true });

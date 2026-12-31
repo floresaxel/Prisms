@@ -64,7 +64,7 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await openDetails(row);
@@ -147,6 +147,7 @@ test('the logged note opens the time log: move a start, refuse a bad one, delete
 
   // ── and come back after a reload ──
   await page.reload();
+  await goto(page, 'byproject');
   await expect(row).toBeVisible({ timeout: 30_000 });
   await openDetails(row);
   await page.getByTestId('td-logged').click();
@@ -183,7 +184,7 @@ test('a long time log scrolls in place and clicking the emphasized logged pill c
   });
   expect(seed.ok()).toBeTruthy();
 
-  await goto(page, 'tasks');
+  await goto(page, 'byproject');
   const row = page.getByTestId(`task-row-${ids.task}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
   await openDetails(row);

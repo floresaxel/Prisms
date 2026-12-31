@@ -332,6 +332,14 @@ function quotaPaired(p: { quota_node_id?: string | null; quota_minutes?: number 
   return (p.quota_node_id ?? null) === null ? (p.quota_minutes ?? null) === null : (p.quota_minutes ?? null) !== null;
 }
 
+/**
+ * The day a habit began, when it was kept before it was added here; null = the day it was made.
+ * Bounded below because a streak walks every period since (that it is not ahead is the dispatcher's
+ * check: a payload knows no clock).
+ */
+export const HABIT_STARTS_MIN = '1970-01-01';
+const habitStartsOnSchema = isoDateSchema.refine((d) => d >= HABIT_STARTS_MIN, `a habit starts on ${HABIT_STARTS_MIN} at the earliest`);
+
 export const habitCreateSchema = z.strictObject({
   id: uuidSchema,
   vision_id: uuidSchema,
@@ -344,6 +352,7 @@ export const habitCreateSchema = z.strictObject({
   /** Time quota (both or neither): the vision or a project inside it, and minutes per period. */
   quota_node_id: uuidSchema.nullable().optional(),
   quota_minutes: quotaMinutesSchema.nullable().optional(),
+  starts_on: habitStartsOnSchema.nullable().optional(),
 }).refine(quotaPaired, 'quota_node_id and quota_minutes are set together');
 export const habitUpdateSchema = z
   .strictObject({
@@ -356,6 +365,7 @@ export const habitUpdateSchema = z
     level_thresholds_hours: z.array(z.number().int().nonnegative()).optional(),
     quota_node_id: uuidSchema.nullable().optional(),
     quota_minutes: quotaMinutesSchema.nullable().optional(),
+    starts_on: habitStartsOnSchema.nullable().optional(),
   })
   .refine((p) => Object.keys(p).length > 1, 'habit.update needs at least one field')
   .refine(quotaPaired, 'quota_node_id and quota_minutes are set together');

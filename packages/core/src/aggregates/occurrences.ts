@@ -3,7 +3,7 @@
  * habits.rrule) into civil occurrence dates.
  *
  * Occurrences are floating 'YYYY-MM-DD' dates anchored at an explicit
- * dtstart date (the habit's creation date) — rrule's implicit "dtstart =
+ * dtstart date (the habit's first day) — rrule's implicit "dtstart =
  * now" default is never reachable, keeping core pure and runs deterministic.
  * All rrule math happens at UTC midnight; user-zone semantics enter only
  * through day bucketing (§7.2), which already produced the dates that
