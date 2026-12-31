@@ -80,27 +80,34 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await page.getByTestId(`run-clock-out-${ids.a}`).click();
   await expect(page.getByTestId('review-save')).toBeVisible();
   await expect(page.getByTestId('break-picker')).toBeHidden(); // folded shut until Take a break
-  // Take a break GROWS open (the card grows with it) rather than popping in: sampled on
-  // every animation frame, the picker's height passes through values between 0 and its
-  // full height. (Reduced-motion users skip the animation, so this pins the default.)
-  const heights = page.evaluate(
-    () =>
-      new Promise<number[]>((resolve) => {
-        const out: number[] = [];
-        const t0 = performance.now();
-        const tick = () => {
-          out.push(document.querySelector('[data-testid=break-unfold]')!.getBoundingClientRect().height);
-          if (performance.now() - t0 < 600) requestAnimationFrame(tick);
-          else resolve(out);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
+  // Take a break GROWS open (the card grows with it) rather than popping in. The transition is
+  // held halfway and measured there: counting the frames drawn on the way failed on a busy machine.
+  // (Reduced-motion users skip the animation, so this pins the default.)
+  const unfold = await page.getByTestId('break-unfold').elementHandle();
+  const grown = await page.evaluateHandle((el) => {
+    const seen = new Promise<{ from: number; half: number; full: number }>((resolve) => {
+      const from = el!.getBoundingClientRect().height;
+      // popped open with no transition: nothing halfway, so the check below says so
+      setTimeout(() => resolve({ from, half: 0, full: el!.getBoundingClientRect().height }), 5_000);
+      el!.addEventListener('transitionrun', function run(e) {
+        if (e.target !== el || (e as TransitionEvent).propertyName !== 'grid-template-rows') return;
+        el!.removeEventListener('transitionrun', run);
+        const grow = el!.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'grid-template-rows')!;
+        grow.pause();
+        grow.currentTime = Number(grow.effect!.getComputedTiming().duration) / 2;
+        const half = el!.getBoundingClientRect().height;
+        grow.finish();
+        resolve({ from, half, full: el!.getBoundingClientRect().height });
+      });
+    });
+    return { seen };
+  }, unfold);
   await page.getByTestId('review-break').click();
-  const sampled = await heights;
-  const full = Math.max(...sampled);
+  const { from, half, full } = await grown.evaluate((g) => g.seen);
+  expect(from).toBeLessThan(2);
   expect(full).toBeGreaterThan(100);
-  expect(sampled.filter((h) => h > 2 && h < full - 2).length).toBeGreaterThanOrEqual(2);
+  expect(half).toBeGreaterThan(full * 0.1);
+  expect(half).toBeLessThan(full * 0.9);
   // open, the picker owns the footer: its Start replaces Review later / Cancel / Save …
   await expect(page.getByTestId('break-start')).toBeVisible();
   await expect(page.getByTestId('review-save')).toHaveCount(0);
