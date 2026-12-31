@@ -112,11 +112,11 @@ test('the capture bar searches every task, only once its switch is on', async ({
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('inbox')).toContainText('hang the curtains');
 
-  // ── switching off goes back to capturing, with the half-typed title; so does a click elsewhere ──
+  // ── switching off goes back to capturing, and the words stay both ways; so does a click elsewhere ──
   await bar.fill('half a thought');
   await toggle.click();
   await expect(panel).toBeVisible();
-  await expect(bar).toHaveValue('');
+  await expect(bar).toHaveValue('half a thought');
   await toggle.click();
   await expect(panel).toHaveCount(0);
   await expect(bar).toHaveValue('half a thought');
@@ -127,4 +127,5 @@ test('the capture bar searches every task, only once its switch is on', async ({
   await page.locator('h1', { hasText: 'Tasks' }).click();
   await expect(panel).toHaveCount(0);
   await expect(side).not.toHaveAttribute('inert');
+  await expect(bar).toHaveValue('half a thought');
 });

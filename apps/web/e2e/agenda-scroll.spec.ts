@@ -73,9 +73,11 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await landed(page);
   await expect(head).toHaveAttribute('data-date', monday);
 
-  // up and down over the hours is the hours'
+  // up and down over the hours is the hours'. From their top: in the evening they open at their
+  // very end, with nothing further down to scroll to
+  await hours.evaluate((e) => { e.scrollTop = 0; });
   await page.mouse.wheel(0, 120);
-  await expect.poll(() => hours.evaluate((e) => e.scrollTop)).not.toBe(top);
+  await expect.poll(() => hours.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
   await expect(head).toHaveAttribute('data-date', monday);
 
   // …and over the day headers, a notch of a mouse wheel is a week
