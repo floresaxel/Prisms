@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { openOnAllAvailable } from './util/myday';
 import { goto } from './util/nav';
 
@@ -29,13 +30,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: import('@playwright/test').Page, tag: string) {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('S18 User');
-  await page.getByTestId('email').fill(`e2e-s18-${tag}-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, tag, { name: 'S18 User', email: `e2e-s18-${tag}-${Date.now()}@prisms.test` });
 }
 
 test('daily-target ring fills during an offline clock-in on a skill task', async ({ page, context }) => {

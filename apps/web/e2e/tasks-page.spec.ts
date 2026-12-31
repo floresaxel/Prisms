@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { addDays, asEpochMillis, bucketDate } from '@prisms/core';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 import { settled } from './util/tasks';
 
@@ -33,36 +34,27 @@ interface Seeded {
 
 /** An account with a project of nine tasks and one of one, and a capture. Dates are set from the app's own today. */
 async function setUp(page: Page, view: 'once' | 'byproject' = 'byproject'): Promise<Seeded> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Page User');
-  await page.getByTestId('email').fill(`e2e-tasks-page-${Date.now()}-${Math.floor(Math.random() * 1e6)}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 60_000 });
   const id = { v: randomUUID(), r: randomUUID(), p1: randomUUID(), p2: randomUUID(), soon: randomUUID(), loose: randomUUID(), late: randomUUID(), other: randomUUID(), capture: randomUUID() };
   const many = Array.from({ length: 6 }, () => randomUUID());
   const today = bucketDate(asEpochMillis(Date.now()), 4, 'America/New_York'); // the app's day starts at 4 am, in the browser's timezone (playwright.config.ts)
   const task = (tid: string, title: string, sort: string, parent: string, extra: object = {}) => cmd('node.create', { id: tid, node_type: 'task', title, sort_order: sort, parent_id: parent, ...extra });
-  const seed = await page.request.post('/sync/upload', {
-    data: {
-      device_id: 'e2e-seed',
-      commands: [
-        cmd('node.create', { id: id.v, node_type: 'vision', title: 'Home', sort_order: 'a0', attributes: { color: 'teal' } }),
-        cmd('node.create', { id: id.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: id.v }),
-        cmd('node.create', { id: id.p1, node_type: 'project', title: 'Kitchen', sort_order: 'a0', parent_id: id.r }),
-        cmd('node.create', { id: id.p2, node_type: 'project', title: 'Garden', sort_order: 'a1', parent_id: id.r }),
-        task(id.soon, 'Order tile samples', 'a0', id.p1, { estimate_minutes: 45, due_date: addDays(today, 3) }),
-        task(id.late, 'Call the plumber', 'a1', id.p1, { estimate_minutes: 10, due_date: '2020-01-02' }),
-        task(id.loose, 'Pick a paint colour', 'a2', id.p1, { estimate_minutes: 30 }),
-        ...many.map((m, i) => task(m, `Cupboard ${i + 1}`, `b${i}`, id.p1)),
-        task(id.other, 'Cut back the roses', 'a0', id.p2, { estimate_minutes: 60 }),
-        cmd('node.create', { id: id.capture, node_type: 'activity', title: 'Return the drill', sort_order: 'a0' }),
-        cmd('node.set_description', { id: id.soon, description: 'Ask for matt ones.' }),
-      ],
-    },
+  await registerFast(page, 'tasks-page', {
+    name: 'Page User',
+    syncTimeoutMs: 60_000,
+    commands: [
+      cmd('node.create', { id: id.v, node_type: 'vision', title: 'Home', sort_order: 'a0', attributes: { color: 'teal' } }),
+      cmd('node.create', { id: id.r, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: id.v }),
+      cmd('node.create', { id: id.p1, node_type: 'project', title: 'Kitchen', sort_order: 'a0', parent_id: id.r }),
+      cmd('node.create', { id: id.p2, node_type: 'project', title: 'Garden', sort_order: 'a1', parent_id: id.r }),
+      task(id.soon, 'Order tile samples', 'a0', id.p1, { estimate_minutes: 45, due_date: addDays(today, 3) }),
+      task(id.late, 'Call the plumber', 'a1', id.p1, { estimate_minutes: 10, due_date: '2020-01-02' }),
+      task(id.loose, 'Pick a paint colour', 'a2', id.p1, { estimate_minutes: 30 }),
+      ...many.map((m, i) => task(m, `Cupboard ${i + 1}`, `b${i}`, id.p1)),
+      task(id.other, 'Cut back the roses', 'a0', id.p2, { estimate_minutes: 60 }),
+      cmd('node.create', { id: id.capture, node_type: 'activity', title: 'Return the drill', sort_order: 'a0' }),
+      cmd('node.set_description', { id: id.soon, description: 'Ask for matt ones.' }),
+    ],
   });
-  expect(seed.ok()).toBeTruthy();
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${id.other}`)).toBeVisible({ timeout: 30_000 });
   if (view !== 'once') await page.getByTestId(`tasks-tab-${view}`).click();

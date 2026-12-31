@@ -156,7 +156,7 @@ describe('on a real socket', () => {
 
   it('says the same thing to everyone once a second at most', async () => {
     const port = anyPort();
-    const service = advertise({ ...ON, interfaces: () => lo, mdnsPort: port });
+    const service = advertise({ ...ON, interfaces: () => lo, mdnsPort: port, rateLimitMs: 120, announceDelayMs: 120, jitterMs: 10 });
     const phone: Socket = createSocket({ type: 'udp4', reuseAddr: true });
     let heard = 0;
     try {
@@ -166,13 +166,13 @@ describe('on a real socket', () => {
       phone.addMembership('224.0.0.251', '127.0.0.1');
       phone.setMulticastInterface('127.0.0.1');
       phone.setMulticastLoopback(true);
-      await new Promise((r) => setTimeout(r, 1300));
+      await new Promise((r) => setTimeout(r, 180));
       heard = 0;
       // its own questions come back to it as well: only answers are counted
       phone.removeAllListeners('message');
       phone.on('message', (m) => void ((m.readUInt16BE(2) & 0x8000) !== 0 && heard++));
       for (let i = 0; i < 40; i++) phone.send(ask([[SERVICE, PTR]]), port, '224.0.0.251');
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 100));
       // (0 where the machine that runs this has no multicast on its loopback)
       expect(heard).toBeLessThanOrEqual(1);
     } finally {

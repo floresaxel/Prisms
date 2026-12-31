@@ -42,60 +42,53 @@ function ruleIds(messages: { ruleId: string | null }[]): (string | null)[] {
 }
 
 describe('core purity bans (§16) inside packages/core/src', () => {
-  it('rejects Date.now', async () => {
-    const errors = await lintErrors(
-      'export const t = Date.now();\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-properties');
+  let probeErrors: { line: number; ruleId: string | null }[] = [];
+
+  beforeAll(async () => {
+    const code = [
+      'import { readFileSync } from "node:fs";', // line 1
+      'export const t = Date.now();', // line 2
+      'export const r = Math.random();', // line 3
+      'export const d = new Date();', // line 4
+      'export const p = fetch("https://example.com");', // line 5
+      'setTimeout(() => undefined, 1000);', // line 6
+      'export const v = localStorage.getItem("k");', // line 7
+      'export const f = readFileSync;', // line 8
+    ].join('\n') + '\n';
+    probeErrors = (await lintErrors(code, 'packages/core/src/__purity_probe__.ts')).map((m) => ({
+      line: m.line,
+      ruleId: m.ruleId,
+    }));
   });
 
-  it('rejects Math.random', async () => {
-    const errors = await lintErrors(
-      'export const r = Math.random();\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-properties');
+  const lineRules = (line: number) => probeErrors.filter((m) => m.line === line).map((m) => m.ruleId);
+
+  it('rejects Date.now', () => {
+    expect(lineRules(2)).toContain('no-restricted-properties');
   });
 
-  it('rejects zero-argument new Date()', async () => {
-    const errors = await lintErrors(
-      'export const d = new Date();\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-syntax');
+  it('rejects Math.random', () => {
+    expect(lineRules(3)).toContain('no-restricted-properties');
   });
 
-  it('rejects fetch', async () => {
-    const errors = await lintErrors(
-      'export const p = fetch("https://example.com");\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-globals');
+  it('rejects zero-argument new Date()', () => {
+    expect(lineRules(4)).toContain('no-restricted-syntax');
   });
 
-  it('rejects timers', async () => {
-    const errors = await lintErrors(
-      'setTimeout(() => undefined, 1000);\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-globals');
+  it('rejects fetch', () => {
+    expect(lineRules(5)).toContain('no-restricted-globals');
   });
 
-  it('rejects storage', async () => {
-    const errors = await lintErrors(
-      'export const v = localStorage.getItem("k");\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-globals');
+  it('rejects timers', () => {
+    expect(lineRules(6)).toContain('no-restricted-globals');
   });
 
-  it('rejects node: platform imports', async () => {
-    const errors = await lintErrors(
-      'import { readFileSync } from "node:fs";\nexport const f = readFileSync;\n',
-      'packages/core/src/__purity_probe__.ts',
-    );
-    expect(ruleIds(errors)).toContain('no-restricted-syntax');
+  it('rejects storage', () => {
+    expect(lineRules(7)).toContain('no-restricted-globals');
+  });
+
+  it('rejects node: platform imports', () => {
+    expect(lineRules(1)).toContain('no-restricted-syntax');
   });
 
   it('accepts pure code', async () => {

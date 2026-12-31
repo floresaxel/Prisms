@@ -93,10 +93,16 @@ export function plainGates(index: TreeIndex, edges: EdgeIndex, roadmap: Node): M
 // --- time ----------------------------------------------------------------------
 
 /** What the clocks in `timeZone` show, asked of Intl for this very instant. */
+const plainFormatters = new Map<string, Intl.DateTimeFormat>();
 export function plainParts(ms: number, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(new Date(ms));
+  let fmt = plainFormatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    plainFormatters.set(timeZone, fmt);
+  }
+  const parts = fmt.formatToParts(new Date(ms));
   const read = (type: string) => Number(parts.find((p) => p.type === type)!.value);
   return { year: read('year'), month: read('month'), day: read('day'), hour: read('hour'), minute: read('minute') };
 }

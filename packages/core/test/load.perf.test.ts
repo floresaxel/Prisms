@@ -69,8 +69,9 @@ function buildTree(): { nodes: Node[]; edges: Edge[]; sampleTaskId: string; proj
 }
 
 describe('100k-node load sanity (§15)', () => {
+  const shared = buildTree();
   it('builds the context + recomputes status within the render budgets', () => {
-    const { nodes, edges, sampleTaskId } = buildTree();
+    const { nodes, edges, sampleTaskId } = shared;
     expect(nodes.length).toBe(TOTAL);
 
     // --- agenda/worklist view-model: the heavy FactContext index -----------
@@ -121,7 +122,7 @@ describe('100k-node load sanity (§15)', () => {
   // stays local (not a full scan) AND that a per-command apply is well within the
   // 16ms budget on a 100k account.
   it('StatusIndex.apply recomputes only affected nodes per command, within budget (100k)', () => {
-    const { nodes, edges } = buildTree();
+    const { nodes, edges } = shared;
     const index = new StatusIndex({ nodes, edges }, NOW);
 
     // completing the first task in the dependency chain: it + its FS successor.
@@ -150,7 +151,7 @@ describe('100k-node load sanity (§15)', () => {
   // weather-rule's subtree. This case FAILS before the scoping fix (recomputed
   // ≈ 100k, applyMs ≫ 16).
   it('phase + weather blockers keep the per-command touch set bounded (100k, S2-F4)', () => {
-    const { nodes, edges, projectIds } = buildTree();
+    const { nodes, edges, projectIds } = shared;
     // the first dependency-chain task lives under projectIds[105]; the weather
     // rule is scoped to a DIFFERENT project's subtree.
     const weatherProject = projectIds[500]!;
