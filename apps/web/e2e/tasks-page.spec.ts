@@ -2,7 +2,7 @@
  * The Tasks page as it is used: a task opens under its own line and into its details, Date
  * draws the days beside every task (press one, drag the mark, drag it off), a long project
  * shows its first few, a row drags onto another project, and the views, late tasks and one
- * day alone narrow the list. All at once has every task on one sheet that fits the window.
+ * day alone narrow the list. All, where Tasks opens, has every task on one sheet that fits the window.
  * The rules are in test/tasks-page.test.ts and test/tasks-once.test.ts.
  *
  * Requires the live stack (see playwright.config.ts).
@@ -32,7 +32,7 @@ interface Seeded {
 }
 
 /** An account with a project of nine tasks and one of one, and a capture. Dates are set from the app's own today. */
-async function setUp(page: Page): Promise<Seeded> {
+async function setUp(page: Page, view: 'once' | 'byproject' = 'byproject'): Promise<Seeded> {
   await page.goto('/');
   await page.getByRole('link', { name: 'Register' }).click();
   await page.locator('input[autocomplete="name"]').fill('Page User');
@@ -65,6 +65,7 @@ async function setUp(page: Page): Promise<Seeded> {
   expect(seed.ok()).toBeTruthy();
   await goto(page, 'tasks');
   await expect(page.getByTestId(`task-row-${id.other}`)).toBeVisible({ timeout: 30_000 });
+  if (view !== 'once') await page.getByTestId(`tasks-tab-${view}`).click();
   return { ...id, many };
 }
 
@@ -167,6 +168,53 @@ test('names, tasks and their check-off circles scroll in one piece, in every vie
       expect(m.off, view).toBeLessThan(0.5);
     }
   }
+});
+
+test('on All a project keeps its name and count under the header while its tasks scroll, until the next one takes their place', async ({ page }) => {
+  const id = await setUp(page, 'once');
+  /** Scrolled to `to`: where the header ends, and each heading and list, top to bottom; `clear`: nothing is drawn over a heading that has stuck. */
+  const at = (to: number) => page.locator('.px-content').evaluate((box, top) => {
+    box.scrollTop = top;
+    const edge = box.querySelector('.px-tasks-top')!.getBoundingClientRect().bottom;
+    const blocks = [...box.querySelectorAll<HTMLElement>('.px-ao-b')].map((b) => {
+      const h = b.querySelector('.px-ao-h')!.getBoundingClientRect();
+      const over = [0.3, 0.6, 0.9].map((x) => document.elementFromPoint(h.x + h.width * x, h.bottom - 4)?.closest('.px-ao-h'));
+      return { name: b.getAttribute('aria-label'), says: b.querySelector('.px-ao-h small')!.textContent, x: h.x, top: h.top, bottom: h.bottom, end: b.getBoundingClientRect().bottom, clear: over.every((el) => el === b.querySelector('.px-ao-h')) };
+    });
+    return { by: box.scrollTop, edge, blocks };
+  }, to);
+
+  // side by side: the long project's heading stays as its tasks go under it
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await settled(page);
+  for (const to of [60, 140]) {
+    const { by, edge, blocks } = await at(to);
+    const kitchen = blocks.find((b) => b.name === 'Kitchen')!;
+    expect(by).toBe(to);
+    expect(Math.abs(kitchen.top - edge)).toBeLessThanOrEqual(1.5);
+    expect(kitchen.says).toBe('9 open');
+    expect(kitchen.clear).toBe(true);
+  }
+
+  // one under another: the next heading pushes the last one off, and then stands in its place
+  await page.setViewportSize({ width: 480, height: 420 });
+  await settled(page);
+  await expect.poll(async () => new Set((await at(0)).blocks.map((b) => b.x)).size).toBe(1);
+  const start = await at(0);
+  const garden = start.blocks.findIndex((b) => b.name === 'Garden');
+  const reach = start.blocks[garden]!.top - start.edge; // scrolled this far, Garden's heading is at the header
+  const before = start.blocks[garden - 1]!;
+  expect(before.name).toBe('Kitchen');
+  const held = await at(reach - 120);
+  expect(Math.abs(held.blocks[garden - 1]!.top - held.edge)).toBeLessThanOrEqual(1.5);
+  expect(held.blocks[garden - 1]!.clear).toBe(true);
+  const pushed = await at(reach - 20);
+  expect(pushed.blocks[garden - 1]!.top).toBeLessThan(pushed.edge - 5);
+  expect(pushed.blocks[garden - 1]!.bottom).toBeLessThanOrEqual(pushed.blocks[garden]!.top);
+  await page.getByTestId(`task-row-${id.other}`).evaluate((row) => { row.closest<HTMLElement>('.px-ao')!.style.paddingBottom = '400px'; }); // room to scroll the last one up
+  const taken = await at(reach + 15);
+  expect(Math.abs(taken.blocks[garden]!.top - taken.edge)).toBeLessThanOrEqual(1.5);
+  expect(taken.blocks[garden - 1]!.bottom).toBeLessThanOrEqual(taken.edge);
 });
 
 test('Date draws the days beside each task: press one, drag the mark, drag it off, ask for a later one', async ({ page }) => {
@@ -321,11 +369,11 @@ test('without room for the days, Date groups by day; a phone-wide window has no 
   expect(await page.locator('.px-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('All at once fits every task in the window; its lights dim and move nothing; the closed ones show beside them or alone', async ({ page }) => {
-  const id = await setUp(page);
+test('Tasks opens on All, which fits every task in the window; its lights dim and move nothing; the closed ones show beside them or alone', async ({ page }) => {
+  const id = await setUp(page, 'once');
   // closed tasks are not a view of their own, nor on any other view
-  await expect(page.getByRole('tablist').getByRole('tab')).toHaveText(['Project', 'Status', 'Date', 'All at once']);
-  await page.getByTestId('tasks-tab-once').click();
+  await expect(page.getByRole('tablist').getByRole('tab')).toHaveText(['All', 'Project', 'Status', 'Date']);
+  await expect(page.getByTestId('tasks-tab-once')).toHaveAttribute('aria-selected', 'true');
   const sheet = page.getByTestId('tasks-once');
   const rows = sheet.locator('li.px-tl-row:not(.px-row-ghost)');
   await expect(rows).toHaveCount(11); // no "more": all ten tasks and the capture

@@ -130,7 +130,7 @@ describe('TaskLine', () => {
     expect(within(row()).queryByLabelText('Clock in')).toBeNull();
   });
 
-  it('is drawn short for All at once: only what it is given at its end, and it still opens', () => {
+  it('is drawn short for Tasks › All: only what it is given at its end, and it still opens', () => {
     show({ end: '3d late', tone: 'px-ao-w0 px-ao-dim', blocked: true, blockedBy: 'waits on Compare quotes' });
     expect(row().className).toContain('px-ao-dim');
     expect(row().querySelector('.px-tl-end-w')!.textContent).toBe('3d late');

@@ -466,7 +466,7 @@ test('substeps: a synced step renders, and a UI-added + toggled step survives re
   await expect(panel2.getByText('Cut tubing to length')).toBeVisible();
 });
 
-test('closed tasks show in All at once: a done one reopens from its tick, a deleted one comes back with its steps', async ({ page }) => {
+test('closed tasks show in All: a done one reopens from its tick, a deleted one comes back with its steps', async ({ page }) => {
   await register(page, 'archive');
   const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), done: randomUUID(), doomed: randomUUID(), step: randomUUID() };
   const seed = await page.request.post('/sync/upload', {
