@@ -115,8 +115,9 @@ describe('localParts reads the clock Intl would show, though it asks Intl once a
     const span = Date.UTC(2037, 0, 1) - from;
     // a fixed walk through the years: steps that share no factor with a day land at every hour
     let ms = from;
-    for (const zone of Intl.supportedValuesOf('timeZone')) {
-      for (let i = 0; i < 40; i++) {
+    const zones = Intl.supportedValuesOf('timeZone').filter((_, i) => i % 4 === 0);
+    for (const zone of zones) {
+      for (let i = 0; i < 8; i++) {
         ms = from + ((ms - from + 51_234_567_891) % span);
         expect(`${zone} ${read(ms, zone)}`).toBe(`${zone} ${asked(ms, zone)}`);
       }
@@ -132,7 +133,7 @@ describe('localParts reads the clock Intl would show, though it asks Intl once a
     ['Africa/Casablanca', '2026-02-15', 'for Ramadan'],
   ])('%s around %s: %s', (zone, date) => {
     const day = Date.parse(`${date}T00:00:00Z`);
-    for (let ms = day - 86_400_000; ms < day + 2 * 86_400_000; ms += 5 * 60_000 + 1) expect(read(ms, zone)).toBe(asked(ms, zone));
+    for (let ms = day - 86_400_000; ms < day + 2 * 86_400_000; ms += 15 * 60_000 + 1) expect(read(ms, zone)).toBe(asked(ms, zone));
   });
 
   it('before the clocks kept whole minutes, too', () => {

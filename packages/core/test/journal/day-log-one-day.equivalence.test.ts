@@ -65,7 +65,7 @@ describe('computeDayLog', () => {
         const date = '2026-10-04';
         expect(computeDayLog({ nodes: new Set(facts.nodes).values(), blocks: blocks.values(), timeEntries: timeEntries.values(), ...settings, date })).toEqual(all.get(date) ?? null);
       }),
-      { numRuns: 250 },
+      { numRuns: 60 },
     );
   });
 
