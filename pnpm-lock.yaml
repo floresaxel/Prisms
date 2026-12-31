@@ -191,7 +191,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.6
-        version: 2.2.0(hono@4.13.28)
+        version: 2.2.0(hono@5.0.6)
       '@modelcontextprotocol/server':
         specifier: ^2.6.0
         version: 2.6.0
@@ -214,8 +214,8 @@ importers:
         specifier: ^6.1.0
         version: 6.1.0
       hono:
-        specifier: ^4.13.26
-        version: 4.13.28
+        specifier: ^5.0.6
+        version: 5.0.6
       jose:
         specifier: ^6.2.3
         version: 6.2.3
@@ -281,8 +281,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.2(@cloudflare/workers-types@5.20261229.1)(@neondatabase/serverless@1.2.2)(@opentelemetry/api@1.9.1)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.10.0)(kysely@0.29.2)(pg@8.21.0)(postgres@3.4.9)
       hono:
-        specifier: ^4.12.25
-        version: 4.13.28
+        specifier: ^5.0.6
+        version: 5.0.6
       motion:
         specifier: ^15.0.4
         version: 15.0.4(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -5518,9 +5518,9 @@ packages:
   hoist-non-react-statics@3.3.2:
     resolution: {integrity: sha512-/gGivxi8JPKWNm/W0jSmzcMPpfpPLc3dY/6GxhX2hQ9iGj3aDfklV4ET7NjKpSinLpJ5vafa9iiGIEZg10SfBw==}
 
-  hono@4.13.28:
-    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
+    engines: {node: '>=22.12.0'}
 
   hosted-git-info@7.0.2:
     resolution: {integrity: sha512-puUZAUKT5m8Zzvs72XWy3HtvVbTWljRE66cP60bxJzAqf2DgICo7lYTY2IHUmLnNpjYvw5bvmoHvPc0QO2a62w==}
@@ -10509,9 +10509,9 @@ snapshots:
       '@hapi/hoek': 9.3.0
     optional: true
 
-  '@hono/node-server@2.2.0(hono@4.13.28)':
+  '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
-      hono: 4.13.28
+      hono: 5.0.6
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -13919,7 +13919,7 @@ snapshots:
     dependencies:
       react-is: 16.13.1
 
-  hono@4.13.28: {}
+  hono@5.0.6: {}
 
   hosted-git-info@7.0.2:
     dependencies:
