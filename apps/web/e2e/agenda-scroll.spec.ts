@@ -74,7 +74,8 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await expect(head).toHaveAttribute('data-date', monday);
 
   // up and down over the hours is the hours'
-  await page.mouse.wheel(0, 120);
+  // (toward the side with room: they open where the day is, which in the evening is their very end)
+  await page.mouse.wheel(0, top > 0 ? -120 : 120);
   await expect.poll(() => hours.evaluate((e) => e.scrollTop)).not.toBe(top);
   await expect(head).toHaveAttribute('data-date', monday);
 
