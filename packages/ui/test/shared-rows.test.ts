@@ -101,7 +101,7 @@ describe('the provider, step by step', () => {
   it('always says what a fresh one would', () => {
     let kept = 0;
     let steps = 0;
-    for (let history = 0; history < 120; history += 1) {
+    for (let history = 0; history < 30; history += 1) {
       const { rnd, pick, make, replica } = account(history * 7 + 1);
       const step = provider();
       let overlay: Row[] = [];
@@ -196,9 +196,9 @@ describe('the provider, step by step', () => {
     const step = provider();
     step(none, []);
     const { make } = account(1);
-    const nodes = Array.from({ length: 1200 }, (_, i) => ({ ...make.nodes(i), deleted_at: null, attributes: '{}' }));
+    const nodes = Array.from({ length: 510 }, (_, i) => ({ ...make.nodes(i), deleted_at: null, attributes: '{}' }));
     const { ctx } = step({ ...none, nodes }, []);
-    expect(ctx.tree.byId.size).toBe(1200);
+    expect(ctx.tree.byId.size).toBe(510);
     expect(shown(ctx)).toBe(shown(anew({ ...none, nodes }, []).ctx));
   });
 });

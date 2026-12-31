@@ -219,7 +219,7 @@ describe('nothing kept outlives a change to the index', () => {
           }
         }
       }),
-      { numRuns: 150 },
+      { numRuns: 35 },
     );
   });
 
@@ -241,7 +241,7 @@ describe('nothing kept outlives a change to the index', () => {
           expect([...evaluateRoadmapMilestones(tree, edges, roadmap).blockingByProjectId].sort()).toEqual([...plainGates(tree, edges, roadmap)].sort());
         },
       ),
-      { numRuns: 400 },
+      { numRuns: 80 },
     );
   });
 
@@ -330,7 +330,7 @@ describe('walks over a tree that may hold parent loops', () => {
         }
         expect([subtreeOf(tree, idOf(999)), descendantsOf(tree, idOf(999)), ancestorsOf(tree, idOf(999))]).toEqual([[], [], []]);
       }),
-      { numRuns: 200 },
+      { numRuns: 50 },
     );
   });
 

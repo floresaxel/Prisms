@@ -16,7 +16,7 @@
     "test": {
       "dependsOn": ["^typecheck"],
       "outputs": [],
-      "env": ["PRISMS_DB_TEST_URL", "PRISMS_POWERSYNC_URL"]
+      "env": ["PRISMS_DB_TEST_URL", "PRISMS_POWERSYNC_URL", "CI_CORE_COVERAGE", "PRISMS_RUN_PERF"]
     }
   }
 }

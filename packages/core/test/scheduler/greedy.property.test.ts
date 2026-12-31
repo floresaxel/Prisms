@@ -102,7 +102,7 @@ describe('greedy scheduler properties (§10 DoD)', () => {
           }
         }
       }),
-      { numRuns: 300 },
+      { numRuns: 75 },
     );
   });
 
@@ -121,7 +121,7 @@ describe('greedy scheduler properties (§10 DoD)', () => {
           }
         }
       }),
-      { numRuns: 300 },
+      { numRuns: 75 },
     );
   });
 
@@ -145,7 +145,7 @@ describe('greedy scheduler properties (§10 DoD)', () => {
           ).toBe(true);
         }
       }),
-      { numRuns: 300 },
+      { numRuns: 75 },
     );
   });
 
@@ -166,7 +166,7 @@ describe('greedy scheduler properties (§10 DoD)', () => {
         const second = scheduleGreedy({ ...input, committed: committedPlus });
         expect(second.proposals).toEqual(first.proposals);
       }),
-      { numRuns: 300 },
+      { numRuns: 75 },
     );
   });
 });

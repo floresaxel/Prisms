@@ -18,6 +18,7 @@ import { openOnAllAvailable } from './util/myday';
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { registerFast } from './util/auth';
 
 import { exposeDb } from './util/db';
 
@@ -35,13 +36,7 @@ const PASSWORD = 'e2e-password-123';
 async function register(page: Page, tag: string): Promise<string> {
   const email = `e2e-boot-${tag}-${Date.now()}@prisms.test`;
   await exposeDb(page);
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Boot User');
-  await page.getByTestId('email').fill(email);
-  await page.getByTestId('password').fill(PASSWORD);
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'boot', { name: 'Boot User', email, password: PASSWORD });
   return email;
 }
 
