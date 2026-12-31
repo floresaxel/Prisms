@@ -20,7 +20,8 @@
  * the grey ground, the tasks on the white sheet.
  *
  * A task opens under its own line (TaskLine): steps, date, duration, project. "Open
- * details" there, or the icon on the line, opens its details card (TaskDetail).
+ * details" there, or the icon on the line, opens its details card (TaskDetail). A click
+ * elsewhere folds it.
  *
  * A capture can be checked off without a project first: a dialog asks whether to add
  * it to one and complete it, or complete it as an unfocused task.
@@ -674,6 +675,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
     return {
       commands,
       toggle: (id) => setOpenId((o) => (o === id ? null : id)),
+      shut: (id) => setOpenId((o) => (o === id ? null : o)),
       openDetails: (id) => latest.current.detail.open(id),
       check: (id) => {
         const title = named(id);
