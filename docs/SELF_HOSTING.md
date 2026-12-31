@@ -9,7 +9,7 @@ up the whole stack.
 
 | Service | Image / build | Role |
 |---|---|---|
-| `postgres` | `postgres:16` | Source of truth (logical replication on) |
+| `postgres` | `postgres:19` | Source of truth (logical replication on) |
 | `powersync` | `journeyapps/powersync-service` | Sync Streams (edition-3, `packages/db/sync-streams.yaml`): `bootstrap`/`active` tiers auto-sync live rows, `history` (Tier 2, soft-deleted tombstones) + `journal_month` (day-notes, by month) lazily; every stream JWT-scoped by `user_id` — a subscription parameter (journal's `month`) may only NARROW within the user's own rows, never widen |
 | `migrate` | `apps/server/Dockerfile` | Runs once per `up`, as the database's superuser: applies the migrations and makes the two roles the services below connect as |
 | `api` | `apps/server/Dockerfile` | Hono + Better Auth + command dispatcher + pg-boss jobs; connects as `prisms_app` (rows, no tables) |
@@ -126,6 +126,27 @@ Migrations are forward-only and sync rules are versioned alongside the schema
 (§16); mutation payloads only ever gain optional fields, so older clients keep
 working during a rolling upgrade.
 
+**From Postgres 16 to 19.** A new major version cannot read the files of an older one, so this
+upgrade goes through a backup. Postgres 19 does not start on the old volume, and leaves it as
+it is. Take the backup *before* you pull, while 16 is still running:
+
+```sh
+./scripts/backup.sh ./backups
+docker compose -f docker-compose.prod.yml down
+# keep the old files aside until you have seen the new ones work
+docker volume create prisms-prod_pgdata16
+docker run --rm -v prisms-prod_pgdata:/from:ro -v prisms-prod_pgdata16:/to postgres:16 cp -a /from/. /to/
+docker volume rm prisms-prod_pgdata
+
+git pull
+docker compose -f docker-compose.prod.yml up -d --build   # an empty database, with its roles
+./scripts/restore.sh ./backups/prisms-*.dump              # name the file if there are several
+docker compose -f docker-compose.prod.yml restart powersync
+```
+
+The development stack is the same with `COMPOSE='docker compose'` in front of both scripts and
+`prisms_pgdata` for the volume. It has no `migrate` service: run
+`pnpm --filter @prisms/db db:migrate` before the restore, and once more after it.
 **Update clients before/with the server (D7).** The server rejects command
 envelopes below its row-schema floor (`client_too_old`, with a Review-inbox
 pointer). Envelope-version enforcement lands client-first: ship the updated
