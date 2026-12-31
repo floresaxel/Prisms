@@ -21,7 +21,7 @@
     "drizzle-orm": "^0.45.2",
     "elkjs": "^0.11.1",
     "expo-server-sdk": "^6.1.0",
-    "hono": "^4.13.26",
+    "hono": "^5.0.6",
     "jose": "^6.2.3",
     "pg-boss": "^12.18.3",
     "postgres": "^3.4.9",
