@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test } from '@playwright/test';
 
+import { registerFast } from './util/auth';
 import { goto } from './util/nav';
 
 let seq = 0;
@@ -21,13 +22,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: import('@playwright/test').Page) {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Quota User');
-  await page.getByTestId('email').fill(`e2e-quota-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'quota', { name: 'Quota User', email: `e2e-quota-${Date.now()}@prisms.test` });
 }
 
 test('a clocked-time quota on a project, then on the whole vision', async ({ page }) => {

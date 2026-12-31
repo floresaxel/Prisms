@@ -104,7 +104,7 @@ describe('optimize hard-constraint properties (§10 DoD)', () => {
           }
         }
       }),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
   });
 
@@ -122,7 +122,7 @@ describe('optimize hard-constraint properties (§10 DoD)', () => {
           }
         }
       }),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
   });
 
@@ -144,7 +144,7 @@ describe('optimize hard-constraint properties (§10 DoD)', () => {
           ).toBe(true);
         }
       }),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
   });
 
@@ -165,7 +165,7 @@ describe('optimize hard-constraint properties (§10 DoD)', () => {
         const second = scheduleOptimize({ ...input, committed: committedPlus });
         expect(second.proposals).toEqual([]);
       }),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
   });
 });

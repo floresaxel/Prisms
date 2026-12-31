@@ -15,6 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { openToSchedule } from './util/agenda';
 import { goto } from './util/nav';
+import { registerFast } from './util/auth';
 
 const SCREEN_HEIGHT = 1080;
 const MAXIMISED_HEIGHT = Math.round(SCREEN_HEIGHT * 0.9);
@@ -37,13 +38,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Agenda List User');
-  await page.getByTestId('email').fill(`e2e-agenda-list-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible({ timeout: 30_000 });
+  await registerFast(page, 'agenda-list', { name: 'Agenda List User', email: `e2e-agenda-list-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 const listState = (page: Page) =>

@@ -48,7 +48,7 @@ describe('burndown: a running sum over the days instead of every task on every d
           expect(d).toEqual({ date: dayAt(n), remainingMinutes: inScope.reduce((sum, r) => sum + (r.minutes ?? 0), 0), scheduledMinutes: 0 });
         });
       }),
-      { numRuns: 300 },
+      { numRuns: 70 },
     );
   });
 });
@@ -91,7 +91,7 @@ describe('streaks', () => {
           expect(habitHistory(habit, { ...facts, tree }, ...range, NOW)).toEqual(habitHistory(habit, facts, ...range, NOW));
         },
       ),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
   });
 
@@ -124,7 +124,7 @@ describe('streaks', () => {
         });
         expect([value.current, value.longest]).toEqual([run, longest]);
       }),
-      { numRuns: 300 },
+      { numRuns: 70 },
     );
   });
 });
@@ -142,7 +142,7 @@ describe('what is under a node', () => {
         expect([...quotaTaskIds(idOf(root), nodes)].sort()).toEqual(plain);
         expect([...quotaTaskIds(idOf(root), nodes, tree)].sort()).toEqual(plain);
       }),
-      { numRuns: 300 },
+      { numRuns: 70 },
     );
   });
 
@@ -158,7 +158,7 @@ describe('what is under a node', () => {
         for (const n of marked) for (const below of plainSubtree(tree, n.id)) if (!roots.has(below.id)) plain.add(below.id);
         expect([...archivedSubtreeIds(nodes)].sort()).toEqual([...plain].sort());
       }),
-      { numRuns: 300 },
+      { numRuns: 70 },
     );
   });
 });

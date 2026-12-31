@@ -14,6 +14,7 @@ import postgres from 'postgres';
 
 import { goto } from './util/nav';
 import { openDetails } from './util/tasks';
+import { registerFast } from './util/auth';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 const TZ = 'America/New_York';
@@ -29,13 +30,7 @@ const cmd = (name: string, payload: unknown) => ({
 });
 
 async function register(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Register' }).click();
-  await page.locator('input[autocomplete="name"]').fill('Time Log User');
-  await page.getByTestId('email').fill(`e2e-time-log-${Date.now()}@prisms.test`);
-  await page.getByTestId('password').fill('e2e-password-123');
-  await page.getByTestId('submit').click();
-  await expect(page.getByTestId('sync-state')).toBeVisible();
+  await registerFast(page, 'task-time-log', { name: 'Time Log User', email: `e2e-time-log-${Date.now()}@prisms.test`, password: 'e2e-password-123' });
 }
 
 /** Details long enough to fill the page: a short one keeps the page small, so there would be no room to give up. */
