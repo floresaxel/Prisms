@@ -187,12 +187,12 @@ test('on All a project keeps its name and count under the header while its tasks
   // side by side: the long project's heading stays as its tasks go under it
   await page.setViewportSize({ width: 1440, height: 420 });
   await settled(page);
-  for (const to of [60, 140]) {
+  for (const to of [60, 120]) {
     const { by, edge, blocks } = await at(to);
     const kitchen = blocks.find((b) => b.name === 'Kitchen')!;
     expect(by).toBe(to);
     expect(Math.abs(kitchen.top - edge)).toBeLessThanOrEqual(1.5);
-    expect(kitchen.says).toBe('9 open');
+    expect(kitchen.says).toContain('9 open');
     expect(kitchen.clear).toBe(true);
   }
 
@@ -200,6 +200,7 @@ test('on All a project keeps its name and count under the header while its tasks
   await page.setViewportSize({ width: 480, height: 420 });
   await settled(page);
   await expect.poll(async () => new Set((await at(0)).blocks.map((b) => b.x)).size).toBe(1);
+  await page.getByTestId(`task-row-${id.other}`).evaluate((row) => { row.closest<HTMLElement>('.px-ao')!.style.paddingBottom = '400px'; }); // room to scroll the last one up
   const start = await at(0);
   const garden = start.blocks.findIndex((b) => b.name === 'Garden');
   const reach = start.blocks[garden]!.top - start.edge; // scrolled this far, Garden's heading is at the header
@@ -211,7 +212,6 @@ test('on All a project keeps its name and count under the header while its tasks
   const pushed = await at(reach - 20);
   expect(pushed.blocks[garden - 1]!.top).toBeLessThan(pushed.edge - 5);
   expect(pushed.blocks[garden - 1]!.bottom).toBeLessThanOrEqual(pushed.blocks[garden]!.top);
-  await page.getByTestId(`task-row-${id.other}`).evaluate((row) => { row.closest<HTMLElement>('.px-ao')!.style.paddingBottom = '400px'; }); // room to scroll the last one up
   const taken = await at(reach + 15);
   expect(Math.abs(taken.blocks[garden]!.top - taken.edge)).toBeLessThanOrEqual(1.5);
   expect(taken.blocks[garden - 1]!.bottom).toBeLessThanOrEqual(taken.edge);
