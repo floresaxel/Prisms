@@ -8,7 +8,8 @@
  *
  * A press opens the task under its own line: its steps, date, duration, project, and
  * "Open details", which opens the details card (TaskDetail) with its note and the
- * rest. The title is renamed there, by clicking it. A finished task has nothing to
+ * rest. The title is renamed there, by clicking it. A click anywhere else, Escape or the
+ * chevron in its corner folds it again. A finished task has nothing to
  * plan, so a press opens its details at once. On a grouped list the line also drags
  * onto another project (useRowDrag).
  *
@@ -22,7 +23,7 @@
  * Testids: task-row-<id> / inbox-row-<id> / done-<id> / completed-<id> / deleted-<id>,
  * title-<id>, steps-count-<id>, open-details-<id>, pin-<id>, promote-target-<id>,
  * task-open-<id> (what opened), task-due-<id>, task-estimate-<id>, task-project-<id>,
- * task-details-<id>, task-clock-<id>, task-delete-<id>.
+ * task-details-<id>, task-clock-<id>, task-delete-<id>, task-collapse-<id>.
  */
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
@@ -60,6 +61,8 @@ export type LineState = 'open' | 'done' | 'deleted';
 export interface LineActions {
   commands: PrismsCommands;
   toggle: (taskId: string) => void;
+  /** Fold this task, unless another one is open by now. */
+  shut: (taskId: string) => void;
   openDetails: (taskId: string) => void;
   check: (taskId: string) => void;
   reopen: (taskId: string) => void;
@@ -124,6 +127,45 @@ function clockOf(p: TaskLineProps): { running: boolean; reason: string | undefin
   return { running: false, reason, press: () => timersApi.requestClockIn(task.id) };
 }
 
+/** What lies over the page: a press there is not a press elsewhere on it. */
+const OVER_PAGE = '[aria-modal="true"], .px-scrim';
+
+/**
+ * Folds the open task on a click anywhere else. It goes by the click, not the press, so
+ * nothing moves from under the mouse before the button it is on has been pressed.
+ * Returns what the row listens with: React hands it what is pressed in the row's own menus
+ * too, which are drawn elsewhere on the page.
+ */
+function useShutElsewhere(open: boolean, shut: () => void) {
+  const inside = useRef(false);
+  const latest = useRef(shut);
+  latest.current = shut;
+  useEffect(() => {
+    if (!open) return undefined;
+    // a mouse click belongs to where it was pressed (text selected out of the row is not a click
+    // elsewhere); one from the keyboard has no press of its own
+    const begin = (e: Event) => {
+      if (e.type === 'pointerdown' || (e as globalThis.MouseEvent).detail === 0) inside.current = false;
+    };
+    const end = (e: globalThis.MouseEvent) => {
+      if (inside.current || e.composedPath().some((el) => el instanceof Element && el.matches(OVER_PAGE))) return;
+      latest.current();
+    };
+    window.addEventListener('pointerdown', begin, true);
+    window.addEventListener('click', begin, true);
+    document.addEventListener('click', end);
+    return () => {
+      window.removeEventListener('pointerdown', begin, true);
+      window.removeEventListener('click', begin, true);
+      document.removeEventListener('click', end);
+    };
+  }, [open]);
+  const [mark] = useState(() => () => {
+    inside.current = true;
+  });
+  return { onPointerDownCapture: mark, onClickCapture: mark };
+}
+
 export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
   const { task, state, projectId, todayDate, act, steps, blocked, open } = p;
   const short = p.end !== undefined;
@@ -142,6 +184,8 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
     byKey.current = false;
     row.current?.querySelector<HTMLElement>(`[data-testid="title-${task.id}"]`)?.focus({ preventScroll: true });
   }, [open, task.id]);
+
+  const own = useShutElsewhere(live && open, () => act.shut(task.id));
 
   const press = () => {
     if (state === 'done') act.openDetails(task.id);
@@ -166,7 +210,7 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
 
   const cls = `px-trow px-tl-row${open ? ' px-tl-row--open' : ''}${blocked ? ' px-tl-row--blocked' : ''}${state === 'done' ? ' px-tl-row--done' : ''}${state === 'deleted' ? ' px-trow--deleted' : ''}${pinned ? ' px-trow--pinned' : ''}${p.tone ? ` ${p.tone}` : ''}`;
   return (
-    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} onKeyDown={onKeyDown}>
+    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} onKeyDown={onKeyDown} {...own}>
       <div className="px-tl-line" onClick={onClick} onPointerDown={p.draggable && live ? (e) => act.drag(e, task) : undefined}>
         {state === 'deleted' ? (
           <span className="px-deleted-ic"><Ic name="trash" /></span>
@@ -241,6 +285,21 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
           </>
         )}
       </div>
+      {live && open && (
+        <button
+          type="button"
+          className="px-tl-ib px-tl-shut"
+          data-testid={`task-collapse-${task.id}`}
+          aria-label="Collapse"
+          title="Collapse"
+          onClick={(e) => {
+            byKey.current = e.detail === 0;
+            act.toggle(task.id);
+          }}
+        >
+          <Ic name="chevd" />
+        </button>
+      )}
       {live && (
         <SlideOpen open={open} className="px-tl-slide">
           <Opened {...p} clock={clock} capture={capture} />
@@ -280,17 +339,18 @@ function Opened(p: TaskLineProps & { clock: ReturnType<typeof clockOf>; capture:
         <span className="px-tl-proj">
           <ProjectPicker groups={p.pickGroups} value={capture ? '' : (task.parent_id ?? '')} onChange={(id) => id !== '' && id !== task.parent_id && act.assign(task, id)} testId={`task-project-${task.id}`} ariaLabel={tr('Project')} newProject={p.newProject} />
         </span>
-        <span className="px-grow" />
-        <button type="button" className="px-tl-b" data-testid={`task-details-${task.id}`} aria-haspopup="dialog" onClick={() => act.openDetails(task.id)}>
-          <Ic name="expand" />
-          Open details
-        </button>
-        <InboxDelete icon="trash" title={task.title} testId={`task-delete-${task.id}`} onDelete={() => act.remove(task)} />
-        {clock && (
-          <button type="button" className={`px-btn px-btn--sm${clock.running ? '' : ' px-btn--primary'}`} data-testid={`task-clock-${task.id}`} disabled={clock.reason !== undefined} title={clock.reason} onClick={clock.press}>
-            <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" /> {clock.running ? 'Clock out' : 'Clock in'}
+        {/* icons, kept together at the right even where the rest wraps */}
+        <span className="px-tl-ctl px-tl-acts">
+          <InboxDelete icon="trash" title={task.title} testId={`task-delete-${task.id}`} onDelete={() => act.remove(task)} />
+          <button type="button" className="px-tl-b" data-testid={`task-details-${task.id}`} aria-label="Open details" title="Open details" aria-haspopup="dialog" onClick={() => act.openDetails(task.id)}>
+            <Ic name="expand" />
           </button>
-        )}
+          {clock && (
+            <button type="button" className={`px-btn px-btn--sm${clock.running ? '' : ' px-btn--primary'}`} data-testid={`task-clock-${task.id}`} aria-label={clock.running ? 'Clock out' : 'Clock in'} disabled={clock.reason !== undefined} title={clock.reason ?? (clock.running ? 'Clock out' : 'Clock in')} onClick={clock.press}>
+              <Ic name={clock.running ? 'stop' : 'play'} className="px-ic px-ic--solid" />
+            </button>
+          )}
+        </span>
       </div>
       {pop === 'day' && <DayPop anchor={day} value={task.due_date} todayDate={todayDate} onPick={(date) => act.plan(task, date)} onClose={() => setPop(null)} />}
       {pop === 'time' && <DurationPop anchor={time} value={task.estimate_minutes} onPick={(m) => act.estimate(task, m)} onClose={() => setPop(null)} />}

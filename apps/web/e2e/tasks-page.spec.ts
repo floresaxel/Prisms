@@ -118,6 +118,34 @@ test('a task opens under its own line, without its note; Open details opens the 
   await expect(page.getByTestId('td-title')).toHaveValue('Cut back the roses');
 });
 
+test('an opened task folds from its corner, or on a click elsewhere', async ({ page }) => {
+  const id = await setUp(page, 'once');
+  const panel = page.getByTestId(`task-open-${id.soon}`);
+  for (const view of ['once', 'byproject', 'bydate']) {
+    await page.getByTestId(`tasks-tab-${view}`).click();
+    await settled(page);
+    await page.getByTestId(`title-${id.soon}`).click();
+    await expect(panel).toBeVisible();
+    await settled(page);
+    // the chevron is in the panel's right corner, over nothing else
+    const shut = page.getByTestId(`task-collapse-${id.soon}`);
+    const [b, p] = [(await shut.boundingBox())!, (await panel.boundingBox())!];
+    expect(p.x + p.width - (b.x + b.width), view).toBeGreaterThan(0);
+    expect(p.x + p.width - (b.x + b.width), view).toBeLessThan(12);
+    await shut.click();
+    await expect(panel).toHaveCount(0);
+
+    // its own menu, drawn on the page, does not fold it; the page does
+    await page.getByTestId(`title-${id.soon}`).click();
+    await page.getByTestId(`task-estimate-${id.soon}`).click();
+    await page.getByTestId('task-duration-pop').getByRole('button', { name: '1h 30m' }).click();
+    await expect(page.getByTestId('task-duration-pop')).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await page.getByTestId('activity-title').click();
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test('an opened line and its panel are one piece, with steps under it or none', async ({ page }) => {
   const id = await setUp(page);
   for (const task of [id.capture, id.soon]) {

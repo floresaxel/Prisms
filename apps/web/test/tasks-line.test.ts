@@ -34,7 +34,7 @@ const steps = [
 
 function actions() {
   const fn = () => vi.fn();
-  return { commands: {} as PrismsCommands, toggle: fn(), openDetails: fn(), check: fn(), reopen: fn(), restore: fn(), completeCapture: fn(), pin: fn(), plan: fn(), estimate: fn(), assign: fn(), remove: fn(), drag: fn() } satisfies LineActions;
+  return { commands: {} as PrismsCommands, toggle: fn(), shut: fn(), openDetails: fn(), check: fn(), reopen: fn(), restore: fn(), completeCapture: fn(), pin: fn(), plan: fn(), estimate: fn(), assign: fn(), remove: fn(), drag: fn() } satisfies LineActions;
 }
 const timersApi = (extra: Partial<TimersApi> = {}) => ({ requestClockIn: vi.fn(), clockOut: vi.fn(async () => undefined), activeBreak: null, ...extra }) as unknown as TimersApi;
 
@@ -87,6 +87,52 @@ describe('TaskLine', () => {
     expect(act.toggle).not.toHaveBeenCalled();
     fireEvent.keyDown(panel.getByTestId('task-details-task-1'), { key: 'Escape' });
     expect(act.toggle).toHaveBeenCalledWith('task-1');
+  });
+
+  it('opened, its actions are icons that say what they are: delete, details, clock', () => {
+    show({ open: true });
+    const icons = [...screen.getByTestId('task-open-task-1').querySelectorAll('.px-tl-acts button')];
+    expect(icons.map((b) => b.getAttribute('data-testid'))).toEqual(['task-delete-task-1', 'task-details-task-1', 'task-clock-task-1']);
+    expect(icons.map((b) => b.textContent)).toEqual(['', '', '']);
+    expect(icons.map((b) => b.getAttribute('aria-label'))).toEqual(['delete', 'Open details', 'Clock in']);
+  });
+
+  it('opened, it folds from its corner, or on a click elsewhere; not from its own menus or what is over the page', () => {
+    const { rerender } = show({ open: true });
+    const click = (el: Element) => {
+      fireEvent.pointerDown(el);
+      fireEvent.click(el, { detail: 1 });
+    };
+    click(screen.getByText('Send the order'));
+    click(screen.getByTestId('task-due-task-1'));
+    click(within(screen.getByTestId('task-day-pop')).getByText('Today')); // drawn on the page, not in the row
+    const card = document.createElement('div');
+    card.setAttribute('aria-modal', 'true');
+    document.body.append(card);
+    click(card);
+    card.remove();
+    // text selected from the row out past its edge
+    fireEvent.pointerDown(screen.getByText('Send the order'));
+    fireEvent.click(document.body, { detail: 1 });
+    expect(act.shut).not.toHaveBeenCalled();
+
+    click(document.body);
+    expect(act.shut).toHaveBeenCalledTimes(1);
+    expect(act.shut).toHaveBeenCalledWith('task-1');
+    // a button elsewhere pressed from the keyboard, after a press in the row
+    fireEvent.pointerDown(screen.getByText('Send the order'));
+    fireEvent.click(document.body, { detail: 0 });
+    expect(act.shut).toHaveBeenCalledTimes(2);
+
+    expect(act.toggle).not.toHaveBeenCalled();
+    click(screen.getByTestId('task-collapse-task-1'));
+    expect(act.toggle).toHaveBeenCalledTimes(1);
+    expect(act.shut).toHaveBeenCalledTimes(2);
+
+    rerender(createElement('ul', null, createElement(TaskLine, propsOf({ open: false }))));
+    expect(screen.queryByTestId('task-collapse-task-1')).toBeNull();
+    click(document.body);
+    expect(act.shut).toHaveBeenCalledTimes(2);
   });
 
   it('Escape goes to what is over the task first: its details card, or its "Delete?"', () => {
