@@ -237,6 +237,8 @@ test('focus time: its tasks are today’s, worked through from the hours, and le
 
   // dragged to another hour, a task gets a block of its own and leaves the session
   const box = (await page.getByTestId('day-hours').boundingBox())!;
+  // (hover waits for it to stand still: the rows are still closing up over the one just checked)
+  await page.getByTestId(`title-${ids.figures}`).hover();
   const from = (await page.getByTestId(`title-${ids.figures}`).boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 8);
   await page.mouse.down();

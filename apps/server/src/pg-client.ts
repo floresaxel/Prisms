@@ -1,6 +1,6 @@
 /**
  * The server's Postgres client. drizzle runs every query through `sql.unsafe()`,
- * which postgres.js never prepares: each one costs two round trips, and is parsed
+ * which it never asks postgres.js to prepare: each one costs two round trips, and is parsed
  * and planned again. Here they are prepared (once per connection, by query text),
  * which is one round trip and lets the queries of one transaction go out together.
  */
@@ -28,7 +28,8 @@ function preparing<T extends Runs>(sql: T): T {
     const [args, options] = rest;
     // no parameters (begin, commit, set transaction): the simple protocol, one trip as it is
     if (!Array.isArray(args) || args.length === 0 || args.length > MAX_PREPARED_PARAMS) return unsafe(query, ...rest);
-    return unsafe(query, args, { prepare: true, ...(options as object | undefined) });
+    // last, so that it wins: since 0.45.4 drizzle names its own default here, `prepare: false`
+    return unsafe(query, args, { ...(options as object | undefined), prepare: true });
   };
   // a transaction and a savepoint hand out a client of their own
   for (const name of ['begin', 'savepoint'] as const) {

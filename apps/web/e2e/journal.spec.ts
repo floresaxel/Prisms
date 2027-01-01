@@ -287,6 +287,7 @@ test('fresh-device lazy-load: a past-month note is NOT local until viewed; the .
 
 test('offline write shows immediately (overlay) and syncs on reconnect — one row, no ghost', async ({ page, context }) => {
   await register(page, 'journal-offline');
+  await expect(page.getByTestId('sync-state')).toHaveText('synced', { timeout: 30_000 });
   await goto(page, 'agenda');
 
   await context.setOffline(true);

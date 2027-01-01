@@ -20,15 +20,15 @@
   },
   "dependencies": {
     "@prisms/core": "workspace:*",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "postgres": "^3.4.9",
-    "tsx": "^4.22.4"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
-    "@powersync/service-sync-rules": "^0.37.0",
-    "@types/node": "^26.1.2",
-    "drizzle-kit": "^0.31.10",
-    "eslint": "^10.4.1",
+    "@powersync/service-sync-rules": "^0.45.6",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.17.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
