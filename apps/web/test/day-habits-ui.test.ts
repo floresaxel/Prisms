@@ -17,16 +17,16 @@ const clock = { start: vi.fn(), stop: vi.fn(), tasksFor: () => [{}], runningFor:
 vi.mock('@prisms/ui', async (importOriginal) => ({ ...(await importOriginal<typeof import('@prisms/ui')>()), useCommands: () => commands }));
 vi.mock('../src/components/useBoardNow', () => ({ useBoardNow: () => 0 }));
 vi.mock('../src/components/useHabitBoard', () => ({ useDayHabits: () => state.habits }));
-vi.mock('../src/components/HabitCard', () => ({ useHabitClock: () => clock, nowText: () => 'now' }));
+vi.mock('../src/components/HabitCard', async (importOriginal) => ({ byClock: (await importOriginal<typeof import('../src/components/HabitCard')>()).byClock, useHabitClock: () => clock, nowText: () => 'now' }));
 
 import { AnchorPop } from '../src/components/AnchorPop';
 import { DayHabits } from '../src/components/DayHabits';
 
 const day = (date: string, x: object = {}) => ({ date, active: true, minutes: 0, done: false, checkedAt: null, progress: 0, ...x });
-const habit = (id: string, date: string, x: { met?: boolean; mode?: string; target?: number; days?: ReturnType<typeof day>[]; mark?: object } = {}) => {
+const habit = (id: string, date: string, x: { met?: boolean; kind?: string; mode?: string; target?: number; quota?: number; days?: ReturnType<typeof day>[]; mark?: object } = {}) => {
   const days = x.days ?? [day(date)];
   return {
-    entry: { id, kind: 'habit', mode: x.mode ?? 'daily', target: x.target ?? null, quota: null, hex: '#123456', met: !!x.met, progress: 0, marks: [], history: { days }, view: { habit: { id, title: id }, streak: { current: 0 } } },
+    entry: { id, kind: x.kind ?? 'habit', mode: x.mode ?? 'daily', target: x.target ?? null, quota: x.quota ?? null, hex: '#123456', met: !!x.met, progress: 0, marks: [], history: { days }, view: { habit: { id, title: id }, streak: { current: 0 } } },
     day: days.find((d) => d.date === date),
     mark: x.mark ?? null,
     met: !!x.met,
@@ -52,16 +52,52 @@ describe('DayHabits', () => {
     expect(commands.checkOffHabit).toHaveBeenCalledWith({ habitId: 'read', occurrenceDate: '2026-06-18' });
   });
 
-  it('today a clocked habit asks: start its timer, or count it as done', () => {
-    state.habits = [habit('guitar', TODAY, { target: 45 })];
+  it.each([
+    ['minutes a day', { target: 45 }, '45m'],
+    ['a time goal', { kind: 'time', mode: 'weekly', quota: 120 }, '2h'],
+    ['a skill with minutes a day', { kind: 'skill', target: 20 }, '20m'],
+  ])('today %s offers the timer only: it cannot be counted as done without the time', (_name, x, goal) => {
+    state.habits = [habit('guitar', TODAY, x)];
     mount(TODAY);
     press('guitar');
-    expect(commands.checkOffHabit).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('day-habit-check')).toBeNull();
+    expect(screen.getByTestId('day-habit-goal').textContent).toBe(`Done once ${goal} is clocked`);
     fireEvent.click(screen.getByTestId('day-habit-clock'));
     expect(clock.start).toHaveBeenCalled();
+    expect(commands.checkOffHabit).not.toHaveBeenCalled();
+  });
+
+  it('today a skill with no minutes to reach can still be counted as done', () => {
+    state.habits = [habit('chess', TODAY, { kind: 'skill' })];
+    mount(TODAY);
+    press('chess');
+    expect(screen.queryByTestId('day-habit-goal')).toBeNull();
+    fireEvent.click(screen.getByTestId('day-habit-check'));
+    expect(commands.checkOffHabit).toHaveBeenCalledWith({ habitId: 'chess', occurrenceDate: TODAY });
+  });
+
+  it('a timed one already checked off without its time can be cleared; one met by the clock cannot', () => {
+    state.habits = [
+      habit('guitar', TODAY, { target: 45, met: true, days: [day(TODAY, { done: true, checkedAt: 'x' })] }),
+      // (the app writes a check-off of its own once the time is in)
+      habit('run', TODAY, { target: 30, met: true, days: [day(TODAY, { done: true, minutes: 40, checkedAt: 'x' })] }),
+    ];
+    mount(TODAY);
+    press('run');
+    expect(screen.getByTestId('day-habit-clock')).toBeTruthy();
+    expect(screen.queryByTestId('day-habit-check')).toBeNull();
+    press('run');
     press('guitar');
     fireEvent.click(screen.getByTestId('day-habit-check'));
-    expect(commands.checkOffHabit).toHaveBeenCalledWith({ habitId: 'guitar', occurrenceDate: TODAY });
+    expect(commands.uncheckHabit).toHaveBeenCalledWith({ habitId: 'guitar', occurrenceDate: TODAY });
+  });
+
+  it('on an earlier day a time goal says what meets it instead of taking a check-off', () => {
+    state.habits = [habit('work', '2026-06-18', { kind: 'time', quota: 60 })];
+    mount('2026-06-18');
+    press('work');
+    expect(commands.checkOffHabit).not.toHaveBeenCalled();
+    expect(onToast).toHaveBeenCalled();
   });
 
   it('while it runs, the same press offers to stop it', () => {
