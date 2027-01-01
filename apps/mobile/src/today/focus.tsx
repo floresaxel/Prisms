@@ -7,7 +7,7 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
-import { addDays, taskStatus } from '@prisms/core';
+import { addDays, asEpochMillis, bucketDate, taskStatus } from '@prisms/core';
 import { useAgenda, type AgendaBlock, type AgendaTask, type FocusTask } from '@prisms/ui';
 import { firstFreeStart } from '@prisms/ui/model/agenda-days';
 import { useSnapPref } from '@prisms/ui/model/agenda-snap';
@@ -81,7 +81,11 @@ function NewBody({ date, minute }: { date: string; minute?: number | 'all' }) {
       const at = firstFreeStart(d, FOCUS_MINUTES, timed, agenda.input.windows, tz, { snapMin: snap, ...(d === today ? { from: now } : null) });
       if (at !== null) return { date: d, time: clockTimeOf(at, tz) };
     }
-    return { date: from, time: from === today ? clockTimeOf(Math.ceil(now / (15 * MIN)) * 15 * MIN, tz) : '09:00' };
+    if (from === today) {
+      const rounded = Math.ceil(now / (15 * MIN)) * 15 * MIN;
+      return { date: bucketDate(asEpochMillis(rounded), 0, tz), time: clockTimeOf(rounded, tz) };
+    }
+    return { date: from, time: '09:00' };
   });
   const at = start && instantAt(start.date, start.time, tz);
   const day = start?.date ?? date;
@@ -103,7 +107,8 @@ function NewBody({ date, minute }: { date: string; minute?: number | 'all' }) {
     });
   };
 
-  const fit = fitLength(agenda.allTasks, ids);
+  const fitRaw = fitLength(agenda.allTasks, ids);
+  const fit = fitRaw === null ? null : Math.min(12 * 60, fitRaw);
   return (
     <Picker
       title={FOCUS_TITLE}
@@ -138,21 +143,22 @@ function AddBody({ block, tasks }: { block: AgendaBlock; tasks: readonly FocusTa
   const [ids, setIds] = useState<string[]>([]);
   // as it is now, not as it was when this opened: another device may have changed it
   const live = agenda.blocks.find((b) => b.id === block.id)?.focusTasks?.map((t) => t.id) ?? held;
+  const chosen = ids.filter((id) => !live.includes(id));
   const add = () => {
     haptic.bump();
     close();
-    if (ids.length > 0) void attempt(() => commands.updateBlock({ id: block.id, focusTasks: ids.reduce(withFocusTask, live) }));
+    if (chosen.length > 0) void attempt(() => commands.updateBlock({ id: block.id, focusTasks: chosen.reduce(withFocusTask, live) }));
   };
   return (
     <Picker
       title={tr('Add tasks')}
       kept={live.length}
-      ids={ids}
+      ids={chosen}
       onIds={setIds}
       all={agenda.allTasks}
       minutes={null}
       options={focusOptions(agenda.allTasks, live)}
-      action={<Btn title={ids.length === 0 ? 'Add' : tr(`Add ${ids.length} ${ids.length === 1 ? 'task' : 'tasks'}`)} kind="primary" wide disabled={ids.length === 0} onPress={add} testID="focus-add-done" />}
+      action={<Btn title={chosen.length === 0 ? 'Add' : tr(`Add ${chosen.length} ${chosen.length === 1 ? 'task' : 'tasks'}`)} kind="primary" wide disabled={chosen.length === 0} onPress={add} testID="focus-add-done" />}
     />
   );
 }
@@ -303,7 +309,8 @@ export function FocusPool({ block, tasks }: { block: AgendaBlock; tasks: readonl
   const act = useTaskActions();
   const ids = tasks.map((t) => t.id);
   const minutes = block.allDay ? null : Math.round((block.endsAt - block.startsAt) / MIN);
-  const fit = fitLength(agenda.allTasks, ids);
+  const fitRaw = fitLength(agenda.allTasks, ids);
+  const fit = fitRaw === null ? null : Math.min(12 * 60, fitRaw);
   const need = focusMinutes(agenda.allTasks, ids);
   const over = minutes === null ? 0 : need.minutes - minutes;
   const add = () => openFocus({ block, tasks });
@@ -347,7 +354,7 @@ export function FocusPool({ block, tasks }: { block: AgendaBlock; tasks: readonl
             )}
           </Txt>
           {!block.anchored && minutes !== null && fit !== null && over > 0 && (
-            <Chip label={`Make it ${hm(fit)}`} icon="clock" onPress={() => (haptic.tick(), void attempt(() => commands.moveBlock(block.id, new Date(block.startsAt).toISOString(), new Date(block.startsAt + fit * MIN).toISOString())))} testID="focus-fit" />
+            <Chip label={`Make it ${hm(Math.min(12 * 60, fit))}`} icon="clock" onPress={() => (haptic.tick(), void attempt(() => commands.moveBlock(block.id, new Date(block.startsAt).toISOString(), new Date(block.startsAt + Math.min(12 * 60, fit) * MIN).toISOString())))} testID="focus-fit" />
           )}
         </View>
       )}

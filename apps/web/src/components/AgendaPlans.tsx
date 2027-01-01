@@ -8,7 +8,7 @@ import { asEpochMillis, bucketDate, localInstant } from '@prisms/core';
 import { Ic, type AgendaBlock } from '@prisms/ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 
-import { fmtDuration, dayHours, weekdayLongOf, weekdayOf } from '../agenda-days';
+import { fmtDuration, dayHours, isBlockedOff, weekdayLongOf, weekdayOf } from '../agenda-days';
 import { laneLayout } from '../agenda-fit';
 import { planSummary, projectCalendar, projectPlan, type AgendaPlan, type PlacedTask, type PlanStart, type PlanWorld, type Projection } from '../agenda-plans';
 import type { AgendaPlanner } from '../agenda-planner';
@@ -218,7 +218,7 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
     // what no plan moves: appointments, blocked-off time
     const same = blocks
       .filter((b) => b.status === 'committed' && !b.superseded && !b.allDay && b.blockKind !== 'break' && (b.blockKind !== 'task' || b.anchored))
-      .map((b): MiniBox => boxAt(b.id, b.startsAt, b.endsAt, b.title, null, null, b.blockKind === 'timeblock' && b.blocksOthers ? 'px-pl-box--off' : 'px-pl-box--fixed'));
+      .map((b): MiniBox => boxAt(b.id, b.startsAt, b.endsAt, b.title, null, null, isBlockedOff(b) ? 'px-pl-box--off' : 'px-pl-box--fixed'));
     function boxAt(id: string, from: number, to: number, title: string, taskId: string | null, hex: string | null, cls: string): MiniBox {
       const { date, min } = onDay(from);
       return { id, date, start: min, end: min + (to - from) / MIN, title, taskId, hex, cls };

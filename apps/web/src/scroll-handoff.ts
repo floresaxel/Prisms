@@ -62,13 +62,35 @@ export function scrollPageFrom(el: HTMLElement, dy: number): boolean {
 /** About how long the browser takes to scroll a list smoothly. */
 const SENT_MS = 250;
 /** Where the browser was last sent to scroll a list. */
-let sent: { list: HTMLElement | null; top: number; at: number } = { list: null, top: 0, at: 0 };
+let sent: { list: HTMLElement | null; top: number; at: number; clear?: () => void } = { list: null, top: 0, at: 0 };
+
+function clearSent(list?: HTMLElement): void {
+  if (list && sent.list !== list) return;
+  sent.clear?.();
+  sent = { list: null, top: 0, at: 0 };
+}
 
 /** Have the browser scroll `list` to `top`, smoothly unless `jump`. */
 export function sendList(list: HTMLElement, top: number, jump = false): void {
+  clearSent();
   const to = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, top));
-  sent = { list, top: to, at: performance.now() };
-  list.scrollTo({ top: to, behavior: jump ? 'auto' : 'smooth' });
+  const onUserInput = (e: Event) => {
+    if (e.isTrusted) clearSent(list);
+  };
+  const timer = window.setTimeout(() => clearSent(list), SENT_MS);
+  list.addEventListener('wheel', onUserInput, { passive: true });
+  list.addEventListener('touchstart', onUserInput, { passive: true });
+  sent = {
+    list,
+    top: to,
+    at: performance.now(),
+    clear: () => {
+      window.clearTimeout(timer);
+      list.removeEventListener('wheel', onUserInput);
+      list.removeEventListener('touchstart', onUserInput);
+    },
+  };
+  list.scrollTo?.({ top: to, behavior: jump ? 'auto' : 'smooth' });
 }
 
 /** Where `list` is going, while the browser is still taking it there (`sendList`), else where it is. */

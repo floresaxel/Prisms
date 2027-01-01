@@ -28,15 +28,16 @@
  * The stored value carries `priorRun` (run excluding the current period) so
  * the incremental form can fold a same-period completion in O(period).
  */
-import type {
-  Habit,
-  HabitCompletion,
-  Node,
-  ScheduleBlock,
-  Tag,
-  TagAnswer,
-  TagPlacement,
-  TimeEntry,
+import {
+  blockTaskIds,
+  type Habit,
+  type HabitCompletion,
+  type Node,
+  type ScheduleBlock,
+  type Tag,
+  type TagAnswer,
+  type TagPlacement,
+  type TimeEntry,
 } from '../domain/entities';
 import type { IsoDate } from '../domain/primitives';
 import type { TreeIndex } from '../graph/tree';
@@ -189,7 +190,8 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
     const finders = new Map<string, (startMs: number, endMs: number) => boolean>();
     for (const block of inputs.schedule_blocks ?? []) {
       if (block.deleted_at !== null || block.status !== 'committed') continue;
-      if (block.task_id === null || !tasks.has(block.task_id)) continue;
+      const pooled = blockTaskIds(block).filter((id) => tasks.has(id));
+      if (pooled.length === 0) continue;
       const blockStart = isoToEpochMillis(block.starts_at);
       const blockEnd = isoToEpochMillis(block.ends_at);
       // an all-day item may be worked on any of its days: it is due on the last one
@@ -197,9 +199,11 @@ function collectDayFacts(inputs: StreakInputs, today: IsoDate): DayFacts {
         ? allDayDates(blockStart, blockEnd, inputs.settings.timezone).at(-1)!
         : bucketDate(blockStart, inputs.settings.day_reset_hour, inputs.settings.timezone);
       if (day >= today) continue; // pending until the day has passed
-      let hasSession = finders.get(block.task_id);
-      if (!hasSession) finders.set(block.task_id, (hasSession = sessionFinder(entriesByTask.get(block.task_id) ?? [])));
-      if (!hasSession(blockStart, blockEnd)) violatedDays.add(day);
+      for (const taskId of pooled) {
+        let hasSession = finders.get(taskId);
+        if (!hasSession) finders.set(taskId, (hasSession = sessionFinder(entriesByTask.get(taskId) ?? [])));
+        if (!hasSession(blockStart, blockEnd)) violatedDays.add(day);
+      }
       // habit-scoped tags on this past block must be answered 'yes'
       for (const placementId of placementsByBlock.get(block.id) ?? []) {
         if (answerByPlacement.get(placementId) !== 'yes') violatedDays.add(day);
@@ -221,9 +225,16 @@ function computeStreak(inputs: StreakInputs, today: IsoDate): StreakValue {
   }
 
   const once = oncePerPeriod(habit);
-  // the engine lists MAX_OCCURRENCES dates at most, from the first asked for: ask for the latest
+  // Sparse rules (e.g., weekly MO/WE/FR or monthly) span decades under MAX_OCCURRENCES;
+  // only clamp by calendar days when expanding from `start` actually hits the cap.
   const reach = addDays(today, 1 - MAX_OCCURRENCES);
-  const occurrences = once ? [] : occurrenceDates(habit.rrule, start, start < reach ? reach : start, today);
+  let occurrences: IsoDate[] = [];
+  if (!once) {
+    occurrences = occurrenceDates(habit.rrule, start, start, today);
+    if (start < reach && occurrences.length >= MAX_OCCURRENCES) {
+      occurrences = occurrenceDates(habit.rrule, start, reach, today);
+    }
+  }
 
   // Group occurrences (and violated days) into periods, in chronological order.
   interface PeriodState {

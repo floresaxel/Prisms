@@ -9,7 +9,7 @@
 import { useMemo, useState } from 'react';
 
 import { ancestorsOf, type Instant, type Node } from '@prisms/core';
-import { Ic, useBlockedTasks, useNodeTree, usePromoteTargets, type AgendaBlock, type AgendaTask, type FocusTask, type PrismsCommands } from '@prisms/ui';
+import { Ic, useBlockedTasks, useNodeTree, usePromoteTargets, useRunningTimers, type AgendaBlock, type AgendaTask, type FocusTask, type PrismsCommands } from '@prisms/ui';
 
 import { fmtDuration } from '../agenda-days';
 import { playCompleteSound, playReopenSound, primeCompleteSound } from '../complete-sound';
@@ -160,14 +160,19 @@ export function FocusBlockPool({
 }) {
   const tree = useNodeTree();
   const waiting = useBlockedTasks(now);
+  const { timers } = useRunningTimers(now);
   const blocked = useMemo(() => new Set(waiting.map((t) => t.task.id)), [waiting]);
   /** A capture whose check was clicked, in its dialog (null: closed again; undefined: never asked for). */
   const [completing, setCompleting] = useState<Node | null | undefined>(undefined);
 
+  const report = (label: string) => (err: unknown) => {
+    console.error(`focus block ${label} failed`, err);
+  };
+
   const toggle = (t: FocusTask) => {
     if (t.done) {
       playReopenSound(CHECK_EMPTY_MS);
-      void commands.uncheck(t.id);
+      void commands.uncheck(t.id).catch(report('uncheck'));
       return;
     }
     const node = tree.byId.get(t.id);
@@ -177,7 +182,14 @@ export function FocusBlockPool({
     }
     primeCompleteSound();
     playCompleteSound(CHECK_FULL_MS);
-    void commands.checkOff(t.id, isToday ? { completedInBlockId: block.id } : undefined);
+    const live = timers.find((x) => x.entry.task_id === t.id);
+    void commands
+      .checkOff(t.id, isToday ? { completedInBlockId: block.id } : undefined)
+      .then(() => {
+        if (live) return commands.review({ entryId: live.entry.id, focusFactor: 1, completedSession: true });
+        return undefined;
+      })
+      .catch(report('checkOff'));
   };
 
   return (
@@ -187,7 +199,7 @@ export function FocusBlockPool({
         all={all}
         minutes={block.allDay ? null : Math.round((block.endsAt - block.startsAt) / 60_000)}
         blocked={blocked}
-        onChange={(focusTasks) => void commands.updateBlock({ id: block.id, focusTasks })}
+        onChange={(focusTasks) => void commands.updateBlock({ id: block.id, focusTasks }).catch(report('update'))}
         onOpen={onOpen}
         onToggle={toggle}
       />

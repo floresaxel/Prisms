@@ -182,7 +182,7 @@ export type BlockKind = z.infer<typeof blockKindSchema>;
 export const MAX_FOCUS_TASKS = 5;
 /** The tasks pooled in a focus session, in the order they were added; each once. */
 export const focusTasksSchema = z
-  .array(uuidSchema)
+  .array(uuidSchema.transform((id) => id.toLowerCase()))
   .max(MAX_FOCUS_TASKS)
   .refine((ids) => new Set(ids).size === ids.length, 'a task is in a focus session once');
 

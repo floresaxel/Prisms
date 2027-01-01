@@ -61,6 +61,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 
 import {
   addDays,
+  allDayDates,
   ancestorsOf,
   asEpochMillis,
   bucketDate,
@@ -83,6 +84,7 @@ import {
   Ic,
   isJournalContentEmpty,
   useAgenda,
+  useBlockedTasks,
   useBlockTags,
   useCommands,
   useIsHydrated,
@@ -101,7 +103,7 @@ import {
 } from '@prisms/ui';
 import { PageActions, PageHead } from '../components/PageHead';
 
-import { addMonths, allDayRows, allDayRun, allDaySlot, dayLoad, daySpanText, firstFreeStart, fmtDuration, freeAllDayRow, freeGaps, MONTHS_SHORT, monthWeeks, weekdayLabels, weekdayOf, weekStartOf, type AllDaySlot, type DayLoad } from '../agenda-days';
+import { addMonths, allDayRows, allDayRun, allDaySlot, dayLoad, daySpanText, firstFreeStart, fmtDuration, freeAllDayRow, freeGaps, isBlockedOff, MONTHS_SHORT, monthWeeks, weekdayLabels, weekdayOf, weekStartOf, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { edgeScroller } from '../agenda-edge-scroll';
 import { useAgendaPlanner, type PlanMarks } from '../agenda-planner';
 import { blockAgain } from '../block-again';
@@ -129,6 +131,7 @@ import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
 import { PENTAGON_INRADIUS, PENTAGON_VERTICES, PENTAGON_WIDTH } from '../components/pentagon';
 import { useOptionalTaskDetail } from '../components/TaskDetail';
+import { useOptionalTimers } from '../components/Timers';
 import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
 import { GlassToast, type GlassToastAction } from '../components/GlassToast';
 import { useScrollFade } from '../components/useScrollFade';
@@ -921,9 +924,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
             b.status === 'suggested' ? 'px-cal-block--suggested' : '',
             b.superseded ? 'px-cal-block--superseded' : '',
             !b.justified ? 'px-cal-block--unjustified' : '',
-            b.blockKind === 'task' && b.blocksOthers ? 'px-cal-block--blocking' : '',
-            b.blockKind === 'timeblock' && !b.blocksOthers ? 'px-cal-block--timeblock' : '',
-            b.blockKind === 'timeblock' && b.blocksOthers ? 'px-cal-block--blocked-off' : '',
+            (b.blockKind === 'task' || focus) && b.blocksOthers ? 'px-cal-block--blocking' : '',
+            b.blockKind === 'timeblock' && !b.blocksOthers && !focus ? 'px-cal-block--timeblock' : '',
+            isBlockedOff(b) ? 'px-cal-block--blocked-off' : '',
             focus ? 'px-cal-block--focus' : '',
             b.blockKind === 'break' ? 'px-cal-block--break' : '',
             b.anchored ? 'px-cal-block--anchored' : '',
@@ -1207,7 +1210,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const bodyHeight = HOURS * hourPx;
   const agenda = useAgenda(now);
   const commands = useCommands(ctx);
+  const timersApi = useOptionalTimers();
   const detail = useOptionalTaskDetail();
+  const blockedList = useBlockedTasks(now);
+  const blockedIds = useMemo(() => new Set(blockedList.map((t) => t.task.id)), [blockedList]);
   const hydrated = useIsHydrated();
   const running = useRunningTaskIds(); // tasks with a live timer: a pulsing dot before the title in the lists
   const { timers } = useRunningTimers(now);
@@ -1700,6 +1706,15 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   // --- the day rail, the loads, the colours ---------------------------------
   const tree = useNodeTree();
+  const isStartableTask = useCallback(
+    (taskId: string) => {
+      const n = tree.byId.get(taskId);
+      if (n) return n.node_type === 'task';
+      const a = agenda.allTasks.find((t) => t.task.id === taskId);
+      return a ? a.kind === 'task' : true;
+    },
+    [tree, agenda.allTasks],
+  );
   /** The colour picked for a block on the Agenda (its card's Colour row), or null: a task's own, or an event's. */
   const pickedHexOf = useCallback(
     (b: AgendaBlock): string | null => (b.blockKind === 'task' && b.taskId !== null ? agendaHexOf(tree.byId.get(b.taskId)) : (blockHexOf(b) ?? (isFocus(b) ? FOCUS_HEX : null))),
@@ -1769,8 +1784,17 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     [liveSessions],
   );
   const railNext = useMemo(
-    () => (railDay === todayDate ? (railTimed.find((b) => b.status === 'committed' && b.startsAt > now && ((b.blockKind === 'task' && b.taskId !== null) || (isFocus(b) && b.focusTasks.some((t) => !t.done)))) ?? null) : null),
-    [railDay, todayDate, railTimed, now],
+    () =>
+      railDay === todayDate
+        ? (railTimed.find(
+            (b) =>
+              b.status === 'committed' &&
+              b.startsAt > now &&
+              ((b.blockKind === 'task' && b.taskId !== null && !blockedIds.has(b.taskId) && isStartableTask(b.taskId)) ||
+                (isFocus(b) && b.focusTasks.some((t) => !t.done && !blockedIds.has(t.id) && isStartableTask(t.id)))),
+          ) ?? null)
+        : null,
+    [railDay, todayDate, railTimed, now, blockedIds, isStartableTask],
   );
   /** The vision colours of the first few tasks to schedule, for the dots on the To schedule button. */
   const dockDots = useMemo(
@@ -2908,7 +2932,10 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     dropOnDay: (date) => void dropOnDay(date),
     openNewTask,
     closeSched,
-    clockIn: (taskId) => void commands.clockIn(taskId).catch(() => undefined),
+    clockIn: (taskId) => {
+      if (timersApi) timersApi.requestClockIn(taskId);
+      else void commands.clockIn(taskId);
+    },
     clockOut: () => {
       const s = liveSessions[0];
       if (s) void commands.clockOut(s.id);
@@ -3136,6 +3163,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
               next={railNext}
               selectedBlockId={selectedBlockId}
               running={running}
+              blocked={blockedIds}
+              isTask={isStartableTask}
               clockOf={clockOf}
               projectOf={projectOf}
               colorOf={colorOf}
@@ -3261,7 +3290,11 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                     tasks={selectedBlock.focusTasks}
                     all={agenda.allTasks}
                     now={now}
-                    isToday={bucketDate(selectedBlock.startsAt, 0, tz) === todayDate}
+                    isToday={
+                      selectedBlock.allDay
+                        ? allDayDates(asEpochMillis(selectedBlock.startsAt), asEpochMillis(selectedBlock.endsAt), tz).includes(todayDate)
+                        : bucketDate(selectedBlock.startsAt, 0, tz) === todayDate
+                    }
                     commands={commands}
                     onOpen={(taskId) => detail?.open(taskId)}
                   />

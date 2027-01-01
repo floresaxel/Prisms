@@ -480,7 +480,11 @@ export const editSteps = defineTool({
         last = s.sort_order;
         continue;
       }
-      last = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      try {
+        last = last === null ? initialSortOrder() : sortOrderBetween(last, null);
+      } catch {
+        last = initialSortOrder();
+      }
       if (s.sort_order === null) commands.push({ name: 'step.add', payload: { id: s.id, task_id: n.id, title: s.title, sort_order: last } });
       else if (s.sort_order !== last) commands.push({ name: 'step.reorder', payload: { id: s.id, sort_order: last } });
     }

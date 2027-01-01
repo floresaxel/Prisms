@@ -103,8 +103,22 @@ async function main(): Promise<void> {
       sha256Hex(rawUnsubscribeToken),
     ]);
 
+    // Persist claim & unsubscribe token hashes BEFORE sending email so recipients never hold
+    // an invalid claim link if the DB write or process fails mid-wave.
+    const claimed = (await sql.query(
+      `UPDATE waitlist_signups
+       SET claim_token_hash = $2,
+           unsubscribe_token_hash = $3,
+           updated_at = now()
+       WHERE id = $1 AND notified_at IS NULL
+       RETURNING id`,
+      [row.id, claimTokenHash, unsubscribeTokenHash],
+    )) as Array<{ id: string }>;
+    if (claimed.length === 0) continue;
+
     const claimUrl = buildUrl(claimBaseUrl, { token: rawClaimToken });
     const unsubscribeUrl = buildUrl(siteBaseUrl, { unsubscribe: rawUnsubscribeToken });
+    const oneClickUrl = buildUrl(`${siteBaseUrl.replace(/\/+$/, '')}/api/waitlist/unsubscribe`, { token: rawUnsubscribeToken });
 
     const tpl = renderLaunchInviteEmail({
       signupNumber: row.signup_number,
@@ -120,7 +134,7 @@ async function main(): Promise<void> {
       html: tpl.html,
       text: tpl.text,
       headers: {
-        'List-Unsubscribe': `<${unsubscribeUrl}>`,
+        'List-Unsubscribe': `<${oneClickUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
     });
@@ -132,12 +146,10 @@ async function main(): Promise<void> {
 
     await sql.query(
       `UPDATE waitlist_signups
-       SET claim_token_hash = $2,
-           unsubscribe_token_hash = $3,
-           notified_at = now(),
+       SET notified_at = now(),
            updated_at = now()
        WHERE id = $1`,
-      [row.id, claimTokenHash, unsubscribeTokenHash],
+      [row.id],
     );
 
     sentCount += 1;

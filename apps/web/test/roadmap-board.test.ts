@@ -134,12 +134,15 @@ describe('what folds', () => {
   it('remembers, per roadmap, that it was unfolded', () => {
     const kept = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
-    expect(readFolded('r1')).toBe(true);
-    writeFolded('r1', false);
-    expect([readFolded('r1'), readFolded('r2')]).toEqual([false, true]);
-    writeFolded('r1', true);
-    expect(readFolded('r1')).toBe(true);
-    vi.unstubAllGlobals();
+    try {
+      expect(readFolded('r1')).toBe(true);
+      writeFolded('r1', false);
+      expect([readFolded('r1'), readFolded('r2')]).toEqual([false, true]);
+      writeFolded('r1', true);
+      expect(readFolded('r1')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(readFolded('r1')).toBe(true); // no storage at all: folded
   });
 });

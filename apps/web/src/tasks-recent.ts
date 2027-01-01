@@ -45,11 +45,13 @@ export function lastTouched(task: Touched, clocked: ReadonlyMap<string, number>,
  * The order, live. With `hold` (a task is open) every task keeps the place it had: the one
  * being edited would otherwise leave from under the pointer at the first change.
  */
-export function useRecentOrder(steps: ReadonlyMap<string, readonly TaskStep[]>, hold: boolean): (a: Node, b: Node) => number {
+export function useRecentOrder(steps: ReadonlyMap<string, readonly TaskStep[]>, hold: boolean | string | null): (a: Node, b: Node) => number {
   const entries = useCoreData().rows.time_entries as unknown as readonly Session[];
   const clocked = useMemo(() => lastClockedByTask(entries), [entries]);
   const kept = useRef(new Map<string, number>());
-  if (!hold) kept.current = new Map();
+  const prevHold = useRef<boolean | string | null>(hold);
+  if (!hold || prevHold.current !== hold) kept.current = new Map();
+  prevHold.current = hold;
   const times = kept.current;
   const at = (t: Node): number => {
     let ms = times.get(t.id);
@@ -83,7 +85,7 @@ function cutAsBefore(ids: readonly string[], was: readonly (readonly string[])[]
       if (at === undefined) continue;
       // one that now comes before its old neighbour went up the list: the column begins with the next
       if (start === null && at > before) start = at;
-      before = at;
+      if (at > before) before = at;
     }
     if (c > 0) starts.push(Math.max(starts[c - 1]!, start ?? ids.length));
   });
@@ -96,7 +98,7 @@ function cutAsBefore(ids: readonly string[], was: readonly (readonly string[])[]
  * stay as they are for as long as they fit and none is much longer than the rest.
  */
 export function recentCut(ids: readonly string[], width: number, height: number, was: RecentCut | null = null): RecentCut {
-  if (was) {
+  if (was && was.columns.some((c) => c.length > 0)) {
     const columns = cutAsBefore(ids, was.columns);
     const longest = Math.max(...columns.map((c) => c.length));
     if (longest * was.row <= height === was.fits && longest <= Math.ceil(ids.length / columns.length) + SLACK) return { ...was, columns };

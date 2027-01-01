@@ -140,9 +140,10 @@ export function planWorld(input: {
   const soft: Interval[] = [];
   const off = new Set<string>();
   for (const b of placed) {
+    const blockedOff = b.blockKind === 'timeblock' && b.blocksOthers && b.focusTasks == null;
     if (b.allDay) {
-      if (b.blockKind === 'timeblock' && b.blocksOthers) for (const d of allDayDates(b.startsAt, b.endsAt, tz)) off.add(d);
-    } else if (b.anchored || (b.blockKind === 'timeblock' && b.blocksOthers)) {
+      if (blockedOff) for (const d of allDayDates(b.startsAt, b.endsAt, tz)) off.add(d);
+    } else if (b.anchored || blockedOff) {
       fixed.push(spanOf(b));
     } else if (!isTask(b)) {
       soft.push(spanOf(b));

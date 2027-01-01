@@ -13,6 +13,7 @@ import { createAuthMiddleware } from 'better-auth/api';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
+import { revokeAllTokens } from './mcp/tokens';
 import { errorSummary } from './storable';
 
 export interface AuthConfig {
@@ -79,6 +80,9 @@ export function createAuth(db: PostgresJsDatabase, config: AuthConfig) {
       minPasswordLength: config.minPasswordLength ?? 12,
       // Whoever resets a password may do it because somebody else knows the old one.
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        await revokeAllTokens(db, user.id);
+      },
     },
     // Two-step sign-in, for who turns it on (Settings › Account). Ten wrong codes in a row,
     // over however many tries at signing in, lock an account's second step for 15 minutes:
@@ -90,6 +94,14 @@ export function createAuth(db: PostgresJsDatabase, config: AuthConfig) {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== '/change-password') return;
         return { context: { body: { ...(ctx.body as object), revokeOtherSessions: true } } };
+      }),
+      // Also revoke long-lived MCP tokens on password change so compromised access ends immediately.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/change-password') return;
+        const returned = ctx.context.returned;
+        if (!returned || returned instanceof Error || typeof returned !== 'object' || !('user' in returned)) return;
+        const userId = ctx.context.session?.user?.id;
+        if (userId) await revokeAllTokens(db, userId);
       }),
     },
     // S4-F5: rate-limit the auth endpoints (brute-force bound on sign-in/up). Made

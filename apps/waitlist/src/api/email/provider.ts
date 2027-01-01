@@ -6,6 +6,8 @@ export interface EmailMessage {
   html: string;
   text: string;
   unsubscribeUrl: string;
+  /** RFC 8058 one-click POST endpoint (defaults to unsubscribeUrl). */
+  oneClickUnsubscribeUrl?: string;
 }
 
 export interface EmailProvider {

@@ -20,7 +20,7 @@ import {
 } from '@prisms/ui';
 
 import { getDeviceId } from '../device';
-import { endpointsOf } from './server';
+import { endpointsOf, pairedId } from './server';
 import { clearShared } from './shared-files';
 
 /** One open database per account for the life of the app. */
@@ -52,8 +52,9 @@ export async function connectDb(db: PowerSyncDatabase, origin: string, { onRejec
   };
   await db.connect(createConnector({ ...endpoints, deviceId }), {
     retryDelayMs: 3000,
-    // an iPhone's WebSockets go past the place where the computer's key is checked (Pairing.swift); its requests don't
-    ...(Platform.OS === 'ios' && { connectionMethod: SyncStreamConnectionMethod.HTTP }),
+    // an iPhone's WebSockets go past the place where the computer's key is checked (Pairing.swift); its requests don't.
+    // Outside local pairing, keep WebSocket so production nginx never buffers HTTP streaming.
+    ...(Platform.OS === 'ios' && pairedId() !== null && { connectionMethod: SyncStreamConnectionMethod.HTTP }),
   });
   // local-only overlay writes never fire uploadData, so uploads are driven from the queue
   return startCommandUpload(db as unknown as WatchableDb, { apiBaseUrl: endpoints.apiBaseUrl, deviceId, onReject, fetch: send });

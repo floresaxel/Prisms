@@ -61,17 +61,21 @@ function subtract(a: readonly Interval[], b: readonly Interval[]): Interval[] {
 
 const minutesOf = (spans: readonly Interval[]): number => spans.reduce((sum, s) => sum + (s.end - s.start), 0) / MIN;
 
+/** A blocking non-focus timeblock (commute, appointment, day off) — never work time. Focus Time is work even when blocking. */
+export const isBlockedOff = (b: Pick<AgendaBlock, 'blockKind' | 'blocksOthers' | 'focusTasks'>): boolean =>
+  b.blockKind === 'timeblock' && b.blocksOthers && b.focusTasks == null;
+
 /**
  * How full `date` is: `timed` are its timed blocks, `allDay` its all-day items
  * (both as the screen buckets them), `windows` the Settings hours.
  */
 export function dayLoad(date: string, timed: readonly AgendaBlock[], allDay: readonly AgendaBlock[], windows: readonly NamedWindow[], tz: string): DayLoad {
   const day = dayBounds(date, tz);
-  const off = allDay.some((b) => b.status === 'committed' && !b.superseded && b.blockKind === 'timeblock' && b.blocksOthers);
+  const off = allDay.some((b) => b.status === 'committed' && !b.superseded && isBlockedOff(b));
   const work = mergeIntervals(
     timed
       // blocked time (a commute, a doctor's visit) is not work: it neither counts as planned nor fills the pentagon
-      .filter((b) => takesTime(b) && b.blockKind !== 'break' && !(b.blockKind === 'timeblock' && b.blocksOthers))
+      .filter((b) => takesTime(b) && b.blockKind !== 'break' && !isBlockedOff(b))
       .map((b) => ({ start: Math.max(b.startsAt, day.start), end: Math.min(b.endsAt, day.end) }))
       .filter((s) => s.end > s.start),
   );

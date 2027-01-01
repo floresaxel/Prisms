@@ -1,6 +1,7 @@
 /** The day at a glance, finding things, looking one up, the history and the settings. */
 import {
   asEpochMillis,
+  blockTaskIds,
   DEFAULT_RESERVED_HOURS,
   formatDuration,
   formatHorizon,
@@ -201,7 +202,7 @@ function detail(w: World, n: Node): Record<string, unknown> {
         outcome: outcome ? { id: outcome.id, name: outcome.name } : null,
         steps: (w.steps.get(n.id) ?? []).map((s) => ({ id: s.id, title: s.title, done: s.done })),
         ...w.links(n.id),
-        agenda: w.blocks.filter((b) => b.task_id === n.id && b.status === 'committed').sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1)).map((b) => ({ id: b.id, starts: w.time(b.starts_at), ends: w.time(b.ends_at), locked: b.anchor_type !== 'none' || null })),
+        agenda: w.blocks.filter((b) => blockTaskIds(b).includes(n.id) && b.status === 'committed').sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1)).map((b) => ({ id: b.id, starts: w.time(b.starts_at), ends: w.time(b.ends_at), locked: b.anchor_type !== 'none' || null })),
         sessions: sessions.slice(0, 20).map((e) => w.entryView(e)),
         sessions_total: sessions.length > 20 ? sessions.length : null,
         sprints: w.memberships.filter((m) => m.node_id === n.id).map((m) => w.sprints.find((s) => s.id === m.sprint_id)?.title).filter(Boolean),

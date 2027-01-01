@@ -279,7 +279,8 @@ export class World {
     if (b) {
       const task = b.task_id ? this.full.byId.get(b.task_id) : undefined;
       if (task) return `That is a block on the Agenda, for ${this.named(task)}. Give the ${wordFor(task.node_type)} itself.`;
-      return `"${b.title ?? 'Break'}" is on the Agenda as ${b.block_kind === 'break' ? 'a break' : 'an event'} (${this.time(b.starts_at)}, block ${b.id}), not ${a(what)}. update_block changes it, and delete_record takes it off.`;
+      const kindWord = b.block_kind === 'break' ? 'a break' : b.focus_tasks !== null ? 'a focus session' : 'an event';
+      return `"${b.title ?? (b.focus_tasks !== null ? 'Focus time' : 'Break')}" is on the Agenda as ${kindWord} (${this.time(b.starts_at)}, block ${b.id}), not ${a(what)}. update_block changes it, and delete_record takes it off.`;
     }
     const h = this.habits.find((x) => x.id === k || x.title.trim().toLowerCase() === k);
     if (h) return `"${h.title}" is a habit, not ${a(what)}. list_habits shows it.`;
@@ -296,9 +297,9 @@ export class World {
     return all.find((b) => Date.parse(b.ends_at) > this.now) ?? all.at(-1) ?? null;
   }
 
-  /** What is on the Agenda under a name of its own: not tasks, and not breaks. */
+  /** What is on the Agenda under a name of its own: not tasks, not breaks, and not focus sessions. */
   get events(): ScheduleBlock[] {
-    return this.blocks.filter((b) => b.task_id === null && b.block_kind !== 'break' && b.status === 'committed' && !!b.title);
+    return this.blocks.filter((b) => b.task_id === null && b.block_kind !== 'break' && b.focus_tasks === null && b.status === 'committed' && !!b.title);
   }
 
   habit(ref: string): Habit {
@@ -492,7 +493,7 @@ export class World {
     const task = b.task_id ? this.full.byId.get(b.task_id) : undefined;
     return {
       id: b.id,
-      kind: b.all_day ? 'all_day' : b.focus_tasks ? 'focus' : b.block_kind,
+      kind: b.focus_tasks !== null ? 'focus' : b.all_day ? 'all_day' : b.block_kind,
       title: task?.title ?? b.title ?? (b.block_kind === 'break' ? 'Break' : ''),
       task: task ? (this.short(task) ?? task.id) : null,
       project: task ? this.above(task, 'project')?.title : null,

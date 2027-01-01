@@ -56,9 +56,9 @@ export class NeonWaitlistRepository implements WaitlistRepository {
     const rows = (await this.rawSql.query(
       `SELECT
         COUNT(*) FILTER (WHERE status = 'confirmed')::int AS confirmed_count,
-        COUNT(*) FILTER (WHERE status = 'confirmed' AND signup_number IS NOT NULL AND signup_number <= $1)::int AS founding_claimed
+        COUNT(*) FILTER (WHERE perk_tier = 'founding_500')::int AS founding_claimed
       FROM waitlist_signups`,
-      [foundingCap],
+      [],
     )) as Array<{ confirmed_count?: number; founding_claimed?: number }>;
 
     const row = rows[0];
@@ -75,15 +75,11 @@ export class NeonWaitlistRepository implements WaitlistRepository {
   async createOrRefreshPending(
     input: CreateOrRefreshPendingInput,
   ): Promise<CreateOrRefreshPendingResult> {
-    const existingRows = await this.db
-      .select()
-      .from(waitlistSignups)
-      .where(eq(waitlistSignups.email, input.email))
-      .limit(1);
-
-    const existing = existingRows[0];
-    if (existing) {
-      if (existing.status === 'confirmed') {
+    const handleExisting = async (existing: typeof waitlistSignups.$inferSelect): Promise<CreateOrRefreshPendingResult> => {
+      if (existing.status === 'bounced') {
+        return { outcome: 'suppressed', signup: toDomain(existing) };
+      }
+      if (existing.status === 'confirmed' || existing.signupNumber !== null) {
         return { outcome: 'already_confirmed', signup: toDomain(existing) };
       }
 
@@ -94,6 +90,7 @@ export class NeonWaitlistRepository implements WaitlistRepository {
           confirmTokenHash: input.confirmTokenHash,
           confirmExpiresAt: input.confirmExpiresAt,
           preferenceTokenHash: input.preferenceTokenHash,
+          unsubscribeTokenHash: input.unsubscribeTokenHash,
           utmSource: existing.utmSource ?? input.utmSource,
           utmMedium: existing.utmMedium ?? input.utmMedium,
           utmCampaign: existing.utmCampaign ?? input.utmCampaign,
@@ -104,7 +101,16 @@ export class NeonWaitlistRepository implements WaitlistRepository {
 
       const updated = updatedRows[0] ?? existing;
       return { outcome: 'refreshed', signup: toDomain(updated) };
-    }
+    };
+
+    const existingRows = await this.db
+      .select()
+      .from(waitlistSignups)
+      .where(eq(waitlistSignups.email, input.email))
+      .limit(1);
+
+    const existing = existingRows[0];
+    if (existing) return handleExisting(existing);
 
     let referredById: string | null = null;
     if (input.referredByCode) {
@@ -121,34 +127,48 @@ export class NeonWaitlistRepository implements WaitlistRepository {
       }
     }
 
-    const insertedRows = await this.db
-      .insert(waitlistSignups)
-      .values({
-        id: input.id,
-        email: input.email,
-        canonicalKey: input.canonicalKey,
-        status: 'pending',
-        perkTier: 'early_bird',
-        referralCode: input.referralCode,
-        referredById,
-        utmSource: input.utmSource,
-        utmMedium: input.utmMedium,
-        utmCampaign: input.utmCampaign,
-        confirmTokenHash: input.confirmTokenHash,
-        confirmExpiresAt: input.confirmExpiresAt,
-        preferenceTokenHash: input.preferenceTokenHash,
-        unsubscribeTokenHash: input.unsubscribeTokenHash,
-        createdAt: input.now,
-        updatedAt: input.now,
-      })
-      .returning();
+    let referralCode = input.referralCode;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const insertedRows = await this.db
+          .insert(waitlistSignups)
+          .values({
+            id: input.id,
+            email: input.email,
+            canonicalKey: input.canonicalKey,
+            status: 'pending',
+            perkTier: 'early_bird',
+            referralCode,
+            referredById,
+            utmSource: input.utmSource,
+            utmMedium: input.utmMedium,
+            utmCampaign: input.utmCampaign,
+            confirmTokenHash: input.confirmTokenHash,
+            confirmExpiresAt: input.confirmExpiresAt,
+            preferenceTokenHash: input.preferenceTokenHash,
+            unsubscribeTokenHash: input.unsubscribeTokenHash,
+            createdAt: input.now,
+            updatedAt: input.now,
+          })
+          .returning();
 
-    const inserted = insertedRows[0];
-    if (!inserted) {
-      throw new Error('Failed to insert waitlist signup.');
+        const inserted = insertedRows[0];
+        if (!inserted) throw new Error('Failed to insert waitlist signup.');
+        return { outcome: 'created', signup: toDomain(inserted) };
+      } catch (err) {
+        const pgErr = err as { code?: string; cause?: { code?: string }; constraint?: string; causeConstraint?: string };
+        const code = pgErr.code ?? pgErr.cause?.code;
+        if (code !== '23505') throw err;
+        const raced = await this.db
+          .select()
+          .from(waitlistSignups)
+          .where(eq(waitlistSignups.email, input.email))
+          .limit(1);
+        if (raced[0]) return handleExisting(raced[0]);
+        referralCode = `${input.referralCode.slice(0, 6)}${Math.floor(Math.random() * 90 + 10)}`;
+      }
     }
-
-    return { outcome: 'created', signup: toDomain(inserted) };
+    throw new Error('Failed to insert waitlist signup after retry.');
   }
 
   async findByEmail(email: string): Promise<WaitlistSignup | null> {
@@ -164,6 +184,7 @@ export class NeonWaitlistRepository implements WaitlistRepository {
     id: string,
     confirmTokenHash: string,
     confirmExpiresAt: Date,
+    unsubscribeTokenHash: string,
     now: Date,
   ): Promise<WaitlistSignup | null> {
     const rows = await this.db
@@ -171,6 +192,7 @@ export class NeonWaitlistRepository implements WaitlistRepository {
       .set({
         confirmTokenHash,
         confirmExpiresAt,
+        unsubscribeTokenHash,
         updatedAt: now,
       })
       .where(and(eq(waitlistSignups.id, id), eq(waitlistSignups.status, 'pending')))
@@ -184,16 +206,19 @@ export class NeonWaitlistRepository implements WaitlistRepository {
     foundingCap: number,
     referralGoal: number,
     now: Date,
+    welcomeUnsubscribeTokenHash?: string,
   ): Promise<ConfirmResult> {
-    // Atomic CTE: locks the matching pending row, deduplicates Founding perks by
-    // canonical_key, assigns a monotonic signup_number, and upgrades the referrer
-    // when distinct confirmed referrals meet referralGoal.
+    // Atomic CTE serialized by an advisory transaction lock so concurrent confirmations
+    // cannot double-grant Founding slots across canonical aliases or miss referral upgrades.
     const rows = (await this.rawSql.query(
-      `WITH target AS (
-        SELECT id, canonical_key, referred_by_id, status, confirm_expires_at
-        FROM waitlist_signups
-        WHERE confirm_token_hash = $1
-        FOR UPDATE
+      `WITH lock AS (
+        SELECT pg_advisory_xact_lock(hashtext('waitlist_confirm_lock'))
+      ),
+      target AS (
+        SELECT w.id, w.canonical_key, w.referred_by_id, w.status, w.confirm_expires_at
+        FROM waitlist_signups w, lock
+        WHERE w.confirm_token_hash = $1
+        FOR UPDATE OF w
       ),
       eligible AS (
         SELECT
@@ -205,9 +230,9 @@ export class NeonWaitlistRepository implements WaitlistRepository {
             FROM waitlist_signups w2
             WHERE w2.canonical_key = t.canonical_key
               AND w2.id <> t.id
-              AND w2.status = 'confirmed'
               AND w2.perk_tier IN ('founding_500', 'founding_referral')
           ) AS has_founding_alias,
+          (SELECT COUNT(*)::int FROM waitlist_signups WHERE perk_tier = 'founding_500') AS founding_claimed,
           nextval('waitlist_confirmed_seq')::int AS seq_num
         FROM target t
         WHERE t.status = 'pending'
@@ -220,11 +245,12 @@ export class NeonWaitlistRepository implements WaitlistRepository {
           status = 'confirmed',
           signup_number = e.seq_num,
           perk_tier = CASE
-            WHEN NOT e.has_founding_alias AND e.seq_num <= $2 THEN 'founding_500'
+            WHEN NOT e.has_founding_alias AND e.founding_claimed < $2 THEN 'founding_500'
             ELSE 'early_bird'
           END,
           confirm_token_hash = NULL,
           confirm_expires_at = NULL,
+          unsubscribe_token_hash = COALESCE($5, w.unsubscribe_token_hash),
           consent_at = $4,
           updated_at = $4
         FROM eligible e
@@ -239,6 +265,13 @@ export class NeonWaitlistRepository implements WaitlistRepository {
           AND r.status = 'confirmed'
           AND r.perk_tier = 'early_bird'
           AND r.canonical_key <> u.canonical_key
+          AND NOT EXISTS (
+            SELECT 1
+            FROM waitlist_signups w3
+            WHERE w3.canonical_key = r.canonical_key
+              AND w3.id <> r.id
+              AND w3.perk_tier IN ('founding_500', 'founding_referral')
+          )
           AND (
             SELECT COUNT(DISTINCT ref.canonical_key)::int
             FROM waitlist_signups ref
@@ -274,7 +307,7 @@ export class NeonWaitlistRepository implements WaitlistRepository {
         u.updated_at,
         EXISTS (SELECT 1 FROM upgraded_ref) AS upgraded_referrer
       FROM updated u`,
-      [tokenHash, foundingCap, referralGoal, now.toISOString()],
+      [tokenHash, foundingCap, referralGoal, now.toISOString(), welcomeUnsubscribeTokenHash ?? null],
     )) as Array<Record<string, unknown>>;
 
     const updated = rows[0];

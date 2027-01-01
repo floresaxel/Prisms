@@ -6220,8 +6220,8 @@ button.px-tl-name { cursor: inherit; }
 .px-trow.px-tl-row--open { position: relative; }
 .px-tl-shut { position: absolute; top: 7px; right: -5px; } .px-tl-shut .px-ic { width: 15px; height: 15px; transform: rotate(180deg); }
 .px-tl-row--open > .px-tl-line { padding-right: 40px; }
-/* on Date the days keep to their columns, so it sits just under them */
-.px-tl-row--open > .px-tl-line:has(> .px-tl-track) { padding-right: 12px; } .px-tl-line:has(> .px-tl-track) + .px-tl-shut { top: 43px; } .px-tl-line:has(> .px-tl-track) ~ .px-tl-slide > .px-tl-open { padding-right: 44px; }
+/* on Date the days keep to their columns, so it sits in the panel's lower-right corner out of the way of multi-line titles */
+.px-tl-row--open > .px-tl-line:has(> .px-tl-track) { padding-right: 12px; } .px-tl-line:has(> .px-tl-track) + .px-tl-shut { top: auto; bottom: 12px; } .px-tl-line:has(> .px-tl-track) ~ .px-tl-slide > .px-tl-open { padding-right: 44px; }
 .px-tl-open { display: flow-root; padding: 0 12px 12px 39px; } /* keeps its first line's margin in the panel: with no steps it opened a white gap under the title */
 .px-tl-open .px-substeps { margin: 0; padding: 0; border: 0; }
 .px-tl-open .px-sstep { min-height: 27px; margin: 0 -8px; padding: 2px 8px; font-size: 13.5px; }
@@ -6379,7 +6379,7 @@ button.px-tl-name { cursor: inherit; }
 .px-pfilter { position: relative; display: inline-flex; align-items: center; gap: 2px; }
 .px-pfilter-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border: 0; border-radius: 9px; background: var(--px-surface); box-shadow: 0 0 0 1px #e0e4eb; color: var(--px-text); font: inherit; font-size: 12.5px; font-weight: 520; cursor: pointer; transition: color 120ms, background 120ms; }
 .px-pfilter-btn:hover, .px-pfilter-btn[aria-expanded='true'] { background: #fafbfc; }
-.px-pfilter-btn--on, .px-pfilter-btn--on:hover { background: var(--px-ink); box-shadow: none; color: #fff; }
+.px-pfilter-btn--on, .px-pfilter-btn--on:hover, .px-pfilter-btn--on[aria-expanded='true'] { background: var(--px-ink); box-shadow: none; color: #fff; }
 .px-pfilter-btn > .px-ic:first-child { display: none; }
 .px-pfilter-btn .px-ic { width: 13px; height: 13px; flex-shrink: 0; }
 .px-pfilter-lbl { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6394,6 +6394,9 @@ button.px-tl-name { cursor: inherit; }
   background: var(--px-surface); border: 1px solid var(--px-border);
   box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
   display: flex; flex-direction: column; gap: 6px;
+}
+@media (max-width: 600px) {
+  .px-pfilter-pop { left: 0; right: auto; }
 }
 .px-pfilter-grp { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--px-border); }
 .px-pfilter-hd { font-size: 11px; font-weight: 600; color: var(--px-faint); text-transform: uppercase; letter-spacing: 0.04em; padding: 0 4px; }

@@ -16,6 +16,11 @@ export class MemoryRateLimiter implements RateLimiter {
 
   async check(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult> {
     const nowMs = Date.now();
+    if (this.buckets.size > 1000) {
+      for (const [k, v] of this.buckets) {
+        if (v.resetAtMs <= nowMs) this.buckets.delete(k);
+      }
+    }
     const existing = this.buckets.get(key);
 
     if (!existing || existing.resetAtMs <= nowMs) {

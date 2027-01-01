@@ -438,21 +438,25 @@ export function spansByDayAndTask(
   entries: readonly TimeEntry[],
   nowMs: number | undefined,
   counts: (taskId: Uuid) => boolean,
-  bucketOf: (entryStartMs: EpochMillis) => IsoDate,
+  bucketOf: (entryStartMs: EpochMillis) => IsoDate | null,
 ): Map<IsoDate, Map<Uuid, EntrySpan[]>> {
   // rows that share an id go together, to where the last of them starts
   let dayOfId: Map<Uuid, IsoDate> | null = null;
   if (sweepOf(entries).idsRepeat) {
     dayOfId = new Map();
     for (const e of entries) {
-      if (e.deleted_at === null && counts(e.task_id)) dayOfId.set(e.id, bucketOf(isoToEpochMillis(e.started_at)));
+      if (e.deleted_at === null && counts(e.task_id)) {
+        const day = bucketOf(isoToEpochMillis(e.started_at));
+        if (day !== null) dayOfId.set(e.id, day);
+        else dayOfId.delete(e.id);
+      }
     }
   }
   const byDay = new Map<IsoDate, Map<Uuid, EntrySpan[]>>();
   for (const span of splitEntrySpans(entries, nowMs)) {
     const taskId = span.entry.task_id;
-    const day = dayOfId ? dayOfId.get(span.entry.id) : counts(taskId) ? bucketOf(span.entryStartMs as EpochMillis) : undefined;
-    if (day === undefined) continue;
+    const day = dayOfId ? dayOfId.get(span.entry.id) : counts(taskId) ? bucketOf(span.entryStartMs as EpochMillis) : null;
+    if (day === undefined || day === null) continue;
     let tasks = byDay.get(day);
     if (!tasks) byDay.set(day, (tasks = new Map()));
     const own = tasks.get(taskId);

@@ -347,4 +347,43 @@ describe.skipIf(!adminUrl)('an import file cannot reach past its own account', (
     const marks = Object.fromEntries((await rowsOf('nodes', user)).map((n) => [n['id'], n['attributes']]));
     expect(marks).toEqual({ [a]: { personal: true, hue: 'red' }, [b]: { hue: 'red' } });
   });
+
+  it('strips foreign/non-task ids from focus_tasks and skips future habits.starts_on', async () => {
+    const [ownerA, ownerB] = [randomUUID(), randomUUID()];
+    const [visionA, roadmapA, projectA, taskA, visionB, taskB, blockId, futureHabitId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await runImportRestore(db, ownerB, file({ nodes: [row(visionB, { node_type: 'vision', title: 'VB', sort_order: 'a0' }), row(taskB, { node_type: 'task', title: 'TB', sort_order: 'a1' })] }), clock);
+    const result = await runImportRestore(
+      db,
+      ownerA,
+      file({
+        nodes: [
+          row(visionA, { node_type: 'vision', title: 'VA', sort_order: 'a0' }),
+          row(roadmapA, { node_type: 'roadmap', parent_id: visionA, title: 'RA', sort_order: 'a0' }),
+          row(projectA, { node_type: 'project', parent_id: roadmapA, title: 'PA', sort_order: 'a0' }),
+          row(taskA, { node_type: 'task', parent_id: projectA, title: 'TA', sort_order: 'a0' }),
+        ],
+        schedule_blocks: [
+          row(blockId, {
+            task_id: null,
+            block_kind: 'timeblock',
+            title: 'Focus time',
+            starts_at: '2026-06-30T10:00:00.000Z',
+            ends_at: '2026-06-30T11:00:00.000Z',
+            anchor_type: 'none',
+            status: 'committed',
+            focus_tasks: [taskA.toUpperCase(), taskB, visionA],
+          }),
+        ],
+        habits: [
+          row(futureHabitId, { vision_id: visionA, title: 'Future', rrule: 'FREQ=DAILY', streak_mode: 'daily', starts_on: '2099-01-01' }),
+        ],
+      }),
+      clock,
+    );
+    expect(result.ok).toBe(true);
+    const block = (await rowsOf('schedule_blocks', ownerA))[0]!;
+    expect(block['focus_tasks']).toEqual([taskA]);
+    expect(await rowsOf('habits', ownerA)).toHaveLength(0);
+    expect(result.conflicts.some((c) => c.id === futureHabitId && c.reason.includes('starts_on'))).toBe(true);
+  });
 });

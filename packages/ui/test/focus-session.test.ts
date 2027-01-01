@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgendaBlock, AgendaTask, FocusTask } from '../src/index';
 import { blockAgain } from '../src/model/block-again';
+import { dayLoad, isBlockedOff } from '../src/model/agenda-days';
 import { fitLength, focusCount, focusMinutes, focusOptions, MAX_FOCUS_TASKS, nextBlockOf, poolLines, runsIn, stillFor, tasksOf, withFocusTask, withoutFocusTask } from '../src/model/focus-session';
 import { toScheduleBlock } from '../src/powersync/rows';
 
@@ -81,6 +82,17 @@ describe('a session among the blocks', () => {
   });
   it('lists what there is room for', () => {
     expect([poolLines(0, 3), poolLines(1, 3), poolLines(2, 3), poolLines(3, 3)]).toEqual([{ shown: 0, more: 0 }, { shown: 0, more: 3 }, { shown: 1, more: 2 }, { shown: 3, more: 0 }]);
+  });
+  it('counts as planned work and not a day off even when blocking others', () => {
+    const start = Date.parse('2026-06-15T10:00:00.000Z');
+    const timedFocus = block('f', start, { endsAt: start + 60 * 60_000, blocksOthers: true, focusTasks: pooled(false) });
+    const allDayFocus = block('fa', Date.parse('2026-06-15T00:00:00.000Z'), { endsAt: Date.parse('2026-06-16T00:00:00.000Z'), allDay: true, blocksOthers: true, focusTasks: pooled(false) });
+    const plainBlocked = block('b', start, { endsAt: start + 60 * 60_000, blocksOthers: true });
+    expect(isBlockedOff(timedFocus)).toBe(false);
+    expect(isBlockedOff(plainBlocked)).toBe(true);
+    const load = dayLoad('2026-06-15', [timedFocus], [allDayFocus], [], 'UTC');
+    expect(load.off).toBe(false);
+    expect(load.planned).toBe(60);
   });
 });
 

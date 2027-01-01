@@ -50,12 +50,19 @@ async function handOver(sql: Sql, schema: string, role: string): Promise<void> {
     SELECT c.relname AS name FROM pg_class c
     WHERE c.relnamespace = ${schema}::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
       -- a sequence that belongs to a column goes with its table, and may not be moved alone
-      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND c.relkind = 'S' AND d.deptype IN ('a', 'i'))`;
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND c.relkind = 'S' AND d.deptype IN ('a', 'i'))
+      -- leave extension-owned objects alone (e.g. if an extension was installed in public)
+      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e')`;
   for (const { name } of relations) await ddl(sql, 'ALTER TABLE %I.%I OWNER TO %I', schema, name, role);
-  const types = await sql<{ name: string }[]>`SELECT typname AS name FROM pg_type WHERE typnamespace = ${schema}::regnamespace AND typtype IN ('e', 'd')`;
+  const types = await sql<{ name: string }[]>`
+    SELECT typname AS name FROM pg_type t
+    WHERE t.typnamespace = ${schema}::regnamespace AND t.typtype IN ('e', 'd')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_type'::regclass AND e.objid = t.oid AND e.deptype = 'e')`;
   for (const { name } of types) await ddl(sql, 'ALTER TYPE %I.%I OWNER TO %I', schema, name, role);
   const routines = await sql<{ name: string; args: string }[]>`
-    SELECT proname AS name, pg_get_function_identity_arguments(oid) AS args FROM pg_proc WHERE pronamespace = ${schema}::regnamespace`;
+    SELECT proname AS name, pg_get_function_identity_arguments(oid) AS args FROM pg_proc p
+    WHERE p.pronamespace = ${schema}::regnamespace
+      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e')`;
   // the argument list is Postgres's own text for it, not a name to quote
   for (const { name, args } of routines) await ddl(sql, `ALTER ROUTINE %I.%I(${args.replaceAll('%', '%%')}) OWNER TO %I`, schema, name, role);
 }
@@ -100,7 +107,7 @@ export async function applyRoles(databaseUrl: string, options: RoleOptions): Pro
     const inStorage = connect(url.toString());
     try {
       await inStorage.begin(async (tx) => {
-        const schemas = await tx<{ name: string }[]>`SELECT nspname AS name FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', 'public')`;
+        const schemas = await tx<{ name: string }[]>`SELECT nspname AS name FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'`;
         for (const { name } of schemas) await handOver(tx, name, replication);
         await ddl(tx, 'GRANT ALL ON SCHEMA public TO %I', replication);
       });

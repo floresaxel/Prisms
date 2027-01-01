@@ -2,7 +2,7 @@
  * V-17: nothing of one account is left on a shared device for the next, and what belongs
  * to the device stays.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const A = '01a2a953-8ac6-76a3-895d-5822a5240b98';
 const B = '01a2a953-8ac6-76a3-895d-5822a5240b99';
@@ -26,6 +26,9 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', store);
   vi.stubGlobal('window', { localStorage: store, addEventListener: () => undefined, removeEventListener: () => undefined });
   vi.resetModules();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 /** How the device is set, by whoever uses it. */
@@ -115,7 +118,7 @@ describe('every key an account’s data could end up under', () => {
       'prisms.agenda.list', 'prisms.agenda.range', 'prisms.agenda.snap', 'prisms.agenda.span', 'prisms.agenda.view', 'prisms.analytics.completion-view', 'prisms.capture.clock-in', 'prisms.clock.format',
       'prisms.device_id', 'prisms.dueDate.format', 'prisms.hlc_last', 'prisms.id_last_ms', 'prisms.language.profile',
       'prisms.mobile.habits.range', 'prisms.mobile.myday.done-open', 'prisms.mobile.plan.finished', 'prisms.mobile.tasks.dates', 'prisms.mobile.tasks.folds', 'prisms.mobile.tasks.page',
-      'prisms.myday.list', 'prisms.myday.stop', 'prisms.myday.tab', 'prisms.noteDate.format',
+      'prisms.myday.list', 'prisms.myday.tab', 'prisms.noteDate.format',
       'prisms.phone.analytics-range', 'prisms.phone.asked-to-notify', 'prisms.phone.remind-blocks', 'prisms.phone.remind-habits', 'prisms.phone.remind-lead',
       'prisms.roadmap.flowLayout', 'prisms.roadmap.flowZoom', 'prisms.roadmap.view', 'prisms.server', 'prisms.server.who', 'prisms.sidebar.collapsed', 'prisms.sidebar.pinned', 'prisms.sign_out_left',
       'prisms.tasks.collapsed-projects', 'prisms.user', 'prisms.vision.shapeView', 'prisms.week.format',

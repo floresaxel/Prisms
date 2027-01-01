@@ -64,9 +64,12 @@ describe('streaks', () => {
           // apart from one another, so a period's minutes are simply added up
           const entries = [...new Map(sessions)].map(([ago, hours], i) => makeEntry({ id: idOf(100 + i), task_id: idOf(2), started_at: iso(NOW - ago * DAY - 6 * HOUR), ended_at: iso(NOW - ago * DAY - (6 - hours) * HOUR) }));
           const today = '2026-06-15';
+          const start = habit.created_at.slice(0, 10);
           const minutes = new Map<string, number>();
           for (const e of entries) {
-            const p = periodStart(e.started_at.slice(0, 10), mode);
+            const day = e.started_at.slice(0, 10);
+            if (day < start) continue;
+            const p = periodStart(day, mode);
             minutes.set(p, (minutes.get(p) ?? 0) + (isoToEpochMillis(e.ended_at!) - isoToEpochMillis(e.started_at)) / 60_000);
           }
           const periods = new Set<string>();

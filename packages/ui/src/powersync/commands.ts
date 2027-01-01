@@ -814,8 +814,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       anchorType?: 'none' | 'start' | 'end' | 'both';
       /** Null takes the colour off again. */
       color?: string | null;
-      /** Focus time: every task it holds from now on. */
-      focusTasks?: readonly string[];
+      /** Focus time: every task it holds from now on, or null to make it an ordinary timeblock. */
+      focusTasks?: readonly string[] | null;
     }): Promise<void> {
       await run('block.update', {
         id: input.id,
@@ -828,7 +828,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
         ...(input.color !== undefined ? { color: input.color } : {}),
-        ...(input.focusTasks !== undefined ? { focus_tasks: [...input.focusTasks] } : {}),
+        ...(input.focusTasks !== undefined ? { focus_tasks: input.focusTasks === null ? null : [...input.focusTasks] } : {}),
       });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {

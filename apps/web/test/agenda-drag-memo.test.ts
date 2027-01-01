@@ -29,6 +29,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
       return DATA.current;
     },
     useMyDayAvailable: () => none,
+    useBlockedTasks: () => none,
     useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,

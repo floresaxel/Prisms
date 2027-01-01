@@ -77,8 +77,17 @@ export function WaitlistForm({ id, inputRef, onSubmitted }: WaitlistFormProps) {
   const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [resendMessage, setResendMessage] = useState<string | null>(null);
 
+  const isSuccess = status === 'success';
   useEffect(() => {
-    if (!siteKey || typeof window === 'undefined' || status === 'success') return;
+    if (!siteKey || typeof window === 'undefined' || isSuccess) return undefined;
+
+    const cleanupWidget = () => {
+      if (turnstileWidgetId.current && window.turnstile) {
+        window.turnstile.remove(turnstileWidgetId.current);
+        turnstileWidgetId.current = null;
+      }
+      setTurnstileToken(undefined);
+    };
 
     const mountWidget = () => {
       if (!turnstileRef.current || !window.turnstile || turnstileWidgetId.current) return;
@@ -93,7 +102,7 @@ export function WaitlistForm({ id, inputRef, onSubmitted }: WaitlistFormProps) {
 
     if (window.turnstile) {
       mountWidget();
-      return;
+      return cleanupWidget;
     }
 
     let script = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
@@ -110,12 +119,9 @@ export function WaitlistForm({ id, inputRef, onSubmitted }: WaitlistFormProps) {
     script.addEventListener('load', onLoad);
     return () => {
       script?.removeEventListener('load', onLoad);
-      if (turnstileWidgetId.current && window.turnstile) {
-        window.turnstile.remove(turnstileWidgetId.current);
-        turnstileWidgetId.current = null;
-      }
+      cleanupWidget();
     };
-  }, [siteKey, status]);
+  }, [siteKey, isSuccess]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -124,6 +130,12 @@ export function WaitlistForm({ id, inputRef, onSubmitted }: WaitlistFormProps) {
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setStatus('error');
       setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    if (siteKey && !turnstileToken) {
+      setStatus('error');
+      setErrorMsg('Please complete the security verification first.');
       return;
     }
 
@@ -142,14 +154,17 @@ export function WaitlistForm({ id, inputRef, onSubmitted }: WaitlistFormProps) {
         }),
       });
 
-      const payload = (await response.json()) as
-        | SignupSuccessResponse
-        | { ok: false; error?: string };
+      let payload: SignupSuccessResponse | { ok: false; error?: string } | null;
+      try {
+        payload = (await response.json()) as SignupSuccessResponse | { ok: false; error?: string };
+      } catch {
+        payload = null;
+      }
 
-      if (!response.ok || !payload.ok) {
+      if (!response.ok || !payload || !payload.ok) {
         setStatus('error');
         setErrorMsg(
-          ('error' in payload && payload.error) || 'Could not save your email. Please try again.',
+          (payload && 'error' in payload && payload.error) || 'Could not save your email. Please try again.',
         );
         if (turnstileWidgetId.current && window.turnstile) {
           window.turnstile.reset(turnstileWidgetId.current);

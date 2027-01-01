@@ -18,6 +18,7 @@ const NAMED = new Set([
   'prisms.journal.locked', // dates that have a locked note
   'prisms.hlc_floor', // how far an import moved this account's clock on
   'prisms.myday.pins',
+  'prisms.myday.stop',
   'prisms.phone.problems',
 ]);
 /** Of the device, though they look like it: who it is, and whose state this is. (The remembered user is session-boot's.) */

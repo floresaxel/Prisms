@@ -55,7 +55,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = mkdtempSync(path.join(tmpdir(), 'prisms-tauri-'));
   const config = path.join(dir, 'server.json');
   writeFileSync(config, JSON.stringify({ app: { security: { csp: withServers(csp, sources) } } }));
-  const { status } = spawnSync('pnpm', ['exec', 'tauri', 'build', '--config', config, ...process.argv.slice(2)], { stdio: 'inherit', shell: process.platform === 'win32' });
+  const args = ['exec', 'tauri', 'build', '--config', config, ...process.argv.slice(2)];
+  const quoteWin = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replaceAll('"', '\\"')}"` : a);
+  const { status } = spawnSync('pnpm', process.platform === 'win32' ? args.map(quoteWin) : args, { stdio: 'inherit', shell: process.platform === 'win32' });
   rmSync(dir, { recursive: true, force: true });
   process.exit(status ?? 1);
 }

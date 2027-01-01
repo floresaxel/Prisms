@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { habitHistory } from '../../src/aggregates/habit-history';
 import { MAX_OCCURRENCES } from '../../src/aggregates/occurrences';
-import { canonicalQuota } from '../../src/aggregates/quota';
+import { canonicalQuota, quotaStreak } from '../../src/aggregates/quota';
 import { canonicalStreak, habitCreatedOn, habitStartDate, incrementalStreak, periodStart } from '../../src/aggregates/streaks';
 import { HABIT_STARTS_MIN, habitCreateSchema, habitUpdateSchema } from '../../src/commands/payloads';
 import type { Habit } from '../../src/domain/entities';
@@ -145,5 +145,35 @@ describe('the commands', () => {
     expect(habitCreateSchema.safeParse({ ...create, starts_on: '2026-06-01' }).success).toBe(true);
     expect(habitUpdateSchema.safeParse({ id: idOf(1), starts_on: null }).success).toBe(true);
     for (const starts_on of ['1969-12-31', '0202-01-01', '2026-02-30', 'yesterday', '']) expect(habitUpdateSchema.safeParse({ id: idOf(1), starts_on }).success, starts_on).toBe(false);
+  });
+});
+
+describe('quota habits with mid-period starts_on', () => {
+  it('ignore time clocked before starts_on in quota, streak, and history', () => {
+    const project = makeNode({ id: idOf(10), node_type: 'project', title: 'P', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' });
+    const task = makeNode({ id: idOf(11), node_type: 'task', parent_id: project.id, title: 'T', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z' });
+    const habit = habitOf({
+      streak_mode: 'weekly',
+      rrule: 'FREQ=WEEKLY',
+      quota_node_id: project.id,
+      quota_minutes: 60,
+      starts_on: '2026-07-15',
+      created_at: '2026-07-15T10:00:00.000Z',
+    });
+    const beforeStart = makeEntry({
+      id: idOf(20),
+      task_id: task.id,
+      started_at: '2026-07-14T12:00:00.000Z',
+      ended_at: '2026-07-14T13:30:00.000Z',
+    });
+    const now = noon('2026-07-16');
+    const q = canonicalQuota(habit, [project, task], [beforeStart], SETTINGS, now)!;
+    expect(q.minutes).toBe(0);
+    expect(q.met).toBe(false);
+    expect(q.streak.current).toBe(0);
+    expect(quotaStreak(habit, [project, task], [beforeStart], SETTINGS, now).current).toBe(0);
+    const hist = habitHistory(habit, { completions: [], nodes: [project, task], entries: [beforeStart], settings: SETTINGS }, '2026-07-13', '2026-07-16', now);
+    expect(hist.stats.satisfiedPeriods).toBe(0);
+    expect(hist.days.some((d) => d.done)).toBe(false);
   });
 });

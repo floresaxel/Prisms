@@ -156,6 +156,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useAgendaPlans: () => [],
     // the side list's other choices (Available now, the project lists) — not this test's business
     useMyDayAvailable: () => [],
+    useBlockedTasks: () => [],
     useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,

@@ -10,8 +10,10 @@ SET
   redeemed_user_id = $2,
   updated_at = now()
 WHERE email = lower(trim($1))
-  AND status = 'confirmed'
+  AND status IN ('confirmed', 'unsubscribed')
+  AND signup_number IS NOT NULL
   AND redeemed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM waitlist_signups WHERE redeemed_user_id = $2)
 RETURNING id, signup_number, perk_tier, referral_code, redeemed_at;
 
 -- Path B: Fallback claim link (for users signing up with Apple Hide My Email or an alternate email).
@@ -23,6 +25,8 @@ SET
   claim_token_hash = NULL,
   updated_at = now()
 WHERE claim_token_hash = $1
-  AND status = 'confirmed'
+  AND status IN ('confirmed', 'unsubscribed')
+  AND signup_number IS NOT NULL
   AND redeemed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM waitlist_signups WHERE redeemed_user_id = $2)
 RETURNING id, signup_number, perk_tier, referral_code, redeemed_at;

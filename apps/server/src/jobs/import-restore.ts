@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { setImmediate as breathe } from 'node:timers/promises';
 
 import {
+  addDays,
   ALLOWED_PARENT_TYPES,
   checkRule,
   exportManifestSchema,
@@ -416,6 +417,30 @@ export async function runImportRestore(
           cleared.push(`${name}.${ref.column}`);
         }
         problem ??= invariantProblem(name, values);
+        if (problem === null && name === 'habits' && typeof values['starts_on'] === 'string') {
+          // Conservative UTC+14 upper bound so a valid local "today" in any timezone is accepted
+          // while future dates (e.g., 2099-01-01) are rejected like dispatcher startsAhead().
+          const latestToday = addDays(at.slice(0, 10), 1);
+          if (values['starts_on'] > latestToday) problem = 'starts_on: cannot be in the future';
+        }
+        if (problem === null && name === 'schedule_blocks' && Array.isArray(values['focus_tasks'])) {
+          const ownNodes = mine.get('nodes')!;
+          const seenIds = new Set<string>();
+          const kept: string[] = [];
+          for (const raw of values['focus_tasks']) {
+            if (typeof raw !== 'string') continue;
+            const id = raw.toLowerCase();
+            if (seenIds.has(id)) continue;
+            const type = nodeTypes.get(id);
+            if (!ownNodes.has(id) || (type !== 'task' && type !== 'activity')) continue;
+            seenIds.add(id);
+            kept.push(id);
+          }
+          if (kept.length !== values['focus_tasks'].length) {
+            values['focus_tasks'] = kept;
+            cleared.push('schedule_blocks.focus_tasks');
+          }
+        }
         if (problem !== null) {
           skip(`invalid row skipped (${problem})`);
           continue;

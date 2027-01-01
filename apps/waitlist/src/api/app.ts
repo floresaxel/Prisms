@@ -45,6 +45,7 @@ const signupSchema = z.object({
 
 const resendSchema = z.object({
   email: z.string().trim().min(3).max(254).email('Please enter a valid email address.'),
+  turnstileToken: z.string().max(4096).optional(),
 });
 
 const confirmSchema = z.object({
@@ -96,6 +97,17 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
   const app = new Hono();
   const nowFn = deps.now ?? (() => new Date());
   const siteBase = deps.publicSiteUrl.replace(/\/+$/, '');
+  const oneClickUnsub = (token: string) => `${siteBase}/api/waitlist/unsubscribe?token=${encodeURIComponent(token)}`;
+
+  app.onError((err, c) => {
+    console.error('waitlist API error:', err instanceof Error ? err.message : String(err));
+    return c.json({ ok: false, error: 'Something went wrong. Please try again.' }, 500);
+  });
+
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
+  });
 
   // Public live stats for the Founding Member counter.
   app.get('/api/waitlist/stats', async (c) => {
@@ -145,15 +157,10 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
     }
 
     const email = normalizeEmail(data.email);
-    const emailHash = await sha256Hex(`email:${email}`);
-    const emailLimit = await deps.rateLimiter.check(`signup:email:${emailHash}`, 4, 600);
-    if (!emailLimit.allowed) {
-      return c.json(
-        { ok: false, error: 'Please wait a few minutes before requesting another confirmation.' },
-        429,
-      );
-    }
+    const canonicalKey = computeCanonicalKey(email);
 
+    // Verify Turnstile BEFORE incrementing per-email quota so invalid bot requests
+    // cannot lock out a victim's address.
     const turnstile = await verifyTurnstileToken(
       data.turnstileToken,
       deps.turnstileSecretKey,
@@ -167,6 +174,15 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
       );
     }
 
+    const emailHash = await sha256Hex(`email:${canonicalKey}`);
+    const emailLimit = await deps.rateLimiter.check(`signup:email:${emailHash}`, 4, 600);
+    if (!emailLimit.allowed) {
+      return c.json(
+        { ok: false, error: 'Please wait a few minutes before requesting another confirmation.' },
+        429,
+      );
+    }
+
     if (isDisposableEmail(email)) {
       return c.json(
         { ok: false, error: 'Please use a permanent email address so we can deliver your launch perk.' },
@@ -175,7 +191,6 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
     }
 
     const now = nowFn();
-    const canonicalKey = computeCanonicalKey(email);
     const rawConfirmToken = randomTokenHex(32);
     const rawPreferenceToken = randomTokenHex(24);
     const rawUnsubscribeToken = randomTokenHex(32);
@@ -202,8 +217,8 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
       now,
     });
 
-    // Anti-enumeration: return the same 200 response for already confirmed emails.
-    if (result.outcome === 'already_confirmed') {
+    // Anti-enumeration: return the same 200 response for already confirmed or suppressed (bounced) emails.
+    if (result.outcome === 'already_confirmed' || result.outcome === 'suppressed') {
       return c.json({
         ok: true,
         message: 'Check your inbox to confirm your email and lock in your spot.',
@@ -224,6 +239,7 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
       html: tpl.html,
       text: tpl.text,
       unsubscribeUrl,
+      oneClickUnsubscribeUrl: oneClickUnsub(rawUnsubscribeToken),
     });
 
     return c.json({
@@ -258,24 +274,52 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
       );
     }
 
+    const turnstile = await verifyTurnstileToken(
+      parsed.data.turnstileToken,
+      deps.turnstileSecretKey,
+      ip === 'unknown' ? undefined : ip,
+      { allowDevBypass: Boolean(deps.devMode), fetchImpl: deps.fetchImpl },
+    );
+    if (!turnstile.success) {
+      return c.json(
+        { ok: false, error: 'Security verification failed. Please refresh and try again.' },
+        400,
+      );
+    }
+
     const email = normalizeEmail(parsed.data.email);
+    const canonicalKey = computeCanonicalKey(email);
+    const emailHash = await sha256Hex(`email:${canonicalKey}`);
+    const emailLimit = await deps.rateLimiter.check(`resend:email:${emailHash}`, 3, 600);
+    if (!emailLimit.allowed) {
+      return c.json(
+        { ok: false, error: 'Please wait a few minutes before resending.' },
+        429,
+      );
+    }
+
     const existing = await deps.repo.findByEmail(email);
 
     let devConfirmUrl: string | undefined;
     if (existing && existing.status === 'pending') {
       const now = nowFn();
       const rawConfirmToken = randomTokenHex(32);
-      const confirmTokenHash = await sha256Hex(rawConfirmToken);
+      const rawUnsubscribeToken = randomTokenHex(32);
+      const [confirmTokenHash, unsubscribeTokenHash] = await Promise.all([
+        sha256Hex(rawConfirmToken),
+        sha256Hex(rawUnsubscribeToken),
+      ]);
       const updated = await deps.repo.refreshConfirmToken(
         existing.id,
         confirmTokenHash,
         new Date(now.getTime() + CONFIRM_TTL_MS),
+        unsubscribeTokenHash,
         now,
       );
 
       if (updated) {
         const confirmUrl = buildSiteUrl(siteBase, { confirm: rawConfirmToken });
-        const unsubscribeUrl = buildSiteUrl(siteBase, { unsubscribe: 'preferences' });
+        const unsubscribeUrl = buildSiteUrl(siteBase, { unsubscribe: rawUnsubscribeToken });
         const tpl = renderConfirmEmail({
           confirmUrl,
           unsubscribeUrl,
@@ -288,6 +332,7 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
           html: tpl.html,
           text: tpl.text,
           unsubscribeUrl,
+          oneClickUnsubscribeUrl: oneClickUnsub(rawUnsubscribeToken),
         });
 
         if (deps.devMode) {
@@ -306,11 +351,14 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
   // Shared confirm helper for POST (SPA receipt) and GET (direct link fallback).
   const runConfirm = async (rawToken: string) => {
     const tokenHash = await sha256Hex(rawToken);
+    const rawWelcomeUnsubToken = randomTokenHex(32);
+    const welcomeUnsubHash = await sha256Hex(rawWelcomeUnsubToken);
     const result = await deps.repo.confirmByTokenHash(
       tokenHash,
       deps.foundingCap,
       deps.referralGoal,
       nowFn(),
+      welcomeUnsubHash,
     );
 
     if (result.outcome === 'invalid') {
@@ -324,7 +372,7 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
     const referralUrl = buildSiteUrl(siteBase, { ref: signup.referralCode });
 
     if (result.outcome === 'confirmed' && signup.signupNumber !== null) {
-      const unsubscribeUrl = buildSiteUrl(siteBase, { unsubscribe: 'preferences' });
+      const unsubscribeUrl = buildSiteUrl(siteBase, { unsubscribe: rawWelcomeUnsubToken });
       const tpl = renderConfirmedWelcomeEmail({
         signupNumber: signup.signupNumber,
         perkTier: signup.perkTier,
@@ -341,6 +389,7 @@ export function createWaitlistApp(deps: WaitlistAppDeps): Hono {
           html: tpl.html,
           text: tpl.text,
           unsubscribeUrl,
+          oneClickUnsubscribeUrl: oneClickUnsub(rawWelcomeUnsubToken),
         }),
         deps.emailProvider.syncConfirmedContact(signup.email, signup.perkTier, signup.signupNumber),
       ]);

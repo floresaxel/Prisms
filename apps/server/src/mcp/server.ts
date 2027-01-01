@@ -51,6 +51,8 @@ export interface McpOptions {
   db: PostgresJsDatabase;
   /** A dispatcher with a rate limit of its own, so an assistant cannot use up the apps'. */
   dispatcher: Dispatcher;
+  /** Tighter per-user budget for `suggest_schedule`. */
+  suggestGate?: (userId: string) => { allowed: boolean; retryAfterSeconds: number };
   /** Log a tool's unexpected failure (never what the user wrote). */
   onError?: (tool: string, error: unknown) => void;
 }
@@ -74,6 +76,7 @@ function contextFor(o: McpOptions, p: McpPrincipal): () => Promise<ToolContext> 
         if (write.applied.length !== last.at) last = { at: write.applied.length, world: await World.load(o.db, p.userId) };
         return last.world;
       },
+      ...(o.suggestGate ? { suggestGate: () => o.suggestGate!(p.userId) } : {}),
     };
   };
 }

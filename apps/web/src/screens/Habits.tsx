@@ -102,7 +102,10 @@ export function Habits({ ctx }: { ctx: CommandContext }) {
   }, [selId, sel]);
 
   const open = useCallback((id: string) => setSelId((cur) => (cur === id ? null : id)), []);
-  const close = useCallback(() => setSelId(null), []);
+  const close = useCallback(() => {
+    setSelId(null);
+    setFillInId(null);
+  }, []);
   // Escape closes the sheet, unless a dialog is open over the page
   useEffect(() => {
     if (!selId) return;

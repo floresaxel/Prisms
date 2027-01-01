@@ -152,6 +152,20 @@ describe('TaskLine', () => {
     fireEvent.keyDown(screen.getByTestId('task-delete-task-1'), { key: 'Escape' });
     expect(screen.queryByTestId('inbox-delete-confirm')).toBeNull();
     expect(act.toggle).not.toHaveBeenCalled();
+    // Escape folds a task opened by mouse even when focus is on document.body
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(act.toggle).toHaveBeenCalledWith('task-1');
+  });
+
+  it('does not fold when clicking a portalled popover opened inside a modal', () => {
+    show({ open: true });
+    const pop = document.createElement('div');
+    pop.className = 'px-sel-pop';
+    document.body.append(pop);
+    fireEvent.pointerDown(pop);
+    fireEvent.click(pop, { detail: 1 });
+    expect(act.shut).not.toHaveBeenCalled();
+    pop.remove();
   });
 
   it('plans from its menus, and a press in a menu does not reach the line', () => {

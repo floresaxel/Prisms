@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 /** `{ id: 'GHSA-…', why: '…', until: '2027-03-01' }` */
 export const ACCEPTED = [];
 
-const DEPLOYED = /^(apps__(server|web|desktop)|packages__\w+)$/;
+const DEPLOYED = /^(apps__(server|web|desktop|waitlist)|packages__\w+)$/;
 const SERIOUS = new Set(['high', 'critical']);
 
 /** What of a `pnpm audit --json` report stops a release, what was accepted, and what is only worth knowing. */
