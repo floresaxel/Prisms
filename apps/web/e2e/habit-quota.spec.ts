@@ -97,3 +97,58 @@ test('a clocked-time quota on a project, then on the whole vision', async ({ pag
   await expect(page.locator('[data-testid^="habit-card-"]', { hasText: 'Alpha hours' }).locator('[data-testid^="quota-"]')).toHaveText('1h 15m · met this week', { timeout: 30_000 });
   if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/habit-quota.png`, fullPage: true });
 });
+
+test('on My Day a timed habit is done by its time, never by a press', async ({ page }) => {
+  await register(page);
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), work: randomUUID(), guitar: randomUUID(), practice: randomUUID(), goal: randomUUID(), water: randomUUID() };
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const send = async (commands: unknown[]) => {
+    const res = await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands } });
+    expect(res.ok()).toBeTruthy();
+    const { results } = (await res.json()) as { results: { result: string }[] };
+    expect(results.filter((r) => r.result === 'rejected')).toEqual([]);
+  };
+  const clocked = (task: string, from: number, to: number) => {
+    const entry = randomUUID();
+    return [cmd('timer.clock_in', { entry_id: entry, task_id: task, started_at: ago(from) }), cmd('timer.clock_out', { entry_id: entry, ended_at: ago(to) })];
+  };
+  // the day turns over half a day from now, as above
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  await send([
+    cmd('settings.update', { day_reset_hour: (hourNow + 12) % 24 }),
+    cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Music', sort_order: 'a0' }),
+    cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+    cmd('node.create', { id: ids.p, node_type: 'project', title: 'Album', sort_order: 'a0', parent_id: ids.r }),
+    cmd('node.create', { id: ids.work, node_type: 'task', title: 'Write a song', sort_order: 'a0', parent_id: ids.p }),
+    cmd('habit.create', { id: ids.guitar, vision_id: ids.v, title: 'Guitar', rrule: 'FREQ=DAILY', streak_mode: 'daily', daily_target_minutes: 30 }),
+    cmd('node.create', { id: ids.practice, node_type: 'task', title: 'Guitar practice', sort_order: 'a1', habit_id: ids.guitar }),
+    cmd('habit.create', { id: ids.goal, vision_id: ids.v, title: 'Album hours', rrule: 'FREQ=DAILY', streak_mode: 'daily', quota_node_id: ids.p, quota_minutes: 60 }),
+    cmd('habit.create', { id: ids.water, vision_id: ids.v, title: 'Water', rrule: 'FREQ=DAILY', streak_mode: 'daily' }),
+    ...clocked(ids.practice, 150, 140),
+  ]);
+
+  await goto(page, 'myday');
+  const chip = (id: string) => page.getByTestId(`day-habit-${id}`);
+  await expect(chip(ids.guitar)).toContainText('10/30m', { timeout: 30_000 });
+  for (const [id, goal] of [[ids.guitar, '30m'], [ids.goal, '1h']] as const) {
+    await chip(id).click();
+    await expect(page.getByTestId('day-habit-goal')).toHaveText(`Done once ${goal} is clocked`);
+    await expect(page.getByTestId('day-habit-clock')).toHaveText('Start now');
+    await expect(page.getByTestId('day-habit-check')).toHaveCount(0);
+    if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/myday-timed-${goal}.png` });
+    await chip(id).click();
+    await expect(page.getByTestId('day-habit-pop')).toHaveCount(0);
+    await expect(chip(id)).toHaveAttribute('data-met', 'false');
+  }
+  // a plain habit is still one press
+  await chip(ids.water).click();
+  await expect(chip(ids.water)).toHaveAttribute('data-met', 'true');
+
+  // the rest of the time comes in (one after the other: time on two at once is split): both are done by it
+  await send([...clocked(ids.practice, 135, 110), ...clocked(ids.work, 105, 40)]);
+  await expect(chip(ids.guitar)).toHaveAttribute('data-met', 'true', { timeout: 30_000 });
+  await expect(chip(ids.goal)).toHaveAttribute('data-met', 'true', { timeout: 30_000 });
+  await chip(ids.guitar).click();
+  await expect(page.getByTestId('day-habit-pop')).toBeVisible();
+  await expect(page.getByTestId('day-habit-check')).toHaveCount(0);
+});
