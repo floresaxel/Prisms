@@ -30,7 +30,7 @@ x-hardened: &hardened
 services:
   postgres:
     <<: *hardened
-    image: postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     # the entrypoint starts as root to own its data directory, then becomes `postgres`
     cap_add: ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
     mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
@@ -42,7 +42,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-prisms}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # from 18 on the image keeps each major version in a folder of its own under here, and does
+      # not start on a volume an older one wrote (docs/SELF_HOSTING.md, "From Postgres 16 to 19")
+      - pgdata:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-prisms} -d ${POSTGRES_DB:-prisms}']

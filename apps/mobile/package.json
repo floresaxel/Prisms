@@ -19,6 +19,7 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@journeyapps/react-native-quick-sqlite": "^2.5.2",
+    "@powersync/common": "^1.54.0",
     "@powersync/react": "^1.10.0",
     "@powersync/react-native": "^1.23.0",
     "@prisms/core": "workspace:*",
@@ -56,6 +57,6 @@
     "babel-preset-expo": "~13.2.5",
     "eslint": "^10.17.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

@@ -7,7 +7,9 @@
     "moduleResolution": "bundler",
     "types": [],
     "paths": {
-      "expo-file-system/next": ["./src/types/expo-file-system-next.d.ts"]
+      "expo-file-system/next": ["./src/types/expo-file-system-next.d.ts"],
+      "@powersync/common": ["./node_modules/@powersync/common"],
+      "@powersync/react": ["./node_modules/@powersync/react"]
     }
   },
   "include": ["index.ts", "App.tsx", "src"]

@@ -6216,6 +6216,12 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-row--open .px-tl-tt { font-weight: 550; }
 .px-tl-row--open .px-title-wrap { flex: 0 1 auto; }
 .px-tl-slide { margin: 0 -12px; border-radius: 0 0 12px 12px; }
+/* folds it again, from the panel's corner; the line's own end moves over for it */
+.px-trow.px-tl-row--open { position: relative; }
+.px-tl-shut { position: absolute; top: 7px; right: -5px; } .px-tl-shut .px-ic { width: 15px; height: 15px; transform: rotate(180deg); }
+.px-tl-row--open > .px-tl-line { padding-right: 40px; }
+/* on Date the days keep to their columns, so it sits just under them */
+.px-tl-row--open > .px-tl-line:has(> .px-tl-track) { padding-right: 12px; } .px-tl-line:has(> .px-tl-track) + .px-tl-shut { top: 43px; } .px-tl-line:has(> .px-tl-track) ~ .px-tl-slide > .px-tl-open { padding-right: 44px; }
 .px-tl-open { display: flow-root; padding: 0 12px 12px 39px; } /* keeps its first line's margin in the panel: with no steps it opened a white gap under the title */
 .px-tl-open .px-substeps { margin: 0; padding: 0; border: 0; }
 .px-tl-open .px-sstep { min-height: 27px; margin: 0 -8px; padding: 2px 8px; font-size: 13.5px; }
@@ -6224,10 +6230,11 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-open .px-addstep { margin: 0; }
 .px-tl-open .px-addstep input { width: 100%; height: 28px; padding: 0 0 0 23px; border: 0; background: none; box-shadow: none; font-size: 13.5px; }
 .px-tl-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.px-tl-ctl > .px-grow { flex: 1 1 auto; }
+.px-tl-acts { flex: none; flex-wrap: nowrap; margin: 0 0 0 auto; }
 .px-tl-ctl > .px-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .px-tl-ctl > .px-btn:not(.px-btn--primary) { border-color: transparent; background: var(--tl-ink-1); box-shadow: none; } .px-tl-ctl > .px-btn:not(.px-btn--primary):hover { background: var(--tl-ink-2); }
 .px-tl-ctl > .px-tl-b { height: 28px; padding: 0 10px; border-radius: 8px; background: var(--tl-ink-1); color: var(--px-text); font-weight: 520; } .px-tl-ctl > .px-tl-b:is(:hover, [aria-expanded='true']) { background: var(--tl-ink-2); }
+.px-tl-acts > :is(.px-btn, .px-tl-b) { justify-content: center; width: 32px; padding: 0; }
 .px-tl-ctl > .px-tl-b.px-due--past { background: var(--px-red-bg); color: var(--px-red); }
 .px-tl-ctl > .px-btn .px-ic { width: 11px; height: 11px; }
 .px-tl-ctl .px-xbtn { padding: 6px; border-radius: 7px; } .px-tl-ctl .px-xbtn:hover { background: rgba(14, 23, 38, .06); color: var(--px-red); }
@@ -6309,7 +6316,7 @@ button.px-tl-name { cursor: inherit; }
 .px-ao-w0 .px-tl-end-w:not(.px-tl-est--now) { color: var(--px-blue-deep); font-weight: 560; } .px-ao-late .px-tl-end-w:not(.px-tl-est--now) { color: var(--px-red); }
 .px-ao .px-tl-row--blocked > .px-tl-line { font-weight: 400; }
 .px-ao-dim > .px-tl-line { opacity: .2; } .px-ao-dim:is(:hover, :focus-within, .px-tl-row--open) > .px-tl-line { opacity: 1; }
-.px-ao .px-tl-row--open { margin: 3px 0 6px; } .px-tl--once .px-ao .px-tl-row--open > .px-tl-line { min-height: 38px; border-radius: 10px 10px 0 0; font-weight: 400; } .px-ao .px-tl-row--open .px-tl-tt.px-t-title { font-weight: 600; }
+.px-ao .px-tl-row--open { margin: 3px 0 6px; } .px-tl--once .px-ao .px-tl-row--open > .px-tl-line { min-height: 38px; padding-right: 36px; border-radius: 10px 10px 0 0; font-weight: 400; } .px-ao .px-tl-shut { top: 6px; right: -3px; } .px-ao .px-tl-row--open .px-tl-tt.px-t-title { font-weight: 600; }
 /* what brings a closed task, or something archived, back */
 .px-ao .px-tl-b--go { height: 24px; margin: 0 -7px 0 6px; padding: 0 7px; font-size: 12.5px; } .px-ao-h > .px-tl-b--go { flex: none; margin-left: auto; }
 .px-ao .px-deleted-ic { display: grid; place-items: center; width: 15px; } .px-ao .px-deleted-ic .px-ic { width: 13px; height: 13px; }
