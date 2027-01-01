@@ -58,4 +58,16 @@ describe('recentCut', () => {
     expect(recentCut(more, 960, 690, was).columns.map((c) => c.length)).toEqual([7, 7, 7]);
     expect(recentCut(['n', ...list(12)], 960, 4 * was.row, was).columns.map((c) => c.length)).toEqual([5, 5, 3]);
   });
+
+  it('does not yank column 0 into column 1 when two items move to the top, or pile into column 0 after empty load', () => {
+    const was = recentCut(list(12), 960, 690); // [0..3], [4..7], [8..11]
+    const moved = ['t4', 't5', 't0', 't1', 't2', 't3', 't6', 't7', 't8', 't9', 't10', 't11'];
+    expect(recentCut(moved, 960, 690, was).columns).toEqual([
+      ['t4', 't5', 't0', 't1', 't2', 't3'],
+      ['t6', 't7'],
+      ['t8', 't9', 't10', 't11'],
+    ]);
+    const empty = recentCut([], 960, 690);
+    expect(recentCut(['t0', 't1', 't2', 't3'], 960, 690, empty).columns.map((c) => c.length)).toEqual([2, 2, 0]);
+  });
 });

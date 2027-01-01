@@ -25,12 +25,8 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
     let foundingClaimed = 0;
 
     for (const row of this.rowsById.values()) {
-      if (row.status === 'confirmed') {
-        confirmedCount += 1;
-        if (row.signupNumber !== null && row.signupNumber <= foundingCap) {
-          foundingClaimed += 1;
-        }
-      }
+      if (row.status === 'confirmed') confirmedCount += 1;
+      if (row.perkTier === 'founding_500') foundingClaimed += 1;
     }
 
     return {
@@ -45,7 +41,10 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
   ): Promise<CreateOrRefreshPendingResult> {
     const existing = this.findByEmailSync(input.email);
     if (existing) {
-      if (existing.status === 'confirmed') {
+      if (existing.status === 'bounced') {
+        return { outcome: 'suppressed', signup: { ...existing } };
+      }
+      if (existing.status === 'confirmed' || existing.signupNumber !== null) {
         return { outcome: 'already_confirmed', signup: { ...existing } };
       }
 
@@ -53,6 +52,7 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
       existing.confirmTokenHash = input.confirmTokenHash;
       existing.confirmExpiresAt = input.confirmExpiresAt;
       existing.preferenceTokenHash = input.preferenceTokenHash;
+      existing.unsubscribeTokenHash = input.unsubscribeTokenHash;
       existing.updatedAt = input.now;
       if (input.utmSource && !existing.utmSource) existing.utmSource = input.utmSource;
       if (input.utmMedium && !existing.utmMedium) existing.utmMedium = input.utmMedium;
@@ -114,6 +114,7 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
     id: string,
     confirmTokenHash: string,
     confirmExpiresAt: Date,
+    unsubscribeTokenHash: string,
     now: Date,
   ): Promise<WaitlistSignup | null> {
     const row = this.rowsById.get(id);
@@ -121,6 +122,7 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
 
     row.confirmTokenHash = confirmTokenHash;
     row.confirmExpiresAt = confirmExpiresAt;
+    row.unsubscribeTokenHash = unsubscribeTokenHash;
     row.updatedAt = now;
     return { ...row };
   }
@@ -130,6 +132,7 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
     foundingCap: number,
     referralGoal: number,
     now: Date,
+    welcomeUnsubscribeTokenHash?: string,
   ): Promise<ConfirmResult> {
     let target: WaitlistSignup | null = null;
     for (const row of this.rowsById.values()) {
@@ -156,17 +159,18 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
       return { outcome: 'expired' };
     }
 
-    // Check if this canonical key already holds a confirmed Founding slot.
+    // Check if this canonical key already holds a Founding slot, and count claimed Founding 500 slots
+    // so duplicate +alias confirmations never exhaust the cap.
     let canonicalHasFounding = false;
+    let foundingClaimed = 0;
     for (const other of this.rowsById.values()) {
+      if (other.perkTier === 'founding_500') foundingClaimed += 1;
       if (
         other.id !== target.id &&
         other.canonicalKey === target.canonicalKey &&
-        other.status === 'confirmed' &&
         (other.perkTier === 'founding_500' || other.perkTier === 'founding_referral')
       ) {
         canonicalHasFounding = true;
-        break;
       }
     }
 
@@ -176,13 +180,14 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
     target.status = 'confirmed';
     target.signupNumber = assignedNumber;
     target.perkTier =
-      !canonicalHasFounding && assignedNumber <= foundingCap ? 'founding_500' : 'early_bird';
+      !canonicalHasFounding && foundingClaimed < foundingCap ? 'founding_500' : 'early_bird';
     target.confirmTokenHash = null;
     target.confirmExpiresAt = null;
+    if (welcomeUnsubscribeTokenHash) target.unsubscribeTokenHash = welcomeUnsubscribeTokenHash;
     target.consentAt = now;
     target.updatedAt = now;
 
-    // Credit referrer if distinct canonical key and upgrade at referralGoal.
+    // Credit referrer if distinct canonical key and no alias already holds a Founding slot.
     let upgradedReferrer = false;
     if (target.referredById) {
       const referrer = this.rowsById.get(target.referredById);
@@ -192,11 +197,24 @@ export class MemoryWaitlistRepository implements WaitlistRepository {
         referrer.canonicalKey !== target.canonicalKey &&
         referrer.perkTier === 'early_bird'
       ) {
-        const refCount = await this.countConfirmedReferrals(referrer.id);
-        if (refCount >= referralGoal) {
-          referrer.perkTier = 'founding_referral';
-          referrer.updatedAt = now;
-          upgradedReferrer = true;
+        let referrerAliasHasFounding = false;
+        for (const other of this.rowsById.values()) {
+          if (
+            other.id !== referrer.id &&
+            other.canonicalKey === referrer.canonicalKey &&
+            (other.perkTier === 'founding_500' || other.perkTier === 'founding_referral')
+          ) {
+            referrerAliasHasFounding = true;
+            break;
+          }
+        }
+        if (!referrerAliasHasFounding) {
+          const refCount = await this.countConfirmedReferrals(referrer.id);
+          if (refCount >= referralGoal) {
+            referrer.perkTier = 'founding_referral';
+            referrer.updatedAt = now;
+            upgradedReferrer = true;
+          }
         }
       }
     }

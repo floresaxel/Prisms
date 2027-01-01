@@ -333,4 +333,95 @@ describe('waitlist Hono API', () => {
     expect(goodRes.status).toBe(200);
     expect((await h.repo.findByEmail('bounced@example.com'))?.status).toBe('bounced');
   });
+
+  it('issues real unsubscribe tokens on resend and welcome emails and refuses to re-enroll bounced addresses', async () => {
+    const h = createTestHarness({ foundingCap: 2, referralGoal: 3 });
+
+    // Signup & resend
+    await h.app.request('/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com' }),
+    });
+    const resendRes = await h.app.request('/api/waitlist/resend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com' }),
+    });
+    expect(resendRes.status).toBe(200);
+    const resendUnsub = h.extractUnsubscribeToken(1);
+    expect(resendUnsub.length).toBeGreaterThanOrEqual(16);
+    expect(resendUnsub).not.toBe('preferences');
+    expect(h.emailProvider.sent[1]?.oneClickUnsubscribeUrl).toContain(`/api/waitlist/unsubscribe?token=${resendUnsub}`);
+
+    // Confirm uses a real unsubscribe token on welcome email
+    const confirmToken = h.extractConfirmToken(1);
+    const confirmRes = await h.app.request('/api/waitlist/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: confirmToken }),
+    });
+    expect(confirmRes.status).toBe(200);
+    const welcomeUnsub = h.extractUnsubscribeToken(2);
+    expect(welcomeUnsub.length).toBeGreaterThanOrEqual(16);
+
+    // Unsubscribe works with the welcome token, and re-signup does not overwrite Founding slot
+    const unsubRes = await h.app.request('/api/waitlist/unsubscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: welcomeUnsub }),
+    });
+    expect(unsubRes.status).toBe(200);
+    expect((await h.repo.findByEmail('alice@example.com'))?.status).toBe('unsubscribed');
+    const statsAfterUnsub = await h.repo.getStats(2);
+    expect(statsAfterUnsub.foundingRemaining).toBe(1);
+
+    const beforeEmails = h.emailProvider.sent.length;
+    await h.app.request('/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com' }),
+    });
+    expect(h.emailProvider.sent.length).toBe(beforeEmails);
+    expect((await h.repo.findByEmail('alice@example.com'))?.perkTier).toBe('founding_500');
+
+    // Bounced email is never re-enrolled
+    await h.app.request('/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bad@example.com' }),
+    });
+    await h.repo.markStatusByEmail('bad@example.com', 'bounced', new Date('2026-12-30T12:05:00.000Z'));
+    const bouncedEmails = h.emailProvider.sent.length;
+    const bounceRes = await h.app.request('/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bad@example.com' }),
+    });
+    expect(bounceRes.status).toBe(200);
+    expect(h.emailProvider.sent.length).toBe(bouncedEmails);
+    expect((await h.repo.findByEmail('bad@example.com'))?.status).toBe('bounced');
+  });
+
+  it('does not exhaust foundingCap with duplicate canonical aliases', async () => {
+    const h = createTestHarness({ foundingCap: 2, referralGoal: 3 });
+    for (const email of ['u@gmail.com', 'u+1@gmail.com', 'u+2@gmail.com', 'other@example.com']) {
+      await h.app.request('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const tok = h.extractConfirmToken(h.emailProvider.sent.length - 1);
+      await h.app.request('/api/waitlist/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok }),
+      });
+    }
+    expect((await h.repo.findByEmail('u@gmail.com'))?.perkTier).toBe('founding_500');
+    expect((await h.repo.findByEmail('u+1@gmail.com'))?.perkTier).toBe('early_bird');
+    expect((await h.repo.findByEmail('u+2@gmail.com'))?.perkTier).toBe('early_bird');
+    expect((await h.repo.findByEmail('other@example.com'))?.perkTier).toBe('founding_500');
+    expect((await h.repo.getStats(2)).foundingRemaining).toBe(0);
+  });
 });

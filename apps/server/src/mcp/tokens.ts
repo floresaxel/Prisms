@@ -9,7 +9,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { mcp_tokens } from '@prisms/db';
-import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { z } from 'zod';
 
@@ -69,18 +69,35 @@ export async function createToken(
   userId: string,
   input: { name: string; access: McpAccess },
 ): Promise<{ token: string; view: McpTokenView } | null> {
-  if ((await listTokens(db, userId)).length >= MAX_MCP_TOKENS) return null;
-  const token = `${MCP_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
-  const view: McpTokenView = {
-    id: randomUUID(),
-    name: storable(input.name),
-    hint: token.slice(-4),
-    access: input.access,
-    created_at: new Date().toISOString(),
-    last_used_at: null,
-  };
-  await db.insert(mcp_tokens).values({ ...view, user_id: userId, token_hash: hashOf(token) });
-  return { token, view };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`mcp_tokens:${userId}`}))`);
+    const [counted] = await tx
+      .select({ n: count() })
+      .from(mcp_tokens)
+      .where(and(eq(mcp_tokens.user_id, userId), isNull(mcp_tokens.revoked_at)));
+    if (Number(counted?.n ?? 0) >= MAX_MCP_TOKENS) return null;
+    const token = `${MCP_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+    const view: McpTokenView = {
+      id: randomUUID(),
+      name: storable(input.name),
+      hint: token.slice(-4),
+      access: input.access,
+      created_at: new Date().toISOString(),
+      last_used_at: null,
+    };
+    await tx.insert(mcp_tokens).values({ ...view, user_id: userId, token_hash: hashOf(token) });
+    return { token, view };
+  });
+}
+
+/** Revoke all live MCP tokens belonging to `userId` (e.g., on password change or reset). */
+export async function revokeAllTokens(db: PostgresJsDatabase, userId: string): Promise<number> {
+  const rows = await db
+    .update(mcp_tokens)
+    .set({ revoked_at: new Date().toISOString() })
+    .where(and(eq(mcp_tokens.user_id, userId), isNull(mcp_tokens.revoked_at)))
+    .returning({ id: mcp_tokens.id });
+  return rows.length;
 }
 
 /** Revoke one of the user's own tokens. False when it is not theirs, or gone already. */

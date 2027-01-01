@@ -144,6 +144,7 @@ export function habitHistory(
         period = p;
         running = 0;
       }
+      if (d < start) continue;
       const before = running;
       running += perDay.get(d) ?? 0;
       if (before < quota && running >= quota) crossedOn.add(d);
@@ -163,7 +164,7 @@ export function habitHistory(
   }
 
   // Completion rate, per streak period.
-  const periodMinutes = quota !== null ? quotaMinutesByPeriod(taskIds, inputs.entries, mode, settings, nowMs) : null;
+  const periodMinutes = quota !== null ? quotaMinutesByPeriod(taskIds, inputs.entries, mode, settings, nowMs, start) : null;
   const doneByPeriod = new Map<IsoDate, boolean>();
   const periodOrder: IsoDate[] = [];
   for (const day of days) {

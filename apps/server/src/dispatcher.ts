@@ -682,14 +682,19 @@ export function createDispatcher(
     // §9.4 idempotent create: an existing row (same user) is a converged no-op.
     const convergeOrOwn = (existing: { user_id: string } | undefined, kind: string, id: string): HandlerOut | null =>
       !existing ? null : existing.user_id === userId ? { status: 'applied' } : reject('E_DUPLICATE', `${kind} ${id} cannot be created: the id is taken`);
-    /** The tasks put into a focus session must be the user's own. Null when they all are. */
+    /** The tasks put into a focus session must be the user's own live tasks. Null when they all are. */
     const foreignFocusTask = async (ids: readonly string[]): Promise<HandlerOut | null> => {
       if (ids.length === 0) return null;
-      const rows = await tx.select({ id: nodes.id, user_id: nodes.user_id, node_type: nodes.node_type }).from(nodes).where(anyId(nodes.id, ids));
-      for (const id of ids) {
+      const lower = ids.map((id) => id.toLowerCase());
+      const rows = await tx
+        .select({ id: nodes.id, user_id: nodes.user_id, node_type: nodes.node_type, deleted_at: nodes.deleted_at })
+        .from(nodes)
+        .where(anyId(nodes.id, lower));
+      for (const id of lower) {
         const row = rows.find((r) => r.id === id);
         const own = ownershipReject('task', id, row, userId);
         if (own) return own;
+        if (row!.deleted_at !== null) return reject('E_NOT_FOUND', `task ${id} was deleted`);
         if (row!.node_type !== 'task' && row!.node_type !== 'activity') return reject('E_NOT_FOUND', `${id} is not a task`);
       }
       return null;
@@ -980,7 +985,8 @@ export function createDispatcher(
         }
         const bad = fromCheck(checkBlockCreate(task, p.task_id ?? null, p));
         if (bad) return bad;
-        const pool = await foreignFocusTask(p.focus_tasks ?? []);
+        const focusTasks = p.focus_tasks == null ? null : p.focus_tasks.map((id) => id.toLowerCase());
+        const pool = await foreignFocusTask(focusTasks ?? []);
         if (pool) return pool;
         await tx.insert(schedule_blocks).values({
           id: p.id,
@@ -996,7 +1002,7 @@ export function createDispatcher(
           planned_minutes: p.planned_minutes ?? null,
           all_day: p.all_day ?? false,
           color: p.color ?? null,
-          focus_tasks: p.focus_tasks ?? null,
+          focus_tasks: focusTasks,
           status: 'committed',
           ...born,
         });
@@ -1041,8 +1047,9 @@ export function createDispatcher(
         if (p.focus_tasks != null) {
           if (nextKind !== 'timeblock') return reject('E_PARSE', 'only a timeblock holds focus tasks');
           // (those it holds already were checked when they went in)
-          const held = new Set(block!.focus_tasks ?? []);
-          const pool = await foreignFocusTask(p.focus_tasks.filter((id) => !held.has(id)));
+          const held = new Set((block!.focus_tasks ?? []).map((id) => id.toLowerCase()));
+          const nextIds = p.focus_tasks.map((id) => id.toLowerCase());
+          const pool = await foreignFocusTask(nextIds.filter((id) => !held.has(id)));
           if (pool) return pool;
         }
         const candidate: Record<string, unknown> = {};
@@ -1065,7 +1072,7 @@ export function createDispatcher(
         if (p.ends_at !== undefined) candidate['ends_at'] = p.ends_at;
         if (p.anchor_type !== undefined) candidate['anchor_type'] = p.anchor_type;
         if (p.color !== undefined) candidate['color'] = p.color;
-        if (p.focus_tasks !== undefined) candidate['focus_tasks'] = p.focus_tasks;
+        if (p.focus_tasks !== undefined) candidate['focus_tasks'] = p.focus_tasks === null ? null : p.focus_tasks.map((id) => id.toLowerCase());
         const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, candidate);
         if (Object.keys(win).length > 0) {
           await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));

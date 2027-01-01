@@ -155,7 +155,7 @@ describe('searching', () => {
     fireEvent.click(screen.getByTestId('task-find-restore-gone'));
     expect(commands.restore).toHaveBeenCalledWith('gone');
     fireEvent.click(screen.getByTestId('task-find-check-capture'));
-    expect(onCompleteCapture).toHaveBeenCalledWith(expect.objectContaining({ id: 'capture' }));
+    expect(onCompleteCapture).toHaveBeenCalledWith(expect.objectContaining({ id: 'capture' }), expect.any(Function));
     expect(screen.getByTestId<HTMLButtonElement>('task-find-check-held').disabled).toBe(true);
     expect(detail.open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('task-find-gone')); // a deleted task has no card to open

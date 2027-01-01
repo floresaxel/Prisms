@@ -10,7 +10,7 @@
  * ("Closed") puts the open tasks away and shows only closed ones; it, or any light, brings
  * them back. Only then does "Show older" reach further back than the last week.
  *
- * "By recency" (ecent) puts the projects away: every task in one list, closed ones too when
+ * "By recency" (recent) puts the projects away: every task in one list, closed ones too when
  * they show, that runs down the columns (tasks-recent.ts).
  *
  * Testids: tasks-once, once-light-<key>, once-only, once-done, once-deleted, once-archived,
@@ -263,7 +263,7 @@ export function TasksOnce({
   );
   const away = put.map((g) => <ArchivedBlock key={g.key} group={g} dim={light !== 'all' && !only} />);
   const sheets = recent ? [] : [...blocks.map(block), ...away];
-  /** By recency: each task's row, drawn as in its block (ows keeps the order of items). */
+  /** By recency: each task's row, drawn as in its block (rows keeps the order of items). */
   const rowOf = new Map(recent ? blocks.flatMap((b) => { const drawn = rows(b); return b.items.map((t, i) => [t.id, drawn[i]] as const); }) : []);
   const nothing = recent ? flat.length + away.length === 0 : sheets.length === 0;
   const size = columns ?? cut;
@@ -293,11 +293,14 @@ export function TasksOnce({
       <div className="px-ao-main">
         <div ref={sheet} className="px-ao-sheet" style={{ '--n': columns?.columns.length ?? cut.columns, '--ao-row': `${size.row}px`, '--ao-head': `${size.head}px`, '--ao-gap': `${size.gap}px`, '--ao-type': `${size.type}px` } as CSSProperties}>
           {nothing && <p className="px-tl-nothing" data-testid="tasks-nothing">{only ? tr('No closed tasks to show.') : recent ? (hydrated ? tr('No open tasks.') : 'Loading…') : tr('No matching projects with open tasks.')}</p>}
-          {!nothing && columns?.columns.map((ids, c) => (
+          {!nothing && flat.length > 0 && columns?.columns.map((ids, c) => (
             <div key={c} className="px-ao-col">
               <RecentColumn at={c} order={ids}>{ids.map((id) => rowOf.get(id))}</RecentColumn>
               {away.filter((_a, i) => i % columns.columns.length === c)}
             </div>
+          ))}
+          {!nothing && flat.length === 0 && recent && away.length > 0 && Array.from({ length: columns?.columns.length ?? 1 }, (_, c) => (
+            <div key={c} className="px-ao-col">{away.filter((_a, i) => i % (columns?.columns.length ?? 1) === c)}</div>
           ))}
           {sheets.length > 0 && Array.from({ length: cut.columns }, (_, c) => (
             <div key={c} className="px-ao-col">{sheets.filter((_s, i) => cut.at[i] === c)}</div>

@@ -5,7 +5,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { allDayDates, type Node } from '@prisms/core';
+import { allDayDates, taskStatus, type Node } from '@prisms/core';
 import {
   useActivityInbox,
   useAgenda,
@@ -188,10 +188,16 @@ function Next() {
       </Press>
     );
   }
-  // focus time goes on with the task being clocked, else with the first still to do
+  // focus time goes on with the task being clocked, else with the first unblocked open task
   const pool = isFocus(next) ? next.focusTasks : null;
   const left = stillFor(next);
-  const lead = pool ? (left.find((id) => runningIds.has(id)) ?? left.find((id) => tree.byId.get(id)?.node_type === 'task')) : next.taskId;
+  const lead = pool
+    ? (left.find((id) => runningIds.has(id)) ??
+      left.find((id) => {
+        const n = tree.byId.get(id);
+        return n?.node_type === 'task' && taskStatus(n, facts, now) !== 'blocked';
+      }))
+    : next.taskId;
   const task = lead == null ? null : (tree.byId.get(lead) ?? null);
   const on = next.startsAt <= now;
   const wait = Math.round((next.startsAt - now) / 60_000);

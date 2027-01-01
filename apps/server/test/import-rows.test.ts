@@ -78,6 +78,18 @@ describe('a row', () => {
     expect(pgTimestampToIso('2026-06-30T16:00:00.000Z')).toBe('2026-06-30T16:00:00.000Z');
     expect(pgTimestampToIso('infinity')).toBe('infinity');
   });
+
+  it('enforces #373 starts_on bounds, rejects year 0000, and normalizes/validates #384 focus_tasks', () => {
+    const start = '2026-06-30T10:00:00.000Z';
+    const end = '2026-06-30T11:00:00.000Z';
+    expect(rowProblem('habits', { ...base, vision_id: uuid(1), title: 'H', rrule: 'FREQ=DAILY', streak_mode: 'daily', starts_on: '1969-12-31' })).toMatch(/starts_on/);
+    expect(rowProblem('habits', { ...base, vision_id: uuid(1), title: 'H', rrule: 'FREQ=DAILY', streak_mode: 'daily', starts_on: '0000-01-01' })).toMatch(/0000|starts_on/);
+    expect(rowProblem('schedule_blocks', { ...base, block_kind: 'break', task_id: null, starts_at: start, ends_at: end, focus_tasks: [] })).toMatch(/focus_tasks/);
+    expect(rowProblem('schedule_blocks', { ...base, block_kind: 'task', task_id: uuid(2), starts_at: start, ends_at: end, focus_tasks: [uuid(2)] })).toMatch(/focus_tasks/);
+    const upper = uuid(0xdef).toUpperCase();
+    const { values } = prepareRow('schedule_blocks', { ...base, block_kind: 'timeblock', task_id: null, starts_at: start, ends_at: end, focus_tasks: [upper] }, columnsOf('schedule_blocks'), uuid(7), null, AT);
+    expect(values['focus_tasks']).toEqual([uuid(0xdef)]);
+  });
 });
 
 describe('a setting', () => {

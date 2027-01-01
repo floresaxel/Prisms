@@ -33,11 +33,16 @@ export async function verifyTurnstileToken(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
-  const response = await fetchFn('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
+  let response: Response;
+  try {
+    response = await fetchFn('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+  } catch {
+    return { success: false, errorCodes: ['network-error'] };
+  }
 
   if (!response.ok) {
     return { success: false, errorCodes: ['verification-unavailable'] };

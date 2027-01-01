@@ -25,7 +25,7 @@
  * task-open-<id> (what opened), task-due-<id>, task-estimate-<id>, task-project-<id>,
  * task-details-<id>, task-clock-<id>, task-delete-<id>, task-collapse-<id>.
  */
-import { memo, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import type { IsoDate, Node, TaskStep } from '@prisms/core';
 import { Ic, useNodeTree, type PrismsCommands, type RunningTimer } from '@prisms/ui';
@@ -128,7 +128,8 @@ function clockOf(p: TaskLineProps): { running: boolean; reason: string | undefin
 }
 
 /** What lies over the page: a press there is not a press elsewhere on it. */
-const OVER_PAGE = '[aria-modal="true"], .px-scrim';
+const OVER_PAGE = '[aria-modal="true"], .px-scrim, .px-ppick-pop, .px-apop, .px-sel-pop, .px-lpick-pop';
+const POPOVER_OPEN = '.px-ppick-pop, .px-apop, .px-sel-pop, .px-lpick-pop';
 
 /**
  * Folds the open task on a click anywhere else. It goes by the click, not the press, so
@@ -148,7 +149,7 @@ function useShutElsewhere(open: boolean, shut: () => void) {
       if (e.type === 'pointerdown' || (e as globalThis.MouseEvent).detail === 0) inside.current = false;
     };
     const end = (e: globalThis.MouseEvent) => {
-      if (inside.current || e.composedPath().some((el) => el instanceof Element && el.matches(OVER_PAGE))) return;
+      if (inside.current || document.querySelector('[aria-modal="true"]') || e.composedPath().some((el) => el instanceof Element && el.matches(OVER_PAGE))) return;
       latest.current();
     };
     window.addEventListener('pointerdown', begin, true);
@@ -185,6 +186,21 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
     row.current?.querySelector<HTMLElement>(`[data-testid="title-${task.id}"]`)?.focus({ preventScroll: true });
   }, [open, task.id]);
 
+  const latestAct = useRef(act);
+  latestAct.current = act;
+  useEffect(() => {
+    if (!live || !open) return undefined;
+    // Document listener so Escape folds a task opened by mouse even when focus fell to body.
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]') || document.querySelector(POPOVER_OPEN) || row.current?.querySelector('.px-xpop')) return;
+      byKey.current = Boolean(row.current?.contains(document.activeElement));
+      latestAct.current.toggle(task.id);
+    };
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  }, [live, open, task.id]);
+
   const own = useShutElsewhere(live && open, () => act.shut(task.id));
 
   const press = () => {
@@ -200,17 +216,9 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
     byKey.current = control !== null && e.detail === 0; // Enter or Space on the title
     press();
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
-    if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
-    // not while something over the row takes it first: its details card, or its "Delete?"
-    if (document.querySelector('[aria-modal="true"]') || row.current?.querySelector('.px-xpop')) return;
-    byKey.current = true;
-    act.toggle(task.id);
-  };
-
   const cls = `px-trow px-tl-row${open ? ' px-tl-row--open' : ''}${blocked ? ' px-tl-row--blocked' : ''}${state === 'done' ? ' px-tl-row--done' : ''}${state === 'deleted' ? ' px-trow--deleted' : ''}${pinned ? ' px-trow--pinned' : ''}${p.tone ? ` ${p.tone}` : ''}`;
   return (
-    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} onKeyDown={onKeyDown} {...own}>
+    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} {...own}>
       <div className="px-tl-line" onClick={onClick} onPointerDown={p.draggable && live ? (e) => act.drag(e, task) : undefined}>
         {state === 'deleted' ? (
           <span className="px-deleted-ic"><Ic name="trash" /></span>

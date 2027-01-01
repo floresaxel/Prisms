@@ -30,7 +30,7 @@ const isolated: string[] = [];
 for (const rel of [...collectTests('test'), ...collectTests('src')].sort()) {
   const content = fs.readFileSync(path.join(root, rel), 'utf8');
   const isJsdom = content.includes('@vitest-environment jsdom');
-  const hasMock = content.includes('vi.mock(') || MUST_ISOLATE.has(rel);
+  const hasMock = content.includes('vi.mock(') || (!isJsdom && content.includes('vi.stubGlobal(')) || MUST_ISOLATE.has(rel);
   if (hasMock) isolated.push(rel);
   else if (isJsdom) jsdomFast.push(rel);
   else nodeFast.push(rel);

@@ -49,7 +49,7 @@ export interface CreateOrRefreshPendingInput {
 }
 
 export interface CreateOrRefreshPendingResult {
-  outcome: 'created' | 'refreshed' | 'already_confirmed';
+  outcome: 'created' | 'refreshed' | 'already_confirmed' | 'suppressed';
   signup: WaitlistSignup;
 }
 
@@ -82,6 +82,7 @@ export interface WaitlistRepository {
     id: string,
     confirmTokenHash: string,
     confirmExpiresAt: Date,
+    unsubscribeTokenHash: string,
     now: Date,
   ): Promise<WaitlistSignup | null>;
   confirmByTokenHash(
@@ -89,6 +90,7 @@ export interface WaitlistRepository {
     foundingCap: number,
     referralGoal: number,
     now: Date,
+    welcomeUnsubscribeTokenHash?: string,
   ): Promise<ConfirmResult>;
   updatePlatformInterest(
     preferenceTokenHash: string,

@@ -75,6 +75,7 @@ export function quotaTaskIds(nodeId: Uuid, nodes: readonly Node[], tree?: TreeIn
 /**
  * Minutes clocked under `taskIds`, per period start. With `nowMs`, running
  * timers count as if they stopped now; without it they are left out.
+ * With `fromDate`, entries starting before that day are ignored.
  */
 export function quotaMinutesByPeriod(
   taskIds: ReadonlySet<Uuid>,
@@ -82,6 +83,7 @@ export function quotaMinutesByPeriod(
   mode: Habit['streak_mode'],
   settings: StreakSettings,
   nowMs?: number,
+  fromDate?: IsoDate,
 ): Map<IsoDate, number> {
   // Per period, NOT the days' minutes added up: two entries of one task that overlap
   // across a day boundary are counted once in the period, but in each of the two days.
@@ -89,7 +91,10 @@ export function quotaMinutesByPeriod(
     entries,
     nowMs,
     (taskId) => taskIds.has(taskId),
-    (startMs) => periodStart(bucketDate(startMs, settings.day_reset_hour, settings.timezone), mode),
+    (startMs) => {
+      const day = bucketDate(startMs, settings.day_reset_hour, settings.timezone);
+      return fromDate !== undefined && day < fromDate ? null : periodStart(day, mode);
+    },
   );
 
   const out = new Map<IsoDate, number>();
@@ -158,8 +163,9 @@ export function quotaStreak(
 ): StreakValue {
   const today = bucketDate(now, settings.day_reset_hour, settings.timezone);
   if (!isQuotaHabit(habit)) return { current: 0, longest: 0, priorRun: 0, computedThrough: today };
-  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings);
-  return quotaStreakFrom(byPeriod, habit.quota_minutes, habit.streak_mode, habitStartDate(habit, settings), today);
+  const start = habitStartDate(habit, settings);
+  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings, undefined, start);
+  return quotaStreakFrom(byPeriod, habit.quota_minutes, habit.streak_mode, start, today);
 }
 
 /**
@@ -177,7 +183,8 @@ export function canonicalQuota(
 ): QuotaValue | null {
   if (!isQuotaHabit(habit)) return null;
   const today = bucketDate(now, settings.day_reset_hour, settings.timezone);
-  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings, now);
+  const start = habitStartDate(habit, settings);
+  const byPeriod = quotaMinutesByPeriod(quotaTaskIds(habit.quota_node_id, nodes, tree), entries, habit.streak_mode, settings, now, start);
   const current = periodStart(today, habit.streak_mode);
   const minutes = byPeriod.get(current) ?? 0;
   const quota = habit.quota_minutes;
@@ -187,6 +194,6 @@ export function canonicalQuota(
     quotaMinutes: quota,
     fill: Math.min(1, minutes / quota),
     met: minutes >= quota,
-    streak: quotaStreakFrom(byPeriod, quota, habit.streak_mode, habitStartDate(habit, settings), today),
+    streak: quotaStreakFrom(byPeriod, quota, habit.streak_mode, start, today),
   };
 }

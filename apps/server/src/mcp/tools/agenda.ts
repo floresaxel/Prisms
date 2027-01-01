@@ -9,6 +9,7 @@ import {
   expandWindows,
   freeRegions,
   initialSortOrder,
+  MAX_FOCUS_TASKS,
   sortOrderBetween,
   VISION_COLORS,
   weekStart,
@@ -124,8 +125,9 @@ export const findFreeTime = defineTool({
 
 const newBlock = z.strictObject({
   task: itemRef.optional().describe(`A task to work on then: ${ITEM}.`),
+  focus_tasks: z.array(itemRef).max(MAX_FOCUS_TASKS).optional().describe(`Up to ${MAX_FOCUS_TASKS} tasks pooled into one Focus time session (instead of task).`),
   title: z.string().trim().min(1).max(500).optional().describe('Instead of a task: an event or a stretch of blocked time.'),
-  kind: z.enum(['task', 'event', 'break']).optional().describe('Worked out from task or title; give "break" for a planned break.'),
+  kind: z.enum(['task', 'event', 'focus', 'break']).optional().describe('Worked out from task, focus_tasks or title; give "break" for a planned break.'),
   starts: timeSchema.optional().describe(`${TIME}. Leave out to use the first free time from now.`),
   ends: timeSchema.optional(),
   minutes: z.number().int().min(5).max(1440).optional().describe('Instead of ends. Default: what the task still needs, or 30.'),
@@ -159,13 +161,15 @@ export const scheduleBlocks = defineTool({
     const made: { id: string; start: number; end: number; allDay: boolean }[] = [];
     const commands = blocks.map((b, i): Command => {
       const which = blocks.length > 1 ? `Item ${i + 1}: ` : '';
-      const kind = b.kind ?? (b.task ? 'task' : 'event');
-      if (kind === 'task' && (!b.task || b.title)) throw new ToolError(`${which}a task goes on the Agenda by \`task\` alone: it shows its own title.`);
-      if (kind === 'event' && (!b.title || b.task)) throw new ToolError(`${which}an event needs a title, and no task.`);
-      if (kind === 'break' && b.task) throw new ToolError(`${which}a break has no task.`);
-      if (kind !== 'event' && b.color) throw new ToolError(`${which}only an event has a color of its own here.`);
+      const kind = b.kind ?? (b.focus_tasks !== undefined ? 'focus' : b.task ? 'task' : 'event');
+      if (kind === 'task' && (!b.task || b.title || b.focus_tasks !== undefined)) throw new ToolError(`${which}a task goes on the Agenda by \`task\` alone: it shows its own title.`);
+      if (kind === 'focus' && b.task) throw new ToolError(`${which}a focus session pools tasks in \`focus_tasks\`, not \`task\`.`);
+      if (kind === 'event' && (!b.title || b.task || b.focus_tasks !== undefined)) throw new ToolError(`${which}an event needs a title, and no task.`);
+      if (kind === 'break' && (b.task || b.focus_tasks !== undefined)) throw new ToolError(`${which}a break has no task.`);
+      if (kind !== 'event' && kind !== 'focus' && b.color) throw new ToolError(`${which}only an event or focus session has a color of its own here.`);
       const task = b.task ? w.item(b.task, ['task'], 'task (give a capture a project first, with assign_captures)') : null;
       if (task?.completed_at) throw new ToolError(`${which}${w.named(task)} is done. Reopen it first with complete_tasks.`);
+      const focusIds = kind === 'focus' ? [...new Set((b.focus_tasks ?? []).map((ref) => w.item(ref, ['task', 'activity']).id))] : null;
       let start: number;
       let end: number;
       if (b.all_day) {
@@ -197,10 +201,10 @@ export const scheduleBlocks = defineTool({
         payload: {
           id,
           task_id: task?.id ?? null,
-          block_kind: kind === 'event' ? 'timeblock' : kind,
+          block_kind: kind === 'event' || kind === 'focus' ? 'timeblock' : kind,
           starts_at: new Date(start).toISOString(),
           ends_at: new Date(end).toISOString(),
-          ...(kind === 'event' ? { title: b.title } : kind === 'break' ? { title: b.title ?? 'Break', planned_minutes: Math.min(240, Math.round((end - start) / MIN)) } : {}),
+          ...(kind === 'event' ? { title: b.title } : kind === 'focus' ? { title: b.title ?? 'Focus time', focus_tasks: focusIds ?? [] } : kind === 'break' ? { title: b.title ?? 'Break', planned_minutes: Math.min(240, Math.round((end - start) / MIN)) } : {}),
           ...(b.note ? { note: b.note } : {}),
           ...(b.color ? { color: b.color } : {}),
           ...(b.locked ? { anchor_type: 'both' } : {}),
@@ -229,7 +233,8 @@ export const updateBlock = defineTool({
     minutes: z.number().int().min(5).max(1440).optional(),
     all_day: z.strictObject({ first: daySchema, last: daySchema.optional() }).optional().describe('Make it (or move it as) an all-day item.'),
     task: itemRef.optional().describe('Make it about this task instead.'),
-    title: z.string().trim().min(1).max(500).optional().describe('For an event or a break.'),
+    focus_tasks: z.array(itemRef).max(MAX_FOCUS_TASKS).nullable().optional().describe(`Focus time pool: up to ${MAX_FOCUS_TASKS} tasks, or null to turn it back into an ordinary event.`),
+    title: z.string().trim().min(1).max(500).optional().describe('For an event, focus session or break.'),
     note: z.string().max(10_000).optional(),
     color: color.nullable().optional().describe('For an event.'),
     locked: z.boolean().optional(),
@@ -256,10 +261,13 @@ export const updateBlock = defineTool({
       commands.push({ name: 'block.move', payload: { id: b.id, starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), ...(b.all_day ? { all_day: false } : {}) } });
     }
     const task = a.task === undefined ? null : w.item(a.task, ['task']);
+    if (a.focus_tasks !== undefined && a.focus_tasks !== null && (task || b.block_kind !== 'timeblock')) throw new ToolError('Only a timeblock or focus session holds focus_tasks.');
+    const focusTasks = a.focus_tasks === undefined ? undefined : a.focus_tasks === null ? null : [...new Set(a.focus_tasks.map((ref) => w.item(ref, ['task', 'activity']).id))];
     if (a.color !== undefined && (task || b.block_kind !== 'timeblock')) throw new ToolError("Only an event has a color of its own here. For a task's use update_tasks.");
     if (a.title !== undefined && (task || b.block_kind === 'task')) throw new ToolError('A task shows its own title. Rename it with update_tasks.');
     const patch = {
       ...(task && task.id !== b.task_id ? { task_id: task.id, block_kind: 'task' } : {}),
+      ...(focusTasks !== undefined ? { focus_tasks: focusTasks } : {}),
       ...(a.title !== undefined ? { title: a.title } : {}),
       ...(a.note !== undefined ? { note: a.note } : {}),
       ...(a.color !== undefined ? { color: a.color } : {}),
@@ -286,6 +294,8 @@ export const suggestSchedule = defineTool({
   access: 'write',
   input: z.strictObject({}),
   async run(_a, c) {
+    const limited = c.suggestGate?.();
+    if (limited && !limited.allowed) throw new ToolError(`Too many schedule suggestions asked for at once; wait ${limited.retryAfterSeconds}s and try again.`);
     await runScheduleOptimize(c.db, c.userId, systemClock);
     // the job writes its rows itself, so this call's own count of changes knows nothing of them
     const now = await World.load(c.db, c.userId);

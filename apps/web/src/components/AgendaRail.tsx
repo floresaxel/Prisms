@@ -17,7 +17,7 @@ import { memo, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEve
 import { daysBetween } from '@prisms/core';
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { fmtDuration, weekdayLongOf, MONTHS, type AllDaySlot, type DayLoad } from '../agenda-days';
+import { fmtDuration, isBlockedOff, weekdayLongOf, MONTHS, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { fmtGridClock } from '../agenda-snap';
 import type { ClockFormat } from '../clock-format';
 import { focusCount, isFocus, runsIn, tasksOf } from '../focus-session';
@@ -122,6 +122,8 @@ export const AgendaRail = memo(function AgendaRail({
   next,
   selectedBlockId,
   running,
+  blocked,
+  isTask,
   clockOf,
   projectOf,
   colorOf,
@@ -150,6 +152,10 @@ export const AgendaRail = memo(function AgendaRail({
   next: AgendaBlock | null;
   selectedBlockId: string | null;
   running: ReadonlySet<string>;
+  /** Tasks that can't be started from "Start now" (blocked tasks). */
+  blocked?: ReadonlySet<string>;
+  /** Whether a task id is a startable task (not an unassigned capture). */
+  isTask?: (taskId: string) => boolean;
   clockOf: ClockOf;
   projectOf: (taskId: string | null) => string | null;
   colorOf: (b: AgendaBlock) => string | null;
@@ -286,7 +292,7 @@ export const AgendaRail = memo(function AgendaRail({
         </div>
 
         {isToday && (
-          <NowCard now={now} live={live} next={next} timed={timed} clockOf={clockOf} projectOf={projectOf} onClockIn={onClockIn} onClockOut={onClockOut} />
+          <NowCard now={now} live={live} next={next} timed={timed} blocked={blocked} isTask={isTask} clockOf={clockOf} projectOf={projectOf} onClockIn={onClockIn} onClockOut={onClockOut} />
         )}
 
         <div className="px-ag-rail-list" data-testid="rail-list">
@@ -332,7 +338,7 @@ const RailBlockRow = memo(function RailBlockRow({
   const cls = [
     'px-ag-rr',
     `px-ag-rr--${b.blockKind}`,
-    b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-rr--blocked' : '',
+    isBlockedOff(b) ? 'px-ag-rr--blocked' : '',
     b.status === 'suggested' ? 'px-ag-rr--suggested' : '',
     !b.justified ? 'px-ag-rr--grey' : '',
     past ? 'px-ag-rr--past' : '',
@@ -386,6 +392,8 @@ function NowCard({
   live,
   next,
   timed,
+  blocked,
+  isTask,
   clockOf,
   projectOf,
   onClockIn,
@@ -395,6 +403,8 @@ function NowCard({
   live: RailLive | null;
   next: AgendaBlock | null;
   timed: readonly AgendaBlock[];
+  blocked?: ReadonlySet<string>;
+  isTask?: (taskId: string) => boolean;
   clockOf: ClockOf;
   projectOf: (taskId: string | null) => string | null;
   onClockIn: (taskId: string) => void;
@@ -431,8 +441,11 @@ function NowCard({
       </div>
     );
   }
-  // focus time starts with the first of its tasks still to do
-  const first = next && isFocus(next) ? (next.focusTasks.find((t) => !t.done) ?? null) : null;
+  // focus time starts with the first open, unblocked, startable task
+  const first =
+    next && isFocus(next)
+      ? (next.focusTasks.find((t) => !t.done && !blocked?.has(t.id) && (isTask ? isTask(t.id) : true)) ?? null)
+      : null;
   const taskId = next?.taskId ?? first?.id ?? null;
   if (next && taskId !== null) {
     const project = first ? `starts with ${first.title}` : projectOf(taskId);

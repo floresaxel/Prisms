@@ -23,6 +23,7 @@ import {
   edgeSchema,
   habitCompletionSchema,
   habitSchema,
+  HABIT_STARTS_MIN,
   isSupportedHabitRrule,
   journalEntrySchema,
   MAX_COORDINATE,
@@ -215,6 +216,13 @@ const FIELD_MAX: Record<string, number> = {
 
 function columnSchema(column: PgColumn, field: z.ZodType): z.ZodType {
   if (column.columnType === 'PgTimestampString') return z.preprocess(pgTimestampToIso, field);
+  if (column.columnType === 'PgDateString') {
+    // Zod accepts year 0000, which Postgres date rejects with 22008 and aborts the whole restore.
+    return z
+      .unknown()
+      .refine((v) => typeof v !== 'string' || !v.startsWith('0000-'), 'year 0000 is not a valid date')
+      .pipe(field);
+  }
   if (column.name === 'level_thresholds_hours') return z.array(z.number().int().min(0).max(MAX_LEVEL_HOURS)).max(MAX_LEVELS);
   if (column.name === 'sort_order') return z.string().min(1).max(MAX_SORT_ORDER_LENGTH);
   const max = FIELD_MAX[column.name] ?? COLUMN_MAX[column.columnType];
@@ -269,10 +277,13 @@ const TABLE_RULES: Partial<Record<CheckedTable, (row: Row) => string | null>> = 
   edges: (r) => (r['predecessor_id'] === r['successor_id'] ? 'an item cannot wait on itself' : null),
   habits: (r) => {
     if (given(r['quota_node_id']) !== given(r['quota_minutes']) || (given(r['quota_minutes']) && Number(r['quota_minutes']) <= 0)) return 'quota_node_id and quota_minutes go together';
+    if (typeof r['starts_on'] === 'string' && r['starts_on'] < HABIT_STARTS_MIN) return `starts_on: must be on or after ${HABIT_STARTS_MIN}`;
     return rruleProblem(r['rrule']);
   },
   schedule_blocks: (r) => {
-    if (((r['block_kind'] ?? 'task') === 'task') !== given(r['task_id'])) return 'task_id: a task block names its task, and no other block does';
+    const kind = r['block_kind'] ?? 'task';
+    if ((kind === 'task') !== given(r['task_id'])) return 'task_id: a task block names its task, and no other block does';
+    if (kind !== 'timeblock' && given(r['focus_tasks'])) return 'focus_tasks: only a timeblock holds focus tasks';
     if (!(ms(r['ends_at']) > ms(r['starts_at']))) return 'ends_at: must be after starts_at';
     return given(r['rrule']) ? rruleProblem(r['rrule']) : null;
   },
@@ -340,6 +351,9 @@ export function prepareRow(
   v['user_id'] = userId; // R17: server-assigned ownership
   if ('id' in v) v['id'] = lowerUuid(v['id']);
   for (const ref of REFERENCES[name as RestoredTable] ?? []) if (ref.column in v) v[ref.column] = lowerUuid(v[ref.column]);
+  if (name === 'schedule_blocks' && Array.isArray(v['focus_tasks'])) {
+    v['focus_tasks'] = v['focus_tasks'].map(lowerUuid);
+  }
   if (importDetail && 'source_kind' in cols) {
     v['source_kind'] = 'import';
     v['source_detail'] = importDetail;

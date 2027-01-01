@@ -692,9 +692,10 @@ export function App() {
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    authEpoch.current += 1;
+    const epoch = ++authEpoch.current;
     // V-17: this device first, whatever becomes of the request. Offline it fails, and
-    // everything below used to be skipped with it.
+    // everything below used to be skipped with it. Transition immediately so a stalled
+    // network never leaves AuthedApp mounted over a wiped database.
     const leaving = userRef.current;
     forgetCachedUser();
     clearDrafts(); // what was typed belongs to the account that just left
@@ -703,10 +704,13 @@ export function App() {
       // its database was just cleared: the next sign-in gets a fresh instance
       forgetDb(leaving.id);
     }
-    const told = await signOut();
-    setLeft(told ? null : 'You are signed out here, and your data is gone from this browser. The server could not be reached to end the session there; that happens the next time Prisms opens in this browser.');
+    setLeft(null);
     setUser(null);
     setSessionChecked(true); // nobody is signed in: known, so the form shows (not "Loading…")
+    const told = await signOut();
+    if (authEpoch.current === epoch && !told) {
+      setLeft('You are signed out here, and your data is gone from this browser. The server could not be reached to end the session there; that happens the next time Prisms opens in this browser.');
+    }
   }, []);
 
   // Only a browser with nobody remembered waits for the server before it shows anything.

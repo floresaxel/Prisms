@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { canonicalStreak } from '../../src/aggregates/streaks';
 import { minutesUntilNextBlock } from '../../src/aggregates/timeleft';
 import { COMMAND_SCHEMAS } from '../../src/commands/payloads';
 import { MAX_OPEN_TIMERS } from '../../src/commands/timer-merge';
@@ -15,7 +16,7 @@ import { buildFactContext } from '../../src/status/context';
 import { StatusIndex } from '../../src/status/status-index';
 import { taskStatus } from '../../src/status/status';
 import { asEpochMillis, isoToEpochMillis } from '../../src/time/instant';
-import { idOf, makeBlock, makeNode } from '../helpers/fixtures';
+import { idOf, makeBlock, makeHabit, makeHabitCompletion, makeNode } from '../helpers/fixtures';
 
 const STARTS = '2026-06-15T14:00:00.000Z';
 const ENDS = '2026-06-15T16:00:00.000Z';
@@ -125,5 +126,33 @@ describe('the scheduler', () => {
       mode: 'greedy',
     });
     expect(proposals.map((p) => p.startsAt)).toEqual([isoToEpochMillis(ENDS)]);
+  });
+});
+
+describe('case-insensitive focus task deduplication & perfect_planned streaks', () => {
+  it('normalizes uppercase UUIDs and rejects case-only duplicates', () => {
+    const id = idOf(100);
+    const upper = id.toUpperCase();
+    const parsed = COMMAND_SCHEMAS['block.create'].safeParse({ id: idOf(1), block_kind: 'timeblock', title: 'Focus time', starts_at: STARTS, ends_at: ENDS, focus_tasks: [upper] });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.focus_tasks).toEqual([id]);
+    const dup = COMMAND_SCHEMAS['block.create'].safeParse({ id: idOf(1), block_kind: 'timeblock', title: 'Focus time', starts_at: STARTS, ends_at: ENDS, focus_tasks: [id, upper] });
+    expect(dup.success).toBe(false);
+  });
+
+  it('breaks a perfect_planned streak when a past focus session pooled the habit task with no session', () => {
+    const habit = makeHabit({ id: idOf(50), vision_id: idOf(10), streak_mode: 'perfect_planned', rrule: 'FREQ=DAILY', created_at: '2026-06-14T00:00:00.000Z' });
+    const task = makeNode({ id: idOf(100), node_type: 'task', habit_id: habit.id, title: 'T' });
+    const pastFocus = focus([task.id], { starts_at: '2026-06-14T10:00:00.000Z', ends_at: '2026-06-14T11:00:00.000Z' });
+    const completion = makeHabitCompletion({ id: idOf(60), habit_id: habit.id, occurrence_date: '2026-06-14' });
+    const streak = canonicalStreak({
+      habit,
+      completions: [completion],
+      nodes: [task],
+      schedule_blocks: [pastFocus],
+      time_entries: [],
+      settings: { day_reset_hour: 4, timezone: 'UTC' },
+    }, isoToEpochMillis('2026-06-15T12:00:00.000Z'));
+    expect(streak.current).toBe(0);
   });
 });

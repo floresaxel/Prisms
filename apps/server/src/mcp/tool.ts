@@ -13,6 +13,8 @@ export interface ToolContext {
   readonly world: World;
   /** The account as it is now: read again after a change, for the answer. */
   fresh(): Promise<World>;
+  /** Tighter per-user rate limit for heavy scheduler runs (`suggest_schedule`). */
+  suggestGate?(): { allowed: boolean; retryAfterSeconds: number };
 }
 
 export interface ToolDef {

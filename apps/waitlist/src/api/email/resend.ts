@@ -9,25 +9,32 @@ export interface ResendEmailProviderConfig {
 }
 
 export class ResendEmailProvider implements EmailProvider {
-  private readonly resend: Resend;
+  private resendInstance: Resend | null = null;
+  private readonly apiKey: string;
   private readonly fromEmail: string;
   private readonly audienceId?: string;
 
   constructor(config: ResendEmailProviderConfig) {
-    this.resend = new Resend(config.apiKey);
+    this.apiKey = config.apiKey;
     this.fromEmail = config.fromEmail;
     this.audienceId = config.audienceId;
   }
 
+  private getClient(): Resend {
+    // Lazy so non-email routes (/stats, /unsubscribe, webhooks) do not crash if RESEND_API_KEY is unset.
+    if (!this.resendInstance) this.resendInstance = new Resend(this.apiKey);
+    return this.resendInstance;
+  }
+
   async send(message: EmailMessage): Promise<{ id?: string }> {
-    const { data, error } = await this.resend.emails.send({
+    const { data, error } = await this.getClient().emails.send({
       from: this.fromEmail,
       to: [message.to],
       subject: message.subject,
       html: message.html,
       text: message.text,
       headers: {
-        'List-Unsubscribe': `<${message.unsubscribeUrl}>`,
+        'List-Unsubscribe': `<${message.oneClickUnsubscribeUrl ?? message.unsubscribeUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
     });
@@ -42,7 +49,7 @@ export class ResendEmailProvider implements EmailProvider {
   async syncConfirmedContact(email: string): Promise<void> {
     if (!this.audienceId) return;
 
-    const { error } = await this.resend.contacts.create({
+    const { error } = await this.getClient().contacts.create({
       audienceId: this.audienceId,
       email,
       unsubscribed: false,

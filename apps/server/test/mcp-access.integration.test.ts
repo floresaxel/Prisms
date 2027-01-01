@@ -160,4 +160,26 @@ describe.skipIf(!adminUrl)('MCP access', () => {
     const res = await client.callTool({ name: 'capture', arguments: { items: [{ title: 'x', colour: 'red' }] } }).then((r) => JSON.stringify(r), (e: Error) => e.message);
     expect(res).toContain('colour');
   });
+
+  it('bounds POST /api/mcp/tokens body size at 16 KB', async () => {
+    const res = await h.server.app.request('/api/mcp/tokens', {
+      method: 'POST',
+      headers: { cookie: me.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'a'.repeat(20_000) }),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it('revokes live MCP tokens when the account password changes', async () => {
+    const user = await h.account();
+    const { token } = await h.token(user);
+    expect((await post({ authorization: `Bearer ${token}` })).status).not.toBe(401);
+    const changed = await h.server.app.request('/api/auth/change-password', {
+      method: 'POST',
+      headers: { cookie: user.cookie, 'content-type': 'application/json', origin: 'http://localhost' },
+      body: JSON.stringify({ currentPassword: 'demo-password-123', newPassword: 'a-brand-new-long-password-2' }),
+    });
+    expect(changed.status).toBe(200);
+    expect((await post({ authorization: `Bearer ${token}` })).status).toBe(401);
+  });
 });

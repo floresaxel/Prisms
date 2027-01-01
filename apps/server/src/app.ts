@@ -18,7 +18,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 
 import { createAuth, type Auth } from './auth';
-import { createAuthThrottle, socketAddress, type TrustProxy } from './auth-throttle';
+import { clientAddress, createAuthThrottle, socketAddress, type TrustProxy } from './auth-throttle';
 import { csrfGuard } from './csrf';
 import { createDispatcher, type BackstopJob } from './dispatcher';
 import type { PowersyncJwtConfig } from './env';
@@ -276,16 +276,21 @@ export function createApp(options: AppOptions): PrismsServer {
   // user's session to reach this; and making or revoking one takes the session, so a
   // token cannot make another.
   app.get('/api/mcp/tokens', requireSession, async (c) => c.json({ tokens: await listTokens(db, c.get('userId')) }));
-  app.post('/api/mcp/tokens', requireSession, async (c) => {
-    const limited = rateGate(c, `${c.get('userId')}:mcp-token`);
-    if (limited) return limited;
-    const parsed = createTokenSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
-    const made = await createToken(db, c.get('userId'), parsed.data);
-    if (!made) return c.json({ error: 'E_LIMIT', message: `an account holds at most ${MAX_MCP_TOKENS} connections` }, 409);
-    c.header('Cache-Control', 'no-store');
-    return c.json({ token: made.token, connection: made.view }, 201);
-  });
+  app.post(
+    '/api/mcp/tokens',
+    requireSession,
+    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'E_TOO_LARGE', message: 'request body exceeds 16 KB' }, 413) }),
+    async (c) => {
+      const limited = rateGate(c, `${c.get('userId')}:mcp-token`);
+      if (limited) return limited;
+      const parsed = createTokenSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
+      const made = await createToken(db, c.get('userId'), parsed.data);
+      if (!made) return c.json({ error: 'E_LIMIT', message: `an account holds at most ${MAX_MCP_TOKENS} connections` }, 409);
+      c.header('Cache-Control', 'no-store');
+      return c.json({ token: made.token, connection: made.view }, 201);
+    },
+  );
   app.delete('/api/mcp/tokens/:id', requireSession, async (c) => {
     const id = c.req.param('id');
     const gone = /^[0-9a-f-]{36}$/i.test(id) && (await revokeToken(db, c.get('userId'), id));
@@ -296,19 +301,29 @@ export function createApp(options: AppOptions): PrismsServer {
     db,
     // its own limiter: an assistant making many changes never holds up the user's own
     dispatcher: createDispatcher(db, createRateLimiter(options.rateLimit), { enqueueBackstop: options.enqueueBackstop, quietRejections: true }),
+    suggestGate: (userId) => endpointLimiter.consume(`${userId}:mcp-suggest`),
     onError: (tool, error) => {
       console.error(JSON.stringify({ msg: 'mcp tool failed', tool, error: errorSummary(error) }));
     },
   });
-  // every call reads the account whole, so the ceiling is on calls as well as changes
+  // Throttle by client address BEFORE touching Postgres for bearer token lookup, and by
+  // account (not token id) after auth so 20 tokens cannot multiply the full-account read ceiling.
+  const mcpIpLimiter = createRateLimiter({ limit: localDev ? LOCAL_DEV_LIMITS.mcpCalls : 480, windowMs: 60_000 });
   const mcpLimiter = createRateLimiter({ limit: localDev ? LOCAL_DEV_LIMITS.mcpCalls : 240, windowMs: 60_000 });
+  const trustProxy = options.trustProxy ?? false;
   app.all('/api/mcp', async (c) => {
+    const ip = clientAddress(c, trustProxy) ?? 'unknown';
+    const ipLimit = mcpIpLimiter.consume(ip);
+    if (!ipLimit.allowed) {
+      c.header('Retry-After', String(ipLimit.retryAfterSeconds));
+      return c.json({ error: 'E_RATE_LIMITED', retry_after_seconds: ipLimit.retryAfterSeconds }, 429);
+    }
     const principal = await verifyBearer(db, c.req.header('authorization'));
     if (!principal) {
       c.header('WWW-Authenticate', 'Bearer realm="prisms"');
       return c.json({ error: 'E_UNAUTHENTICATED', message: 'send a Prisms connection token (Settings › AI assistants) as "Authorization: Bearer …"' }, 401);
     }
-    const r = mcpLimiter.consume(principal.tokenId);
+    const r = mcpLimiter.consume(principal.userId);
     if (!r.allowed) {
       c.header('Retry-After', String(r.retryAfterSeconds));
       return c.json({ error: 'E_RATE_LIMITED', retry_after_seconds: r.retryAfterSeconds }, 429);

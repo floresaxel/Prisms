@@ -98,7 +98,7 @@ function powersyncAlgEnv(raw: string | undefined): 'HS256' | 'EdDSA' {
 function hostsEnv(raw: string | undefined, localDev: boolean): string[] | null {
   const host = (raw ?? '').trim();
   if (host === '') return localDev ? ['127.0.0.1', '::1'] : null;
-  return host === '0.0.0.0' || host === '::' ? null : host.split(',').map((h) => h.trim());
+  return host === '0.0.0.0' || host === '::' ? null : host.split(',').map((h) => h.trim()).filter(Boolean);
 }
 
 function positiveIntEnv(name: string, raw: string | undefined, fallback: number): number {

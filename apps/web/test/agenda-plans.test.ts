@@ -136,6 +136,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useAgenda: () => live(agendaData),
     useAgendaPlans: () => live(() => store.plans),
     useMyDayAvailable: () => [],
+    useBlockedTasks: () => [],
     useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,

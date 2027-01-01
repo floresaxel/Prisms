@@ -51,7 +51,8 @@ export function ProjectFilterPicker({
     };
   }, [open]);
 
-  const selectedIds = filter.kind === 'projects' ? new Set(filter.projectIds) : new Set<string>();
+  const liveIds = new Set(liveProjects.map((p) => p.id));
+  const selectedIds = filter.kind === 'projects' ? new Set(filter.projectIds.filter((id) => liveIds.has(id))) : new Set<string>();
   const label = recent ? 'By recency' : projectFilterLabel(filter, tree, liveProjects);
   const on = recent || filter.kind !== 'all';
 

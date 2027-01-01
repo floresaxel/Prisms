@@ -112,6 +112,10 @@ export function useTimers(): TimersApi {
   return api;
 }
 
+export function useOptionalTimers(): TimersApi | null {
+  return useContext(TimersContext);
+}
+
 export function TimersProvider({ ctx, children }: { ctx: CommandContext; children: ReactNode }) {
   const commands = useCommands(ctx);
   const tree = useNodeTree();

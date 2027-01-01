@@ -269,6 +269,27 @@ describe('the audit gate (scripts/audit-deps.mjs)', () => {
     expect(sort(ok).failing).toHaveLength(1);
     expect(sort(ok, '2027-02-01').failing).toHaveLength(2);
   });
+
+  it('includes apps/waitlist as deployed', () => {
+    const out = sortAdvisories({ advisories: { 1: advisory('high', 'apps__waitlist>hono>x') } }) as Record<'failing', { path: string }[]>;
+    expect(out.failing.map((a) => a.path)).toEqual(['apps__waitlist>hono>x']);
+  });
+});
+
+describe('nginx streaming & restore script', () => {
+  it('disables proxy buffering and maps Connection header on /powersync/sync/stream', () => {
+    const nginx = read('infra/nginx/web.conf');
+    expect(nginx).toContain('map $http_upgrade $prisms_connection_upgrade');
+    expect(nginx).toContain('proxy_set_header Connection $prisms_connection_upgrade;');
+    expect(nginx).toContain('proxy_buffering off;');
+  });
+
+  it('stops powersync, passes --no-privileges, and checks for migrate service in restore.sh', () => {
+    const restore = read('scripts/restore.sh');
+    expect(restore).toContain('--no-privileges');
+    expect(restore).toContain('has_service powersync');
+    expect(restore).toContain('has_service migrate');
+  });
 });
 
 describe('the images', () => {

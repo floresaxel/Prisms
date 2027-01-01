@@ -24,18 +24,34 @@ open_dump() {
 # that a file cut short is found out now.)
 [ "$(open_dump | { head -c 5; cat > /dev/null; })" = "PGDMP" ] || { echo "cannot read $DUMP as a pg_dump" >&2; exit 1; }
 
+has_service() {
+  $COMPOSE config --services | grep -qx "$1"
+}
+
 echo "→ stopping api so no command applies mid-restore"
 $COMPOSE stop api
+if has_service powersync; then
+  echo "→ stopping powersync so active replication does not block restore"
+  $COMPOSE stop powersync
+fi
 
 echo "→ restoring $DUMP into $DB_NAME (existing objects are dropped + recreated)"
-open_dump | $COMPOSE exec -T postgres pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner
+open_dump | $COMPOSE exec -T postgres pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner --no-privileges
 
 # Everything belongs to the superuser again now. This brings an older dump up to date and
 # gives the API and the sync service back what they may use (V-22).
-echo "→ applying migrations and database roles"
-$COMPOSE run --rm migrate
+if has_service migrate; then
+  echo "→ applying migrations and database roles"
+  $COMPOSE run --rm migrate
+else
+  echo "→ no migrate service in this compose file; run: pnpm --filter @prisms/db db:migrate"
+fi
 
 echo "→ starting api"
 $COMPOSE start api
+if has_service powersync; then
+  echo "→ starting powersync"
+  $COMPOSE start powersync
+fi
 echo "✓ restore complete — PowerSync will re-replicate; restart it if needed:"
 echo "  $COMPOSE restart powersync"

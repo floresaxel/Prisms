@@ -34,12 +34,13 @@ export async function checkSession(doFetch: typeof fetch = fetch): Promise<Sessi
   }
 }
 
-async function post(path: string, payload: unknown): Promise<Response> {
+async function post(path: string, payload: unknown, signal?: AbortSignal): Promise<Response> {
   return fetch(`${api}${path}`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -104,7 +105,7 @@ function leaveSignOut(left: boolean): void {
 export async function signOut(): Promise<boolean> {
   let told = false;
   try {
-    const res = await post('/api/auth/sign-out', {});
+    const res = await post('/api/auth/sign-out', {}, AbortSignal.timeout(4000));
     told = res.ok || res.status === 401; // 401: there was no session left to end
   } catch {
     /* no network */

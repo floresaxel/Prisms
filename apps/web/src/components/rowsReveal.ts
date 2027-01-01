@@ -21,6 +21,7 @@ interface Run {
 }
 
 const running = new WeakMap<HTMLElement, Run>();
+const anchorCount = new WeakMap<HTMLElement, number>();
 
 /**
  * `flip` shows or hides the extra rows; `stays` says which rows are there without them
@@ -76,7 +77,11 @@ export function revealRows(button: HTMLElement, open: boolean, flip: () => void,
   }
 
   list.classList.add(MOVING);
-  if (scroller) scroller.style.overflowAnchor = 'none'; // the browser would hold a row below still
+  if (scroller) {
+    const count = anchorCount.get(scroller) ?? 0;
+    anchorCount.set(scroller, count + 1);
+    scroller.style.overflowAnchor = 'none'; // the browser would hold a row below still
+  }
   const timing: KeyframeAnimationOptions = { duration: Math.min(440, 220 + Math.sqrt(by) * 7), easing: EASE, fill: 'forwards' };
   const anim = list.animate([{ height: `${start}px` }, { height: `${end}px` }], timing);
   // the rows that come and go fade with it (those in the window: the rest are not seen)
@@ -89,6 +94,7 @@ export function revealRows(button: HTMLElement, open: boolean, flip: () => void,
   }
 
   let frame = 0;
+  let stopped = false;
   let follow = back > 0;
   const letGo = () => {
     follow = false; // the person is scrolling: the page is theirs
@@ -98,7 +104,33 @@ export function revealRows(button: HTMLElement, open: boolean, flip: () => void,
     const done = (start - list.getBoundingClientRect().height) / (start - end);
     scroller.scrollTop = scrolled - back * Math.min(1, Math.max(0, done));
   };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(frame);
+    scroller?.removeEventListener('wheel', letGo);
+    scroller?.removeEventListener('touchstart', letGo);
+    anim.onfinish = null;
+    anim.oncancel = null;
+    anim.cancel();
+    for (const fade of fades) fade.cancel();
+    list.classList.remove(MOVING);
+    if (scroller) {
+      const left = (anchorCount.get(scroller) ?? 1) - 1;
+      if (left <= 0) {
+        anchorCount.delete(scroller);
+        scroller.style.overflowAnchor = '';
+      } else {
+        anchorCount.set(scroller, left);
+      }
+    }
+    running.delete(list);
+  };
   const tick = () => {
+    if (stopped || !list.isConnected) {
+      stop();
+      return;
+    }
     scroll();
     frame = requestAnimationFrame(tick);
   };
@@ -108,17 +140,7 @@ export function revealRows(button: HTMLElement, open: boolean, flip: () => void,
     frame = requestAnimationFrame(tick);
   }
 
-  const stop = () => {
-    cancelAnimationFrame(frame);
-    scroller?.removeEventListener('wheel', letGo);
-    scroller?.removeEventListener('touchstart', letGo);
-    anim.onfinish = null;
-    anim.cancel();
-    for (const fade of fades) fade.cancel();
-    list.classList.remove(MOVING);
-    if (scroller) scroller.style.overflowAnchor = '';
-    running.delete(list);
-  };
+  anim.oncancel = () => stop();
   anim.onfinish = () => {
     // in one task, so nothing is painted between: the rows go, the height is its own again
     if (!opening) change();

@@ -17,7 +17,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 
 import { Ic, type AgendaBlock } from '@prisms/ui';
 
-import { allDayRun, daySpanText, fmtDuration, MONTHS_SHORT, type AllDaySlot, type DayLoad } from '../agenda-days';
+import { allDayRun, daySpanText, fmtDuration, isBlockedOff, MONTHS_SHORT, type AllDaySlot, type DayLoad } from '../agenda-days';
 import { weekNumberOf, type WeekFormat } from '../week-format';
 import { LoadPentagon, loadText } from './AgendaRail';
 import { RunningDot } from './RunningDot';
@@ -182,7 +182,7 @@ export const AgendaMonth = memo(function AgendaMonth({
       // an all-day task, or an event with a colour, is a solid bar in it
       b.allDay && (b.blockKind === 'task' || color) ? 'px-ag-mi--fill' : '',
       `px-ag-mi--${b.blockKind}`,
-      b.blockKind === 'timeblock' && b.blocksOthers ? 'px-ag-mi--blocked' : '',
+      isBlockedOff(b) ? 'px-ag-mi--blocked' : '',
       b.status === 'suggested' ? 'px-ag-mi--suggested' : '',
       !b.justified && !color ? 'px-ag-mi--grey' : '',
       b.id === selectedBlockId ? 'px-ag-mi--sel' : '',

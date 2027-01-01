@@ -14,7 +14,7 @@
  *     press a day to plan the task for it, drag its mark to move it. The days' headings
  *     add up what is planned, and show one day alone when pressed. Without the room for
  *     the days (tasks-page.ts), a group per day instead.
- * "N late" and the project filter, at the top bar's right, narrow every view.
+ * The project filter, at the top bar's right, narrows every view.
  *
  * The screen is in the Journal's and the Agenda's frame (Layout `frame`): the names are on
  * the grey ground, the tasks on the white sheet.
@@ -137,7 +137,7 @@ function useFrozenTopHeight(): RefObject<HTMLDivElement | null> {
 }
 
 /** A dialog opened from the search (a task's card, "Complete…") is not leaving it. */
-const IN_DIALOG = '[role="dialog"], .px-scrim, .px-ppick-pop';
+const IN_DIALOG = '[role="dialog"], .px-scrim, .px-ppick-pop, .px-sel-pop, .px-apop, .px-lpick-pop';
 
 export const TasksCaptureForm = memo(function TasksCaptureForm({
   pickGroups,
@@ -164,7 +164,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
   aim?: { projectId: string | null; at: number } | null;
   timersApi: ReturnType<typeof useTimers>;
   detail: TaskDetailApi;
-  onCompleteCapture: (capture: Node) => void;
+  onCompleteCapture: (capture: Node, restoreFocus?: () => void) => void;
 }) {
   // kept when you leave Tasks mid-sentence (see drafts.ts)
   const [title, setTitle] = usePersistedText('tasks.capture');
@@ -353,8 +353,10 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
           onCheck={(id) => checkOffDone(commands, id)}
           onReopen={(id) => reopenDone(commands, id)}
           onCompleteCapture={(capture) => {
-            captureInput.current?.blur();
-            onCompleteCapture(capture);
+            const input = captureInput.current;
+            const typing = input !== null && document.activeElement === input;
+            input?.blur();
+            onCompleteCapture(capture, typing ? () => input.focus({ preventScroll: true }) : undefined);
           }}
           onCaptureInstead={() => {
             setTitle(title.trim());
@@ -624,12 +626,17 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
   const stepsByTask = useTaskStepsByTask();
   const pickGroups = useProjectPickGroups(usePromoteTargets());
   const newProject = useNewProject(commands);
-  const byRecency = useRecentOrder(stepsByTask, openId !== null);
+  const byRecency = useRecentOrder(stepsByTask, openId);
   const folds = useCollapsedSet(FOLDS_KEY); // remembered on this device
   const [full, setFull] = useState<ReadonlySet<string>>(() => new Set());
   /** Captured since this screen opened: shown even past the rows a group shows. */
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const [completing, setCompleting] = useState<Node | null>(null); // the capture whose "complete" dialog is open
+  const afterComplete = useRef<(() => void) | null>(null);
+  const openComplete = useCallback((capture: Node, restoreFocus?: () => void) => {
+    afterComplete.current = restoreFocus ?? null;
+    setCompleting(capture);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; undo: () => void } | null>(null);
   useEffect(() => {
@@ -817,7 +824,7 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
               aim={aim}
               timersApi={timersApi}
               detail={detail}
-              onCompleteCapture={setCompleting}
+              onCompleteCapture={openComplete}
             />
           </div>
           <div ref={headsRef} className="px-tl-heads">
@@ -859,7 +866,18 @@ export function Tasks({ ctx }: { ctx: CommandContext }) {
         )}
       </div>
 
-      <CompleteInboxDialog activity={completing} groups={pickGroups} newProject={newProject} commands={commands} onClose={() => setCompleting(null)} />
+      <CompleteInboxDialog
+        activity={completing}
+        groups={pickGroups}
+        newProject={newProject}
+        commands={commands}
+        onClose={() => {
+          setCompleting(null);
+          const restore = afterComplete.current;
+          afterComplete.current = null;
+          restore?.();
+        }}
+      />
       <GlassToast
         message={toast?.message ?? null}
         action={toast ? { label: 'Undo', testId: 'tasks-undo', onClick: () => { toast.undo(); setToast(null); } } : undefined}
