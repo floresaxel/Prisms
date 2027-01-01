@@ -9,10 +9,10 @@
 import { createElement } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ScrollRows } from '../src/components/ScrollRows';
-import { attachScrollHandoff } from '../src/scroll-handoff';
+import { attachScrollHandoff, headingOf, sendList } from '../src/scroll-handoff';
 
 function setMetrics(el: HTMLElement, m: { scrollTop?: number; clientHeight: number; scrollHeight: number }) {
   Object.defineProperty(el, 'clientHeight', { configurable: true, value: m.clientHeight });
@@ -118,5 +118,85 @@ describe('ScrollRows boundary scroll handoff', () => {
     expect(ev.defaultPrevented).toBe(false);
     expect(page.scrollTop).toBe(100);
     stop();
+  });
+});
+
+describe('sendList / headingOf', () => {
+  function mountScrollable() {
+    const list = document.createElement('div');
+    document.body.appendChild(list);
+    setMetrics(list, { scrollTop: 0, clientHeight: 200, scrollHeight: 800 });
+    return list;
+  }
+
+  function fireTrustedWheel(list: HTMLElement, onWheel: EventListener | null) {
+    expect(onWheel).not.toBeNull();
+    onWheel!.call(list, { type: 'wheel', isTrusted: true } as Event);
+  }
+
+  it('preserves pending target across synthetic wheel events so rapid steps chain', () => {
+    const list = mountScrollable();
+    sendList(list, 60);
+    expect(headingOf(list)).toBe(60);
+
+    // Synthetic (untrusted) wheel dispatched by keyboard navigation (agenda-pan.ts scrollHours)
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+    expect(headingOf(list)).toBe(60);
+
+    sendList(list, headingOf(list) + 60);
+    expect(headingOf(list)).toBe(120);
+
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+    expect(headingOf(list)).toBe(120);
+
+    sendList(list, headingOf(list) + 60);
+    expect(headingOf(list)).toBe(180);
+
+    list.remove();
+  });
+
+  it('clears pending target on a trusted wheel event', () => {
+    const list = mountScrollable();
+    let onWheel: EventListener | null = null;
+    const addSpy = vi.spyOn(list, 'addEventListener').mockImplementation((type, listener) => {
+      if (type === 'wheel' && typeof listener === 'function') onWheel = listener;
+    });
+    const removeSpy = vi.spyOn(list, 'removeEventListener');
+
+    sendList(list, 60);
+    expect(headingOf(list)).toBe(60);
+
+    fireTrustedWheel(list, onWheel);
+
+    expect(headingOf(list)).toBe(0);
+    expect(removeSpy).toHaveBeenCalledWith('wheel', onWheel);
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+    list.remove();
+  });
+
+  it('still clears pending target on a trusted wheel after an untrusted wheel', () => {
+    const list = mountScrollable();
+    let onWheel: EventListener | null = null;
+    const origAdd = list.addEventListener.bind(list);
+    const addSpy = vi.spyOn(list, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type === 'wheel' && typeof listener === 'function') onWheel = listener;
+      return origAdd(type, listener, options);
+    });
+    const removeSpy = vi.spyOn(list, 'removeEventListener');
+
+    sendList(list, 60);
+
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+    expect(headingOf(list)).toBe(60);
+    expect(removeSpy).not.toHaveBeenCalledWith('wheel', onWheel);
+
+    fireTrustedWheel(list, onWheel);
+
+    expect(headingOf(list)).toBe(0);
+    expect(removeSpy).toHaveBeenCalledWith('wheel', onWheel);
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+    list.remove();
   });
 });

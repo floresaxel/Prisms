@@ -6221,7 +6221,7 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-shut { position: absolute; top: 7px; right: -5px; } .px-tl-shut .px-ic { width: 15px; height: 15px; transform: rotate(180deg); }
 .px-tl-row--open > .px-tl-line { padding-right: 40px; }
 /* on Date the days keep to their columns, so it sits in the panel's lower-right corner out of the way of multi-line titles */
-.px-tl-row--open > .px-tl-line:has(> .px-tl-track) { padding-right: 12px; } .px-tl-line:has(> .px-tl-track) + .px-tl-shut { top: auto; bottom: 12px; right: 12px; } .px-tl-line:has(> .px-tl-track) ~ .px-tl-slide > .px-tl-open { padding-right: 44px; }
+.px-tl-row--open > .px-tl-line:has(> .px-tl-track) { padding-right: 12px; } .px-tl-line:has(> .px-tl-track) + .px-tl-shut { top: auto; bottom: 12px; } .px-tl-line:has(> .px-tl-track) ~ .px-tl-slide > .px-tl-open { padding-right: 44px; }
 .px-tl-open { display: flow-root; padding: 0 12px 12px 39px; } /* keeps its first line's margin in the panel: with no steps it opened a white gap under the title */
 .px-tl-open .px-substeps { margin: 0; padding: 0; border: 0; }
 .px-tl-open .px-sstep { min-height: 27px; margin: 0 -8px; padding: 2px 8px; font-size: 13.5px; }

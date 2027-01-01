@@ -74,18 +74,20 @@ function clearSent(list?: HTMLElement): void {
 export function sendList(list: HTMLElement, top: number, jump = false): void {
   clearSent();
   const to = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, top));
-  const cancel = () => clearSent(list);
-  const timer = window.setTimeout(cancel, SENT_MS);
-  list.addEventListener('wheel', cancel, { passive: true, once: true });
-  list.addEventListener('touchstart', cancel, { passive: true, once: true });
+  const onUserInput = (e: Event) => {
+    if (e.isTrusted) clearSent(list);
+  };
+  const timer = window.setTimeout(() => clearSent(list), SENT_MS);
+  list.addEventListener('wheel', onUserInput, { passive: true });
+  list.addEventListener('touchstart', onUserInput, { passive: true });
   sent = {
     list,
     top: to,
     at: performance.now(),
     clear: () => {
       window.clearTimeout(timer);
-      list.removeEventListener('wheel', cancel);
-      list.removeEventListener('touchstart', cancel);
+      list.removeEventListener('wheel', onUserInput);
+      list.removeEventListener('touchstart', onUserInput);
     },
   };
   list.scrollTo?.({ top: to, behavior: jump ? 'auto' : 'smooth' });
