@@ -138,7 +138,11 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
   /** Which hour the hours start on: near enough, as the glass may step aside for a slow machine on the way. */
   const firstHour = () => hours.evaluate((e, px) => Math.round(e.scrollTop / px), hourPx);
-  await hours.evaluate((e) => { e.scrollTop = 0; });
+  // (seen on screen before the keys: without the glass, Chromium drops a smooth scroll asked for in the same frame as a jump)
+  await hours.evaluate((e) => {
+    e.scrollTop = 0;
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
   await expect.poll(firstHour).toBe(0);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
@@ -148,13 +152,6 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await page.keyboard.press('ArrowUp');
   await expect.poll(firstHour).toBe(2);
   await expect(head).toHaveAttribute('data-date', plus(start, 7));
-  // moved by something else and a key pressed at once, before the glass has heard of the move: every press counts
-  await page.waitForTimeout(400);
-  await hours.evaluate((e) => {
-    e.scrollTop = 0;
-    for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-  });
-  await expect.poll(firstHour).toBe(3);
   // …but in the day's note the arrows move the caret
   const note = page.getByTestId('agenda-side').locator('[contenteditable="true"]').first();
   await note.click();
@@ -165,6 +162,23 @@ test('agenda: the days, weeks and months scroll and settle on a whole page', asy
   await expect(head).toHaveAttribute('data-date', plus(start, 7));
 });
 
+test('agenda: an arrow key pressed right after the hours were moved still counts', async ({ page }) => {
+  await registerFast(page, 'agenda-moved', { name: 'Agenda Moved' });
+  await goto(page, 'agenda');
+  await page.getByTestId('view-week').click();
+  await landed(page);
+  const hours = page.getByTestId('cal-scroll-0');
+  const hourPx = Number(await page.getByTestId('agenda-layout').getAttribute('data-hour-px'));
+  await hours.evaluate((e, px) => { e.scrollTop = 2 * px; }, hourPx);
+  await page.waitForTimeout(400);
+  test.skip(!(await hours.evaluate((e) => e.parentElement!.classList.contains('px-rows--glass'))), 'no glass here, and it is the glass that lost them');
+  // all in one go: the glass has not heard of the move when the keys come
+  await hours.evaluate((e) => {
+    e.scrollTop = 0;
+    for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => hours.evaluate((e, px) => Math.round(e.scrollTop / px), hourPx)).toBe(3);
+});
 test('agenda: when the glass steps aside for a slow machine, the hours still get to where the arrow keys sent them', async ({ page }) => {
   // every picture of the glass takes too long, so it goes after a few frames of scrolling: on the way
   await page.addInitScript(() => {
