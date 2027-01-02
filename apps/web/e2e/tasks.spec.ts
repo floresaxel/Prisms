@@ -175,6 +175,7 @@ test('the capture bars list projects under their vision, last worked on first, o
   const order = ['Charlie', 'Bravo', 'Alpha'];
   for (const [screen, testId] of [['tasks', 'capture-project'], ['myday', 'myday-capture-project']] as const) {
     await goto(page, screen);
+    if (screen === 'myday') await page.getByTestId('day-could-new').click();
     // (My Day's bar shows where it goes once there is something to add)
     if (screen === 'myday') await page.getByTestId('myday-capture-title').fill('Anything');
     await page.getByTestId(testId).click();
@@ -676,6 +677,8 @@ test('a half-typed capture is still there after switching to another page and ba
 
   // My Day capture bar is its own field
   await goto(page, 'myday');
+  await page.getByTestId('day-could-new').click();
+  await expect(page.getByTestId('myday-capture-title')).toBeFocused();
   await expect(page.getByTestId('myday-capture-title')).toHaveValue('');
   await page.getByTestId('myday-capture-title').fill('Water the ficus');
   await goto(page, 'tasks');

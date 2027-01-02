@@ -16,7 +16,7 @@ import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { registerFast } from './util/auth';
-import { openOnAllAvailable } from './util/myday';
+import { openOnAllAvailable, openRow, startTask } from './util/myday';
 import { goto } from './util/nav';
 
 test.beforeEach(({ page }) => openOnAllAvailable(page));
@@ -65,9 +65,9 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId(`myday-row-${ids.b}`)).toBeVisible({ timeout: 30_000 });
 
   // two timers (split focus)
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await startTask(page, ids.a);
   await expect(page.getByTestId('run-banner')).toHaveCount(1);
-  await page.getByTestId(`clock-in-${ids.b}`).click();
+  await startTask(page, ids.b);
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
 
@@ -137,6 +137,7 @@ test('take a break from the clock-out review, get asked back, and it is logged',
   await expect(page.getByTestId('run-banner')).toHaveCount(0);
   await expect(page.getByTestId('myday-break')).toContainText('Alpha Task');
   await expect(page.getByTestId('myday-break-countdown')).toHaveText(/^[45]:\d\d$/);
+  await openRow(page, ids.c);
   const c = page.getByTestId(`clock-in-${ids.c}`);
   await expect(c).toBeDisabled();
   await expect(c).toHaveAttribute('title', /on a break/);
@@ -188,6 +189,7 @@ test('take a break from the clock-out review, get asked back, and it is logged',
     await goto(page, 'myday');
     await expect(page.getByTestId('myday-break')).toHaveCount(0);
     await expect(page.getByTestId('run-banner')).toHaveCount(2);
+    await openRow(page, ids.c);
     await expect(page.getByTestId(`clock-in-${ids.c}`)).toBeEnabled();
     await expect
       .poll(async () => (await sql`SELECT task_id FROM time_entries WHERE user_id = ${userId} AND ended_at IS NULL ORDER BY task_id`).map((r) => r['task_id']), { timeout: 20_000 })

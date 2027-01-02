@@ -2,6 +2,7 @@
  * What a task keeps in its `attributes`: where it happens, the project outcome it
  * works toward, its pin and the colour picked for it on the Agenda.
  */
+import { readPlace, type Place } from '../domain/entities';
 import type { IsoDate } from '../domain/primitives';
 
 import { VISION_COLORS, type VisionColor } from './vision';
@@ -51,6 +52,24 @@ export function withTaskDetails(attributes: Attrs, patch: Partial<TaskDetails>):
   if (patch.outcomeId !== undefined) put('outcome_id', (patch.outcomeId ?? '').trim().slice(0, MAX_OUTCOME_ID));
   if (patch.pinned !== undefined) put(UNIVERSAL_PIN_ATTR, patch.pinned);
   if (patch.agendaColor !== undefined) put(AGENDA_COLOR_KEY, patch.agendaColor);
+  return next;
+}
+
+/** The task attribute holding its location's coordinates, `{lat, lon, label}`. They count while the label is still what `location` says. */
+const PLACE_KEY = 'place';
+
+/** Where a task happens, on the map: null when it says nowhere, or was only ever typed (then `location` has the words). */
+export function taskPlaceOf(attributes: unknown): Place | null {
+  const place = readPlace(attributes && typeof attributes === 'object' ? (attributes as Attrs)[PLACE_KEY] : undefined);
+  return place !== null && place.label === readTaskDetails(attributes).location ? place : null;
+}
+
+/** The task's attributes with its place set, its words and its spot together (null: nowhere); every other key is kept. */
+export function withTaskPlace(attributes: Attrs, place: Place | null): Record<string, unknown> {
+  const next = withTaskDetails(attributes, { location: place?.label ?? '' });
+  delete next[PLACE_KEY];
+  const label = readTaskDetails(next).location;
+  if (place !== null && label !== '') next[PLACE_KEY] = { lat: place.lat, lon: place.lon, label };
   return next;
 }
 

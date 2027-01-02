@@ -19,6 +19,7 @@ import {
   edgeTypeSchema,
   focusFactorSchema,
   focusTasksSchema,
+  placeSchema,
   MAX_COORDINATE,
   MAX_CRITERION_WEIGHT,
   MAX_DESCRIPTION_LENGTH,
@@ -186,6 +187,8 @@ export const blockCreateSchema = z
     color: blockColorSchema.optional(),
     /** Given (even empty), the timeblock is focus time holding these tasks. */
     focus_tasks: focusTasksSchema.nullable().optional(),
+    /** Where it is; a task's own block has none (the task does). */
+    place: placeSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     const kind = data.block_kind ?? (data.task_id ? 'task' : 'timeblock');
@@ -193,6 +196,7 @@ export const blockCreateSchema = z
       ctx.addIssue({ code: 'custom', path: ['focus_tasks'], message: 'only a timeblock holds focus tasks' });
     }
     if (kind === 'task') {
+      if (data.place != null) ctx.addIssue({ code: 'custom', path: ['place'], message: 'a task keeps its place itself' });
       if (!data.task_id) {
         ctx.addIssue({
           code: 'custom',
@@ -245,6 +249,8 @@ export const blockUpdateSchema = z
     color: blockColorSchema.optional(),
     /** The whole pool, as it should be now; null makes it an ordinary timeblock again. */
     focus_tasks: focusTasksSchema.nullable().optional(),
+    /** Null takes the place off again. */
+    place: placeSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.focus_tasks != null && ((data.block_kind !== undefined && data.block_kind !== 'timeblock') || data.task_id != null)) {

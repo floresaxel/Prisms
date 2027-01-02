@@ -1,7 +1,7 @@
 /**
- * My Day fits the window: only its list scrolls, inside the sheet, with no scroll bar. The
- * end with more behind it fades out, easing as it is left and reached, and what is above
- * and under the list (the running task, the habits) stays where it is.
+ * My Day fits the window: only its lists scroll, each inside its own side, with no scroll bar.
+ * The end with more behind it fades out, easing as it is left and reached, and what is around
+ * the list (the door, the bar a new task is typed in) stays where it is.
  *
  * Needs the live stack (see playwright.config.ts).
  */
@@ -85,7 +85,7 @@ test('only the list scrolls, its ends fade, and the page always fits the window'
   expect(s.scroll).toBeGreaterThan(s.client + 100);
   expect(s.bar).toBe(0);
   expect([s.top, s.bot]).toEqual([0, 1]);
-  const foot = (await page.getByTestId('day-keys').boundingBox())!;
+  const foot = (await page.getByTestId('day-now').boundingBox())!;
 
   // ── to the end and back: the fade eases, it does not snap ──
   const out = await sampleFade(page, 'end');
@@ -95,7 +95,7 @@ test('only the list scrolls, its ends fade, and the page always fits the window'
   expect((await listState(page)).top).toBe(1);
   await expect(page.getByTestId('worklist').locator('li.px-trow').last()).toBeInViewport();
   expect((await sampleFade(page, 'start')).at(-1)).toBe(1);
-  expect(await page.getByTestId('day-keys').boundingBox()).toEqual(foot); // nothing around it moved
+  expect(await page.getByTestId('day-now').boundingBox()).toEqual(foot); // nothing around it moved
 
   // ── a task opened in it scrolls with the rest: the list keeps its size ──
   await page.locator('[data-testid^="title-"]').nth(2).click();

@@ -1,19 +1,32 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
-/**
- * My Day opens on Today: what is due, planned or picked for the day. A spec that lands there
- * after signing in and works with tasks that have no date wants the whole list instead.
- * Call it before the page is opened (`test.beforeEach`); a list picked in the test stays.
- */
-export async function openOnAllAvailable(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+const SIDES_KEY = 'prisms.myday.sides';
+const LIST_KEY = 'prisms.myday.tab';
+
+/** Before the page is opened: what this device remembers of My Day, unless a test changed it since. */
+async function remember(page: Page, entries: Record<string, string>): Promise<void> {
+  await page.addInitScript((kept) => {
     try {
-      if (localStorage.getItem('prisms.myday.tab') === null) localStorage.setItem('prisms.myday.tab', 'available');
+      for (const [key, value] of Object.entries(kept)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
     } catch {
       /* a page with no storage (about:blank) */
     }
-  });
+  }, entries);
 }
+
+/**
+ * My Day opens on its itinerary alone. A spec that works with what Could be added (`could`), or
+ * with today's hours (`day`), wants that side open. Call it before the page is opened. In a window
+ * under 1340 px beside the sidebar there is room for one of them.
+ */
+export const openSides = (page: Page, sides: { day?: boolean; could?: boolean }): Promise<void> => remember(page, { [SIDES_KEY]: JSON.stringify({ day: false, could: false, ...sides }) });
+
+/**
+ * Could be added shows what is for today. A spec that lands there after signing in and works with
+ * tasks that have no date wants the whole list instead, and the side it is on open.
+ * Call it before the page is opened (`test.beforeEach`); a list picked in the test stays.
+ */
+export const openOnAllAvailable = (page: Page): Promise<void> => remember(page, { [LIST_KEY]: 'available', [SIDES_KEY]: JSON.stringify({ day: false, could: true }) });
 
 /**
  * A timezone in which it is mid-morning now, for a spec about the hours: run at night, there would
@@ -30,8 +43,22 @@ export function dayIn(zone: string, days = 0): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now() + (days * 24 - 4) * 3_600_000);
 }
 
-/** Behind More: Started, Overdue, Bottlenecks, Blocked, By priority, Done today. */
-export async function pickList(page: Page, key: 'priority' | 'started' | 'overdue' | 'bottlenecks' | 'blocked' | 'done'): Promise<void> {
-  await page.getByTestId('day-more').click();
-  await page.getByTestId(`day-more-${key}`).click();
+/** A list of Could be added. */
+export async function pickList(page: Page, key: 'today' | 'available' | 'overdue' | 'blocked' | 'priority' | 'started' | 'bottlenecks' | 'done'): Promise<void> {
+  await page.getByTestId('day-list').click();
+  await page.getByTestId(`day-list-${key}`).click();
+}
+
+/** Open a task's row under Could be added, if it is not yet. */
+export async function openRow(page: Page, id: string): Promise<void> {
+  const open = page.getByTestId(`task-open-${id}`);
+  if ((await open.count()) === 0) await page.getByTestId(`title-${id}`).click();
+  await expect(open).toBeVisible();
+}
+
+/** Start a task from its row (a task that waits on something: "Start anyway"). */
+export async function startTask(page: Page, id: string, { force = false } = {}): Promise<void> {
+  await expect(page.getByTestId(`myday-row-${id}`)).toBeVisible({ timeout: 30_000 });
+  await openRow(page, id);
+  await page.getByTestId(force ? `force-clock-in-${id}` : `clock-in-${id}`).click();
 }

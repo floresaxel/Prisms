@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { openOnAllAvailable, pickList } from './util/myday';
+import { openOnAllAvailable, pickList, startTask } from './util/myday';
 import { goto } from './util/nav';
 import { openDetails } from './util/tasks';
 import { registerFast } from './util/auth';
@@ -231,8 +231,7 @@ test('My Day: clicking the running task’s title opens its card; Stop still jus
   });
   expect(seed.ok()).toBeTruthy();
 
-  await expect(page.getByTestId(`myday-row-${ids.task}`)).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`clock-in-${ids.task}`).click();
+  await startTask(page, ids.task);
   const banner = page.getByTestId('run-banner');
   await expect(banner).toContainText('Clocked task');
 
@@ -330,7 +329,7 @@ test('a done task reopens from its green tick or from its card, and the card com
   await expect(doneRow).toBeVisible();
   await page.getByTestId(`reopen-${ids.task}`).click();
   await expect(doneRow).toHaveCount(0);
-  await page.getByTestId('day-tab-available').click();
+  await pickList(page, 'available');
   await expect(row).toBeVisible();
 
   // ── done again; reopen from the details card instead ──
@@ -343,7 +342,7 @@ test('a done task reopens from its green tick or from its card, and the card com
   await expect(page.getByTestId('td-status')).toHaveCount(0);
   await expect(page.getByTestId('td-reopen')).toHaveCount(0);
   await page.getByTestId('td-done').click();
-  await page.getByTestId('day-tab-available').click();
+  await pickList(page, 'available');
   await expect(row).toBeVisible();
   await expect(doneRow).toHaveCount(0);
 

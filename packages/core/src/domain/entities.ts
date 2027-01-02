@@ -186,6 +186,27 @@ export const focusTasksSchema = z
   .max(MAX_FOCUS_TASKS)
   .refine((ids) => new Set(ids).size === ids.length, 'a task is in a focus session once');
 
+/** A spot on the map with a name: where the weather is read for, and where an event or a task is. */
+export const placeSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  label: z.string().max(200),
+});
+export type Place = z.infer<typeof placeSchema>;
+
+/** A stored place (an object, or its JSON text): null when there is none, or it is damaged. */
+export function readPlace(value: unknown): Place | null {
+  let place = value;
+  if (typeof value === 'string') {
+    try {
+      place = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  return placeSchema.safeParse(place).data ?? null;
+}
+
 export const scheduleBlockSchema = z.strictObject({
   ...baseRow,
   task_id: uuidSchema.nullable(),
@@ -215,6 +236,8 @@ export const scheduleBlockSchema = z.strictObject({
    * focus session with nothing pooled yet.
    */
   focus_tasks: focusTasksSchema.nullable(),
+  /** Where an event is (0045); null for nowhere in particular. A task's place is the task's own. */
+  place: placeSchema.nullable(),
   /** Recurrence for habit-generated blocks (RRULE string). */
   rrule: z.string().nullable(),
   status: blockStatusSchema,
@@ -551,11 +574,7 @@ export type CommandLogEntry = z.infer<typeof commandLogEntrySchema>;
 
 // --- SETTINGS -------------------------------------------------------------------------------------
 
-export const weatherLocationSchema = z.strictObject({
-  lat: z.number().min(-90).max(90),
-  lon: z.number().min(-180).max(180),
-  label: z.string().max(200),
-});
+export const weatherLocationSchema = placeSchema;
 export type WeatherLocation = z.infer<typeof weatherLocationSchema>;
 
 /**

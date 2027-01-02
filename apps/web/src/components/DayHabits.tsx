@@ -8,11 +8,11 @@
  * press checks it off for that day (not a time goal, which only its clocked time meets),
  * and taking a check-off back asks first, as on Habits & Skills.
  *
- * My Day has them on one line at its foot (`look="line"`): the round check instead of the
- * door, and what a clocked one has so far ("18/30m"). In both looks,
- * today's wears the pulsing dot while a task that counts towards it is clocked in.
+ * My Day lists them under its door (`look="list"`): a round check instead of the small
+ * door, or for a clocked one a ring that fills, and what it has so far ("18/30m"). In both
+ * looks, today's wears the pulsing dot while a task that counts towards it is clocked in.
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import type { IsoDate } from '@prisms/core';
 import { Ic, useCommands, type CommandContext } from '@prisms/ui';
@@ -60,8 +60,8 @@ function soFar(h: DayHabit): string | null {
   return goal % 60 === 0 && goal > 60 ? `${hm(minutes)}/${hm(goal)}` : `${minutes}/${goal}m`;
 }
 
-export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date: IsoDate; today: IsoDate; ctx: CommandContext; onToast: (message: ReactNode) => void; look?: 'doors' | 'line' }) {
-  const line = look === 'line';
+export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date: IsoDate; today: IsoDate; ctx: CommandContext; onToast: (message: ReactNode) => void; look?: 'doors' | 'list' }) {
+  const list = look === 'list';
   const now = useBoardNow();
   const habits = useDayHabits(now, date);
   const clock = useHabitClock(now, ctx);
@@ -112,8 +112,8 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
   const close = () => setAsk(null);
 
   return (
-    <div className={line ? 'px-dy-habits' : 'px-dl-habits'} data-testid="day-habits" role="group" aria-label="Habits">
-      {line && <h2>Habits</h2>}
+    <div className={list ? 'px-dy-habits' : 'px-dl-habits'} data-testid="day-habits" role="group" aria-label="Habits">
+      {list && <h2>Habits</h2>}
       {habits.map((h) => {
         const live = date === today && isClocked(h) && clock.runningFor(h.entry).length > 0;
         const text = habitDayText(h, date, today) + (live ? ', clocked in' : '');
@@ -121,7 +121,7 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
           <button
             key={h.entry.id}
             type="button"
-            className={line ? 'px-dy-habit' : 'px-dl-habit'}
+            className={list ? 'px-dy-habit' : 'px-dl-habit'}
             data-testid={`day-habit-${h.entry.id}`}
             data-met={h.met}
             aria-pressed={h.met}
@@ -129,10 +129,15 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
             aria-label={`${h.entry.view.habit.title}: ${text}`}
             onClick={(e) => press(h, e.currentTarget)}
           >
-            {line ? <i className={`px-ckb${h.met ? ' px-ckb--done' : ''}`}><CheckFace /></i> : <Door share={h.progress * 0.97} hex={h.entry.hex} size={26} done={h.met} />}
-            <RunningDot running={live} />
+            {!list ? (
+              <><Door share={h.progress * 0.97} hex={h.entry.hex} size={26} done={h.met} /><RunningDot running={live} /></>
+            ) : goalOf(h) !== null && !h.met ? (
+              <i className="px-dy-ring" style={{ '--p': Math.max(0, Math.min(1, h.progress)) } as CSSProperties}>{live ? <RunningDot running /> : <Ic name="play" className="px-ic px-ic--solid" />}</i>
+            ) : (
+              <><i className={`px-ckb${h.met ? ' px-ckb--done' : ''}`}><CheckFace /></i><RunningDot running={live} /></>
+            )}
             <span>{h.entry.view.habit.title}</span>
-            {line && soFar(h) !== null && <small>{soFar(h)}</small>}
+            {list && soFar(h) !== null && <small>{soFar(h)}</small>}
           </button>
         );
       })}

@@ -1,22 +1,23 @@
 /**
- * What can be done to a task on My Day. One object that never changes for as long as the
- * screen is up (each action reads the newest data when it is pressed), so a row is only
- * drawn again for its own data.
+ * What can be done to a task or a stop on My Day. One object that never changes for as long
+ * as the screen is up (each action reads the newest data when it is pressed), so a row is
+ * only drawn again for its own data.
  *
- * Whatever moves a task out of sight says so in a toast, with an Undo that puts back
- * all of it: its dates, its pick for the day, its blocks on the Agenda and its place in a focus session.
+ * Whatever moves something says so in a toast, with an Undo that puts back all of it: a
+ * task's dates, its pick for the day, its blocks on the Agenda and its place in a focus session.
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { addDays, epochMillisToIso, pickedDayOf, withPickedDay, type IsoDate, type Node } from '@prisms/core';
-import { DEFAULT_DRAG_MINUTES, type AgendaBlock, type PrismsCommands, type RunningTimer } from '@prisms/ui';
+import { addDays, epochMillisToIso, initialSortOrder, pickedDayOf, sortOrderBetween, withPickedDay, withTaskPlace, type IsoDate, type Node, type Place } from '@prisms/core';
+import type { AgendaBlock, PrismsCommands, RunningTimer } from '@prisms/ui';
 
 import { blockAgain } from '../block-again';
 import type { ClockFormat } from '../clock-format';
 import { MAX_FOCUS_TASKS } from '../focus-session';
-import { clockText, isPinnedToday, isPooled, withDayPin, type DayTask } from '../myday-page';
+import { takesOf, type DayStop } from '../myday-door';
+import { clockText, isPinnedToday, withDayPin, type DayTask, type Span } from '../myday-page';
 import { markCompleted, markReopened } from '../row-exit';
-import { sortOrderAtEnd } from '../tasks-page';
+import { shortMinutes, sortOrderAtEnd } from '../tasks-page';
 import type { TaskDetailApi } from './TaskDetail';
 import type { TimersApi } from './Timers';
 import type { MyDayData } from './useMyDay';
@@ -25,11 +26,16 @@ export type Say = (message: string, undo?: () => void) => void;
 
 interface Latest {
   day: MyDayData;
+  /** The Inbox, in its order. */
+  captures: readonly Node[];
   commands: PrismsCommands;
   timers: TimersApi;
   detail: TaskDetailApi;
   format: ClockFormat;
 }
+
+/** Something new on the hours, from the card beside the stretch it was given. */
+export type NewStop = Span & ({ kind: 'task'; title: string } | { kind: 'focus'; tasks: readonly string[] } | { kind: 'event'; title: string; place: Place | null });
 
 export interface DayActions {
   commands: PrismsCommands;
@@ -43,13 +49,36 @@ export interface DayActions {
   pin: (t: DayTask) => void;
   plan: (t: DayTask, date: IsoDate | null) => void;
   estimate: (t: DayTask, minutes: number | null) => void;
-  /** Give it a time today; null lets it happen any time. */
-  time: (t: DayTask, minute: number | null) => void;
+  /** Put it on the day at `minute`, for what it takes (or `minutes`). */
+  add: (t: DayTask, minute: number, minutes?: number) => void;
+  /** Another time for a stop, or another length. */
+  move: (stop: DayStop, to: Span) => void;
+  /** Off the day: a task waits under Could be added again, for today. */
+  off: (stop: DayStop) => void;
+  /** Into a focus session. */
+  join: (t: DayTask, session: DayStop) => void;
+  /** What a focus session holds from now on. */
+  hold: (session: DayStop, ids: readonly string[]) => void;
+  /** Where a stop is: kept on the task, or on the event. */
+  place: (stop: DayStop, place: Place | null) => void;
+  placeTask: (t: DayTask, place: Place | null) => void;
+  make: (stop: NewStop) => void;
   assign: (task: Node, parentId: string) => void;
   note: (t: DayTask, text: string) => void;
   remove: (t: DayTask) => void;
   /** The running task is finished: its timer stops, and the session is accepted as it was. */
   finish: (timer: RunningTimer) => void;
+}
+
+/** A title as a toast says it. */
+export const short = (title: string, most = 42): string => (title.length > most ? `${title.slice(0, most).trimEnd()}…` : title);
+
+/** An Inbox capture due that day, last in its order; `minutes` is how long it takes. */
+export async function captureFor(commands: PrismsCommands, captures: readonly Node[], title: string, dueDate: IsoDate, minutes: number | null): Promise<string> {
+  const last = captures.at(-1)?.sort_order ?? null;
+  const id = await commands.createActivity({ title, sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null), dueDate });
+  if (minutes) await commands.setEstimate(id, minutes);
+  return id;
 }
 
 export function useDayActions(
@@ -88,6 +117,8 @@ export function useDayActions(
     const attempt = (run: Promise<unknown>) => ui.current.attempt(run);
     const say: Say = (message, undo) => ui.current.say(message, undo);
     const today = () => latest.current.day.clock.date;
+    const iso = (minute: number) => epochMillisToIso(latest.current.day.clock.at(minute));
+    const at = (minute: number) => clockText(latest.current.day.clock, minute, latest.current.format);
 
     /** Pick a task for a day, or take the pick off. The bag is replaced whole: it starts from the freshest copy. */
     const pick = async (id: string, fallback: Node, day: IsoDate | null) => {
@@ -134,6 +165,7 @@ export function useDayActions(
       markReopened(id);
       attempt(cmds().uncheck(id));
     };
+    const placeTask = (t: DayTask, place: Place | null) => attempt(cmds().setNodeAttributes(t.id, withTaskPlace(fresh(t.id, t.task).attributes, place)));
 
     return {
       commands: latest.current.commands,
@@ -147,7 +179,7 @@ export function useDayActions(
         markCompleted(t.id);
         // a task scheduled on today's plan is still logged to its block, without asking
         attempt(cmds().checkOff(t.id, t.item?.scheduled ? { completedInBlockId: t.item.committedBlockId } : undefined));
-        say(`Completed “${t.task.title}”`, () => reopen(t.id));
+        say(`Done: ${short(t.task.title)}`, () => reopen(t.id));
       },
       start: (t) => {
         if (t.capture || latest.current.timers.activeBreak) return;
@@ -159,7 +191,7 @@ export function useDayActions(
         const was = { due: t.task.due_date, pick: pickedDayOf(t.task.attributes) };
         // a late task is moved to today; any other keeps the day it is due
         attempt(t.late > 0 ? setDue(t.id, t.task, today()) : pick(t.id, t.task, today()));
-        say(`Added “${t.task.title}” to today`, () => attempt(setDue(t.id, t.task, was.due).then(() => pick(t.id, t.task, was.pick))));
+        say(`“${short(t.task.title)}” is for today`, () => attempt(setDue(t.id, t.task, was.due).then(() => pick(t.id, t.task, was.pick))));
       },
       tomorrow: (t) => {
         ui.current.shut(t.id);
@@ -174,7 +206,7 @@ export function useDayActions(
           await pick(t.id, t.task, next);
         })();
         attempt(moved);
-        say(`Moved “${t.task.title}” to tomorrow`, () =>
+        say(`“${short(t.task.title)}” waits until tomorrow`, () =>
           attempt(moved.then(async () => {
             await setDue(t.id, t.task, was.due);
             await pick(t.id, t.task, was.pick);
@@ -193,44 +225,19 @@ export function useDayActions(
         })());
       },
       estimate: (t, minutes) => attempt(cmds().setEstimate(t.id, minutes)),
-      time: (t, minute) => {
-        const { clock } = latest.current.day;
-        // in a focus session it has no hour of its own yet: it gets one, and leaves the session
-        const pooled = isPooled(t);
-        const span = pooled ? null : t.span;
-        if (minute === null) {
-          const stays = t.task.due_date !== null && t.task.due_date <= clock.date;
-          const wasPick = pickedDayOf(t.task.attributes);
-          let putBack: () => Promise<void> = async () => undefined;
-          const moved = (async () => {
-            // still today's, just with no hour of its own
-            if (!stays && (wasPick === null || wasPick > clock.date)) await pick(t.id, t.task, clock.date);
-            putBack = await offToday(t);
-          })();
-          attempt(moved);
-          say(`“${t.task.title}” can happen any time today`, () =>
-            attempt(moved.then(async () => {
-              await putBack();
-              await pick(t.id, t.task, wasPick);
-            })),
-          );
-          return;
-        }
-        const long = span ? span.to - span.from : Math.max(5, Math.round(t.left || DEFAULT_DRAG_MINUTES));
-        const from = epochMillisToIso(clock.at(minute));
-        const to = epochMillisToIso(clock.at(minute + long));
-        const message = `“${t.task.title}” at ${clockText(clock, minute, latest.current.format)}`;
-        const held = span?.block ?? (pooled ? null : t.allDay);
-        if (held) {
-          const crossed = held.allDay;
-          attempt(crossed ? cmds().moveBlock(held.id, from, to, false) : cmds().moveBlock(held.id, from, to));
-          const back = [held.id, epochMillisToIso(held.startsAt), epochMillisToIso(held.endsAt)] as const;
-          say(message, () => attempt(crossed ? cmds().moveBlock(...back, true) : cmds().moveBlock(...back)));
-          return;
+      add: (t, minute, minutes = takesOf(t)) => {
+        const from = iso(minute);
+        const to = iso(minute + minutes);
+        const message = `“${short(t.task.title)}” is at ${at(minute)}`;
+        if (t.allDay) {
+          const held = t.allDay;
+          attempt(cmds().moveBlock(held.id, from, to, false));
+          return say(message, () => attempt(cmds().moveBlock(held.id, epochMillisToIso(held.startsAt), epochMillisToIso(held.endsAt), true)));
         }
         let putBack: () => Promise<void> = async () => undefined;
         const made = (async () => {
           const id = await cmds().createBlock({ taskId: t.id, startsAt: from, endsAt: to });
+          // in a focus session it had no hour of its own: it has one now, and leaves the session
           if (t.focus) putBack = await offFocus(t.id);
           return id;
         })();
@@ -239,6 +246,64 @@ export function useDayActions(
           await putBack();
           await cmds().deleteBlock(id);
         })));
+      },
+      move: (stop, to) => {
+        if (to.from === stop.from && to.to === stop.to) return;
+        attempt(cmds().moveBlock(stop.id, iso(to.from), iso(to.to)));
+        const name = `“${short(stop.title)}”`;
+        say(to.from === stop.from ? `${name} is ${shortMinutes(to.to - to.from)} long` : `${name} moved to ${at(to.from)}`, () =>
+          attempt(cmds().moveBlock(stop.id, epochMillisToIso(stop.block.startsAt), epochMillisToIso(stop.block.endsAt))),
+        );
+      },
+      off: (stop) => {
+        const t = stop.task;
+        const wasPick = t ? pickedDayOf(t.task.attributes) : null;
+        const gone = (async () => {
+          // still today's, just with no hour of its own
+          if (t && (t.task.due_date === null || t.task.due_date > today()) && (wasPick === null || wasPick > today())) await pick(t.id, t.task, today());
+          await cmds().deleteBlock(stop.id);
+        })();
+        attempt(gone);
+        say(`“${short(stop.title)}” is off the day`, () => attempt(gone.then(async () => {
+          await cmds().createBlock(blockAgain(stop.block));
+          if (t) await pick(t.id, t.task, wasPick);
+        })));
+      },
+      join: (t, session) => {
+        const ids = session.held.map((x) => x.id);
+        if (ids.includes(t.id) || ids.length >= MAX_FOCUS_TASKS) return;
+        attempt(cmds().updateBlock({ id: session.id, focusTasks: [...ids, t.id] }));
+        say(`“${short(t.task.title)}” is in ${session.title}`, () => {
+          const now = latest.current.day.focus.find((s) => s.block.id === session.id);
+          if (now) attempt(cmds().updateBlock({ id: session.id, focusTasks: now.tasks.map((x) => x.id).filter((id) => id !== t.id) }));
+        });
+      },
+      hold: (session, ids) => attempt(cmds().updateBlock({ id: session.id, focusTasks: ids })),
+      place: (stop, place) => (stop.task ? placeTask(stop.task, place) : attempt(cmds().updateBlock({ id: stop.id, place }))),
+      placeTask,
+      make: (stop) => {
+        const startsAt = iso(stop.from);
+        const endsAt = iso(stop.to);
+        if (stop.kind === 'task') {
+          const made = (async () => {
+            const task = await captureFor(cmds(), latest.current.captures, stop.title, today(), Math.round(stop.to - stop.from));
+            const block = await cmds().createBlock({ taskId: task, startsAt, endsAt });
+            return { task, block };
+          })();
+          attempt(made);
+          return say(`“${short(stop.title)}” is at ${at(stop.from)}`, () => attempt(made.then(async ({ task, block }) => {
+            await cmds().deleteBlock(block);
+            await cmds().softDelete(task);
+          })));
+        }
+        const made =
+          stop.kind === 'focus'
+            ? cmds().createBlock({ blockKind: 'timeblock', title: 'Focus time', focusTasks: stop.tasks, startsAt, endsAt })
+            : // as the Agenda's own Block time: nothing is scheduled over it
+              cmds().createBlock({ blockKind: 'timeblock', title: stop.title || 'Blocked time', blocksOthers: true, place: stop.place, startsAt, endsAt });
+        attempt(made);
+        const n = stop.kind === 'focus' ? stop.tasks.length : 0;
+        say(stop.kind === 'focus' ? `Focus time at ${at(stop.from)}${n > 0 ? `, ${n} ${n === 1 ? 'task' : 'tasks'}` : ''}` : `${at(stop.from)} to ${at(stop.to)} is blocked`, () => attempt(made.then((id) => cmds().deleteBlock(id))));
       },
       assign: (task, parentId) => {
         const node = fresh(task.id, task);
@@ -249,7 +314,7 @@ export function useDayActions(
       remove: (t) => {
         ui.current.shut(t.id);
         attempt(cmds().softDelete(t.id));
-        say(`Deleted “${t.task.title}”`, () => attempt(cmds().restore(t.id)));
+        say(`Deleted “${short(t.task.title)}”`, () => attempt(cmds().restore(t.id)));
       },
       finish: (timer) => {
         const id = timer.entry.task_id;
@@ -262,7 +327,7 @@ export function useDayActions(
           await cmds().review({ entryId: timer.entry.id, focusFactor: 1, completedSession: true });
         })();
         attempt(done);
-        say(`Completed “${title}”`, () => {
+        say(`Done: ${short(title)}`, () => {
           markReopened(id);
           attempt(done.then(async () => {
             await cmds().uncheck(id);

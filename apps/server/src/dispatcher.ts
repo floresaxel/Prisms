@@ -1005,6 +1005,7 @@ export function createDispatcher(
           all_day: p.all_day ?? false,
           color: p.color ?? null,
           focus_tasks: focusTasks,
+          place: kind === 'task' ? null : (p.place ?? null),
           status: 'committed',
           ...born,
         });
@@ -1075,6 +1076,8 @@ export function createDispatcher(
         if (p.anchor_type !== undefined) candidate['anchor_type'] = p.anchor_type;
         if (p.color !== undefined) candidate['color'] = p.color;
         if (p.focus_tasks !== undefined) candidate['focus_tasks'] = p.focus_tasks === null ? null : p.focus_tasks.map((id) => id.toLowerCase());
+        // a task keeps its place itself: its block has none, nor has one that has just become a task's
+        if (nextKind === 'task' ? block!.place !== null : p.place !== undefined) candidate['place'] = nextKind === 'task' ? null : p.place;
         const win = await lwwFields(tx, hlc, userId, 'schedule_blocks', p.id, candidate);
         if (Object.keys(win).length > 0) {
           await tx.update(schedule_blocks).set({ ...win, ...sys }).where(eq(schedule_blocks.id, p.id));

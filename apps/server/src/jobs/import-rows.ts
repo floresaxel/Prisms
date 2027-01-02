@@ -289,6 +289,7 @@ const TABLE_RULES: Partial<Record<CheckedTable, (row: Row) => string | null>> = 
     const kind = r['block_kind'] ?? 'task';
     if ((kind === 'task') !== given(r['task_id'])) return 'task_id: a task block names its task, and no other block does';
     if (kind !== 'timeblock' && given(r['focus_tasks'])) return 'focus_tasks: only a timeblock holds focus tasks';
+    if (kind === 'task' && given(r['place'])) return 'place: a task keeps its place itself';
     if (!(ms(r['ends_at']) > ms(r['starts_at']))) return 'ends_at: must be after starts_at';
     return given(r['rrule']) ? rruleProblem(r['rrule']) : null;
   },

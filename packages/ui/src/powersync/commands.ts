@@ -46,6 +46,7 @@ import {
   type Node,
   type NotePeriod,
   type PlanSlot,
+  type Place,
   type ReservedHours,
 } from '@prisms/core';
 
@@ -778,6 +779,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       color?: string | null;
       /** Focus time: the tasks this timeblock holds (up to MAX_FOCUS_TASKS; empty: none yet). */
       focusTasks?: readonly string[] | null;
+      /** Where an event is. */
+      place?: Place | null;
     }): Promise<string> {
       const id = input.id ?? newId();
       const taskId = input.taskId ?? null;
@@ -796,6 +799,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.allDay ? { all_day: true } : {}),
         ...(input.color ? { color: input.color } : {}),
         ...(kind === 'timeblock' && input.focusTasks ? { focus_tasks: [...input.focusTasks] } : {}),
+        ...(kind !== 'task' && input.place ? { place: input.place } : {}),
       });
       return id;
     },
@@ -817,6 +821,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       color?: string | null;
       /** Focus time: every task it holds from now on, or null to make it an ordinary timeblock. */
       focusTasks?: readonly string[] | null;
+      /** Where an event is; null takes the place off again. */
+      place?: Place | null;
     }): Promise<void> {
       await run('block.update', {
         id: input.id,
@@ -830,6 +836,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
         ...(input.anchorType !== undefined ? { anchor_type: input.anchorType } : {}),
         ...(input.color !== undefined ? { color: input.color } : {}),
         ...(input.focusTasks !== undefined ? { focus_tasks: input.focusTasks === null ? null : [...input.focusTasks] } : {}),
+        ...(input.place !== undefined ? { place: input.place } : {}),
       });
     },
     async setBlockAnchor(id: string, anchorType: 'none' | 'start' | 'end' | 'both'): Promise<void> {
@@ -1218,7 +1225,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('blocker.delete', { id });
     },
 
-    async updateSettings(patch: { day_reset_hour?: number; timezone?: string; journal_day_log?: boolean; timezone_follow_device?: boolean; reserved_hours?: ReservedHours | null; focus_factor_enabled?: boolean }): Promise<void> {
+    async updateSettings(patch: { day_reset_hour?: number; timezone?: string; journal_day_log?: boolean; timezone_follow_device?: boolean; reserved_hours?: ReservedHours | null; focus_factor_enabled?: boolean; weather_location?: Place | null }): Promise<void> {
       const payload: Record<string, unknown> = {};
       if (patch.day_reset_hour !== undefined) payload['day_reset_hour'] = patch.day_reset_hour;
       if (patch.timezone !== undefined) payload['timezone'] = patch.timezone;
@@ -1228,6 +1235,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       if (patch.timezone_follow_device !== undefined) payload['timezone_follow_device'] = patch.timezone_follow_device;
       if (patch.reserved_hours !== undefined) payload['reserved_hours'] = patch.reserved_hours;
       if (patch.focus_factor_enabled !== undefined) payload['focus_factor_enabled'] = patch.focus_factor_enabled;
+      if (patch.weather_location !== undefined) payload['weather_location'] = patch.weather_location;
       if (Object.keys(payload).length === 0) return;
       await run('settings.update', payload);
     },

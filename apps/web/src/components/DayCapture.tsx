@@ -12,7 +12,7 @@
  */
 import { memo, useRef, useState, type FormEvent, type RefObject } from 'react';
 
-import { asEpochMillis, initialSortOrder, sortOrderBetween, type FactContext, type Node } from '@prisms/core';
+import { asEpochMillis, type FactContext, type Node } from '@prisms/core';
 import { Ic, type PrismsCommands } from '@prisms/ui';
 
 import { usePersistedText } from '../drafts';
@@ -23,6 +23,7 @@ import { tr } from '../terms';
 import { NO_PROJECT_TITLE } from './CaptureClockIn';
 import { ProjectPicker, UNASSIGNED_PICK } from './ProjectPicker';
 import { TitleLimitRing, titleOverLimit, titleRingShown } from './TitleLimitRing';
+import { captureFor } from './useDayActions';
 import type { NewProjectApi } from './useNewProject';
 
 export const DayCapture = memo(function DayCapture({ input, pickGroups, newProject, lock, facts, captures, commands, onStart, attempt }: {
@@ -54,9 +55,7 @@ export const DayCapture = memo(function DayCapture({ input, pickGroups, newProje
       if (start) onStart(id);
       return;
     }
-    const last = captures.at(-1)?.sort_order ?? null;
-    const id = await commands.createActivity({ title, sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null), dueDate });
-    if (minutes) await commands.setEstimate(id, minutes);
+    await captureFor(commands, captures, title, dueDate, minutes);
   };
   const submit = (e: FormEvent | null, start = false) => {
     e?.preventDefault();
@@ -68,6 +67,7 @@ export const DayCapture = memo(function DayCapture({ input, pickGroups, newProje
 
   return (
     <form ref={form} className="px-dy-cap" data-typed={typed || undefined} onSubmit={submit}>
+      <Ic name="plus" className="px-ic px-dy-cap-i" />
       <span className={`px-capture-title${titleRingShown(title) ? ' px-capture-title--ring' : ''}`}>
         <input
           ref={input}
@@ -86,8 +86,8 @@ export const DayCapture = memo(function DayCapture({ input, pickGroups, newProje
         />
         <TitleLimitRing text={title} testId="myday-capture-title-limit" />
       </span>
-      {typed && minutes !== null && <span className="px-dy-takes" data-testid="myday-capture-takes">Takes {shortMinutes(minutes)}</span>}
       <span className="px-dy-capgo" inert={!typed}>
+        {typed && minutes !== null && <span className="px-dy-takes" data-testid="myday-capture-takes">Takes {shortMinutes(minutes)}</span>}
         <button type="submit" className="px-btn px-btn--primary" data-testid="myday-capture-add" disabled={over}>Add</button>
         <button type="button" className="px-btn" data-testid="myday-capture-start" disabled={over || noStart !== null} title={noStart ?? undefined} onClick={() => submit(null, true)}>
           <Ic name="play" className="px-ic px-ic--solid" /> Add and start
