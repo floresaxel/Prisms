@@ -158,8 +158,8 @@ export const DayDoor = memo(function DayDoor({ timers, lead, splitWays, brk, nex
             {fixed && <span title={fixed.title}>{fixed.title} in {shortMinutes(Math.max(1, fixed.from - at))}</span>}
           </div>
           <div className="px-dy-go">
-            <button type="button" className="px-dy-tb" data-testid="run-break" title="Stop everything for a while, then pick it back up" onClick={() => void api.takeBreak()}>Break</button>
-            <button type="button" className="px-dy-tb" data-testid={`run-clock-out-${id}`} aria-label={`Stop ${titleOf(lead)}`} onClick={() => void api.clockOut([lead])}>Stop</button>
+            <button type="button" className="px-dy-tb" data-testid="run-break" title="Stop everything for a while, then pick it back up" onClick={() => void api.takeBreak()}><Ic name="coffee" />Break</button>
+            <button type="button" className="px-dy-tb" data-testid={`run-clock-out-${id}`} aria-label={`Stop ${titleOf(lead)}`} onClick={() => void api.clockOut([lead])}><Ic name="stop" />Stop</button>
             <button type="button" className="px-btn" data-testid={`run-done-${id}`} aria-label={`Done with ${titleOf(lead)}`} onClick={() => act.finish(lead)}><Ic name="check" /> Done</button>
           </div>
         </div>

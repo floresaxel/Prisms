@@ -8152,6 +8152,7 @@ button.px-dl-name { display: block; }
 .px-dy-over { padding: 1px 8px; border-radius: 6px; background: var(--dy-wind-bg); color: var(--dy-wind); font-weight: 600; }
 .px-dy-give { display: inline-flex; align-items: center; gap: 4px; margin: -2px 0; }
 .px-dy-go { display: flex; align-items: center; gap: 2px; margin: 3px 0 0 -8px; }
+.px-dy-go .px-dy-tb .px-ic { width: 14px; height: 14px; }
 .px-dy .px-dy-go .px-btn { height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
 .px-dy-door--on .px-dy-go .px-btn { margin-left: auto; background: #fff; color: var(--dy-press); } .px-dy-door--on .px-dy-go .px-btn:hover:not(:disabled) { background: #e4ecff; }
 .px-dy-door--on .px-dy-tb { color: #fff; } .px-dy-door--on .px-dy-tb:hover:not(:disabled) { background: rgba(255, 255, 255, .16); color: #fff; }
