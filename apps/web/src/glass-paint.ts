@@ -753,7 +753,9 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     });
   };
 
-  const walk = (el: Element, alpha: number) => {
+  // `raised`: where an element lifted over its siblings by a z-index (the Agenda's
+  // now line, over the blocks written after it) is put, for its parent to paint last
+  const walk = (el: Element, alpha: number, raised?: { el: Element; z: number }[]) => {
     if (el !== root && o.skip && el.matches(o.skip)) return;
     if (el instanceof HTMLCanvasElement) return;
     // outside every band: not even its style is looked at (a long list is mostly this)
@@ -761,6 +763,11 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
     if (b && !inBands(b)) return;
     const cs = styleOf(el);
     if (cs.display === 'none') return;
+    const z = raised && cs.position !== 'static' ? parseInt(cs.zIndex, 10) : 0;
+    if (raised && z > 0) {
+      raised.push({ el, z });
+      return;
+    }
     const op = el === root && o.rootOpacity === false ? 1 : parseFloat(cs.opacity);
     const a = alpha * (Number.isNaN(op) ? 1 : op);
     if (a <= 0) return;
@@ -786,11 +793,15 @@ export function paintTree(c: CanvasRenderingContext2D, root: Element, o: PaintOp
         if (cs.getPropertyValue('--px-glass-before').trim() === 'paint') before(el, b, a);
       }
     }
+    const over: { el: Element; z: number }[] = [];
     for (const child of el.childNodes) {
       if (child instanceof Text) {
         if (shown) text(child, el, cs, a);
-      } else if (child instanceof Element) walk(child, a);
+      } else if (child instanceof Element) walk(child, a, over);
     }
+    // lowest first; those at the same height stay in document order (the sort is stable)
+    over.sort((p, q) => p.z - q.z);
+    for (const r of over) walk(r.el, a);
   };
   walk(root, 1);
 }
