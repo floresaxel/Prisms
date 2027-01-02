@@ -116,7 +116,7 @@ describe('nginx (V-14)', () => {
 
   it('sends the security headers from everywhere', () => {
     const headers = read('infra/nginx/headers.conf');
-    for (const name of ['X-Content-Type-Options "nosniff"', 'X-Frame-Options "DENY"', 'Permissions-Policy "camera=(), microphone=(), geolocation=()"', 'Strict-Transport-Security', 'Referrer-Policy', 'Content-Security-Policy']) expect(headers).toContain(`add_header ${name}`);
+    for (const name of ['X-Content-Type-Options "nosniff"', 'X-Frame-Options "DENY"', 'Permissions-Policy "camera=(), microphone=(), geolocation=(self)"', 'Strict-Transport-Security', 'Referrer-Policy', 'Content-Security-Policy']) expect(headers).toContain(`add_header ${name}`);
     expect(headers).toMatch(/connect-src 'self';/);
     expect(conf.split('location')[0]).toContain(HEADERS);
     expect(locations.length).toBeGreaterThan(7);

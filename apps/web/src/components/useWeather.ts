@@ -122,12 +122,26 @@ export function useForecasts(places: readonly { lat: number; lon: number }[]): (
 export interface FoundPlace extends Place {
   /** What tells it from others of the same name. */
   where: string;
+  /** An IANA name. */
+  timezone?: string;
 }
 
 export async function searchPlaces(q: string, signal: AbortSignal): Promise<FoundPlace[]> {
   const res = await fetch(`${config.apiBaseUrl}/api/places`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }), signal });
   if (!res.ok) throw new Error(res.status === 429 ? 'Too many searches in a minute. Wait a little.' : 'Places could not be looked up right now.');
   return ((await res.json()) as { places: FoundPlace[] }).places;
+}
+
+/** The town a spot is in, and its timezone. With no town to name it after, it is good all the same. */
+export async function placeAt({ lat, lon }: { lat: number; lon: number }): Promise<{ place: Place; timezone: string | null }> {
+  let found: { town: { label: string } | null; timezone: string | null } = { town: null, timezone: null };
+  try {
+    const res = await fetch(`${config.apiBaseUrl}/api/places/here`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lat, lon }) });
+    if (res.ok) found = (await res.json()) as typeof found;
+  } catch {
+    /* offline: the spot is known, its name is not */
+  }
+  return { place: { lat, lon, label: found.town?.label ?? 'Where you are' }, timezone: found.timezone };
 }
 
 // ── how it is said on this device ──

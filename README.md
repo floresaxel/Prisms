@@ -152,7 +152,10 @@ says when rain and strong wind are due and shows both behind the hours. An event
 a task can have a place of its own, with that place's weather beside it, and one
 with a place is offered a dry and calm hour first. The forecast comes from
 Open-Meteo through your own server, which asks about a spot to the nearest
-kilometre and never says for whom.
+kilometre and never says for whom. Press the button and the browser offers to share
+your location: the town's name then comes from [Photon](https://photon.komoot.io)
+(© OpenStreetMap contributors), asked the same way, and the account's timezone is
+set to match. Picking a town by name sets it too.
 - **Split-focus timers.** Run up to **5 concurrent timers** (at most one per
   task — double clock-in on the same task is impossible by construction, even
   offline across devices). Overlapping sessions automatically split wall-clock

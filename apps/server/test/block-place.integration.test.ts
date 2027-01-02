@@ -61,6 +61,7 @@ describe.skipIf(!adminUrl)('an event’s place', () => {
           if (q === 'down') throw new Error('open-meteo 503');
           return [{ ...SPOT, where: q }];
         },
+        spot: async (p) => ({ town: p.lat > 50 ? { label: 'Liverpool', where: 'England, United Kingdom' } : null, timezone: 'Europe/London' }),
       },
     });
   });
@@ -121,5 +122,9 @@ describe.skipIf(!adminUrl)('an event’s place', () => {
     expect(await (await post('/api/places', { q: ' Harbour ' }, { cookie })).json()).toEqual({ places: [{ ...SPOT, where: 'Harbour' }] });
     expect((await post('/api/places', { q: 'x' }, { cookie })).status).toBe(400);
     expect((await post('/api/places', { q: 'down' }, { cookie })).status).toBe(502);
+    expect((await post('/api/places/here', spot)).status).toBe(401);
+    expect((await post('/api/places/here', spot, { cookie, origin: 'https://elsewhere.example' })).status).toBe(403);
+    expect((await post('/api/places/here', { lat: 91, lon: 0 }, { cookie })).status).toBe(400);
+    expect(await (await post('/api/places/here', spot, { cookie })).json()).toEqual({ town: { label: 'Liverpool', where: 'England, United Kingdom' }, timezone: 'Europe/London' });
   });
 });
