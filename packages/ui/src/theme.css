@@ -1002,7 +1002,6 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-head .px-ag-planned { font-variant-numeric: tabular-nums; }
 .px-ag-head .px-ag-planned b { color: var(--px-text-dim); font-weight: 600; }
 .px-ag-head .px-ag-today { align-self: center; justify-content: center; min-width: 74px; } /* as wide for My Day as for Today: the arrows stay put */
-.px-ag-today--here { color: var(--px-text-dim); }
 /* Day · Week · Month: a segmented control whose pill slides to the pick */
 .px-ag-vseg {
   position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr;
@@ -8163,8 +8162,8 @@ button.px-dl-name { display: block; }
 /* what else is clocked in: a tile each under the door, two to a row, an odd one out the whole row */
 .px-dy-others { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .px-dy-other { position: relative; box-sizing: border-box; height: 64px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: 7px 5px 4px 12px; border-radius: 12px; background: #d3e0ff; font-size: 14px; transition: background-color .12s; } .px-dy-other:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.px-dy-other .px-dy-name { grid-column: 1 / -1; margin-right: 7px; } .px-dy-other .px-dy-name::after { content: ''; position: absolute; inset: 0; border-radius: inherit; } .px-dy-other:hover { background: #c5d6ff; } .px-dy-other :is(.px-dy-clock, .px-dy-tb) { color: var(--dy-press); }
-.px-dy-other .px-dy-name:focus-visible { outline: none; } .px-dy-other .px-dy-name:focus-visible::after { border-radius: 12px; outline: 2px solid var(--px-blue); outline-offset: 1px; }
+.px-dy-other .px-dy-name { grid-column: 1 / -1; margin-right: 7px; } .px-dy-other .px-dy-name::after { content: ''; position: absolute; inset: 0; border-radius: 12px; } .px-dy-other:hover { background: #c5d6ff; } .px-dy-other :is(.px-dy-clock, .px-dy-tb) { color: var(--dy-press); }
+.px-dy-other .px-dy-name:focus-visible { outline: none; } .px-dy-other .px-dy-name:focus-visible::after { outline: 2px solid var(--px-blue); outline-offset: 1px; }
 .px-dy-other .px-dy-tb { position: relative; z-index: 1; } .px-dy-other .px-dy-tb:hover { background: rgba(26, 69, 184, .14); color: var(--dy-press); }
 .px-dy-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 550; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; } .px-dy-name:hover { color: var(--dy-press); }
 
