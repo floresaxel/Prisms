@@ -197,6 +197,28 @@ test('a free stretch, filled, lists what fits in it; a time that went by is give
   await expect(page.getByTestId('day-stop-line')).toHaveText(`Stop ${until}`);
 });
 
+test('a reload never shows the day at the hours of another timezone', async ({ page }) => {
+  await register(page, 'reload');
+  await seed(page, { a: ['Order samples', 30, 0] }, () => [cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', anchor_type: 'both', starts_at: inMin(60), ends_at: inMin(90) })]);
+  const call = stop(page, 'Call with Lena').locator('.px-dy-st-t b');
+  await expect(call).toBeVisible({ timeout: 30_000 });
+  await synced(page);
+  const at = await call.textContent();
+  // every time the itinerary shows from the first paint on, however briefly
+  await page.addInitScript(() => {
+    const seen = new Set<string>();
+    (window as unknown as { seen: Set<string> }).seen = seen;
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll('[data-testid="day-itinerary"] .px-dy-st .px-dy-st-t b')) seen.add(el.textContent ?? '');
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  for (let i = 0; i < 3; i += 1) {
+    await page.reload();
+    await expect(call).toHaveText(at!, { timeout: 30_000 });
+    expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual([at]);
+  }
+});
+
 test('the hours: a task is carried onto them, moved, made longer, and taken off; a locked one stays', async ({ page }) => {
   await register(page, 'hours');
   const ids = await seed(page, { a: ['Order samples', 30, 0], b: ['Write the chapter', 90, 0] }, () => [cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', anchor_type: 'both', starts_at: inMin(60), ends_at: inMin(90) })]);
