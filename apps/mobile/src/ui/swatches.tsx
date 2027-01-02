@@ -13,7 +13,7 @@ export function Swatches({ value, onPick, taken, auto, testID }: { value: Vision
   return (
     <View style={s.wrap} accessibilityRole="radiogroup">
       {auto !== undefined && (
-        <Touch onPress={() => (haptic.tick(), onPick(null))} style={s.hit} accessibilityRole="radio" accessibilityState={{ selected: value === null }} accessibilityLabel="Its usual colour" testID={`${testID}-auto`}>
+        <Touch onPress={() => (haptic.tick(), onPick(null))} style={s.hit} accessibilityRole="radio" accessibilityState={{ selected: value === null }} accessibilityLabel="Its usual color" testID={`${testID}-auto`}>
           <View style={[s.dot, { backgroundColor: auto }, value === null && { borderColor: C.surface, boxShadow: `0px 0px 0px 2.5px ${auto}` }]}>
             <Txt v="smallMedium" color="#fff">
               A

@@ -270,7 +270,7 @@ export function Roadmap({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: 
         <div className="px-rm-empty" data-testid="roadmap-empty">
           <p>
             {visions.length === 0
-              ? tr('A roadmap belongs to a vision, and there is no vision yet. Start one in Plan › Vision — every roadmap under it carries its colour.')
+              ? tr('A roadmap belongs to a vision, and there is no vision yet. Start one in Plan › Vision — every roadmap under it carries its color.')
               : tr('No roadmaps yet. Create a named roadmap, or start adding projects directly under a vision — roadmaps are optional.')}
           </p>
           {visions.length === 0 ? (

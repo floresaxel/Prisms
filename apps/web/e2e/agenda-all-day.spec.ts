@@ -207,6 +207,7 @@ test('agenda: an all-day item runs over several days, as one bar across them', a
     const card = page.getByTestId('timeblock-create-card');
     await card.getByTestId('tb-toggle-task').click();
     await page.getByTestId('slot-draft-title').fill('Sanse');
+    await card.getByTestId('tb-color-open').click();
     await card.getByTestId('tb-color-teal').click();
     await pickUntil(card, week[3]!);
     expect(await cols()).toEqual([1, 2, 3]);
@@ -244,6 +245,8 @@ test('agenda: an all-day item runs over several days, as one bar across them', a
     // 5. its card shortens it, and what synced back says the same after a reload
     await page.locator('.px-cal-days--head .px-cal-allday-item', { hasText: 'Sanse' }).first().click({ position: { x: 20, y: 6 } });
     const placed = page.getByTestId('timeblock-card');
+    await expect(placed.getByTestId('tb-color-open')).toContainText('Teal');
+    await placed.getByTestId('tb-color-open').click();
     await expect(placed.getByTestId('tb-color-teal')).toHaveAttribute('aria-checked', 'true');
     await placed.getByTestId('tb-color-rose').click();
     await pickUntil(placed, week[1]!);

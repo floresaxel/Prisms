@@ -127,7 +127,7 @@ export function ColorField({
   testPrefix: string;
 }) {
   return (
-    <div className="px-swatches" role="radiogroup" aria-label={tr('vision colour')}>
+    <div className="px-swatches" role="radiogroup" aria-label={tr('vision color')}>
       {VISION_PALETTE.map((c) => {
         const used = taken.has(c.id) && c.id !== value;
         return (

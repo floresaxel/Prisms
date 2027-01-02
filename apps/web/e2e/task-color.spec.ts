@@ -55,12 +55,12 @@ test('a colour picked in the task details shows in To schedule and on the calend
 
   // ── the task still to schedule: its row opens the details, the circle the palette ──
   await page.getByTestId(row).click();
-  await expect(circle).toHaveAttribute('aria-label', 'Colour: Auto');
+  await expect(circle).toHaveAttribute('aria-label', 'Color: Auto');
   await circle.click();
   await expect(page.getByTestId('td-color-pop').getByRole('radio')).toHaveCount(21);
   await page.getByTestId('td-color-rose').click();
   await expect(page.getByTestId('td-color-pop')).toHaveCount(0);
-  await expect(circle).toHaveAttribute('aria-label', 'Colour: Rose');
+  await expect(circle).toHaveAttribute('aria-label', 'Color: Rose');
   await close();
   await expect.poll(() => colourOf(row)).toBe(ROSE);
   await expect(page.locator('.px-ag-dock-dots i').first()).toHaveAttribute('style', new RegExp(ROSE));
@@ -83,7 +83,7 @@ test('a colour picked in the task details shows in To schedule and on the calend
   await circle.click();
   await expect(page.getByTestId('td-color-rose')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('td-color-auto').click();
-  await expect(circle).toHaveAttribute('aria-label', 'Colour: Auto');
+  await expect(circle).toHaveAttribute('aria-label', 'Color: Auto');
   await close();
   await expect.poll(() => colourOf(row)).toBe(before);
 });

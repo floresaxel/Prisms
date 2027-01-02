@@ -170,7 +170,7 @@ export function NewVisionDialog({
         editingId
           ? personal
             ? 'What it means and how long it runs.'
-            : 'What it means, how long it runs and the colour everything under it wears.'
+            : 'What it means, how long it runs and the color everything under it wears.'
           : tr('A vision is the root everything else hangs from. Say what it means and roughly how long it runs — no dates, just the scale.')
       }
       onClose={onClose}
@@ -241,7 +241,7 @@ export function NewVisionDialog({
       {!personal && (
         <div className="px-vd-field">
           <span className="px-vd-lbl">
-            Colour · <span className="px-swatch-name" data-testid="vision-dialog-color">{colorLabel(color)}</span>
+            Color · <span className="px-swatch-name" data-testid="vision-dialog-color">{colorLabel(color)}</span>
           </span>
           <ColorField
             value={color}
@@ -255,7 +255,7 @@ export function NewVisionDialog({
           <p className="px-vd-hint">
             {editingId
               ? 'Everything under this vision re-tints when you save. Struck-through swatches belong to another vision.'
-              : tr('Every vision gets its own colour, and all of its roadmaps carry it. Struck-through swatches are taken.')}
+              : tr('Every vision gets its own color, and all of its roadmaps carry it. Struck-through swatches are taken.')}
           </p>
         </div>
       )}

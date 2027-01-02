@@ -991,7 +991,7 @@ describe('closing', () => {
     openCard();
 
     const circle = screen.getByTestId('td-color');
-    expect(circle.getAttribute('aria-label')).toBe('Colour: Auto');
+    expect(circle.getAttribute('aria-label')).toBe('Color: Auto');
     expect(screen.queryByTestId('td-color-pop')).toBeNull();
     fireEvent.click(circle);
     expect(screen.getByTestId('td-color-auto').getAttribute('aria-checked')).toBe('true');
@@ -1007,7 +1007,7 @@ describe('closing', () => {
     openCard();
 
     const circle = screen.getByTestId('td-color');
-    expect(circle.getAttribute('aria-label')).toBe('Colour: Rose');
+    expect(circle.getAttribute('aria-label')).toBe('Color: Rose');
     fireEvent.click(circle);
     const rose = screen.getByTestId('td-color-rose');
     expect(rose.getAttribute('aria-checked')).toBe('true');

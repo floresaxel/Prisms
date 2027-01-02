@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { createPortal } from 'react-dom';
 
 import { addDays, allDayLength, daysBetween, type Instant } from '@prisms/core';
-import { Ic, type AgendaBlock, type AgendaTask, type PrismsCommands, type VisionColor } from '@prisms/ui';
+import { Ic, type AgendaBlock, type AgendaTask, type IconName, type PrismsCommands, type VisionColor } from '@prisms/ui';
 
 import { fmtDuration } from '../agenda-days';
 import { breakTakenText } from '../break';
@@ -53,6 +53,95 @@ function QuickDurations({ duration, fit, onPick }: { duration: number; fit: numb
         </button>
       )}
     </div>
+  );
+}
+
+/** What "Blocks" does, in full: its label is short so the four options share one line. */
+const BLOCKS_TITLE = 'Blocks other items: nothing else is scheduled over it';
+
+/** One of the card's options: an icon and a word, tinted while it is on. */
+function Option({
+  icon,
+  label,
+  title,
+  on,
+  lit = on,
+  disabled,
+  testId,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  title?: string;
+  on: boolean;
+  /** Tinted, when that is not the same as on (its picker is open). */
+  lit?: boolean;
+  disabled?: boolean;
+  testId: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`px-tb-toggle${lit ? ' px-tb-toggle--on' : ''}`} data-testid={testId} aria-pressed={on} disabled={disabled} title={title} onClick={onClick}>
+      <Ic name={icon} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** Start and end on one line, with how long that is. */
+function TimeRange({
+  startMin,
+  endMin,
+  disabled,
+  onStart,
+  onEnd,
+}: {
+  startMin: number;
+  endMin: number;
+  disabled?: boolean;
+  onStart: (minutes: number) => void;
+  /** Only an end after the start is passed on. */
+  onEnd: (minutes: number) => void;
+}) {
+  return (
+    <div className="px-tb-times">
+      <input
+        type="time"
+        className="px-num"
+        aria-label="Start"
+        data-testid="tb-start"
+        disabled={disabled}
+        value={minsToTimeInput(startMin)}
+        onChange={(e) => {
+          const next = parseTimeInput(e.target.value);
+          if (next !== null) onStart(next);
+        }}
+      />
+      <span aria-hidden="true">–</span>
+      <input
+        type="time"
+        className="px-num"
+        aria-label="End"
+        data-testid="tb-end"
+        disabled={disabled}
+        value={minsToTimeInput(endMin)}
+        onChange={(e) => {
+          const next = parseTimeInput(e.target.value);
+          if (next !== null && next > startMin) onEnd(next);
+        }}
+      />
+      <em data-testid="tb-length">{fmtDuration(endMin - startMin)}</em>
+    </div>
+  );
+}
+
+/** The note: one quiet line that grows with what is written in it. */
+function NoteField({ value, onChange, onBlur }: { value: string; onChange: (note: string) => void; onBlur?: () => void }) {
+  return (
+    <label className="px-tb-row px-tb-row--note">
+      <Ic name="note" />
+      <textarea className="px-tb-note" data-testid="tb-note" aria-label="Note" rows={1} placeholder="Add a note" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />
+    </label>
   );
 }
 
@@ -462,107 +551,33 @@ export function TimeblockCreateCard({
       )}
 
       <div className="px-tb-toggles">
-        {!focus && (
-        <button
-          type="button"
-          className={`px-tb-toggle${fields.isTask ? ' px-tb-toggle--on' : ''}`}
-          data-testid="tb-toggle-task"
-          aria-pressed={fields.isTask}
-          onClick={handleToggleTask}
-        >
-          <Ic name="tasklist" />
-          <span>{tr('Task')}</span>
-        </button>
-        )}
-        <button
-          type="button"
-          className={`px-tb-toggle${fields.blocksOthers ? ' px-tb-toggle--on px-tb-toggle--block' : ''}`}
-          data-testid="tb-toggle-blocks"
-          aria-pressed={fields.blocksOthers}
-          onClick={() => onChangeFields({ blocksOthers: !fields.blocksOthers })}
-        >
-          <Ic name="alert" />
-          <span>Blocks other items</span>
-        </button>
-        <button
-          type="button"
-          className={`px-tb-toggle${fields.anchored ? ' px-tb-toggle--on' : ''}`}
-          data-testid="tb-toggle-anchor"
-          aria-pressed={fields.anchored}
-          onClick={() => onChangeFields({ anchored: !fields.anchored })}
-          title="Lock time so this timeblock stays put"
-        >
-          <Ic name="lock" />
-          <span>Lock</span>
-        </button>
-        <button
-          type="button"
-          className={`px-tb-toggle${fields.allDay ? ' px-tb-toggle--on' : ''}`}
-          data-testid="tb-toggle-allday"
-          aria-pressed={fields.allDay}
-          onClick={() => onChangeFields({ allDay: !fields.allDay })}
-          title="Schedule it for the whole day"
-        >
-          <Ic name="cal" />
-          <span>All day</span>
-        </button>
+        {!focus && <Option icon="tasklist" label={tr('Task')} on={fields.isTask} testId="tb-toggle-task" onClick={handleToggleTask} />}
+        <Option icon="cal" label="All day" title="Schedule it for the whole day" on={fields.allDay} testId="tb-toggle-allday" onClick={() => onChangeFields({ allDay: !fields.allDay })} />
+        <Option icon="lock" label="Lock" title="Lock time so this timeblock stays put" on={fields.anchored} testId="tb-toggle-anchor" onClick={() => onChangeFields({ anchored: !fields.anchored })} />
+        <Option icon="ban" label="Blocks" title={BLOCKS_TITLE} on={fields.blocksOthers} testId="tb-toggle-blocks" onClick={() => onChangeFields({ blocksOthers: !fields.blocksOthers })} />
       </div>
       {summary !== null && <div className="px-tb-hint">{summary}</div>}
-
-      {/* (focus time wears its own colour until its card gives it another) */}
-      {!fields.isTask && !focus && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
 
       {fields.allDay ? (
         <AllDaySpan date={date} days={fields.allDayDays} todayDate={todayDate} onDays={(allDayDays) => onChangeFields({ allDayDays })} />
       ) : (
       <>
-      <div className="px-tb-times">
-        <label className="px-tb-time-field">
-          <span className="px-tb-lbl">Start</span>
-          <input
-            type="time"
-            className="px-input px-num"
-            data-testid="tb-start"
-            value={minsToTimeInput(startMinOfDay)}
-            onChange={(e) => {
-              const nextStart = parseTimeInput(e.target.value);
-              if (nextStart === null) return;
-              const nextEnd = Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration));
-              onChangeTimes(nextStart, nextEnd);
-            }}
-          />
-        </label>
-        <label className="px-tb-time-field">
-          <span className="px-tb-lbl">End</span>
-          <input
-            type="time"
-            className="px-input px-num"
-            data-testid="tb-end"
-            value={minsToTimeInput(endMinOfDay)}
-            onChange={(e) => {
-              const nextEnd = parseTimeInput(e.target.value);
-              if (nextEnd === null || nextEnd <= startMinOfDay) return;
-              onChangeTimes(startMinOfDay, nextEnd);
-            }}
-          />
-        </label>
-      </div>
+      <TimeRange
+        startMin={startMinOfDay}
+        endMin={endMinOfDay}
+        onStart={(nextStart) => onChangeTimes(nextStart, Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration)))}
+        onEnd={(nextEnd) => onChangeTimes(startMinOfDay, nextEnd)}
+      />
 
       <QuickDurations duration={duration} fit={focus && fitLength(allTasks, focus)} onPick={(m) => onChangeTimes(startMinOfDay, Math.min(24 * 60 - 1, startMinOfDay + m))} />
       </>
       )}
 
-      <label className="px-tb-field">
-        <span className="px-tb-lbl">Note</span>
-        <textarea
-          className="px-input px-tb-note"
-          data-testid="tb-note"
-          rows={2}
-          placeholder="Optional note or details"
-          value={fields.note}
-          onChange={(e) => onChangeFields({ note: e.target.value })}
-        />
-      </label>
+      <div className="px-tb-extras">
+        <NoteField value={fields.note} onChange={(note) => onChangeFields({ note })} />
+        {/* (focus time wears its own colour until its card gives it another) */}
+        {!fields.isTask && !focus && <AgendaEventColor picked={fields.color} onPick={(color) => onChangeFields({ color })} />}
+      </div>
 
       <div className="px-tb-actions">
         <button
@@ -773,13 +788,37 @@ export function TimeblockEditCard({
 
       {pool}
 
+      {block.allDay ? (
+        <>
+          <AllDaySpan key={block.id} date={date} days={days} todayDate={todayDate} disabled={timesFixed} onDays={(n) => applyDays(date, n)} />
+          {block.anchored && <div className="px-tb-hint">Locked: unlock it to change its days.</div>}
+        </>
+      ) : (
+      <>
+      <TimeRange
+        startMin={startMin}
+        endMin={endMin}
+        disabled={timesFixed}
+        onStart={(nextStart) => applyTimes(nextStart, Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration)))}
+        onEnd={(nextEnd) => applyTimes(startMin, nextEnd)}
+      />
+
+      {isBreak ? null : block.anchored ? (
+        <div className="px-tb-hint">Locked: unlock it to change its time.</div>
+      ) : (
+        <QuickDurations duration={duration} fit={focus && fitLength(allTasks, focus.map((t) => t.id))} onPick={(m) => applyTimes(startMin, Math.min(24 * 60 - 1, startMin + m))} />
+      )}
+      </>
+      )}
+
       <div className="px-tb-toggles">
         {!isBreak && !focus && (
-          <button
-            type="button"
-            className={`px-tb-toggle${isTask || pickingTask ? ' px-tb-toggle--on' : ''}`}
-            data-testid="tb-toggle-task"
-            aria-pressed={isTask}
+          <Option
+            icon="tasklist"
+            label={tr('Task')}
+            on={isTask}
+            lit={isTask || pickingTask}
+            testId="tb-toggle-task"
             onClick={() => {
               if (isTask) {
                 void commands.updateBlock({
@@ -792,46 +831,35 @@ export function TimeblockEditCard({
                 setPickingTask((v) => !v);
               }
             }}
-          >
-            <Ic name="tasklist" />
-            <span>{tr('Task')}</span>
-          </button>
+          />
         )}
-        <button
-          type="button"
-          className={`px-tb-toggle${block.blocksOthers ? ' px-tb-toggle--on px-tb-toggle--block' : ''}`}
-          data-testid="tb-toggle-blocks"
-          aria-pressed={block.blocksOthers}
-          onClick={() => void commands.updateBlock({ id: block.id, blocksOthers: !block.blocksOthers })}
-        >
-          <Ic name="alert" />
-          <span>Blocks other items</span>
-        </button>
-        <button
-          type="button"
-          className={`px-tb-toggle${block.anchored ? ' px-tb-toggle--on' : ''}`}
-          data-testid="tb-toggle-anchor"
-          aria-pressed={block.anchored}
-          onClick={() => void commands.setBlockAnchor(block.id, block.anchored ? 'none' : 'both')}
-          title={block.anchored ? 'Unlock timeblock' : 'Lock timeblock in place'}
-        >
-          <Ic name="lock" />
-          <span>{block.anchored ? 'Locked' : 'Lock'}</span>
-        </button>
         {!isBreak && (
-          <button
-            type="button"
-            className={`px-tb-toggle${block.allDay ? ' px-tb-toggle--on' : ''}`}
-            data-testid="tb-toggle-allday"
-            aria-pressed={block.allDay}
-            disabled={block.anchored}
-            onClick={toggleAllDay}
+          <Option
+            icon="cal"
+            label="All day"
             title={block.allDay ? 'Give it a time instead' : 'Schedule it for the whole day'}
-          >
-            <Ic name="cal" />
-            <span>All day</span>
-          </button>
+            on={block.allDay}
+            disabled={block.anchored}
+            testId="tb-toggle-allday"
+            onClick={toggleAllDay}
+          />
         )}
+        <Option
+          icon="lock"
+          label="Lock"
+          title={block.anchored ? 'Unlock timeblock' : 'Lock timeblock in place'}
+          on={block.anchored}
+          testId="tb-toggle-anchor"
+          onClick={() => void commands.setBlockAnchor(block.id, block.anchored ? 'none' : 'both')}
+        />
+        <Option
+          icon="ban"
+          label="Blocks"
+          title={BLOCKS_TITLE}
+          on={block.blocksOthers}
+          testId="tb-toggle-blocks"
+          onClick={() => void commands.updateBlock({ id: block.id, blocksOthers: !block.blocksOthers })}
+        />
       </div>
 
       {pickingTask && !isTask && (
@@ -858,69 +886,10 @@ export function TimeblockEditCard({
         </label>
       )}
 
-      {block.allDay ? (
-        <>
-          <AllDaySpan key={block.id} date={date} days={days} todayDate={todayDate} disabled={timesFixed} onDays={(n) => applyDays(date, n)} />
-          {block.anchored && <div className="px-tb-hint">Its days are locked. Unlock above to change them.</div>}
-        </>
-      ) : (
-      <>
-      <div className="px-tb-times">
-        <label className="px-tb-time-field">
-          <span className="px-tb-lbl">Start</span>
-          <input
-            type="time"
-            className="px-input px-num"
-            data-testid="tb-start"
-            disabled={timesFixed}
-            value={minsToTimeInput(startMin)}
-            onChange={(e) => {
-              const nextStart = parseTimeInput(e.target.value);
-              if (nextStart === null) return;
-              const nextEnd = Math.min(24 * 60 - 1, Math.max(nextStart + 15, nextStart + duration));
-              applyTimes(nextStart, nextEnd);
-            }}
-          />
-        </label>
-        <label className="px-tb-time-field">
-          <span className="px-tb-lbl">End</span>
-          <input
-            type="time"
-            className="px-input px-num"
-            data-testid="tb-end"
-            disabled={timesFixed}
-            value={minsToTimeInput(endMin)}
-            onChange={(e) => {
-              const nextEnd = parseTimeInput(e.target.value);
-              if (nextEnd === null || nextEnd <= startMin) return;
-              applyTimes(startMin, nextEnd);
-            }}
-          />
-        </label>
+      <div className="px-tb-extras">
+        <NoteField value={noteDraft} onChange={setNoteDraft} onBlur={commitNote} />
+        {children}
       </div>
-
-      {isBreak ? null : block.anchored ? (
-        <div className="px-tb-hint">Time is locked. Unlock above to change start or end time.</div>
-      ) : (
-        <QuickDurations duration={duration} fit={focus && fitLength(allTasks, focus.map((t) => t.id))} onPick={(m) => applyTimes(startMin, Math.min(24 * 60 - 1, startMin + m))} />
-      )}
-      </>
-      )}
-
-      <label className="px-tb-field">
-        <span className="px-tb-lbl">Note</span>
-        <textarea
-          className="px-input px-tb-note"
-          data-testid="tb-note"
-          rows={2}
-          placeholder="Add a note or reason…"
-          value={noteDraft}
-          onChange={(e) => setNoteDraft(e.target.value)}
-          onBlur={commitNote}
-        />
-      </label>
-
-      {children}
 
       {block.status === 'suggested' && (
         <div className="px-tb-actions">
