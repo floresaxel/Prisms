@@ -80,7 +80,7 @@ computer's address there in *Settings → Your computer*.
 | **Tasks** | By project, status and date, the closed ones, and search as its own mode |
 | **Today** | My Day (now, habits, what is due) and the Agenda: tap an hour to plan it, give up to five tasks one session of focus time, drag and stretch what is there |
 | **Habits** | Check-offs, time goals and skills, streaks, the consistency map |
-| **Journal** | A note a day with what the day held, tags, lock |
+| **Journal** | A note a day with what the day held, and one a week, month and quarter with what was done in it; tags, lock |
 
 The round **+** captures from anywhere and reads what you type (`Call the plumber
 tomorrow 2pm 30m #kitchen`). A running timer sits above the tabs and outside the

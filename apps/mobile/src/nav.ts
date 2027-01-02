@@ -4,11 +4,12 @@
  * `go` rather than a hook.
  */
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { createNavigationContainerRef, type NavigatorScreenParams } from '@react-navigation/native';
+import { createNavigationContainerRef, StackActions, type NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { screenMoves } from './ui/moving';
 import { closeSheets } from './ui/overlay';
+import type { NoteScale } from './journal/scale';
 
 export type TabName = 'Plan' | 'Tasks' | 'Today' | 'Habits' | 'Journal';
 
@@ -24,7 +25,8 @@ export type Routes = {
   vision: { id: string };
   project: { id: string };
   habit: { id: string };
-  day: { date: string };
+  /** The note of a day, or with `scale` of the week, month or quarter it is in. */
+  day: { date: string; scale?: NoteScale };
   review: undefined;
   analytics: undefined;
   automations: undefined;
@@ -45,6 +47,14 @@ export function go<K extends Pushed>(name: K, ...params: Routes[K] extends undef
   screenMoves();
   // the types of `navigate` can't follow a generic key
   (nav.navigate as (n: string, p?: unknown) => void)(name, params[0]);
+}
+
+/** The same, also over a page of its own kind: Back then leads to the one it was opened from. */
+export function push<K extends Pushed>(name: K, params: Routes[K]): void {
+  closeSheets();
+  if (!nav.isReady()) return;
+  screenMoves();
+  nav.dispatch(StackActions.push(name, params));
 }
 
 export function goTab(tab: TabName, page?: string): void {

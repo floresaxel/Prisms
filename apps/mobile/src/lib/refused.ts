@@ -27,7 +27,7 @@ const WHAT: readonly (readonly [RegExp, string])[] = [
   [/^block\./, 'A change to the agenda'],
   [/^edge\./, 'A link between two things'],
   [/^habit\./, 'A change to a habit'],
-  [/^journal\./, 'A change to a note'],
+  [/^(journal|period_note)\./, 'A change to a note'],
   [/^(settings|timezone)\./, 'A change to your settings'],
   [/^(rule|blocker)\./, 'A change to an automation'],
   [/^node\.check_off/, 'Finishing a task'],

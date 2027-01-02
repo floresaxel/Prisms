@@ -1,12 +1,27 @@
 /**
- * The note of one day: a title, tags, the words, and under them what the day
- * really held. It saves as you go; an empty note is never kept.
+ * A note: a title, tags, the words, and under them what was recorded for the same
+ * dates. A day's has what the day really held; a week's, a month's and a quarter's
+ * what was finished in it. It saves as you go; an empty note is never kept.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 
-import { composeDayMarkdown, isDayLogEmpty, MAX_JOURNAL_TAG_LENGTH, MAX_JOURNAL_TAGS, normalizeJournalTag, normalizeJournalTags, type IsoDate } from '@prisms/core';
-import { isJournalContentEmpty, newId, useDayLog, useFactContext, useJournalDay, useJournalMonths } from '@prisms/ui';
+import {
+  composeDayMarkdown,
+  composePeriodMarkdown,
+  computePeriodLog,
+  isDayLogEmpty,
+  MAX_JOURNAL_TAG_LENGTH,
+  MAX_JOURNAL_TAGS,
+  normalizeJournalTag,
+  normalizeJournalTags,
+  type IsoDate,
+  type JournalEntry,
+  type NotePeriod,
+} from '@prisms/core';
+import { isJournalContentEmpty, newId, useDayLog, useDayLogsByDate, useFactContext, useJournalDay, useJournalMonths, usePeriodNote, usePeriodNotes } from '@prisms/ui';
+import { periodCaption, periodGroupLabel, weekFirstDay } from '@prisms/ui/model/journal-periods';
+import { useWeekFormatPref } from '@prisms/ui/model/week-format';
 
 import { useCmd } from '../lib/app';
 import { attempt, useTaskFacts } from '../tasks/parts';
@@ -19,24 +34,108 @@ import { NoteField } from '../ui/note';
 import { openSheet, Sheet, SheetHead, SheetScroll, showToast, useSheet, type SheetHandle } from '../ui/overlay';
 import { askFirst, openChoice } from '../ui/pickers';
 import { Input } from '../ui/text';
-import { DayLog } from './day-log';
+import { DayLog, PeriodLog } from './day-log';
+import { noteStart, type NoteScale } from './scale';
 
-export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?: boolean }) {
+/** The note of a day, or of the week, month or quarter that day is in. */
+export function NoteOf({ scale, date, autoFocus }: { scale: NoteScale; date: IsoDate; autoFocus?: boolean }) {
+  const start = noteStart(scale, date, useWeekFormatPref());
+  return scale === 'day' ? <DayNote key={start} date={start} autoFocus={autoFocus} /> : <PeriodNote key={`${scale}:${start}`} period={scale} start={start} />;
+}
+
+function DayNote({ date, autoFocus }: { date: IsoDate; autoFocus?: boolean }) {
   const commands = useCmd();
   const { today } = useTaskFacts();
   const { timezone } = useFactContext();
   const { entry, isLoading } = useJournalDay(date);
   const log = useDayLog(date);
-  /** The id a day's first words were stored under, until the row itself is back: one note, not one per keystroke. */
+  return (
+    <Note
+      id={date}
+      near={date}
+      entry={entry}
+      isLoading={isLoading}
+      active={!isDayLogEmpty(log)}
+      ask={date === today ? 'How is today going?' : null}
+      name={date}
+      held="What the day held stays."
+      autoFocus={autoFocus}
+      write={(id, content) => commands.writeJournal({ existingId: id, entryDate: date, content })}
+      setTitle={(id, title) => commands.setJournalTitle(id, title)}
+      setTags={(id, tags) => commands.setJournalTags(id, tags)}
+      setLocked={(id, locked) => commands.setJournalLocked(id, locked)}
+      remove={(id) => commands.deleteJournal(id)}
+      share={(text) => composeDayMarkdown(text, log, { timezone })}
+    >
+      <DayLog date={date} />
+    </Note>
+  );
+}
+
+function PeriodNote({ period, start }: { period: NotePeriod; start: IsoDate }) {
+  const commands = useCmd();
+  const { today } = useTaskFacts();
+  const { timezone } = useFactContext();
+  const { entry, isLoading } = usePeriodNote(period, start);
+  const format = useWeekFormatPref();
+  const logs = useDayLogsByDate();
+  const log = useMemo(() => computePeriodLog(logs, period, start, weekFirstDay(format)), [logs, period, start, format]);
+  return (
+    <Note
+      id={`${period}:${start}`}
+      near={start}
+      entry={entry}
+      isLoading={isLoading}
+      active={log !== null}
+      ask={noteStart(period, today, format) === start ? `How is this ${period} going?` : null}
+      name={periodCaption(period, start, format, today)}
+      held="What was done stays."
+      write={(id, content) => commands.writePeriodNote({ existingId: id, period, startsOn: start, content })}
+      setTitle={(id, title) => commands.updatePeriodNote(id, { title })}
+      setTags={(id, tags) => commands.updatePeriodNote(id, { tags })}
+      setLocked={(id, locked) => commands.updatePeriodNote(id, { locked })}
+      remove={(id) => commands.deletePeriodNote(id)}
+      share={(text) => composePeriodMarkdown(text, log, (g) => periodGroupLabel(g, format), { timezone })}
+    >
+      <PeriodLog period={period} start={start} />
+    </Note>
+  );
+}
+
+interface NoteProps {
+  /** Names the note in this app: a day's date, 'week:2026-12-28'. */
+  id: string;
+  /** A day of it: tags used around then are offered. */
+  near: IsoDate;
+  entry: Pick<JournalEntry, 'id' | 'content' | 'title' | 'tags' | 'locked'> | null;
+  isLoading: boolean;
+  /** Something is recorded for it, so it is a note with no words too. */
+  active: boolean;
+  /** What its title asks, when it is about now: it can be titled before anything is written. */
+  ask: string | null;
+  /** What it is called when shared without a title. */
+  name: string;
+  /** What is left when it is deleted. */
+  held: string;
+  autoFocus?: boolean;
+  write: (id: string, content: string) => Promise<void>;
+  setTitle: (id: string, title: string) => Promise<void>;
+  setTags: (id: string, tags: string[]) => Promise<void>;
+  setLocked: (id: string, locked: boolean) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+  share: (text: string) => string;
+  children: ReactNode;
+}
+
+function Note({ id: noteId, near, entry, isLoading, active, ask, name, held, autoFocus = false, children, ...store }: NoteProps) {
+  /** The id a note's first words were stored under, until the row itself is back: one note, not one per keystroke. */
   const minted = useRef<string | null>(null);
   const text = entry?.content ?? '';
   const title = (entry?.title ?? '').trim();
   const tags = entry?.tags ?? [];
   const hasNote = entry !== null && !isJournalContentEmpty(text);
   const locked = hasNote && entry.locked;
-  // a day something happened on is a note even without words
-  const active = !isDayLogEmpty(log);
-  const titled = hasNote || active || title !== '' || date === today;
+  const titled = hasNote || active || title !== '' || ask !== null;
 
   const rowId = () => entry?.id ?? (minted.current ??= newId());
   const known = () => entry?.id ?? minted.current;
@@ -46,26 +145,26 @@ export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?
       const id = known();
       if (id === null) return;
       if (active || title !== '') {
-        void attempt(() => commands.writeJournal({ existingId: id, entryDate: date, content: '' }));
+        void attempt(() => store.write(id, ''));
       } else {
         minted.current = null;
-        void attempt(() => commands.deleteJournal(id));
+        void attempt(() => store.remove(id));
       }
       return;
     }
-    void attempt(() => commands.writeJournal({ existingId: rowId(), entryDate: date, content }));
+    void attempt(() => store.write(rowId(), content));
   };
   const rename = (next: string) => {
     const id = known();
     void attempt(async () => {
-      if (id === null) await commands.writeJournal({ existingId: rowId(), entryDate: date, content: text });
-      await commands.setJournalTitle(rowId(), next);
+      if (id === null) await store.write(rowId(), text);
+      await store.setTitle(rowId(), next);
     });
   };
   const setTags = (next: string[]) => {
     void attempt(async () => {
-      if (known() === null) await commands.writeJournal({ existingId: rowId(), entryDate: date, content: text });
-      await commands.setJournalTags(rowId(), next);
+      if (known() === null) await store.write(rowId(), text);
+      await store.setTags(rowId(), next);
     });
   };
   const more = () =>
@@ -78,18 +177,18 @@ export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?
         ...(entry !== null ? [{ value: 'delete' as const, label: 'Delete the note', icon: 'trash' as const, danger: true }] : []),
       ],
       onPick: (what) => {
-        if (what === 'lock' && entry) void attempt(() => commands.setJournalLocked(entry.id, !locked));
-        else if (what === 'untitle' && entry) void attempt(() => commands.setJournalTitle(entry.id, ''));
-        else if (what === 'share') void Share.share({ message: composeDayMarkdown(text, log, { timezone }), title: title || date }, { subject: title || date }).catch(() => undefined);
+        if (what === 'lock' && entry) void attempt(() => store.setLocked(entry.id, !locked));
+        else if (what === 'untitle' && entry) void attempt(() => store.setTitle(entry.id, ''));
+        else if (what === 'share') void Share.share({ message: store.share(text), title: title || name }, { subject: title || name }).catch(() => undefined);
         else if (what === 'delete' && entry) {
           askFirst({
             title: 'Delete this note?',
-            text: active ? 'Its words, title and tags go. What the day held stays.' : 'Its words, title and tags go.',
+            text: active ? `Its words, title and tags go. ${held}` : 'Its words, title and tags go.',
             yes: 'Delete',
             danger: true,
             onYes: () => {
               minted.current = null;
-              void attempt(() => commands.deleteJournal(entry.id)).then((ok) => ok && showToast({ text: 'Note deleted', icon: 'trash' }));
+              void attempt(() => store.remove(entry.id)).then((ok) => ok && showToast({ text: 'Note deleted', icon: 'trash' }));
             },
           });
         }
@@ -98,14 +197,14 @@ export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?
 
   if (isLoading && entry === null) return <Skeleton rows={3} />;
   return (
-    <View style={s.note} testID={`note-${date}`}>
+    <View style={s.note} testID={`note-${noteId}`}>
       <View style={s.head}>
         <View style={s.grow}>
           {titled ? (
-            <TitleField key={`${date}-title`} title={title} v="h1" label="The note's title" placeholder={date === today ? 'How is today going?' : 'Give it a title'} editable={!locked} onSave={rename} testID="note-title" />
+            <TitleField key={`${noteId}-title`} title={title} v="h1" label="The note's title" placeholder={ask ?? 'Give it a title'} editable={!locked} onSave={rename} testID="note-title" />
           ) : null}
         </View>
-        {locked && <IconBtn name="lock" label="Unlock the note" size={19} onPress={() => entry && void attempt(() => commands.setJournalLocked(entry.id, false))} testID="note-unlock" style={s.headBtn} />}
+        {locked && <IconBtn name="lock" label="Unlock the note" size={19} onPress={() => entry && void attempt(() => store.setLocked(entry.id, false))} testID="note-unlock" style={s.headBtn} />}
         <IconBtn name="dots" label="More" onPress={more} testID="note-more" style={s.headBtn} />
       </View>
       {(titled || tags.length > 0) && (
@@ -113,13 +212,13 @@ export function DayNote({ date, autoFocus = false }: { date: IsoDate; autoFocus?
           {tags.map((t) => (
             <Chip key={t} label={`#${t}`} onClear={locked ? undefined : () => setTags(tags.filter((x) => x !== t))} testID={`note-tag-${t}`} />
           ))}
-          {!locked && tags.length < MAX_JOURNAL_TAGS && <Chip label="Tag" icon="tag" onPress={() => openSheet((p) => <TagSheet {...p} tags={tags} date={date} onChange={setTags} />)} testID="note-tag-add" />}
+          {!locked && tags.length < MAX_JOURNAL_TAGS && <Chip label="Tag" icon="tag" onPress={() => openSheet((p) => <TagSheet {...p} tags={tags} date={near} onChange={setTags} />)} testID="note-tag-add" />}
         </View>
       )}
       <Card style={s.paper}>
-        <NoteField key={date} text={text} placeholder="Write anything. It saves as you go." editable={!locked} minHeight={150} autoFocus={autoFocus} onSave={write} testID="note-text" />
+        <NoteField key={noteId} text={text} placeholder="Write anything. It saves as you go." editable={!locked} minHeight={150} autoFocus={autoFocus} onSave={write} testID="note-text" />
       </Card>
-      <DayLog date={date} />
+      {children}
     </View>
   );
 }
@@ -149,11 +248,12 @@ function TagBody({ tags, date, onChange }: { tags: readonly string[]; date: IsoD
   const { close } = useSheet();
   const [text, setText] = useState('');
   const { entries } = useJournalMonths(useMemo(() => monthsBack(date.slice(0, 7), MONTHS_READ), [date]));
+  const { notes } = usePeriodNotes();
   const used = useMemo(() => {
     const n = new Map<string, number>();
-    for (const e of entries) for (const t of e.tags) n.set(t, (n.get(t) ?? 0) + 1);
+    for (const e of [...entries, ...notes]) for (const t of e.tags) n.set(t, (n.get(t) ?? 0) + 1);
     return [...n].sort((a, b) => b[1] - a[1]).map(([t]) => t);
-  }, [entries]);
+  }, [entries, notes]);
   const add = (raw: string) => {
     const more = raw.split(',').flatMap((x) => normalizeJournalTag(x) ?? []);
     if (more.length === 0) return;
