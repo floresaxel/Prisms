@@ -12,6 +12,7 @@ import {
   useBlockedTasks,
   useDoneToday,
   useFactContext,
+  useIsHydrated,
   useMyDayAvailable,
   useRunningTimers,
   useTaskLoggedMinutes,
@@ -41,6 +42,7 @@ import { tr } from '../terms';
 import { projectVisionHex } from './ProjectDot';
 
 const NO_SPANS: DaySpan[] = [];
+const NONE: never[] = [];
 const NO_STEPS: ReadonlyMap<string, TaskStep[]> = new Map();
 
 // ── the hour you stop at ──
@@ -84,6 +86,8 @@ function useStop(date: IsoDate, usual: number): [number, (minute: number) => voi
 
 export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
   const facts = useFactContext();
+  // until the settings are read the timezone is only the default one: what has a time waits for its own
+  const hydrated = useIsHydrated();
   const { tree, edgeIndex, timezone, dayResetHour } = facts;
   const date = facts.today(now);
   const clock = useMemo(() => dayClock(date, timezone, dayResetHour), [date, timezone, dayResetHour]);
@@ -164,11 +168,12 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
 
   const hexOf = useCallback((t: { task: Node; projectId: string | null }) => agendaHexOf(t.task) ?? (t.projectId ? projectVisionHex(tree, t.projectId) : null), [tree]);
   const stops = useMemo(
-    () => stopsOf({ all, blocks, events: blocks.taken, running: runningIds, hexOf, hexOfBlock: blockHexOf }),
-    [all, blocks, runningIds, hexOf],
+    () => (hydrated ? stopsOf({ all, blocks, events: blocks.taken, running: runningIds, hexOf, hexOfBlock: blockHexOf }) : NONE),
+    [hydrated, all, blocks, runningIds, hexOf],
   );
   /** What is happening: each timer's task to when its time is up, or the break. */
   const runs = useMemo(() => {
+    if (!hydrated) return NONE;
     if (activeBreak) return [{ id: activeBreak.id, task: null, from: clock.of(activeBreak.startedAt), to: Math.max(at + 1, clock.of(breakEndsAt(activeBreak))) }];
     return timers.flatMap((timer) => {
       const task = running.find((t) => t.id === timer.entry.task_id);
@@ -176,7 +181,7 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
       // (one that is not in the day's lists, a habit's say, is running all the same)
       return [{ id: timer.entry.id, task: task ?? null, from, to: task ? runSpan(task, from, at).to : at + 3 }];
     });
-  }, [activeBreak, timers, running, clock, at]);
+  }, [hydrated, activeBreak, timers, running, clock, at]);
   const ahead = useMemo(() => aheadOf(stops, at), [stops, at]);
   const missed = useMemo(() => missedOf(stops, at), [stops, at]);
   /** The time there is no more of: what runs, and what is still to come. */
@@ -184,7 +189,7 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
 
   /** This day's finished sessions, and its breaks, for the hours gone by. */
   const sessions = useMemo(
-    () => [
+    () => (!hydrated ? NONE : [
       ...agenda.entries
         .filter((e) => facts.today(asEpochMillis(e.startsAt)) === date)
         .map((e) => {
@@ -192,8 +197,8 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
           return { id: e.id, taskId: e.taskId as string | null, title: e.title, from: clock.of(e.startsAt), to: clock.of(e.endsAt), hex: (task && hexOf({ task, projectId: projectAbove(task, tree.byId)?.id ?? null })) ?? SLATE };
         }),
       ...blocks.taken.filter((b) => b.rest && b.to <= at).map((b) => ({ id: b.id, taskId: null, title: b.title, from: b.from, to: b.to, hex: null })),
-    ],
-    [agenda.entries, blocks.taken, at, facts, date, clock, tree, hexOf],
+    ]),
+    [hydrated, agenda.entries, blocks.taken, at, facts, date, clock, tree, hexOf],
   );
 
   return {
