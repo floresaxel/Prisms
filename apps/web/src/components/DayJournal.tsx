@@ -11,14 +11,15 @@
  *
  * Rendering is SANITIZED (D2): raw HTML in the markdown is NEVER rendered
  * (react-markdown default — we deliberately do NOT add rehype-raw), link hrefs are
- * allowlisted to http/https/mailto (anything else, e.g. `javascript:`, is dropped),
+ * allowlisted to http/https/mailto (anything else, e.g. `javascript:`, is dropped; a
+ * `prisms://task/…` link is a button that opens the task, never an address),
  * and task-list checkboxes render disabled. Saves debounce (SAVE_DEBOUNCE_MS) + flush on blur
  * (and on unmount) via `journal.write`; an explicit Delete soft-deletes; empty
  * saves are allowed.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { addDays, asEpochMillis, bucketDate, composeDayMarkdown, isDayLogEmpty, type JournalEntry, type NotePeriod } from '@prisms/core';
@@ -36,12 +37,17 @@ import {
 
 import { sheetDate } from '../journal-dates';
 import { readJournalLocked, writeJournalLocked } from '../journal-lock-cache';
+import type { NoteDates } from '../journal-tasks';
 import { formatNoteDate, UNTITLED_NOTE, useNoteDateFormatPref } from '../note-date-format';
+import { taskIdOfLink, taskIdsIn } from '../task-links';
+import { tr } from '../terms';
 
 import { DayLogSection } from './DayLogSection';
 import { JournalDayLog } from './JournalDayLog';
+import { useNoteTasks, type NoteTaskCommands } from './note-tasks';
 import { NoteTags } from './NoteTags';
 import { RichJournalEditor } from './RichJournalEditor';
+import { useOptionalTaskDetail } from './TaskDetail';
 
 /**
  * How long after the last keystroke a note is written. Deliberately short: the
@@ -72,16 +78,32 @@ const LOCK_HINT_MS = 600;
 
 /** Allow only these link schemes; everything else (javascript:, data:, …) is dropped. */
 const SAFE_URL = /^(https?:|mailto:)/i;
-const urlTransform = (url: string): string => (SAFE_URL.test(url) ? url : '');
+const urlTransform = (url: string): string => (SAFE_URL.test(url) || taskIdOfLink(url) !== null ? url : '');
 
 /**
  * Sanitized markdown renderer (D2). No raw-HTML path (no rehype-raw), href scheme
  * allowlist, task checkboxes disabled. Exported so tests can assert inertness.
  */
-export const MarkdownView = memo(function MarkdownView({ markdown }: { markdown: string }) {
+export const MarkdownView = memo(function MarkdownView({ markdown, onOpenTask }: { markdown: string; onOpenTask?: (taskId: string) => void }) {
+  const components = useMemo<Components>(
+    () => ({
+      a: ({ node, href, children, ...rest }) => {
+        void node; // (not an attribute)
+        const taskId = taskIdOfLink(href);
+        if (taskId === null) return <a href={href} {...rest}>{children}</a>;
+        if (!onOpenTask) return <span>{children}</span>;
+        return (
+          <button type="button" className="px-task-open px-md-task" data-task-link={taskId} aria-haspopup="dialog" title={tr('Open task details')} onClick={() => onOpenTask(taskId)}>
+            {children}
+          </button>
+        );
+      },
+    }),
+    [onOpenTask],
+  );
   return (
     <div className="px-md" data-testid="journal-preview">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={urlTransform} components={components}>
         {markdown}
       </ReactMarkdown>
     </div>
@@ -108,14 +130,21 @@ export interface JournalSheet {
   /** Filter the journal by a tag (pressing one on a locked note). */
   onTag: (tag: string) => void;
   onToast: (message: ReactNode, undo?: () => void) => void;
-  /** "Make a task" from a line of the note ('' when the caret is on none). */
-  onMakeTask: (text: string) => void;
+  /**
+   * "Make a task" from a line of the note of those dates ('' when the caret is on none).
+   * Answers with the task's id, which the line then links to; `unlink` makes it plain again.
+   */
+  onMakeTask: (text: string, of: NoteDates, unlink: (taskId: string) => void) => string | null;
+  /** Whether a task the note names is still there to open. */
+  hasTask: (taskId: string) => boolean;
 }
 
 /** Where a note is read from and written to, and what is known about it. */
 export interface NoteSource {
   /** Names the note on this device (a day's date, 'week:2026-12-28'): its remembered lock, its test id. */
   key: string;
+  /** The dates it is about: where a line of it made a task is filed. */
+  of: NoteDates;
   entry: Pick<JournalEntry, 'id' | 'content' | 'title' | 'tags' | 'locked'> | null;
   isLoading: boolean;
   isSettled: boolean;
@@ -177,6 +206,7 @@ export function DayJournalPanel({
   const today = useMemo(() => bucketDate(asEpochMillis(Date.now()), dayResetHour, timezone), [dayResetHour, timezone]);
   const note: NoteSource = {
     key: date,
+    of: { scale: 'day', start: date },
     entry,
     isLoading,
     isSettled,
@@ -201,7 +231,7 @@ export function DayJournalPanel({
     now: date === today ? null : { label: 'Today', go: () => sheet.onOpen('day', today) },
   };
   return (
-    <NotePanel {...panel} note={note} sheet={sheet} line={line} caption={formatNoteDate(date, dateFormat)}>
+    <NotePanel {...panel} note={note} commands={commands} sheet={sheet} line={line} caption={formatNoteDate(date, dateFormat)}>
       {sheet
         ? journalDayLog && <JournalDayLog entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} ctx={ctx} onToast={sheet.onToast} />
         : showDayLog && <DayLogSection entries={dayLog} timezone={timezone} date={date} dayResetHour={dayResetHour} />}
@@ -218,6 +248,7 @@ export function DayJournalPanel({
  */
 export function NotePanel({
   note,
+  commands,
   caption,
   line,
   actions = 'menu',
@@ -226,6 +257,8 @@ export function NotePanel({
   children,
 }: {
   note: NoteSource;
+  /** For the tasks its text names. */
+  commands: NoteTaskCommands;
   /** The date under the title, where there is no line over it. */
   caption?: string;
   /** With `sheet`: the line over the title. */
@@ -250,6 +283,7 @@ export function NotePanel({
   sheet?: JournalSheet;
 }) {
   const { entry, isLoading, isSettled } = note;
+  const tasks = useNoteTasks(commands, sheet?.onToast);
   /**
    * The day was NOT yet read when this panel mounted (a cold start: the local
    * database is still opening). It then shows blurred and inert, and sharpens and
@@ -623,7 +657,13 @@ export function NotePanel({
     const rowId = knownRowId();
     if (!rowId) return;
     const was = { content: draft, title: storedTitle, tags: entry?.tags ?? [], locked: syncedLocked };
-    sheet?.onToast('Note deleted', () => putBack(was));
+    // its tasks are asked about first, so that the way back is offered after the answer
+    tasks.ask(taskIdsIn(draft), (deleted) =>
+      sheet?.onToast(deleted.length === 0 ? 'Note deleted' : tr(deleted.length === 1 ? 'Note and task deleted' : `Note and ${deleted.length} tasks deleted`), () => {
+        tasks.restore(deleted);
+        putBack(was);
+      }),
+    );
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     void note.remove(rowId);
     mintedId.current = null;
@@ -631,7 +671,22 @@ export function NotePanel({
     setDraft('');
   }
 
-  const renderLocked = useCallback((markdown: string) => <MarkdownView markdown={markdown} />, []);
+  /** A task named in the note opens its details, over the page. False: it is gone. */
+  const detail = useOptionalTaskDetail();
+  const openTask = useCallback(
+    (taskId: string): boolean => {
+      if (sheet && !sheet.hasTask(taskId)) {
+        sheet.onToast(tr('That task is not here any more'));
+        return false;
+      }
+      detail?.open(taskId);
+      return true;
+    },
+    [sheet, detail],
+  );
+  const { scale, start } = note.of;
+  const makeTask = useMemo(() => sheet && ((text: string, unlink: (taskId: string) => void) => sheet.onMakeTask(text, { scale, start }, unlink)), [sheet, scale, start]);
+  const renderLocked = useCallback((markdown: string) => <MarkdownView markdown={markdown} onOpenTask={openTask} />, [openTask]);
 
   /* Lock/edit, export and delete all live in this corner menu so the note itself is
      the only thing competing for the panel. */
@@ -866,8 +921,13 @@ export function NotePanel({
         animate={lockWorked}
         typeAnywhere={typeAnywhere}
         renderLocked={renderLocked}
-        onMakeTask={sheet?.onMakeTask}
+        onMakeTask={makeTask}
+        onOpenTask={openTask}
+        hasTask={sheet?.hasTask}
+        onTaskText={tasks.onText}
+        onTaskSettle={tasks.settle}
       />
+      {tasks.dialog}
 
       {/* OUTSIDE the editor and the preview, in both modes — never part of the
           document the user types into. */}
