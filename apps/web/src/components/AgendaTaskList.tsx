@@ -22,6 +22,7 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type Mo
 import type { Instant } from '@prisms/core';
 import { Ic, Skeleton, useMyDayAvailable, useNodeTree, type AgendaTask } from '@prisms/ui';
 
+import { agendaHexOf } from '../agenda-color';
 import { buildAgendaLists, DEFAULT_AGENDA_LIST, emptyText, isAgendaListKey, type AgendaListKey } from '../agenda-lists';
 import { newestFirst } from '../myday-lists';
 import { useVisibleRows } from '../visible-rows';
@@ -213,8 +214,8 @@ export const AgendaTaskList = memo(function AgendaTaskList({
           const sub = t.kind === 'activity' ? 'Unassigned' : project?.title;
           const filling = fitMinutes !== undefined && fitMinutes !== null;
           const fits = fitMinutes === undefined || fitMinutes === null || t.schedulable.estimateMinutes <= fitMinutes;
-          // the card's edge wears its vision's colour, as its blocks do on the calendar
-          const hex = t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null;
+          // the card's edge wears the task's own colour, else its vision's, as its blocks do on the calendar
+          const hex = agendaHexOf(t.task) ?? (t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null);
           const style = { ...(hex ? { '--px-vc': hex } : null), ...(phase === 'in' ? { '--i': Math.min(i, maxRows) } : null) } as CSSProperties;
           return (
             <li

@@ -80,7 +80,6 @@ import {
   type Instant,
   type Interval,
   type Node,
-  type SchedulableTask,
   type SchedulerInput,
 } from '@prisms/core';
 import {
@@ -133,7 +132,7 @@ import { CompleteInboxDialog } from '../components/CompleteInbox';
 import { DayJournalPanel } from '../components/DayJournal';
 import { FocusBlockPool } from '../components/FocusPool';
 import { projectVisionHex } from '../components/ProjectDot';
-import { AgendaEventColor, AgendaTaskColor } from '../components/AgendaTaskColor';
+import { AgendaEventColor, AgendaTaskColor, NO_VISION_HEX } from '../components/AgendaTaskColor';
 import { agendaHexOf, blockColorOf, blockHexOf } from '../agenda-color';
 import { RunningDot, useRunningTaskIds } from '../components/RunningDot';
 import { NoteSwap } from '../components/NoteSwap';
@@ -538,9 +537,7 @@ function headZone(e: ReactMouseEvent<HTMLElement>): 'day' | 'allday' {
   return y <= DAY_U_EDGE + (DAY_U_DEPTH - DAY_U_EDGE) * (1 - nx * nx) ? 'day' : 'allday';
 }
 
-/** The colour a task under no vision wears on the grid (the mockup's grey). */
-const NO_VISION_HEX = '#8a94a6';
-/** …and what focus time wears until it is given a colour: its tasks may be of several visions. */
+/** What focus time wears until it is given a colour: its tasks may be of several visions. */
 const FOCUS_HEX = 'var(--px-blue)';
 
 /** An hour label in the gutter, in the Settings clock format: `9am` or `09:00` (the mockup's 24-hour face). */
@@ -1846,9 +1843,9 @@ export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: 
         : null,
     [railDay, todayDate, railTimed, now, blockedIds, isStartableTask],
   );
-  /** The vision colours of the first few tasks to schedule, for the dots on the To schedule button. */
+  /** The colours of the first few tasks to schedule (their own, else their vision's), for the dots on the To schedule button. */
   const dockDots = useMemo(
-    () => shownTodo.slice(0, 6).map((t) => ({ id: t.task.id, hex: t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null })),
+    () => shownTodo.slice(0, 6).map((t) => ({ id: t.task.id, hex: agendaHexOf(t.task) ?? (t.kind === 'task' ? projectVisionHex(tree, t.task.id) : null) })),
     [shownTodo, tree],
   );
 
@@ -1923,15 +1920,18 @@ export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: 
     return from === horizon.from && to === horizon.to ? agenda.input : { ...agenda.input, horizon: { from: asEpochMillis(from), to: asEpochMillis(to) } };
   }
 
-  function startTaskDrag(task: SchedulableTask, title: string, x: number, y: number, grey: boolean) {
+  function startTaskDrag({ task: item, schedulable: task, kind }: AgendaTask, x: number, y: number) {
     const ghostW = dayColumnWidth();
+    const picked = agendaHexOf(item);
+    // an Inbox item has no vision yet, so its block will land grey (unless a colour was picked for it)
+    const grey = kind === 'activity' && picked === null;
     setDrag({
-      hex: grey ? null : projectVisionHex(tree, task.id),
+      hex: picked ?? (grey ? null : projectVisionHex(tree, task.id)),
       taskId: task.id,
       blockKind: 'task',
       durationMs: task.estimateMinutes * MS_PER_MIN,
       valid: validWindowsFor(task, dragInput()),
-      title,
+      title: item.title,
       originX: x,
       originY: y,
       grabOffsetMin: task.estimateMinutes / 2, // held by its middle
@@ -1945,10 +1945,9 @@ export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: 
   grabLatest.current = startTaskDrag;
   const detailLatest = useRef(detail);
   detailLatest.current = detail;
-  // an Inbox item has no vision yet, so its block will land grey
   const grabRow = useCallback(
     (t: AgendaTask, e: ReactMouseEvent) =>
-      armPress(e, (x, y) => grabLatest.current(t.schedulable, t.task.title, x, y, t.kind === 'activity')),
+      armPress(e, (x, y) => grabLatest.current(t, x, y)),
     [], // armPress only touches refs
   );
   /**

@@ -11,7 +11,7 @@
  *   · dependencies → edge.* (finish-to-start).
  *
  * The card reads as an open page, top to bottom: a quiet header (kind, where the
- * task lives, pin, close), the title, and a writing area for its details that
+ * task lives, colour, pin, close), the title, and a writing area for its details that
  * takes about the top half. Under that, one line of borderless tokens carries the
  * project, dates, duration and location, then folded rows hold the steps and
  * dependencies. Opening one of those — or the time log, under the duration —
@@ -40,7 +40,7 @@
  * One dialog serves every screen: `TaskDetailProvider` (mounted by the app
  * shell) owns it, and a row opts in with `useTaskDetail().rowProps(taskId)`.
  *
- * Testids: td-dialog, td-title, td-project, td-start, td-due, td-hours,
+ * Testids: td-dialog, td-title, td-color (its palette: td-color-<auto|palette id>), td-project, td-start, td-due, td-hours,
  * td-logged (once time is logged, a button that opens the time log — TimeLog.tsx), td-location, td-details (the live markdown editor, or its plain stand-in), td-tool-<heading|bold|italic|list|checklist|quote> (while it is being written in), td-step-add, td-step-<id>, td-dep-add-before,
  * td-dep-add-after, td-dep-<edgeId>, td-delete, td-done, td-complete, td-clock-in, td-clock-out,
  * td-running; rows' titles are
@@ -96,17 +96,19 @@ import {
   type PromoteTarget,
 } from '@prisms/ui';
 
+import { withAgendaColor } from '../agenda-color';
 import { useSnapPref } from '../agenda-snap';
 import { keepDraft, peekDraft, usePersistedText } from '../drafts';
 import { formatElapsed, loggedAmount, rejectionMessage } from '../format';
 import { isUniversallyPinned, withUniversalPin } from '../myday-lists';
 import { useProjectPickGroups } from '../project-pick-groups';
 import { markCompleted, markReopened } from '../row-exit';
+import { NO_VISION_HEX, TaskColorCircle } from './AgendaTaskColor';
 import { fitHeight, usePinnedTop } from './detailCard';
 import { DetailsMark } from './DetailsMark';
 import { Fading } from './Fading';
 import { FoldSection } from './FoldSection';
-import { ProjectDot } from './ProjectDot';
+import { ProjectDot, projectVisionHex } from './ProjectDot';
 import { ProjectPicker } from './ProjectPicker';
 import { RunMark } from './RunMark';
 import { SlideOpen } from './SlideOpen';
@@ -807,6 +809,14 @@ function TaskDetailBody({ node, facts, ctx, onOpenTask, onClose }: { node: Node;
           <span className="px-ref" data-testid="td-ref" title={ref ? tr('Task ID') : 'Numbered once it syncs'}>
             {ref ?? '#–'}
           </span>
+          <TaskColorCircle
+            task={node}
+            autoHex={projectVisionHex(facts.tree, node.id) ?? NO_VISION_HEX}
+            onPick={(color) => {
+              const fresh = facts.tree.byId.get(node.id) ?? node;
+              void run(() => commands.setNodeAttributes(node.id, withAgendaColor(fresh.attributes, color)));
+            }}
+          />
           <button
             type="button"
             className={universallyPinned ? 'px-td-pin px-td-pin--on' : 'px-td-pin'}
