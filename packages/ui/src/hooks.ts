@@ -675,19 +675,62 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
   const { mappedTimeEntries } = useCoreData();
   return useMemo(() => {
     const all = mappedTimeEntries;
-    const splitStats = splitEntrySummaries(all);
+    const summary = entrySummarizer(all);
     return all
       .filter((e) => e.task_id === taskId && e.deleted_at === null)
       .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1))
-      .map((e) => {
-        const edited = isTimeEntryEdited(e);
-        if (e.ended_at === null) return { ...e, loggedMinutes: null, countedMinutes: null, split: false, edited };
-        const stat = splitStats.get(e.id);
-        const logged = stat?.minutes ?? rawMinutes(e);
-        const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
-        return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
-      });
+      .map(summary);
   }, [mappedTimeEntries, taskId]);
+}
+
+/** An entry with its split-focus & edit summary; shares come from `all`, the user's full list. */
+function entrySummarizer(all: readonly TimeEntry[]): (e: TimeEntry) => TaskTimeEntry {
+  const splitStats = splitEntrySummaries(all);
+  return (e) => {
+    const edited = isTimeEntryEdited(e);
+    if (e.ended_at === null) return { ...e, loggedMinutes: null, countedMinutes: null, split: false, edited };
+    const stat = splitStats.get(e.id);
+    const logged = stat?.minutes ?? rawMinutes(e);
+    const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
+    return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
+  };
+}
+
+/** One session as Review › Timeline draws it: the entry, and what its track is called. */
+export type TimelineSession = TaskTimeEntry & {
+  readonly taskTitle: string;
+  /** The nearest project above the task, if it has one. */
+  readonly projectTitle: string | null;
+  /** The vision it rolls up to (its colour), if it has one. */
+  readonly visionId: string | null;
+};
+
+/**
+ * Every session that touches [fromMs, toMs), oldest start first: running ones
+ * included, deleted ones left out, and those of a deleted task too (they count
+ * nowhere, as in the day log). A session that runs into the range from before it,
+ * or out of it, comes whole. Overlay-merged, so an edit shows before the server has it.
+ */
+export function useTimelineSessions(fromMs: number, toMs: number): TimelineSession[] {
+  const { mappedTimeEntries, tree } = useCoreData();
+  return useMemo(() => {
+    const summary = entrySummarizer(mappedTimeEntries);
+    const out: TimelineSession[] = [];
+    for (const e of mappedTimeEntries) {
+      if (e.deleted_at !== null) continue;
+      const start = isoToEpochMillis(e.started_at);
+      if (start >= toMs || (e.ended_at !== null && start < fromMs && isoToEpochMillis(e.ended_at) <= fromMs)) continue;
+      const task = tree.byId.get(e.task_id);
+      if (!task) continue;
+      out.push({
+        ...summary(e),
+        taskTitle: task.title,
+        projectTitle: findAncestor(tree, task.id, (a) => a.node_type === 'project')?.title ?? null,
+        visionId: findAncestor(tree, task.id, (a) => a.node_type === 'vision')?.id ?? null,
+      });
+    }
+    return out.sort((a, b) => isoToEpochMillis(a.started_at) - isoToEpochMillis(b.started_at) || (a.id < b.id ? -1 : 1));
+  }, [mappedTimeEntries, tree, fromMs, toMs]);
 }
 
 /**

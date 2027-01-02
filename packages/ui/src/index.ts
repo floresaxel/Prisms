@@ -199,6 +199,8 @@ export {
   useTaskProgress,
   useTaskTimeEntries,
   type TaskTimeEntry,
+  useTimelineSessions,
+  type TimelineSession,
   useProjectLoggedMinutes,
   useTaskLoggedMinutes,
   useTasksByProject,
