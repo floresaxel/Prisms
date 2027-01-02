@@ -29,6 +29,7 @@
  * (components/FindSwitch.tsx) is on: it then searches every task, open or closed, with
  * the capture controls dimmed. Switching it off goes back to capturing (as do Escape
  * and a click elsewhere, another window included). The words typed stay in the bar either way.
+ * Opening a result's details empties it: the search found what it was for.
  * The bar can preselect a project: captures then land straight in it as tasks (not in
  * Unassigned), and the choice holds until you leave this screen.
  *
@@ -209,6 +210,7 @@ export const TasksCaptureForm = memo(function TasksCaptureForm({
     const input = captureInput.current;
     const typing = input !== null && document.activeElement === input;
     input?.blur();
+    setTitle(''); // found: the words that got here are done with
     detail.open(taskId, typing ? () => input.focus({ preventScroll: true }) : undefined);
   };
   // a press anywhere else closes it (the focus may not move, so blur alone isn't enough)

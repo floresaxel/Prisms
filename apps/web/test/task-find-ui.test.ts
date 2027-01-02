@@ -140,8 +140,22 @@ describe('searching', () => {
     expect(document.activeElement).not.toBe(bar());
     act(() => detail.open.mock.calls[0]![1]());
     expect(document.activeElement).toBe(bar());
+    expect(bar().value).toBe('');
     fireEvent.submit(bar().form!);
     expect(commands.createActivity).not.toHaveBeenCalled();
+  });
+
+  it('a click that opens a task empties the bar, and the search stays on for the next one', () => {
+    show();
+    toggle();
+    type('plumber');
+    fireEvent.click(screen.getByTestId('task-find-plumber'));
+    expect(detail.open).toHaveBeenCalledWith('plumber', expect.any(Function));
+    expect(bar().value).toBe('');
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+    cleanup();
+    show(); // nor does the kept draft bring it back
+    expect(bar().value).toBe('');
   });
 
   it('checks off, reopens, restores and hands a capture to its dialog from the row', () => {
@@ -212,7 +226,7 @@ describe('searching', () => {
     act(() => detail.open.mock.calls[0]![1]());
     fireEvent.blur(window);
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
-    expect(bar().value).toBe('plumber');
+    expect(bar().value).toBe('');
     settle();
     expect(panel()).toBeNull();
   });
