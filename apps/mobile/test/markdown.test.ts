@@ -28,6 +28,14 @@ describe('reading Markdown', () => {
     expect(readSpans('see https://prisms.app/a.')).toEqual([{ text: 'see ' }, { text: 'https://prisms.app/a', link: 'https://prisms.app/a' }, { text: '.' }]);
   });
 
+  it('words that are a task are a link to it; no other address of the app is', () => {
+    const url = 'prisms://task/0190c0de-0000-7000-8000-000000000001';
+    expect(readSpans(`[call Ana](${url}) now`)).toEqual([{ text: 'call Ana', link: url }, { text: ' now' }]);
+    expect(plainText(`- [ ] [call Ana](${url})`)).toBe('call Ana');
+    expect(readSpans(`[**call** Ana](${url})`)).toEqual([{ text: 'call', bold: true, link: url }, { text: ' Ana', link: url }]);
+    expect(readSpans('[x](prisms://clock-out)')).toEqual([{ text: '[x](prisms://clock-out)' }]);
+  });
+
   it('gives the words without the marks', () => {
     expect(plainText('## Plan\n- [ ] **call** Ana\n\nthen rest')).toBe('Plan call Ana then rest');
   });

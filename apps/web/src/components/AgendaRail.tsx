@@ -341,7 +341,7 @@ const RailBlockRow = memo(function RailBlockRow({
     isBlockedOff(b) ? 'px-ag-rr--blocked' : '',
     b.status === 'suggested' ? 'px-ag-rr--suggested' : '',
     !b.justified ? 'px-ag-rr--grey' : '',
-    past ? 'px-ag-rr--past' : '',
+    past || b.done ? 'px-ag-rr--past' : '',
     selected ? 'px-ag-rr--sel' : '',
   ].filter(Boolean).join(' ');
   return (
@@ -368,6 +368,7 @@ const RailBlockRow = memo(function RailBlockRow({
       <span className="px-ag-rr-tx">
         <b>
           {isFocus(b) && <Ic name="target" className="px-ag-rr-focus" />}
+          {b.done && <Ic name="check" className="px-ag-rr-done" title="Done" />}
           {b.anchored && <Ic name="lock" className="px-ag-rr-lock" />}
           <RunningDot running={live} />
           {b.title}
@@ -415,7 +416,7 @@ function NowCard({
     const block = timed.find((b) => tasksOf(b).includes(live.taskId) && b.startsAt <= now && now < b.endsAt) ?? null;
     // …and what comes after it: not a break, and not this same task's own later block
     const from = block ? block.endsAt : now;
-    const after = timed.find((b) => b.startsAt >= from && b.blockKind !== 'break' && b.taskId !== live.taskId) ?? null;
+    const after = timed.find((b) => b.startsAt >= from && b.blockKind !== 'break' && !b.done && b.taskId !== live.taskId) ?? null;
     const done = block ? Math.min(1, Math.max(0, (now - block.startsAt) / (block.endsAt - block.startsAt))) : null;
     return (
       <div className="px-ag-nowc px-ag-nowc--live" data-testid="rail-now-card" data-state="live">

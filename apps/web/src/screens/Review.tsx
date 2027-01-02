@@ -1,4 +1,8 @@
 /**
+ * Review, under two hash tabs. Timeline (#timeline) is the day's clocked sessions
+ * as bars on a video editor's tracks, to move and trim (LogTimeline.tsx). Inbox
+ * (#inbox, where the screen opens) is the rest of this file:
+ *
  * Review inbox screen (§7.13, M10): the durable conflict/rejection inbox for
  * every `item_type` — command/dependency rejections, HLC conflicts, stale
  * suggestions, automation backstop/drift, schema-version blocks, import/sync
@@ -34,9 +38,16 @@ import {
 } from '@prisms/ui';
 import { PageHead } from '../components/PageHead';
 
+import { TabBar, useHashTab, type TabSpec } from '../components/HashTabs';
+import { LogTimeline } from '../components/LogTimeline';
 import { LongSessionRow } from '../components/LongSessionRow';
 import { SessionReviewRow } from '../components/SessionReviewRow';
 import { usePendingSessionReviews } from '../session-reviews';
+
+const TABS: readonly TabSpec[] = [
+  { key: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { key: 'timeline', label: 'Timeline', icon: 'gantt' },
+];
 
 type SeverityFilter = 'all' | 'error' | 'warning' | 'info';
 
@@ -93,6 +104,9 @@ function ReviewRow({ item, onResolve, onDismiss }: { item: ReviewItemView; onRes
 }
 
 export function Review({ ctx }: { ctx: CommandContext }) {
+  const [tab, select, panelRef] = useHashTab(TABS, 'inbox');
+  /** The Timeline's day (null: today), kept while the Inbox is open. */
+  const [day, setDay] = useState<string | null>(null);
   const items = useReviewInbox();
   const commands = useCommands(ctx);
   const hydrated = useReviewInboxHydrated();
@@ -170,13 +184,8 @@ export function Review({ ctx }: { ctx: CommandContext }) {
     </Modal>
   );
 
-  return (
-    <section data-testid="review-inbox">
-      <PageHead>
-        <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
-      </PageHead>
-      {typeof document === 'undefined' ? clearAllModal : createPortal(clearAllModal, document.body)}
-
+  const inbox = (
+    <>
       {/* as wide as the list, so Clear all sits over the list's right edge */}
       <div className="px-rv-filters" style={{ maxWidth: 920 }}>
         {pills.map((p) => (
@@ -235,6 +244,19 @@ export function Review({ ctx }: { ctx: CommandContext }) {
           ))}
         </ul>
       )}
+    </>
+  );
+
+  return (
+    <section data-testid="review-inbox">
+      <PageHead>
+        <h1>Review <span className="px-muted" data-testid="review-count">({total})</span></h1>
+      </PageHead>
+      {typeof document === 'undefined' ? clearAllModal : createPortal(clearAllModal, document.body)}
+      <TabBar tabs={TABS} active={tab} onSelect={select} />
+      <div ref={panelRef} role="tabpanel">
+        {tab === 'timeline' ? <LogTimeline ctx={ctx} day={day} onDay={setDay} /> : inbox}
+      </div>
     </section>
   );
 }

@@ -14,6 +14,7 @@ import {
   firstFree,
   followed,
   followedOn,
+  leftOver,
   missedTasks,
   nextLetter,
   planSummary,
@@ -65,7 +66,7 @@ const open = (...ids: string[]): AgendaTask[] =>
   ids.map((id) => ({ task: { id, title: `T ${id}`, description: '' } as AgendaTask['task'], schedulable: { id, estimateMinutes: 60 }, estimated: true, scheduled: true, kind: 'task' }));
 
 const world = (blocks: AgendaBlock[], tasks: AgendaTask[], over: Partial<Parameters<typeof planWorld>[0]> = {}): PlanWorld =>
-  planWorld({ blocks, tasks, entries: [], running: new Set(), now: NOW, tz: TZ, days: WEEK, windows: [{ id: 'day', startMinute: 9 * 60, endMinute: 19 * 60 }], snapMin: 15, ...over });
+  planWorld({ blocks, tasks, entries: [], logged: new Map(), running: new Set(), now: NOW, tz: TZ, days: WEEK, windows: [{ id: 'day', startMinute: 9 * 60, endMinute: 19 * 60 }], snapMin: 15, ...over });
 
 const slot = (task: string, date: string, from: string, minutes: number, blockId: string | null = `b-${task}`, over: Partial<PlanSlot> = {}): PlanSlot => ({ task_id: task, block_id: blockId, starts_at: epochMillisToIso(at(date, from)), minutes, ...over });
 const plan = (letter: string, slots: PlanSlot[], over: Partial<AgendaPlan> = {}): AgendaPlan => ({ id: `plan-${letter}`, letter, name: `Plan ${letter}`, dates: WEEK, activeOn: [], slots, sortOrder: `a${letter}`, ...over });
@@ -93,9 +94,8 @@ describe('the week as it is', () => {
     const second = block('b-sets2', 'sets', FRI, '9:00', '10:00');
     const log: AgendaEntry = { id: 'e', taskId: 'sets', title: '', startsAt: at(TUE, '13:05'), endsAt: at(TUE, '14:00') };
     expect(missedTasks(world([MISSED, second], OPEN, { entries: [log] }))).toEqual([]);
-    // never touched, or nothing ahead: it was missed
+    // never touched: it was missed
     expect(missedTasks(world([MISSED, second], OPEN)).map((b) => b.id)).toEqual(['b-sets']);
-    expect(missedTasks(world([MISSED], OPEN, { entries: [log] })).map((b) => b.id)).toEqual(['b-sets']);
   });
 
   it('a block whose time ran out is still under way while its clock runs', () => {
@@ -199,6 +199,158 @@ describe('what using a plan would do', () => {
     // the blocks it was saved from are gone: matched in order instead
     const again = projectPlan(w, plan('B', [slot('qa', THU, '11:00', 60, 'x'), slot('qa', FRI, '15:00', 60, null)]));
     expect(placedAt(again)).toEqual({ b1: '14 11:00', b2: '15 15:00' });
+  });
+});
+
+/** Clocked on `task`, and the minutes that makes in all. */
+const clocked = (task: string, ...spans: [string, string, string][]): Pick<Parameters<typeof planWorld>[0], 'entries' | 'logged'> => {
+  const entries = spans.map(([date, from, to], i): AgendaEntry => ({ id: `e${i}`, taskId: task, title: '', startsAt: at(date, from), endsAt: at(date, to) }));
+  return { entries, logged: new Map([[task, entries.reduce((sum, e) => sum + (e.endsAt - e.startsAt) / 60_000, 0)]]) };
+};
+const estimated = (id: string, minutes: number | null): AgendaTask => {
+  const [t] = open(id);
+  return minutes === null ? { ...t!, estimated: false } : { ...t!, schedulable: { ...t!.schedulable, estimateMinutes: minutes } };
+};
+const lengths = (p: { placed: readonly { key: string; startsAt: number; endsAt: number }[] }): Record<string, number> => Object.fromEntries(p.placed.map((x) => [x.key, (x.endsAt - x.startsAt) / 60_000]));
+
+describe('a session that was worked on but did not finish its task', () => {
+  // Tuesday 13:00–14:30 was clocked into; plan B has the task on Friday morning
+  const B = plan('B', [slot('sets', FRI, '9:30', 90)]);
+  const after = (estimate: number | null, ...spans: [string, string, string][]) => world([MISSED], [estimated('sets', estimate)], clocked('sets', ...spans));
+
+  it('stays where it was, and the plan has a second block for the rest', () => {
+    const w = after(240, [TUE, '13:00', '14:30']);
+    expect(w.tasks[0]!.state).toBe('worked');
+    expect(missedTasks(w)).toEqual([]);
+    const p = projectPlan(w, B);
+    expect(placedAt(p)).toEqual({ 'b-sets': '12 13:00', 'new:0': '15 09:30' });
+    expect(lengths(p)).toEqual({ 'b-sets': 90, 'new:0': 90 }); // plenty left: as long as the session was
+    expect(p.moved.map((x) => [x.key, x.after?.id])).toEqual([['new:0', 'b-sets']]);
+    expect(p.out).toEqual([]);
+    expect(planSummary(w, p)).toBe('Continues 1 · 1 move');
+  });
+
+  it('is shorter when less than that is left of the estimate, and short when it is used up', () => {
+    const length = (estimate: number | null, ...spans: [string, string, string][]) => lengths(projectPlan(after(estimate, ...spans), B))['new:0'];
+    expect(length(90, [TUE, '13:00', '13:40'])).toBe(50);
+    expect(length(90, [TUE, '13:00', '13:43'])).toBe(50); // 47 left, in steps of 5
+    expect(length(90, [TUE, '13:00', '14:25'])).toBe(15); // close to it
+    expect(length(60, [TUE, '13:00', '14:30'])).toBe(15); // over it
+    expect(length(null, [TUE, '13:00', '14:30'])).toBe(90); // no estimate to go by
+    // time logged outside the session counts too
+    expect(length(120, [TUE, '13:00', '14:00'], [WED, '9:00', '9:30'])).toBe(30);
+  });
+
+  it('takes the next free time once the plan’s own has passed', () => {
+    const w = after(90, [TUE, '13:00', '14:00']);
+    expect(placedAt(projectPlan(w, plan('B', [slot('sets', TUE, '13:00', 90)])))).toEqual({ 'b-sets': '12 13:00', 'new:0': '13 14:45' });
+  });
+
+  it('is not carried on with where the plan leaves the task out', () => {
+    const w = after(90, [TUE, '13:00', '14:00']);
+    const p = projectPlan(w, plan('B', []));
+    expect(placedAt(p)).toEqual({ 'b-sets': '12 13:00' });
+    expect(p.out).toEqual([]);
+  });
+
+  it('a locked session is carried on from as well', () => {
+    const w = world([{ ...MISSED, anchored: true }], [estimated('sets', 120)], clocked('sets', [TUE, '13:00', '14:30']));
+    expect(w.left.get('sets')).toMatchObject({ minutes: 30, block: { id: 'b-sets' } });
+    expect(startSlots(w, 'left', null).map((s) => [s.task_id, show(isoToEpochMillis(s.starts_at)), s.minutes])).toEqual([['sets', '13 14:45', 30]]);
+  });
+
+  it('waits while the clock is still running on the task', () => {
+    const w = world([MISSED], [estimated('sets', 120)], { ...clocked('sets', [TUE, '13:00', '14:00']), running: new Set(['sets']) });
+    expect(w.left.size).toBe(0);
+  });
+
+  it('needs no block of its own once it is pooled in focus time to come', () => {
+    const focus = (date: string) => block('f', null, date, '9:00', '11:00', { focusTasks: [{ id: 'sets', title: 'T sets', done: false }] });
+    const logged = clocked('sets', [TUE, '13:00', '14:00']);
+    expect(world([MISSED, focus(FRI)], [estimated('sets', 90)], logged).left.size).toBe(0);
+    expect(world([MISSED, focus(MON)], [estimated('sets', 90)], logged).left.size).toBe(1); // that one is over
+  });
+
+  it('a finished task has nothing left', () => {
+    const w = world([MISSED], [], clocked('sets', [TUE, '13:00', '14:00']));
+    expect(w.tasks[0]!.state).toBe('done');
+    expect(w.left.size).toBe(0);
+    expect(placedAt(projectPlan(w, B))).toEqual({ 'b-sets': '12 13:00' });
+  });
+
+  it('a new plan has the rest in it, as long as what is left', () => {
+    const w = world([MISSED, QA], [estimated('sets', 90), ...open('qa')], clocked('sets', [TUE, '13:00', '14:00']));
+    expect(startSlots(w, 'left', null).map((s) => [s.task_id, show(isoToEpochMillis(s.starts_at)), s.minutes])).toEqual([['sets', '13 14:45', 30], ['qa', '13 15:15', 90]]);
+    const copy = plan('B', startSlots(w, 'copy', null));
+    expect(placedAt(projectPlan(w, copy))).toEqual({ 'b-sets': '12 13:00', 'new:0': '13 14:45', 'b-qa': '14 09:30' });
+  });
+
+  it('a length given to it in the plan is kept', () => {
+    const w = after(90, [TUE, '13:00', '14:00']);
+    const p = projectPlan(w, plan('B', [slot('sets', FRI, '9:30', 75, null)]));
+    expect(lengths(p)['new:0']).toBe(75);
+    expect(p.placed.find((x) => x.key === 'new:0')!.after?.id).toBe('b-sets');
+  });
+
+  it('using the plan makes one block, with the session’s note, and the plan then has that one', () => {
+    const noted = { ...MISSED, note: 'Chapter 6' };
+    const w = world([noted], [estimated('sets', 90)], clocked('sets', [TUE, '13:00', '14:00']));
+    const use = planUse(w, [plan('A', calendarSlots(w, null), { activeOn: WEEK }), B], 'plan-B', null, () => 'made')!;
+    expect(use.moves).toEqual([]);
+    expect(use.removes).toEqual([]);
+    expect(use.creates).toHaveLength(1);
+    expect(use.creates[0]).toMatchObject({ id: 'made', taskId: 'sets', like: { id: 'b-sets', note: 'Chapter 6' } });
+    expect((use.creates[0]!.endsAt - use.creates[0]!.startsAt) / 60_000).toBe(30);
+    expect(use.plans.find((p) => p.id === 'plan-B')!.slots).toEqual([slot('sets', FRI, '9:30', 30, 'made', { put_at: epochMillisToIso(at(FRI, '9:30')) })]);
+    // back on the calendar: that block is the rest, so no plan adds another
+    const made = block('made', 'sets', FRI, '9:30', '10:00', { madeAt: NOW });
+    const then = world([noted, made], [estimated('sets', 90)], clocked('sets', [TUE, '13:00', '14:00']));
+    expect(then.left.size).toBe(0);
+    // plan A had the whole session: coming back to it moves the rest, at the rest's own length
+    const back = projectPlan(then, plan('A', [slot('sets', TUE, '13:00', 90)]));
+    expect(placedAt(back)).toEqual({ 'b-sets': '12 13:00', made: '13 14:45' });
+    expect(lengths(back)).toEqual({ 'b-sets': 90, made: 30 });
+  });
+});
+
+describe('a task with several blocks', () => {
+  const mon = block('s1', 'sets', MON, '9:00', '10:00');
+  const tue = block('s2', 'sets', TUE, '9:00', '10:00');
+  const fri = block('s3', 'sets', FRI, '9:00', '10:00');
+
+  it('gets one block for the rest, not one for each session', () => {
+    const w = world([mon, tue], [estimated('sets', 180)], clocked('sets', [MON, '9:00', '10:00'], [TUE, '9:00', '10:00']));
+    expect(w.left.get('sets')).toMatchObject({ block: { id: 's2' }, minutes: 60 });
+    const p = projectPlan(w, plan('B', [slot('sets', THU, '9:00', 60, 's1'), slot('sets', FRI, '9:00', 60, 's2')]));
+    expect(placedAt(p)).toEqual({ s1: '11 09:00', s2: '12 09:00', 'new:0': '14 09:00' });
+  });
+
+  it('needs none while its later blocks cover what is left', () => {
+    const w = world([mon, fri], [estimated('sets', 120)], clocked('sets', [MON, '9:00', '10:00']));
+    expect(w.left.size).toBe(0);
+    const p = projectPlan(w, plan('B', [slot('sets', THU, '9:00', 60, 's1'), slot('sets', FRI, '15:00', 60, 's3')]));
+    expect(placedAt(p)).toEqual({ s1: '11 09:00', s3: '15 15:00' });
+    // nor when the task was only ever booked in part, and the session was worked in full
+    expect(world([mon, fri], [estimated('sets', 600)], clocked('sets', [MON, '9:00', '10:00'])).left.size).toBe(0);
+  });
+
+  it('finds time for what a session fell short by, once', () => {
+    const w = world([mon, fri], [estimated('sets', 120)], clocked('sets', [MON, '9:00', '9:20']));
+    expect(w.left.get('sets')).toMatchObject({ block: { id: 's1' }, minutes: 40 });
+    const since = block('s4', 'sets', THU, '9:00', '9:40', { madeAt: at(WED, '9:00') });
+    expect(world([mon, fri, since], [estimated('sets', 600)], clocked('sets', [MON, '9:00', '9:20'])).left.size).toBe(0);
+  });
+
+  it('a missed session is still to be placed, so its time is not looked for twice', () => {
+    const w = world([mon, tue], [estimated('sets', 120)], clocked('sets', [MON, '9:00', '10:00']));
+    expect(w.tasks.map((t) => t.state)).toEqual(['worked', 'missed']);
+    expect(w.left.size).toBe(0);
+  });
+
+  it('is never longer than the session it is left from', () => {
+    const base = { clocked: () => 5, now: NOW, others: [] };
+    expect(leftOver({ ...base, sessions: [mon], estimate: 900, logged: 5 })).toBe(60);
+    expect(leftOver({ ...base, sessions: [block('tiny', 'sets', MON, '9:00', '9:10')], estimate: 5, logged: 5 })).toBe(10);
   });
 });
 

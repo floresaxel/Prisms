@@ -31,6 +31,8 @@
  * ancestry reaches no vision render dark grey (§12.2); past time_entries are a
  * faint history layer, and each running timer is a blue entry growing down to
  * the now line, led by the pulsing live dot — as is today's block of its task.
+ * A task's block wears its check in the corner (components/BlockCheck.tsx): one
+ * click completes it where it stands, faded and with its pentagon green.
  *
  * Drag is pointer-based (mousedown→mouseup) rather than HTML5 DnD so the live
  * window-hint state is observable mid-drag and it drives reliably in tests.
@@ -77,6 +79,7 @@ import {
   type BlockKind,
   type Instant,
   type Interval,
+  type Node,
   type SchedulableTask,
   type SchedulerInput,
 } from '@prisms/core';
@@ -90,6 +93,7 @@ import {
   useIsHydrated,
   useJournalMonths,
   useNodeTree,
+  usePromoteTargets,
   useRunningTimers,
   useTagCatalog,
   useUserSettings,
@@ -123,6 +127,9 @@ import { BehindButton, PlanBar, PlanBlockCard, PlanButton, PlanChanges, PlansOve
 import { unfoldSwap } from '../components/agendaUnfold';
 import { AgendaRail, LoadPentagon, loadText, makeClockOf, type RailGap } from '../components/AgendaRail';
 import { AgendaTaskList } from '../components/AgendaTaskList';
+import { BlockCheck } from '../components/BlockCheck';
+import { CheckFace } from '../components/CheckFace';
+import { CompleteInboxDialog } from '../components/CompleteInbox';
 import { DayJournalPanel } from '../components/DayJournal';
 import { FocusBlockPool } from '../components/FocusPool';
 import { projectVisionHex } from '../components/ProjectDot';
@@ -135,9 +142,11 @@ import { useOptionalTaskDetail } from '../components/TaskDetail';
 import { useOptionalTimers } from '../components/Timers';
 import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
 import { GlassToast, type GlassToastAction } from '../components/GlassToast';
+import { useNewProject } from '../components/useNewProject';
 import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
+import { useProjectPickGroups } from '../project-pick-groups';
 import { useMeasuredLayout } from '../use-measured-width';
 import { tr } from '../terms';
 
@@ -668,6 +677,8 @@ interface DayColActions {
   /** `grabMin`: how far into the block (minutes from its start) it was pressed; absent, it is held by its middle. */
   startBlockDrag: (block: AgendaBlock, x: number, y: number, blockW: number, grabMin?: number) => void;
   selectBlock: (blockId: string) => void;
+  /** Complete a block's task, or reopen it; false when that asks something first. `today`: it is one of today's blocks. */
+  toggleDone: (block: AgendaBlock, today: boolean) => boolean;
   openTask: (taskId: string) => void;
   commands: PrismsCommands;
   /** `body`: the day's hour grid, read live while the edge is held (the hours may scroll under it). */
@@ -731,6 +742,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
   problemsByBlock,
   lanes,
   running,
+  waiting,
   selectedBlockId,
   resizingBlockId,
   resizeEnd,
@@ -765,6 +777,8 @@ const AgendaDayBody = memo(function AgendaDayBody({
   problemsByBlock: ReadonlyMap<string, readonly FitProblem[]>;
   lanes: ReadonlyMap<string, Lane>;
   running: ReadonlySet<string>;
+  /** Tasks blocked by something unfinished: their check waits too. */
+  waiting: ReadonlySet<string>;
   selectedBlockId: string | null;
   resizingBlockId: string | null;
   resizeEnd: Instant | null;
@@ -916,6 +930,13 @@ const AgendaDayBody = memo(function AgendaDayBody({
           // focus time lists the tasks it holds, as many as it has the height for
           const focus = isFocus(b) ? b.focusTasks : null;
           const listed = focus && fit === 'full' ? focusLines(p.height, focus.length) : null;
+          // a short task's one line in a week's narrow column: when it starts, and the rest of the room is its name's
+          const startOnly = fit === 'compact' && b.blockKind === 'task' && daysCount > 4 && !resizing;
+          // …and side by side with another there is only room for the name and the check
+          const tight = laneCount > 1 && daysCount > 4;
+          const done = b.done === true;
+          // the calendar's own blocks take a check; in a plan it only says what is done already
+          const check = b.done != null && b.status === 'committed' && !b.superseded && (plan === null || done);
           // a task block wears its picked colour or its vision's, as the mockup's do — the
           // mockup's grey for a task under no vision (an event wears the one picked for it, if any; a break keeps its own look)
           const vc = b.blockKind === 'task' ? (colorOf(b) ?? NO_VISION_HEX) : colorOf(b);
@@ -934,6 +955,9 @@ const AgendaDayBody = memo(function AgendaDayBody({
             clash ? 'px-cal-block--clash' : '',
             fit !== 'full' ? 'px-cal-block--compact' : '',
             blockLive ? 'px-cal-block--live' : '',
+            check ? 'px-cal-block--check' : '',
+            check && tight ? 'px-cal-block--tight' : '',
+            check && done ? 'px-cal-block--done' : '',
           ].filter(Boolean).join(' ');
           return (
             <div
@@ -955,7 +979,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
                 height: p.height,
                 left: `${(lane / laneCount) * 100}%`,
                 right: `${((laneCount - lane - 1) / laneCount) * 100}%`,
-                cursor: isBreak || (plan && !movable) ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
+                cursor: isBreak || done || (plan && !movable) ? 'pointer' : b.anchored ? 'not-allowed' : 'grab',
                 outline: b.id === selectedBlockId ? '2px solid var(--px-accent, #4c8bf5)' : undefined,
                 ...(vc ? { '--px-vc': vc } : null),
               } as CSSProperties}
@@ -1008,11 +1032,10 @@ const AgendaDayBody = memo(function AgendaDayBody({
               )}
               {/* its time, under the title (before it, on one line, when the block is short);
                   live while a resize drags its end */}
-              {fit !== 'none' && (
+              {fit !== 'none' && !(startOnly && tight) && (
                 <span className="px-cal-block-time" data-testid={resizing ? tid(`resize-time-${b.id}`) : undefined}>
                   {fmtGridClock(GRID_START_HOUR, (b.startsAt - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
-                  {' – '}
-                  {fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}
+                  {!startOnly && ` – ${fmtGridClock(GRID_START_HOUR, (endForDisplay - localInstant(date, GRID_START_HOUR, tz)) / MS_PER_MIN, clockFormat)}`}
                 </span>
               )}
               {focus && listed && listed.shown + listed.more > 0 && (
@@ -1029,6 +1052,19 @@ const AgendaDayBody = memo(function AgendaDayBody({
               {b.superseded && fit !== 'none' && (
                 <span className="px-cal-block-stale" data-testid={tid(`superseded-${b.id}`)}>superseded</span>
               )}
+              {check && fit !== 'none' && (plan ? (
+                <span className="px-ckb px-ckb--done px-cal-check" role="img" aria-label="Done"><CheckFace /></span>
+              ) : (
+                <BlockCheck
+                  title={b.title}
+                  done={done}
+                  blocked={waiting.has(b.taskId!)}
+                  testId={tid(`block-check-${b.id}`)}
+                  tabIndex={live ? undefined : -1}
+                  onPress={() => actionsRef.current.settleDraft()}
+                  onToggle={() => actionsRef.current.toggleDone(b, isToday)}
+                />
+              ))}
               {b.status === 'suggested' && (
                 <span className="px-cal-block-actions">
                   <button className="px-btn px-btn--primary" data-testid={tid(`accept-${b.id}`)} onMouseDown={(e) => e.stopPropagation()} onClick={() => void actionsRef.current.commands.acceptSuggestion(b.id)}>✓</button>
@@ -1154,6 +1190,17 @@ interface SideActions {
   clockOut: () => void;
 }
 
+/**
+ * The dialog a scheduled capture's check opens: it has no project yet, so it asks for
+ * one or completes it as it is, as its row on Tasks does. A component of its own, so
+ * the projects are listed only once one is asked for.
+ */
+function CompleteCapture({ activity, commands, onClose }: { activity: Node | null; commands: PrismsCommands; onClose: () => void }) {
+  const groups = useProjectPickGroups(usePromoteTargets());
+  const newProject = useNewProject(commands);
+  return <CompleteInboxDialog activity={activity} groups={groups} newProject={newProject} commands={commands} onClose={onClose} />;
+}
+
 const AgendaJournal = memo(function AgendaJournal({ date, glide, ctx }: { date: string; glide: boolean; ctx: CommandContext }) {
   return (
     <NoteSwap swapKey={date} glide={glide}>
@@ -1213,8 +1260,9 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const timersApi = useOptionalTimers();
   const detail = useOptionalTaskDetail();
-  const blockedList = useBlockedTasks(now);
-  const blockedIds = useMemo(() => new Set(blockedList.map((t) => t.task.id)), [blockedList]);
+  /** Tasks that wait on something unfinished. The same set until that changes: the days are drawn again when it does. */
+  const blockedKey = useBlockedTasks(now).map((t) => t.task.id).join(' ');
+  const blockedIds = useMemo<ReadonlySet<string>>(() => new Set(blockedKey.split(' ')), [blockedKey]);
   const hydrated = useIsHydrated();
   const running = useRunningTaskIds(); // tasks with a live timer: a pulsing dot before the title in the lists
   const { timers } = useRunningTimers(now);
@@ -1791,7 +1839,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
             (b) =>
               b.status === 'committed' &&
               b.startsAt > now &&
-              ((b.blockKind === 'task' && b.taskId !== null && !blockedIds.has(b.taskId) && isStartableTask(b.taskId)) ||
+              ((b.blockKind === 'task' && b.taskId !== null && !b.done && !blockedIds.has(b.taskId) && isStartableTask(b.taskId)) ||
                 (isFocus(b) && b.focusTasks.some((t) => !t.done && !blockedIds.has(t.id) && isStartableTask(t.id)))),
           ) ?? null)
         : null,
@@ -2471,6 +2519,24 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
 
   selectLatest.current = selectBlock;
 
+  /** A scheduled capture whose check was clicked, in its dialog (null: closed again; undefined: never asked for). */
+  const [completing, setCompleting] = useState<Node | null | undefined>(undefined);
+  /** A block's check. Done on its own day, the task is logged to the block, as My Day does. */
+  function toggleDone(b: AgendaBlock, today: boolean): boolean {
+    const node = b.taskId === null ? undefined : tree.byId.get(b.taskId);
+    if (!node) return false;
+    if (b.done) {
+      void commands.uncheck(node.id);
+      return true;
+    }
+    if (node.node_type === 'activity') {
+      setCompleting(node);
+      return false;
+    }
+    void commands.checkOff(node.id, today ? { completedInBlockId: b.id } : undefined);
+    return true;
+  }
+
   /** One-click shortcut in the toolbar to create Blocked-off time with a reason. */
   function openBlockOffDraft() {
     const todayDate = bucketDate(now, 0, tz);
@@ -2800,6 +2866,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     armPress,
     startBlockDrag,
     selectBlock,
+    toggleDone,
     openTask: (taskId: string) => detail?.open(taskId),
     commands,
     startResize: (b, date, body, originY) => {
@@ -3516,6 +3583,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       !b.justified && !fill ? 'px-cal-allday-item--unjustified' : '',
                       b.blockKind === 'timeblock' ? 'px-cal-allday-item--timeblock' : '',
                       b.status === 'suggested' ? 'px-cal-allday-item--suggested' : '',
+                      b.done === true ? 'px-cal-allday-item--done' : '',
                       b.id === selectedBlockId ? 'px-cal-allday-item--sel' : '',
                     ].filter(Boolean).join(' ')}
                     data-testid={tid(lead ? `allday-block-${b.id}` : `allday-block-${b.id}-${date}`)}
@@ -3544,6 +3612,18 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                       }
                     }}
                   >
+                    {b.done != null && b.status === 'committed' && !b.superseded && !planner.look && (
+                      <BlockCheck
+                        bar
+                        title={b.title}
+                        done={b.done}
+                        blocked={blockedIds.has(b.taskId!)}
+                        testId={tid(lead ? `allday-check-${b.id}` : `allday-check-${b.id}-${date}`)}
+                        tabIndex={lead ? undefined : -1}
+                        onPress={settleDraft}
+                        onToggle={() => toggleDone(b, slot.first <= todayDate && todayDate <= slot.last)}
+                      />
+                    )}
                     {b.anchored && <span aria-label="anchored">🔒 </span>}
                     {/* every piece says the same, or the title would not meet itself across the days */}
                     <RunningDot running={slot.first <= todayDate && todayDate <= slot.last && isLive(b, todayDate)} />
@@ -3622,6 +3702,7 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
                 problemsByBlock={problemsByBlock}
                 lanes={lanes}
                 running={running}
+                waiting={blockedIds}
                 selectedBlockId={colSelectedBlock}
                 resizingBlockId={colResizingBlock}
                 resizeEnd={colResizingBlock ? resizeEnd : null}
@@ -3695,10 +3776,12 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
       {planner.look && planPoint !== null && planPoint !== 'moved' && <style>{`[data-bid="${planPoint}"] { box-shadow: 0 0 0 2px var(--px-vc), var(--px-shadow-pop); z-index: 5; }`}</style>}
       {planner.look && planBlock !== null && (() => {
         const el = calRef.current?.querySelector<HTMLElement>(`[data-bid="${planBlock}"]`);
-        return el && <PlanBlockCard key={planBlock} planner={planner} blockKey={planBlock} anchor={el} projectOf={projectOf} onClose={() => setPlanBlock(null)} />;
+        return el && <PlanBlockCard key={planBlock} planner={planner} blockKey={planBlock} anchor={el} projectOf={projectOf} whenOf={(at) => `${weekdayOf(bucketDate(asEpochMillis(at), 0, tz))} ${clockOf(at)}`} onClose={() => setPlanBlock(null)} />;
       })()}
       {/* the placed item it was lifted from stays where it was, faded (mockup B) */}
       {drag?.blockId && <style>{`[data-bid="${drag.blockId}"] { opacity: .35; }`}</style>}
+
+      {completing !== undefined && <CompleteCapture activity={completing} commands={commands} onClose={() => setCompleting(null)} />}
 
       <GlassToast
         message={toast?.message ?? null}

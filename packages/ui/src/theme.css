@@ -859,6 +859,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-rr-tx small { font-size: 11.5px; color: var(--px-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ag-rr-lock { width: 11px; height: 11px; flex: none; color: var(--px-text-dim); }
 .px-ag-rr-focus { width: 12px; height: 12px; flex: none; color: var(--px-vc, var(--px-blue)); }
+.px-ag-rr-done { width: 12px; height: 12px; flex: none; color: var(--px-green); stroke-width: 2.6; }
 .px-ag-rr--grey { --px-vc: var(--px-border-2); }
 .px-ag-rr--timeblock { --px-vc: var(--px-text-dim); }
 .px-ag-rr--blocked { --px-vc: var(--px-slate); }
@@ -1081,9 +1082,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-pl-box--off { background: repeating-linear-gradient(-45deg, #e9ecf1 0 4px, #dde1e8 4px 8px); }
 .px-pl-box--caught { box-shadow: inset 0 0 0 2px var(--px-ink); }
 .px-pl-box--missed { background: transparent; border: 1.5px dashed var(--px-amber); }
+.px-pl-box--worked { background: color-mix(in srgb, var(--px-vc, #8a94a6) 26%, var(--px-surface)); border: 1.5px dashed var(--px-amber); }
 .px-pl-mini--day .px-pl-box { padding: 3px 6px; border-left: 3px solid var(--px-vc, #8a94a6); border-radius: 7px; background: color-mix(in srgb, var(--px-vc, #8a94a6) 11%, var(--px-surface)); }
 .px-pl-mini--day .px-pl-box--fixed { padding: 0 6px; border: 1px solid var(--px-border-2); border-left: 3px solid var(--px-text-dim); background: var(--px-surface); line-height: 14px; }
 .px-pl-mini--day .px-pl-box--missed { border: 1.5px dashed var(--px-amber); background: var(--px-surface); }
+.px-pl-mini--day .px-pl-box--worked { border: 1.5px dashed var(--px-amber); }
 .px-pl-ov--tracing .px-pl-box { opacity: .16; }
 .px-pl-ov--tracing .px-pl-box--me { opacity: 1; z-index: 2; overflow: visible; box-shadow: 0 0 0 2px var(--px-ink); }
 .px-pl-card--new, .px-pl-card--new:hover { border-style: dashed; border-color: var(--px-border-2); background: transparent; box-shadow: none; cursor: default; }
@@ -1103,7 +1106,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* inside a plan */
 .px-cal-was { position: absolute; left: 0; right: 0; margin: 0 3px; border: 1px dashed color-mix(in srgb, var(--px-vc) 38%, var(--px-surface)); border-radius: 6px; opacity: .8; pointer-events: none; }
 .px-agenda-cal--plan .px-cal-block { transition: opacity .16s, box-shadow .14s; }
-.px-agenda-cal--plan .px-cal-block[data-plan='done'] { opacity: .55; }
+/* over in every plan: stepped back, but not see-through (the time logged on it lies underneath) */
+.px-agenda-cal--plan .px-cal-block.px-cal-block--vc[data-plan='done'] { background: color-mix(in srgb, var(--px-vc) 4%, var(--px-surface)); border-left-color: color-mix(in srgb, var(--px-vc) 42%, var(--px-surface)); }
+.px-agenda-cal--plan .px-cal-block[data-plan='done'] > :is(.px-cal-block-title, .px-cal-block-time) { opacity: .5; }
 .px-agenda-cal--moved .px-cal-block.px-cal-block:not([data-plan='moved']) { opacity: .16; }
 .px-pl-bar { position: absolute; left: 50%; bottom: 16px; z-index: 12; translate: -50% 0; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 7px 7px 7px 16px; border-radius: 17px; background: rgba(255, 255, 255, .84); backdrop-filter: blur(14px) saturate(150%); box-shadow: 0 0 0 1px rgba(16, 24, 40, .08), 0 16px 38px -12px rgba(16, 24, 40, .32); font-size: 13px; white-space: nowrap; animation: px-pl-bar-in .36s cubic-bezier(.2, .8, .2, 1); }
 @keyframes px-pl-bar-in { from { opacity: 0; transform: translateY(90px); } }
@@ -2441,6 +2446,9 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 .px-md code { background: var(--px-surface-2); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
 .px-md pre code { background: none; padding: 0; }
 .px-md a { color: var(--px-accent); }
+/* words of a note that are a task: a link, which opens the task's details */
+.px-md .px-md-task { color: var(--px-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.px-md .px-md-task:hover { text-decoration-thickness: 2px; }
 .px-md blockquote { border-left: 3px solid var(--px-border); margin: 7px 0; padding-left: 12px; color: var(--px-text-dim); }
 .px-md ul, .px-md ol { margin: 6px 0; padding-left: 20px; }
 /* section divider (the toolbar's — button) */
@@ -2704,6 +2712,60 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 /* hovered, a done check offers to reopen: the pentagon empties to an outline, the tick turns blue */
 .px-ckb--done:hover { background: none; border-color: transparent; color: var(--px-blue); }
 .px-ckb--done:hover .px-ckb-face { fill: var(--px-surface); stroke: var(--px-blue); stroke-width: 1.6px; }
+
+/* A scheduled task's check on the Agenda (apps/web/src/components/BlockCheck.tsx): in the
+   corner of its block, always in sight; under the pointer it shows the tick it would draw.
+   The block stays when its task is done, so the check turns in place: the row's 75 ms fill
+   and draw and its 150 ms turn into the pentagon (above), as transitions. */
+.px-cal-block .px-cal-check { position: absolute; top: 3px; right: 3px; z-index: 2; background: var(--px-surface); }
+.px-cal-block .px-cal-check:not(.px-ckb--done) { border-color: color-mix(in srgb, var(--px-text-dim) 52%, var(--px-surface)); }
+.px-cal-check { transition: border-color 120ms ease, background-color 75ms ease, color 120ms ease; }
+.px-cal-check::after { content: ''; position: absolute; inset: -5px; } /* easier to hit than it is big */
+.px-cal-check .px-ckb-face { transition: opacity 75ms cubic-bezier(0.2, 0, 0, 1); }
+.px-cal-check .px-ckb-face path { transition: d 150ms cubic-bezier(0.3, 0, 0.2, 1) 50ms; }
+.px-cal-check .px-ic { stroke-width: 2.8; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset 60ms ease-out 15ms; }
+.px-cal-check.px-ckb--done .px-ic { stroke-dashoffset: 0; }
+.px-cal-check.px-ckb--done, .px-cal-block .px-cal-check.px-ckb--done { background: none; }
+.px-cal-check:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover { border-color: var(--px-green); color: var(--px-green); } /* (outweighs the outline above) */
+.px-cal-check:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover .px-ic { opacity: 1; stroke-dashoffset: 0; }
+/* just clicked: it stays as it now is until the pointer leaves */
+.px-cal-check--fresh.px-ckb--done:hover { color: #fff; }
+.px-cal-check--fresh.px-ckb--done:hover .px-ckb-face { fill: var(--px-green); stroke: none; }
+.px-cal-check:disabled { border-style: dashed; cursor: default; } /* it waits on something unfinished */
+span.px-cal-check { pointer-events: none; }
+/* the title yields the corner; the clash mark sits beside the check */
+.px-cal-block--check .px-cal-block-title { margin-right: 17px; }
+.px-cal-block--check .px-cal-warn { top: 5px; right: 23px; }
+/* two or more side by side in a week's column: a smaller check, so the title keeps some room */
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-check { top: 4px; width: 13px; height: 13px; }
+.px-cal-block--tight .px-cal-check .px-ic { width: 8px; height: 8px; }
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-block-title { margin-right: 12px; }
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-warn { top: 4px; right: 18px; }
+/* a short block's one line: the check ends it */
+.px-cal-block--compact .px-cal-check { position: relative; top: auto; right: auto; order: 1; width: auto; height: min(15px, 100% - 2px); aspect-ratio: 1; margin-right: -3px; }
+.px-cal-block--compact .px-cal-check::after { inset: -2px -4px; }
+.px-cal-block--compact .px-cal-check .px-ic { width: 60%; height: 60%; }
+.px-cal-block--compact.px-cal-block--check .px-cal-block-title { margin-right: 0; }
+.px-cal-block--compact.px-cal-block--check .px-cal-warn { top: 50%; right: 18px; }
+/* done: the block steps back, its check does not */
+.px-agenda .px-cal-block--check { transition: box-shadow 140ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms; }
+.px-cal-block-title, .px-cal-block-time { transition: color 160ms ease; }
+.px-agenda .px-cal-block--done.px-cal-block--vc { background: color-mix(in srgb, var(--px-vc) 4%, var(--px-surface)); border-left-color: color-mix(in srgb, var(--px-vc) 42%, var(--px-surface)); }
+.px-agenda .px-cal-block--done .px-cal-block-title { color: var(--px-text-dim); }
+.px-agenda .px-cal-block--done .px-cal-block-time { color: var(--px-faint); }
+/* on an all-day bar: small, before the title, in the bar's own white */
+.px-cal-check--bar { display: inline-flex; width: 9px; height: 9px; margin-right: 4px; vertical-align: -0.5px; border: 1.2px solid color-mix(in srgb, currentColor 80%, transparent); color: inherit; }
+.px-cal-check--bar::after { inset: -3px -4px; }
+.px-cal-check--bar .px-ckb-face { left: -1.2px; top: -1.2px; width: calc(100% + 2.4px); height: calc(100% + 2.4px); fill: #fff; }
+.px-cal-check--bar .px-ic { width: 6px; height: 6px; stroke-width: 3.4; }
+.px-cal-check--bar:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover { border-color: currentColor; color: inherit; }
+.px-cal-check--bar.px-ckb--done, .px-cal-check--bar.px-ckb--done:hover { border-color: transparent; color: var(--px-vc, var(--px-green)); }
+.px-cal-check--bar.px-ckb--done:hover .px-ckb-face { fill: #fff; stroke: none; }
+.px-cal-allday-item--done { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) {
+  .px-cal-check, .px-cal-check .px-ckb-face, .px-cal-check .px-ckb-face path, .px-cal-check .px-ic,
+  .px-agenda .px-cal-block--check, .px-cal-block-title, .px-cal-block-time { transition: none; }
+}
 .px-t-main { flex: 1; min-width: 0; }
 .px-t-title { font-size: 13px; font-weight: 530; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .px-t-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font-size: 11.5px; color: var(--px-faint); }
@@ -5788,6 +5850,133 @@ textarea.px-vd-input { min-height: 92px; resize: vertical; line-height: 1.55; }
 @media (prefers-reduced-motion: reduce) {
   .px-cbar-seg, .px-clk-task, .px-clk-log { transition: none; }
 }
+/* --- Review › Timeline (LogTimeline.tsx): a day's sessions on a video editor's tracks ---
+   The names stay put on the left and the ruler on top while the tracks scroll both
+   ways under them. No scroll bars: an edge with more behind it fades. What a
+   session's bar is coloured with is --ct, its task's vision, as on the day log's bar. */
+.px-logtl-week { display: flex; align-items: stretch; gap: 8px; margin-bottom: 18px; }
+.px-logtl-week > .px-btn { flex: none; display: inline-flex; align-items: center; box-shadow: none; }
+.px-logtl-today { font-size: 12.5px; padding: 0 12px; }
+.px-logtl-days { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.px-logtl-day { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 7px 4px; padding: 8px 9px 9px; border: 1px solid var(--px-border); border-radius: 10px; background: var(--px-surface); font: inherit; font-size: 12.5px; color: var(--px-text-dim); text-align: left; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease; }
+.px-logtl-day:hover { background: var(--px-surface-2); }
+.px-logtl-day:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 1px; }
+.px-logtl-day:disabled { opacity: 0.45; background: none; cursor: default; }
+.px-logtl-day b { color: var(--px-text); font-weight: 620; }
+.px-logtl-day--today b { color: var(--px-blue-deep); }
+.px-logtl-day[aria-current] { border-color: var(--px-blue); background: var(--px-blue-bg); color: var(--px-blue-deep); }
+.px-logtl-day[aria-current] b { color: var(--px-blue-deep); }
+.px-logtl-day-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-logtl-day-t { font-size: 11px; white-space: nowrap; }
+.px-logtl-day-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--px-surface-2); overflow: hidden; }
+.px-logtl-day[aria-current] .px-logtl-day-bar { background: var(--px-blue-brd); }
+.px-logtl-day-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--px-blue); transition: width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+@media (prefers-reduced-motion: no-preference) { .px-logtl-body { animation: px-tab-in 140ms ease-out; } }
+.px-logtl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-height: 32px; margin-bottom: 10px; }
+.px-logtl-bar h2 { margin: 0; font-size: 15px; font-weight: 620; }
+.px-logtl-bar > .px-muted { font-size: 12.5px; }
+.px-logtl-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.px-logtl-tools .px-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border-radius: 8px; box-shadow: none; font-size: 12.5px; }
+.px-logtl-tools .px-btn--icon { padding: 0 7px; }
+.px-logtl-tools .px-ic { width: 14px; height: 14px; }
+.px-logtl-snap[aria-pressed='true'] { background: var(--px-blue-bg); border-color: var(--px-blue-brd); color: var(--px-blue-deep); }
+.px-logtl-zoom { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px; }
+.px-logtl-zoom .px-btn { border-color: transparent; background: none; }
+.px-logtl-zoom .px-btn:hover:not(:disabled) { background: var(--px-surface-2); }
+.px-logtl-zoom input { width: 104px; accent-color: var(--px-accent); cursor: pointer; }
+
+.px-logtl-panel { --head: 236px; position: relative; border: 1px solid var(--px-border); border-radius: 12px; background: var(--px-surface); overflow: hidden; }
+.px-logtl-scroll { overflow: auto; max-height: max(280px, calc(100dvh - 320px)); scrollbar-width: none; overscroll-behavior-x: contain; }
+.px-logtl-scroll::-webkit-scrollbar { display: none; }
+/* the fades, as wide as the view and staying with it: over the bars' ends, but under
+   the bar being pointed at, picked or carried, whose ends have to be seen */
+.px-logtl-edges { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.px-logtl-edges > div { position: sticky; left: 0; height: 100%; }
+.px-logtl-edges > div::before, .px-logtl-edges > div::after { content: ''; position: absolute; top: 0; bottom: 0; width: 32px; opacity: 0; transition: opacity 0.2s ease; }
+.px-logtl-edges > div::before { left: var(--head); background: linear-gradient(to right, var(--px-surface), transparent); }
+.px-logtl-edges > div::after { right: 0; background: linear-gradient(to left, var(--px-surface), transparent); }
+.px-logtl-panel[data-more-left] .px-logtl-edges > div::before, .px-logtl-panel[data-more-right] .px-logtl-edges > div::after { opacity: 1; }
+.px-logtl-panel[data-more-down] .px-logtl-scroll { mask-image: linear-gradient(to top, transparent, #000 36px); }
+
+/* front to back: the time bubble, the ruler, the names and the opened row, the lines, the bar in hand, the fades, the bars */
+.px-logtl-canvas { position: relative; display: flex; flex-direction: column; min-height: 170px; isolation: isolate; }
+.px-logtl-ruler { position: sticky; top: 0; z-index: 7; flex: none; display: flex; height: 32px; background: var(--px-surface); border-bottom: 1px solid var(--px-border); }
+.px-logtl-corner { position: sticky; left: 0; z-index: 3; flex: none; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; background: var(--px-surface); border-right: 1px solid var(--px-border); font-size: 11.5px; color: var(--px-text-dim); }
+.px-logtl-times { position: relative; flex: none; overflow: hidden; font-size: 11px; color: var(--px-text-dim); }
+.px-logtl-times > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding-left: 6px; border-left: 1px solid var(--px-border-2); white-space: nowrap; color: var(--px-faint); }
+.px-logtl-times > span[data-hour] { color: var(--px-text-dim); font-weight: 560; }
+/* lines behind the tracks; now, the guide and the pointer's hairline in front of them */
+.px-logtl-under, .px-logtl-over { position: absolute; top: 32px; bottom: 0; pointer-events: none; overflow: hidden; }
+.px-logtl-over { z-index: 3; }
+.px-logtl-under > i, .px-logtl-over > i { position: absolute; top: 0; bottom: 0; }
+.px-logtl-line { width: 1px; background: color-mix(in srgb, var(--px-border) 45%, transparent); }
+.px-logtl-line--hour { background: var(--px-border); }
+.px-logtl-later { right: 0; background: repeating-linear-gradient(135deg, var(--px-surface-2) 0 5px, transparent 5px 10px); }
+.px-logtl-now { width: 2px; margin-left: -1px; background: var(--px-door); }
+.px-logtl-now-dot { position: absolute; bottom: -1px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50% 50% 0 0; background: var(--px-door); }
+.px-logtl-stuck { width: 0; border-left: 1px dashed var(--px-accent); }
+.px-logtl-cursor { left: 0; width: 1px; background: color-mix(in srgb, var(--px-text) 32%, transparent); transition: opacity 0.12s ease; }
+.px-logtl-times > .px-logtl-cursor-t { z-index: 2; top: 7px; bottom: auto; left: 0; padding: 1px 6px; border: 0; border-radius: 6px; background: var(--px-text); color: #fff; line-height: 16px; transition: opacity 0.12s ease; }
+
+.px-logtl-track { position: relative; border-bottom: 1px solid var(--px-border); }
+.px-logtl-row { display: flex; }
+/* the names' column goes on down past the last track */
+.px-logtl-rest { flex: 1 0 14px; display: flex; }
+.px-logtl-head { position: sticky; left: 0; z-index: 4; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 14px; background: var(--px-surface); border-right: 1px solid var(--px-border); font-size: 13px; }
+.px-logtl-names { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+.px-logtl-name, .px-logtl-proj { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-logtl-name { font-weight: 560; }
+.px-logtl-proj { font-size: 11px; color: var(--px-text-dim); }
+.px-logtl-sum { flex: none; font-size: 12px; font-weight: 600; }
+.px-logtl-lanes { position: relative; flex: none; cursor: grab; }
+.px-logtl-clip {
+  position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px;
+  border-radius: 7px; border: 1px solid color-mix(in srgb, var(--ct) 62%, #fff); background: color-mix(in srgb, var(--ct) 20%, #fff);
+  color: color-mix(in srgb, var(--ct) 55%, #000); font-size: 11.5px; font-weight: 560; white-space: nowrap;
+  cursor: grab; touch-action: none; transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.px-logtl-clip:hover { background: color-mix(in srgb, var(--ct) 28%, #fff); }
+.px-logtl-clip:focus-visible { outline: 2px solid var(--px-accent); outline-offset: 2px; }
+.px-logtl-clip[aria-pressed='true'] { background: color-mix(in srgb, var(--ct) 32%, #fff); box-shadow: 0 0 0 2px var(--ct); }
+.px-logtl-clip:hover, .px-logtl-clip[aria-pressed='true'] { z-index: 2; }
+.px-logtl-clip.px-logtl-clip--held { z-index: 3; cursor: grabbing; box-shadow: 0 6px 16px -4px rgba(16, 24, 40, 0.32); }
+.px-logtl-clip--live { cursor: pointer; border-right-style: dashed; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ct) 22%, #fff) 0 6px, color-mix(in srgb, var(--ct) 13%, #fff) 6px 12px); }
+.px-logtl-clip--thin { padding: 0; }
+/* a session that goes on past this day: its end here is a cut, not where it stopped */
+.px-logtl-clip[data-cut-start] { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.px-logtl-clip[data-cut-end] { border-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* a long bar's times stay in view while the bar goes under the names */
+.px-logtl-clip-t { position: sticky; left: calc(var(--head) + 12px); overflow: hidden; }
+.px-logtl-clip-len { opacity: 0.75; font-weight: 500; }
+.px-logtl-grip { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; }
+.px-logtl-grip--start { left: 0; }
+.px-logtl-grip--end { right: 0; }
+.px-logtl-grip::after { content: ''; position: absolute; top: 6px; bottom: 6px; left: 4px; width: 3px; border-radius: 2px; background: var(--ct); opacity: 0.45; transition: opacity 0.12s ease; }
+.px-logtl-clip:hover .px-logtl-grip::after, .px-logtl-clip[aria-pressed='true'] .px-logtl-grip::after { opacity: 1; }
+/* too narrow for them inside: they stand beside it, once it is picked */
+.px-logtl-clip--thin .px-logtl-grip { display: none; }
+.px-logtl-clip--thin[aria-pressed='true'] .px-logtl-grip, .px-logtl-clip--thin.px-logtl-clip--held .px-logtl-grip { display: block; }
+.px-logtl-clip--thin .px-logtl-grip--start { left: -12px; }
+.px-logtl-clip--thin .px-logtl-grip--end { right: -12px; }
+.px-logtl-tip { position: absolute; z-index: 8; transform: translateX(-50%); padding: 3px 9px; border-radius: 7px; background: var(--px-text); color: #fff; font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.px-logtl-tip b { margin-left: 5px; font-weight: 650; }
+body.px-logtl-trimming, body.px-logtl-trimming * { cursor: ew-resize !important; }
+/* the picked session's times, under its track: in view wherever the tracks are scrolled to */
+.px-logtl-edit { position: sticky; left: 0; z-index: 4; }
+.px-logtl-form { list-style: none; margin: 0; padding: 0 14px; background: var(--px-surface-2); border-top: 1px solid var(--px-border); }
+.px-logtl-form .px-td-log-row { max-width: 520px; min-height: 42px; }
+.px-logtl-empty { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 56px 16px; }
+@media (max-width: 820px) {
+  .px-logtl-day { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 7px 6px; text-align: center; }
+  .px-logtl-zoom input { display: none; }
+  .px-logtl-tools { margin-left: 0; }
+  .px-logtl-head { padding: 0 8px; gap: 6px; }
+  .px-logtl-head .px-clk-sw, .px-logtl-proj { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .px-logtl-day, .px-logtl-day-bar > span, .px-logtl-clip, .px-logtl-grip::after, .px-logtl-edges > div::before, .px-logtl-edges > div::after, .px-logtl-cursor, .px-logtl-cursor-t { transition: none; }
+}
 /* --- journal list: the Today row ---------------------------------------------
    First row of the list in both views. NOT sticky: the list scrolls with the page
    along with the note card, and a pinned row would be the one thing that did not
@@ -7764,6 +7953,16 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-jn-editor .px-md-toolbar .px-btn[data-testid='rt-strike'] { text-decoration: line-through; }
 .px-jn-editor .px-md-toolbar .px-md-totask { display: inline-flex; align-items: center; gap: 7px; height: 28px; margin: 0 2px 0 auto; padding: 0 10px; border-radius: 8px; background: var(--px-surface-2); color: var(--px-text); font-size: 13px; font-weight: 520; white-space: nowrap; }
 .px-jn-editor .px-md-toolbar .px-md-totask:hover:not(:disabled) { background: #e3e7ee; }
+/* there when it has something to take: highlighted text, or a checkbox line. Its room is kept, so nothing moves */
+.px-jn-editor .px-md-toolbar .px-md-totask { transition: opacity 140ms ease-out, transform 180ms cubic-bezier(0.2, 0, 0, 1), visibility 0s, background 120ms; }
+.px-jn-editor .px-md-toolbar .px-md-totask:not([data-on], :focus) { visibility: hidden; opacity: 0; transform: translateX(6px); transition-delay: 0s, 0s, 140ms, 0s; }
+@media (prefers-reduced-motion: reduce) { .px-jn-editor .px-md-toolbar .px-md-totask { transition: none; } }
+/* the tasks asked about when their words leave the note */
+.px-note-gone { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; scrollbar-width: none; }
+.px-note-gone li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; }
+.px-note-gone li + li { border-top: 1px solid var(--px-border); }
+.px-note-gone b { min-width: 0; font-weight: 560; overflow-wrap: anywhere; }
+.px-note-gone span { margin-left: auto; flex: none; font-size: 13px; color: var(--px-text-dim); }
 
 /* the writing itself: no box, a comfortable size */
 .px-jn-editor .px-jn-field { min-height: 176px; }

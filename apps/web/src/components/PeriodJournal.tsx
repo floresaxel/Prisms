@@ -51,6 +51,7 @@ export function PeriodJournalPanel({ period, start, ctx, sheet }: { period: Note
 
   const note: NoteSource = {
     key: `${period}:${start}`,
+    of: { scale: period, start },
     entry,
     isLoading,
     isSettled,
@@ -76,7 +77,7 @@ export function PeriodJournalPanel({ period, start, ctx, sheet }: { period: Note
     now: current ? null : { label: `This ${period}`, go: () => sheet.onOpen(period, today) },
   };
   return (
-    <NotePanel note={note} sheet={sheet} line={line}>
+    <NotePanel note={note} commands={commands} sheet={sheet} line={line}>
       {journalDayLog && <PeriodLogSection logs={logs} period={period} start={start} weekFormat={weekFormat} timezone={timezone} ahead={start > today} ctx={ctx} onOpen={sheet.onOpen} />}
     </NotePanel>
   );

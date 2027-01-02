@@ -299,6 +299,10 @@ as you work:
   blocks, long sessions (`>6h` / `12h` auto clock-out), and deferred **Review
   later** clock-out sessions into durable, severity-filterable items with
   one-click resolution or **Clear all**.
+- **Review timeline** lays a day's clocked sessions out like a video editor: tasks
+  down the left, time along the top, a bar per session. Drag a bar to move it or an
+  end to trim it, with snapping, zoom and Undo; click one to type its times, delete
+  it, or restore what was recorded.
 
 ![Automations](docs/screenshots/automations.png)
 

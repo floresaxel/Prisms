@@ -57,8 +57,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useBlockTags: () => [],
     useTagCatalog: () => [],
     // the Agenda's side list (its Available now and project choices)
-    useMyDayAvailable: () => [],
     useBlockedTasks: () => [],
+    useTaskLoggedMinutes: () => new Map(),
+    useMyDayAvailable: () => [],
     useNodeTree: () => emptyTree,
     // Annex L: the panel now also reads the derived day log + the timezone. Off
     // here, so these cases stay about the editor — the footer has its own suite
@@ -157,6 +158,17 @@ describe('MarkdownView — sanitized rendering (D2)', () => {
     const href = view.querySelector('a')?.getAttribute('href') ?? '';
     expect(href).not.toMatch(/javascript:/i); // urlTransform stripped it
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+});
+
+describe('MarkdownView — words that are a task', () => {
+  const ID = '0190c0de-0000-7000-8000-000000000001';
+  it('open it, and are never an address to follow', () => {
+    const onOpenTask = vi.fn();
+    render(createElement(MarkdownView, { markdown: `[call Ana](prisms://task/${ID}) [x](prisms://clock-out)`, onOpenTask }));
+    fireEvent.click(screen.getByRole('button', { name: 'call Ana' }));
+    expect(onOpenTask).toHaveBeenCalledWith(ID);
+    expect(document.querySelector('a[href^="prisms:"]')).toBeNull();
   });
 });
 
