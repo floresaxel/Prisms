@@ -164,6 +164,37 @@ test('an opened task folds from its own empty space, not from just beside its bu
   }
 });
 
+test('an opened title that wraps keeps its first line, and its check, as far from the top as on the closed line', async ({ page }) => {
+  const id = await setUp(page, 'once');
+  const title = page.getByTestId(`title-${id.soon}`);
+  await title.click();
+  await title.click(); // opened, it renames
+  await page.getByTestId(`title-input-${id.soon}`).fill('Order tile samples in every colour the shop has, and ask them how long each of them takes to arrive once it is ordered, and what it costs to send back the ones that do not suit the kitchen');
+  await page.getByTestId(`title-input-${id.soon}`).press('Enter');
+  await page.keyboard.press('Escape');
+  /** From the top of the line to the first line of its title and to its check. */
+  const tops = () => page.getByTestId(`task-row-${id.soon}`).evaluate((row, tid) => {
+    const words = document.createRange();
+    words.selectNodeContents(row.querySelector(`[data-testid="title-${tid}"]`)!);
+    const line = row.querySelector('.px-tl-line')!.getBoundingClientRect();
+    const lines = [...words.getClientRects()].map((r) => r.top);
+    return { title: Math.min(...lines) - line.top, check: row.querySelector('.px-ckb')!.getBoundingClientRect().top - line.top, tall: Math.max(...lines) - Math.min(...lines) };
+  }, id.soon);
+  for (const view of ['once', 'byproject', 'bydate'] as const) {
+    await page.getByTestId(`tasks-tab-${view}`).click();
+    await expect(page.getByTestId(`task-open-${id.soon}`)).toHaveCount(0);
+    await settled(page);
+    const closed = await tops();
+    await title.click();
+    await expect(page.getByTestId(`task-open-${id.soon}`)).toBeVisible();
+    await settled(page);
+    const open = await tops();
+    expect(open.tall, view).toBeGreaterThan(15); // it does wrap
+    expect(Math.abs(open.title - closed.title), view).toBeLessThan(0.6);
+    expect(Math.abs(open.check - closed.check), view).toBeLessThan(0.6);
+    await page.getByTestId(`task-collapse-${id.soon}`).click();
+  }
+});
 test('an opened line and its panel are one piece, with steps under it or none', async ({ page }) => {
   const id = await setUp(page);
   for (const task of [id.capture, id.soon]) {
