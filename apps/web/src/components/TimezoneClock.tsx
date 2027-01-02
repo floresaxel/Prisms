@@ -5,10 +5,12 @@
  * Settings holds the same value; both write `timezone.change` (which the journal
  * day log lists). "Use this device's timezone" (on by default) makes the zone follow
  * the device on its own (device-timezone.ts); picking a zone from the list turns it off.
+ * Until the settings are read the zone is only the default one, so the clock keeps its
+ * place and shows no time.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { useCommands, useUserSettings, type CommandContext } from '@prisms/ui';
+import { useCommands, useIsHydrated, useUserSettings, type CommandContext } from '@prisms/ui';
 
 import { formatClockParts, useTimeFormatPref } from '../time-format';
 import { allTimezones, clockInZone, describeTimezone, deviceTimezone, isValidTimezone, timezoneTitle } from '../timezones';
@@ -17,6 +19,7 @@ const MAX_SHOWN = 40;
 
 export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
   const settings = useUserSettings();
+  const known = useIsHydrated();
   const commands = useCommands(ctx);
   const tz = settings.timezone;
   const follow = settings.timezoneFollowDevice;
@@ -94,7 +97,10 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
         type="button"
         className="px-now-clock"
         data-testid="now-clock"
-        title={titleText}
+        title={known ? titleText : undefined}
+        aria-label={known ? undefined : 'Clock'}
+        aria-busy={!known}
+        disabled={!known}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
@@ -102,13 +108,14 @@ export function TimezoneClock({ ctx }: { ctx: CommandContext }) {
           setError('');
         }}
       >
-        <span>
+        {!known && <span aria-hidden="true" style={{ visibility: 'hidden' }}>00:00{suffix}</span>}
+        {known && <span>
           {hh}
           {/* one-second blink, phased to the real second so it lines up with the digits changing */}
           <span className="px-now-colon" data-testid="now-colon" style={{ animationDelay: `${blinkPhase}ms` }}>:</span>
           {mm}
           {suffix}
-        </span>
+        </span>}
       </button>
       {open && (
         <div className="px-menu-pop px-tz-pop" role="dialog" aria-label="Timezone" data-testid="tz-popover">

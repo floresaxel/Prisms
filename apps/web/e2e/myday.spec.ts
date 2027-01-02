@@ -204,18 +204,26 @@ test('a reload never shows the day at the hours of another timezone', async ({ p
   await expect(call).toBeVisible({ timeout: 30_000 });
   await synced(page);
   const at = await call.textContent();
-  // every time the itinerary shows from the first paint on, however briefly
+  const hour = async () => /\d+/.exec((await page.getByTestId('now-clock').textContent())!)![0];
+  const was = await hour();
+  // every time the itinerary shows from the first paint on, however briefly, and every hour of the clock
   await page.addInitScript(() => {
     const seen = new Set<string>();
-    (window as unknown as { seen: Set<string> }).seen = seen;
+    const hours = new Set<string>();
+    Object.assign(window, { seen, hours });
     new MutationObserver(() => {
       for (const el of document.querySelectorAll('[data-testid="day-itinerary"] .px-dy-st .px-dy-st-t b')) seen.add(el.textContent ?? '');
+      const clock = document.querySelector('[data-testid="now-clock"]:not([aria-busy="true"])');
+      if (clock) hours.add(/\d+/.exec(clock.textContent ?? '')?.[0] ?? '');
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   for (let i = 0; i < 3; i += 1) {
     await page.reload();
     await expect(call).toHaveText(at!, { timeout: 30_000 });
     expect(await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])).toEqual([at]);
+    const hours = await page.evaluate(() => [...(window as unknown as { hours: Set<string> }).hours]);
+    expect(hours.length).toBeGreaterThan(0);
+    expect([was, await hour()]).toEqual(expect.arrayContaining(hours)); // (the hour may turn meanwhile)
   }
 });
 

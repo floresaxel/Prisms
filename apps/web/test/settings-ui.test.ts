@@ -25,6 +25,8 @@ const settingsState = {
   focusFactorEnabled: true,
 };
 
+let hydrated = true;
+
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
 const command = (name: string) => {
   if (!commandFns.has(name)) commandFns.set(name, vi.fn(async () => undefined));
@@ -42,6 +44,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     ...actual,
     useCommands: () => commands,
     useUserSettings: () => ({ ...settingsState }),
+    useIsHydrated: () => hydrated,
   };
 });
 
@@ -58,6 +61,7 @@ let storage: Storage;
 
 beforeEach(() => {
   storage = installMemoryStorage();
+  hydrated = true;
   settingsState.hasRow = true;
   settingsState.dayResetHour = 4;
   settingsState.timezone = 'America/New_York';
@@ -442,5 +446,23 @@ describe('TimezoneClock — 12h / 24h preference', () => {
 
     act(() => setTimeFormatPref('24h'));
     expect(clock.textContent).toBe('13:05');
+  });
+
+  it('keeps its place without a time until the settings, and the zone in them, are read', () => {
+    setTimeFormatPref('24h');
+    hydrated = false;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-15T18:05:00Z'));
+    const { rerender } = render(createElement(TimezoneClock, { ctx: CTX }));
+    const clock = screen.getByTestId('now-clock') as HTMLButtonElement;
+    expect(clock.disabled).toBe(true);
+    expect(clock.title).toBe('');
+    expect((clock.firstElementChild as HTMLElement).style.visibility).toBe('hidden');
+
+    hydrated = true;
+    settingsState.timezone = 'Europe/Madrid';
+    rerender(createElement(TimezoneClock, { ctx: { ...CTX } }));
+    expect(clock.disabled).toBe(false);
+    expect(clock.textContent).toBe('19:05');
   });
 });
