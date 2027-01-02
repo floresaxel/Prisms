@@ -422,6 +422,56 @@ test('the weather: when rain and strong wind are due, and an event’s own where
   }
 });
 
+test('your place: the browser is asked where this is, and the timezone goes with the place', async ({ page, context }) => {
+  const sql = postgres(DB_URL, { max: 1 });
+  const asked: unknown[] = [];
+  const here = { town: { label: 'Newark', where: 'New Jersey, United States' }, timezone: 'America/New_York' };
+  await page.route('**/api/weather', (route) => route.fulfill({ json: { places: (route.request().postDataJSON() as { places: unknown[] }).places.map(() => null) } }));
+  await page.route('**/api/places/here', async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill({ json: here });
+  });
+  await page.route('**/api/places', (route) => route.fulfill({ json: { places: [{ lat: 40.42, lon: -3.7, label: 'Madrid', where: 'Spain', timezone: 'Europe/Madrid' }] } }));
+  try {
+    await register(page, 'locate');
+    const userId = await page.evaluate(() => (JSON.parse(localStorage.getItem('prisms.user')!) as { id: string }).id);
+    const settings = async () => (await sql`SELECT weather_location AS home, timezone, timezone_follow_device AS follow FROM user_settings WHERE user_id = ${userId}`)[0];
+    const head = page.getByTestId('day-forecast');
+    await expect(head).toHaveText('Add your place for the weather', { timeout: 30_000 });
+
+    // not shared: it says so, and a town can be picked all the same
+    await head.click();
+    await expect(page.getByTestId('day-locate-error')).toContainText('not sharing your location');
+    await page.keyboard.press('Escape');
+    expect(asked).toEqual([]);
+
+    // shared: one press and it is there; the timezone is this device's already, and is left alone
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 40.73566, longitude: -74.17237 });
+    await head.click();
+    await expect(head).toHaveText('Newark');
+    await expect(page.getByTestId('day-locating')).toHaveCount(0);
+    await expect(page.getByTestId('day-toast')).toHaveCount(0);
+    expect(asked).toEqual([{ lat: 40.74, lon: -74.17 }]);
+    await expect.poll(async () => (await settings())?.['home']).toEqual({ lat: 40.74, lon: -74.17, label: 'Newark' });
+
+    // a town picked by name moves the timezone there, and it stays there
+    await page.getByTestId('day-home').click();
+    await page.getByTestId('day-home-find').fill('Madrid');
+    await page.getByTestId('day-home-opt-0').click();
+    await expect(page.getByTestId('day-toast')).toContainText('Timezone changed to Madrid');
+    await expect.poll(settings).toEqual({ home: { lat: 40.42, lon: -3.7, label: 'Madrid' }, timezone: 'Europe/Madrid', follow: false });
+
+    // and back to where this is
+    await page.getByTestId('day-home').click();
+    await page.getByTestId('day-home-here').click();
+    await expect(head).toHaveText('Newark');
+    await expect.poll(async () => (await settings())?.['timezone']).toBe('America/New_York');
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+});
+
 test('to decide: a time the scheduler suggests is an outline on the hours until it is kept', async ({ page }) => {
   await register(page, 'ask');
   const sql = postgres(DB_URL, { max: 1 });

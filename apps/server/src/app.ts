@@ -7,6 +7,7 @@
  * - POST /sync/upload            command dispatcher (settings.update, s10)
  * - POST /api/weather            the forecast of some places, hour by hour
  * - POST /api/places             places by that name
+ * - POST /api/places/here        the town and timezone of a spot
  * - *    /api/mcp                Model Context Protocol, for AI assistants (bearer token)
  * - *    /api/mcp/tokens         the user's MCP tokens (session)
  *
@@ -38,7 +39,7 @@ import { createTokenSigner } from './powersync-token';
 import { createRateLimiter } from './rate-limit';
 import { requestLog } from './request-log';
 import { errorSummary, isUnstorable } from './storable';
-import { createWeather, placeSearchSchema, weatherRequestSchema, type WeatherService } from './weather';
+import { createWeather, placeSearchSchema, spotSchema, weatherRequestSchema, type WeatherService } from './weather';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -154,6 +155,7 @@ export function createApp(options: AppOptions): PrismsServer {
   app.use('/api/mcp/tokens/*', csrf);
   app.use('/api/weather', csrf);
   app.use('/api/places', csrf);
+  app.use('/api/places/*', csrf);
 
   app.get('/health', (c) => c.json({ status: 'ok', service: 'prisms-api' }));
 
@@ -299,6 +301,13 @@ export function createApp(options: AppOptions): PrismsServer {
       console.error(JSON.stringify({ msg: 'place search failed', error: errorSummary(error) }));
       return c.json({ error: 'E_UNAVAILABLE', message: 'places could not be looked up right now' }, 502);
     }
+  });
+  app.post('/api/places/here', requireSession, smallBody, async (c) => {
+    const limited = rateGate(c, `${c.get('userId')}:places`);
+    if (limited) return limited;
+    const parsed = spotSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
+    return c.json(await weather.spot(parsed.data));
   });
 
   // --- MCP: Prisms for AI assistants (src/mcp) ----------------------------------------

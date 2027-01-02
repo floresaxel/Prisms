@@ -4,7 +4,7 @@
  * weather of its own. Words typed on a task long ago ("at Sam's") have none yet: they are
  * shown, and searched for first.
  *
- * Testids: <testId>, <testId>-pop, <testId>-find, <testId>-opt-<n>, <testId>-none.
+ * Testids: <testId>, <testId>-pop, <testId>-find, <testId>-here, <testId>-opt-<n>, <testId>-none.
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -17,9 +17,10 @@ import { searchPlaces, type FoundPlace } from './useWeather';
 
 const WAIT_MS = 300;
 const LEAST = 2;
+type Option = Place & Partial<FoundPlace>;
 type Found = { q: string; places: FoundPlace[]; error: string | null };
 
-export function PlacePicker({ value, none = 'No place', recent, testId, bare = false, onPick }: {
+export function PlacePicker({ value, none = 'No place', recent, testId, bare = false, onHere, onPick }: {
   value: Where | null;
   /** What the field says with no place picked. */
   none?: string;
@@ -27,7 +28,10 @@ export function PlacePicker({ value, none = 'No place', recent, testId, bare = f
   testId: string;
   /** A heading that is pressed, rather than a field. */
   bare?: boolean;
-  onPick: (place: Place | null) => void;
+  /** Offers the place this device is in, and is told when that is wanted. */
+  onHere?: () => void;
+  /** With the place's timezone, where the search said it. */
+  onPick: (place: Place | null, timezone?: string) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -58,12 +62,12 @@ export function PlacePicker({ value, none = 'No place', recent, testId, bare = f
     setOpen(!open);
   };
   const close = () => setOpen(false);
-  const pick = (place: Place | null) => {
+  const pick = (place: Option | null) => {
     close();
-    onPick(place && { lat: place.lat, lon: place.lon, label: place.label });
+    onPick(place && { lat: place.lat, lon: place.lon, label: place.label }, place?.timezone);
   };
   const searching = q.length >= LEAST;
-  const options: (Place & { where?: string })[] = searching ? (found?.q === q ? found.places : []) : [...recent];
+  const options: Option[] = searching ? (found?.q === q ? found.places : []) : [...recent];
   const note = !searching ? (options.length === 0 ? 'A town or a postcode' : null) : found?.q !== q ? 'Looking…' : (found.error ?? (options.length === 0 ? 'No place by that name' : null));
 
   return (
@@ -91,6 +95,12 @@ export function PlacePicker({ value, none = 'No place', recent, testId, bare = f
               if (options[0]) pick(options[0]);
             }}
           />
+          {onHere && !searching && (
+            <button type="button" className="px-dy-mi" data-testid={`${testId}-here`} onClick={() => { close(); onHere(); }}>
+              <Ic name="place" />
+              <span>Use my location</span>
+            </button>
+          )}
           {options.map((p, i) => (
             <button key={`${p.lat},${p.lon},${p.label}`} type="button" className="px-dy-mi" data-testid={`${testId}-opt-${i}`} onClick={() => pick(p)}>
               <span>{p.label}</span>

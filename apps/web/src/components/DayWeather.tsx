@@ -3,22 +3,26 @@
  * colour. `Wx` is one line of it, `PlaceLine` a place with its own, and `DayForecast` the
  * header's button (what it is now, and when rain or strong wind is due) with the forecast
  * behind it: hour by hour, where the day goes, the days after, and what counts as strong.
+ * With no place yet, pressing it asks the browser where this is; a town can be picked
+ * without waiting for the answer, and then the answer is not used.
  *
  * Testids: day-forecast, day-forecast-pop, day-weather-units, day-windy-less, day-windy-more,
- * day-home.
+ * day-home, day-locating, day-locate-error.
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Place } from '@prisms/core';
 import { Ic } from '@prisms/ui';
 
 import type { ClockFormat } from '../clock-format';
+import { deviceSpot } from '../locate';
 import type { DayStop, Where } from '../myday-door';
 import { clockText, hourText, type DayClock, type Span } from '../myday-page';
+import { deviceTimezone } from '../timezones';
 import { degrees, skyOf, speed, speedUnit, stretches, weatherAt, weatherText, WINDY, type PlaceForecast, type Weather, type WeatherPrefs } from '../weather';
 import { AnchorPop } from './AnchorPop';
 import { PlacePicker } from './PlacePicker';
-import { setWeatherPrefs } from './useWeather';
+import { placeAt, setWeatherPrefs } from './useWeather';
 
 export function Wx({ w, prefs, dry = true }: { w: Weather | null; prefs: WeatherPrefs; dry?: boolean }) {
   if (!w) return null;
@@ -68,10 +72,34 @@ export function DayForecast({ home, forecast, prefs, clock, format, now, last, a
   away: readonly DayStop[];
   weatherFor: (where: Where | null, span: Span) => Weather | null;
   recent: readonly Place[];
-  onHome: (place: Place | null) => void;
+  /** With the place's timezone, where it is known. */
+  onHome: (place: Place | null, timezone?: string | null) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [locating, setLocating] = useState<{ error: string | null } | null>(null);
+  /** The question still waited on: an earlier one's answer comes too late. */
+  const question = useRef(0);
+  useEffect(() => () => void (question.current += 1), []);
+  // the answer can take a minute, and the account may have changed by then
+  const latest = useRef(onHome);
+  latest.current = onHome;
+  const pickHome = (place: Place | null, timezone?: string | null) => {
+    question.current += 1;
+    setLocating(null);
+    latest.current(place, timezone);
+  };
+  const locate = async () => {
+    const mine = (question.current += 1);
+    setLocating({ error: null });
+    try {
+      const found = await placeAt(await deviceSpot());
+      // (the device is there: where the place's zone cannot be had, its own is the one)
+      if (question.current === mine) pickHome(found.place, found.timezone ?? deviceTimezone());
+    } catch (e) {
+      if (question.current === mine) setLocating({ error: e instanceof Error ? e.message : String(e) });
+    }
+  };
   const w = weatherAt(forecast, now, prefs);
   const until = clock.at(last);
   const wet = stretches(forecast, now, until, prefs, (x) => x.rainy)[0];
@@ -97,15 +125,21 @@ export function DayForecast({ home, forecast, prefs, clock, format, now, last, a
   const days = (forecast?.days ?? []).filter((d) => d.date > clock.date).slice(0, 4);
   return (
     <>
-      <button ref={anchor} type="button" className="px-dy-fcb" data-testid="day-forecast" aria-haspopup="dialog" aria-expanded={open} title={home ? 'The forecast, hour by hour' : 'Pick where you are, and the day shows its weather'} onClick={() => setOpen(!open)}>
+      <button ref={anchor} type="button" className="px-dy-fcb" data-testid="day-forecast" aria-haspopup="dialog" aria-expanded={open} title={home ? 'The forecast, hour by hour' : 'Say where you are, and the day shows its weather'} onClick={() => {
+        setOpen(!open);
+        if (!open && !home) void locate();
+      }}>
         {said}
       </button>
       {open && (
         <AnchorPop anchor={anchor} onClose={() => setOpen(false)} width={340} label="Forecast" className="px-dy-pop px-dy-fpop" testId="day-forecast-pop" noFocus>
           <div className="px-dy-fh">
-            <PlacePicker value={home ? { label: home.label, spot: home } : null} none="Your place" recent={recent} testId="day-home" onPick={onHome} bare />
+            <PlacePicker value={home ? { label: home.label, spot: home } : null} none="Your place" recent={recent} testId="day-home" onHere={() => void locate()} onPick={pickHome} bare />
             <button type="button" className="px-dy-tb" data-testid="day-weather-units" title="Change the units" onClick={() => setWeatherPrefs({ us: !prefs.us })}>{prefs.us ? '°F, mph' : '°C, km/h'}</button>
           </div>
+          {locating && (
+            <p className="px-dy-fnone" role="status" data-testid={locating.error ? 'day-locate-error' : 'day-locating'}>{locating.error ?? 'Finding where you are…'}</p>
+          )}
           {home && !forecast && <p className="px-dy-fnone">No forecast yet. It is fetched when you are online.</p>}
           {hours.length > 0 && (
             <table>

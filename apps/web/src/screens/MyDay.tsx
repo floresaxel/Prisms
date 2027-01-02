@@ -54,11 +54,13 @@ import { useMigrateLocalPins } from '../components/useMigrateLocalPins';
 import { useMyDay } from '../components/useMyDay';
 import { useNewProject } from '../components/useNewProject';
 import { useForecasts, useWeatherPrefs } from '../components/useWeather';
+import { zoneForPlace } from '../locate';
 import { COULD_LISTS, couldRows, dayHours, doorLayout, firstOf, fitsGap, freeGaps, proposeAt, slotFor as slotIn, whereOf, type DayStop, type Side, type Where } from '../myday-door';
 import { isDayListKey, sessionDay, type DayListKey, type DayTask, type Span } from '../myday-page';
 import { useProjectPickGroups } from '../project-pick-groups';
 import { shortMinutes } from '../tasks-page';
 import { tr } from '../terms';
+import { describeTimezone, deviceTimezone } from '../timezones';
 import { keysTaken, takesTyping } from '../type-to-capture';
 import { useMeasuredLayout } from '../use-measured-width';
 import { weatherOver } from '../weather';
@@ -213,7 +215,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   const newProject = useNewProject(commands);
 
   // ── the weather ──
-  const home = useUserSettings().weatherLocation;
+  const { weatherLocation: home, timezone, timezoneFollowDevice } = useUserSettings();
   const prefs = useWeatherPrefs();
   const places = useMemo(() => {
     const found = new Map<string, Place>();
@@ -228,6 +230,16 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   const recent = useMemo(() => [...places.slice(0, 5), ...(home && !places.some((p) => p.label === home.label) ? [home] : [])], [places, home]);
   const forecastOf = useForecasts(asked);
   const forecast = forecastOf(home);
+  /** Where you are, and the account's timezone with it. */
+  const setHome = async (place: Place | null, placeZone: string | null | undefined) => {
+    await commands.updateSettings({ weather_location: place });
+    const zone = place && zoneForPlace(placeZone ?? forecastOf(place)?.timezone, deviceTimezone(), timezone);
+    if (!zone) return;
+    const letGo = timezoneFollowDevice && !zone.follows;
+    if (letGo) await commands.updateSettings({ timezone_follow_device: false });
+    await commands.changeTimezone({ from: timezone, to: zone.to, cause: 'manual' });
+    setToast({ message: `Timezone changed to ${describeTimezone(zone.to).place}${letGo ? '. It no longer follows this device.' : ''}` });
+  };
   /** Over a stretch of the day, where something is; at home when it is nowhere in particular. Words with no spot say nothing. */
   const weatherFor = useCallback(
     (where: Where | null, span: Span) => weatherOver(where ? forecastOf(where.spot) : forecast, clock.at(span.from), clock.at(span.to), prefs),
@@ -462,7 +474,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
   const hoursAnchor = useMemo(() => anchorAt(() => viewRef.current?.querySelector<HTMLElement>('[data-testid="day-draft"]') ?? null), [viewRef]);
   const cardAnchor = useMemo(() => anchorAt(() => (card ? (viewRef.current?.querySelector<HTMLElement>(card.on === 'hours' ? `.px-dy-bk[data-stop="${card.id}"]` : `.px-dy-st[data-stop="${card.id}"] .px-dy-st-m`) ?? null) : null)), [viewRef, card]);
 
-  const weather = <DayForecast home={home} forecast={forecast} prefs={prefs} clock={clock} format={format} now={now} last={Math.max(stop, clock.wall(23))} away={ahead.filter((s) => s.where?.spot)} weatherFor={weatherFor} recent={places} onHome={(place) => attempt(commands.updateSettings({ weather_location: place }))} />;
+  const weather = <DayForecast home={home} forecast={forecast} prefs={prefs} clock={clock} format={format} now={now} last={Math.max(stop, clock.wall(23))} away={ahead.filter((s) => s.where?.spot)} weatherFor={weatherFor} recent={places} onHome={(place, zone) => attempt(setHome(place, zone))} />;
   const buttons = (
     <>
       <button type="button" className="px-btn" data-testid="day-focus-time" aria-label="Focus time" title={tr('Focus time: one session for up to 5 tasks (F)')} onClick={() => propose('focus')}><Ic name="target" /> <span className="px-dy-hb-t">Focus time</span></button>

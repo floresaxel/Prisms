@@ -5,6 +5,7 @@ import { createWeather, MAX_WEATHER_PLACES, placeSearchSchema, readForecast, wea
 
 const body = (over: object = {}) => ({
   utc_offset_seconds: -7 * 3600,
+  timezone: 'America/Denver',
   hourly: { time: [1799132400, 1799136000], temperature_2m: [7.4, null], precipitation_probability: [85, 90], wind_speed_10m: [34, 42], wind_gusts_10m: [54.2, 68], weather_code: [61, 61] },
   // midnight in the place itself: 07:00 UTC
   daily: { time: [1799132400], temperature_2m_max: [9], temperature_2m_min: [-2], precipitation_probability_max: [90], wind_gusts_10m_max: [74], weather_code: [63] },
@@ -19,6 +20,7 @@ describe('a forecast', () => {
     const f = readForecast(body());
     expect(f.hours).toEqual([{ at: 1799132400000, temp_c: 7.4, rain: 85, wind_kph: 34, gust_kph: 54.2, code: 61 }]);
     expect(f.days).toEqual([{ date: new Date((1799132400 - 7 * 3600) * 1000).toISOString().slice(0, 10), high_c: 9, low_c: -2, rain: 90, gust_kph: 74, code: 63 }]);
+    expect(f.timezone).toBe('America/Denver');
     expect(() => readForecast({ hourly: 'gone' })).toThrow();
   });
 
@@ -54,13 +56,50 @@ describe('a forecast', () => {
 
 describe('a place', () => {
   it('is found with what tells it from others of its name', async () => {
-    const weather = weatherWith(answers(() => ({ results: [{ name: 'Portland', latitude: 45.52345, longitude: -122.67621, admin1: 'Oregon', country: 'United States' }, { name: 'Singapore', latitude: 1.28967, longitude: 103.85007, country: 'Singapore' }] })));
+    const weather = weatherWith(answers(() => ({ results: [{ name: 'Portland', latitude: 45.52345, longitude: -122.67621, admin1: 'Oregon', country: 'United States', timezone: 'America/Los_Angeles' }, { name: 'Singapore', latitude: 1.28967, longitude: 103.85007, country: 'Singapore' }] })));
     expect(await weather.search('port')).toEqual([
-      { lat: 45.52, lon: -122.68, label: 'Portland', where: 'Oregon, United States' },
+      { lat: 45.52, lon: -122.68, label: 'Portland', where: 'Oregon, United States', timezone: 'America/Los_Angeles' },
       { lat: 1.29, lon: 103.85, label: 'Singapore', where: '' },
     ]);
     expect(await weatherWith(answers(() => ({}))).search('zzz')).toEqual([]);
     await expect(weatherWith(answers(() => ({}), false)).search('port')).rejects.toThrow('503');
+  });
+
+  describe('from a spot', () => {
+    const near = (properties: object | null) => ({ features: properties ? [{ properties }] : [] });
+    /** Photon answers `address` to the first question and `town` to the one for towns only. */
+    const spotWith = (address: object | null, town: object | null = null, down: 'photon' | 'open-meteo' | null = null) => {
+      const errors: unknown[] = [];
+      const doFetch = vi.fn(async (url: string) => {
+        const photon = url.includes('photon');
+        return { ok: down !== (photon ? 'photon' : 'open-meteo'), status: 503, json: async () => (photon ? near(url.includes('layer=city') ? town : address) : body()) } as Response;
+      });
+      return { doFetch, errors, weather: createWeather({ fetch: doFetch as unknown as typeof fetch, now: () => 0, onError: (e) => errors.push(e) }) };
+    };
+    const TOWN = { type: 'city', name: 'Bozeman', state: 'Montana', country: 'United States' };
+
+    it('is the town of the nearest address, with its timezone, asked about to the nearest kilometre', async () => {
+      const { weather, doFetch } = spotWith({ type: 'house', name: 'A shop', city: 'Bozeman', state: 'Montana', country: 'United States' });
+      expect(await weather.spot(spot)).toEqual({ town: { label: 'Bozeman', where: 'Montana, United States' }, timezone: 'America/Denver' });
+      const asked = doFetch.mock.calls.map(([url]) => new URL(url)).filter((u) => u.hostname.includes('photon'));
+      expect(asked.map((u) => [u.searchParams.get('lat'), u.searchParams.get('lon')])).toEqual([['45.68', '-111.04']]);
+      // the forecast came with it, and is not fetched again
+      const calls = doFetch.mock.calls.length;
+      await weather.forecast([spot]);
+      expect(doFetch).toHaveBeenCalledTimes(calls);
+    });
+
+    it('is the nearest town where the address has none, and nothing at sea', async () => {
+      expect((await spotWith({ type: 'other', name: 'A beach' }, TOWN).weather.spot(spot)).town).toEqual({ label: 'Bozeman', where: 'Montana, United States' });
+      expect((await spotWith(null).weather.spot(spot)).town).toBeNull();
+    });
+
+    it('says what it can when one of the two is down', async () => {
+      const noTown = spotWith(TOWN, TOWN, 'photon');
+      expect(await noTown.weather.spot(spot)).toEqual({ town: null, timezone: 'America/Denver' });
+      expect(noTown.errors).toHaveLength(1);
+      expect(await spotWith(TOWN, TOWN, 'open-meteo').weather.spot(spot)).toEqual({ town: { label: 'Bozeman', where: 'Montana, United States' }, timezone: null });
+    });
   });
 
   it('asked about has to be on Earth, and there is an end to how many', () => {

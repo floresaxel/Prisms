@@ -25,6 +25,8 @@ export interface DayWeather {
 export interface PlaceForecast {
   hours: HourWeather[];
   days: DayWeather[];
+  /** The place's timezone, an IANA name. */
+  timezone?: string;
 }
 
 export interface WeatherPrefs {
