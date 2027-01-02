@@ -6229,6 +6229,12 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-open .px-ss-ck { border-radius: 50%; background: var(--px-surface); } .px-tl-open .px-ss-ck--done { border-color: var(--px-green); background: var(--px-green); }
 .px-tl-open .px-addstep { margin: 0; }
 .px-tl-open .px-addstep input { width: 100%; height: 28px; padding: 0 0 0 23px; border: 0; background: none; box-shadow: none; font-size: 13.5px; }
+/* the opened card's empty space folds it, so a field not being written in is only as wide as its words */
+.px-tl-open, .px-dy-open { cursor: pointer; }
+@supports (field-sizing: content) {
+  :is(.px-tl-open, .px-dy-open) .px-addstep input:not(:focus), .px-dy-open .px-dy-note:not(:focus) { field-sizing: content; width: auto; }
+  :is(.px-tl-open, .px-dy-open) .px-addstep input:not(:focus) { max-width: 100%; }
+}
 .px-tl-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .px-tl-acts { flex: none; flex-wrap: nowrap; margin: 0 0 0 auto; }
 .px-tl-ctl > .px-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
@@ -7790,6 +7796,7 @@ button.px-dl-name { display: block; }
 .px-dl-habits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px -6px 0; }
 .px-dl-habit { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 6px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13px; line-height: 1.25; color: var(--px-text-dim); text-align: left; cursor: pointer; }
 .px-dl-habit:hover { background: var(--px-surface-2); }
+.px-dl-habit .px-rdot, .px-dl-habit .px-rdot span { display: inline-flex; overflow: visible; } .px-dl-habit .px-rdot, .px-dy-habit .px-rdot { margin-right: -3px; } .px-hb-top > .px-rdot { margin-right: -2px; }
 .px-dl-habit span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 .px-dl .px-clk-all { height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--px-surface-2); box-shadow: none; font-size: 13px; font-weight: 520; }

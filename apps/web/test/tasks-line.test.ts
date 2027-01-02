@@ -135,6 +135,33 @@ describe('TaskLine', () => {
     expect(act.shut).toHaveBeenCalledTimes(2);
   });
 
+  it('opened, a click on its own empty space folds it, but not on a control, close to one, or to close a menu', () => {
+    show({ open: true });
+    const panel = screen.getByTestId('task-open-task-1');
+    const date = screen.getByTestId('task-due-task-1');
+    vi.spyOn(date, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 80, 28)); // the rest is not laid out here
+    const click = (el: Element, x: number, y: number, from: [Element, number, number] = [el, x, y]) => {
+      fireEvent(from[0], new MouseEvent('pointerdown', { bubbles: true, clientX: from[1], clientY: from[2] }));
+      fireEvent.click(el, { detail: 1, clientX: x, clientY: y });
+    };
+    click(screen.getByText('Send the order'), 400, 20); // a step renames
+    click(panel, 186, 110); // just past the date's right edge
+    click(panel, 140, 93); // and just over it
+    click(panel, 400, 110, [date, 140, 110]); // pressed on the date, let go beside it
+    click(date, 140, 110);
+    expect(screen.getByTestId('task-day-pop')).toBeTruthy();
+    click(panel, 400, 110); // closes the menu, no more
+    expect(screen.queryByTestId('task-day-pop')).toBeNull();
+    expect(act.toggle).not.toHaveBeenCalled();
+
+    click(panel, 400, 110);
+    expect(act.toggle).toHaveBeenCalledTimes(1);
+    expect(act.toggle).toHaveBeenCalledWith('task-1');
+    click(row().querySelector('.px-tl-line')!, 400, 10); // its line too, once
+    expect(act.toggle).toHaveBeenCalledTimes(2);
+    expect(act.shut).not.toHaveBeenCalled();
+  });
+
   it('Escape goes to what is over the task first: its details card, or its "Delete?"', () => {
     show({ open: true });
     const button = screen.getByTestId('task-details-task-1');
