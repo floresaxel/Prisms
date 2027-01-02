@@ -31,6 +31,7 @@ import { addDays, ancestorsOf, asEpochMillis, dayLogRefs, filterDayLog, initialS
 import {
   Ic,
   isJournalContentEmpty,
+  newId,
   useActivityInbox,
   useCommands,
   useDayLogsByDate,
@@ -56,6 +57,7 @@ import { useTabSwap } from '../components/tabSwap';
 import { useScrollFade } from '../components/useScrollFade';
 import { dayLabel, monthLabel, stepMonth } from '../journal-dates';
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
+import { addJournalTask, settleFiling, type Filing, type NoteDates } from '../journal-tasks';
 import { tr } from '../terms';
 import { keysTaken } from '../type-to-capture';
 import { useVisionHex } from '../vision-colour';
@@ -643,22 +645,44 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  // ── a line of the note, as an unassigned task ──
+  // ── a line of the note, as a task in Personal: of its day, or its week, month or quarter ──
   const commands = useCommands(ctx);
   const activities = useActivityInbox();
-  const makeRef = useRef({ commands, last: activities.at(-1)?.sort_order ?? null });
-  makeRef.current = { commands, last: activities.at(-1)?.sort_order ?? null };
+  const tree = useNodeTree();
+  const makeRef = useRef({ commands, tree, today, weekFormat, last: activities.at(-1)?.sort_order ?? null });
+  makeRef.current = { commands, tree, today, weekFormat, last: activities.at(-1)?.sort_order ?? null };
+  const filing = useRef<Filing>(new Map()).current;
+  useEffect(() => {
+    settleFiling(tree, filing);
+  }, [tree, filing]);
   const makeTask = useCallback(
-    (text: string) => {
+    (text: string, of: NoteDates, unlink: (taskId: string) => void): string | null => {
       const title = text.slice(0, MAX_TITLE_LENGTH).trim();
-      if (title === '') return showToast('Put the cursor on a line first');
-      const { commands: run, last } = makeRef.current;
-      void run
-        .createActivity({ title, sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null) })
-        .then((id) => showToast(tr('Added to your unassigned tasks'), () => void run.softDelete(id)));
+      if (title === '') {
+        showToast('Write something on the line first');
+        return null;
+      }
+      const { commands: run, tree: nodes, today: now, weekFormat: format, last } = makeRef.current;
+      const id = newId();
+      const undo = () => {
+        unlink(id);
+        void run.softDelete(id);
+      };
+      void (async () => {
+        const at = await addJournalTask(nodes, run, filing, { id, title }, of, format);
+        if (at) return showToast(`Added to ${at.project} in ${at.vision}, ${of.scale === 'day' ? 'for' : 'due'} ${at.due === now ? 'today' : dayLabel(at.due, true)}`, undo);
+        const due = of.scale === 'day' ? of.start : periodSpan(of.scale, of.start, weekFirstDay(format)).to;
+        await run.createActivity({ id, title, sortOrder: last === null ? initialSortOrder() : sortOrderBetween(last, null), dueDate: due });
+        showToast(tr('Added to your unassigned tasks'), undo);
+      })().catch(() => {
+        unlink(id);
+        showToast(tr("Couldn't add the task"));
+      });
+      return id;
     },
-    [showToast],
+    [showToast, filing],
   );
+  const hasTask = useCallback((id: string) => makeRef.current.tree.byId.has(id), []);
 
   const filterOn = isJournalFilterActive(filter);
   const written = useMemo(() => new Set(entries.filter(isNoteRow).map((e) => e.entry_date as string)), [entries]);
@@ -667,7 +691,6 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const minutesOf = useCallback((d: string) => dayLogs.get(d)?.clocked_minutes ?? 0, [dayLogs]);
   const turnMonth = useCallback((n: 1 | -1) => setCalMonth((m) => stepMonth(m, n)), []);
   const visionHex = useVisionHex();
-  const tree = useNodeTree();
   const hexOfProject = (id: string) => (tree.byId.has(id) ? visionHex(ancestorsOf(tree, id).find((a) => a.node_type === 'vision')?.id) : null);
 
   const suggestions = useMemo(() => tagCounts.map(([t]) => t), [tagCounts]);
@@ -683,8 +706,9 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
       onTag: (t) => patchRef.current({ tag: tagOn.current === t ? null : t }),
       onToast: showToast,
       onMakeTask: makeTask,
+      hasTask,
     }),
-    [suggestions, open, selectedDay, showToast, makeTask],
+    [suggestions, open, selectedDay, showToast, makeTask, hasTask],
   );
 
   const column = (
