@@ -287,6 +287,14 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
     return out;
   };
 
+  /** The row this effect is about is not in the replica, or is a tombstone there. */
+  const isGone = (e: Held, canonical: Awaited<ReturnType<typeof canonicalOf>>): boolean => {
+    const rows = canonical.get(e.table_name);
+    if (!(rows instanceof Map)) return true;
+    const row = rows.get(e.row_id);
+    return !row || row['deleted_at'] != null;
+  };
+
   /** Have all of this command's writes come down? */
   const hasArrived = (commandId: string, effects: readonly Held[], canonical: Awaited<ReturnType<typeof canonicalOf>>): boolean => {
     for (const e of effects) {
@@ -295,8 +303,11 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
       if (rows === 'unreadable') return false;
       const row = rows.get(e.row_id);
       if (e.op === 'delete') {
-        // confirmed once the row is gone or tombstoned.
-        if (row && row['deleted_at'] == null) return false;
+        // Confirmed once the row is gone or tombstoned — or is here with a write the server
+        // took after the delete: it was restored, and both came down together (an Undo right
+        // after a delete). The replica then never shows it gone, and waiting for that held
+        // the delete for good, hiding on this device a row that is there on all the others.
+        if (row && row['deleted_at'] == null && !supersedes(String(row['last_modified_by_command_id'] ?? ''), commandId)) return false;
         continue;
       }
       // insert/update: confirmed once the row is present, not tombstoned, and
@@ -485,7 +496,8 @@ export function createSqlOverlayStore(sql: SqlExecutor, options: OverlayStoreOpt
           // ALONE would be wrong — absence is also just "not downloaded yet",
           // which is exactly the revert-flicker this design avoids (S7-F6) — so
           // it is scoped to rows a CONFIRMED delete has settled.
-          const deleted = effects.filter((e) => e.op === 'delete');
+          // (one that was restored since settles nothing: what is held after it still stands)
+          const deleted = effects.filter((e) => e.op === 'delete' && isGone(e, canonical));
           for (const e of deleted) settled.add(rowKey(e));
           done.push({ commandId, deleted });
         }

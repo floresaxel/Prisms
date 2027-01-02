@@ -24,6 +24,7 @@ import {
   type Habit,
   type HabitCompletion,
   type JournalEntry,
+  type PeriodNote,
   type Node,
   type ScheduleBlock,
   type SourceKind,
@@ -363,6 +364,21 @@ export const toJournalEntry = (r: Row): JournalEntry => ({
   locked: bool(r['locked']),
   title: String(r['title'] ?? ''),
   // JSON text; a dirty or absent value reads as untagged rather than throwing.
+  tags: normalizeJournalTags(json<unknown>(r['tags'], [])),
+  created_at: String(r['created_at'] ?? ''),
+  updated_at: String(r['updated_at'] ?? ''),
+  deleted_at: str(r['deleted_at']),
+  ...syncFields(r),
+});
+
+export const toPeriodNote = (r: Row): PeriodNote => ({
+  id: String(r['id']),
+  user_id: String(r['user_id']),
+  period: r['period'] as PeriodNote['period'],
+  starts_on: String(r['starts_on']),
+  content: String(r['content'] ?? ''),
+  locked: bool(r['locked']),
+  title: String(r['title'] ?? ''),
   tags: normalizeJournalTags(json<unknown>(r['tags'], [])),
   created_at: String(r['created_at'] ?? ''),
   updated_at: String(r['updated_at'] ?? ''),

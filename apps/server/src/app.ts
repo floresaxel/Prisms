@@ -27,7 +27,7 @@ import { runBackupSnapshot } from './jobs/backup-snapshot';
 import { systemClock } from './jobs/clock';
 import { runImportRestore } from './jobs/import-restore';
 import { runImportValidate } from './jobs/import-validate';
-import { runJournalExport } from './jobs/journal-export';
+import { runJournalExport, runPeriodNotesExport } from './jobs/journal-export';
 import { isLoopbackUrl, LOCAL_DEV_LIMITS, scriptNeedsOrigin } from './local-dev';
 import { createMcp } from './mcp/server';
 import { createToken, createTokenSchema, listTokens, MAX_MCP_TOKENS, revokeToken, verifyBearer } from './mcp/tokens';
@@ -232,8 +232,8 @@ export function createApp(options: AppOptions): PrismsServer {
   app.get('/sync/journal/export', requireSession, async (c) => {
     const limited = rateGate(c, `${c.get('userId')}:journal-export`);
     if (limited) return limited;
-    const entries = await runJournalExport(db, c.get('userId'));
-    return c.json({ entries });
+    const [entries, periods] = await Promise.all([runJournalExport(db, c.get('userId')), runPeriodNotesExport(db, c.get('userId'))]);
+    return c.json({ entries, periods });
   });
 
   // Import (§13.1): `?dry_run=1` returns the validation report and writes only

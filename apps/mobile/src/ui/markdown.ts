@@ -3,7 +3,8 @@
  * to draw (pure; unit-tested), and the small edits its toolbar makes to the text.
  *
  * It covers what the web's editor writes: headings, bold, italic, code, links,
- * lists, checklists, quotes and rules. Anything else shows as it was typed.
+ * lists, checklists, quotes and rules, and the words that are a task (a `prisms://task/…`
+ * link, which the app opens itself). Anything else shows as it was typed.
  */
 
 export interface Span {
@@ -25,7 +26,7 @@ export type Block =
   | { kind: 'quote'; spans: Span[] }
   | { kind: 'rule' };
 
-const INLINE = /\*\*(\S(?:.*?\S)?)\*\*(?!\*)|__(\S(?:.*?\S)?)__(?!_)|~~([^~]+?)~~|`([^`]+?)`|\[([^\]]+?)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?![\w*])|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])/g;
+const INLINE = /\*\*(\S(?:.*?\S)?)\*\*(?!\*)|__(\S(?:.*?\S)?)__(?!_)|~~([^~]+?)~~|`([^`]+?)`|\[([^\]]+?)\]\((https?:\/\/[^\s)]+|prisms:\/\/task\/[0-9a-f-]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?![\w*])|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])/g;
 
 const unescape = (t: string) => t.replace(/\\([\\`*_{}[\]()#+\-.!~>|])/g, '$1').replace(/&nbsp;| /g, ' ');
 
@@ -42,7 +43,7 @@ export function readSpans(text: string): Span[] {
     if (b1 ?? b2) out.push(...readSpans((b1 ?? b2)!).map((x) => ({ ...x, bold: true })));
     else if (strike) out.push(...readSpans(strike).map((x) => ({ ...x, strike: true })));
     else if (code) out.push({ text: code, code: true });
-    else if (label && href) out.push({ text: unescape(label), link: href });
+    else if (label && href) out.push(...readSpans(label).map((x) => ({ ...x, link: href })));
     else if (bare) out.push({ text: bare, link: bare });
     else out.push(...readSpans((i1 ?? i2)!).map((x) => ({ ...x, italic: true })));
   }

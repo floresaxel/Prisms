@@ -967,6 +967,12 @@ export function formatDayLogDuration(minutes: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+/** One completed line, without its bullet: the time, the title and its marks. */
+export function renderCompletedLine(c: DayLogCompletedEntry, timezone?: string | null): string {
+  const marks = [c.planned ? '' : ' (unplanned)', c.disposition === 'obsolete' ? ' (descoped)' : ''];
+  return `${formatDayLogTime(c.completed_at, timezone)} ${inlineTitle(c.title)}${marks.join('')}`;
+}
+
 export const DAY_LOG_HEADING = '### Day log';
 /** The deterministic boundary a future importer could strip on (D7). */
 export const DAY_LOG_SEPARATOR = '\n\n---\n\n';
@@ -1028,14 +1034,7 @@ export function renderDayLogMarkdown(
   }
   if (entries.completed.length > 0) {
     lines.push('', '**Completed**', '');
-    for (const c of entries.completed) {
-      const marks = [
-        c.planned ? '' : '(unplanned)',
-        c.disposition === 'obsolete' ? '(descoped)' : '',
-      ].filter((m) => m.length > 0);
-      const suffix = marks.length > 0 ? ` ${marks.join(' ')}` : '';
-      lines.push(`- ${formatDayLogTime(c.completed_at, tz)} ${inlineTitle(c.title)}${suffix}`);
-    }
+    for (const c of entries.completed) lines.push(`- ${renderCompletedLine(c, tz)}`);
     if (dropped && dropped.completed > 0) lines.push(`- +${dropped.completed} more`);
   }
   return `${lines.join('\n')}\n`;

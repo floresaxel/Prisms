@@ -17,6 +17,7 @@ import {
   formatDayLogTime,
   isDayLogEmpty,
   type DayLogClockedEntry,
+  type DayLogCompletedEntry,
   type DayLogEntries,
   type DayLogScheduledEntry,
 } from '@prisms/core';
@@ -114,6 +115,24 @@ function SessionFocus({ entry, ctx, onToast }: { entry: DayLogClockedEntry; ctx:
         </AnchorPop>
       )}
     </>
+  );
+}
+
+/** Something completed: when, its door (press to reopen), its name and where it belongs. */
+export function CompletedRow({ entry: c, when, hex, onReopen }: { entry: DayLogCompletedEntry; when: string; hex: string | null; onReopen: () => void }) {
+  return (
+    <li className="px-dl-row" data-testid={`daylog-done-${c.task_id}`}>
+      <span className="px-dl-time px-num">{when}</span>
+      <button type="button" className="px-dl-check" data-testid={`daylog-reopen-${c.task_id}`} aria-pressed aria-label={`Reopen: ${c.title}`} title="Reopen" onClick={onReopen}>
+        <Door share={1} hex={hex ?? NO_VISION} size={17} done />
+      </button>
+      <span className="px-dl-name">
+        <TaskOpenLink taskId={c.task_id} className="px-dl-link" testId={`daylog-done-open-${c.task_id}`}>{c.title}</TaskOpenLink>
+        {!c.planned && <span className="px-daylog-mark" data-testid="daylog-unplanned">unplanned</span>}
+        {c.disposition === 'obsolete' && <span className="px-daylog-mark px-daylog-mark--descoped" data-testid="daylog-descoped">descoped</span>}
+      </span>
+      <DayLogContext project={c.project} vision={c.vision} />
+    </li>
   );
 }
 
@@ -258,18 +277,7 @@ export function JournalDayLog({
           <h3>Completed</h3>
           <ul className="px-dl-list">
             {completed.map((c) => (
-              <li key={c.task_id} className="px-dl-row" data-testid={`daylog-done-${c.task_id}`}>
-                <span className="px-dl-time px-num">{at(c.completed_at)}</span>
-                <button type="button" className="px-dl-check" data-testid={`daylog-reopen-${c.task_id}`} aria-pressed aria-label={`Reopen: ${c.title}`} title="Reopen" onClick={() => void commands.uncheck(c.task_id)}>
-                  <Door share={1} hex={visionHex(c.vision?.id) ?? NO_VISION} size={17} done />
-                </button>
-                <span className="px-dl-name">
-                  <TaskOpenLink taskId={c.task_id} className="px-dl-link" testId={`daylog-done-open-${c.task_id}`}>{c.title}</TaskOpenLink>
-                  {!c.planned && <span className="px-daylog-mark" data-testid="daylog-unplanned">unplanned</span>}
-                  {c.disposition === 'obsolete' && <span className="px-daylog-mark px-daylog-mark--descoped" data-testid="daylog-descoped">descoped</span>}
-                </span>
-                <DayLogContext project={c.project} vision={c.vision} />
-              </li>
+              <CompletedRow key={c.task_id} entry={c} when={at(c.completed_at)} hex={visionHex(c.vision?.id)} onReopen={() => void commands.uncheck(c.task_id)} />
             ))}
             {truncated && truncated.completed > 0 && <li className="px-dl-more" data-testid="daylog-done-more">+{truncated.completed} more</li>}
           </ul>

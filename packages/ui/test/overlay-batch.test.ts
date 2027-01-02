@@ -1,6 +1,7 @@
 /**
  * Acks and reconciliation go to the database in batches. This holds them against the one
- * command at a time version they replaced (kept here, as it was, for reference): the same
+ * command at a time version they replaced (kept here for reference, with the one rule that
+ * changed since: a delete restored in the same breath, overlay-supersede.test.ts): the same
  * commands cleared, the same rows left in both tables, over random histories — several
  * commands on one row, confirmed deletes, tables this build lacks, writes that are settling.
  */
@@ -56,6 +57,7 @@ function oneByOne(sql: SqlExecutor, settleMs: number) {
       for (const { id: commandId } of applied) {
         const effects = await sql.getAll<{ table_name: string; row_id: string; op: string }>('SELECT table_name, row_id, op FROM overlay_effects WHERE command_id = ?', [commandId]);
         let allArrived = true;
+        const restored = new Set<string>();
         for (const e of effects) {
           let canonical: OverlayRow | undefined;
           try {
@@ -66,7 +68,10 @@ function oneByOne(sql: SqlExecutor, settleMs: number) {
             break;
           }
           if (e.op === 'delete') {
-            if (canonical && canonical['deleted_at'] == null) { allArrived = false; break; }
+            if (canonical && canonical['deleted_at'] == null) {
+              if (!supersedes(String(canonical['last_modified_by_command_id'] ?? ''), commandId)) { allArrived = false; break; }
+              restored.add(`${e.table_name} ${e.row_id}`);
+            }
           } else {
             if (!canonical || canonical['deleted_at'] != null) { allArrived = false; break; }
             const stamp = canonical['last_modified_by_command_id'];
@@ -84,7 +89,7 @@ function oneByOne(sql: SqlExecutor, settleMs: number) {
           continue;
         }
         arrivedAt.delete(commandId);
-        for (const e of effects.filter((x) => x.op === 'delete')) await sql.execute('DELETE FROM overlay_effects WHERE table_name = ? AND row_id = ?', [e.table_name, e.row_id]);
+        for (const e of effects.filter((x) => x.op === 'delete' && !restored.has(`${x.table_name} ${x.row_id}`))) await sql.execute('DELETE FROM overlay_effects WHERE table_name = ? AND row_id = ?', [e.table_name, e.row_id]);
         await sql.execute('DELETE FROM overlay_effects WHERE command_id = ?', [commandId]);
         await sql.execute('DELETE FROM client_commands WHERE id = ?', [commandId]);
         cleared.push(commandId);

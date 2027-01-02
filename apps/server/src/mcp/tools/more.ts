@@ -12,7 +12,7 @@ import {
   type IsoDate,
   type Node,
 } from '@prisms/core';
-import { agenda_plans, automation_rules, blocker_rules, decision_criteria, journal_entries, sync_review_items, tag_answers, tag_placements, tags } from '@prisms/db';
+import { agenda_plans, automation_rules, blocker_rules, decision_criteria, journal_entries, period_notes, sync_review_items, tag_answers, tag_placements, tags } from '@prisms/db';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -346,13 +346,14 @@ export const getAnalytics = defineTool({
 
 // --- deleting what is not in the plan ----------------------------------------------------------------
 
-const KINDS = ['habit', 'block', 'session', 'journal_note', 'sprint', 'event_tag', 'criterion', 'automation', 'blocker', 'agenda_plan'] as const;
+const KINDS = ['habit', 'block', 'session', 'journal_note', 'period_note', 'sprint', 'event_tag', 'criterion', 'automation', 'blocker', 'agenda_plan'] as const;
 type Kind = (typeof KINDS)[number];
 const DELETE: Record<Kind, CommandName> = {
   habit: 'habit.delete',
   block: 'block.delete',
   session: 'timer.delete',
   journal_note: 'journal.delete',
+  period_note: 'period_note.delete',
   sprint: 'sprint.delete',
   event_tag: 'tag.delete',
   criterion: 'criterion.delete',
@@ -365,14 +366,14 @@ export const deleteRecord = defineTool({
   name: 'delete_record',
   title: 'Delete a record',
   description:
-    'Delete a habit, something on the Agenda, a logged session, a journal note, a sprint, an event tag, a decision criterion, an automation, a blocker rule or a saved Agenda plan. These cannot be brought back, so be sure it is what the user asked for. (For tasks, projects and the rest of the plan use delete_item, which can be undone.)',
+    'Delete a habit, something on the Agenda, a logged session, a journal note, a week, month or quarter note, a sprint, an event tag, a decision criterion, an automation, a blocker rule or a saved Agenda plan. These cannot be brought back, so be sure it is what the user asked for. (For tasks, projects and the rest of the plan use delete_item, which can be undone.)',
   access: 'write',
   destructive: true,
   commands: Object.values(DELETE),
   input: z.strictObject({ kind: z.enum(KINDS), ids: z.array(z.string().trim().min(1).max(500)).min(1).max(50).describe('Ids. A habit, sprint or event tag also by its name; a journal note by its day.') }),
   async run({ kind, ids }, c) {
     const { world: w, write } = c;
-    const own = async (t: typeof decision_criteria | typeof automation_rules | typeof blocker_rules | typeof agenda_plans, id: string) => {
+    const own = async (t: typeof decision_criteria | typeof automation_rules | typeof blocker_rules | typeof agenda_plans | typeof period_notes, id: string) => {
       if (!z.uuid().safeParse(id).success) throw new ToolError(`"${id}" is not an id.`);
       const row = (await c.db.select().from(t).where(and(eq(t.id, id), eq(t.user_id, c.userId), isNull(t.deleted_at))).limit(1))[0];
       if (!row) throw new ToolError(`There is no ${kind.replace('_', ' ')} with id ${id}.`);
@@ -408,6 +409,11 @@ export const deleteRecord = defineTool({
           if (!n) throw new ToolError(`There is no note on ${day}.`);
           if (n.locked) throw new ToolError(`The note of ${day} is locked. The user locked it to keep it.`);
           return { id: n.id, name: `the note of ${day}` };
+        }
+        case 'period_note': {
+          const n = (await own(period_notes, ref)) as typeof period_notes.$inferSelect;
+          if (n.locked) throw new ToolError('That note is locked. The user locked it to keep it.');
+          return { id: n.id, name: `the note of the ${n.period} from ${n.starts_on}` };
         }
         case 'agenda_plan': {
           const p = (await own(agenda_plans, ref)) as typeof agenda_plans.$inferSelect;

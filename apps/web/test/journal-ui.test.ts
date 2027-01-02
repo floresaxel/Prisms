@@ -161,6 +161,17 @@ describe('MarkdownView — sanitized rendering (D2)', () => {
   });
 });
 
+describe('MarkdownView — words that are a task', () => {
+  const ID = '0190c0de-0000-7000-8000-000000000001';
+  it('open it, and are never an address to follow', () => {
+    const onOpenTask = vi.fn();
+    render(createElement(MarkdownView, { markdown: `[call Ana](prisms://task/${ID}) [x](prisms://clock-out)`, onOpenTask }));
+    fireEvent.click(screen.getByRole('button', { name: 'call Ana' }));
+    expect(onOpenTask).toHaveBeenCalledWith(ID);
+    expect(document.querySelector('a[href^="prisms:"]')).toBeNull();
+  });
+});
+
 describe('DayJournalPanel — editor', () => {
   it('adopts the synced content into the editor (ZWJ emoji intact)', () => {
     // J7: the edit surface is the TipTap WYSIWYG (mocked here to a textarea). Its

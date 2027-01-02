@@ -96,6 +96,8 @@ import {
   type HabitCompletion,
   type IsoDate,
   type JournalEntry,
+  type NotePeriod,
+  type PeriodNote,
   type LongSessionDetail,
   type Node,
   type OverlayEffect,
@@ -146,6 +148,7 @@ import {
   toHabit,
   toHabitCompletion,
   toJournalEntry,
+  toPeriodNote,
   toMembership,
   toNode,
   toSprint,
@@ -2849,6 +2852,34 @@ export interface JournalDayRead {
    * NO title, and that must be a fact rather than an assumption.
    */
   isSettled: boolean;
+}
+
+export interface PeriodNotesRead {
+  /** Every live week, month and quarter note, oldest first. */
+  notes: PeriodNote[];
+  isLoading: boolean;
+  /** As `JournalDayRead.isSettled`: a note that is not here does not exist. */
+  isSettled: boolean;
+}
+
+/**
+ * The Journal's week, month and quarter notes (`period_notes`, migration 0043). They are
+ * always synced, so unlike the notes of days there is no month to hold. Overlay-merged.
+ */
+export function usePeriodNotes(): PeriodNotesRead {
+  const { data, isLoading, isSettled } = useRowsRead('SELECT * FROM period_notes WHERE deleted_at IS NULL');
+  const notes = useMemo(() => periodNotesOf(data), [data]);
+  return useMemo(() => ({ notes, isLoading, isSettled }), [notes, isLoading, isSettled]);
+}
+const periodNotesOf = sharedMemo((rows: readonly Row[]): PeriodNote[] =>
+  rows.map(toPeriodNote).sort((a, b) => (a.starts_on < b.starts_on ? -1 : a.starts_on > b.starts_on ? 1 : 0)),
+);
+
+/** The note of one period (or null). `startsOn` is its start, as `notePeriodStart` names it. */
+export function usePeriodNote(period: NotePeriod, startsOn: string): { entry: PeriodNote | null; isLoading: boolean; isSettled: boolean } {
+  const { notes, isLoading, isSettled } = usePeriodNotes();
+  const entry = useMemo(() => notes.find((n) => n.period === period && n.starts_on === startsOn) ?? null, [notes, period, startsOn]);
+  return { entry, isLoading, isSettled };
 }
 
 /** One day's note (or null), derived from its month subscription (D3). */

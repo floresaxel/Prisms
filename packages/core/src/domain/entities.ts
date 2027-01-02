@@ -690,6 +690,30 @@ export const journalEntrySchema = z.strictObject({
 });
 export type JournalEntry = z.infer<typeof journalEntrySchema>;
 
+/** The stretches of days a note can be about, besides a day. */
+export const NOTE_PERIODS = ['week', 'month', 'quarter'] as const;
+export const notePeriodSchema = z.enum(NOTE_PERIODS);
+export type NotePeriod = z.infer<typeof notePeriodSchema>;
+
+/**
+ * The note of a week, a month or a quarter (migration 0043): one live note per
+ * `(user_id, period, starts_on)`. `starts_on` is the period's start as `notePeriodStart`
+ * names it (a week's is its Monday, whichever day weeks begin on). A table of its own
+ * and not a kind of `journal_entries`, so nothing that reads the notes of DAYS has to
+ * know about it. What was completed in the period is derived (`computePeriodLog`),
+ * never stored. The other fields are those of a day's note.
+ */
+export const periodNoteSchema = z.strictObject({
+  ...baseRow,
+  period: notePeriodSchema,
+  starts_on: isoDateSchema,
+  content: z.string().max(100_000),
+  locked: z.boolean(),
+  title: z.string().max(MAX_TITLE_LENGTH),
+  tags: z.array(z.string().min(1).max(40)).max(20),
+});
+export type PeriodNote = z.infer<typeof periodNoteSchema>;
+
 /**
  * A checklist step under a task (§6.0, W3/D4). A separate synced table — NOT a
  * node type — so steps never enter the worklist, scheduler, StatusIndex, or

@@ -28,6 +28,7 @@ import {
   MAX_TARGET_HOURS,
   MAX_TITLE_LENGTH,
   nodeTypeSchema,
+  notePeriodSchema,
   planActiveSchema,
   planDatesSchema,
   planLetterSchema,
@@ -38,6 +39,7 @@ import {
   timezoneChangeCauseSchema,
 } from '../domain/entities';
 import { boundedJsonObjectSchema, boundedJsonSchema, isoDateSchema, isoDateTimeSchema, uuidSchema } from '../domain/primitives';
+import { isPeriodStart } from '../journal/periods';
 import { settingsUpdateSchema } from './settings';
 
 const idOnly = z.strictObject({ id: uuidSchema });
@@ -535,6 +537,29 @@ export const journalSetTagsSchema = z.strictObject({
   tags: z.array(z.string().max(200)).max(100),
 });
 
+// --- period notes (the note of a week, a month or a quarter, 0043) -----------
+// Shaped like a day's note: `write` is an upsert keyed by the period, carrying the
+// client's row id, and never mints a second note for it. What is beside the text (its
+// title, tags and lock) is set with `update`, on a note that exists; each is a field
+// of its own under last-writer-wins, so a rename never rolls back an edit.
+export const periodNoteWriteSchema = z
+  .strictObject({
+    id: uuidSchema,
+    period: notePeriodSchema,
+    starts_on: isoDateSchema,
+    content: z.string().max(100_000),
+  })
+  .refine((p) => isPeriodStart(p.period, p.starts_on), { message: 'starts_on must be a Monday, the 1st of a month or the 1st of a quarter', path: ['starts_on'] });
+export const periodNoteUpdateSchema = z
+  .strictObject({
+    id: uuidSchema,
+    title: titleSchema.optional(),
+    tags: z.array(z.string().max(200)).max(100).optional(),
+    locked: z.boolean().optional(),
+  })
+  .refine((p) => Object.keys(p).length > 1, { message: 'period_note.update requires at least one field' });
+export const periodNoteDeleteSchema = idOnly;
+
 // --- task steps (checklist on a task, W3/D4) --------------------------------
 // A client-minted row id + the parent task + the fractional order (same scheme
 // as nodes); the parent-is-a-task + not-done gate is an invariant, not a shape.
@@ -724,6 +749,9 @@ export const COMMAND_SCHEMAS = {
   'journal.set_locked': journalSetLockedSchema,
   'journal.set_title': journalSetTitleSchema,
   'journal.set_tags': journalSetTagsSchema,
+  'period_note.write': periodNoteWriteSchema,
+  'period_note.update': periodNoteUpdateSchema,
+  'period_note.delete': periodNoteDeleteSchema,
   'step.add': stepAddSchema,
   'step.rename': stepRenameSchema,
   'step.toggle': stepToggleSchema,

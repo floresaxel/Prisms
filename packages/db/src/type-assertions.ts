@@ -24,6 +24,7 @@ import type {
   HabitCompletion,
   JournalEntry,
   Node,
+  PeriodNote,
   ScheduleBlock,
   ScheduleSuggestionBatch,
   Sprint,
@@ -71,6 +72,7 @@ export type AssertDiagramGroups = Assert<Equal<Row<'diagram_groups'>, DiagramGro
 export type AssertCommandLog = Assert<Equal<Row<'command_log'>, CommandLogEntry>>;
 export type AssertUserSettings = Assert<Equal<Row<'user_settings'>, UserSettings>>;
 export type AssertJournalEntries = Assert<Equal<Row<'journal_entries'>, JournalEntry>>;
+export type AssertPeriodNotes = Assert<Equal<Row<'period_notes'>, PeriodNote>>;
 export type AssertTaskSteps = Assert<Equal<Row<'task_steps'>, TaskStep>>;
 export type AssertBreaks = Assert<Equal<Row<'breaks'>, BreakEntry>>;
 export type AssertTimezoneChanges = Assert<Equal<Row<'timezone_changes'>, TimezoneChange>>;

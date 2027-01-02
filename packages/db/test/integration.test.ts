@@ -52,6 +52,7 @@ describe.skipIf(!adminUrl)('migrations + seed against fresh postgres', () => {
     // (J1 §6.0) + task_steps (checklist steps, W3 migration 0011) + breaks (0018) + timezone_changes (0021)
     // + ref_counters (the last number given per account, 0030, server-internal)
     // + agenda_plans (saved plans for the Agenda, 0033)
+    // + period_notes (the Journal's week, month and quarter notes, 0043)
     // + mcp_tokens (what AI assistants sign in with, 0039, server-internal)
     // + two_factor (better-auth's, 0041); drizzle
     // bookkeeping lives in its own schema
@@ -60,7 +61,7 @@ describe.skipIf(!adminUrl)('migrations + seed against fresh postgres', () => {
       'command_log', 'computed_aggregates', 'decision_boards',
       'decision_criteria', 'decision_scores', 'diagram_groups',
       'diagram_layouts', 'edges', 'external_facts', 'habit_completions',
-      'habits', 'journal_entries', 'mcp_tokens', 'nodes', 'push_subscriptions', 'ref_counters', 'schedule_blocks',
+      'habits', 'journal_entries', 'mcp_tokens', 'nodes', 'period_notes', 'push_subscriptions', 'ref_counters', 'schedule_blocks',
       'schedule_suggestion_batches', 'session', 'sprint_memberships', 'sprints',
       'sync_review_items', 'tag_answers', 'tag_placements', 'tags',
       'task_steps', 'time_entries', 'timezone_changes', 'two_factor', 'user', 'user_settings', 'verification',
@@ -70,7 +71,7 @@ describe.skipIf(!adminUrl)('migrations + seed against fresh postgres', () => {
     // this list must not grow. Asserted in the same commit as the migration
     // because this test only runs against a fresh DB in CI — a drift here is
     // invisible locally and fails the branch's first CI run.
-    expect(expected).toHaveLength(38);
+    expect(expected).toHaveLength(39);
     expect(expected).not.toContain('journal_day_logs');
   });
 

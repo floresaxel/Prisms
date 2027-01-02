@@ -39,7 +39,10 @@ import {
   MAX_TARGET_HOURS,
   MAX_TITLE_LENGTH,
   nodeSchema,
+  isPeriodStart,
   normalizeJournalTags,
+  periodNoteSchema,
+  type PeriodNote,
   scheduleBlockSchema,
   scheduleSuggestionBatchSchema,
   sprintMembershipSchema,
@@ -83,6 +86,7 @@ export const RESTORE_ORDER = [
   'schedule_suggestion_batches',
   'sync_review_items',
   'journal_entries', // J1 — no FK; one live note per (user, entry_date)
+  'period_notes', // no FK; one live note per (user, period, starts_on)
   'breaks', // those taken before breaks became blocks on the calendar (0024)
   'timezone_changes',
   'agenda_plans', // names tasks and blocks inside `slots`, not by FK: one that is gone is skipped when the plan is read
@@ -126,6 +130,7 @@ const ENTITY = {
   schedule_suggestion_batches: scheduleSuggestionBatchSchema,
   sync_review_items: syncReviewItemSchema,
   journal_entries: journalEntrySchema,
+  period_notes: periodNoteSchema,
   breaks: breakEntrySchema,
   timezone_changes: timezoneChangeSchema,
   agenda_plans: agendaPlanSchema,
@@ -289,6 +294,7 @@ const TABLE_RULES: Partial<Record<CheckedTable, (row: Row) => string | null>> = 
   },
   time_entries: (r) => (given(r['ended_at']) && !(ms(r['ended_at']) >= ms(r['started_at'])) ? 'ended_at: before started_at' : null),
   breaks: (r) => (ms(r['ended_at']) >= ms(r['started_at']) ? null : 'ended_at: before started_at'),
+  period_notes: (r) => (isPeriodStart(r['period'] as PeriodNote['period'], String(r['starts_on'])) ? null : 'starts_on: not the start of such a period'),
   timezone_changes: (r) => (isKnownTimezone(String(r['to_timezone'])) ? null : 'to_timezone: not a timezone this server knows'),
   blocker_rules: (r) => {
     const checked = validateBlockerRule({ scope: r['scope'], predicate: r['predicate'] });
@@ -364,8 +370,8 @@ export function prepareRow(
   if (name === 'journal_entries') {
     // derived by the server, never taken from a client (the month a note syncs under)
     if (typeof v['entry_date'] === 'string') v['month_key'] = v['entry_date'].slice(0, 7);
-    if (Array.isArray(v['tags'])) v['tags'] = normalizeJournalTags(v['tags']);
   }
+  if ((name === 'journal_entries' || name === 'period_notes') && Array.isArray(v['tags'])) v['tags'] = normalizeJournalTags(v['tags']);
   return { values: storable(v), cut };
 }
 

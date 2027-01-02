@@ -44,6 +44,7 @@ import {
   type DecisionPlan,
   type IsoDate,
   type Node,
+  type NotePeriod,
   type PlanSlot,
   type ReservedHours,
 } from '@prisms/core';
@@ -159,6 +160,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
   };
 
   let templateEdits: Promise<void> = Promise.resolve();
+  let attributeEdits: Promise<void> = Promise.resolve();
   /** A new task template, after the ones already there. */
   const createTemplate = async (input: {
     title: string;
@@ -372,6 +374,19 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
     async setNodeAttributes(nodeId: string, attributes: Record<string, unknown>): Promise<void> {
       await run('node.set_attributes', { id: nodeId, attributes });
     },
+    /**
+     * Change a node's extras from what they are at that moment, its latest edit here
+     * included: for a change made together with others, where a copy read earlier is old.
+     */
+    patchNodeAttributes(nodeId: string, patch: (now: Readonly<Record<string, unknown>>) => Record<string, unknown>): Promise<void> {
+      const done = attributeEdits.then(async () => {
+        const node = await mergedNode(nodeId);
+        if (!node || node.deleted_at !== null) return;
+        await run('node.set_attributes', { id: nodeId, attributes: patch(node.attributes) });
+      });
+      attributeEdits = done.catch(() => undefined);
+      return done;
+    },
     /** Re-key a node among its siblings (fractional index; parent unchanged). */
     async reorderNode(nodeId: string, sortOrder: string): Promise<void> {
       await run('node.reorder', { id: nodeId, sort_order: sortOrder });
@@ -436,8 +451,8 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      * promote. `dueDate` is set when it is captured FROM My Day — it was meant for
      * that day, and the date survives promotion into a real task.
      */
-    async createActivity(input: { title: string; sortOrder: string; dueDate?: string }): Promise<string> {
-      const id = newId();
+    async createActivity(input: { id?: string; title: string; sortOrder: string; dueDate?: string }): Promise<string> {
+      const id = input.id ?? newId();
       await run('node.create', {
         id,
         node_type: 'activity',
@@ -1077,6 +1092,19 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      */
     async setJournalTags(id: string, tags: readonly string[]): Promise<void> {
       await run('journal.set_tags', { id, tags: normalizeJournalTags(tags) });
+    },
+
+    // --- period notes (a week, a month or a quarter, 0043) --------------------
+    /** Upsert a period's note: `writeJournal`, keyed by the period and its start. */
+    async writePeriodNote(input: { existingId?: string; period: NotePeriod; startsOn: string; content: string }): Promise<void> {
+      await run('period_note.write', { id: input.existingId ?? newId(), period: input.period, starts_on: input.startsOn, content: input.content });
+    },
+    /** Its title, tags or lock. Requires the row to exist, as a day's note does. */
+    async updatePeriodNote(id: string, patch: { title?: string; tags?: readonly string[]; locked?: boolean }): Promise<void> {
+      await run('period_note.update', { id, ...patch, ...(patch.tags && { tags: normalizeJournalTags(patch.tags) }) });
+    },
+    async deletePeriodNote(id: string): Promise<void> {
+      await run('period_note.delete', { id });
     },
 
     // --- task steps (checklist on a task, W3/D4) ----------------------------

@@ -212,6 +212,23 @@ const journal_entries = new Table({
   deleted_at: column.text,
 });
 
+/** The note of a week, a month or a quarter (migration 0043). Always-on synced (the
+ *  `active` tier). `tags` is a JSON array, as text. */
+const period_notes = new Table({
+  user_id: column.text,
+  period: column.text,
+  starts_on: column.text,
+  content: column.text,
+  locked: column.integer,
+  title: column.text,
+  tags: column.text,
+  // stamped by the server; lets the overlay see its own write arrive (`reconcileConfirmed`)
+  last_modified_by_command_id: column.text,
+  created_at: column.text,
+  updated_at: column.text,
+  deleted_at: column.text,
+});
+
 /** A checklist step under a task (§6.0, W3/D4). Always-on synced (the `active`
  *  tier), so the whole set is local; `useTaskSteps` reads it per task. */
 const task_steps = new Table(
@@ -447,6 +464,7 @@ const syncedTables = {
   tag_placements,
   tag_answers,
   journal_entries,
+  period_notes,
   task_steps,
   breaks,
   timezone_changes,
