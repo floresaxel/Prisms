@@ -859,6 +859,7 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-ag-rr-tx small { font-size: 11.5px; color: var(--px-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-ag-rr-lock { width: 11px; height: 11px; flex: none; color: var(--px-text-dim); }
 .px-ag-rr-focus { width: 12px; height: 12px; flex: none; color: var(--px-vc, var(--px-blue)); }
+.px-ag-rr-done { width: 12px; height: 12px; flex: none; color: var(--px-green); stroke-width: 2.6; }
 .px-ag-rr--grey { --px-vc: var(--px-border-2); }
 .px-ag-rr--timeblock { --px-vc: var(--px-text-dim); }
 .px-ag-rr--blocked { --px-vc: var(--px-slate); }
@@ -1081,9 +1082,11 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 .px-pl-box--off { background: repeating-linear-gradient(-45deg, #e9ecf1 0 4px, #dde1e8 4px 8px); }
 .px-pl-box--caught { box-shadow: inset 0 0 0 2px var(--px-ink); }
 .px-pl-box--missed { background: transparent; border: 1.5px dashed var(--px-amber); }
+.px-pl-box--worked { background: color-mix(in srgb, var(--px-vc, #8a94a6) 26%, var(--px-surface)); border: 1.5px dashed var(--px-amber); }
 .px-pl-mini--day .px-pl-box { padding: 3px 6px; border-left: 3px solid var(--px-vc, #8a94a6); border-radius: 7px; background: color-mix(in srgb, var(--px-vc, #8a94a6) 11%, var(--px-surface)); }
 .px-pl-mini--day .px-pl-box--fixed { padding: 0 6px; border: 1px solid var(--px-border-2); border-left: 3px solid var(--px-text-dim); background: var(--px-surface); line-height: 14px; }
 .px-pl-mini--day .px-pl-box--missed { border: 1.5px dashed var(--px-amber); background: var(--px-surface); }
+.px-pl-mini--day .px-pl-box--worked { border: 1.5px dashed var(--px-amber); }
 .px-pl-ov--tracing .px-pl-box { opacity: .16; }
 .px-pl-ov--tracing .px-pl-box--me { opacity: 1; z-index: 2; overflow: visible; box-shadow: 0 0 0 2px var(--px-ink); }
 .px-pl-card--new, .px-pl-card--new:hover { border-style: dashed; border-color: var(--px-border-2); background: transparent; box-shadow: none; cursor: default; }
@@ -1103,7 +1106,9 @@ button.px-now-clock:hover, button.px-now-clock[aria-expanded='true'] { backgroun
 /* inside a plan */
 .px-cal-was { position: absolute; left: 0; right: 0; margin: 0 3px; border: 1px dashed color-mix(in srgb, var(--px-vc) 38%, var(--px-surface)); border-radius: 6px; opacity: .8; pointer-events: none; }
 .px-agenda-cal--plan .px-cal-block { transition: opacity .16s, box-shadow .14s; }
-.px-agenda-cal--plan .px-cal-block[data-plan='done'] { opacity: .55; }
+/* over in every plan: stepped back, but not see-through (the time logged on it lies underneath) */
+.px-agenda-cal--plan .px-cal-block.px-cal-block--vc[data-plan='done'] { background: color-mix(in srgb, var(--px-vc) 4%, var(--px-surface)); border-left-color: color-mix(in srgb, var(--px-vc) 42%, var(--px-surface)); }
+.px-agenda-cal--plan .px-cal-block[data-plan='done'] > :is(.px-cal-block-title, .px-cal-block-time) { opacity: .5; }
 .px-agenda-cal--moved .px-cal-block.px-cal-block:not([data-plan='moved']) { opacity: .16; }
 .px-pl-bar { position: absolute; left: 50%; bottom: 16px; z-index: 12; translate: -50% 0; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 6px; padding: 7px 7px 7px 16px; border-radius: 17px; background: rgba(255, 255, 255, .84); backdrop-filter: blur(14px) saturate(150%); box-shadow: 0 0 0 1px rgba(16, 24, 40, .08), 0 16px 38px -12px rgba(16, 24, 40, .32); font-size: 13px; white-space: nowrap; animation: px-pl-bar-in .36s cubic-bezier(.2, .8, .2, 1); }
 @keyframes px-pl-bar-in { from { opacity: 0; transform: translateY(90px); } }
@@ -2704,6 +2709,60 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 /* hovered, a done check offers to reopen: the pentagon empties to an outline, the tick turns blue */
 .px-ckb--done:hover { background: none; border-color: transparent; color: var(--px-blue); }
 .px-ckb--done:hover .px-ckb-face { fill: var(--px-surface); stroke: var(--px-blue); stroke-width: 1.6px; }
+
+/* A scheduled task's check on the Agenda (apps/web/src/components/BlockCheck.tsx): in the
+   corner of its block, always in sight; under the pointer it shows the tick it would draw.
+   The block stays when its task is done, so the check turns in place: the row's 75 ms fill
+   and draw and its 150 ms turn into the pentagon (above), as transitions. */
+.px-cal-block .px-cal-check { position: absolute; top: 3px; right: 3px; z-index: 2; background: var(--px-surface); }
+.px-cal-block .px-cal-check:not(.px-ckb--done) { border-color: color-mix(in srgb, var(--px-text-dim) 52%, var(--px-surface)); }
+.px-cal-check { transition: border-color 120ms ease, background-color 75ms ease, color 120ms ease; }
+.px-cal-check::after { content: ''; position: absolute; inset: -5px; } /* easier to hit than it is big */
+.px-cal-check .px-ckb-face { transition: opacity 75ms cubic-bezier(0.2, 0, 0, 1); }
+.px-cal-check .px-ckb-face path { transition: d 150ms cubic-bezier(0.3, 0, 0.2, 1) 50ms; }
+.px-cal-check .px-ic { stroke-width: 2.8; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset 60ms ease-out 15ms; }
+.px-cal-check.px-ckb--done .px-ic { stroke-dashoffset: 0; }
+.px-cal-check.px-ckb--done, .px-cal-block .px-cal-check.px-ckb--done { background: none; }
+.px-cal-check:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover { border-color: var(--px-green); color: var(--px-green); } /* (outweighs the outline above) */
+.px-cal-check:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover .px-ic { opacity: 1; stroke-dashoffset: 0; }
+/* just clicked: it stays as it now is until the pointer leaves */
+.px-cal-check--fresh.px-ckb--done:hover { color: #fff; }
+.px-cal-check--fresh.px-ckb--done:hover .px-ckb-face { fill: var(--px-green); stroke: none; }
+.px-cal-check:disabled { border-style: dashed; cursor: default; } /* it waits on something unfinished */
+span.px-cal-check { pointer-events: none; }
+/* the title yields the corner; the clash mark sits beside the check */
+.px-cal-block--check .px-cal-block-title { margin-right: 17px; }
+.px-cal-block--check .px-cal-warn { top: 5px; right: 23px; }
+/* two or more side by side in a week's column: a smaller check, so the title keeps some room */
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-check { top: 4px; width: 13px; height: 13px; }
+.px-cal-block--tight .px-cal-check .px-ic { width: 8px; height: 8px; }
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-block-title { margin-right: 12px; }
+.px-cal-block--tight:not(.px-cal-block--compact) .px-cal-warn { top: 4px; right: 18px; }
+/* a short block's one line: the check ends it */
+.px-cal-block--compact .px-cal-check { position: relative; top: auto; right: auto; order: 1; width: auto; height: min(15px, 100% - 2px); aspect-ratio: 1; margin-right: -3px; }
+.px-cal-block--compact .px-cal-check::after { inset: -2px -4px; }
+.px-cal-block--compact .px-cal-check .px-ic { width: 60%; height: 60%; }
+.px-cal-block--compact.px-cal-block--check .px-cal-block-title { margin-right: 0; }
+.px-cal-block--compact.px-cal-block--check .px-cal-warn { top: 50%; right: 18px; }
+/* done: the block steps back, its check does not */
+.px-agenda .px-cal-block--check { transition: box-shadow 140ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms; }
+.px-cal-block-title, .px-cal-block-time { transition: color 160ms ease; }
+.px-agenda .px-cal-block--done.px-cal-block--vc { background: color-mix(in srgb, var(--px-vc) 4%, var(--px-surface)); border-left-color: color-mix(in srgb, var(--px-vc) 42%, var(--px-surface)); }
+.px-agenda .px-cal-block--done .px-cal-block-title { color: var(--px-text-dim); }
+.px-agenda .px-cal-block--done .px-cal-block-time { color: var(--px-faint); }
+/* on an all-day bar: small, before the title, in the bar's own white */
+.px-cal-check--bar { display: inline-flex; width: 9px; height: 9px; margin-right: 4px; vertical-align: -0.5px; border: 1.2px solid color-mix(in srgb, currentColor 80%, transparent); color: inherit; }
+.px-cal-check--bar::after { inset: -3px -4px; }
+.px-cal-check--bar .px-ckb-face { left: -1.2px; top: -1.2px; width: calc(100% + 2.4px); height: calc(100% + 2.4px); fill: #fff; }
+.px-cal-check--bar .px-ic { width: 6px; height: 6px; stroke-width: 3.4; }
+.px-cal-check--bar:not(.px-ckb--done):not(:disabled):not(.px-cal-check--fresh):hover { border-color: currentColor; color: inherit; }
+.px-cal-check--bar.px-ckb--done, .px-cal-check--bar.px-ckb--done:hover { border-color: transparent; color: var(--px-vc, var(--px-green)); }
+.px-cal-check--bar.px-ckb--done:hover .px-ckb-face { fill: #fff; stroke: none; }
+.px-cal-allday-item--done { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) {
+  .px-cal-check, .px-cal-check .px-ckb-face, .px-cal-check .px-ckb-face path, .px-cal-check .px-ic,
+  .px-agenda .px-cal-block--check, .px-cal-block-title, .px-cal-block-time { transition: none; }
+}
 .px-t-main { flex: 1; min-width: 0; }
 .px-t-title { font-size: 13px; font-weight: 530; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .px-t-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; font-size: 11.5px; color: var(--px-faint); }

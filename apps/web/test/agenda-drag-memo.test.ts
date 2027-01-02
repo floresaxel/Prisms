@@ -16,6 +16,7 @@ const { counts, DATA } = vi.hoisted(() => ({ counts: { list: 0, rail: 0, screen:
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
   const none: never[] = [];
+  const logged = new Map();
   const timers = { timers: none, splitWays: 0 };
   const journal = { entries: none, isLoading: false, isSettled: true };
   const settings = { reservedHours: none, reservedHoursSet: true };
@@ -28,8 +29,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
       counts.screen += 1;
       return DATA.current;
     },
-    useMyDayAvailable: () => none,
     useBlockedTasks: () => none,
+    useTaskLoggedMinutes: () => logged,
+    useMyDayAvailable: () => none,
     useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,

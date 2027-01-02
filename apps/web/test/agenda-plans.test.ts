@@ -45,6 +45,8 @@ const store = vi.hoisted(() => {
   return {
     blocks: [] as unknown[],
     plans: [] as unknown[],
+    entries: [] as unknown[],
+    logged: new Map<string, number>(),
     log: [] as [string, ...unknown[]][],
     version: 0,
     changed() {
@@ -114,7 +116,7 @@ function agendaData(): AgendaData {
     },
     tasksById: new Map(all.map((t) => [t.task.id, t.schedulable])),
     blocks: blocks(),
-    entries: [],
+    entries: store.entries as AgendaData['entries'],
     todo: all.filter((t) => !t.scheduled),
     allTasks: all,
   };
@@ -135,8 +137,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useRunningTimers: () => ({ timers: [], splitWays: 0 }),
     useAgenda: () => live(agendaData),
     useAgendaPlans: () => live(() => store.plans),
-    useMyDayAvailable: () => [],
     useBlockedTasks: () => [],
+    useTaskLoggedMinutes: () => live(() => store.logged),
+    useMyDayAvailable: () => [],
     useNodeTree: () => tree,
     useCommands: () => commands,
     useIsHydrated: () => true,
@@ -181,6 +184,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse(NOW), toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   store.blocks = START();
   store.plans = [];
+  store.entries = [];
+  store.logged = new Map();
   store.log = [];
   store.changed();
   made = 0;
@@ -424,6 +429,33 @@ describe('using a plan', () => {
     click('agenda-plans');
     expect(toast()).toBe('Tuesday has passed');
     expect(screen.queryByTestId('plans-overview')).toBeNull();
+  });
+});
+
+describe('a session worked on but not finished', () => {
+  it('stays on the calendar, and using a plan adds a shorter block for the rest; Undo takes it away', () => {
+    // Tuesday's problem set (13:00–14:30, an hour's estimate) was clocked into for 40 minutes
+    store.entries = [{ id: 'e1', taskId: 'sets', title: '', startsAt: at(TUE, 13), endsAt: at(TUE, 13 + 40 / 60) }];
+    store.logged = new Map([['sets', 40]]);
+    act(() => store.changed());
+    expect(screen.getByTestId('agenda-behind').textContent).toBe('20m behind');
+    click('agenda-plans');
+    expect(screen.getByTestId('plans-missed').textContent).toContain('1 task not done');
+    click('plan-new-left');
+    const b = plans().find((p) => p.letter === 'B')!;
+    expect(b.slots.find((s) => s.task_id === 'sets')).toMatchObject({ block_id: 'b-sets', minutes: 20 });
+    // in the plan: the session where it was, and the rest of it today
+    expect(screen.getByTestId('block-b-sets').getAttribute('data-duration-min')).toBe('90');
+    const rest = document.querySelector<HTMLElement>('[data-bid^="new:"]')!;
+    expect(rest.getAttribute('data-duration-min')).toBe('20');
+    expect(screen.getByTestId('plan-changes').textContent).toContain('Worked Tue 1pm → Wed 2:45pm, 20m');
+    click('plan-use');
+    expect(show('b-sets')).toBe('12 13:00');
+    const made = blocks().filter((x) => x.taskId === 'sets' && x.id !== 'b-sets');
+    expect(made.map((x) => (x.endsAt - x.startsAt) / 60_000)).toEqual([20]);
+    expect(screen.queryByTestId('agenda-behind')).toBeNull();
+    click('agenda-toast-undo');
+    expect(blocks().filter((x) => x.taskId === 'sets').map((x) => x.id)).toEqual(['b-sets']);
   });
 });
 
