@@ -13,7 +13,7 @@
  * plus a note on the plans of which days follow them, all taken back by one Undo.
  */
 import { addDays, bucketDate, epochMillisToIso, initialSortOrder, sortOrderBetween, type Instant } from '@prisms/core';
-import { newId, useAgendaPlans, type Agenda, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
+import { newId, useAgendaPlans, useTaskLoggedMinutes, type Agenda, type AgendaBlock, type AgendaTask, type PrismsCommands } from '@prisms/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { weekdayLongOf, weekdayOf, weekStartOf } from './agenda-days';
@@ -65,7 +65,7 @@ export interface PlanLook {
 export interface PlanMarks {
   /** Blocks that change place in it. */
   moved: ReadonlySet<string>;
-  /** Finished ones: faded, they are the same in every plan. */
+  /** Those that are over: faded, they are the same in every plan. */
   done: ReadonlySet<string>;
   /** Those that can be carried or stretched: the tasks still to come. */
   free: ReadonlySet<string>;
@@ -116,9 +116,10 @@ export interface AgendaPlanner {
   inUse: AgendaPlan[];
   /** The one day planned for (the Day view), or null for the week. */
   scope: string[] | null;
-  /** Work whose time went by undone, in minutes. */
+  /** Work whose time went by undone, in minutes: missed blocks, and what is left of the sessions that did not finish. */
   behind: number;
-  missed: AgendaBlock[];
+  /** The blocks that is: the missed ones, and the sessions to carry on from. */
+  notDone: AgendaBlock[];
   /** The plan a day follows, when the week follows more than one. */
   letterOn: (date: string) => string | null;
   open: boolean;
@@ -208,9 +209,10 @@ export function useAgendaPlanner(input: {
   const first = weekStartOf(from, weekFormat);
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(first, i)), [first]);
   const scope = useMemo(() => (view === 'day' ? [from] : null), [view, from]);
+  const logged = useTaskLoggedMinutes();
   const world = useMemo(
-    () => planWorld({ blocks: calendar, tasks: agenda.allTasks, entries: agenda.entries, running, now, tz, days: week, windows: agenda.input.windows, snapMin: snap }),
-    [calendar, agenda.allTasks, agenda.entries, agenda.input.windows, running, now, tz, week, snap],
+    () => planWorld({ blocks: calendar, tasks: agenda.allTasks, entries: agenda.entries, logged, running, now, tz, days: week, windows: agenda.input.windows, snapMin: snap }),
+    [calendar, agenda.allTasks, agenda.entries, logged, agenda.input.windows, running, now, tz, week, snap],
   );
   const ofWeek = useMemo(() => plansFor(known, week), [known, week]);
   const plans = useMemo<AgendaPlan[]>(
@@ -225,8 +227,11 @@ export function useAgendaPlanner(input: {
   }, [world, plans, scope, week]);
   const mixed = useMemo(() => plansInUse(world, plans).length > 1, [world, plans]);
   const letterOn = useCallback((date: string) => (mixed && week.includes(date) ? (followedOn(plans, date)?.letter ?? null) : null), [mixed, week, plans]);
-  const missed = useMemo(() => missedTasks(world), [world]);
-  const behind = useMemo(() => Math.round(missed.reduce((sum, b) => sum + (b.endsAt - b.startsAt), 0) / MIN), [missed]);
+  const notDone = useMemo(() => [...missedTasks(world), ...[...world.left.values()].map((l) => l.block)], [world]);
+  const behind = useMemo(
+    () => Math.round(missedTasks(world).reduce((sum, b) => sum + (b.endsAt - b.startsAt), 0) / MIN) + [...world.left.values()].reduce((sum, l) => sum + l.minutes, 0),
+    [world],
+  );
 
   const [open, setOpen] = useState(false);
   const [looking, setLooking] = useState<{ id: string; days: string[] | null; week: string } | null>(null);
@@ -261,17 +266,23 @@ export function useAgendaPlanner(input: {
     }
     return {
       moved: new Set(look.projection.moved.map((p) => p.key)),
-      done: new Set(look.projection.placed.filter((p) => p.state === 'done').map((p) => p.key)),
+      done: new Set(look.projection.placed.filter((p) => p.state === 'done' || p.state === 'worked').map((p) => p.key)),
       free: new Set(look.projection.placed.filter((p) => p.state === 'next' || p.state === 'missed').map((p) => p.key)),
       was,
     };
   }, [look, tz]);
   const todo = useMemo<AgendaTask[] | null>(() => {
     if (!look) return null;
-    const placed = new Set(look.projection.placed.map((p) => p.taskId));
+    const placed = new Set(look.projection.placed.filter((p) => p.state !== 'worked').map((p) => p.taskId));
     const out = new Set(look.projection.out.map((b) => b.taskId));
-    return agenda.allTasks.filter((t) => !placed.has(t.task.id) && (!t.scheduled || out.has(t.task.id)));
-  }, [look, agenda.allTasks]);
+    return agenda.allTasks
+      .filter((t) => !placed.has(t.task.id) && (!t.scheduled || out.has(t.task.id) || world.left.has(t.task.id)))
+      // the rest of a task that was worked on is as long as what is left of it
+      .map((t) => {
+        const rest = world.left.get(t.task.id);
+        return rest ? { ...t, schedulable: { ...t.schedulable, estimateMinutes: rest.minutes } } : t;
+      });
+  }, [look, agenda.allTasks, world]);
 
   // --- the motion -----------------------------------------------------------
   /** Measured before the change, played once it is on screen (the mockup's zoom). */
@@ -434,10 +445,10 @@ export function useAgendaPlanner(input: {
     if (!u || !plan) return;
     const before = u.plans.map((c) => known.find((p) => p.id === c.id)!);
     const { clock, range, toast, recreate } = input.ui();
-    const come = (c: (typeof u.creates)[number]): AgendaBlock => blockToCome({ key: c.id, taskId: c.taskId, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt });
+    const come = (c: (typeof u.creates)[number]): AgendaBlock => ({ ...blockToCome({ key: c.id, taskId: c.taskId, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt }), done: false, note: c.like?.note ?? '', blocksOthers: c.like?.blocksOthers ?? false });
     setAhead((a) => ({ ...a, at: new Map(u.moves.map((m) => [m.block.id, { startsAt: m.startsAt, endsAt: m.endsAt }])), gone: new Set(u.removes.map((b) => b.id)), made: u.creates.map(come) }));
     for (const m of u.moves) void commands.moveBlock(m.block.id, epochMillisToIso(m.startsAt), epochMillisToIso(m.endsAt));
-    for (const c of u.creates) void commands.createBlock({ id: c.id, taskId: c.taskId, startsAt: epochMillisToIso(c.startsAt), endsAt: epochMillisToIso(c.endsAt) });
+    for (const c of u.creates) void commands.createBlock({ id: c.id, taskId: c.taskId, startsAt: epochMillisToIso(c.startsAt), endsAt: epochMillisToIso(c.endsAt), ...(c.like?.note ? { note: c.like.note } : null), ...(c.like?.blocksOthers ? { blocksOthers: true } : null) });
     for (const b of u.removes) void commands.deleteBlock(b.id);
     for (const { id: pid, ...change } of u.plans) patch(pid, change);
     if (open) zoom.current = { in: bodyRect(cardBox(id)) };
@@ -527,7 +538,7 @@ export function useAgendaPlanner(input: {
     inUse,
     scope,
     behind,
-    missed,
+    notDone,
     letterOn,
     open,
     look,
@@ -571,5 +582,6 @@ const blockToCome = (p: Pick<PlacedTask, 'key' | 'taskId' | 'title' | 'startsAt'
   justified: true,
   suggestionReason: null,
   superseded: false,
+  madeAt: null,
   provenance: { source_kind: 'user', source_id: null, source_detail: {}, created_by_command_id: null, last_modified_by_command_id: null },
 });

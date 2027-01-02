@@ -992,6 +992,10 @@ export interface AgendaBlock {
   anchored: boolean;
   /** §12.2: ancestry reaches no vision/habit → render dark grey (non-task timeblocks are always justified). */
   justified: boolean;
+  /** Its task is completed. null or absent: no task here to complete (a timeblock, a break, a task that is gone). */
+  done?: boolean | null;
+  /** When it was put on the calendar; null for one made a moment ago, that the store has no time for yet. */
+  madeAt?: number | null;
   suggestionReason: string | null;
   /** §7.5: a newer batch superseded this suggestion — stale, reflected in the UI. */
   superseded: boolean;
@@ -1079,14 +1083,14 @@ const committedOf = sharedMemo((scheduleBlocks: readonly ScheduleBlock[]): Commi
 const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly ScheduleBlock[], legacyBreaks: readonly DayLogBreak[]): AgendaBlock[] => {
   const out: AgendaBlock[] = scheduleBlocks.map((b) => {
     const kind: BlockKind = b.block_kind ?? (b.task_id ? 'task' : 'timeblock');
-    const taskTitle = b.task_id ? tree.byId.get(b.task_id)?.title : undefined;
+    const task = b.task_id ? tree.byId.get(b.task_id) : undefined;
     return {
       id: b.id,
       taskId: b.task_id,
       blockKind: kind,
       title:
         kind === 'task'
-          ? (taskTitle ?? 'Task')
+          ? (task?.title ?? 'Task')
           : kind === 'break'
             ? (b.title ?? 'Break')
             : (b.title ?? 'Timeblock'),
@@ -1107,6 +1111,8 @@ const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly Sch
       status: b.status,
       anchored: b.anchor_type !== 'none',
       justified: kind === 'task' && b.task_id !== null ? isJustified(tree, b.task_id) : true,
+      done: kind === 'task' && task ? task.completed_at !== null : null,
+      madeAt: b.created_at ? Date.parse(b.created_at) || null : null,
       suggestionReason: b.suggestion_reason,
       superseded: b.superseded_at !== null,
       provenance: {

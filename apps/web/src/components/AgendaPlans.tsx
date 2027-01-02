@@ -193,7 +193,7 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
   hexOf: (taskId: string) => string | null;
   clockOf: (at: number) => string;
 }) {
-  const { world: w, plans, inUse, scope, missed } = planner;
+  const { world: w, plans, inUse, scope, notDone } = planner;
   const days = scope ?? w.days;
   const one = scope !== null;
   const lone = inUse.length === 1 ? inUse[0]! : null;
@@ -213,7 +213,7 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
   );
   const hours = useMemo(() => hoursShown(w, cards.map((c) => c.p), days, (at) => onDay(at).min), [w, cards, days, onDay]);
 
-  const missedIds = useMemo(() => new Set(missed.map((b) => b.id)), [missed]);
+  const notDoneIds = useMemo(() => new Set(notDone.map((b) => b.id)), [notDone]);
   const boxesOf = useMemo(() => {
     // what no plan moves: appointments, blocked-off time
     const same = blocks
@@ -223,9 +223,15 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
       const { date, min } = onDay(from);
       return { id, date, start: min, end: min + (to - from) / MIN, title, taskId, hex, cls };
     }
-    const look = (x: PlacedTask): string => (x.state === 'done' ? 'px-pl-box--done' : x.state === 'missed' ? 'px-pl-box--missed' : missedIds.has(x.key) ? 'px-pl-box--caught' : '');
-    return cards.map(({ p }) => [...same, ...p.placed.map((x) => boxAt(x.key, x.startsAt, x.endsAt, x.title, x.taskId, hexOf(x.taskId), look(x)))].filter((b) => days.includes(b.date)));
-  }, [cards, blocks, days, hexOf, missedIds, onDay]);
+    // a session worked on but not finished: outlined on the calendar, as a missed one is, and where a plan carries on with it
+    const look = (x: PlacedTask, using: boolean): string => {
+      if (x.state === 'done') return 'px-pl-box--done';
+      if (x.state === 'worked') return using && notDoneIds.has(x.key) ? 'px-pl-box--worked' : 'px-pl-box--done';
+      if (x.state === 'missed') return 'px-pl-box--missed';
+      return x.after !== null || notDoneIds.has(x.key) ? 'px-pl-box--caught' : '';
+    };
+    return cards.map(({ plan, p }) => [...same, ...p.placed.map((x) => boxAt(x.key, x.startsAt, x.endsAt, x.title, x.taskId, hexOf(x.taskId), look(x, plan === null)))].filter((b) => days.includes(b.date)));
+  }, [cards, blocks, days, hexOf, notDoneIds, onDay]);
 
   // point at a task to find it in every plan at once
   const [traced, setTraced] = useState<string | null>(null);
@@ -260,10 +266,10 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
     <div className={`px-pl-ov${traced !== null ? ' px-pl-ov--tracing' : ''}`} data-testid="plans-overview" onMouseMove={onMove} onMouseLeave={() => setTraced(null)}>
       <div className="px-pl-ov-h">
         <b>{one ? `Plans for ${weekdayLongOf(days[0]!)}` : weekText === null ? 'Plans for this week' : `Plans for ${weekText}`}</b>
-        {missed.length > 0 && (
+        {notDone.length > 0 && (
           <span data-testid="plans-missed">
             <i />
-            {tr(`${missed.length} ${missed.length === 1 ? 'task' : 'tasks'} not done, and where each plan puts ${missed.length === 1 ? 'it' : 'them'}`)}
+            {tr(`${notDone.length} ${notDone.length === 1 ? 'task' : 'tasks'} not done, and where each plan puts ${notDone.length === 1 ? 'it' : 'them'}`)}
           </span>
         )}
         <button type="button" className="px-btn px-pl-quiet" data-testid="plans-close" onClick={() => planner.stepIn()}>
@@ -302,7 +308,7 @@ export function PlansOverview({ planner, blocks, weekText, hexOf, clockOf }: {
               const letter = plan?.letter ?? inUse[0]?.letter ?? 'A';
               return [
                 <PlanMark key={`m${plan?.id ?? ''}`} letter={letter} on={plan === null} size={16} />,
-                <span key={`t${plan?.id ?? ''}`}>{mine.length === 0 ? 'To schedule' : mine.map((x) => `${weekdayOf(onDay(x.startsAt).date)} ${clockOf(x.startsAt)}${x.state === 'missed' ? ', not done' : ''}`).join(' · ')}</span>,
+                <span key={`t${plan?.id ?? ''}`}>{mine.length === 0 ? 'To schedule' : mine.map((x) => `${weekdayOf(onDay(x.startsAt).date)} ${clockOf(x.startsAt)}${x.state === 'missed' ? ', not done' : x.state === 'worked' ? ', worked on' : ''}`).join(' · ')}</span>,
               ];
             })}
           </div>
@@ -454,7 +460,7 @@ export function PlanChanges({ planner, hexOf, clockOf, dateOf, onPoint }: { plan
         </div>
         <div className="px-ag-rail-load">{plan.name === `Plan ${plan.letter}` ? 'New plan' : plan.name}{planner.world.days.includes(planner.world.today) && ` · from ${when(planner.world.now)}`}</div>
         {p.moved.length > 0 ? (
-          part(`Moves, in Plan ${plan.letter}'s order`, p.moved.map((x) => row(x.key, x.taskId, x.title, x.block ? when(x.block.startsAt) : 'To schedule', when(x.startsAt))))
+          part(`Moves, in Plan ${plan.letter}'s order`, p.moved.map((x) => row(x.key, x.taskId, x.title, x.block ? when(x.block.startsAt) : x.after ? `Worked ${when(x.after.startsAt)}` : 'To schedule', x.after ? `${when(x.startsAt)}, ${fmtDuration((x.endsAt - x.startsAt) / MIN)}` : when(x.startsAt))))
         ) : (
           <div className="px-pl-chs">
             <div className="px-ag-rail-h">Nothing moves</div>
@@ -469,7 +475,7 @@ export function PlanChanges({ planner, hexOf, clockOf, dateOf, onPoint }: { plan
 }
 
 /** A block pressed while a plan is open: what it is, and the way out of the plan. */
-export function PlanBlockCard({ planner, blockKey, anchor, projectOf, onClose }: { planner: AgendaPlanner; blockKey: string; anchor: HTMLElement; projectOf: (taskId: string) => string | null; onClose: () => void }) {
+export function PlanBlockCard({ planner, blockKey, anchor, projectOf, whenOf, onClose }: { planner: AgendaPlanner; blockKey: string; anchor: HTMLElement; projectOf: (taskId: string) => string | null; whenOf: (at: number) => string; onClose: () => void }) {
   const ref = useRef<HTMLElement | null>(anchor);
   ref.current = anchor;
   const x = planner.look?.projection.placed.find((p) => p.key === blockKey);
@@ -479,6 +485,7 @@ export function PlanBlockCard({ planner, blockKey, anchor, projectOf, onClose }:
     <AnchorPop anchor={ref} onClose={onClose} width={250} label={x.title} className="px-pl-pop px-pl-block" testId="plan-block-card" noFocus>
       <b>{x.title}</b>
       <p>{fmtDuration((x.endsAt - x.startsAt) / MIN)}{project && ` · ${project}`}</p>
+      {x.after && <p data-testid="plan-block-after">What’s left after {whenOf(x.after.startsAt)}</p>}
       {x.slot !== null && x.state === 'next' && (
         <button type="button" className="px-btn" data-testid="plan-take-out" onClick={() => { onClose(); planner.takeOut(blockKey); }}>
           Remove from Plan {planner.look.plan.letter}
