@@ -21,6 +21,7 @@ import {
   canonicalCompletion,
   canonicalPractice,
   canonicalStreak,
+  countedInFull,
   buildTreeIndex,
   asEpochMillis,
   type Habit,
@@ -65,7 +66,7 @@ export async function runAggregatesRecompute(
   // committing mid-flight can't tear the cross-table read (S5-F5). The existing
   // `updated_at <= snapshot` no-clobber guard still protects the writes.
   return db.transaction(async (tx) => {
-    const [nodeRows, entryRows, habitRows, completionRows, blockRows, tagRows, placementRows, answerRows, stepRows, settingsRow] = await Promise.all([
+    const [nodeRows, recordedRows, habitRows, completionRows, blockRows, tagRows, placementRows, answerRows, stepRows, settingsRow] = await Promise.all([
       tx.select().from(nodes).where(and(eq(nodes.user_id, userId), isNull(nodes.deleted_at))),
       tx.select().from(time_entries).where(and(eq(time_entries.user_id, userId), isNull(time_entries.deleted_at))),
       tx.select().from(habits).where(and(eq(habits.user_id, userId), isNull(habits.deleted_at))),
@@ -81,6 +82,7 @@ export async function runAggregatesRecompute(
     const settings = settingsRow[0]
       ? { day_reset_hour: settingsRow[0].day_reset_hour, timezone: settingsRow[0].timezone }
       : DEFAULT_SETTINGS;
+    const entryRows = settingsRow[0]?.focus_factor_enabled === false ? recordedRows.map(countedInFull) : recordedRows;
     const tree = buildTreeIndex(nodeRows as CoreNode[]);
     // each task's checklist: a task's ticked steps count toward its project
     const steps = new Map<string, { done: boolean }[]>();

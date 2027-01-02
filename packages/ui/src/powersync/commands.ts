@@ -1218,7 +1218,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       await run('blocker.delete', { id });
     },
 
-    async updateSettings(patch: { day_reset_hour?: number; timezone?: string; journal_day_log?: boolean; timezone_follow_device?: boolean; reserved_hours?: ReservedHours | null }): Promise<void> {
+    async updateSettings(patch: { day_reset_hour?: number; timezone?: string; journal_day_log?: boolean; timezone_follow_device?: boolean; reserved_hours?: ReservedHours | null; focus_factor_enabled?: boolean }): Promise<void> {
       const payload: Record<string, unknown> = {};
       if (patch.day_reset_hour !== undefined) payload['day_reset_hour'] = patch.day_reset_hour;
       if (patch.timezone !== undefined) payload['timezone'] = patch.timezone;
@@ -1227,6 +1227,7 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
       if (patch.journal_day_log !== undefined) payload['journal_day_log'] = patch.journal_day_log;
       if (patch.timezone_follow_device !== undefined) payload['timezone_follow_device'] = patch.timezone_follow_device;
       if (patch.reserved_hours !== undefined) payload['reserved_hours'] = patch.reserved_hours;
+      if (patch.focus_factor_enabled !== undefined) payload['focus_factor_enabled'] = patch.focus_factor_enabled;
       if (Object.keys(payload).length === 0) return;
       await run('settings.update', payload);
     },

@@ -5,7 +5,7 @@
  *
  * Every change saves automatically as soon as it is picked or committed — there
  * is no Save button. Account settings (`day_reset_hour`, `timezone`,
- * `timezone_follow_device`, `reserved_hours`) write commands (`settings.update` / `timezone.change`,
+ * `timezone_follow_device`, `reserved_hours`, `focus_factor_enabled`) write commands (`settings.update` / `timezone.change`,
  * inserting on the first write when `hasRow` is false); per-device preferences
  * write to localStorage and update mounted readers immediately.
  */
@@ -163,6 +163,11 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
     flashSaved();
   }
 
+  async function toggleFocusFactor() {
+    await commands.updateSettings({ focus_factor_enabled: !settings.focusFactorEnabled });
+    flashSaved();
+  }
+
   const weekDesc = WEEK_FORMATS.find((o) => o.value === weekFormat)?.description ?? '';
 
   return (
@@ -280,6 +285,28 @@ export function Settings({ ctx }: { ctx: CommandContext }) {
                         flashSaved();
                       }}
                     />
+                  </div>
+                </div>
+
+                <div className="px-set-row" data-testid="settings-row-focus">
+                  <div className="px-set-lbl">
+                    <b>Focus factor</b>
+                    <span>
+                      {tr('How focused a session was, asked when you clock out: at ×0.8, an hour counts as 48 minutes. Off, every session counts in full, past ones too. What you set is kept.')}
+                    </span>
+                  </div>
+                  <div className="px-set-ctl">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.focusFactorEnabled}
+                      className={`px-switch${settings.focusFactorEnabled ? ' px-switch--on' : ''}`}
+                      data-testid="settings-focus-factor"
+                      onClick={() => void toggleFocusFactor()}
+                    >
+                      <span className="px-switch-knob" />
+                      <span className="px-switch-lbl">Use the focus factor</span>
+                    </button>
                   </div>
                 </div>
 

@@ -520,6 +520,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       if ('journal_day_log' in p) f['journal_day_log'] = p['journal_day_log'] ? 1 : 0;
       if ('timezone_follow_device' in p) f['timezone_follow_device'] = p['timezone_follow_device'] ? 1 : 0;
       if ('reserved_hours' in p) f['reserved_hours'] = j(p['reserved_hours'] ?? null);
+      if ('focus_factor_enabled' in p) f['focus_factor_enabled'] = p['focus_factor_enabled'] ? 1 : 0;
       // the settings row id is the user id (server PK), so the merged read patches it.
       return [upd('user_settings', ctx.userId, f)];
     }

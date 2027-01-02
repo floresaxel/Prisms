@@ -95,7 +95,7 @@ describe('sync-streams.yaml (§7.3)', () => {
     // the client keeps rendering its own default forever. Pin the list.
     const settingsQuery = queryLines.find((l) => l.includes('FROM user_settings'));
     expect(settingsQuery).toBeDefined();
-    for (const col of ['day_reset_hour', 'timezone', 'weather_location', 'journal_day_log', 'updated_at']) {
+    for (const col of ['day_reset_hour', 'timezone', 'weather_location', 'journal_day_log', 'focus_factor_enabled', 'updated_at']) {
       expect(settingsQuery, `bootstrap must select ${col}`).toContain(col);
     }
   });

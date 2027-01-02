@@ -269,6 +269,16 @@ describe('createCommands — creates mint a row id and seed an insert', () => {
     expect(toUserSettings({ timezone_follow_device: 1 }).timezone_follow_device).toBe(true);
     expect(toUserSettings({}).timezone_follow_device).toBe(true);
   });
+  it('updateSettings carries the focus factor switch to the server and the overlay (0/1)', async () => {
+    const { store, commands, effects } = captureStore();
+    await createCommands(store, ctx, deps()).updateSettings({ focus_factor_enabled: false });
+    expect(commands[0]).toMatchObject({ name: 'settings.update', payload: { focus_factor_enabled: false } });
+    expect(effects).toEqual([expect.objectContaining({ table: 'user_settings', row_id: ctx.userId, fields: { focus_factor_enabled: 0 } })]);
+    // read back: only an explicit 0 is off
+    expect(toUserSettings({ focus_factor_enabled: 0 }).focus_factor_enabled).toBe(false);
+    expect(toUserSettings({ focus_factor_enabled: 1 }).focus_factor_enabled).toBe(true);
+    expect(toUserSettings({}).focus_factor_enabled).toBe(true);
+  });
   it('updateSettings carries reserved hours to the server and the overlay (JSON); null goes back to the default', async () => {
     const { store, commands, effects } = captureStore();
     const api = createCommands(store, ctx, deps());

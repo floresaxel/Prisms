@@ -884,6 +884,8 @@ export const user_settings = pgTable(
     timezone_follow_device: boolean('timezone_follow_device').notNull().default(true),
     /** Reserved hours (migration 0031): [{start, end}] minutes from local midnight; NULL = the default (20:00 → 08:00). */
     reserved_hours: jsonb('reserved_hours').$type<NonNullable<UserSettings['reserved_hours']>>(),
+    /** Whether sessions count by their focus factor (migration 0044). Off = every session counts in full; the factors stay stored. */
+    focus_factor_enabled: boolean('focus_factor_enabled').notNull().default(true),
     updated_at: timestamptz('updated_at').notNull(),
   },
   (t) => [

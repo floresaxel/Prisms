@@ -17,6 +17,7 @@
  */
 import {
   computeDayLogsByDate,
+  countedInFull,
   DEFAULT_DAY_RESET_HOUR,
   DEFAULT_JOURNAL_DAY_LOG,
   DEFAULT_TIMEZONE,
@@ -71,6 +72,7 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
         day_reset_hour: user_settings.day_reset_hour,
         timezone: user_settings.timezone,
         journal_day_log: user_settings.journal_day_log,
+        focus_factor_enabled: user_settings.focus_factor_enabled,
       })
       .from(user_settings)
       .where(eq(user_settings.user_id, userId))
@@ -154,7 +156,8 @@ export async function runJournalExport(db: PostgresJsDatabase, userId: string): 
         starts_at: new Date(b.starts_at).toISOString(),
         ends_at: new Date(b.ends_at).toISOString(),
       })),
-      timeEntries: timeEntryRows,
+      // with the focus factor off, the archive counts sessions as the journal page does: in full
+      timeEntries: settings?.focus_factor_enabled === false ? timeEntryRows.map(countedInFull) : timeEntryRows,
       // ISO instants, as the day-log entry schema declares (the driver hands back Postgres' text form)
       breaks: breakRows.map((b) => ({ ...b, started_at: new Date(b.started_at).toISOString(), ended_at: new Date(b.ended_at).toISOString() })),
       timezoneChanges: zoneRows.map((c) => ({ ...c, changed_at: new Date(c.changed_at).toISOString() })),

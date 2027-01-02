@@ -46,6 +46,7 @@ function useWhen(): (iso: string) => string {
 }
 
 export function ReviewScreen() {
+  const { focusFactorEnabled } = useUserSettings();
   const commands = useCmd();
   const items = useReviewInbox();
   const hydrated = useReviewInboxHydrated();
@@ -76,7 +77,7 @@ export function ReviewScreen() {
         ))}
       {sessions.length > 0 && (
         <View>
-          <SectionHead title="How focused were these?" count={sessions.length} />
+          <SectionHead title={focusFactorEnabled ? 'How focused were these?' : 'Are these right?'} count={sessions.length} />
           {sessions.map((x) => (
             <SessionRow key={x.entry.id} session={x} />
           ))}
@@ -100,6 +101,7 @@ export function ReviewScreen() {
 function SessionRow({ session: x }: { session: LoggedSession }) {
   const commands = useCmd();
   const { tree } = useTaskFacts();
+  const { focusFactorEnabled } = useUserSettings();
   const when = useWhen();
   const task = tree.byId.get(x.taskId);
   return (
@@ -126,7 +128,7 @@ function SessionRow({ session: x }: { session: LoggedSession }) {
       </View>
       <IconBtn
         name="check"
-        label="All of it was focused: save"
+        label={focusFactorEnabled ? 'All of it was focused: save' : 'That is right: save'}
         filled
         color={C.ink}
         onPress={() =>
@@ -154,9 +156,10 @@ function SessionBody({ session: x }: { session: LoggedSession }) {
   const { close } = useSheet();
   const commands = useCmd();
   const when = useWhen();
-  const { timezone } = useUserSettings();
+  const { timezone, focusFactorEnabled } = useUserSettings();
   const format = useClockFormatPref();
-  const [focus, setFocus] = useState(1);
+  const [picked, setFocus] = useState(1);
+  const focus = focusFactorEnabled ? picked : 1;
   const [busy, setBusy] = useState(false);
 
   // the end only ever trims: from the moment it started to the moment it was really clocked out
@@ -193,7 +196,7 @@ function SessionBody({ session: x }: { session: LoggedSession }) {
           </Txt>
           <Txt v="small">{when(x.entry.started_at)}</Txt>
         </View>
-        <FocusCard value={focus} onChange={setFocus} />
+        {focusFactorEnabled && <FocusCard value={focus} onChange={setFocus} />}
         <Card style={s.end}>
           <Txt v="body" color={C.dim} style={s.grow}>
             Stopped at
@@ -202,7 +205,7 @@ function SessionBody({ session: x }: { session: LoggedSession }) {
         </Card>
       </SheetScroll>
       <SheetFoot>
-        <Btn title={`Save, ${hm(minutes * focus)} counted`} kind="primary" busy={busy} onPress={() => void save()} testID="session-save" />
+        <Btn title={focusFactorEnabled ? `Save, ${hm(minutes * focus)} counted` : `Save ${hm(minutes)}`} kind="primary" busy={busy} onPress={() => void save()} testID="session-save" />
       </SheetFoot>
     </>
   );

@@ -22,6 +22,8 @@ export const settingsUpdateSchema = z
     timezone_follow_device: z.boolean().optional(),
     /** Reserved hours: the whole list, replacing the last (null = back to the default). */
     reserved_hours: reservedHoursSchema.nullable().optional(),
+    /** Whether sessions count by their focus factor; off = each counts in full. */
+    focus_factor_enabled: z.boolean().optional(),
   })
   .refine((patch) => Object.keys(patch).length > 0, {
     message: 'settings.update requires at least one field',

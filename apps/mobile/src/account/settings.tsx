@@ -1,6 +1,6 @@
 /**
  * Settings. What belongs to the account (when the day starts, reserved hours,
- * the time zone) is the same on the computer; words, clock and reminders are
+ * the time zone, the focus factor) is the same on the computer; words, clock and reminders are
  * this phone's own.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -126,6 +126,16 @@ function YourDay() {
         </Fact>
       </Facts>
       <ReservedHours />
+      <Card>
+        <Line
+          title="Focus factor"
+          text={settings.focusFactorEnabled ? 'Clocking out asks how focused you were, and less focused time counts for less.' : 'Every session counts in full. What you set before is kept.'}
+          on={settings.focusFactorEnabled}
+          onChange={(on) => void attempt(() => commands.updateSettings({ focus_factor_enabled: on }))}
+          testID="settings-focus-factor"
+          last
+        />
+      </Card>
     </View>
   );
 }

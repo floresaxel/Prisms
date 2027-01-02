@@ -127,6 +127,26 @@ describe.skipIf(!adminUrl)('V2 journal day log — settings + export', () => {
     expect(still!['journal_day_log']).toBe(true);
   });
 
+  it('settings.update {focus_factor_enabled}: off, the archive counts a session in full; on again, by the focus it kept', async () => {
+    const user = randomUUID();
+    await utcSettings(user);
+    const t = await task(user, 'half there');
+    await sql`
+      INSERT INTO time_entries (id, user_id, task_id, started_at, ended_at, focus_factor, planned, device_id, updated_at)
+      VALUES (${randomUUID()}, ${user}, ${t}, '2026-05-08T10:00:00Z', '2026-05-08T11:00:00Z', 0.5, false, 'deva', now())`;
+    const use = (on: boolean) =>
+      dispatcher.handleUpload(user, { device_id: 'deva', commands: [{ id: randomUUID(), name: 'settings.update', hlc: hlc(), payload: { focus_factor_enabled: on }, schema_version: 1 }] });
+    const clocked = async () => byDate(await runJournalExport(db, user)).get('2026-05-08')!.day_log!.clocked[0]!;
+
+    expect(await clocked()).toMatchObject({ minutes: 30, focus_factor: 0.5 }); // on unless turned off
+    ok(await use(false));
+    const full = await clocked();
+    expect(full.minutes).toBe(60);
+    expect(full.focus_factor).toBeUndefined();
+    ok(await use(true));
+    expect(await clocked()).toMatchObject({ minutes: 30, focus_factor: 0.5 });
+  });
+
   it('a settings row that never names the flag reads as ON (opt-out default)', async () => {
     const user = randomUUID();
     await utcSettings(user);

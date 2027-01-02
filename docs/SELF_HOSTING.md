@@ -205,6 +205,12 @@ change, but the bootstrap stream's explicit `user_settings` column list in
 `packages/db/sync-streams.yaml` now names `reserved_hours`: **restart PowerSync** after this
 upgrade lands so it picks up the new query, or the setting saves but never reaches other devices.
 
+**Focus factor switch (migration 0044).** Adds `user_settings.focus_factor_enabled boolean NOT NULL
+DEFAULT true` (Settings › Focus factor; off = every session counts in full, the stored factors are
+kept). No publication change, but the explicit `user_settings` column list in
+`packages/db/sync-streams.yaml` now names it: **restart PowerSync** after this upgrade lands, or the
+setting saves but never reaches other devices.
+
 **Agenda plans (migration 0033).** Saved plans for the Agenda (another arrangement of a week or a
 day) live in a new `agenda_plans` table, synced always-on through the `active` tier, tombstones in
 `history`. Its migration (`packages/db/migrations/0033_agenda_plans.sql`) **also changes the

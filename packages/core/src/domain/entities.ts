@@ -590,6 +590,8 @@ export const userSettingsSchema = z.strictObject({
   timezone_follow_device: z.boolean(),
   /** Reserved hours (migration 0031): kept free of scheduled work. null = DEFAULT_RESERVED_HOURS. */
   reserved_hours: reservedHoursSchema.nullable(),
+  /** Whether sessions count by their focus factor (migration 0044); off = each counts in full. DDL default true. */
+  focus_factor_enabled: z.boolean(),
   updated_at: isoDateTimeSchema,
 });
 export type UserSettings = z.infer<typeof userSettingsSchema>;

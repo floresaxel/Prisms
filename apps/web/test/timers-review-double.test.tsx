@@ -18,6 +18,7 @@ const timers = [
 const pending: (() => void)[] = [];
 const clockOut = vi.fn(() => new Promise<void>((resolve) => pending.push(resolve)));
 const review = vi.fn(async () => undefined);
+const settings = { focusFactorEnabled: true };
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
@@ -27,6 +28,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     ...actual,
     useCommands: () => ({ clockOut, review, clockIn: vi.fn(async () => undefined), logBreak: vi.fn(async () => undefined) }),
     useNodeTree: () => tree,
+    useUserSettings: () => settings,
     useRunningTimers: () => ({ timers, splitWays: timers.length }),
     // the dialog as plain markup: its own motion is not this test's business
     Modal: ({ open, title, actions, children }: { open: boolean; title: string; actions?: ReactNode; children: ReactNode }) =>
@@ -46,6 +48,7 @@ afterEach(() => {
   clockOut.mockClear();
   review.mockClear();
   pending.length = 0;
+  settings.focusFactorEnabled = true;
 });
 
 describe('Review later, pressed twice while the first clock-out is written', () => {
@@ -72,6 +75,31 @@ describe('Review later, pressed twice while the first clock-out is written', () 
     expect(clockOut).toHaveBeenLastCalledWith('e2', expect.any(String));
     await act(async () => pending.shift()!());
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('the focus factor in the review', () => {
+  const save = async () => {
+    await act(async () => fireEvent.click(screen.getByTestId('review-save')));
+    await act(async () => pending.shift()!());
+  };
+
+  it('is asked for while it is on', async () => {
+    render(createElement(TimersProvider, { ctx: { userId: 'u1', deviceId: 'd1' } }, createElement(ClockOutBoth)));
+    await act(async () => fireEvent.click(screen.getByTestId('out')));
+    expect(screen.getByTestId('review-focus-label').textContent).toContain('×1.0');
+  });
+
+  it('is not there while it is off: the rest of the review is, and the session is saved in full', async () => {
+    settings.focusFactorEnabled = false;
+    render(createElement(TimersProvider, { ctx: { userId: 'u1', deviceId: 'd1' } }, createElement(ClockOutBoth)));
+    await act(async () => fireEvent.click(screen.getByTestId('out')));
+    expect(screen.queryByTestId('review-focus-label')).toBeNull();
+    expect(screen.queryByTestId('review-focus')).toBeNull();
+    expect(screen.getByTestId('review-break')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('review-completed'));
+    await save();
+    expect(review).toHaveBeenCalledWith({ entryId: 'e1', focusFactor: 1, completedSession: true, taskId: 't1' });
   });
 });
 

@@ -6,7 +6,8 @@
  * time beside Save, which saves them (a changed clock-out through
  * `timer.adjust`, the multiple through `timer.review`) and so takes the item off
  * the list. Changing either does NOT clear the item: both are kept in the row
- * until Save, so the review can be taken a step at a time.
+ * until Save, so the review can be taken a step at a time. With the focus factor
+ * switched off in Settings, only the clock-out and Save are there.
  *
  * The clock-out is edited as a wall time in the user's timezone, written the
  * way the Settings › Clock choice says (9:10 PM or 21:10) — a text field rather
@@ -26,7 +27,7 @@
 import { useState } from 'react';
 
 import { isoToEpochMillis } from '@prisms/core';
-import { Ic, useCommands, type CommandContext, type LoggedSession } from '@prisms/ui';
+import { Ic, useCommands, useUserSettings, type CommandContext, type LoggedSession } from '@prisms/ui';
 
 import { formatClock, hourOptions, parseClockText, useClockFormatPref, type ClockFormat } from '../clock-format';
 import { focusText, parseFocus, stepFocus } from '../focus-factor';
@@ -48,13 +49,14 @@ const clockTime = (ms: number, tz: string): string => toLocalInput(ms, tz).slice
 export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timezone: string; ctx: CommandContext }) {
   const commands = useCommands(ctx);
   const clock = useClockFormatPref();
+  const { focusFactorEnabled } = useUserSettings();
   // a never-reviewed session counts as 1.0 until a multiple is set
   const [value, setValue] = useState(1.0);
   const [draft, setDraft] = useState(focusText(1.0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null);
-  const shown = parseFocus(draft) ?? value;
+  const shown = focusFactorEnabled ? (parseFocus(draft) ?? value) : 1.0;
 
   // ── the clock-out time, kept in the row until Save ──
   const startMs = isoToEpochMillis(s.entry.started_at);
@@ -185,20 +187,24 @@ export function SessionReviewRow({ s, timezone, ctx }: { s: LoggedSession; timez
       </div>
       {/* what to set, in a tight 2×2: the multiple and what it counts, the clock-out time and Save */}
       <div className="px-sr-adjust">
-        <FocusStepper
-          prefix="sr"
-          id={s.entry.id}
-          label={`Focus multiple for ${s.taskTitle}`}
-          draft={draft}
-          setDraft={setDraft}
-          shown={shown}
-          stored={value}
-          onStep={step}
-          onCommit={commit}
-        />
-        <span className="px-sr-counted px-num" data-testid={`sr-counted-${s.entry.id}`} title="Logged time × focus multiple">
-          {formatMinutes(minutes * shown)} counted
-        </span>
+        {focusFactorEnabled && (
+          <>
+            <FocusStepper
+              prefix="sr"
+              id={s.entry.id}
+              label={`Focus multiple for ${s.taskTitle}`}
+              draft={draft}
+              setDraft={setDraft}
+              shown={shown}
+              stored={value}
+              onStep={step}
+              onCommit={commit}
+            />
+            <span className="px-sr-counted px-num" data-testid={`sr-counted-${s.entry.id}`} title="Logged time × focus multiple">
+              {formatMinutes(minutes * shown)} counted
+            </span>
+          </>
+        )}
         <span className="px-sr-out">
           <span className="px-sr-out-lbl" aria-hidden="true">clocked out</span>
           <input

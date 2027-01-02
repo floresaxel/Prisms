@@ -22,6 +22,7 @@ const settingsState = {
   timezoneFollowDevice: false,
   reservedHours: [{ start: 1200, end: 480 }] as { start: number; end: number }[],
   reservedHoursSet: false,
+  focusFactorEnabled: true,
 };
 
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
@@ -63,6 +64,7 @@ beforeEach(() => {
   settingsState.timezoneFollowDevice = false;
   settingsState.reservedHours = [{ start: 1200, end: 480 }];
   settingsState.reservedHoursSet = false;
+  settingsState.focusFactorEnabled = true;
   commandFns.clear();
 });
 
@@ -217,6 +219,23 @@ describe('Settings screen — auto-save behavior', () => {
       fireEvent.click(screen.getByTestId('settings-tz-follow'));
     });
     expect(command('updateSettings')).toHaveBeenCalledWith({ timezone_follow_device: false });
+  });
+});
+
+describe('Settings screen — Focus factor', () => {
+  it('is a switch that saves as soon as it is pressed, both ways', async () => {
+    const { rerender } = render(createElement(Settings, { ctx: CTX }));
+    const control = () => screen.getByRole('switch', { name: 'Use the focus factor' });
+    expect(control().getAttribute('aria-checked')).toBe('true');
+    await act(async () => fireEvent.click(control()));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ focus_factor_enabled: false });
+    expect(screen.getByTestId('settings-saved')).toBeTruthy();
+
+    settingsState.focusFactorEnabled = false;
+    rerender(createElement(Settings, { ctx: CTX }));
+    expect(control().getAttribute('aria-checked')).toBe('false');
+    await act(async () => fireEvent.click(control()));
+    expect(command('updateSettings')).toHaveBeenLastCalledWith({ focus_factor_enabled: true });
   });
 });
 

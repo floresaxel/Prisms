@@ -352,13 +352,14 @@ const settingsView = (w: World) => ({
   day_starts_at_hour: w.settings.day_reset_hour,
   reserved_hours: reserved(w),
   journal_day_log: w.settings.journal_day_log,
+  focus_factor_enabled: w.settings.focus_factor_enabled,
   weather_location: w.settings.weather_location,
 });
 
 export const getSettings = defineTool({
   name: 'get_settings',
   title: 'Settings',
-  description: "The account's settings: timezone, the hour a day starts, reserved hours (when nothing is scheduled), the journal's day log and the weather location.",
+  description: "The account's settings: timezone, the hour a day starts, reserved hours (when nothing is scheduled), the journal's day log, whether sessions count by their focus, and the weather location.",
   access: 'read',
   input: z.strictObject({}),
   async run(_args, { world: w }) {
@@ -384,6 +385,7 @@ export const updateSettings = defineTool({
       .optional()
       .describe('The hours kept free of work, as HH:mm ranges that may cross midnight. The whole list is replaced; [] reserves nothing, null goes back to 20:00 to 08:00.'),
     journal_day_log: z.boolean().optional().describe('Show the generated log of the day under each journal note.'),
+    focus_factor_enabled: z.boolean().optional().describe('Count each session by its focus. Off: every session counts in full, past ones too, and clocking out does not ask. The focus already given is kept for when it is back on.'),
     weather_location: z.strictObject({ lat: z.number(), lon: z.number(), label: z.string().max(200) }).nullable().optional(),
   }),
   async run(a, { write, world: w, fresh }) {
@@ -398,6 +400,7 @@ export const updateSettings = defineTool({
     if (a.timezone_follows_device !== undefined) patch['timezone_follow_device'] = a.timezone_follows_device;
     if (a.day_starts_at_hour !== undefined) patch['day_reset_hour'] = a.day_starts_at_hour;
     if (a.journal_day_log !== undefined) patch['journal_day_log'] = a.journal_day_log;
+    if (a.focus_factor_enabled !== undefined) patch['focus_factor_enabled'] = a.focus_factor_enabled;
     if (a.weather_location !== undefined) patch['weather_location'] = a.weather_location;
     if (a.reserved_hours !== undefined) {
       patch['reserved_hours'] = a.reserved_hours?.map((r) => ({ start: parseClock(r.from), end: parseClock(r.to) })) ?? null;
