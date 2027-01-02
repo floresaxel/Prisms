@@ -30,6 +30,7 @@ import { Ic } from '@prisms/ui';
 import { useStrayTyping } from '../type-to-capture';
 
 import { followCaret, growDown, track, useGrow } from './editor-grow';
+import { canMakeTask, lineRange, linkTask, TaskLink, taskTextEdit, unlinkTask, withoutTasksOf, type TaskTextEdit } from './task-link-mark';
 import { tr } from '../terms';
 
 /**
@@ -206,6 +207,10 @@ export const RichJournalEditor = memo(function RichJournalEditor({
   typeAnywhere = false,
   renderLocked,
   onMakeTask,
+  onOpenTask,
+  hasTask,
+  onTaskText,
+  onTaskSettle,
 }: {
   value: string;
   onChange: (markdown: string) => void;
@@ -234,20 +239,33 @@ export const RichJournalEditor = memo(function RichJournalEditor({
    */
   renderLocked?: (markdown: string) => ReactNode;
   /**
-   * The Journal screen: a "Make a task" button at the end of the tools, given the
-   * line the caret is on (or what is selected; '' when there is neither). With it
-   * the tools also show which of them are on at the caret.
+   * The Journal screen: a "Make a task" button at the end of the tools, there while
+   * text is highlighted or the caret is on a checkbox line, and given that text (''
+   * for an empty line). With it the tools also show which of them are on at the caret. The id it answers with is
+   * the task's: the line becomes a link to it, until `unlink` takes that back.
    */
-  onMakeTask?: (text: string) => void;
+  onMakeTask?: (text: string, unlink: (taskId: string) => void) => string | null;
+  /** Open the task a link in the note names; false when that task is gone. */
+  onOpenTask?: (taskId: string) => boolean;
+  /** Whether a task the note names is still there. */
+  hasTask?: (taskId: string) => boolean;
+  /** The user changed, or took out, the words of tasks. `focus` puts the caret back in the note. */
+  onTaskText?: (edit: TaskTextEdit, focus: () => void) => void;
+  /** The caret left the words it was editing, or the note. */
+  onTaskSettle?: () => void;
 }) {
   // the note's box grows down as lines are added (editor-grow.ts)
   const grow = useGrow();
-  const extensions = useMemo(() => richMarkdownExtensions(), []);
+  const extensions = useMemo(() => [...richMarkdownExtensions(), TaskLink], []);
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
+  const onOpenTaskRef = useRef(onOpenTask);
   const lastEmittedRef = useRef(value);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
+  onOpenTaskRef.current = onOpenTask;
+  const tasksRef = useRef({ hasTask, onTaskText, onTaskSettle });
+  tasksRef.current = { hasTask, onTaskText, onTaskSettle };
 
   const editor = useEditor({
     immediatelyRender: false, // client-only SPA; avoids any SSR-detection warning
@@ -262,20 +280,39 @@ export const RichJournalEditor = memo(function RichJournalEditor({
         'aria-label': 'journal editor',
       },
       handleScrollToSelection: followCaret,
+      // a click, not the end of a drag over the words; with a key held it is about the text
+      handleClick: (_view, _pos, e) => {
+        const link = e.target instanceof Element ? e.target.closest('[data-task-link]') : null;
+        if (!link || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+        onOpenTaskRef.current?.(link.getAttribute('data-task-link')!);
+        return true;
+      },
+      // (dragged within the note, they are the same words in another place)
+      transformPasted: (slice, view) => (view.dragging?.move ? slice : withoutTasksOf(view.state.doc, slice)),
     },
     // Tracking starts as soon as the view exists, and again on focus in case the
     // view was rebuilt; `track` is a no-op for the element it already follows.
     onCreate: ({ editor }) => track(grow, editor.view.dom),
     onFocus: ({ editor }) => track(grow, editor.view.dom),
-    onUpdate: ({ editor }) => {
+    onUpdate: ({ editor, transaction }) => {
       growDown(grow);
       const md = getMd(editor);
       lastEmittedRef.current = md;
       onChangeRef.current(md);
+      const edit = taskTextEdit(transaction, editor.state.doc);
+      if (edit) {
+        tasksRef.current.onTaskText?.(edit, () => {
+          if (!editor.isDestroyed) editor.view.focus();
+        });
+      }
+    },
+    onSelectionUpdate: ({ transaction }) => {
+      if (!transaction.docChanged) tasksRef.current.onTaskSettle?.();
     },
     onBlur: ({ editor }) => {
       const fn = onBlurRef.current;
       if (fn) fn(getMd(editor));
+      tasksRef.current.onTaskSettle?.();
     },
   });
 
@@ -290,6 +327,11 @@ export const RichJournalEditor = memo(function RichJournalEditor({
         : '',
   });
   const isOn = (key: string) => (toolsOn ?? '').split(' ').includes(key);
+  const offered = useEditorState({
+    editor,
+    // a caret left behind in an unfocused note is not "the line you are on"
+    selector: ({ editor: e }) => marked && !!e?.isFocused && canMakeTask(e, (id) => tasksRef.current.hasTask?.(id) ?? true),
+  });
 
   useEffect(() => {
     if (!editor || editor.isFocused || value === lastEmittedRef.current) return;
@@ -331,6 +373,16 @@ export const RichJournalEditor = memo(function RichJournalEditor({
     view.focus();
   });
 
+  const makeTask = () => {
+    if (!editor || !onMakeTask) return;
+    const range = lineRange(editor);
+    const id = onMakeTask(lineText(editor), (taskId) => {
+      if (!editor.isDestroyed) unlinkTask(editor, taskId);
+    });
+    if (id) linkTask(editor, range, id);
+    editor.view.focus(); // (it was pressed from the keyboard)
+  };
+
   const wrap =
     'px-journal-rich-wrap' +
     (locked ? ' px-journal-rich-wrap--locked' : '') +
@@ -367,11 +419,11 @@ export const RichJournalEditor = memo(function RichJournalEditor({
               type="button"
               className="px-btn px-md-totask"
               data-testid="rt-make-task"
-              title={tr('Turn the line you are on into a task')}
+              data-on={offered || undefined}
+              title={tr('Turn this into a task')}
               disabled={!editor || locked}
               onMouseDown={(e) => e.preventDefault()}
-              // a caret left behind in an unfocused note is not "the line you are on"
-              onClick={() => editor && onMakeTask(editor.isFocused || !editor.state.selection.empty ? lineText(editor) : '')}
+              onClick={makeTask}
             >
               <Ic name="plus" />
               {tr('Make a task')}

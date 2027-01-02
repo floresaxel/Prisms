@@ -40,8 +40,8 @@ const fakeEditor = {
   isActive: (name: string) => caret.on.includes(name),
   get state() {
     return {
-      selection: { from: 0, to: 1, empty: caret.selected === '', $from: { parent: { textContent: caret.line } } },
-      doc: { textBetween: () => caret.selected },
+      selection: { from: 0, to: 1, empty: caret.selected === '', $from: { parent: { textContent: caret.line }, start: () => 0, end: () => 1 } },
+      doc: { textBetween: () => caret.selected, nodesBetween: () => undefined }, // (links: rich-editor-links.test.ts)
     };
   },
   view: {
@@ -67,7 +67,8 @@ vi.mock('@tiptap/react', async () => {
     },
     useEditorState: ({ editor, selector }: { editor: unknown; selector: (p: { editor: unknown }) => unknown }) => selector({ editor }),
     EditorContent: () => h('div', { 'data-testid': 'journal-rich' }),
-    // the shared schema builds its own extensions (BulletToTask) at import
+    // the shared schema builds its own extensions (BulletToTask, TaskLink) at import
+    Mark: { create: () => ({}) },
     Extension: { create: () => ({}) },
     InputRule: class {},
   };
@@ -214,6 +215,7 @@ describe('RichJournalEditor — typing on the screen goes into the note (`typeAn
 
 describe('RichJournalEditor — "Make a task" (the Journal screen)', () => {
   const press = () => fireEvent.click(screen.getByTestId('rt-make-task'));
+  const offered = () => screen.getByTestId('rt-make-task').hasAttribute('data-on');
 
   it('is there only when asked for, and so are the tools\u2019 on states', () => {
     fakeEditor.isFocused = true;
@@ -222,10 +224,26 @@ describe('RichJournalEditor — "Make a task" (the Journal screen)', () => {
     expect(screen.queryByTestId('rt-make-task')).toBeNull();
     expect(screen.getByTestId('rt-bold').hasAttribute('aria-pressed')).toBe(false);
     cleanup();
-    view({ onMakeTask: () => undefined });
+    view({ onMakeTask: () => null });
     expect(screen.getByTestId('rt-bold').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('rt-italic').getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('rt-divider').hasAttribute('aria-pressed')).toBe(false); // a divider is not a state
+  });
+
+  it('is offered on a checkbox line and over highlighted text, in a note being written in', () => {
+    const at = (focused: boolean, on: string[], selected: string) => {
+      fakeEditor.isFocused = focused;
+      Object.assign(caret, { line: 'Send the beta list', on, selected });
+      view({ onMakeTask: () => null });
+      const is = offered();
+      cleanup();
+      return is;
+    };
+    expect(at(true, [], '')).toBe(false); // just a line
+    expect(at(true, ['taskItem'], '')).toBe(true);
+    expect(at(true, [], 'beta list')).toBe(true);
+    expect(at(true, [], '  ')).toBe(false);
+    expect(at(false, ['taskItem'], 'beta list')).toBe(false);
   });
 
   it('takes the line the caret is on, or what is selected', () => {
@@ -234,20 +252,14 @@ describe('RichJournalEditor — "Make a task" (the Journal screen)', () => {
     caret.line = '  Send the   beta list ';
     view({ onMakeTask });
     press();
-    expect(onMakeTask).toHaveBeenLastCalledWith('Send the beta list');
+    expect(onMakeTask).toHaveBeenLastCalledWith('Send the beta list', expect.any(Function));
     caret.selected = 'beta list';
     press();
-    expect(onMakeTask).toHaveBeenLastCalledWith('beta list');
+    expect(onMakeTask).toHaveBeenLastCalledWith('beta list', expect.any(Function));
   });
 
-  it('takes nothing from a note that is not being written in, and is off while locked', () => {
-    const onMakeTask = vi.fn();
-    caret.line = 'the last line touched';
-    view({ onMakeTask });
-    press();
-    expect(onMakeTask).toHaveBeenLastCalledWith('');
-    cleanup();
-    view({ onMakeTask, locked: true });
+  it('is off while locked', () => {
+    view({ onMakeTask: () => null, locked: true });
     expect((screen.getByTestId('rt-make-task') as HTMLButtonElement).disabled).toBe(true);
   });
 });

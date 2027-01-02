@@ -33,22 +33,25 @@ const state = {
   log: null as DayLogEntries | null,
   logs: new Map<string, DayLogEntries>(),
   nodes: [] as ReturnType<typeof node>[],
+  children: new Map<string, ReturnType<typeof node>[]>(),
   blocked: [] as string[],
   held: [] as string[],
 };
 const commandFns = new Map<string, ReturnType<typeof vi.fn>>();
 const command = (name: string) => {
-  if (!commandFns.has(name)) commandFns.set(name, vi.fn(async () => (name === 'createActivity' ? 'new-task' : undefined)));
+  if (!commandFns.has(name)) commandFns.set(name, vi.fn(async () => ({ createProject: 'todo', createRoadmap: 'direct' } as Record<string, string>)[name]));
   return commandFns.get(name)!;
 };
 const commands = new Proxy({} as Record<string, unknown>, { get: (_t, p: string) => command(p) });
-let made: (text: string) => void = () => undefined;
+type Unlink = (taskId: string) => void;
+let made: (text: string, unlink: Unlink) => string | null = () => null;
+let opened: (taskId: string) => boolean = () => false;
 
 vi.mock('@prisms/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@prisms/ui')>();
   return {
     ...actual,
-    useNodeTree: () => ({ byId: new Map(state.nodes.map((n) => [n.id, n])), childrenByParent: new Map() }),
+    useNodeTree: () => ({ byId: new Map(state.nodes.map((n) => [n.id, n])), childrenByParent: state.children }),
     useCommands: () => commands,
     useActivityInbox: () => [],
     useBlockedTasks: () => state.blocked.map((id) => ({ task: { id } })),
@@ -59,6 +62,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
       state.held = months;
       return { entries: state.notes, isLoading: false, isSettled: true };
     },
+    usePeriodNote: () => ({ entry: null, isLoading: false, isSettled: true }),
     useDayLog: () => state.log,
     useDayLogsByDate: () => state.logs,
     usePeriodNotes: () => ({ notes: [], isLoading: false, isSettled: true }),
@@ -69,8 +73,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
 vi.mock('../src/components/RichJournalEditor', async () => {
   const { createElement: h } = await import('react');
   return {
-    RichJournalEditor: ({ value, locked, onMakeTask }: { value: string; locked?: boolean; onMakeTask?: (t: string) => void }) => {
-      made = onMakeTask ?? (() => undefined);
+    RichJournalEditor: ({ value, locked, onMakeTask, onOpenTask }: { value: string; locked?: boolean; onMakeTask?: typeof made; onOpenTask?: typeof opened }) => {
+      made = onMakeTask ?? (() => null);
+      opened = onOpenTask ?? (() => false);
       return h('div', { 'data-testid': 'journal-rich', 'data-locked': String(!!locked) }, value);
     },
   };
@@ -99,7 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], blocked: [], held: [] });
+  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], children: new Map(), blocked: [], held: [] });
   commandFns.clear();
   store.clear();
 });
@@ -224,6 +229,24 @@ describe('the sheet', () => {
     expect(command('setJournalLocked')).toHaveBeenCalledWith(id, true);
   });
 
+  it('deleting a note asks about the tasks it names, and its undo brings back both', async () => {
+    const id = '0190c0de-0000-7000-8000-000000000001';
+    state.nodes = [node('p', 'project', 'To-do', null), node(id, 'task', 'Call Ana', 'p')];
+    state.notes = [note(TODAY, { content: `[Call Ana](prisms://task/${id}) and [gone](prisms://task/0190c0de-0000-7000-8000-00000000dead)` })];
+    mount();
+    fireEvent.click(screen.getByTestId('journal-menu'));
+    fireEvent.click(screen.getByTestId('journal-delete'));
+    expect(command('deleteJournal')).toHaveBeenCalled();
+    expect([...screen.getByTestId('note-task-ask').querySelectorAll('li')].map((n) => n.textContent)).toEqual(['Call AnaTo-do']);
+    expect(document.activeElement).toBe(screen.getByTestId('note-task-keep'));
+    fireEvent.click(screen.getByTestId('note-task-delete'));
+    expect(command('softDelete').mock.calls).toEqual([[id]]);
+    expect(screen.getByTestId('journal-toast').textContent).toContain('Note and task deleted');
+    fireEvent.click(screen.getByTestId('journal-toast-undo'));
+    expect(command('restore').mock.calls).toEqual([[id]]);
+    await waitFor(() => expect(command('writeJournal')).toHaveBeenCalled());
+  });
+
   it('a locked note says so where the tools were, and opens again from there', () => {
     state.notes = [note(TODAY, { locked: true })];
     mount();
@@ -232,15 +255,76 @@ describe('the sheet', () => {
     expect(command('setJournalLocked')).toHaveBeenCalledWith(`id-${TODAY}`, false);
   });
 
-  it('makes an unassigned task from a line, with an undo; with no line it says what to do', async () => {
+  const personal = node('me', 'vision', 'Personal', null, { attributes: { personal: true }, sort_order: 'a0' });
+  const direct = node('direct', 'roadmap', 'Personal Projects', 'me', { attributes: { implicit_default: true }, sort_order: 'a0' });
+  const make = async (text: string, unlink: Unlink = () => undefined) => {
+    let id: string | null = null;
+    await act(async () => { id = made(text, unlink); });
+    return id;
+  };
+
+  it('makes a line a task of its day in Personal › To-do, with an undo; with no line it says what to do', async () => {
+    state.nodes = [personal];
     mount();
-    act(() => made(''));
-    expect(screen.getByTestId('journal-toast').textContent).toContain('Put the cursor on a line first');
-    expect(command('createActivity')).not.toHaveBeenCalled();
-    await act(async () => made('Send the beta list'));
-    expect(command('createActivity')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Send the beta list' }));
+    expect(await make('')).toBeNull();
+    expect(screen.getByTestId('journal-toast').textContent).toContain('Write something on the line first');
+    fireEvent.click(screen.getByTestId('journal-prev'));
+    const unlink = vi.fn();
+    // one right after the other, before the project is back in the tree: still one project
+    let ids: (string | null)[] = [];
+    await act(async () => { ids = [made('Send the beta list', unlink), made('Call Ana', unlink)]; });
+    expect(command('createProject')).toHaveBeenCalledTimes(1);
+    expect(command('createProject')).toHaveBeenCalledWith(expect.objectContaining({ roadmapId: 'direct', title: 'To-do' }));
+    expect(command('createTask')).toHaveBeenCalledWith(expect.objectContaining({ id: ids[0], parentId: 'todo', title: 'Send the beta list', dueDate: '2026-06-19' }));
+    expect(screen.getByTestId('journal-toast').textContent).toContain('Added to To-do in Personal, for Fri 19 Jun');
     fireEvent.click(screen.getByTestId('journal-toast-undo'));
-    expect(command('softDelete')).toHaveBeenCalledWith('new-task');
+    expect(command('softDelete')).toHaveBeenCalledWith(ids[1]);
+    expect(unlink).toHaveBeenCalledWith(ids[1]);
+  });
+
+  it('from a week’s note: in the week’s own project, due when the week ends for the user', async () => {
+    state.nodes = [personal];
+    mount();
+    fireEvent.click(screen.getByTestId('journal-scale-week')); // (TODAY is a Saturday)
+    await make('Ship the beta');
+    expect(command('createProject')).toHaveBeenCalledWith(expect.objectContaining({ roadmapId: 'direct', title: 'Week 25', startDate: '2026-06-15', dueDate: '2026-06-21', attributes: { journal_period: 'week:2026-06-15' } }));
+    expect(command('createTask')).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ship the beta', dueDate: '2026-06-21' }));
+    expect(screen.getByTestId('journal-toast').textContent).toContain('Added to Week 25 in Personal, due Sun 21 Jun');
+  });
+
+  it('uses the To-do there already is, however it is written', async () => {
+    const todo = node('mine', 'project', 'To do', 'direct', { sort_order: 'a0' });
+    state.nodes = [personal, direct, todo];
+    state.children = new Map([['me', [direct]], ['direct', [todo]]]);
+    mount();
+    await make('Call Ana');
+    expect(command('createProject')).not.toHaveBeenCalled();
+    expect(command('createTask')).toHaveBeenCalledWith(expect.objectContaining({ parentId: 'mine', dueDate: TODAY }));
+    expect(screen.getByTestId('journal-toast').textContent).toContain('for today');
+  });
+
+  it('without a Personal vision here yet, it waits in the unassigned tasks', async () => {
+    mount();
+    const id = await make('Call Ana');
+    expect(command('createActivity')).toHaveBeenCalledWith(expect.objectContaining({ id, title: 'Call Ana', dueDate: TODAY }));
+  });
+
+  it('a task that could not be made leaves the line as it was', async () => {
+    state.nodes = [personal];
+    mount();
+    command('createTask').mockRejectedValueOnce(new Error('no'));
+    const unlink = vi.fn();
+    const id = await make('Call Ana', unlink);
+    expect(unlink).toHaveBeenCalledWith(id);
+    expect(screen.getByTestId('journal-toast').textContent).toContain("Couldn't add the task");
+  });
+
+  it('a link to a task that is gone says so', () => {
+    state.nodes = [node('t1', 'task', 'Call Ana', null)];
+    mount();
+    expect(opened('t1')).toBe(true);
+    act(() => { expect(opened('t2')).toBe(false); });
+    expect(screen.getByTestId('journal-toast').textContent).toContain('not here any more');
   });
 });
 

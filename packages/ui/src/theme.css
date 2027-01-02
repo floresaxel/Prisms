@@ -2441,6 +2441,9 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 .px-md code { background: var(--px-surface-2); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
 .px-md pre code { background: none; padding: 0; }
 .px-md a { color: var(--px-accent); }
+/* words of a note that are a task: a link, which opens the task's details */
+.px-md .px-md-task { color: var(--px-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.px-md .px-md-task:hover { text-decoration-thickness: 2px; }
 .px-md blockquote { border-left: 3px solid var(--px-border); margin: 7px 0; padding-left: 12px; color: var(--px-text-dim); }
 .px-md ul, .px-md ol { margin: 6px 0; padding-left: 20px; }
 /* section divider (the toolbar's — button) */
@@ -7764,6 +7767,16 @@ button.px-pj-ol-r:hover { background: var(--px-surface-2); }
 .px-jn-editor .px-md-toolbar .px-btn[data-testid='rt-strike'] { text-decoration: line-through; }
 .px-jn-editor .px-md-toolbar .px-md-totask { display: inline-flex; align-items: center; gap: 7px; height: 28px; margin: 0 2px 0 auto; padding: 0 10px; border-radius: 8px; background: var(--px-surface-2); color: var(--px-text); font-size: 13px; font-weight: 520; white-space: nowrap; }
 .px-jn-editor .px-md-toolbar .px-md-totask:hover:not(:disabled) { background: #e3e7ee; }
+/* there when it has something to take: highlighted text, or a checkbox line. Its room is kept, so nothing moves */
+.px-jn-editor .px-md-toolbar .px-md-totask { transition: opacity 140ms ease-out, transform 180ms cubic-bezier(0.2, 0, 0, 1), visibility 0s, background 120ms; }
+.px-jn-editor .px-md-toolbar .px-md-totask:not([data-on], :focus) { visibility: hidden; opacity: 0; transform: translateX(6px); transition-delay: 0s, 0s, 140ms, 0s; }
+@media (prefers-reduced-motion: reduce) { .px-jn-editor .px-md-toolbar .px-md-totask { transition: none; } }
+/* the tasks asked about when their words leave the note */
+.px-note-gone { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; scrollbar-width: none; }
+.px-note-gone li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; }
+.px-note-gone li + li { border-top: 1px solid var(--px-border); }
+.px-note-gone b { min-width: 0; font-weight: 560; overflow-wrap: anywhere; }
+.px-note-gone span { margin-left: auto; flex: none; font-size: 13px; color: var(--px-text-dim); }
 
 /* the writing itself: no box, a comfortable size */
 .px-jn-editor .px-jn-field { min-height: 176px; }
