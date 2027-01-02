@@ -272,7 +272,7 @@ export function Vision({ ctx, onNavigate }: { ctx: CommandContext; onNavigate: (
         </PageHead>
         <div className="px-rm-empty" data-testid="vision-empty">
           <p>
-            {tr('Nothing hangs from anything yet. A vision is the root — name it, say what it means, give it a rough timeline and a color. Its roadmaps, and every project and task under them, carry that colour.')}
+            {tr('Nothing hangs from anything yet. A vision is the root — name it, say what it means, give it a rough timeline and a color. Its roadmaps, and every project and task under them, carry that color.')}
           </p>
           {newVisionBtn}
         </div>
