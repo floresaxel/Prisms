@@ -9,7 +9,7 @@ import type { World } from '../world';
 import type { Command } from '../writer';
 import { dayRange } from './overview';
 
-const focus = focusFactorSchema.describe('How much of the session counts, 0 (none) to 1 (all of it).');
+const focus = focusFactorSchema.describe('How much of the session counts, 0 (none) to 1 (all of it). Changes no total while the focus_factor_enabled setting is off.');
 const review = (e: { id: string }, factor: number, completed: boolean): Command => ({ name: 'timer.review', payload: { entry_id: e.id, focus_factor: factor, completed_session: completed } });
 
 /** The session `ref` names: its id, or the running timer of the task it names. With nothing named, the only one running. */
@@ -200,7 +200,7 @@ export const editSession = defineTool({
     }
     if (a.focus !== undefined || a.completed !== undefined) {
       if (e.ended_at === null) throw new ToolError('The timer is still running: stop it with clock_out.');
-      commands.push(review(e, a.focus ?? e.focus_factor ?? 1, a.completed ?? e.completed_session ?? false));
+      commands.push(review(e, a.focus ?? w.recordedFocus(e) ?? 1, a.completed ?? e.completed_session ?? false));
     }
     if (commands.length === 0) throw new ToolError('Nothing to change.');
     await write.run(...commands);

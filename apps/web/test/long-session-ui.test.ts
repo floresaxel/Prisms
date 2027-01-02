@@ -34,7 +34,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useLongSessions: () => state.sessions,
     useRecentSessions: () => [], // the Review tab's session-review items are covered by session-review.spec.ts
 
-    useUserSettings: () => ({ hasRow: true, dayResetHour: 4, timezone: 'UTC', weatherLocation: null, journalDayLog: true }),
+    useUserSettings: () => ({ hasRow: true, dayResetHour: 4, timezone: 'UTC', weatherLocation: null, journalDayLog: true, focusFactorEnabled: true }),
   };
 });
 

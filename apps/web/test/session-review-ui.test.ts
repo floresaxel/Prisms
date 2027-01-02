@@ -4,12 +4,13 @@
  * logs (`useTaskTimeEntries` + `TimeLogSection`):
  * - split-focus sessions report split-credited minutes and note `split`,
  * - counted time applies focus_factor as a separate multiplier,
+ * - with the focus factor off in Settings, every session counts in full and no focus is asked for or shown,
  * - edited sessions show `*` and open a "Restore original?" dialog on click.
  */
 import { createElement } from 'react';
 
 import { asEpochMillis } from '@prisms/core';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, unknown>;
@@ -55,15 +56,24 @@ const ENTRIES: Row[] = [
   entry('eSolo', 'tSolo', day(13), day(14), { focus_factor: 0.5, original_started_at: day(13, 15), edited: 1 }), // 60m * 0.5 = 30m counted, edited
 ];
 const EMPTY: Row[] = [];
+const FOCUS_OFF: Row[] = [{ id: 'u1', focus_factor_enabled: 0 }];
+const review = vi.fn(async () => undefined);
+let settings: Row[] = EMPTY;
 
 vi.mock('@powersync/react', () => ({
   useQuery: (sql: string) => {
     if (/from\s+nodes\b/i.test(sql)) return { data: NODES, isLoading: false, isFetching: false };
     if (/from\s+time_entries\b/i.test(sql)) return { data: ENTRIES, isLoading: false, isFetching: false };
+    if (/from\s+user_settings\b/i.test(sql)) return { data: settings, isLoading: false, isFetching: false };
     return { data: EMPTY, isLoading: false, isFetching: false };
   },
   useStatus: () => ({ hasSynced: true }),
   usePowerSync: () => ({}),
+}));
+
+vi.mock('@prisms/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@prisms/ui')>()),
+  useCommands: () => ({ review }),
 }));
 
 import { __resetReadCacheForTests, PrismsDataProvider, useRecentSessions, type PrismsCommands } from '@prisms/ui';
@@ -84,6 +94,8 @@ function ReviewList() {
 afterEach(() => {
   cleanup();
   __resetReadCacheForTests();
+  settings = EMPTY;
+  review.mockClear();
 });
 
 describe('useRecentSessions + SessionReviewRow (split focus)', () => {
@@ -103,6 +115,37 @@ describe('useRecentSessions + SessionReviewRow (split focus)', () => {
     fireEvent.change(focusInput, { target: { value: '0.5' } });
     fireEvent.blur(focusInput);
     expect(screen.getByTestId('sr-counted-eA').textContent).toBe('45m counted');
+  });
+});
+
+describe('with the focus factor switched off in Settings', () => {
+  it('a session waiting for review asks for its clock-out only, and is saved in full', async () => {
+    settings = FOCUS_OFF;
+    render(createElement(PrismsDataProvider, null, createElement(ReviewList)));
+    expect(screen.queryByTestId('sr-focus-eA')).toBeNull();
+    expect(screen.queryByTestId('sr-counted-eA')).toBeNull();
+    expect(screen.getByTestId('sr-end-eA')).toBeTruthy();
+    expect(screen.getByTestId('sr-logged-eA').textContent).toBe('1h 30m logged (split)'); // timers side by side still share
+    await act(async () => fireEvent.click(screen.getByTestId('sr-clear-eA')));
+    expect(review).toHaveBeenCalledWith({ entryId: 'eA', focusFactor: 1, completedSession: false });
+  });
+
+  it('a session given ×0.5 before counts in full, and does not say ×0.5', () => {
+    settings = FOCUS_OFF;
+    const run = async (fn: () => Promise<void>) => fn();
+    render(createElement(PrismsDataProvider, null, createElement(TimeLogSection, { taskId: 'tSolo', timezone: 'UTC', commands: {} as PrismsCommands, run })));
+    expect(screen.getByTestId('td-log-dur-eSolo').textContent).toContain('1h 0m');
+    expect(screen.getByTestId('td-log-dur-eSolo').textContent).not.toContain('×');
+  });
+
+  it('leaves a session nobody reviewed waiting for its review', () => {
+    settings = FOCUS_OFF;
+    function Waiting() {
+      const waiting = useRecentSessions(NOW).filter((s) => !s.reviewed);
+      return createElement('p', { 'data-testid': 'waiting' }, waiting.map((s) => s.entry.id).sort().join(' '));
+    }
+    render(createElement(PrismsDataProvider, null, createElement(Waiting)));
+    expect(screen.getByTestId('waiting').textContent).toBe('eA eB1 eB2 eC');
   });
 });
 

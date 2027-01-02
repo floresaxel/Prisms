@@ -19,6 +19,7 @@ import {
   canonicalCompletion,
   compareSiblings,
   consumedMinutesByTask,
+  countedInFull,
   evaluateBlockerRules,
   incomingEdges,
   isArchivedProject,
@@ -86,7 +87,7 @@ export function isoRow<T extends object>(row: T): T {
   return out as T;
 }
 
-export type Settings = Pick<UserSettings, 'day_reset_hour' | 'timezone' | 'reserved_hours' | 'weather_location' | 'journal_day_log' | 'timezone_follow_device'>;
+export type Settings = Pick<UserSettings, 'day_reset_hour' | 'timezone' | 'reserved_hours' | 'weather_location' | 'journal_day_log' | 'timezone_follow_device' | 'focus_factor_enabled'>;
 const DEFAULT_SETTINGS: Settings = {
   day_reset_hour: 4,
   timezone: 'America/New_York',
@@ -94,6 +95,7 @@ const DEFAULT_SETTINGS: Settings = {
   weather_location: null,
   journal_day_log: true,
   timezone_follow_device: true,
+  focus_factor_enabled: true,
 };
 
 const TYPE_WORD: Record<NodeType, string> = {
@@ -138,6 +140,7 @@ export class World {
     /** Every row, deleted ones included. */
     readonly allNodes: readonly Node[],
     readonly edges: readonly Edge[],
+    /** With the focus factor off, each counts in full here; `recordedFocus` has what is stored. */
     readonly entries: readonly TimeEntry[],
     readonly blocks: readonly ScheduleBlock[],
     readonly sprints: readonly Sprint[],
@@ -147,6 +150,8 @@ export class World {
     stepRows: readonly TaskStep[],
     blockers: readonly (typeof blocker_rules.$inferSelect)[],
     facts: readonly (typeof external_facts.$inferSelect)[],
+    /** The focus each session was given, whether or not it counts now. */
+    private readonly focusOf: ReadonlyMap<string, number | null>,
   ) {
     this.tz = settings.timezone;
     this.hidden = archivedSubtreeIds(allNodes);
@@ -194,6 +199,11 @@ export class World {
     return this.counted.get(e.id)?.effectiveMinutes ?? 0;
   }
 
+  /** The focus a session was given (null: not reviewed), also while the factor is switched off. */
+  recordedFocus(e: { id: string }): number | null {
+    return this.focusOf.get(e.id) ?? null;
+  }
+
   static async load(db: PostgresJsDatabase, userId: string): Promise<World> {
     return db.transaction(
       async (tx) => {
@@ -221,9 +231,12 @@ export class World {
               weather_location: row.weather_location,
               journal_day_log: row.journal_day_log,
               timezone_follow_device: row.timezone_follow_device,
+              focus_factor_enabled: row.focus_factor_enabled,
             }
           : DEFAULT_SETTINGS;
-        return new World(asEpochMillis(Date.now()), settings, n.map(isoRow), e.map(isoRow), t.map(isoRow), b.map(isoRow), s.map(isoRow), m.map(isoRow), h.map(isoRow), c.map(isoRow), st.map(isoRow), bl.map(isoRow), f.map(isoRow));
+        const entries = t.map(isoRow);
+        const counting = settings.focus_factor_enabled ? entries : entries.map(countedInFull);
+        return new World(asEpochMillis(Date.now()), settings, n.map(isoRow), e.map(isoRow), counting, b.map(isoRow), s.map(isoRow), m.map(isoRow), h.map(isoRow), c.map(isoRow), st.map(isoRow), bl.map(isoRow), f.map(isoRow), new Map(entries.map((x) => [x.id, x.focus_factor])));
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -544,7 +557,8 @@ export class World {
       ended: e.ended_at === null ? null : this.time(e.ended_at),
       minutes,
       running: e.ended_at === null || null,
-      focus: e.focus_factor,
+      // switched off, it says nothing about the session
+      focus: this.settings.focus_factor_enabled ? e.focus_factor : null,
       // what it adds to every total: said here, or the two figures look at odds
       counts_as_minutes: counts === minutes ? null : counts,
       side_by_side: this.counted.get(e.id)?.split ? 'another timer ran at the same time, and the two share it' : null,

@@ -21,7 +21,7 @@ import {
   type DayLogEntries,
   type DayLogScheduledEntry,
 } from '@prisms/core';
-import { Ic, useBlockedTasks, useCommands, useNodeTree, usePrismsData, useTaskLoggedMinutes, type CommandContext } from '@prisms/ui';
+import { Ic, useBlockedTasks, useCommands, useNodeTree, usePrismsData, useTaskLoggedMinutes, useUserSettings, type CommandContext } from '@prisms/ui';
 
 import { isJournalFilterActive, toDayLogFilter, useJournalFilter } from '../journal-filter';
 import { tr } from '../terms';
@@ -46,6 +46,8 @@ const FOCUS: readonly (readonly [number, string])[] = [
 function SessionFocus({ entry, ctx, onToast }: { entry: DayLogClockedEntry; ctx: CommandContext; onToast: (message: ReactNode) => void }) {
   const commands = useCommands(ctx);
   const { mappedTimeEntries } = usePrismsData();
+  const { focusFactorEnabled } = useUserSettings();
+  const question = focusFactorEnabled ? 'How focused were you?' : 'This session';
   const tree = useNodeTree();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -71,7 +73,7 @@ function SessionFocus({ entry, ctx, onToast }: { entry: DayLogClockedEntry; ctx:
         type="button"
         className="px-jn-btn px-dl-dur"
         data-testid={`daylog-focus-${entry.entry_id}`}
-        title="How focused were you?"
+        title={question}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
@@ -79,7 +81,7 @@ function SessionFocus({ entry, ctx, onToast }: { entry: DayLogClockedEntry; ctx:
         {formatDayLogDuration(minutes)}
       </button>
       {open && (
-        <AnchorPop anchor={anchor} onClose={close} width={230} label="How focused were you?" className="px-pjf-pop px-jn-pop" testId="daylog-focus-pop">
+        <AnchorPop anchor={anchor} onClose={close} width={230} label={question} className="px-pjf-pop px-jn-pop" testId="daylog-focus-pop">
           {removing ? (
             <div className="px-jn-ask">
               <p>Delete this session? Its time comes off the task.</p>
@@ -99,13 +101,13 @@ function SessionFocus({ entry, ctx, onToast }: { entry: DayLogClockedEntry; ctx:
             </div>
           ) : (
             <>
-              {FOCUS.map(([f, name]) => (
+              {focusFactorEnabled && FOCUS.map(([f, name]) => (
                 <button key={f} type="button" className="px-jn-opt" aria-pressed={f === factor} data-testid={`daylog-focus-set-${f}`} onClick={() => setFocus(f)}>
                   <span>{name}</span>
                   {f === factor ? <Ic name="check" /> : <small>counts {formatDayLogDuration(Math.round(whole * f))}</small>}
                 </button>
               ))}
-              <hr />
+              {focusFactorEnabled && <hr />}
               <button type="button" className="px-jn-opt px-jn-opt--red" data-testid="daylog-session-delete" onClick={() => setRemoving(true)}>
                 <Ic name="trash" />
                 <span>Delete this session</span>

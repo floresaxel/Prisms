@@ -206,6 +206,7 @@ const validRows: { [K in EntityTable]: unknown } = {
     journal_day_log: true,
     timezone_follow_device: true,
     reserved_hours: [{ start: 1200, end: 480 }],
+    focus_factor_enabled: true,
     updated_at: T1,
   },
 };

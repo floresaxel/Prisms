@@ -9,6 +9,7 @@
  */
 import { addDays, asEpochMillis, bucketDate, periodSpan, notePeriodStart } from '@prisms/core';
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 import { registerFast } from './util/auth';
 import { exposeDb } from './util/db';
@@ -179,7 +180,10 @@ test('from a week, a month and a quarter: projects of their own, grouped by mile
 
 test('its words are the title; taking them out asks about the task, and Ctrl+Z brings back both', async ({ page }) => {
   await exposeDb(page);
-  await registerFast(page, 'journal-task-words');
+  // its day turns at midnight: before 4am the Journal would be on yesterday's note and the Agenda on today's
+  await registerFast(page, 'journal-task-words', {
+    commands: [{ id: randomUUID(), name: 'settings.update', hlc: '000000000001-0000-e2e', payload: { day_reset_hour: 0 }, schema_version: 1 }],
+  });
   await settled(page);
   await goto(page, 'journal');
   const live = page.locator('.px-note-layer:not([data-note-ghost])');

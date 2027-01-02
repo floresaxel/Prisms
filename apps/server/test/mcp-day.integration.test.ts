@@ -69,6 +69,29 @@ describe.skipIf(!adminUrl)('MCP: the day', () => {
     expect(await a.refused('update_settings')).toContain('at least one setting');
   });
 
+  it('settings: with the focus factor off every session counts in full, and what was given is kept', async () => {
+    const b = await h.connect((await h.token(await h.account())).token);
+    expect(await b.call('get_settings')).toMatchObject({ focus_factor_enabled: true });
+    await b.call('save_vision', { title: 'Garden' });
+    await b.call('save_project', { title: 'Beds', vision: 'Garden' });
+    await b.call('create_tasks', { tasks: [{ title: 'Dig', in: 'Beds' }] });
+    const { session } = await b.call('log_time', { task: 'Dig', started: ago(200), minutes: 60, focus: 0.5 });
+    const logged = async () => (await b.call('get_item', { item: 'Dig' })).logged_minutes;
+    expect(await logged()).toBe(30);
+
+    expect(await b.call('update_settings', { focus_factor_enabled: false })).toMatchObject({ focus_factor_enabled: false });
+    expect(await logged()).toBe(60);
+    // a change to something else does not write over the focus it has
+    const edited = await b.call('edit_session', { session: session.id, completed: true });
+    expect(edited.session.focus).toBeUndefined();
+    expect(edited.session.counts_as_minutes).toBeUndefined();
+    expect((await b.call('get_analytics')).average_focus).toBeUndefined();
+
+    await b.call('update_settings', { focus_factor_enabled: true });
+    expect(await logged()).toBe(30);
+    expect((await b.call('get_analytics')).average_focus).toBe(0.5);
+  });
+
   it('puts tasks, events and all-day items on the Agenda, and says what they run into', async () => {
     const d = addDays(today, 3);
     const { scheduled } = await a.call('schedule_blocks', {

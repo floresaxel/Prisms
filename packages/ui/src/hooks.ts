@@ -46,6 +46,7 @@ import {
   criticalPath,
   DEFAULT_JOURNAL_DAY_LOG,
   DEFAULT_TIMEZONE_FOLLOW_DEVICE,
+  DEFAULT_FOCUS_FACTOR_ENABLED,
   DEFAULT_RESERVED_HOURS,
   descendantsOf,
   evaluateBlockerRules,
@@ -2350,6 +2351,8 @@ export interface UserSettingsView {
   reservedHours: readonly ReservedRange[];
   /** True once the user has set their own (false: the default is showing). */
   reservedHoursSet: boolean;
+  /** Sessions count by their focus factor, and clocking out asks for it. Opt-OUT. */
+  focusFactorEnabled: boolean;
 }
 
 /** User settings row, with architecture defaults when a fresh account has not synced one yet. */
@@ -2368,6 +2371,7 @@ const settingsViewOf = sharedMemo((settingsRows: readonly Row[]): UserSettingsVi
     timezoneFollowDevice: row?.timezone_follow_device ?? DEFAULT_TIMEZONE_FOLLOW_DEVICE,
     reservedHours: row?.reserved_hours ?? DEFAULT_RESERVED_HOURS,
     reservedHoursSet: (row?.reserved_hours ?? null) !== null,
+    focusFactorEnabled: row?.focus_factor_enabled ?? DEFAULT_FOCUS_FACTOR_ENABLED,
   };
 });
 

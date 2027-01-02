@@ -6,6 +6,8 @@
 import {
   archivedSubtreeIds,
   asEpochMillis,
+  countedInFull,
+  DEFAULT_FOCUS_FACTOR_ENABLED,
   isArchivedRoadmap,
   mergeTable,
   PROJECT_ASIDE_KEY,
@@ -58,6 +60,10 @@ export function perRow<T extends object>(map: (r: Row) => T): (r: Row) => T {
 }
 export const edgeOf = perRow(toEdge);
 export const timeEntryOf = perRow(toTimeEntry);
+/** `timeEntryOf` with the focus factor switched off in Settings. */
+export const fullTimeEntryOf = perRow((r) => countedInFull(timeEntryOf(r)));
+/** Whether the account counts sessions by their focus factor. */
+export const focusFactorOn = (settings: readonly Row[]): boolean => (settings[0] ? toUserSettings(settings[0]).focus_factor_enabled : DEFAULT_FOCUS_FACTOR_ENABLED);
 export const scheduleBlockOf = perRow(toScheduleBlock);
 
 // ── the overlay, by table ──

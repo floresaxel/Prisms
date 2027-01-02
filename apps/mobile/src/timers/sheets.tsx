@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { MAX_OPEN_TIMERS } from '@prisms/core';
-import { useNodeTree } from '@prisms/ui';
+import { useNodeTree, useUserSettings } from '@prisms/ui';
 import { BREAK_DEFAULT_MINUTES, BREAK_MAX_MINUTES, BREAK_MIN_MINUTES, BREAK_STEP_MINUTES, breakPhase, breakRemainingMs, formatCountdown, type ActiveBreak } from '@prisms/ui/model/break';
 import { FOCUS_MAX, FOCUS_POPUP_MIN, FOCUS_STEP } from '@prisms/ui/model/focus-factor';
 import { formatElapsed } from '@prisms/ui/model/format';
@@ -146,7 +146,9 @@ function CloseNow() {
 function ReviewBody() {
   const { reviews, finish, startBreak, breakTasks } = useReviews();
   const head = reviews[0]!;
-  const [focus, setFocus] = useState(1);
+  const { focusFactorEnabled } = useUserSettings();
+  const [picked, setFocus] = useState(1);
+  const focus = focusFactorEnabled ? picked : 1;
   const [completed, setCompleted] = useState(false);
   const [breaking, setBreaking] = useState(false);
   const [minutes, setMinutes] = useState(BREAK_DEFAULT_MINUTES);
@@ -171,7 +173,7 @@ function ReviewBody() {
           </Txt>
         </View>
 
-        <FocusCard value={focus} onChange={setFocus} />
+        {focusFactorEnabled && <FocusCard value={focus} onChange={setFocus} />}
 
         <View style={s.chips}>
           <Chip label={tr('Finished this task')} icon="check" on={completed} tint={{ bg: C.greenBg, fg: '#15803d' }} onPress={() => (haptic.tick(), setCompleted((c) => !c))} testID="review-completed" />

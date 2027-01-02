@@ -112,7 +112,7 @@ export function Review({ ctx }: { ctx: CommandContext }) {
   const hydrated = useReviewInboxHydrated();
   const [filter, setFilter] = useState<SeverityFilter>('all');
   const longSessions = useLongSessions(items);
-  const { timezone } = useUserSettings();
+  const { timezone, focusFactorEnabled } = useUserSettings();
   // sessions closed with "Review later": regular (info) review items until cleared
   const pendingSessions = usePendingSessionReviews();
   const total = items.length + pendingSessions.length;
@@ -170,10 +170,10 @@ export function Review({ ctx }: { ctx: CommandContext }) {
     >
       <div data-testid="review-clear-all-dialog">
         <p style={{ marginTop: 0 }}>
-          For the best accuracy, each item should be reviewed on its own — sessions especially, so their focus multiple and clock-out time are right.
+          For the best accuracy, each item should be reviewed on its own — sessions especially, so {focusFactorEnabled ? 'their focus multiple and clock-out time are' : 'their clock-out time is'} right.
         </p>
         <p className="px-muted" style={{ marginBottom: 0 }}>
-          Clearing all {shownCount === 1 ? 'this item' : `${shownCount} items`} at once dismisses them, and saves any session reviews as recorded (1.0× multiple, clock-out unchanged). Are you sure?
+          Clearing all {shownCount === 1 ? 'this item' : `${shownCount} items`} at once dismisses them, and saves any session reviews as recorded ({focusFactorEnabled ? '1.0× multiple, ' : ''}clock-out unchanged). Are you sure?
         </p>
         {clearError && (
           <p style={{ marginBottom: 0, color: 'var(--px-danger)' }} role="alert" data-testid="review-clear-all-error">

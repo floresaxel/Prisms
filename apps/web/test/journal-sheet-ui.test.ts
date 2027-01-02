@@ -29,6 +29,7 @@ const node = (id: string, node_type: string, title: string, parent_id: string | 
   id, node_type, title, parent_id, deleted_at: null, completed_at: null, completion_disposition: null, estimate_minutes: null, attributes: {}, ...extra,
 });
 const state = {
+  focusFactorEnabled: true,
   notes: [] as Entry[],
   log: null as DayLogEntries | null,
   logs: new Map<string, DayLogEntries>(),
@@ -67,7 +68,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useDayLogsByDate: () => state.logs,
     usePeriodNotes: () => ({ notes: [], isLoading: false, isSettled: true }),
     useFactContext: () => ({ today: () => TODAY, timezone: 'UTC' }),
-    useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true }),
+    useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true, focusFactorEnabled: state.focusFactorEnabled }),
   };
 });
 vi.mock('../src/components/RichJournalEditor', async () => {
@@ -104,7 +105,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], children: new Map(), blocked: [], held: [] });
+  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], children: new Map(), blocked: [], held: [], focusFactorEnabled: true });
   commandFns.clear();
   store.clear();
 });
@@ -400,6 +401,16 @@ describe('the day log on the sheet', () => {
     expect(command('review')).toHaveBeenCalledWith({ entryId: 'e1', focusFactor: 0.5, completedSession: false });
     fireEvent.click(screen.getByTestId('daylog-clock-all'));
     expect(screen.getByTestId('daylog-clock-task-t1')).toBeTruthy();
+  });
+
+  it('with the focus factor off, a session’s length only offers to delete it', () => {
+    state.focusFactorEnabled = false;
+    load();
+    fireEvent.click(screen.getByTestId('daylog-clock-all'));
+    fireEvent.click(screen.getByTestId('daylog-focus-e1'));
+    expect(screen.getByRole('dialog', { name: 'This session' })).toBeTruthy();
+    expect(screen.queryByTestId('daylog-focus-set-0.5')).toBeNull();
+    expect(screen.getByTestId('daylog-session-delete')).toBeTruthy();
   });
 
   it('deleting a session asks first', () => {

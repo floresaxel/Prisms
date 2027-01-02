@@ -28,7 +28,7 @@ import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef
 import { useStatus } from '@powersync/react';
 import { consumedMinutesByTask, type FactContext, type OverlayEffect, type ScheduleBlock, type TimeEntry, type TreeIndex } from '@prisms/core';
 
-import { archivedIds, maintain, mergeOnce, newEngine, NO_OVERLAY, scheduleBlockOf, sliceOverlay, timeEntryOf, type Merged, type SharedRows } from './shared-rows';
+import { archivedIds, focusFactorOn, fullTimeEntryOf, maintain, mergeOnce, newEngine, NO_OVERLAY, scheduleBlockOf, sliceOverlay, timeEntryOf, type Merged, type SharedRows } from './shared-rows';
 import { useQuery, type SharedQuery } from './shared-query';
 import { isWarmPoolDb, WarmQueryPool, type Row } from './warm-query-pool';
 
@@ -98,7 +98,7 @@ export interface PrismsData {
   archived: ReadonlySet<string>;
   /** The merged shared row sets. */
   rows: SharedRows;
-  /** Pre-mapped time entries (memoized once per rows.time_entries change). */
+  /** Pre-mapped time entries (memoized once per rows.time_entries change); each counts in full while the focus factor is off. */
   mappedTimeEntries: readonly TimeEntry[];
   /** Pre-mapped schedule blocks (memoized once per rows.schedule_blocks change). */
   mappedScheduleBlocks: readonly ScheduleBlock[];
@@ -292,7 +292,9 @@ export function PrismsDataProvider({ children, db }: { children: ReactNode; db?:
   const archived = useMemo(() => (archivedRef.current = archivedIds(archivedRef.current, rows.nodes)), [rows.nodes]);
   const factContext = useMemo(() => maintain(engineRef.current, rows, archived), [rows, archived]);
 
-  const mappedTimeEntries = useMemo(() => rows.time_entries.map(timeEntryOf), [rows.time_entries]);
+  // every total on every screen adds up these, so the focus factor is switched off here, once
+  const byFocus = useMemo(() => focusFactorOn(rows.user_settings), [rows.user_settings]);
+  const mappedTimeEntries = useMemo(() => rows.time_entries.map(byFocus ? timeEntryOf : fullTimeEntryOf), [rows.time_entries, byFocus]);
   const mappedScheduleBlocks = useMemo(() => rows.schedule_blocks.map(scheduleBlockOf), [rows.schedule_blocks]);
   const consumedByTask = useMemo(() => consumedMinutesByTask(mappedTimeEntries), [mappedTimeEntries]);
 

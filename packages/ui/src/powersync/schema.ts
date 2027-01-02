@@ -427,6 +427,7 @@ const user_settings = new Table({
   timezone_follow_device: column.integer,
   // Reserved hours (0031): JSON [{start, end}] minutes; ABSENT/null means the default (20:00 → 08:00).
   reserved_hours: column.text,
+  focus_factor_enabled: column.integer,
   updated_at: column.text,
 });
 

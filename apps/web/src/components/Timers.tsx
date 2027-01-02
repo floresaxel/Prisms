@@ -28,7 +28,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { asEpochMillis, MAX_OPEN_TIMERS } from '@prisms/core';
-import { Ic, Modal, useCommands, useNodeTree, useRunningTimers, type CommandContext, type RunningTimer } from '@prisms/ui';
+import { Ic, Modal, useCommands, useNodeTree, useRunningTimers, useUserSettings, type CommandContext, type RunningTimer } from '@prisms/ui';
 
 import {
   BREAK_DEFAULT_MINUTES,
@@ -122,6 +122,8 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   // the dialog reads the running set at the moment it opens; no per-second tick here
   const [now, setNow] = useState(() => asEpochMillis(Date.now()));
   const { timers } = useRunningTimers(now);
+  // switched off in Settings: the review does not ask for it, and saves every session in full
+  const { focusFactorEnabled } = useUserSettings();
 
   const [request, setRequest] = useState<ClockInRequest | null>(null);
   /** The running timers the user keeps ticked: the ones to STAY clocked into. */
@@ -253,7 +255,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
     finishing.current = true;
     try {
       if (action !== 'cancel') await stopHeld(head);
-      if (action === 'save') await commands.review({ entryId: head.entryId, focusFactor: focus, completedSession: completed, taskId: head.taskId });
+      if (action === 'save') await commands.review({ entryId: head.entryId, focusFactor: focusFactorEnabled ? focus : 1.0, completedSession: completed, taskId: head.taskId });
     } finally {
       finishing.current = false;
     }
@@ -295,7 +297,7 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
   async function startBreak(minutes: number) {
     const held = reviews;
     const head = held[0];
-    const headFocus = focus;
+    const headFocus = focusFactorEnabled ? focus : 1.0;
     const headCompleted = completed;
     // a task this session finished is not one to clock back in to
     const tasks = headCompleted && head ? breakTasks.filter((t) => t.taskId !== head.taskId) : breakTasks;
@@ -454,22 +456,24 @@ export function TimersProvider({ ctx, children }: { ctx: CommandContext; childre
           {reviews.length > 1 && ` · 1 of ${reviews.length}`}
           {review?.endedAt != null && ' · still clocked in until you save or pick Review later'}
         </p>
-        <label className="px-field">
-          <span data-testid="review-focus-label">
-            Focus factor: ×{focus.toFixed(1)}
-          </span>
-          <StepSlider
-            min={FOCUS_POPUP_MIN}
-            max={FOCUS_MAX}
-            step={0.1}
-            value={focus}
-            onChange={setFocus}
-            valueText={`×${focus.toFixed(1)}`}
-            testId="review-focus"
-            ariaLabel="Focus factor"
-            labels={FOCUS_SCALE}
-          />
-        </label>
+        {focusFactorEnabled && (
+          <label className="px-field">
+            <span data-testid="review-focus-label">
+              Focus factor: ×{focus.toFixed(1)}
+            </span>
+            <StepSlider
+              min={FOCUS_POPUP_MIN}
+              max={FOCUS_MAX}
+              step={0.1}
+              value={focus}
+              onChange={setFocus}
+              valueText={`×${focus.toFixed(1)}`}
+              testId="review-focus"
+              ariaLabel="Focus factor"
+              labels={FOCUS_SCALE}
+            />
+          </label>
+        )}
         <div className="px-review-pills">
           <button
             type="button"

@@ -30,6 +30,8 @@ export const DEFAULT_TIMEZONE = 'America/New_York';
 export const DEFAULT_JOURNAL_DAY_LOG = true;
 /** "Use this device's timezone" is ON unless turned off (user_settings DDL default). */
 export const DEFAULT_TIMEZONE_FOLLOW_DEVICE = true;
+/** Sessions count by their focus factor unless that is turned off (user_settings DDL default). */
+export const DEFAULT_FOCUS_FACTOR_ENABLED = true;
 
 export interface FactRows {
   nodes: readonly Node[];

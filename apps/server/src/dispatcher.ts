@@ -2248,6 +2248,7 @@ export function createDispatcher(
         if (p.journal_day_log !== undefined) candidate['journal_day_log'] = p.journal_day_log;
         if (p.timezone_follow_device !== undefined) candidate['timezone_follow_device'] = p.timezone_follow_device;
         if (p.reserved_hours !== undefined) candidate['reserved_hours'] = p.reserved_hours;
+        if (p.focus_factor_enabled !== undefined) candidate['focus_factor_enabled'] = p.focus_factor_enabled;
         const win = await lwwFields(tx, hlc, userId, 'user_settings', userId, candidate);
         if (Object.keys(win).length === 0) return applied(); // every field lost LWW
         await tx

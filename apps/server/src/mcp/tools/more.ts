@@ -330,7 +330,7 @@ export const getAnalytics = defineTool({
       by_project: project ? null : top(byProject).map(([id, m]) => ({ project: id ? w.full.byId.get(id)?.title : 'no project', hours: hours(m) })),
       tasks_finished: done.length,
       tasks_finished_before: finished(earlier).length,
-      average_focus: sessions.length ? round(sessions.reduce((s, e) => s + e.focus_factor!, 0) / sessions.length, 2) : null,
+      average_focus: w.settings.focus_factor_enabled && sessions.length ? round(sessions.reduce((s, e) => s + e.focus_factor!, 0) / sessions.length, 2) : null,
       estimates: sized.length ? { tasks: sized.length, estimated_hours: hours(sized.reduce((s, n) => s + n.estimate_minutes!, 0)), logged_hours: hours(sized.reduce((s, n) => s + (w.logged.get(n.id) ?? 0), 0)) } : null,
       habits: project
         ? null
