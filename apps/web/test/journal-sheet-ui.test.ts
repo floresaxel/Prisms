@@ -29,6 +29,7 @@ const node = (id: string, node_type: string, title: string, parent_id: string | 
   id, node_type, title, parent_id, deleted_at: null, completed_at: null, completion_disposition: null, estimate_minutes: null, attributes: {}, ...extra,
 });
 const state = {
+  today: TODAY,
   focusFactorEnabled: true,
   notes: [] as Entry[],
   log: null as DayLogEntries | null,
@@ -67,7 +68,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useDayLog: () => state.log,
     useDayLogsByDate: () => state.logs,
     usePeriodNotes: () => ({ notes: [], isLoading: false, isSettled: true }),
-    useFactContext: () => ({ today: () => TODAY, timezone: 'UTC' }),
+    useFactContext: () => ({ today: () => state.today, timezone: 'UTC' }),
     useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true, focusFactorEnabled: state.focusFactorEnabled }),
   };
 });
@@ -105,7 +106,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  Object.assign(state, { notes: [], log: null, logs: new Map(), nodes: [], children: new Map(), blocked: [], held: [], focusFactorEnabled: true });
+  Object.assign(state, { today: TODAY, notes: [], log: null, logs: new Map(), nodes: [], children: new Map(), blocked: [], held: [], focusFactorEnabled: true });
   commandFns.clear();
   store.clear();
 });
@@ -195,6 +196,41 @@ describe('by tag, filtered to one tag', () => {
     fireEvent.click(screen.getByTestId('journal-filter-tag-work'));
     expect(screen.getByTestId('journal-group-work')).toBeTruthy();
     expect(screen.queryByTestId('journal-group-home')).toBeNull();
+  });
+});
+
+describe('the day it opens on', () => {
+  const settle = (today: string, view: ReturnType<typeof mount>) => {
+    state.today = today; // the account's timezone and the hour its days begin, read a moment after the screen is up
+    view.rerender(createElement(Journal, { ctx: CTX }));
+  };
+
+  it('is today, also when the settings that say so come in late', () => {
+    state.today = '2026-07-01';
+    const view = mount();
+    expect(openDay()).toBe('2026-07-01');
+    settle('2026-06-30', view);
+    expect(openDay()).toBe('2026-06-30');
+    expect(screen.getByTestId('journal-today').getAttribute('aria-current')).toBe('true');
+    expect(screen.getByTestId('journal-cal-month').textContent).toBe('June 2026');
+    expect(screen.getByTestId('journal-month-2026-06').getAttribute('aria-expanded')).toBe('true');
+    // the week around it goes along too
+    fireEvent.click(document.querySelector('.px-note-layer:not([data-note-ghost]) [data-testid="journal-scale-week"]')!);
+    settle('2026-07-06', view);
+    expect(document.querySelector('.px-note-layer:not([data-note-ghost]) .px-journal')!.getAttribute('data-testid')).toBe('journal-week:2026-07-06');
+  });
+
+  it('stays where you are once you opened another day, or began to write', () => {
+    state.notes = [note('2026-06-21')];
+    const view = mount();
+    fireEvent.click(cal('2026-06-09'));
+    settle('2026-06-21', view);
+    expect(openDay()).toBe('2026-06-09');
+    fireEvent.click(screen.getByTestId('journal-today'));
+    expect(openDay()).toBe('2026-06-21');
+    document.querySelector<HTMLInputElement>('.px-note-layer:not([data-note-ghost]) [data-testid="journal-title"]')!.focus();
+    settle('2026-06-22', view);
+    expect(openDay()).toBe('2026-06-21');
   });
 });
 
