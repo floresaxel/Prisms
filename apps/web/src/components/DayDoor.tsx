@@ -2,7 +2,7 @@
  * The door: what you are clocked in to, over a whole side of My Day. It fills from the
  * floor up as its time is used (with no time set, as the next fixed thing comes nearer),
  * and every step of the task is on it. The timer started last has it; the others run
- * beside it, a line each, and a press on one brings it to the front. With nothing running
+ * under it, a tile each, and a press on one brings it to the front. With nothing running
  * it is hollow and says what is next; on a break, until when and what it goes back to.
  * The top bar's own timer stays away on this screen: this is the same timer.
  *
@@ -11,7 +11,7 @@
  * run-break, myday-break, myday-break-countdown, myday-break-end, myday-break-resume,
  * day-idle, day-next-start, day-idle-open.
  */
-import { memo, type ReactNode } from 'react';
+import { memo, type CSSProperties, type ReactNode } from 'react';
 
 import { isoToEpochMillis, type Node, type TaskStep } from '@prisms/core';
 import { Ic, useTaskProgress, type PrismsCommands, type RunningTimer } from '@prisms/ui';
@@ -123,7 +123,7 @@ export const DayDoor = memo(function DayDoor({ timers, lead, splitWays, brk, nex
   onLead: (entryId: string) => void;
   onCould: () => void;
 }) {
-  const beside = timers.filter((t) => t !== lead).reverse();
+  const others = timers.filter((t) => t !== lead).reverse();
   const titleOf = (t: RunningTimer) => t.task?.title ?? tr('Running task');
 
   let door: ReactNode;
@@ -158,8 +158,8 @@ export const DayDoor = memo(function DayDoor({ timers, lead, splitWays, brk, nex
             {fixed && <span title={fixed.title}>{fixed.title} in {shortMinutes(Math.max(1, fixed.from - at))}</span>}
           </div>
           <div className="px-dy-go">
-            <button type="button" className="px-dy-tb" data-testid="run-break" title="Stop everything for a while, then pick it back up" onClick={() => void api.takeBreak()}>Break</button>
-            <button type="button" className="px-dy-tb" data-testid={`run-clock-out-${id}`} aria-label={`Stop ${titleOf(lead)}`} onClick={() => void api.clockOut([lead])}>Stop</button>
+            <button type="button" className="px-dy-tb" data-testid="run-break" title="Stop everything for a while, then pick it back up" onClick={() => void api.takeBreak()}><Ic name="coffee" />Break</button>
+            <button type="button" className="px-dy-tb" data-testid={`run-clock-out-${id}`} aria-label={`Stop ${titleOf(lead)}`} onClick={() => void api.clockOut([lead])}><Ic name="stop" />Stop</button>
             <button type="button" className="px-btn" data-testid={`run-done-${id}`} aria-label={`Done with ${titleOf(lead)}`} onClick={() => act.finish(lead)}><Ic name="check" /> Done</button>
           </div>
         </div>
@@ -187,16 +187,21 @@ export const DayDoor = memo(function DayDoor({ timers, lead, splitWays, brk, nex
   }
 
   return (
-    <section className="px-dy-nowbox" aria-label="Now" data-testid="day-now">
+    <section className="px-dy-nowbox" aria-label="Now" data-testid="day-now" style={{ '--rows': Math.ceil(others.length / 2) } as CSSProperties}>
       {door}
-      {beside.map((t) => (
-        <div key={t.entry.id} className="px-dy-beside" data-testid="run-banner" data-task={t.entry.task_id}>
-          <RunClock timer={t} />
-          <button type="button" className="px-dy-name" data-testid={`run-front-${t.entry.task_id}`} title={`${titleOf(t)}. Press to bring it to the front`} onClick={() => onLead(t.entry.id)}>{titleOf(t)}</button>
-          <button type="button" className="px-dy-tb" data-testid={`run-clock-out-${t.entry.task_id}`} aria-label={`Stop ${titleOf(t)}`} onClick={() => void api.clockOut([t])}>Stop</button>
-          <button type="button" className="px-dy-tb" data-testid={`run-done-${t.entry.task_id}`} aria-label={`Done with ${titleOf(t)}`} onClick={() => act.finish(t)}>Done</button>
+      {others.length > 0 && (
+        <div className="px-dy-others">
+          {others.map((t) => (
+            <div key={t.entry.id} className="px-dy-other" data-testid="run-banner" data-task={t.entry.task_id}>
+              {/* (the whole tile is its press) */}
+              <button type="button" className="px-dy-name" data-testid={`run-front-${t.entry.task_id}`} title={`${titleOf(t)}. Press to bring it to the front`} onClick={() => onLead(t.entry.id)}>{titleOf(t)}</button>
+              <RunClock timer={t} />
+              <button type="button" className="px-dy-tb px-dy-tb--icon" data-testid={`run-clock-out-${t.entry.task_id}`} title="Stop" aria-label={`Stop ${titleOf(t)}`} onClick={() => void api.clockOut([t])}><Ic name="stop" /></button>
+              <button type="button" className="px-dy-tb px-dy-tb--icon" data-testid={`run-done-${t.entry.task_id}`} title="Done" aria-label={`Done with ${titleOf(t)}`} onClick={() => act.finish(t)}><Ic name="check" /></button>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </section>
   );
 });

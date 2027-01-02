@@ -670,7 +670,10 @@ test('the door: every step of the running task, its time, Break and Done, and wh
   await expect(page.getByTestId(`run-left-${ids.a}`)).toHaveText('No time set');
   await page.getByTestId('run-estimate-30').click();
   await expect(page.getByTestId(`run-left-${ids.a}`)).toHaveText(/(30|35)m left of (30|35)m/);
-  await expect(page.locator('.px-dy-bk--run')).toHaveCSS('background-color', 'rgb(36, 89, 230)');
+  // on the hours it is the Agenda's own tile: its dot and its name, down to now
+  const live = page.getByTestId('day-hours').locator('.px-cal-entry--live');
+  await expect(live).toHaveText('Draft the email');
+  await expect(live.getByTestId('running-dot')).toBeVisible();
   // steps are checked on it, and back again
   await page.getByTestId(`run-step-${s1}`).click();
   await expect(page.getByTestId(`run-step-${s1}`)).toHaveAttribute('aria-pressed', 'true');

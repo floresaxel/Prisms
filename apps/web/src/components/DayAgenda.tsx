@@ -15,12 +15,13 @@ import { createPortal } from 'react-dom';
 import { Ic } from '@prisms/ui';
 
 import type { ClockFormat } from '../clock-format';
+import { itemTextFit } from '../agenda-layout';
 import { HOUR_PX, inLanes, miniHours, type DayStop, type Where } from '../myday-door';
-import { clockText, hourText, type DayClock, type DaySpan, type DayTask, type Span } from '../myday-page';
+import { clockText, hourText, type DayClock, type DaySpan, type Span } from '../myday-page';
 import { shortMinutes } from '../tasks-page';
 import { degrees, speed, speedUnit, stretches, weatherAt, weatherText, type PlaceForecast, type Weather, type WeatherPrefs } from '../weather';
 import { PlaceLine } from './DayWeather';
-import { leftText } from './DayDoor';
+import { RunningDot } from './RunningDot';
 import { TimePop } from './TimePop';
 import { useDragState, type DayDrag } from './useDayDrag';
 import { useScrollFade } from './useScrollFade';
@@ -33,8 +34,9 @@ export interface Logged extends Span {
 }
 export interface Run extends Span {
   id: string;
-  /** Null: a break, or something that is not in the day's lists. */
-  task: DayTask | null;
+  /** Null: a break. */
+  taskId: string | null;
+  title: string;
 }
 /** What is being made on the hours, its card open beside it. */
 export interface Draft extends Span {
@@ -54,7 +56,6 @@ export interface DayAgendaProps {
   format: ClockFormat;
   stops: readonly DayStop[];
   runs: readonly Run[];
-  onBreak: boolean;
   logged: readonly Logged[];
   suggested: readonly { taskId: string; title: string; span: DaySpan }[];
   draft: Draft | null;
@@ -73,6 +74,8 @@ export interface DayAgendaProps {
   onAgenda: () => void;
   onStop: (minute: number) => void;
   onOpen: (stopId: string) => void;
+  /** Open a task's details. */
+  onTask: (taskId: string) => void;
 }
 
 /** The instants the page has hours for. */
@@ -90,7 +93,7 @@ function Mini({ stops, runs, at, stop, clock, forecast, prefs }: Pick<DayAgendaP
       {strips((w) => w.rainy).map((s) => <i key={`r${s.from}`} className="px-dy-mini-r" style={place(s)} />)}
       {strips((w) => w.windy).map((s) => <i key={`w${s.from}`} className="px-dy-mini-w" style={place(s)} />)}
       {stops.filter((s) => s.to > shown.from).map((s) => <i key={s.id} className={`px-dy-mini-b px-dy-mini-b--${s.kind}`} data-stop={s.id} data-past={s.to <= at || undefined} style={{ ...place(s, 1.2), ...({ '--c': s.hex } as CSSProperties) }} />)}
-      {runs.map((r) => <i key={r.id} className="px-dy-mini-b px-dy-mini-b--run" style={place(r)} />)}
+      {runs.map((r) => <i key={r.id} className="px-dy-mini-b px-dy-mini-b--run" data-session={r.taskId ? r.id : undefined} style={place(r)} />)}
       <i className="px-dy-mini-n" style={{ top: `${y(at)}%` }} />
     </span>
   );
@@ -118,7 +121,7 @@ function Tip({ on, s, clock, format, weatherFor, prefs }: Pick<DayAgendaProps, '
 
 type Shown = Span & { key: string; title: string } & (
   | { kind: 'stop'; stop: DayStop; lifted: boolean }
-  | { kind: 'run'; task: DayTask | null; rest: boolean }
+  | { kind: 'run'; taskId: string | null }
   | { kind: 'suggested' }
   | { kind: 'draft' | 'slot'; icon: boolean }
 );
@@ -130,7 +133,7 @@ const LEAST_PX = 16;
 /** One line of text, two, or more. */
 const sizeOf = (px: number): 's1' | 's2' | 's3' => (px < 41 ? 's1' : px < 59 ? 's2' : 's3');
 
-const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, stops, runs, onBreak, logged, suggested, draft, carded, forecast, prefs, weatherFor, drag, scroller, page, closing, onStop, onOpen }: DayAgendaProps) {
+const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, stops, runs, logged, suggested, draft, carded, forecast, prefs, weatherFor, drag, scroller, page, closing, onStop, onOpen, onTask }: DayAgendaProps) {
   const host = useRef<HTMLDivElement>(null);
   const fade = useScrollFade<HTMLDivElement>(36, host);
   const { carried, into } = useDragState(drag);
@@ -173,7 +176,8 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
     const own = carried?.id === s.id ? carried : null;
     shown.push({ kind: 'stop', key: s.id, title: s.title, stop: s, lifted: own !== null, from: own?.from ?? s.from, to: own?.to ?? s.to });
   }
-  for (const r of runs) shown.push({ kind: 'run', key: r.id, title: r.task?.task.title ?? (onBreak ? 'Break' : 'Running'), task: r.task, rest: onBreak, from: r.from, to: r.to });
+  // a task clocked in is what has been logged of it: from its clock-in down to now, as on the Agenda
+  for (const r of runs) shown.push({ kind: 'run', key: r.id, title: r.title, taskId: r.taskId, from: r.from, to: r.taskId ? Math.max(r.from, at) : r.to });
   for (const s of suggested) shown.push({ kind: 'suggested', key: s.span.id, title: s.title, from: s.span.from, to: s.span.to });
   if (draft) shown.push({ kind: 'draft', key: 'draft', title: DRAFT_TITLE[draft.kind], icon: draft.kind === 'focus', from: draft.from, to: draft.to });
   else if (carried?.mode === 'draft') shown.push({ kind: 'draft', key: 'draft', title: carried.title, icon: false, from: carried.from, to: carried.to });
@@ -203,7 +207,7 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
     setTip(null);
     if (over?.stop) return drag.block(e, over.stop, e.target instanceof Element && e.target.closest('.px-dy-rz') !== null);
     // as on the Agenda: with a card open, a press on the hours only closes it
-    if (over || closing(e.nativeEvent) || (e.target instanceof Element && e.target.closest('.px-dy-bk'))) return;
+    if (over || closing(e.nativeEvent) || (e.target instanceof Element && e.target.closest('.px-dy-bk, .px-dy-live'))) return;
     drag.draw(e);
   };
   const point = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -211,7 +215,7 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
     const over = e.type === 'pointermove' && resting && e.pointerType === 'mouse' ? stopAt(e.target) : null;
     if ((over?.stop?.id ?? null) !== (tip?.id ?? null)) setTip(over?.stop ? { on: over.on, id: over.stop.id } : null);
     if (!box || !page.current) return;
-    const free = e.type === 'pointermove' && resting && e.pointerType === 'mouse' && e.target instanceof Element && !e.target.closest('.px-dy-bk, button, .px-dy-wl');
+    const free = e.type === 'pointermove' && resting && e.pointerType === 'mouse' && e.target instanceof Element && !e.target.closest('.px-dy-bk, .px-dy-live, button, .px-dy-wl');
     const r = page.current.getBoundingClientRect();
     const quarter = Math.floor((hours.from + ((e.clientY - r.top) / HOUR_PX) * 60) / 15) * 15;
     box.hidden = !free || quarter < at - 1 || quarter >= hours.to - 15;
@@ -234,7 +238,7 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
       const pool = s.kind !== 'focus' ? '' : s.held.length === 0 ? 'No tasks yet' : s.open.length === 0 ? 'All done' : `${s.open.length} of ${s.held.length} to do`;
       return { icon: s.kind === 'focus' ? 'target' : s.fixed ? 'lock' : null, note: pool || `${time(i.from)}, ${shortMinutes(i.to - i.from)}`, held: s.held.filter((x) => !x.done).map((x) => x.title), where: s.where };
     }
-    if (i.kind === 'run') return { ...none, note: i.task ? leftText(i.task.task.estimate_minutes, i.task.logged) : `until ${time(i.to)}` };
+    if (i.kind === 'run') return { ...none, note: `until ${time(i.to)}` };
     if (i.kind === 'suggested') return { ...none, note: `${time(i.from)}, suggested` };
     return { ...none, icon: i.icon ? 'target' : null, note: `${time(i.from)} to ${time(i.to)}` };
   };
@@ -260,11 +264,37 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
             <div key={s.id} className={`px-dy-did${s.hex === null ? ' px-dy-did--rest' : ''}`} style={{ top: y(s.from), height: Math.max(3, y(s.to) - y(s.from) - 1), ...(s.hex ? ({ '--c': s.hex } as CSSProperties) : null) }} title={`${s.title}, ${time(s.from)} to ${time(s.to)}`} />
           ))}
           {laid.map((i) => {
+            if (i.kind === 'run' && i.taskId) {
+              const { taskId } = i;
+              const height = Math.max(LEAST_PX, y(i.to) - y(i.from));
+              const fit = itemTextFit(height, 1, false);
+              return (
+                // the Agenda's own tile for it (Agenda.tsx), and it opens the task the same way
+                <div
+                  key={i.key}
+                  className={`px-cal-entry px-cal-entry--live${fit === 'full' ? '' : ' px-cal-entry--compact'} px-dy-live`}
+                  data-testid={`hour-${i.key}`}
+                  data-session={i.key}
+                  role="button"
+                  tabIndex={open ? 0 : -1}
+                  title={`${i.title} (clocked in)`}
+                  style={{ top: y(i.from), height, '--l': i.lane, '--n': i.lanes } as CSSProperties}
+                  onClick={(e) => !closing(e.nativeEvent) && onTask(taskId)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    onTask(taskId);
+                  }}
+                >
+                  <span className="px-cal-entry-title"><RunningDot running />{i.title}</span>
+                </div>
+              );
+            }
             const px = y(i.to) - y(i.from) - GAP_PX;
             const size = sizeOf(px);
             const s = i.kind === 'stop' ? i.stop : null;
             const past = s !== null && i.to <= at;
-            const kind = s ? s.kind : i.kind === 'run' ? (i.rest ? 'rest' : 'run') : i.kind;
+            const kind = s ? s.kind : i.kind === 'run' ? 'rest' : i.kind;
             const { icon, note, held, where } = text(i);
             // the names of what focus time holds, as many as there is room for
             const room = Math.max(0, Math.floor((px - 24) / 17));
@@ -283,7 +313,6 @@ const Hours = memo(function Hours({ open, hours, at, stop, now, clock, format, s
                 className={`px-dy-bk px-dy-bk--${kind} px-dy-bk--${size}`}
                 data-testid={i.kind === 'draft' ? 'day-draft' : i.kind === 'slot' ? 'day-slot' : `hour-${i.key}`}
                 data-stop={s?.id}
-                data-run={i.kind === 'run' ? (i.task?.id ?? '') : undefined}
                 data-lanes={i.lanes > 1 ? Math.min(3, i.lanes) : undefined}
                 data-past={past || undefined}
                 data-fixed={s?.fixed || undefined}
@@ -337,7 +366,7 @@ export const DayAgenda = memo(function DayAgenda(p: DayAgendaProps) {
       <div className="px-dy-pane-in" inert={!open}>
         <div className="px-dy-ph">
           <h2>Agenda</h2>
-          <button type="button" className="px-dy-tb px-dy-go4" data-testid="day-open-agenda" title="Opens the Agenda on the next 4 days" onClick={onAgenda}>Open Next 4<Ic name="out" /></button>
+          <button type="button" className="px-dy-tb px-dy-go4" data-testid="day-open-agenda" title="Opens the Agenda on the next 4 days" onClick={onAgenda}>Open Agenda<Ic name="out" /></button>
           <button type="button" className="px-dy-tb px-dy-tb--icon" data-testid="day-agenda-fold" title="Fold the agenda away (A)" aria-label="Fold the agenda away" onClick={() => onFold(false)}><Ic name="foldl" /></button>
         </div>
         <Hours {...p} />

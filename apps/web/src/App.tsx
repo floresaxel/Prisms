@@ -52,6 +52,7 @@ import { isDesktop, osNotify } from './desktop';
 import { clearDrafts } from './drafts';
 import { rejectionMessage } from './format';
 import { ScreenBoundary } from './components/ScreenBoundary';
+import { dayMorph } from './components/dayMorph';
 import { holdPage, revealPage, swapPage } from './components/pageSwap';
 import { useFollowDeviceTimezone } from './device-timezone';
 import { clearLocalAccount, connectDb, dbFor, dropDb, forgetDb } from './powersync';
@@ -297,7 +298,7 @@ function renderScreen(route: Route, ctx: CommandContext, navigate: (href: string
     case '/tasks':
       return <Tasks ctx={ctx} />;
     case '/agenda':
-      return <Agenda ctx={ctx} />;
+      return <Agenda ctx={ctx} onNavigate={navigate} />;
     case '/habits':
       return <Habits ctx={ctx} />;
     case '/journal':
@@ -574,7 +575,8 @@ function AuthedApp({
   const navigate = useCallback((href: string) => {
     window.history.pushState({}, '', href);
     const next = (href.split('#')[0] || '/') as Route;
-    if (next === navRef.current) return;
+    const from = navRef.current;
+    if (next === from) return;
     navRef.current = next;
     setNavRoute(next);
     const seq = ++swapSeq.current;
@@ -583,7 +585,7 @@ function AuthedApp({
       loadScreen(next),
       () => seq === swapSeq.current,
       () => setRoute(next),
-      { gate: pageGate, instant: isScreenLoaded(next) },
+      { gate: pageGate, instant: isScreenLoaded(next), morph: dayMorph(from, next) },
     );
   }, [pageGate]);
 

@@ -174,12 +174,12 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
   /** What is happening: each timer's task to when its time is up, or the break. */
   const runs = useMemo(() => {
     if (!hydrated) return NONE;
-    if (activeBreak) return [{ id: activeBreak.id, task: null, from: clock.of(activeBreak.startedAt), to: Math.max(at + 1, clock.of(breakEndsAt(activeBreak))) }];
+    if (activeBreak) return [{ id: activeBreak.id, taskId: null, title: 'Break', from: clock.of(activeBreak.startedAt), to: Math.max(at + 1, clock.of(breakEndsAt(activeBreak))) }];
     return timers.flatMap((timer) => {
       const task = running.find((t) => t.id === timer.entry.task_id);
       const from = clock.of(isoToEpochMillis(timer.entry.started_at));
       // (one that is not in the day's lists, a habit's say, is running all the same)
-      return [{ id: timer.entry.id, task: task ?? null, from, to: task ? runSpan(task, from, at).to : at + 3 }];
+      return [{ id: timer.entry.id, taskId: timer.entry.task_id as string, title: timer.task?.title ?? tr('Task'), from, to: task ? runSpan(task, from, at).to : at + 3 }];
     });
   }, [hydrated, activeBreak, timers, running, clock, at]);
   const ahead = useMemo(() => aheadOf(stops, at), [stops, at]);

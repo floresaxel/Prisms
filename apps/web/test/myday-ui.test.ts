@@ -20,6 +20,7 @@ const NOW = '2026-12-21T15:42:00.000Z'; // Monday, 10:42 in New York
 const NY = 'America/New_York';
 const TODAY = '2026-12-21';
 
+const openDetail = vi.hoisted(() => vi.fn());
 const { state, commands, timersApi, counts } = vi.hoisted(() => {
   const calls: Record<string, ReturnType<typeof import('vitest').vi.fn>> = {};
   return {
@@ -64,7 +65,7 @@ vi.mock('../src/myday-lists', async (importOriginal) => {
 });
 vi.mock('../src/components/Timers', () => ({ useTimers: () => timersApi }));
 vi.mock('../src/components/TaskDetail', () => {
-  const detail = { open: vi.fn(), rowProps: () => ({}) };
+  const detail = { open: openDetail, rowProps: () => ({}) };
   return {
     EditableText: ({ value }: { value: string }) => createElement('span', null, value),
     EditableTitle: ({ node }: { node: Node }) => createElement('span', { 'data-testid': `title-${node.id}` }, node.title),
@@ -334,6 +335,18 @@ describe('what could be added', () => {
     await settle();
     expect(commands.setDates).toHaveBeenLastCalledWith(t.late.id, { dueDate: '2026-12-19' });
     expect(commands.setNodeAttributes).toHaveBeenLastCalledWith(t.late.id, {});
+  });
+
+  it('on the hours, what is clocked in is the Agenda’s tile: its dot and its name, from its clock-in down to now, and it opens the task', () => {
+    state.timers = [run(t.loose, 30)];
+    mount();
+    const tile = screen.getByTestId('hour-e1');
+    expect(tile.className).toContain('px-cal-entry--live');
+    expect(tile.textContent).toBe('Pick a colour');
+    expect(within(tile).getByTestId('running-dot')).toBeTruthy();
+    expect(tile.style.height).toBe('35px'); // half an hour, whatever is left of its 45 minutes
+    fireEvent.click(tile);
+    expect(openDetail).toHaveBeenCalledWith(t.loose.id);
   });
 
   it('Start clocks in; one that was not today’s becomes so once it runs, a capture can’t', async () => {

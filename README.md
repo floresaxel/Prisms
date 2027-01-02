@@ -141,7 +141,9 @@ Two sides fold out of the way, and back with a key:
 - **Agenda** (A) is today hour by hour. Drag a task onto it, a block to another
   time, by its foot to another length, or off it to take it off the day; press the
   free hours to make a task, **focus time** or blocked time there. Folded, its strip
-  still shows the shape of the day. **Open Next 4** opens the Agenda itself.
+  still shows the shape of the day. **Open Agenda** opens the Agenda itself. The
+    card grows into its sheet, and what you are clocked in to travels with it; over
+    there **Today** becomes **My Day** while today is picked, and leads back.
 - **Could be added** (C) is what has no time yet, each task with the hour it would
   take: one press puts it there. It starts with what is **for today**; the other
   lists (**All available**, **Overdue**, **Blocked**, **Started**, **Bottlenecks**,

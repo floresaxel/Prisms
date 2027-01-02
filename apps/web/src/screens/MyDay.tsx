@@ -405,10 +405,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
     } catch {
       /* it opens on the view it had */
     }
-    // today's side grows into the Agenda's sheet (theme.css .px-vt-agenda)
-    const html = document.documentElement;
-    html.classList.add('px-vt-agenda');
-    window.setTimeout(() => html.classList.remove('px-vt-agenda'), 1200);
+    // (today's side grows into its sheet: dayMorph.ts)
     onNavigate?.('/agenda');
   }, [onNavigate]);
   const carded = card ? (stops.find((s) => s.id === card.id) ?? null) : null;
@@ -507,7 +504,6 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
         format={format}
         stops={stops}
         runs={day.runs}
-        onBreak={brk !== null}
         logged={sessions}
         suggested={suggested}
         draft={draft}
@@ -524,6 +520,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
         onAgenda={openAgenda}
         onStop={setStop}
         onOpen={openOnHours}
+        onTask={act.details}
       />
 
       <div className="px-dy-mid">

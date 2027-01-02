@@ -884,6 +884,7 @@ const AgendaDayBody = memo(function AgendaDayBody({
               key={s.id}
               className={`px-cal-entry px-cal-entry--live${itemTextFit(p.height, 1, false) === 'full' ? '' : ' px-cal-entry--compact'}`}
               data-testid={tid(`live-session-${s.id}`)}
+              data-session={s.id}
               role="button"
               tabIndex={0}
               title={`${s.title} (clocked in)`}
@@ -1209,7 +1210,7 @@ const AgendaJournal = memo(function AgendaJournal({ date, glide, ctx }: { date: 
   );
 });
 
-export function Agenda({ ctx }: { ctx: CommandContext }) {
+export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (href: string) => void }) {
   const [now, setNow] = useState<Instant>(asEpochMillis(Date.now()));
   // Ticks ON the minute (first tick at the next :00 seconds, then every 60 s),
   // so the now line steps when the clock's minute does rather than up to a
@@ -3102,6 +3103,8 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
   const plannedInView = inView.reduce((sum, d) => sum + loadOf(d).planned, 0);
   const overInView = inView.filter((d) => loadOf(d).over).length;
   const atToday = isMonth ? (monthFirst ?? '').slice(0, 7) === todayDate.slice(0, 7) : days.includes(todayDate);
+  /** Today is on show and is the day picked: the Today button has nowhere left to go, and leads to My Day. */
+  const toMyDay = atToday && railDay === todayDate && onNavigate;
   /** The view picked: the one on show, or the one a slide to today is on its way to (the pill moves at once). */
   const pickedView = viewAfterSlide ?? view;
   const viewIndex = AGENDA_VIEWS.findIndex((o) => o.value === pickedView);
@@ -3110,7 +3113,19 @@ export function Agenda({ ctx }: { ctx: CommandContext }) {
     <section className="px-agenda-view" ref={viewRef as RefObject<HTMLElement>}>
       <PageHead className="px-ag-head">
         <h1>{tr('Agenda')}</h1>
-        <button className={`px-btn px-ag-today${atToday ? ' px-ag-today--here' : ''}`} data-testid="week-today" onClick={() => goToPage(0)}>Today</button>
+        <button
+          className="px-btn px-ag-today"
+          data-testid={toMyDay ? 'agenda-my-day' : 'week-today'}
+          title={toMyDay ? 'Open My Day' : undefined}
+          onClick={(e) => {
+            // (the second press of a double click on Today is not for My Day)
+            if (toMyDay) return void (e.detail < 2 && toMyDay('/'));
+            setSelectedDay(null);
+            goToPage(0);
+          }}
+        >
+          {toMyDay ? 'My Day' : 'Today'}
+        </button>
         <span className="px-ag-nav">
           <button className="px-btn px-btn--icon" data-testid="week-prev" aria-label="previous period" onClick={() => goToPage(pageOffset - 1)}><Ic name="chevl" /></button>
           <button className="px-btn px-btn--icon" data-testid="week-next" aria-label="next period" onClick={() => goToPage(pageOffset + 1)}><Ic name="chevr" /></button>

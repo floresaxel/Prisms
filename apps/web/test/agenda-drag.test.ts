@@ -228,6 +228,24 @@ afterEach(() => {
 });
 
 const mount = () => render(createElement(Agenda, { ctx: CTX }));
+describe('the Today button', () => {
+  it('is My Day while today is on show and picked, and goes there', () => {
+    const go = vi.fn();
+    render(createElement(Agenda, { ctx: CTX, onNavigate: go }));
+    expect(screen.queryByTestId('week-today')).toBeNull();
+    fireEvent.click(screen.getByTestId('agenda-my-day'));
+    expect(go).toHaveBeenCalledWith('/');
+  });
+
+  it('is Today with another day picked, and picks today again', () => {
+    render(createElement(Agenda, { ctx: CTX, onNavigate: vi.fn() }));
+    fireEvent.keyDown(screen.getByTestId('day-head-2'), { key: 'Enter' });
+    expect(screen.queryByTestId('agenda-my-day')).toBeNull();
+    fireEvent.click(screen.getByTestId('week-today'));
+    expect(screen.getByTestId('agenda-my-day').textContent).toBe('My Day');
+  });
+});
+
 /**
  * Press an item and carry it past the lift distance, so it is picked up at
  * once rather than after the hold (a plain press only opens it). The lift

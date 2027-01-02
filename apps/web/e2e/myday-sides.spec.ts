@@ -104,7 +104,7 @@ test('with no room for both, one folds as the other opens; a wider window has bo
   expect(await top(page.getByTestId('day-next'))).toBeLessThan(await top(could(page)));
 });
 
-test('Open Next 4 opens the Agenda on the next 4 days', async ({ page }) => {
+test('Open Agenda opens the Agenda on the next 4 days', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 860 });
   await registerFast(page, 'sides-next4');
   await settled(page);

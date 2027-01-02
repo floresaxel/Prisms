@@ -105,6 +105,17 @@ export async function settleForSwap(
   }
 }
 
+/** What two screens share and hand over to each other as they switch (dayMorph.ts). */
+export interface PageMorph {
+  /** The old screen is about to be captured: name what travels. */
+  before: (page: HTMLElement) => void;
+  /** The new screen is in and settled: name where it goes. */
+  after: (page: HTMLElement) => void;
+  /** The transition is about to play. */
+  ready: () => void;
+  done: () => void;
+}
+
 export interface PageSwapOptions {
   /** Readiness gate scoped to `#px-page` so blur-in waits for screen-local reads. */
   gate?: ReadinessGate | null;
@@ -116,6 +127,8 @@ export interface PageSwapOptions {
    * right after its commit unless it registers a cold readiness hold.
    */
   instant?: boolean;
+  /** What travels from the old screen to the new one. Only a View Transition can carry it. */
+  morph?: PageMorph | null;
 }
 
 /**
@@ -192,8 +205,11 @@ function swapPageInTransition(page: HTMLElement, isCurrent: () => boolean, commi
   let keep: SteadyKeep | null = null;
   page.style.setProperty('view-transition-name', PAGE_VT_NAME);
   html.classList.add(PAGE_VT_CLASS);
+  const { morph } = options;
+  morph?.before(page);
   const done = () => {
     releaseSteady(keep);
+    morph?.done();
     if (!isCurrent()) return;
     page.style.removeProperty('view-transition-name');
     html.classList.remove(PAGE_VT_CLASS);
@@ -215,11 +231,12 @@ function swapPageInTransition(page: HTMLElement, isCurrent: () => boolean, commi
         const dy = topBefore - page.getBoundingClientRect().top;
         const clip = visibleClip(page);
         keep = keepSteady(scan);
+        morph?.after(page); // (last: what travels is not what stays put)
         html.style.setProperty(PAGE_DY_VAR, `${dy}px`);
         html.style.setProperty(PAGE_CLIP_VAR, clip);
       });
     // a newer swap skips this one: `ready` rejects then, and that is no error
-    transition.ready?.catch(() => undefined);
+    transition.ready?.then(() => morph?.ready()).catch(() => undefined);
     transition.finished.then(done, done);
   } catch {
     done();
