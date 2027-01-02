@@ -12,6 +12,9 @@
  *  - A time still ahead is kept. One that has passed (or that something fixed now
  *    sits on) goes to the next free time, in the plan's order.
  *  - A task the plan has no place for goes back to To schedule.
+ *  - A session that was worked on, and did not finish its task, stays where it was:
+ *    what is left of the task gets a block of its own, at the plan's time for it
+ *    (`leftOver` says how long, `PlanWorld.left` holds them).
  *  - A plan for one day only touches that day (and the tasks it pulls into it).
  *  - The plan a day follows is whatever the calendar says: `followed` folds the
  *    changes made there back into it, so coming back to it later finds them.
@@ -39,8 +42,25 @@ export interface AgendaPlan {
   sortOrder: string;
 }
 
-/** `missed`: its time is over and the task is not done. `live`: its time is on now. */
-export type PlanState = 'done' | 'missed' | 'live' | 'next';
+/**
+ * `worked`: its time is over and was clocked into, but the task is not done.
+ * `missed`: its time went by untouched. `live`: its time is on now.
+ */
+export type PlanState = 'done' | 'worked' | 'missed' | 'live' | 'next';
+
+/** Over, one way or the other: it stays where it is in every plan. */
+const settled = (s: PlanState): boolean => s === 'done' || s === 'worked';
+
+/** The shortest block for the rest of a task: over its estimate, or nearly there. */
+export const LEAST_LEFT_MIN = 15;
+/** What is left is rounded up to this many minutes. */
+const LEFT_STEP_MIN = 5;
+
+/** What is left of a task that was worked on, and the (latest) session it is left from. */
+export interface LeftOver {
+  block: AgendaBlock;
+  minutes: number;
+}
 
 /** One task as a plan (or the calendar as it is) has it. */
 export interface PlacedTask {
@@ -52,6 +72,8 @@ export interface PlacedTask {
   block: AgendaBlock | null;
   /** Which of the plan's slots it is (null: the plan has none, it stays where it is). */
   slot: number | null;
+  /** The session it carries on from: worked on, not finished (null: it is no such rest). */
+  after: AgendaBlock | null;
   startsAt: Instant;
   endsAt: Instant;
   state: PlanState;
@@ -84,6 +106,10 @@ export interface PlanWorld {
   elsewhere: ReadonlyMap<string, AgendaBlock>;
   /** Titles of the tasks still to do. */
   open: ReadonlyMap<string, string>;
+  /** The sessions that were worked on without finishing their task, by block id (anchored ones too). */
+  worked: ReadonlySet<string>;
+  /** Tasks with time still to find for the rest of them, by id. */
+  left: ReadonlyMap<string, LeftOver>;
   /** Nothing may be put here: anchored blocks and blocked-off time. */
   fixed: readonly Interval[];
   /** Nothing is put here by itself, though a saved time may be: other timeblocks and breaks. */
@@ -106,6 +132,8 @@ export function planWorld(input: {
   tasks: readonly AgendaTask[];
   /** Logged sessions. */
   entries: readonly AgendaEntry[];
+  /** Minutes logged on each task, all its sessions together. */
+  logged: ReadonlyMap<string, number>;
   /** Tasks with a clock running. */
   running: ReadonlySet<string>;
   now: Instant;
@@ -121,16 +149,24 @@ export function planWorld(input: {
   const placed = input.blocks.filter((b) => b.status === 'committed' && !b.superseded);
   const isTask = (b: AgendaBlock): b is AgendaBlock & { taskId: string } => b.blockKind === 'task' && b.taskId !== null && !b.allDay;
 
-  /** Tasks with time ahead of them still: an earlier session that was worked on is then not a missed one. */
-  const ahead = new Set(placed.filter((b) => isTask(b) && b.endsAt > now).map((b) => b.taskId!));
-  const workedOn = (b: AgendaBlock): boolean => input.entries.some((e) => e.taskId === b.taskId && e.startsAt < b.endsAt && b.startsAt < e.endsAt);
+  /** The logged sessions by task: every block looks at its own task's only. */
+  const logs = new Map<string, AgendaEntry[]>();
+  for (const e of input.entries) {
+    const mine = logs.get(e.taskId);
+    if (mine) mine.push(e);
+    else logs.set(e.taskId, [e]);
+  }
+  /** Minutes clocked on a block's task within its own time. */
+  const clocked = (b: AgendaBlock): number =>
+    (logs.get(b.taskId!) ?? []).reduce((sum, e) => sum + Math.max(0, Math.min(e.endsAt, b.endsAt) - Math.max(e.startsAt, b.startsAt)), 0) / MIN;
+  const workedOn = (b: AgendaBlock): boolean => clocked(b) > 0;
   const stateOf = (b: AgendaBlock & { taskId: string }): PlanState => {
     if (!open.has(b.taskId)) return 'done';
     if (b.startsAt > now) return 'next';
     if (b.endsAt > now) return 'live';
     // its time ran out, but the clock on it is still going
     if (input.running.has(b.taskId) && dayOfBlock(b) === today) return 'live';
-    return ahead.has(b.taskId) && workedOn(b) ? 'done' : 'missed';
+    return workedOn(b) ? 'worked' : 'missed';
   };
   const dayOfBlock = (b: AgendaBlock): string => bucketDate(b.startsAt, 0, tz);
 
@@ -154,7 +190,73 @@ export function planWorld(input: {
     }
   }
   tasks.sort((a, b) => byStart(a.block, b.block));
-  return { now, tz, today, days, windows: input.windows, snapMin: input.snapMin, tasks, elsewhere, open, fixed, soft, off };
+
+  // what is left of the tasks this week's sessions did not finish (one being clocked now is not left yet)
+  const worked = new Set<string>();
+  const left = new Map<string, LeftOver>();
+  const byTask = new Map<string, { block: AgendaBlock; state: PlanState }[]>();
+  // pooled in focus time still to come: that is its time
+  const pooled = new Set(placed.flatMap((b) => (b.focusTasks && b.endsAt > now ? b.focusTasks.map((t) => t.id) : [])));
+  const from = days.length > 0 ? dayBounds(days[0]!, tz).start : now;
+  const to = days.length > 0 ? dayBounds(days.at(-1)!, tz).end : now;
+  for (const b of placed) {
+    if (!isTask(b) || !open.has(b.taskId)) continue;
+    if (b.endsAt <= now && (b.startsAt < from || b.startsAt >= to)) continue; // another week's, and over
+    const mine = byTask.get(b.taskId);
+    const one = { block: b, state: stateOf(b) };
+    if (mine) mine.push(one);
+    else byTask.set(b.taskId, [one]);
+  }
+  for (const t of input.tasks) {
+    const mine = byTask.get(t.task.id);
+    if (!mine) continue;
+    const sessions = mine.filter((x) => x.state === 'worked').map((x) => x.block).sort(byStart);
+    for (const b of sessions) worked.add(b.id);
+    if (sessions.length === 0 || input.running.has(t.task.id) || pooled.has(t.task.id)) continue;
+    const others = mine.filter((x) => x.state !== 'worked').map((x) => x.block);
+    const minutes = leftOver({
+      sessions,
+      others,
+      clocked,
+      estimate: t.estimated ? t.schedulable.estimateMinutes : null,
+      logged: input.logged.get(t.task.id) ?? 0,
+      now,
+    });
+    if (minutes > 0) left.set(t.task.id, { block: sessions.at(-1)!, minutes });
+  }
+  return { now, tz, today, days, windows: input.windows, snapMin: input.snapMin, tasks, elsewhere, open, worked, left, fixed, soft, off };
+}
+
+/**
+ * How long the block for the rest of a task should be: as long as the session it is
+ * left from, or less when less than that is left of the estimate — a short one
+ * when it is used up, or nearly. 0 when no block is needed: a task can have several,
+ * and while there is time for it still to come only what these sessions fell short
+ * by is looked for, as far as the estimate still wants it and nothing was scheduled
+ * for it since.
+ */
+export function leftOver(t: {
+  /** Its sessions that were worked on, by start. */
+  sessions: readonly AgendaBlock[];
+  /** Its other blocks: still to come, or missed and so to be placed again. */
+  others: readonly AgendaBlock[];
+  /** Minutes clocked within a session. */
+  clocked: (session: AgendaBlock) => number;
+  /** Its own estimate, in minutes. */
+  estimate: number | null;
+  /** Minutes logged on it in all. */
+  logged: number;
+  now: number;
+}): number {
+  const full = minutesOf(lengthOf(t.sessions.at(-1)!));
+  const up = (min: number): number => Math.ceil(min / LEFT_STEP_MIN) * LEFT_STEP_MIN;
+  if (t.others.length === 0) return t.estimate === null ? full : Math.min(full, Math.max(LEAST_LEFT_MIN, up(t.estimate - t.logged)));
+  if (t.estimate === null) return 0;
+  const booked = t.others.reduce((sum, b) => sum + (b.endsAt > t.now ? b.endsAt - Math.max(b.startsAt, t.now) : lengthOf(b)), 0) / MIN;
+  const madeSince = (s: AgendaBlock): boolean => t.others.some((b) => b.madeAt === null || (b.madeAt !== undefined && b.madeAt >= s.endsAt));
+  const short = t.sessions.reduce((sum, s) => sum + (madeSince(s) ? 0 : Math.max(0, lengthOf(s) / MIN - t.clocked(s))), 0);
+  const left = up(Math.min(short, t.estimate - t.logged - booked));
+  return left < LEAST_LEFT_MIN ? 0 : Math.min(full, left);
 }
 
 /** The days a plan can still change: today and later, within `days` when given. */
@@ -214,7 +316,7 @@ function pairSlots(slots: readonly { at: number; slot: PlanSlot }[], blocks: rea
 /** The week as it is on the calendar. */
 export function projectCalendar(w: PlanWorld): Projection {
   const placed = w.tasks.map(({ block, state }) => placedOf(block, state, block.startsAt, lengthOf(block), null));
-  return { placed, out: [], moved: [], same: placed.filter((p) => p.state !== 'done'), unplaced: [] };
+  return { placed, out: [], moved: [], same: placed.filter((p) => !settled(p.state)), unplaced: [] };
 }
 
 const placedOf = (block: AgendaBlock, state: PlanState, startsAt: number, ms: number, slot: number | null): PlacedTask => ({
@@ -223,6 +325,7 @@ const placedOf = (block: AgendaBlock, state: PlanState, startsAt: number, ms: nu
   title: block.title,
   block,
   slot,
+  after: null,
   startsAt: asEpochMillis(startsAt),
   endsAt: asEpochMillis(startsAt + ms),
   state,
@@ -239,7 +342,7 @@ export function projectPlan(w: PlanWorld, plan: AgendaPlan, days?: readonly stri
     .map((slot, at) => ({ slot, at }))
     .filter(({ slot }) => covered.has(slotDate(w, slot)))
     .sort((a, b) => slotStart(a.slot) - slotStart(b.slot));
-  const todo = w.tasks.filter((t) => t.state !== 'done');
+  const todo = w.tasks.filter((t) => !settled(t.state));
   // a slot may be about a block now in another week: it is still that block
   const strays = slots.flatMap(({ slot }) => {
     const b = slot.block_id === null ? undefined : w.elsewhere.get(slot.block_id);
@@ -255,7 +358,7 @@ export function projectPlan(w: PlanWorld, plan: AgendaPlan, days?: readonly stri
     placed.push(p);
     busy.push(spanOf(p));
   };
-  for (const { block, state } of w.tasks) if (state === 'done') hold(placedOf(block, state, block.startsAt, lengthOf(block), null));
+  for (const { block, state } of w.tasks) if (settled(state)) hold(placedOf(block, state, block.startsAt, lengthOf(block), null));
   todo.forEach(({ block, state }, i) => {
     if (state === 'live') hold(placedOf(block, state, block.startsAt, lengthOf(block), slotOf.get(i) ?? null));
     else if (slotOf.has(i)) return;
@@ -265,39 +368,49 @@ export function projectPlan(w: PlanWorld, plan: AgendaPlan, days?: readonly stri
 
   // the plan's own times: kept while they are ahead and clear of all that
   const kept: PlacedTask[] = [];
-  const late: { slot: PlanSlot; at: number; block: AgendaBlock | null; here: boolean }[] = [];
-  for (const { slot, at } of slots) {
+  const late: { slot: PlanSlot; at: number; block: AgendaBlock | null; after: AgendaBlock | null; here: boolean }[] = [];
+  /** Tasks whose rest has its place: it is only wanted once. */
+  const carried = new Set<string>();
+  for (const { slot: saved, at } of slots) {
     const i = pairs.get(at);
     const block = i === undefined ? null : blocks[i]!;
     if (block && todo[i!]?.state === 'live') continue; // under way: it stayed
-    if (!block && !w.open.has(slot.task_id)) continue; // done, or gone
+    if (!block && !w.open.has(saved.task_id)) continue; // done, or gone
+    // The time of a session worked on since: it is for what is left of the task now,
+    // and that is how long it is, whatever the session was.
+    const rest = block || carried.has(saved.task_id) ? undefined : w.left.get(saved.task_id);
+    const over = saved.block_id !== null && w.worked.has(saved.block_id);
+    if (over && !block && !rest) continue; // nothing left to find time for
+    const slot = over ? { ...saved, minutes: block ? minutesOf(lengthOf(block)) : rest!.minutes } : saved;
+    const after = rest?.block ?? null;
+    if (after) carried.add(slot.task_id);
     const start = slotStart(slot);
     const span = { start, end: start + slot.minutes * MIN };
     const there = block !== null && block.startsAt === start && block.endsAt === span.end;
-    if (start >= w.now && (there || !busy.some((b) => overlapping(b, span)))) kept.push(planned(w, slot, at, block, start));
-    else late.push({ slot, at, block, here: i !== undefined && i < todo.length });
+    if (start >= w.now && (there || !busy.some((b) => overlapping(b, span)))) kept.push(planned(w, slot, at, block, after, start));
+    else late.push({ slot, at, block, after, here: i !== undefined && i < todo.length });
   }
   const taken = [...busy, ...w.soft, ...kept.map(spanOf)];
   const free = daysLeft(w, [...covered]);
-  for (const { slot, at, block, here } of late) {
+  for (const { slot, at, block, after, here } of late) {
     const start = firstFree(w, w.now, slot.minutes, taken, free);
     if (start === null) {
       unplaced.push(at);
       if (block && here) out.push(block); // (one of another week stays there)
       continue;
     }
-    const p = planned(w, slot, at, block, start);
+    const p = planned(w, slot, at, block, after, start);
     kept.push(p);
     taken.push(spanOf(p));
   }
   placed.push(...kept);
 
-  const todoPlaced = placed.filter((p) => p.state !== 'done').sort(byStart);
+  const todoPlaced = placed.filter((p) => !settled(p.state)).sort(byStart);
   const stays = (p: PlacedTask): boolean => p.block !== null && p.block.startsAt === p.startsAt && p.block.endsAt === p.endsAt;
   return { placed: placed.sort(byStart), out: out.sort(byStart), moved: todoPlaced.filter((p) => !stays(p)), same: todoPlaced.filter(stays), unplaced };
 }
 
-function planned(w: PlanWorld, slot: PlanSlot, at: number, block: AgendaBlock | null, start: Instant): PlacedTask {
+function planned(w: PlanWorld, slot: PlanSlot, at: number, block: AgendaBlock | null, after: AgendaBlock | null, start: Instant): PlacedTask {
   if (block) return placedOf(block, 'next', start, slot.minutes * MIN, at);
   return {
     key: `new:${at}`,
@@ -305,6 +418,7 @@ function planned(w: PlanWorld, slot: PlanSlot, at: number, block: AgendaBlock | 
     title: w.open.get(slot.task_id) ?? '',
     block: null,
     slot: at,
+    after,
     startsAt: start,
     endsAt: asEpochMillis(start + slot.minutes * MIN),
     state: 'next',
@@ -313,7 +427,7 @@ function planned(w: PlanWorld, slot: PlanSlot, at: number, block: AgendaBlock | 
 
 // --- what a plan is worth ----------------------------------------------------
 
-/** The week's tasks whose time went by with the task not done. */
+/** The week's blocks whose time went by untouched, their task not done. */
 export const missedTasks = (w: PlanWorld): AgendaBlock[] => w.tasks.filter((t) => t.state === 'missed').map((t) => t.block);
 
 /** How many missed tasks a plan finds a new time for. */
@@ -322,10 +436,14 @@ export function catches(w: PlanWorld, p: Projection): number {
   return p.placed.filter((x) => missed.has(x.key) && x.state !== 'missed').length;
 }
 
-/** A plan in a line: "Catches 1 missed · 4 move · 1 unscheduled". */
+/** How many tasks a plan carries on with: worked on, not finished, the rest of them given a time. */
+export const carriesOn = (p: Projection): number => p.placed.filter((x) => x.after !== null).length;
+
+/** A plan in a line: "Catches 1 missed · Continues 1 · 4 move · 1 unscheduled". */
 export function planSummary(w: PlanWorld, p: Projection): string {
   const n = catches(w, p);
-  return [n > 0 && `Catches ${n} missed`, p.moved.length > 0 && `${p.moved.length} move`, p.out.length > 0 && `${p.out.length} unscheduled`].filter(Boolean).join(' · ') || 'Nothing moves';
+  const on = carriesOn(p);
+  return [n > 0 && `Catches ${n} missed`, on > 0 && `Continues ${on}`, p.moved.length > 0 && `${p.moved.length} move`, p.out.length > 0 && `${p.out.length} unscheduled`].filter(Boolean).join(' · ') || 'Nothing moves';
 }
 
 // --- which plan a day follows ------------------------------------------------
@@ -390,7 +508,8 @@ export const plansNow = (w: PlanWorld, plans: readonly AgendaPlan[]): AgendaPlan
 
 export interface PlanUse {
   moves: { block: AgendaBlock; startsAt: Instant; endsAt: Instant }[];
-  creates: { id: string; taskId: string; title: string; startsAt: Instant; endsAt: Instant }[];
+  /** `like`: the session it carries on from, whose note and blocking it takes over. */
+  creates: { id: string; taskId: string; title: string; startsAt: Instant; endsAt: Instant; like: AgendaBlock | null }[];
   removes: AgendaBlock[];
   /** What changes on the saved plans: who follows whom, and the slots as they now stand. */
   plans: { id: string; activeOn?: string[]; slots?: PlanSlot[] }[];
@@ -405,7 +524,7 @@ export function planUse(w: PlanWorld, plans: readonly AgendaPlan[], id: string, 
   if (!plan) return null;
   const p = projectPlan(w, plan, days);
   const on = daysLeft(w, [...coveredBy(w, plan, days)]);
-  const creates = p.moved.filter((x) => x.block === null).map((x) => ({ key: x.key, id: newId(), taskId: x.taskId, title: x.title, startsAt: x.startsAt, endsAt: x.endsAt }));
+  const creates = p.moved.filter((x) => x.block === null).map((x) => ({ key: x.key, id: newId(), taskId: x.taskId, title: x.title, startsAt: x.startsAt, endsAt: x.endsAt, like: x.after }));
   const madeOf = new Map(creates.map((c) => [c.key, c.id]));
 
   const slots = plan.slots.map((s): PlanSlot => ({ ...s }));
@@ -414,12 +533,13 @@ export function planUse(w: PlanWorld, plans: readonly AgendaPlan[], id: string, 
     const s = slots[x.slot]!;
     s.block_id = x.block?.id ?? madeOf.get(x.key) ?? null;
     s.put_at = epochMillisToIso(x.startsAt);
+    s.minutes = minutesOf(lengthOf(x));
   }
   for (const at of p.unplaced) slots[at]!.put_at = null;
 
   return {
     moves: p.moved.flatMap((x) => (x.block ? [{ block: x.block, startsAt: x.startsAt, endsAt: x.endsAt }] : [])),
-    creates: creates.map(({ id: made, taskId, title, startsAt, endsAt }) => ({ id: made, taskId, title, startsAt, endsAt })),
+    creates: creates.map(({ id: made, taskId, title, startsAt, endsAt, like }) => ({ id: made, taskId, title, startsAt, endsAt, like })),
     removes: p.out,
     plans: now.flatMap((q, i): PlanUse['plans'] => {
       if (q.id === id) return [{ id, slots, activeOn: [...new Set([...q.activeOn, ...on])].sort() }];
@@ -445,22 +565,24 @@ export const calendarSlots = (w: PlanWorld, days: readonly string[] | null): Pla
 /**
  * A new plan's slots. `copy`: what is still to do on those days, as it is now.
  * `left`: the same and every missed task, one after another in the free time from
- * now on, in the order they are planned. `empty`: none.
+ * now on, in the order they are planned. `empty`: none. The rest of a task that was
+ * worked on counts as a missed one, as long as what is left of it.
  */
 export function startSlots(w: PlanWorld, kind: PlanStart, days: readonly string[] | null): PlanSlot[] {
   if (kind === 'empty') return [];
-  const todo = w.tasks.filter((t) => t.state !== 'done');
+  const rests = [...w.left.values()].map(({ block, minutes }) => ({ block, state: 'missed' as PlanState, minutes }));
+  const todo = [...w.tasks.filter((t) => !settled(t.state)).map((t) => ({ ...t, minutes: minutesOf(lengthOf(t.block)) })), ...rests].sort((a, b) => byStart(a.block, b.block));
   const on = (b: AgendaBlock): boolean => !days || days.includes(dateOf(w, b.startsAt));
-  if (kind === 'copy') return todo.filter((t) => on(t.block)).map((t) => slotFor(t.block));
+  if (kind === 'copy') return todo.filter((t) => on(t.block)).map((t) => ({ ...slotFor(t.block), minutes: t.minutes }));
   const live = todo.filter((t) => t.state === 'live').map((t) => t.block);
-  const busy: Interval[] = [...w.fixed, ...w.soft, ...live.map(spanOf), ...w.tasks.filter((t) => t.state === 'done').map((t) => spanOf(t.block))];
+  const busy: Interval[] = [...w.fixed, ...w.soft, ...live.map(spanOf), ...w.tasks.filter((t) => settled(t.state)).map((t) => spanOf(t.block))];
   const slots = live.filter(on).map((b) => slotFor(b));
-  for (const { block, state } of todo) {
+  for (const { block, state, minutes } of todo) {
     if (state === 'live' || (state !== 'missed' && !on(block))) continue;
-    const start = firstFree(w, w.now, minutesOf(lengthOf(block)), busy, daysLeft(w, days));
+    const start = firstFree(w, w.now, minutes, busy, daysLeft(w, days));
     if (start === null) continue;
-    slots.push(slotFor(block, start));
-    busy.push({ start, end: start + lengthOf(block) });
+    slots.push({ ...slotFor(block, start), minutes });
+    busy.push({ start, end: start + minutes * MIN });
   }
   return slots.sort((a, b) => slotStart(a) - slotStart(b));
 }

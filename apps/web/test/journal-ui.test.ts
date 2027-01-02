@@ -57,8 +57,9 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useBlockTags: () => [],
     useTagCatalog: () => [],
     // the Agenda's side list (its Available now and project choices)
-    useMyDayAvailable: () => [],
     useBlockedTasks: () => [],
+    useTaskLoggedMinutes: () => new Map(),
+    useMyDayAvailable: () => [],
     useNodeTree: () => emptyTree,
     // Annex L: the panel now also reads the derived day log + the timezone. Off
     // here, so these cases stay about the editor — the footer has its own suite

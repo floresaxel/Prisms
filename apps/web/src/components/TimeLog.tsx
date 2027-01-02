@@ -90,7 +90,8 @@ function LogList({ children }: { children: ReactNode }) {
   );
 }
 
-function LogRow({
+/** One session's row. Also what Review › Timeline opens under a picked session. */
+export function LogRow({
   entry,
   timezone,
   commands,
@@ -99,7 +100,7 @@ function LogRow({
 }: {
   entry: TaskTimeEntry;
   timezone: string;
-  commands: PrismsCommands;
+  commands: Pick<PrismsCommands, 'adjustEntry' | 'deleteEntry'>;
   run: Run;
   onRequestRestore: () => void;
 }) {

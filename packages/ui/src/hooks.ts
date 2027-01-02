@@ -679,19 +679,62 @@ export function useTaskTimeEntries(taskId: string): TaskTimeEntry[] {
   const { mappedTimeEntries } = useCoreData();
   return useMemo(() => {
     const all = mappedTimeEntries;
-    const splitStats = splitEntrySummaries(all);
+    const summary = entrySummarizer(all);
     return all
       .filter((e) => e.task_id === taskId && e.deleted_at === null)
       .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? -1 : 1))
-      .map((e) => {
-        const edited = isTimeEntryEdited(e);
-        if (e.ended_at === null) return { ...e, loggedMinutes: null, countedMinutes: null, split: false, edited };
-        const stat = splitStats.get(e.id);
-        const logged = stat?.minutes ?? rawMinutes(e);
-        const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
-        return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
-      });
+      .map(summary);
   }, [mappedTimeEntries, taskId]);
+}
+
+/** An entry with its split-focus & edit summary; shares come from `all`, the user's full list. */
+function entrySummarizer(all: readonly TimeEntry[]): (e: TimeEntry) => TaskTimeEntry {
+  const splitStats = splitEntrySummaries(all);
+  return (e) => {
+    const edited = isTimeEntryEdited(e);
+    if (e.ended_at === null) return { ...e, loggedMinutes: null, countedMinutes: null, split: false, edited };
+    const stat = splitStats.get(e.id);
+    const logged = stat?.minutes ?? rawMinutes(e);
+    const counted = stat?.effectiveMinutes ?? logged * (e.focus_factor ?? 1.0);
+    return { ...e, loggedMinutes: logged, countedMinutes: counted, split: stat?.split ?? false, edited };
+  };
+}
+
+/** One session as Review › Timeline draws it: the entry, and what its track is called. */
+export type TimelineSession = TaskTimeEntry & {
+  readonly taskTitle: string;
+  /** The nearest project above the task, if it has one. */
+  readonly projectTitle: string | null;
+  /** The vision it rolls up to (its colour), if it has one. */
+  readonly visionId: string | null;
+};
+
+/**
+ * Every session that touches [fromMs, toMs), oldest start first: running ones
+ * included, deleted ones left out, and those of a deleted task too (they count
+ * nowhere, as in the day log). A session that runs into the range from before it,
+ * or out of it, comes whole. Overlay-merged, so an edit shows before the server has it.
+ */
+export function useTimelineSessions(fromMs: number, toMs: number): TimelineSession[] {
+  const { mappedTimeEntries, tree } = useCoreData();
+  return useMemo(() => {
+    const summary = entrySummarizer(mappedTimeEntries);
+    const out: TimelineSession[] = [];
+    for (const e of mappedTimeEntries) {
+      if (e.deleted_at !== null) continue;
+      const start = isoToEpochMillis(e.started_at);
+      if (start >= toMs || (e.ended_at !== null && start < fromMs && isoToEpochMillis(e.ended_at) <= fromMs)) continue;
+      const task = tree.byId.get(e.task_id);
+      if (!task) continue;
+      out.push({
+        ...summary(e),
+        taskTitle: task.title,
+        projectTitle: findAncestor(tree, task.id, (a) => a.node_type === 'project')?.title ?? null,
+        visionId: findAncestor(tree, task.id, (a) => a.node_type === 'vision')?.id ?? null,
+      });
+    }
+    return out.sort((a, b) => isoToEpochMillis(a.started_at) - isoToEpochMillis(b.started_at) || (a.id < b.id ? -1 : 1));
+  }, [mappedTimeEntries, tree, fromMs, toMs]);
 }
 
 /**
@@ -953,6 +996,10 @@ export interface AgendaBlock {
   anchored: boolean;
   /** §12.2: ancestry reaches no vision/habit → render dark grey (non-task timeblocks are always justified). */
   justified: boolean;
+  /** Its task is completed. null or absent: no task here to complete (a timeblock, a break, a task that is gone). */
+  done?: boolean | null;
+  /** When it was put on the calendar; null for one made a moment ago, that the store has no time for yet. */
+  madeAt?: number | null;
   suggestionReason: string | null;
   /** §7.5: a newer batch superseded this suggestion — stale, reflected in the UI. */
   superseded: boolean;
@@ -1040,14 +1087,14 @@ const committedOf = sharedMemo((scheduleBlocks: readonly ScheduleBlock[]): Commi
 const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly ScheduleBlock[], legacyBreaks: readonly DayLogBreak[]): AgendaBlock[] => {
   const out: AgendaBlock[] = scheduleBlocks.map((b) => {
     const kind: BlockKind = b.block_kind ?? (b.task_id ? 'task' : 'timeblock');
-    const taskTitle = b.task_id ? tree.byId.get(b.task_id)?.title : undefined;
+    const task = b.task_id ? tree.byId.get(b.task_id) : undefined;
     return {
       id: b.id,
       taskId: b.task_id,
       blockKind: kind,
       title:
         kind === 'task'
-          ? (taskTitle ?? 'Task')
+          ? (task?.title ?? 'Task')
           : kind === 'break'
             ? (b.title ?? 'Break')
             : (b.title ?? 'Timeblock'),
@@ -1068,6 +1115,8 @@ const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly Sch
       status: b.status,
       anchored: b.anchor_type !== 'none',
       justified: kind === 'task' && b.task_id !== null ? isJustified(tree, b.task_id) : true,
+      done: kind === 'task' && task ? task.completed_at !== null : null,
+      madeAt: b.created_at ? Date.parse(b.created_at) || null : null,
       suggestionReason: b.suggestion_reason,
       superseded: b.superseded_at !== null,
       provenance: {

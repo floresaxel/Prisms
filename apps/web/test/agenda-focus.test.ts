@@ -85,6 +85,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     useAgendaPlans: () => [],
     useMyDayAvailable: () => [],
     useBlockedTasks: () => [{ task: { id: 't3' }, reasons: [] }],
+    useTaskLoggedMinutes: () => new Map(),
     useNodeTree: () => tree,
     useTaskStepsByTask: () => new Map(),
     useCommands: () => commands,
