@@ -248,7 +248,7 @@ export function MyDay({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: (
 
   // ── the free time, and what could go in it ──
   const free = useMemo(() => freeGaps(taken, at, stop, GAP_LEAST), [taken, at, stop]);
-  const named = useMemo(() => free.filter((g) => g.to - g.from >= GAP_SHOWN), [free]);
+  const named = useMemo(() => (hydrated ? free.filter((g) => g.to - g.from >= GAP_SHOWN) : []), [hydrated, free]);
   // the gap being filled moves on with the clock, and shrinks as it is filled
   const filling = fill ? (free.find((g) => g.to === fill.to || (g.from < fill.to && g.to > fill.from)) ?? null) : null;
   const slotOf = useCallback(
