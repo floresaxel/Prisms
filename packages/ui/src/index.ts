@@ -56,7 +56,9 @@ export {
   buildJournalArchive,
   journalDayFilename,
   journalArchiveFilename,
+  periodNoteFilename,
   type JournalExportEntry,
+  type PeriodNoteExportEntry,
 } from './portability/journal-md';
 export {
   applyMarkdownEdit,
@@ -188,6 +190,8 @@ export {
   useBlockTags,
   useJournalMonths,
   useJournalDay,
+  usePeriodNotes,
+  usePeriodNote,
   useAgendaPlans,
   useBreaks,
   useTimezoneChanges,
@@ -257,6 +261,7 @@ export {
   type LoggedSession,
   type JournalMonthsRead,
   type JournalDayRead,
+  type PeriodNotesRead,
   type SyncQueueState,
   type TodayItinerary,
   useLoggedTimeByDay,

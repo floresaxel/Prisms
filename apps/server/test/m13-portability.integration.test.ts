@@ -47,7 +47,7 @@ const WIPE_ORDER = [
   'edges', 'schedule_blocks', 'time_entries', 'sprint_memberships', 'diagram_layouts', 'diagram_groups', 'decision_criteria',
   'habits',
   'nodes', 'tags', 'decision_boards', 'sprints', 'automation_rules', 'blocker_rules', 'external_facts', 'computed_aggregates', 'schedule_suggestion_batches', 'sync_review_items',
-  'breaks', 'timezone_changes', 'agenda_plans',
+  'breaks', 'timezone_changes', 'agenda_plans', 'period_notes',
   'command_log', 'user_settings',
 ];
 
@@ -197,7 +197,7 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
 
   it('checklists, breaks, timezone changes and saved plans come back as they were, here and in another account', async () => {
     const ids = await seedUser();
-    const [open, ticked, removed, moved, plan, block] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const [open, ticked, removed, moved, plan, block, weekNote] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const results = await apply(ids.user, [
       cmd('step.add', { id: open, task_id: ids.t, title: 'Sand it', sort_order: 'a0' }),
       cmd('step.add', { id: ticked, task_id: ids.t, title: 'Prime it', sort_order: 'a1' }),
@@ -205,6 +205,9 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
       cmd('step.add', { id: removed, task_id: ids.t, title: 'Not this', sort_order: 'a2' }),
       cmd('step.remove', { id: removed }),
       cmd('timezone.change', { id: moved, changed_at: '2026-06-20T10:00:00.000Z', from_timezone: 'America/Chicago', to_timezone: 'Europe/Lisbon', cause: 'device' }),
+      cmd('period_note.write', { id: weekNote, period: 'week', starts_on: '2026-06-29', content: 'Shipped it.' }),
+      cmd('period_note.update', { id: weekNote, title: 'Launch week', tags: ['work'], locked: true }),
+      cmd('period_note.write', { id: randomUUID(), period: 'quarter', starts_on: '2026-04-01', content: 'Slow start.' }),
       cmd('plan.create', {
         id: plan, letter: 'B', name: 'Rainy week', dates: ['2026-06-29', '2026-06-30'], active_on: ['2026-06-30'], sort_order: 'a0',
         slots: [
@@ -218,7 +221,7 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
     await sql`INSERT INTO breaks (id, user_id, started_at, ended_at, planned_minutes, updated_at, hlc)
       VALUES (${randomUUID()}, ${ids.user}, '2026-05-02T10:26:00Z', '2026-05-02T10:40:00Z', 10, '2026-05-02T10:40:00Z', '000000000001-0000-seed')`;
 
-    const TABLES = ['task_steps', 'breaks', 'timezone_changes', 'agenda_plans'];
+    const TABLES = ['task_steps', 'breaks', 'timezone_changes', 'agenda_plans', 'period_notes'];
     // everything but what an import sets itself: whose row it is, and where it came from
     const SET_BY_IMPORT = ['user_id', 'source_kind', 'source_id', 'source_detail'];
     const saved = async (userId: string) => {
@@ -227,15 +230,15 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
       return out;
     };
     const before = await saved(ids.user);
-    expect(TABLES.map((t) => before[t]!.length)).toEqual([3, 1, 1, 1]);
+    expect(TABLES.map((t) => before[t]!.length)).toEqual([3, 1, 1, 1, 2]);
     const manifest = JSON.parse(JSON.stringify(await runBackupSnapshot(db, ids.user, clock))) as unknown; // as the file holds it
 
     for (const user of [ids.user, randomUUID()]) {
       await wipe(ids.user);
       const report = await runImportValidate(db, user, manifest, clock);
-      expect(report).toMatchObject({ row_counts: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1 }, conflicts: [], warnings: [] });
+      expect(report).toMatchObject({ row_counts: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1, period_notes: 2 }, conflicts: [], warnings: [] });
       const result = await runImportRestore(db, user, manifest, clock);
-      expect(result).toMatchObject({ ok: true, restored: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1 }, conflicts: [], warnings: [] });
+      expect(result).toMatchObject({ ok: true, restored: { task_steps: 3, breaks: 1, timezone_changes: 1, agenda_plans: 1, period_notes: 2 }, conflicts: [], warnings: [] });
       expect(await saved(user)).toEqual(before);
       expect((await sql`SELECT source_kind FROM task_steps WHERE id = ${open}`)[0]!['source_kind']).toBe('import');
 
@@ -247,7 +250,7 @@ describe.skipIf(!adminUrl)('M13 portability — export / import round-trip', () 
       // the same file again changes nothing, and a step ticked since then stays ticked
       await apply(user, [cmd('step.toggle', { id: open, done: true })]);
       const again = await runImportRestore(db, user, manifest, clock);
-      expect(again.restored).toMatchObject({ task_steps: 0, breaks: 0, timezone_changes: 0, agenda_plans: 0 });
+      expect(again.restored).toMatchObject({ task_steps: 0, breaks: 0, timezone_changes: 0, agenda_plans: 0, period_notes: 0 });
       expect((await sql`SELECT done FROM task_steps WHERE id = ${open}`)[0]!['done']).toBe(true);
       await wipe(user);
     }

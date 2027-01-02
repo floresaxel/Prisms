@@ -11,9 +11,11 @@
  * panel's download and mobile Share, so the archive can never say something the
  * app doesn't.
  */
-import { composeDayMarkdown, type DayLogEntries } from '@prisms/core';
+import { composeDayMarkdown, composePeriodMarkdown, computePeriodLog, quarterOf, type DayLogEntries, type NotePeriod } from '@prisms/core';
 import { strToU8, zipSync } from 'fflate';
 
+import { periodGroupLabel, weekFirstDay } from '../model/journal-periods';
+import { DEFAULT_WEEK_FORMAT, type WeekFormat } from '../model/week-format';
 import { fileStamp } from './file-stamp';
 
 /** A day's note as returned by `GET /sync/journal/export` — the archive input. */
@@ -36,6 +38,23 @@ function dayOf(entryDate: string): string {
 /** `YYYY-MM-DD.md` — the single-day export filename. */
 export const journalDayFilename = (entryDate: string): string => `${dayOf(entryDate)}.md`;
 
+/** A week, month or quarter note, as the same endpoint returns it under `periods`. */
+export interface PeriodNoteExportEntry {
+  period: NotePeriod;
+  starts_on: string; // 'YYYY-MM-DD'
+  content: string;
+}
+
+/**
+ * `2026-12-28-week.md` (by its Monday: week numbers depend on a setting),
+ * `2026-12.md`, `2026-Q4.md`.
+ */
+export function periodNoteFilename(period: NotePeriod, startsOn: string): string {
+  const day = dayOf(startsOn);
+  if (period === 'week') return `${day}-week.md`;
+  return period === 'month' ? `${day.slice(0, 7)}.md` : `${day.slice(0, 4)}-Q${quarterOf(day)}.md`;
+}
+
 /** `prisms-journal_<stamp>.zip` — the full-archive download filename. */
 export const journalArchiveFilename = (atIso: string): string => `prisms-journal_${fileStamp(atIso)}.zip`;
 
@@ -45,10 +64,13 @@ export const journalArchiveFilename = (atIso: string): string => `prisms-journal
  * date order so the file layout is deterministic (testable); an empty-content day
  * still emits its (empty) file — which is also how a LOG-ONLY day arrives.
  * Paths are pure ASCII — no zip UTF-8-flag pitfalls.
+ *
+ * `periods` adds the week, month and quarter notes beside the days, each followed by
+ * what was completed in it: read from the same day logs, so nothing more is asked for.
  */
 export function buildJournalArchive(
   entries: readonly JournalExportEntry[],
-  options: { timezone?: string } = {},
+  options: { timezone?: string; periods?: readonly PeriodNoteExportEntry[]; weekFormat?: WeekFormat } = {},
 ): Uint8Array {
   const files: Record<string, Uint8Array> = {};
   const sorted = [...entries].sort((a, b) => (a.entry_date < b.entry_date ? -1 : a.entry_date > b.entry_date ? 1 : 0));
@@ -57,6 +79,13 @@ export function buildJournalArchive(
     files[`journal/${name.slice(0, 4)}/${name}`] = strToU8(
       composeDayMarkdown(e.content, e.day_log ?? null, { timezone: options.timezone }),
     );
+  }
+  const logs = new Map(sorted.flatMap((e) => (e.day_log ? [[e.entry_date, e.day_log] as const] : [])));
+  const format = options.weekFormat ?? DEFAULT_WEEK_FORMAT;
+  for (const p of options.periods ?? []) {
+    const name = periodNoteFilename(p.period, p.starts_on);
+    const log = computePeriodLog(logs, p.period, p.starts_on, weekFirstDay(format));
+    files[`journal/${name.slice(0, 4)}/${name}`] = strToU8(composePeriodMarkdown(p.content, log, (g) => periodGroupLabel(g, format), { timezone: options.timezone }));
   }
   return zipSync(files);
 }

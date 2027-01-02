@@ -52,6 +52,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     },
     useDayLog: () => null,
     useDayLogsByDate: () => state.logs,
+    usePeriodNotes: () => ({ notes: [], isLoading: false, isSettled: true }),
     useFactContext: () => ({ today: () => '2026-06-20', timezone: 'UTC' }),
     useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true }),
   };
@@ -516,9 +517,9 @@ describe('Journal screen — sort by tag and filters', () => {
     const week24 = screen.getByTestId('journal-week-2026-06-2026-W24');
     expect(week25.textContent).toBe('W25');
     expect(week24.textContent).toBe('W24');
-    // Faint grey label inside the expanded month — NOT a collapsible button
+    // Faint grey label inside the expanded month, not a heading that folds
     expect(week25.className).toContain('px-jn-week');
-    expect(week25.tagName).not.toBe('BUTTON');
+    expect(week25.tagName).toBe('BUTTON'); // opens the week's note, and folds nothing
     expect(week25.getAttribute('aria-expanded')).toBeNull();
 
     // Under ISO, Sun 2026-06-14 follows the W24 label (after 06-15 under W25)

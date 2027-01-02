@@ -7,7 +7,8 @@ import { Platform } from 'react-native';
 import * as Sharing from 'expo-sharing';
 
 import type { DayLogEntries, ExportManifest } from '@prisms/core';
-import { buildJournalArchive, exportFilename, journalArchiveFilename, serializeExport } from '@prisms/ui';
+import { buildJournalArchive, exportFilename, journalArchiveFilename, serializeExport, type PeriodNoteExportEntry } from '@prisms/ui';
+import { readWeekFormatPref } from '@prisms/ui/model/week-format';
 
 import { fetchWithin } from '../session/server';
 import { clearShared, sharedFile } from '../session/shared-files';
@@ -63,7 +64,7 @@ interface JournalRow {
 }
 
 export async function shareJournal(origin: string, timezone: string): Promise<void> {
-  const { entries } = await ask<{ entries: JournalRow[] }>(`${origin}/sync/journal/export`);
-  if (entries.length === 0) throw new Error('There are no notes yet.');
-  await share(journalArchiveFilename(new Date().toISOString()), buildJournalArchive(entries, { timezone }), 'application/zip');
+  const { entries, periods = [] } = await ask<{ entries: JournalRow[]; periods?: PeriodNoteExportEntry[] }>(`${origin}/sync/journal/export`);
+  if (entries.length === 0 && periods.length === 0) throw new Error('There are no notes yet.');
+  await share(journalArchiveFilename(new Date().toISOString()), buildJournalArchive(entries, { timezone, periods, weekFormat: readWeekFormatPref() }), 'application/zip');
 }

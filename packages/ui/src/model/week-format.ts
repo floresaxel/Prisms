@@ -82,5 +82,6 @@ export function formatWeekRange(from: string, to: string, format: WeekFormat = D
 
 const store = createLocalPref(WEEK_FORMAT_KEY, DEFAULT_WEEK_FORMAT, isWeekFormat);
 
+export const readWeekFormatPref = store.read;
 export const setWeekFormatPref = store.set;
 export const useWeekFormatPref = store.use;

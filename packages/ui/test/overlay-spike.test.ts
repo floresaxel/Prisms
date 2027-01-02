@@ -161,7 +161,9 @@ describe('schema: overlay tables are local-only and out of appSchema (R15)', () 
     expect(names(appSchema)).toContain('timezone_changes');
     // saved Agenda plans (0033)
     expect(names(appSchema)).toContain('agenda_plans');
-    expect(appSchema.tables).toHaveLength(27);
+    // the Journal's week, month and quarter notes (0043)
+    expect(names(appSchema)).toContain('period_notes');
+    expect(appSchema.tables).toHaveLength(28);
   });
 
   it('clientSchema includes the overlay tables and marks ONLY those local-only', () => {

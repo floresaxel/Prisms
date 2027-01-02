@@ -6,9 +6,10 @@
  * order after the imported state (monotonicity, R20).
  */
 import type { DayLogEntries, ExportManifest, ImportReport } from '@prisms/core';
-import { buildJournalArchive, journalArchiveFilename, parseImportFile, persistImportedHlc, serializeExport, exportFilename } from '@prisms/ui';
+import { buildJournalArchive, journalArchiveFilename, parseImportFile, persistImportedHlc, serializeExport, exportFilename, type PeriodNoteExportEntry } from '@prisms/ui';
 
 import { config } from './config';
+import { readWeekFormatPref } from './week-format';
 
 const api = config.apiBaseUrl;
 
@@ -96,10 +97,10 @@ export interface JournalExportRow {
  * replica — because under lazy month sync a device may hold only viewed months, so
  * a local "export all" would silently truncate.
  */
-export async function fetchJournalExport(): Promise<JournalExportRow[]> {
+export async function fetchJournalExport(): Promise<{ entries: JournalExportRow[]; periods?: PeriodNoteExportEntry[] }> {
   const res = await fetch(`${api}/sync/journal/export`, { credentials: 'include' });
   if (!res.ok) throw new Error(`journal export failed (${res.status})`);
-  return ((await res.json()) as { entries: JournalExportRow[] }).entries;
+  return (await res.json()) as { entries: JournalExportRow[]; periods?: PeriodNoteExportEntry[] };
 }
 
 /**
@@ -108,10 +109,10 @@ export async function fetchJournalExport(): Promise<JournalExportRow[]> {
  * from the server, so months this device never viewed are still included.
  */
 export async function downloadJournalArchive(timezone?: string): Promise<string> {
-  const entries = await fetchJournalExport();
+  const { entries, periods } = await fetchJournalExport();
   const name = journalArchiveFilename(new Date().toISOString());
   // Copy into a fresh Uint8Array (plain ArrayBuffer) so it satisfies BlobPart (TS 5.7 variance).
-  const blob = new Blob([new Uint8Array(buildJournalArchive(entries, { timezone }))], { type: 'application/zip' });
+  const blob = new Blob([new Uint8Array(buildJournalArchive(entries, { timezone, periods, weekFormat: readWeekFormatPref() }))], { type: 'application/zip' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -31,7 +31,7 @@ const adminUrl = process.env.PRISMS_DB_TEST_URL;
 const ROLES = [
   'vision', 'roadmap', 'project', 'project2', 'task', 'task2', 'task3', 'doneTask', 'goneTask', 'activity', 'edge',
   'block', 'taskBlock', 'suggested', 'suggested2', 'entry', 'openEntry', 'break', 'zone', 'habit', 'completion',
-  'sprint', 'membership', 'board', 'criterion', 'score', 'tag', 'placement', 'answer', 'journal', 'step', 'plan',
+  'sprint', 'membership', 'board', 'criterion', 'score', 'tag', 'placement', 'answer', 'journal', 'periodNote', 'step', 'plan',
   'rule', 'blocker', 'group', 'review',
 ] as const;
 type Ids = Record<(typeof ROLES)[number], string>;
@@ -102,6 +102,9 @@ const EXAMPLES: Record<CommandName, (i: Ids, fresh: string) => Payload> = {
   'journal.set_locked': (i) => ({ id: i.journal, locked: true }),
   'journal.set_title': (i) => ({ id: i.journal, title: 'x' }),
   'journal.set_tags': (i) => ({ id: i.journal, tags: ['x'] }),
+  'period_note.write': (_i, id) => ({ id, period: 'month', starts_on: '2026-07-01', content: 'x' }),
+  'period_note.update': (i) => ({ id: i.periodNote, title: 'x', tags: ['x'], locked: true }),
+  'period_note.delete': (i) => ({ id: i.periodNote }),
   'step.add': (i, id) => ({ id, task_id: i.task, title: 'x', sort_order: 'a5' }),
   'step.rename': (i) => ({ id: i.step, title: 'x' }),
   'step.toggle': (i) => ({ id: i.step, done: true }),
@@ -222,6 +225,7 @@ describe.skipIf(!adminUrl)('no command reaches another account', () => {
       ['tag.place', { id: i.placement, block_id: i.taskBlock, tag_id: i.tag }],
       ['tag.answer', { id: i.answer, placement_id: i.placement, value: 'no', answered_at: T(18) }],
       ['journal.write', { id: i.journal, entry_date: '2026-06-10', content: 'private' }],
+      ['period_note.write', { id: i.periodNote, period: 'week', starts_on: '2026-06-08', content: 'private week' }],
       ['step.add', { id: i.step, task_id: i.task, title: 'S', sort_order: 'a1' }],
       ['plan.create', { id: i.plan, letter: 'B', name: 'Plan', dates: ['2026-06-10'], slots: [], sort_order: 'a1' }],
       ['rule.create', { id: i.rule, trigger: 'task_completed', conditions: ON_TITLE, actions: spawn(i.project) }],

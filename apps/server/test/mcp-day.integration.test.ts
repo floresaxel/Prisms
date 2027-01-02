@@ -307,6 +307,25 @@ describe.skipIf(!adminUrl)('MCP: the day', () => {
     expect(await a.refused('write_journal', { title: 'Nothing here' })).toContain('no note');
   });
 
+  it('the note of a week, a month or a quarter is another one than the day’s, with what was completed', async () => {
+    const first = await a.call('write_journal', { period: 'quarter', append: 'Aim high.', title: 'Goals', tags: ['plan'] });
+    expect(first).toMatchObject({ period: 'quarter', note: { text: 'Aim high.', title: 'Goals', tags: ['plan'] } });
+    expect((await a.call('write_journal', { period: 'quarter', append: 'And rest.' })).note.text).toBe('Aim high.\n\nAnd rest.');
+    const quarter = await a.call('get_journal', { period: 'quarter' });
+    expect(quarter).toMatchObject({ period: 'quarter', from: first.from, to: first.to, note: { title: 'Goals' } });
+    expect(quarter.completed).toContain('Chapter two');
+    expect(quarter.completed).not.toContain('Chapter one'); // planned and clocked, not finished
+    expect((await a.call('get_journal', { period: 'month' })).note).toBeUndefined();
+    expect((await a.call('get_journal', { day_log: false })).days).toEqual([]); // nothing was written on today
+
+    await a.call('write_journal', { period: 'quarter', locked: true });
+    expect(await a.refused('write_journal', { period: 'quarter', append: 'more' })).toContain('locked');
+    expect(await a.refused('delete_record', { kind: 'period_note', ids: [quarter.note.id] })).toContain('locked');
+    await a.call('write_journal', { period: 'quarter', locked: false });
+    await a.call('delete_record', { kind: 'period_note', ids: [quarter.note.id] });
+    expect((await a.call('get_journal', { period: 'quarter' })).note).toBeUndefined();
+  });
+
   it('event tags: put on, answered, cleared, taken off', async () => {
     const { scheduled } = await a.call('schedule_blocks', { blocks: [{ title: 'Call', starts: at(addDays(today, 5), '10:00'), minutes: 30 }] });
     const block = scheduled[0].id;

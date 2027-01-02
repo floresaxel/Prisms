@@ -54,7 +54,7 @@ Dependencies link two tasks or two projects. FS: starts after the other finishes
 ## Beside the plan
 
 - **Habits** belong to a vision. A plain habit is checked off, a **time goal** is met by clocked time, a **skill** adds up practice toward levels. It counts from its first day: the day it is made, or an earlier one it is given.
-- **Journal**: one Markdown note per day, with a log of the day kept by Prisms. A locked note is left as it is.
+- **Journal**: one Markdown note per day, with a log of the day kept by Prisms. A week, a month and a quarter each have one too, with what was completed in it. A locked note is left as it is.
 - **Decisions board**: scores open projects on weighted criteria and shows when each would end at so many hours a week.
 - **Automations** add tasks when one is created or finished. **Blocker rules** hold tasks back while something is so.
 - **Set aside** takes a project's tasks off the lists for a while. **Archived** work is out of every list until it is restored.

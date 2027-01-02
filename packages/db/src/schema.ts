@@ -47,6 +47,7 @@ import type {
   JsonObject,
   JsonValue,
   NodeType,
+  NotePeriod,
   PlanSlot,
   ReviewItemType,
   ReviewSeverity,
@@ -738,6 +739,34 @@ export const journal_entries = pgTable(
 );
 
 /**
+ * The note of a week, a month or a quarter (migration 0043): one live note per
+ * `(user_id, period, starts_on)`. Synced always-on (the `active` tier), unlike the
+ * notes of days: there are some 70 of them in a year at most.
+ */
+export const period_notes = pgTable(
+  'period_notes',
+  {
+    ...baseColumns,
+    period: text('period').$type<NotePeriod>().notNull(),
+    // the period's start: a week's Monday, the 1st of a month or of a quarter
+    starts_on: date('starts_on', { mode: 'string' }).notNull(),
+    content: text('content').notNull().default(''),
+    locked: boolean('locked').notNull().default(false),
+    title: text('title').notNull().default(''),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+  },
+  (t) => [
+    check(
+      'period_notes_starts_on_check',
+      sql`CASE ${t.period} WHEN 'week' THEN EXTRACT(ISODOW FROM ${t.starts_on}) = 1 WHEN 'month' THEN EXTRACT(DAY FROM ${t.starts_on}) = 1 WHEN 'quarter' THEN EXTRACT(DAY FROM ${t.starts_on}) = 1 AND EXTRACT(MONTH FROM ${t.starts_on}) IN (1, 4, 7, 10) ELSE false END`,
+    ),
+    uniqueIndex('period_notes_user_period_uq')
+      .on(t.user_id, t.period, t.starts_on)
+      .where(sql`${t.deleted_at} IS NULL`),
+  ],
+);
+
+/**
  * A checklist step under a task (§6.0, W3/D4). Separate synced table — NOT a
  * node type — so steps never enter the worklist/scheduler/StatusIndex/burndown.
  * `task_id`'s parent must be node_type='task' (dispatcher-enforced); `sort_order`
@@ -987,6 +1016,7 @@ export const tables = {
   schedule_suggestion_batches,
   sync_review_items,
   journal_entries,
+  period_notes,
   task_steps,
   breaks,
   timezone_changes,

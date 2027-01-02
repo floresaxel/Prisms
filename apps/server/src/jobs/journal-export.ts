@@ -21,8 +21,9 @@ import {
   DEFAULT_JOURNAL_DAY_LOG,
   DEFAULT_TIMEZONE,
   type DayLogEntries,
+  type NotePeriod,
 } from '@prisms/core';
-import { breaks, journal_entries, nodes, schedule_blocks, time_entries, timezone_changes, user_settings } from '@prisms/db';
+import { breaks, journal_entries, nodes, period_notes, schedule_blocks, time_entries, timezone_changes, user_settings } from '@prisms/db';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
@@ -33,6 +34,25 @@ export interface JournalExportEntry {
   updated_at?: string;
   /** Annex L. Absent when the flag is off or the day has nothing to log. */
   day_log?: DayLogEntries;
+}
+
+export interface PeriodNoteExport {
+  period: NotePeriod;
+  starts_on: string;
+  content: string;
+  updated_at: string;
+}
+
+/**
+ * The live week, month and quarter notes, oldest first. What was completed in each is
+ * not sent: the client reads it from the day logs above, as the Journal screen does.
+ */
+export async function runPeriodNotesExport(db: PostgresJsDatabase, userId: string): Promise<PeriodNoteExport[]> {
+  return db
+    .select({ period: period_notes.period, starts_on: period_notes.starts_on, content: period_notes.content, updated_at: period_notes.updated_at })
+    .from(period_notes)
+    .where(and(eq(period_notes.user_id, userId), isNull(period_notes.deleted_at)))
+    .orderBy(asc(period_notes.starts_on), asc(period_notes.period));
 }
 
 export async function runJournalExport(db: PostgresJsDatabase, userId: string): Promise<JournalExportEntry[]> {

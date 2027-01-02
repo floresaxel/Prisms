@@ -44,6 +44,7 @@ import {
   type DecisionPlan,
   type IsoDate,
   type Node,
+  type NotePeriod,
   type PlanSlot,
   type ReservedHours,
 } from '@prisms/core';
@@ -1077,6 +1078,19 @@ export function createCommands(store: OverlayStore, ctx: CommandContext, deps: E
      */
     async setJournalTags(id: string, tags: readonly string[]): Promise<void> {
       await run('journal.set_tags', { id, tags: normalizeJournalTags(tags) });
+    },
+
+    // --- period notes (a week, a month or a quarter, 0043) --------------------
+    /** Upsert a period's note: `writeJournal`, keyed by the period and its start. */
+    async writePeriodNote(input: { existingId?: string; period: NotePeriod; startsOn: string; content: string }): Promise<void> {
+      await run('period_note.write', { id: input.existingId ?? newId(), period: input.period, starts_on: input.startsOn, content: input.content });
+    },
+    /** Its title, tags or lock. Requires the row to exist, as a day's note does. */
+    async updatePeriodNote(id: string, patch: { title?: string; tags?: readonly string[]; locked?: boolean }): Promise<void> {
+      await run('period_note.update', { id, ...patch, ...(patch.tags && { tags: normalizeJournalTags(patch.tags) }) });
+    },
+    async deletePeriodNote(id: string): Promise<void> {
+      await run('period_note.delete', { id });
     },
 
     // --- task steps (checklist on a task, W3/D4) ----------------------------

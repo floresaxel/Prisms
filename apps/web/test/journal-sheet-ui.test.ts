@@ -61,6 +61,7 @@ vi.mock('@prisms/ui', async (importOriginal) => {
     },
     useDayLog: () => state.log,
     useDayLogsByDate: () => state.logs,
+    usePeriodNotes: () => ({ notes: [], isLoading: false, isSettled: true }),
     useFactContext: () => ({ today: () => TODAY, timezone: 'UTC' }),
     useUserSettings: () => ({ hasRow: true, dayResetHour: 0, timezone: 'UTC', weatherLocation: null, journalDayLog: true }),
   };

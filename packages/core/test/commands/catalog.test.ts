@@ -34,8 +34,13 @@ import { buildTreeIndex } from '../../src/graph/tree';
 import { idOf, makeEdge, makeEntry, makeNode } from '../helpers/fixtures';
 
 describe('catalog completeness + strictness (DoD schema test)', () => {
-  it('registers all 50 §8.1 verbs (incl. layout.renormalize_order) + 7 tag + 2 review + 6 journal + 5 step verbs + timer.adjust + node.restore + break.log + timezone.change + habit.uncheck + 3 plan verbs + board.update + criterion.rename/delete and resolves names', () => {
-    expect(COMMAND_NAMES.length).toBe(84);
+  it('registers all 50 §8.1 verbs (incl. layout.renormalize_order) + 7 tag + 2 review + 6 journal + 5 step verbs + timer.adjust + node.restore + break.log + timezone.change + habit.uncheck + 3 plan verbs + 3 period note verbs + board.update + criterion.rename/delete and resolves names', () => {
+    expect(COMMAND_NAMES.length).toBe(87);
+    const week = { id: idOf(1), period: 'week', starts_on: '2026-12-28', content: 'x' };
+    expect(COMMAND_SCHEMAS['period_note.write'].safeParse(week).success).toBe(true);
+    expect(COMMAND_SCHEMAS['period_note.write'].safeParse({ ...week, starts_on: '2026-12-29' }).success).toBe(false); // a Tuesday starts no week
+    expect(COMMAND_SCHEMAS['period_note.write'].safeParse({ ...week, period: 'quarter', starts_on: '2026-12-01' }).success).toBe(false);
+    expect(COMMAND_SCHEMAS['period_note.update'].safeParse({ id: idOf(1) }).success).toBe(false); // nothing to change
     expect(COMMAND_SCHEMAS['board.update'].safeParse({ id: idOf(1) }).success).toBe(false); // nothing to change
     expect(COMMAND_SCHEMAS['board.update'].safeParse({ id: idOf(1), plan: { hours: 12, by: 'date' } }).success).toBe(true);
     expect(COMMAND_SCHEMAS['board.update'].safeParse({ id: idOf(1), plan: { hours: 0 } }).success).toBe(false);

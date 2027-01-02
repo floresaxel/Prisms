@@ -93,6 +93,7 @@ import {
   habits,
   journal_entries,
   nodes,
+  period_notes,
   schedule_blocks,
   sprint_memberships,
   sprints,
@@ -298,6 +299,7 @@ export function createDispatcher(
   const loadNodeRow = (tx: Tx, id: string) => one(tx.select().from(nodes).where(eq(nodes.id, id)).limit(1));
   const loadStepRow = (tx: Tx, id: string) => one(tx.select().from(task_steps).where(eq(task_steps.id, id)).limit(1));
   const loadPlanRow = (tx: Tx, id: string) => one(tx.select().from(agenda_plans).where(eq(agenda_plans.id, id)).limit(1));
+  const loadPeriodNote = (tx: Tx, id: string) => one(tx.select().from(period_notes).where(eq(period_notes.id, id)).limit(1));
   const loadDecisionScoreByPair = (tx: Tx, criterionId: string, projectId: string) =>
     one(
       tx
@@ -1796,6 +1798,74 @@ export function createDispatcher(
         if (own) return own;
         await tx.update(journal_entries).set({ deleted_at: now, ...sys }).where(eq(journal_entries.id, p.id));
         rec('journal_entries', p.id, 'delete');
+        return applied();
+      }
+
+      // --- period notes (the note of a week, a month or a quarter, 0043) -----
+      case 'period_note.write': {
+        // An upsert keyed by the period, as `journal.write` is by the day. See there for
+        // the insert race, and for two devices that each began the same new note.
+        const p = payload as Payload<'period_note.write'>;
+        const byId = await loadPeriodNote(tx, p.id);
+        const own = byId ? ownershipReject('period note', p.id, byId, userId) : null;
+        if (own) return own;
+        if (byId && (byId.period !== p.period || byId.starts_on !== p.starts_on)) return reject('E_DUPLICATE', 'period_note.write id already belongs to a different period');
+        const liveNote = () =>
+          one(
+            tx
+              .select()
+              .from(period_notes)
+              .where(and(eq(period_notes.user_id, userId), eq(period_notes.period, p.period), eq(period_notes.starts_on, p.starts_on), isNull(period_notes.deleted_at)))
+              .limit(1),
+          );
+        let live = byId ?? (await liveNote());
+        if (!live) {
+          const inserted = await tx
+            .insert(period_notes)
+            .values({ id: p.id, user_id: userId, period: p.period, starts_on: p.starts_on, content: p.content, ...born })
+            .onConflictDoNothing({ target: [period_notes.user_id, period_notes.period, period_notes.starts_on], where: isNull(period_notes.deleted_at) })
+            .returning({ id: period_notes.id });
+          if (inserted.length > 0) {
+            await lwwFields(tx, hlc, userId, 'period_notes', p.id, { content: p.content });
+            rec('period_notes', p.id, 'insert');
+            return applied();
+          }
+          live = await liveNote();
+          if (!live) return applied();
+        }
+        const other = live.id !== p.id; // another device's row for the same period
+        const [written] = other
+          ? await tx
+              .select({ hlc: command_field_versions.hlc })
+              .from(command_field_versions)
+              .where(and(eq(command_field_versions.table_name, 'period_notes'), eq(command_field_versions.row_id, live.id), eq(command_field_versions.field, 'content')))
+              .limit(1)
+          : [];
+        const win = await lwwFields(tx, hlc, userId, 'period_notes', live.id, { content: p.content });
+        if (Object.keys(win).length > 0) {
+          await tx.update(period_notes).set({ ...win, ...sys }).where(eq(period_notes.id, live.id));
+          // what this write replaced was typed elsewhere: kept in the review inbox
+          if (other && live.content !== p.content) await maybeHlcConflict(tx, userId, 'period_notes', live.id, 'content', live.content, hlc, written?.hlc ?? live.hlc);
+        }
+        // recorded even when it lost, so the client learns which row holds the note
+        rec('period_notes', live.id, 'update', Object.keys(win));
+        return applied();
+      }
+      case 'period_note.update': {
+        const { id, ...patch } = payload as Payload<'period_note.update'>;
+        const own = ownershipReject('period note', id, await loadPeriodNote(tx, id), userId);
+        if (own) return own;
+        const win = await lwwFields(tx, hlc, userId, 'period_notes', id, { ...patch, ...(patch.tags && { tags: normalizeJournalTags(patch.tags) }) });
+        if (Object.keys(win).length > 0) await tx.update(period_notes).set({ ...win, ...sys }).where(eq(period_notes.id, id));
+        rec('period_notes', id, 'update', Object.keys(win));
+        return applied();
+      }
+      case 'period_note.delete': {
+        const p = payload as Payload<'period_note.delete'>;
+        const own = ownershipReject('period note', p.id, await loadPeriodNote(tx, p.id), userId);
+        if (own) return own;
+        await tx.update(period_notes).set({ deleted_at: now, ...sys }).where(eq(period_notes.id, p.id));
+        rec('period_notes', p.id, 'delete');
         return applied();
       }
 

@@ -389,6 +389,19 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
     case 'journal.delete':
       return [del('journal_entries', id)];
 
+    // --- period notes (0043): like a day's note, keyed by the period ---------
+    case 'period_note.write':
+      return [ins('period_notes', p['id'], { period: p['period'], starts_on: p['starts_on'], content: p['content'] ?? '' })];
+    case 'period_note.update': {
+      const f: Record<string, unknown> = {};
+      if ('title' in p) f['title'] = p['title'];
+      if ('locked' in p) f['locked'] = b(p['locked']);
+      if ('tags' in p) f['tags'] = j(normalizeJournalTags(p['tags']));
+      return Object.keys(f).length > 0 ? [upd('period_notes', id, f)] : [];
+    }
+    case 'period_note.delete':
+      return [del('period_notes', id)];
+
     // --- task steps (checklist on a task, W3/D4) ---------------------------
     case 'step.add':
       return [ins('task_steps', p['id'], { task_id: p['task_id'], title: p['title'], done: 0, sort_order: p['sort_order'] })];

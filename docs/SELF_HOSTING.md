@@ -211,6 +211,13 @@ day) live in a new `agenda_plans` table, synced always-on through the `active` t
 publication** — `ALTER PUBLICATION powersync ADD TABLE agenda_plans` — so after this upgrade lands,
 **restart PowerSync**, or a plan saved on one device never reaches the others.
 
+**Week, month and quarter notes (migration 0043).** The Journal's notes about longer stretches
+live in a new `period_notes` table, synced always-on through the `active` tier, tombstones in
+`history`. Its migration (`packages/db/migrations/0043_period_notes.sql`) **also changes the
+publication** — `ALTER PUBLICATION powersync ADD TABLE period_notes` — so after this upgrade lands,
+**restart PowerSync**, or a note written on one device never reaches the others. The list of what
+was completed under each note is worked out from the tasks and stored nowhere.
+
 **Decisions (migration 0034).** Adds `decision_boards.plan jsonb NOT NULL DEFAULT '{}'` (hours a
 week, the order in use) and `decision_criteria.source text` (what Prisms scores a criterion from;
 NULL = by hand, as every criterion made before is). Two new columns on already-published tables

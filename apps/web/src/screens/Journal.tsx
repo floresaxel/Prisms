@@ -16,13 +16,18 @@
  * days whose generated day log touches that project or vision (clocked time, scheduled
  * or completed work), and narrows the open day's log too.
  *
- * ← and → step a day while no field has the focus. The .zip archive download lives only
+ * Beside the notes of days there is one for each week, month and quarter, with what was
+ * completed in it (PeriodJournalPanel). Day / Week / Month / Quarter over the open note
+ * goes between them, around the same day; the calendar's week numbers, month name and
+ * quarter open them too. The ones written are in the list, each where its dates are.
+ *
+ * ← and → step a day (or a week, a month, a quarter) while no field has the focus. The .zip archive download lives only
  * in Settings › Data & portability (server-sourced: every month, even ones never synced
  * to this device).
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { addDays, ancestorsOf, asEpochMillis, dayLogRefs, filterDayLog, initialSortOrder, MAX_TITLE_LENGTH, sortOrderBetween, type DayLogRef, type Instant, type JournalEntry } from '@prisms/core';
+import { addDays, ancestorsOf, asEpochMillis, dayLogRefs, filterDayLog, initialSortOrder, MAX_TITLE_LENGTH, periodSpan, notePeriodStart, sortOrderBetween, stepPeriod, type DayLogRef, type Instant, type JournalEntry, type PeriodNote } from '@prisms/core';
 import {
   Ic,
   isJournalContentEmpty,
@@ -32,18 +37,21 @@ import {
   useFactContext,
   useJournalMonths,
   useNodeTree,
+  usePeriodNotes,
   type CommandContext,
 } from '@prisms/ui';
+import { periodName, weekFirstDay } from '@prisms/ui/model/journal-periods';
 import { PageActions, PageHead } from '../components/PageHead';
 
 import { prefersReducedMotion } from '../agenda-motion';
 import { AnchorPop } from '../components/AnchorPop';
-import { DayJournalPanel, type JournalSheet } from '../components/DayJournal';
+import { DayJournalPanel, type JournalSheet, type NoteScale } from '../components/DayJournal';
 import { Fading } from '../components/Fading';
 import { GlassToast, type GlassToastAction } from '../components/GlassToast';
 import { JournalFilterMenu } from '../components/JournalFilterMenu';
 import { JournalMonth } from '../components/JournalMonth';
 import { NoteSwap } from '../components/NoteSwap';
+import { PeriodJournalPanel } from '../components/PeriodJournal';
 import { useTabSwap } from '../components/tabSwap';
 import { useScrollFade } from '../components/useScrollFade';
 import { dayLabel, monthLabel, stepMonth } from '../journal-dates';
@@ -90,9 +98,10 @@ function monthsBack(fromMonth: string, count: number): string[] {
 }
 
 /** A stored row counts as a note on its own when it has text or a title. */
-const isNoteRow = (e: JournalEntry): boolean => !isJournalContentEmpty(e.content) || e.title.trim() !== '';
+const isNoteRow = (e: JournalEntry | PeriodNote): boolean => !isJournalContentEmpty(e.content) || e.title.trim() !== '';
 
 type View = 'date' | 'tag';
+const NO_DAYS: never[] = [];
 const UNTAGGED = '\u0000untagged';
 
 /**
@@ -102,28 +111,30 @@ const UNTAGGED = '\u0000untagged';
  */
 interface JournalItem {
   date: string;
-  entry: JournalEntry | null;
+  entry: JournalEntry | PeriodNote | null;
 }
 
 /** The note's own title; '' = untitled, and the row then shows its date alone. */
-const titleOf = (entry: JournalEntry | null): string => entry?.title.trim() ?? '';
+const titleOf = (entry: JournalEntry | PeriodNote | null): string => entry?.title.trim() ?? '';
 
-/** A day's row in either list: date, title, and the note's tags as quiet chips. */
-function DayRow({ item, selected, withMonth = false, onSelect }: { item: JournalItem; selected: boolean; withMonth?: boolean; onSelect: () => void }) {
-  const { date, entry } = item;
+/** Names the open note, and the row that opens it: a day's date, or 'week:2026-12-28'. */
+const noteKey = (scale: NoteScale, date: string): string => (scale === 'day' ? date : `${scale}:${date}`);
+
+/** A note's row in either list: what it is about, its title, and its tags as quiet chips. */
+function NoteRow({ id, label, entry, selected, onSelect }: { id: string; label: string; entry: JournalEntry | PeriodNote | null; selected: boolean; onSelect: () => void }) {
   const tags = entry?.tags ?? [];
   const title = titleOf(entry);
   return (
     <button
       className={`px-jn-d${selected ? ' px-jn-d--sel' : ''}`}
-      data-testid={`journal-day-${date}`}
+      data-testid={`journal-day-${id}`}
       aria-current={selected}
       onClick={onSelect}
     >
-      <span className="px-jn-d-date">{dayLabel(date, withMonth)}</span>
+      <span className="px-jn-d-date">{label}</span>
       {title && <span className="px-jn-d-title">{title}</span>}
       {tags.length > 0 && (
-        <span className="px-jn-d-tags" data-testid={`journal-day-tags-${date}`}>
+        <span className="px-jn-d-tags" data-testid={`journal-day-tags-${id}`}>
           {tags.map((t) => (
             <span key={t}>#{t}</span>
           ))}
@@ -183,25 +194,49 @@ function MonthSection({
   month,
   isOpen,
   days,
+  weekNotes,
+  note,
   pinned,
-  selectedDay,
+  openKey,
   filterOn,
   weekFormat,
   onToggle,
-  onSelectDay,
+  onOpen,
 }: {
   month: string;
   isOpen: boolean;
   days: JournalItem[];
+  /** The notes of weeks, by their start. */
+  weekNotes: ReadonlyMap<string, PeriodNote>;
+  /** The month's own note, when it has one. */
+  note: PeriodNote | undefined;
   /** Today, which has its own row at the top of the list: counted here, not listed twice. */
   pinned: string;
-  selectedDay: string;
+  /** The open note (`noteKey`). */
+  openKey: string;
   filterOn: boolean;
   weekFormat: WeekFormat;
   onToggle: () => void;
-  onSelectDay: (date: string) => void;
+  onOpen: (scale: NoteScale, date: string) => void;
 }) {
-  const rows = useMemo(() => days.filter((d) => d.date !== pinned), [days, pinned]);
+  // the month's weeks, newest first, each with its days. One with a note is there with no
+  // day of its own too, and one that runs over two months is in both, as on the calendar.
+  const weeks = useMemo(() => {
+    const byStart = new Map<string, JournalItem[]>();
+    const firstDay = weekFirstDay(weekFormat);
+    for (const d of days) {
+      if (d.date === pinned) continue;
+      const start = notePeriodStart('week', d.date, firstDay);
+      const list = byStart.get(start);
+      if (list) list.push(d);
+      else byStart.set(start, [d]);
+    }
+    for (const start of weekNotes.keys()) {
+      const { from, to } = periodSpan('week', start, firstDay);
+      if ((from.slice(0, 7) === month || to.slice(0, 7) === month) && !byStart.has(start)) byStart.set(start, []);
+    }
+    return [...byStart].sort(([a], [b]) => (a < b ? 1 : -1));
+  }, [days, pinned, weekNotes, month, weekFormat]);
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const daysRef = useRef<HTMLDivElement | null>(null);
   const animRef = useRef<Animation | null>(null);
@@ -322,7 +357,7 @@ function MonthSection({
     };
     a.onfinish = done;
     a.oncancel = done;
-  }, [isOpen, days, filterOn, weekFormat]);
+  }, [isOpen, days, weeks, note, filterOn, weekFormat]);
 
   useEffect(() => () => {
     animRef.current?.cancel();
@@ -345,21 +380,32 @@ function MonthSection({
       </button>
       {isOpen && (
         <div ref={daysRef} className="px-jn-days">
-          {days.length === 0 && (
+          {days.length === 0 && weeks.length === 0 && !note && (
             <p className="px-muted px-jn-empty">{filterOn ? 'No notes match these filters.' : 'No notes this month.'}</p>
           )}
-          {rows.map((e, i) => {
-            const cur = weekNumberOf(e.date, weekFormat);
-            const prev = i > 0 ? weekNumberOf(rows[i - 1]!.date, weekFormat) : null;
-            const showWeek = cur.week > 0 && (!prev || prev.year !== cur.year || prev.week !== cur.week);
+          {note && (
+            <NoteRow id={noteKey('month', note.starts_on)} label="Month note" entry={note} selected={openKey === noteKey('month', note.starts_on)} onSelect={() => onOpen('month', note.starts_on)} />
+          )}
+          {weeks.map(([start, list]) => {
+            const { year, week } = weekNumberOf(start, weekFormat);
+            const title = titleOf(weekNotes.get(start) ?? null);
+            const open = openKey === noteKey('week', start);
             return (
-              <Fragment key={e.date}>
-                {showWeek && (
-                  <div className="px-jn-week" data-testid={`journal-week-${month}-${cur.year}-W${cur.week}`}>
-                    {formatWeekNumber(e.date, weekFormat)}
-                  </div>
-                )}
-                <DayRow item={e} selected={selectedDay === e.date} onSelect={() => onSelectDay(e.date)} />
+              <Fragment key={start}>
+                <button
+                  type="button"
+                  className={`px-jn-week${open ? ' px-jn-week--sel' : ''}${weekNotes.has(start) ? ' px-jn-week--has' : ''}`}
+                  data-testid={`journal-week-${month}-${year}-W${week}`}
+                  aria-current={open}
+                  title={`Open the note of week ${week}`}
+                  onClick={() => onOpen('week', start)}
+                >
+                  <span>{formatWeekNumber(start, weekFormat)}</span>
+                  {title && <span className="px-jn-week-title">{title}</span>}
+                </button>
+                {list.map((e) => (
+                  <NoteRow key={e.date} id={e.date} label={dayLabel(e.date)} entry={e.entry} selected={openKey === e.date} onSelect={() => onOpen('day', e.date)} />
+                ))}
               </Fragment>
             );
           })}
@@ -390,6 +436,8 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const monthList = useMemo(() => monthsBack(curMonth, MONTHS_SHOWN), [curMonth]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([curMonth]));
   const [selectedDay, setSelectedDay] = useState<string>(today);
+  /** What the open note is about: the selected day, or the week, month or quarter it is in. */
+  const [scale, setScale] = useState<NoteScale>('day');
   /** The month the calendar shows: it follows the open day, and its arrows move it alone. */
   const [calMonth, setCalMonth] = useState(curMonth);
   const [view, setViewState] = useState<View>('date');
@@ -403,6 +451,10 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const findRef = useRef<HTMLButtonElement>(null);
   const [finding, setFinding] = useState(false);
   const weekFormat = useWeekFormatPref();
+  const firstDay = weekFirstDay(weekFormat);
+  /** Where the open note is stored: its day, or the start of its week, month or quarter. */
+  const openDate = scale === 'day' ? selectedDay : notePeriodStart(scale, selectedDay, firstDay);
+  const openKey = noteKey(scale, openDate);
 
   // By date holds only the expanded months (lazy); by tag needs them all. The
   // current month is always held, so the Today row can show today's note even
@@ -450,13 +502,18 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     return [...byDate.values()];
   }, [entries, dayLogs, heldMonths]);
 
+  // The week, month and quarter notes that exist, as far back as the list goes.
+  const { notes: periodRows } = usePeriodNotes();
+  const oldest = `${monthList.at(-1)!}-01`;
+  const periodNotes = useMemo(() => periodRows.filter((p) => isNoteRow(p) && periodSpan(p.period, p.starts_on, firstDay).to >= oldest), [periodRows, firstDay, oldest]);
+
   // Tags available to pick = tags on the notes currently held, with counts.
   const tagCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const n of notes) for (const t of n.entry?.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+    for (const tags of [...notes.map((n) => n.entry?.tags ?? []), ...periodNotes.map((p) => p.tags)]) for (const t of tags) counts.set(t, (counts.get(t) ?? 0) + 1);
     if (filter.tag && !counts.has(filter.tag)) counts.set(filter.tag, 0);
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [notes, filter.tag]);
+  }, [notes, periodNotes, filter.tag]);
 
   const visible = useMemo(
     () =>
@@ -467,6 +524,24 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
       }),
     [notes, filter.tag, dayFilterOn, dayLogs, project_id, vision_id],
   );
+
+  // A longer note fits a project or vision when one of its days does.
+  const visiblePeriods = useMemo(
+    () =>
+      periodNotes.filter((p) => {
+        if (filter.tag !== null && !p.tags.includes(filter.tag)) return false;
+        if (!dayFilterOn) return true;
+        const { from, to } = periodSpan(p.period, p.starts_on, firstDay);
+        for (const [date, log] of dayLogs) if (date >= from && date <= to && filterDayLog(log, { project_id, vision_id }) !== null) return true;
+        return false;
+      }),
+    [periodNotes, filter.tag, dayFilterOn, dayLogs, project_id, vision_id, firstDay],
+  );
+  const periodsBy = useMemo(() => {
+    const by = { week: new Map<string, PeriodNote>(), month: new Map<string, PeriodNote>(), quarter: new Map<string, PeriodNote>() };
+    for (const p of visiblePeriods) by[p.period].set(p.starts_on, p);
+    return by;
+  }, [visiblePeriods]);
 
   const daysByMonth = useMemo(() => {
     const m = new Map<string, JournalItem[]>();
@@ -483,8 +558,12 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   // By tag: one group per tag, A–Z, then the untagged. A note with two tags is
   // listed under both — that is what "sort by the tag it has" means for a set.
   const tagGroups = useMemo(() => {
-    const groups = new Map<string, JournalItem[]>();
-    for (const n of visible) {
+    const groups = new Map<string, (JournalItem & { scale: NoteScale })[]>();
+    const items = [
+      ...visiblePeriods.map((p) => ({ scale: p.period, date: p.starts_on as string, entry: p })),
+      ...visible.map((n) => ({ ...n, scale: 'day' as const })),
+    ];
+    for (const n of items) {
       const tags = n.entry?.tags ?? [];
       for (const t of tags.length > 0 ? tags : [UNTAGGED]) {
         if (filter.tag !== null && t !== filter.tag) continue; // filtered to one tag: just its group
@@ -493,9 +572,9 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
         list.push(n);
       }
     }
-    for (const list of groups.values()) list.sort((a, b) => (a.date < b.date ? 1 : -1));
+    for (const list of groups.values()) list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     return [...groups.entries()].sort(([a], [b]) => (a === UNTAGGED ? 1 : b === UNTAGGED ? -1 : a.localeCompare(b)));
-  }, [visible, filter.tag]);
+  }, [visible, visiblePeriods, filter.tag]);
 
   function toggle(month: string) {
     setExpanded((prev) => {
@@ -506,37 +585,49 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     });
   }
 
-  /** Open a day, from anywhere: the calendar turns to its month and the list opens it. */
-  const openDay = useCallback((date: string) => {
-    const month = date.slice(0, 7);
-    setSelectedDay(date);
-    setCalMonth(month);
-    setExpanded((prev) => (prev.has(month) ? prev : new Set(prev).add(month)));
-    setFinding(false);
-  }, []);
+  /**
+   * Open a note, from anywhere: a day's, or the one of the week, month or quarter `date`
+   * is in. The calendar turns to it and the list opens its month. A longer note keeps a
+   * day to go back to: the one that was open if it is among its days, else today.
+   */
+  const open = useCallback(
+    (next: NoteScale, date: string) => {
+      const { from, to } = next === 'day' ? { from: date, to: date } : periodSpan(next, notePeriodStart(next, date, firstDay), firstDay);
+      const day = [selectedDay, today].find((d) => d >= from && d <= to) ?? (next === 'week' ? from : date);
+      const month = day.slice(0, 7);
+      setScale(next);
+      setSelectedDay(day);
+      // (a week over two months, or a quarter, may be open beside any of its months)
+      setCalMonth((m) => (m >= from.slice(0, 7) && m <= to.slice(0, 7) ? m : month));
+      if (next !== 'quarter') setExpanded((prev) => (prev.has(month) ? prev : new Set(prev).add(month)));
+      setFinding(false);
+    },
+    [selectedDay, today, firstDay],
+  );
 
-  // the open day's row stays in view when the day was picked somewhere else
+  // the open note's row stays in view when it was picked somewhere else
   const columnRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    columnRef.current?.querySelector('.px-jn-d--sel')?.scrollIntoView?.({ block: 'nearest' });
-  }, [selectedDay]);
+    columnRef.current?.querySelector('.px-jn-d--sel, .px-jn-week--sel')?.scrollIntoView?.({ block: 'nearest' });
+  }, [openKey]);
 
-  // each day starts at the top of its sheet
+  // each note starts at the top of its sheet
   const sheetHost = useRef<HTMLDivElement>(null);
   const sheetRef = useScrollFade<HTMLDivElement>(FADE_PX, sheetHost);
   useLayoutEffect(() => {
     if (sheetRef.current) sheetRef.current.scrollTop = 0;
-  }, [selectedDay, sheetRef]);
+  }, [openKey, sheetRef]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || keysTaken(e.target)) return;
       e.preventDefault();
-      openDay(addDays(selectedDay, e.key === 'ArrowLeft' ? -1 : 1));
+      const n = e.key === 'ArrowLeft' ? -1 : 1;
+      open(scale, scale === 'day' ? addDays(selectedDay, n) : stepPeriod(scale, openDate, n));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedDay, openDay]);
+  }, [scale, selectedDay, openDate, open]);
 
   // ── what just happened, with a way back where there is one ──
   const [toast, setToast] = useState<{ message: ReactNode; action?: GlassToastAction } | null>(null);
@@ -572,6 +663,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const filterOn = isJournalFilterActive(filter);
   const written = useMemo(() => new Set(entries.filter(isNoteRow).map((e) => e.entry_date as string)), [entries]);
   const fits = useMemo(() => (filterOn ? new Set(visible.map((v) => v.date)) : null), [filterOn, visible]);
+  const weekNotes = useMemo(() => new Set<string>(periodNotes.filter((p) => p.period === 'week').map((p) => p.starts_on)), [periodNotes]);
   const minutesOf = useCallback((d: string) => dayLogs.get(d)?.clocked_minutes ?? 0, [dayLogs]);
   const turnMonth = useCallback((n: 1 | -1) => setCalMonth((m) => stepMonth(m, n)), []);
   const visionHex = useVisionHex();
@@ -586,26 +678,29 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
   const sheet = useMemo<JournalSheet>(
     () => ({
       suggestions,
-      onDay: openDay,
+      onOpen: open,
+      onScale: (next) => open(next, selectedDay),
       onTag: (t) => patchRef.current({ tag: tagOn.current === t ? null : t }),
       onToast: showToast,
       onMakeTask: makeTask,
     }),
-    [suggestions, openDay, showToast, makeTask],
+    [suggestions, open, selectedDay, showToast, makeTask],
   );
 
   const column = (
     <div className="px-jn-col" ref={columnRef}>
       <JournalMonth
         month={calMonth}
+        scale={scale}
         selected={selectedDay}
         today={today}
         weekFormat={weekFormat}
         written={written}
         minutesOf={minutesOf}
         fits={fits}
+        weekNotes={weekNotes}
         onMonth={turnMonth}
-        onPick={openDay}
+        onPick={open}
       />
       <div className="px-jn-bar" data-testid="journal-bar" role="toolbar" aria-label="Journal view and filters">
         <div className="px-jn-seg" role="group" aria-label="Group notes by">
@@ -628,7 +723,7 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
           {/* First in the list in both views, and independent of the filters: it is a
               way BACK, not a note, so it stays even when today has nothing written and
               no note row exists. */}
-          <TodayRow date={today} entry={todayNote} active={dayLogs.has(today)} selected={selectedDay === today} onSelect={() => openDay(today)} />
+          <TodayRow date={today} entry={todayNote} active={dayLogs.has(today)} selected={openKey === today} onSelect={() => open('day', today)} />
           {view === 'tag' ? (
             <div data-testid="journal-tag-groups">
               {tagGroups.length === 0 && (
@@ -644,7 +739,14 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
                   </div>
                   <div className="px-jn-days">
                     {list.map((e) => (
-                      <DayRow key={e.date} item={e} withMonth selected={selectedDay === e.date} onSelect={() => openDay(e.date)} />
+                      <NoteRow
+                        key={noteKey(e.scale, e.date)}
+                        id={noteKey(e.scale, e.date)}
+                        label={e.scale === 'day' ? dayLabel(e.date, true) : `${periodName(e.scale, e.date, weekFormat)}${e.scale === 'week' ? `, ${weekNumberOf(e.date, weekFormat).year}` : ''}`}
+                        entry={e.entry}
+                        selected={openKey === noteKey(e.scale, e.date)}
+                        onSelect={() => open(e.scale, e.date)}
+                      />
                     ))}
                   </div>
                 </div>
@@ -652,20 +754,33 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
               <p className="px-jn-empty">Notes from the last {MONTHS_SHOWN} months.</p>
             </div>
           ) : (
-            monthList.map((month) => (
-              <MonthSection
-                key={month}
-                month={month}
-                isOpen={expanded.has(month)}
-                days={daysByMonth.get(month) ?? []}
-                pinned={today}
-                selectedDay={selectedDay}
-                filterOn={filterOn}
-                weekFormat={weekFormat}
-                onToggle={() => toggle(month)}
-                onSelectDay={openDay}
-              />
-            ))
+            monthList.map((month, i) => {
+              // a quarter's note stands over the newest of its months
+              const quarter = notePeriodStart('quarter', `${month}-01`);
+              const quarterNote = i === 0 || notePeriodStart('quarter', `${monthList[i - 1]!}-01`) !== quarter ? periodsBy.quarter.get(quarter) : undefined;
+              return (
+                <Fragment key={month}>
+                  {quarterNote && (
+                    <div className="px-jn-q">
+                      <NoteRow id={noteKey('quarter', quarter)} label={periodName('quarter', quarter, weekFormat)} entry={quarterNote} selected={openKey === noteKey('quarter', quarter)} onSelect={() => open('quarter', quarter)} />
+                    </div>
+                  )}
+                  <MonthSection
+                    month={month}
+                    isOpen={expanded.has(month)}
+                    days={daysByMonth.get(month) ?? NO_DAYS}
+                    weekNotes={periodsBy.week}
+                    note={periodsBy.month.get(`${month}-01`)}
+                    pinned={today}
+                    openKey={openKey}
+                    filterOn={filterOn}
+                    weekFormat={weekFormat}
+                    onToggle={() => toggle(month)}
+                    onOpen={open}
+                  />
+                </Fragment>
+              );
+            })
           )}
         </div>
       </Fading>
@@ -694,10 +809,14 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
       <div className="px-td-fade px-jn-sheet" ref={sheetHost}>
         <div className="px-td-fade-in px-jn-page" ref={sheetRef} data-testid="journal-sheet">
           <div className="px-jn-editor">
-            {/* key by day so the editor re-initializes per day (J4/D3); NoteSwap
-                holds the outgoing day on screen long enough to fade it out. */}
-            <NoteSwap swapKey={selectedDay}>
-              <DayJournalPanel key={selectedDay} date={selectedDay} ctx={ctx} sheet={sheet} />
+            {/* key by note so the editor re-initializes per note (J4/D3); NoteSwap
+                holds the outgoing one on screen long enough to fade it out. */}
+            <NoteSwap swapKey={openKey}>
+              {scale === 'day' ? (
+                <DayJournalPanel key={openKey} date={openDate} ctx={ctx} sheet={sheet} />
+              ) : (
+                <PeriodJournalPanel key={openKey} period={scale} start={openDate} ctx={ctx} sheet={sheet} />
+              )}
             </NoteSwap>
           </div>
         </div>

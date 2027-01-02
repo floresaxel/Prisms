@@ -31,7 +31,9 @@ describe('Annex L adds no write-path surface (D1)', () => {
     // a FACT the day log reads like time entries — not a stored log
     // …and the 28th is timezone_changes (0021), likewise a fact it reads, not a stored log
     // …and the 29th is agenda_plans (0033): saved plans, nothing the log stores
-    expect(Object.keys(tables)).toHaveLength(29);
+    // …and the 30th is period_notes (0043): what the user writes about a week, a month or a quarter.
+    // What was completed in it is read off the day logs, and not stored either
+    expect(Object.keys(tables)).toHaveLength(30);
     const schema = read('packages/db/src/schema.ts');
     expect(/pgTable\(\s*'journal_day_logs?'/.test(schema)).toBe(false);
     // the flag is a COLUMN on user_settings, and only that

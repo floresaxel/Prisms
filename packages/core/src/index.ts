@@ -93,6 +93,7 @@ export * from './aggregates/timeleft';
 export * from './aggregates/today';
 export * from './aggregates/decision-plan';
 export * from './journal/day-log';
+export * from './journal/periods';
 export * from './journal/tags';
 export * from './journal/append';
 export * from './rules/actions';

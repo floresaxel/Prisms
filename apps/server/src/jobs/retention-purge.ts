@@ -34,6 +34,7 @@ export const MAX_OFFLINE_HORIZON_DAYS = 90;
 export const PURGE_ORDER = [
   'sync_review_items',
   'journal_entries',
+  'period_notes',
   'breaks',
   'timezone_changes',
   'agenda_plans',

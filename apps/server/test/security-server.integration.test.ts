@@ -215,6 +215,7 @@ describe.skipIf(!adminUrl)('security audit, server', () => {
     await put('edges', { predecessor_id: id.task, successor_id: id.v });
     await put('sync_review_items', { item_type: 'sync_warning', severity: 'info', title: 'x' });
     await put('journal_entries', { entry_date: '2026-01-01', month_key: '2026-01', content: 'x' });
+    await put('period_notes', { period: 'month', starts_on: '2026-01-01', content: 'x' });
     await put('breaks', { started_at: at, ended_at: later, planned_minutes: 10 });
     await put('timezone_changes', { changed_at: at, from_timezone: 'UTC', to_timezone: 'UTC', cause: 'manual' });
     await put('agenda_plans', { letter: 'B', name: 'x', dates: JSON.stringify(['2026-01-01']), sort_order: 'a0' });
