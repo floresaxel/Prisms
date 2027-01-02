@@ -7796,6 +7796,7 @@ button.px-dl-name { display: block; }
 .px-dl-habits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px -6px 0; }
 .px-dl-habit { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 6px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13px; line-height: 1.25; color: var(--px-text-dim); text-align: left; cursor: pointer; }
 .px-dl-habit:hover { background: var(--px-surface-2); }
+.px-dl-habit .px-rdot, .px-dl-habit .px-rdot span { display: inline-flex; overflow: visible; } .px-dl-habit .px-rdot, .px-dy-habit .px-rdot { margin-right: -3px; } .px-hb-top > .px-rdot { margin-right: -2px; }
 .px-dl-habit span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 .px-dl .px-clk-all { height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--px-surface-2); box-shadow: none; font-size: 13px; font-weight: 520; }

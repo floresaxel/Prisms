@@ -6,7 +6,7 @@
  */
 import { createElement, useRef, useState } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const TODAY = '2026-06-20';
@@ -108,6 +108,22 @@ describe('DayHabits', () => {
     expect(screen.getByTestId('day-habit-clock').textContent).toBe('Stop');
     fireEvent.click(screen.getByTestId('day-habit-clock'));
     expect(clock.stop).toHaveBeenCalledWith(state.running);
+  });
+
+  it('while a task that counts towards it runs, it wears the pulsing dot: a clocked one, and only today', () => {
+    const dot = (id: string) => within(screen.getByTestId(`day-habit-${id}`)).queryByTestId('running-dot');
+    state.habits = [habit('guitar', TODAY, { target: 45 }), habit('goal', TODAY, { kind: 'time', quota: 60 }), habit('read', TODAY)];
+    const { unmount } = mount(TODAY);
+    expect(['guitar', 'goal', 'read'].map(dot)).toEqual([null, null, null]);
+    unmount();
+    state.running = [{}];
+    const again = mount(TODAY);
+    expect(['guitar', 'goal', 'read'].map((id) => dot(id) !== null)).toEqual([true, true, false]);
+    expect(screen.getByTestId('day-habit-guitar').getAttribute('aria-label')).toContain('clocked in');
+    again.unmount();
+    state.habits = [habit('guitar', '2026-06-18', { target: 45 })];
+    mount('2026-06-18');
+    expect(dot('guitar')).toBeNull();
   });
 
   it('takes back today’s check-off at once, an earlier one only after a yes', () => {

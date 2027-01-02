@@ -19,6 +19,7 @@ import { dateText } from '../date-text';
 import { hm, isDailyMode, PERIOD_NOUN, PERIOD_THIS, weeksToNext, minutesBetween, type PeriodMark } from '../habit-board';
 import { Bar, Flame, HabitPent, KindTag, Ladder, LevelMark, type PentState } from './HabitMarks';
 import { useLastClockInByTask } from '../recent-projects';
+import { RunningDot } from './RunningDot';
 import { useTimers } from './Timers';
 import { dayLabel, useCheckedLine, type CheckedLine } from './useCheckedAt';
 import type { BoardEntry } from './useHabitBoard';
@@ -455,6 +456,7 @@ export function HabitCard({ entry: e, today, clock, selected, actions }: { entry
     >
       <div className="px-hb-top">
         <VisionMark hex={e.hex} />
+        <RunningDot running={(timed || e.kind === 'skill') && clock.runningFor(e).length > 0} />
         <button type="button" className="px-hb-open" data-testid={`habit-edit-${id}`} aria-expanded={selected} onClick={(ev) => { stop(ev); actions.open(id); }}>
           {v.habit.title}
         </button>

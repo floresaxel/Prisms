@@ -9,7 +9,8 @@
  * and taking a check-off back asks first, as on Habits & Skills.
  *
  * My Day has them on one line at its foot (`look="line"`): the round check instead of the
- * door, and what a clocked one has so far ("18/30m").
+ * door, and what a clocked one has so far ("18/30m"). In both looks,
+ * today's wears the pulsing dot while a task that counts towards it is clocked in.
  */
 import { useRef, useState, type ReactNode } from 'react';
 
@@ -22,6 +23,7 @@ import { CheckFace } from './CheckFace';
 import { Door } from './Door';
 import { byClock, nowText, useHabitClock } from './HabitCard';
 import { dayLabel } from '../journal-dates';
+import { RunningDot } from './RunningDot';
 import { useBoardNow } from './useBoardNow';
 import { useDayHabits, type DayHabit } from './useHabitBoard';
 
@@ -45,6 +47,9 @@ function goalOf({ entry: e }: DayHabit): number | null {
   const goal = e.target ?? e.quota;
   return goal !== null && goal > 0 ? goal : null;
 }
+
+/** Time counts towards it: a time goal, a skill, or a habit with minutes to reach. */
+const isClocked = ({ entry: e }: DayHabit): boolean => e.kind !== 'habit' || e.target !== null;
 
 /** What a clocked habit has so far of its goal: "18/30m", or nothing once it is met. */
 function soFar(h: DayHabit): string | null {
@@ -94,8 +99,7 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
   const press = (h: DayHabit, el: HTMLElement) => {
     anchor.current = el;
     if (ask?.id === h.entry.id) return setAsk(null);
-    const clocked = h.entry.kind !== 'habit' || h.entry.target !== null;
-    if (date === today && clocked) setAsk({ id: h.entry.id, kind: 'clock' });
+    if (date === today && isClocked(h)) setAsk({ id: h.entry.id, kind: 'clock' });
     else toggle(h);
   };
 
@@ -111,7 +115,8 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
     <div className={line ? 'px-dy-habits' : 'px-dl-habits'} data-testid="day-habits" role="group" aria-label="Habits">
       {line && <h2>Habits</h2>}
       {habits.map((h) => {
-        const text = habitDayText(h, date, today);
+        const live = date === today && isClocked(h) && clock.runningFor(h.entry).length > 0;
+        const text = habitDayText(h, date, today) + (live ? ', clocked in' : '');
         return (
           <button
             key={h.entry.id}
@@ -125,6 +130,7 @@ export function DayHabits({ date, today, ctx, onToast, look = 'doors' }: { date:
             onClick={(e) => press(h, e.currentTarget)}
           >
             {line ? <i className={`px-ckb${h.met ? ' px-ckb--done' : ''}`}><CheckFace /></i> : <Door share={h.progress * 0.97} hex={h.entry.hex} size={26} done={h.met} />}
+            <RunningDot running={live} />
             <span>{h.entry.view.habit.title}</span>
             {line && soFar(h) !== null && <small>{soFar(h)}</small>}
           </button>

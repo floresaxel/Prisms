@@ -152,3 +152,37 @@ test('on My Day a timed habit is done by its time, never by a press', async ({ p
   await expect(page.getByTestId('day-habit-pop')).toBeVisible();
   await expect(page.getByTestId('day-habit-check')).toHaveCount(0);
 });
+
+test('a time habit wears the pulsing dot while a task that counts towards it is clocked in', async ({ page }) => {
+  await register(page);
+  const ids = { v: randomUUID(), r: randomUUID(), p: randomUUID(), work: randomUUID(), guitar: randomUUID(), practice: randomUUID(), goal: randomUUID() };
+  const entry = randomUUID();
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const send = async (commands: unknown[]) => {
+    const res = await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands } });
+    const { results } = (await res.json()) as { results: { result: string }[] };
+    expect(results.filter((r) => r.result === 'rejected')).toEqual([]);
+  };
+  const hourNow = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  await send([
+    cmd('settings.update', { day_reset_hour: (hourNow + 12) % 24 }),
+    cmd('node.create', { id: ids.v, node_type: 'vision', title: 'Music', sort_order: 'a0' }),
+    cmd('node.create', { id: ids.r, node_type: 'roadmap', title: 'Roadmap', sort_order: 'a0', parent_id: ids.v }),
+    cmd('node.create', { id: ids.p, node_type: 'project', title: 'Album', sort_order: 'a0', parent_id: ids.r }),
+    cmd('node.create', { id: ids.work, node_type: 'task', title: 'Write a song', sort_order: 'a0', parent_id: ids.p }),
+    cmd('habit.create', { id: ids.guitar, vision_id: ids.v, title: 'Guitar', rrule: 'FREQ=DAILY', streak_mode: 'daily', daily_target_minutes: 30 }),
+    cmd('node.create', { id: ids.practice, node_type: 'task', title: 'Guitar practice', sort_order: 'a1', habit_id: ids.guitar }),
+    cmd('habit.create', { id: ids.goal, vision_id: ids.v, title: 'Album hours', rrule: 'FREQ=DAILY', streak_mode: 'daily', quota_node_id: ids.p, quota_minutes: 60 }),
+    cmd('timer.clock_in', { entry_id: entry, task_id: ids.work, started_at: at(5) }),
+  ]);
+  const dot = (place: string) => page.getByTestId(place).getByTestId('running-dot');
+  for (const [screen, name] of [['myday', 'day-habit'], ['habits', 'habit-card'], ['journal', 'day-habit']] as const) {
+    await goto(page, screen);
+    await expect(dot(`${name}-${ids.goal}`).first(), screen).toBeVisible({ timeout: 30_000 });
+    await expect(dot(`${name}-${ids.guitar}`), screen).toHaveCount(0);
+    if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/dot-${screen}.png` });
+  }
+  await send([cmd('timer.clock_out', { entry_id: entry, ended_at: at(0) })]);
+  await goto(page, 'myday');
+  await expect(dot(`day-habit-${ids.goal}`)).toHaveCount(0, { timeout: 30_000 });
+});
