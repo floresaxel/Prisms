@@ -164,3 +164,42 @@ describe('a confirmed write waits out the settle before its overlay goes', () =>
     expect(await shown()).toBe('{"amount":1}');
   });
 });
+
+describe('a delete undone right away', () => {
+  const THIRD = '01a00845-6a00-7be3-a4b0-406f4c1ee1dc';
+  const remove = (id: string, hlc: string): OverlayEffect => ({ command_id: id, hlc, table: 'nodes', row_id: ROW, op: 'delete', seq: 0, fields: {} });
+  const restore = (id: string, hlc: string): OverlayEffect => ({ command_id: id, hlc, table: 'nodes', row_id: ROW, op: 'update', seq: 0, fields: { deleted_at: null } });
+  const undoneDelete = async () => {
+    setCanonical('{"amount":1}', 'some-earlier-command');
+    await store.enqueue({ ...cmd(FIRST, 'hlc-1'), name: 'node.soft_delete' }, [remove(FIRST, 'hlc-1')]);
+    await store.enqueue({ ...cmd(SECOND, 'hlc-2'), name: 'node.restore' }, [restore(SECOND, 'hlc-2')]);
+    await store.markApplied(FIRST);
+    await store.markApplied(SECOND);
+  };
+
+  it('leaves the row in sight when this device never saw it gone', async () => {
+    await undoneDelete();
+    // both came down as one change: the row is live, stamped by the restore
+    setCanonical('{"amount":1}', SECOND);
+    expect((await store.reconcileConfirmed()).cleared.sort()).toEqual([FIRST, SECOND].sort());
+    expect(await store.effectsFor('nodes')).toHaveLength(0);
+    expect(await shown()).toBe('{"amount":1}');
+  });
+
+  it('takes nothing else with it: an edit made since is still shown while it is on its way', async () => {
+    await undoneDelete();
+    await store.enqueue(cmd(THIRD, 'hlc-3'), [attrEffect(THIRD, 'hlc-3', '{"amount":9}')]);
+    setCanonical('{"amount":1}', SECOND);
+    await store.reconcileConfirmed();
+    expect((await store.effectsFor('nodes')).map((e) => e.command_id)).toEqual([THIRD]);
+    expect(await shown()).toBe('{"amount":9}');
+  });
+
+  it('a delete that has not come down yet still hides the row', async () => {
+    setCanonical('{"amount":1}', FIRST); // the last write before it
+    await store.enqueue({ ...cmd(SECOND, 'hlc-2'), name: 'node.soft_delete' }, [remove(SECOND, 'hlc-2')]);
+    await store.markApplied(SECOND);
+    expect(await store.reconcileConfirmed()).toEqual({ cleared: [] });
+    expect(await shown()).toBeUndefined();
+  });
+});
