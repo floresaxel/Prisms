@@ -267,6 +267,8 @@ test('on All a project keeps its name and count under the header while its tasks
 
   // one under another: the next heading pushes the last one off, and then stands in its place
   await page.setViewportSize({ width: 480, height: 420 });
+  // this narrow, the sidebar folds to its rail, over the page; until it has begun to, nothing is moving for settled() to wait for
+  await expect(page.locator('.px-sidebar')).toHaveAttribute('data-state', 'rail');
   await settled(page);
   await expect.poll(async () => new Set((await at(0)).blocks.map((b) => b.x)).size).toBe(1);
   await page.getByTestId(`task-row-${id.other}`).evaluate((row) => { row.closest<HTMLElement>('.px-ao')!.style.paddingBottom = '400px'; }); // room to scroll the last one up
