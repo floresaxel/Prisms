@@ -34,10 +34,11 @@ const STARTUP_BUDGET = 1_250_000;
  * month view and their styles), and 6.26 MB by Projects › Decisions (43 KB: its table,
  * panel and styles), and 6.6 MB by the security audit (RE2, zod 4.6, TipTap 3.35 and the
  * Account page), and 6.71 MB by Inter 6 (97 KB of font files, most of it a new one with
- * the arrows and signs the app uses); the room above that is for features, while a second
+ * the arrows and signs the app uses). Main had 600 bytes left of 6.8 MB when a task's
+ * colour came to its details (1.5 KB); the room above that is for features, while a second
  * SQLite build (+2.3 MB) or a large library bundled twice still trips it.
  */
-const PRECACHE_BUDGET = 6_800_000;
+const PRECACHE_BUDGET = 6_850_000;
 /** Reload → first My Day row, median of five. ~0.3–0.65 s locally at phase 4. */
 const RELOAD_TO_DATA_BUDGET_MS = 1_000;
 /**

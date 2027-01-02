@@ -985,6 +985,42 @@ describe('closing', () => {
     expect(command('setNodeAttributes')).toHaveBeenCalledWith(task.id, { location: 'Studio', pinned: true });
   });
 
+  it('the colour circle opens the palette; a pick is saved with the other attributes and shuts it', async () => {
+    world({ attributes: { location: 'Studio' } });
+    mount();
+    openCard();
+
+    const circle = screen.getByTestId('td-color');
+    expect(circle.getAttribute('aria-label')).toBe('Color: Auto');
+    expect(screen.queryByTestId('td-color-pop')).toBeNull();
+    fireEvent.click(circle);
+    expect(screen.getByTestId('td-color-auto').getAttribute('aria-checked')).toBe('true');
+    await act(async () => fireEvent.click(screen.getByTestId('td-color-rose')));
+    expect(command('setNodeAttributes')).toHaveBeenCalledWith(task.id, { location: 'Studio', agenda_color: 'rose' });
+    expect(screen.queryByTestId('td-color-pop')).toBeNull();
+    expect(card()).not.toBeNull();
+  });
+
+  it('the circle wears the picked colour, Auto drops it, and Escape shuts only the palette', async () => {
+    world({ attributes: { location: 'Studio', agenda_color: 'rose' } });
+    mount();
+    openCard();
+
+    const circle = screen.getByTestId('td-color');
+    expect(circle.getAttribute('aria-label')).toBe('Color: Rose');
+    fireEvent.click(circle);
+    const rose = screen.getByTestId('td-color-rose');
+    expect(rose.getAttribute('aria-checked')).toBe('true');
+    expect((circle.firstElementChild as HTMLElement).style.background).toBe(rose.style.background);
+    fireEvent.keyDown(rose, { key: 'Escape' });
+    expect(screen.queryByTestId('td-color-pop')).toBeNull();
+    expect(card()).not.toBeNull();
+
+    fireEvent.click(circle);
+    await act(async () => fireEvent.click(screen.getByTestId('td-color-auto')));
+    expect(command('setNodeAttributes')).toHaveBeenCalledWith(task.id, { location: 'Studio' });
+  });
+
   it('a pinned task wears the double pentagon on its pin button', () => {
     world({ attributes: { pinned: true } });
     mount();

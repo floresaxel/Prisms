@@ -6260,6 +6260,13 @@ body.px-logtl-trimming, body.px-logtl-trimming * { cursor: ew-resize !important;
 /* pinned: just the blue double pentagon — no tinted square around it */
 .px-td-pin--on, .px-td-pin--on:hover { color: var(--px-accent); background: transparent; border-color: transparent; }
 .px-td-pin .px-ic { width: 15px; height: 15px; }
+/* the task's colour: a circle of it, and the palette under it */
+.px-td-color { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.px-td-color > i { width: 15px; height: 15px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(16,24,40,.12); }
+.px-td-color:hover, .px-td-color--open { background: var(--px-surface-2); }
+.px-apop.px-td-color-pop { padding: 12px; }
+.px-td-color-pop .px-swatch { border-radius: 50%; }
+.px-td-color-pop .px-tb-swatches { grid-template-columns: repeat(7, 1fr); padding: 0; }
 .px-ic--solid { fill: currentColor; }
 .px-t-pinned {
   display: inline-flex; align-items: center; vertical-align: middle;

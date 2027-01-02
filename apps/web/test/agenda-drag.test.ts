@@ -19,7 +19,7 @@
 import { createElement } from 'react';
 
 import { asEpochMillis, localInstant, type Instant } from '@prisms/core';
-import type { Agenda as AgendaData, AgendaBlock, AgendaEntry, AgendaTask } from '@prisms/ui';
+import { visionHex, type Agenda as AgendaData, type AgendaBlock, type AgendaEntry, type AgendaTask } from '@prisms/ui';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -321,6 +321,20 @@ describe('the item being dragged', () => {
     mount();
     pickUp(screen.getByTestId('todo-t1'), { clientX: 200, clientY: 300 });
     expect(screen.getByTestId('drag-ghost').classList.contains('px-drag-ghost--grey')).toBe(false);
+  });
+
+  it('wears the colour picked for the task in the list, on its button and under the cursor', () => {
+    TODO.task.attributes = { agenda_color: 'rose' };
+    try {
+      mount();
+      const row = screen.getByTestId('todo-t1');
+      expect(row.style.getPropertyValue('--px-vc')).toBe(visionHex('rose'));
+      expect(screen.getByTestId('agenda-sched-open').querySelector<HTMLElement>('.px-ag-dock-dots i')!.style.getPropertyValue('--px-vc')).toBe(visionHex('rose'));
+      pickUp(row, { clientX: 200, clientY: 300 });
+      expect(screen.getByTestId('drag-ghost').style.getPropertyValue('--px-vc')).toBe(visionHex('rose'));
+    } finally {
+      TODO.task.attributes = {};
+    }
   });
 
   it('lets go of the calendar when the drag ends', () => {
