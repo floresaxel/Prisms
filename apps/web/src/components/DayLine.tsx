@@ -4,8 +4,9 @@
  * The line is a check, the title, a word about it (its project; what it waits on; how
  * many it holds up), what it still takes (with no estimate, what has gone into it), and when: its hour today, or how late it is.
  * Pointing at it brings out Start, Tomorrow (or Today) and the pin. A press opens the task
- * under its own line: note, steps, and everything it is planned with. It also drags
- * onto the hours (useHoursDrag).
+ * under its own line: note, steps, and everything it is planned with; a press on the
+ * opened card's empty space folds it again (useFoldOnEmpty). It also drags onto the hours
+ * (useHoursDrag).
  *
  * Rows are `li.px-trow`, so they leave, enter and check off with the app's own
  * animations (row-exit.ts).
@@ -40,6 +41,7 @@ import { SubstepPanel } from './Substeps';
 import { EditableTitle } from './TaskDetail';
 import { DayPop, DurationPop } from './TaskPlanPops';
 import type { DayActions } from './useDayActions';
+import { useFoldOnEmpty } from './useFoldOnEmpty';
 import { UnfocusedTag } from './UnfocusedTag';
 import type { NewProjectApi } from './useNewProject';
 import { AutomatedMark } from './Why';
@@ -114,7 +116,9 @@ export const DayLine = memo(
       if (p.picked) row.current?.scrollIntoView?.({ block: 'nearest' });
     }, [p.picked]);
 
+    const foldOnEmpty = useFoldOnEmpty(row, open, () => act.toggle(task.id));
     const onClick = (e: MouseEvent<HTMLDivElement>) => {
+      if (open) return; // the whole card decides then
       const at = e.target;
       // (a menu opened from the line is drawn on the page, but its clicks still arrive here)
       if (!(at instanceof Element) || !e.currentTarget.contains(at)) return;
@@ -133,7 +137,7 @@ export const DayLine = memo(
 
     const cls = `px-trow px-dy-row${open ? ' px-dy-row--open' : ''}${t.blocked ? ' px-dy-row--blocked' : ''}${p.picked ? ' px-dy-row--picked' : ''}`;
     return (
-      <li ref={row} className={cls} data-testid={`myday-row-${task.id}`} data-flip-id={task.id} data-day-task={task.id} data-project={t.projectId ?? ''} onKeyDown={onKeyDown}>
+      <li ref={row} className={cls} data-testid={`myday-row-${task.id}`} data-flip-id={task.id} data-day-task={task.id} data-project={t.projectId ?? ''} onClick={foldOnEmpty} onKeyDown={onKeyDown}>
         <div className="px-dy-line" onClick={onClick} onPointerDown={t.span?.anchored ? undefined : (e) => p.onGrab(e, task.id)}>
           {t.capture ? (
             <InboxCheck activity={task} onComplete={() => act.check(t)} testId={`check-${task.id}`} />

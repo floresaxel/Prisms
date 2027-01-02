@@ -8,8 +8,9 @@
  *
  * A press opens the task under its own line: its steps, date, duration, project, and
  * "Open details", which opens the details card (TaskDetail) with its note and the
- * rest. The title is renamed there, by clicking it. A click anywhere else, Escape or the
- * chevron in its corner folds it again. A finished task has nothing to
+ * rest. The title is renamed there, by clicking it. A click anywhere else, or on the
+ * opened card's own empty space (useFoldOnEmpty), Escape or the chevron in its corner
+ * folds it again. A finished task has nothing to
  * plan, so a press opens its details at once. On a grouped list the line also drags
  * onto another project (useRowDrag).
  *
@@ -53,6 +54,7 @@ import { EditableTitle, locationOf } from './TaskDetail';
 import { DayPop, DurationPop } from './TaskPlanPops';
 import type { TimersApi } from './Timers';
 import { UnfocusedTag } from './UnfocusedTag';
+import { useFoldOnEmpty } from './useFoldOnEmpty';
 import type { NewProjectApi } from './useNewProject';
 
 export type LineState = 'open' | 'done' | 'deleted';
@@ -202,12 +204,14 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
   }, [live, open, task.id]);
 
   const own = useShutElsewhere(live && open, () => act.shut(task.id));
+  const foldOnEmpty = useFoldOnEmpty(row, live && open, () => act.toggle(task.id));
 
   const press = () => {
     if (state === 'done') act.openDetails(task.id);
     else if (live) act.toggle(task.id);
   };
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (live && open) return; // the whole card decides then
     const t = e.target;
     // (a menu opened from the line is drawn on the page, but its clicks still arrive here)
     if (!(t instanceof Element) || !e.currentTarget.contains(t)) return;
@@ -218,7 +222,7 @@ export const TaskLine = memo(function TaskLine(p: TaskLineProps) {
   };
   const cls = `px-trow px-tl-row${open ? ' px-tl-row--open' : ''}${blocked ? ' px-tl-row--blocked' : ''}${state === 'done' ? ' px-tl-row--done' : ''}${state === 'deleted' ? ' px-trow--deleted' : ''}${pinned ? ' px-trow--pinned' : ''}${p.tone ? ` ${p.tone}` : ''}`;
   return (
-    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} {...own}>
+    <li ref={row} className={cls} data-testid={p.testId} data-flip-id={task.id} {...own} onClick={foldOnEmpty}>
       <div className="px-tl-line" onClick={onClick} onPointerDown={p.draggable && live ? (e) => act.drag(e, task) : undefined}>
         {state === 'deleted' ? (
           <span className="px-deleted-ic"><Ic name="trash" /></span>

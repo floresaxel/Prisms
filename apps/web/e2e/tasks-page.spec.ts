@@ -146,6 +146,24 @@ test('an opened task folds from its corner, or on a click elsewhere', async ({ p
   }
 });
 
+test('an opened task folds from its own empty space, not from just beside its buttons', async ({ page }) => {
+  const id = await setUp(page, 'once');
+  for (const view of ['once', 'byproject', 'bydate'] as const) {
+    if (view !== 'once') await page.getByTestId(`tasks-tab-${view}`).click();
+    const panel = page.getByTestId(`task-open-${id.soon}`);
+    await page.getByTestId(`title-${id.soon}`).click();
+    await expect(panel, view).toBeVisible();
+    await settled(page);
+    const project = (await page.getByTestId(`task-project-${id.soon}`).boundingBox())!;
+    await page.mouse.click(project.x + project.width + 5, project.y + project.height / 2);
+    await page.waitForTimeout(400); // longer than it takes to fold
+    await expect(panel, view).toBeVisible();
+    const step = (await page.getByTestId(`step-add-${id.soon}`).boundingBox())!;
+    await page.mouse.click(step.x + step.width + 60, step.y + step.height / 2);
+    await expect(panel, view).toHaveCount(0);
+  }
+});
+
 test('an opened line and its panel are one piece, with steps under it or none', async ({ page }) => {
   const id = await setUp(page);
   for (const task of [id.capture, id.soon]) {

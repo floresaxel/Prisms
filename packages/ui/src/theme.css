@@ -6229,6 +6229,12 @@ button.px-tl-name { cursor: inherit; }
 .px-tl-open .px-ss-ck { border-radius: 50%; background: var(--px-surface); } .px-tl-open .px-ss-ck--done { border-color: var(--px-green); background: var(--px-green); }
 .px-tl-open .px-addstep { margin: 0; }
 .px-tl-open .px-addstep input { width: 100%; height: 28px; padding: 0 0 0 23px; border: 0; background: none; box-shadow: none; font-size: 13.5px; }
+/* the opened card's empty space folds it, so a field not being written in is only as wide as its words */
+.px-tl-open, .px-dy-open { cursor: pointer; }
+@supports (field-sizing: content) {
+  :is(.px-tl-open, .px-dy-open) .px-addstep input:not(:focus), .px-dy-open .px-dy-note:not(:focus) { field-sizing: content; width: auto; }
+  :is(.px-tl-open, .px-dy-open) .px-addstep input:not(:focus) { max-width: 100%; }
+}
 .px-tl-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .px-tl-acts { flex: none; flex-wrap: nowrap; margin: 0 0 0 auto; }
 .px-tl-ctl > .px-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; }

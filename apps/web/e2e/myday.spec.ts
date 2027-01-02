@@ -370,6 +370,54 @@ test('a task opens under its own line: note, steps, date, time and duration', as
   await expect(page.getByTestId('td-title')).toHaveValue('Fix the redirect');
 });
 
+test('an opened task folds from its empty space, not from its buttons, their edges or its fields', async ({ page }) => {
+  await register(page, 'fold');
+  const ids = await seed(page, { a: ['Fix the redirect', 60, 0], b: ['Another one', 30, 0] });
+  await expect(row(page, ids.a)).toBeVisible({ timeout: 30_000 });
+  const open = page.getByTestId(`task-open-${ids.a}`);
+  const box = async (testId: string) => (await page.getByTestId(testId).boundingBox())!;
+  const openIt = async () => {
+    await page.getByTestId(`title-${ids.a}`).click();
+    await expect(open).toBeVisible();
+    await settled(page);
+  };
+  const folded = () => expect(open).toHaveCount(0);
+
+  await openIt();
+  const takes = await box(`day-takes-${ids.a}`);
+  // just past a button, and between two of them
+  await page.mouse.click(takes.x + takes.width + 5, takes.y + takes.height / 2);
+  await page.mouse.click(takes.x - 2, takes.y + takes.height / 2);
+  // a menu that is open is all a press closes
+  await page.getByTestId(`day-takes-${ids.a}`).click();
+  await expect(page.getByTestId('task-duration-pop')).toBeVisible();
+  await page.mouse.click(takes.x + takes.width + 120, takes.y + takes.height / 2);
+  await expect(page.getByTestId('task-duration-pop')).toHaveCount(0);
+  // a field is written in
+  await page.getByTestId(`day-note-${ids.a}`).click();
+  await page.keyboard.type('Only on iOS 17');
+  await expect(open).toBeVisible();
+
+  // the room between the buttons; what was being written is kept
+  await page.mouse.click(takes.x + takes.width + 120, takes.y + takes.height / 2);
+  await folded();
+  await openIt();
+  await expect(page.getByTestId(`day-note-${ids.a}`)).toHaveValue('Only on iOS 17');
+  // beside the words of the note, and of the step to add: the field is no wider than they are
+  for (const field of [`day-note-${ids.a}`, `step-add-${ids.a}`]) {
+    const f = await box(field);
+    await page.mouse.click(f.x + f.width + 60, f.y + f.height / 2);
+    await folded();
+    await openIt();
+  }
+  // the step's words still take the press
+  const step = await box(`step-add-${ids.a}`);
+  await page.mouse.click(step.x + 60, step.y + step.height / 2);
+  await expect(page.getByTestId(`step-add-${ids.a}`)).toBeFocused();
+  await expect(open).toBeVisible();
+  if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/myday-fold.png` });
+});
+
 test('now: the running task, its next step, Break and Done, and what is next', async ({ page }) => {
   await register(page, 'now');
   const [s1, s2] = [randomUUID(), randomUUID()];
