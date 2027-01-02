@@ -130,18 +130,29 @@ five views:
 
 ### My Day & time tracking — focus on what moves the needle
 
-**My Day** sets today's work beside the hours it has to fit in. The figure on top
-says how much time is to spare before you stop (or how much too much there is,
-with one press that makes it fit). Drag a task onto the hours to give it a time,
-off them to let it happen whenever, or press a free stretch to see what fits in
-it. On the sheet: the running task with its next step, what comes next, **one
-question at a time** (a suggested time, a late task, a capture with no project),
-a capture bar that reads durations ("Call the bank 15m"), and the list: **Today**,
-**All available**, and behind **More** the rarer ones (**Started**, **Overdue**,
-**Bottlenecks**, **Blocked**, **Done today**). **Today** on a task picks it for
-the day without touching its due date. Habits are one line at the foot, and
-everything has a key (**Shortcuts**).
+**My Day** gives what you are clocked in to a whole side of the page: **the door**,
+which fills from the floor up as the task's time is used, with every step of it
+there to check. Beside it stands the day's **itinerary**: its stops in order, the
+free time between them, and how much is left before you stop. A free stretch,
+pressed, lists what fits in it; a task whose time went by is offered the next one.
 
+Two sides fold out of the way, and back with a key:
+
+- **Agenda** (A) is today hour by hour. Drag a task onto it, a block to another
+  time, by its foot to another length, or off it to take it off the day; press the
+  free hours to make a task, **focus time** or blocked time there. Folded, its strip
+  still shows the shape of the day. **Open Next 4** opens the Agenda itself.
+- **Could be added** (C) is what has no time yet, each task with the hour it would
+  take: one press puts it there. It starts with what is **for today**; the other
+  lists (**All available**, **Overdue**, **Blocked**, **Started**, **Bottlenecks**,
+  **Done today**) are a menu away, and its bar reads durations ("Call the bank 15m").
+
+**The weather** is part of the plan. Pick where you are in the top bar, and the page
+says when rain and strong wind are due and shows both behind the hours. An event or
+a task can have a place of its own, with that place's weather beside it, and one
+with a place is offered a dry and calm hour first. The forecast comes from
+Open-Meteo through your own server, which asks about a spot to the nearest
+kilometre and never says for whom.
 - **Split-focus timers.** Run up to **5 concurrent timers** (at most one per
   task — double clock-in on the same task is impossible by construction, even
   offline across devices). Overlapping sessions automatically split wall-clock

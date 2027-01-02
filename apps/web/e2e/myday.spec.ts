@@ -1,25 +1,29 @@
 /**
- * My Day e2e: the lists, the hours, one question at a time, the running task at the top,
- * and the capture bar, against the live stack (see playwright.config.ts). The rules under
- * them are unit-tested (test/myday-page.test.ts, test/myday-ui.test.ts); this proves the
- * wiring: what is pressed is written, synced, and still there after a reload.
+ * My Day e2e: the itinerary and what could be added to it, the hours with their gestures, focus
+ * time, an event's place and its weather, the door, and the capture bar, against the live stack
+ * (see playwright.config.ts). The rules under them are unit-tested (test/myday-door.test.ts,
+ * test/myday-page.test.ts, test/myday-ui.test.ts); this proves the wiring: what is pressed or
+ * dragged is written, synced, and still there after a reload.
  *
  * The browser and the account are in a timezone where it is mid-morning, so there is a day
- * left to plan whenever this runs.
+ * left to plan whenever this runs. No spec goes online for the weather: what the server would
+ * answer is given here.
  */
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
 import { registerFast } from './util/auth';
-import { dayIn, morningZone, openOnAllAvailable, pickList } from './util/myday';
+import { dayIn, morningZone, openRow, openSides, pickList, startTask } from './util/myday';
 import { goto } from './util/nav';
 import { settled } from './util/tasks';
 
 const DB_URL = process.env.PRISMS_DB_TEST_URL ?? 'postgresql://prisms:prisms_dev_password@localhost:5434/prisms';
 const ZONE = morningZone();
-test.use({ timezoneId: ZONE, viewport: { width: 1360, height: 860 } });
+// wide enough for both sides at once
+test.use({ timezoneId: ZONE, viewport: { width: 1600, height: 860 } });
+test.beforeEach(({ page }) => openSides(page, { day: true, could: true }));
 
 let seq = 0;
 const cmd = (name: string, payload: unknown) => ({
@@ -40,14 +44,14 @@ async function register(page: Page, tag: string): Promise<void> {
 }
 
 /** A project under a vision (red) with these tasks: name → [title, minutes, due in days, more]. */
-async function seed<T extends string>(page: Page, tasks: Record<T, [title: string, minutes?: number | null, due?: number | null, more?: object]>, more: (id: Record<T, string> & { project: string; vision: string }) => Cmd[] = () => []) {
+async function seed<T extends string>(page: Page, tasks: Record<T, [title: string, minutes?: number | null, due?: number | null, more?: object]>, more: (id: Record<T, string> & { project: string; vision: string }) => Cmd[] = () => [], settings: object = {}) {
   const names = Object.keys(tasks) as T[];
   const ids = Object.fromEntries([...names, 'project', 'vision', 'roadmap'].map((n) => [n, randomUUID()])) as Record<T, string> & { project: string; vision: string; roadmap: string };
   const res = await page.request.post('/sync/upload', {
     data: {
       device_id: 'e2e-seed',
       commands: [
-        cmd('settings.update', { timezone: ZONE, reserved_hours: [{ start: 20 * 60, end: 8 * 60 }] }),
+        cmd('settings.update', { timezone: ZONE, reserved_hours: [{ start: 20 * 60, end: 8 * 60 }], ...settings }),
         cmd('node.create', { id: ids.vision, node_type: 'vision', title: 'Work', sort_order: 'a0', attributes: { color: 'red' } }),
         cmd('node.create', { id: ids.roadmap, node_type: 'roadmap', title: 'Plan', sort_order: 'a0', parent_id: ids.vision }),
         cmd('node.create', { id: ids.project, node_type: 'project', title: 'Launch', sort_order: 'a0', parent_id: ids.roadmap }),
@@ -60,208 +64,370 @@ async function seed<T extends string>(page: Page, tasks: Record<T, [title: strin
     },
   });
   expect(res.ok()).toBeTruthy();
+  const { results } = (await res.json()) as { results: { result: string }[] };
+  expect(results.filter((r) => r.result === 'rejected')).toEqual([]);
   await expect(page.getByTestId('now-clock')).toContainText(/10|9|11/, { timeout: 30_000 });
   return ids;
 }
 const row = (page: Page, id: string) => page.getByTestId(`myday-row-${id}`);
 const titles = (page: Page) => page.getByTestId('worklist').locator('li:not(.px-row-ghost) [data-testid^="title-"]');
+/** The stops of the itinerary, by name. */
+const stops = (page: Page) => page.getByTestId('day-itinerary').locator('li:not(.px-row-ghost) [data-testid^="stop-open-"]');
+const stop = (page: Page, title: string) => page.getByTestId('day-itinerary').locator('li.px-dy-st:not(.px-row-ghost)', { hasText: title });
+const block = (page: Page, title: string) => page.getByTestId('day-hours').locator('.px-dy-bk', { hasText: title });
 const synced = (page: Page) => expect(page.getByTestId('sync-state')).toHaveText('synced', { timeout: 30_000 });
+/** Minutes past midnight of "14:05". */
+const minutesOf = (text: string | null): number => {
+  const [, h, m] = /(\d{1,2}):(\d\d)/.exec(text ?? '')!;
+  return Number(h) * 60 + Number(m);
+};
+const timeOf = async (l: Locator) => minutesOf(await l.locator('.px-dy-st-t b').textContent());
 
-test('Today: by the hour, then late, due and picked; the rest is behind the tabs, and the list is remembered', async ({ page }) => {
-  await register(page, 'today');
+/** Press at the middle of `from` and carry it to `to`, letting go unless `hold`. */
+async function carry(page: Page, from: Locator, to: { x: number; y: number }, { hold = false, grip = { x: 24, y: 8 } } = {}): Promise<void> {
+  await from.hover();
+  const box = (await from.boundingBox())!;
+  await page.mouse.move(box.x + grip.x, box.y + grip.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + grip.x + 10, box.y + grip.y + 4, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  if (!hold) await page.mouse.up();
+}
+
+test('what could be added goes on the day at a press, in the first gap with room, and comes off again', async ({ page }) => {
+  await register(page, 'add');
   const ids = await seed(
     page,
-    { later: ['Write the talk', 30, 6], planned: ['Chase the invoice', 20, 4], late: ['Call the plumber', 10, -2], due: ['Order samples', 15, 0], loose: ['Pick a colour', 25], next: ['Publish it', 40, 3], done: ['Finished already', 30, 0] },
+    { late: ['Call the plumber', 10, -2], due: ['Order samples', 15, 0], loose: ['Pick a colour', 25], big: ['Write the chapter', 90, 0], next: ['Publish it', 40, 3], done: ['Finished already', 30, 0] },
     (id) => [
-      cmd('block.create', { id: randomUUID(), task_id: id.planned, starts_at: inMin(60), ends_at: inMin(80) }),
+      cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', anchor_type: 'both', starts_at: inMin(30), ends_at: inMin(60) }),
       cmd('edge.create', { id: randomUUID(), predecessor_id: id.late, successor_id: id.next, edge_type: 'FS', lag_minutes: 0 }),
       cmd('node.check_off', { id: id.done, completed_at: ago(20) }),
     ],
   );
-  await expect(row(page, ids.planned)).toBeVisible({ timeout: 30_000 });
-  // today's own, then what would still fit, the soonest due first
-  await expect(titles(page)).toHaveText(['Chase the invoice', 'Call the plumber', 'Order samples', 'Write the talk', 'Pick a colour']);
-  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 3');
-  await expect(page.getByTestId(`day-when-${ids.late}`)).toHaveText('2 days late');
+  await expect(stops(page)).toHaveText(['Call with Lena'], { timeout: 30_000 });
+  await expect(titles(page)).toHaveText(['Call the plumber', 'Write the chapter', 'Order samples']); // late first, then the newest
+  await expect(page.getByTestId('day-list')).toHaveText('For today 3');
+  await expect(page.getByTestId(`day-sub-${ids.late}`)).toContainText('2 days late');
+  await expect(page.getByTestId('day-next-note')).toContainText('1 thing until');
 
-  // Today on a row picks it for the day; its due date stays
-  await row(page, ids.later).hover();
-  await page.getByTestId(`day-today-${ids.later}`).click();
-  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 4');
+  // fifteen minutes fit before the call; an hour and a half does not, and goes after it
+  const call = await timeOf(stop(page, 'Call with Lena'));
+  expect(minutesOf(await page.getByTestId(`day-add-${ids.due}`).textContent())).toBeLessThan(call);
+  expect(minutesOf(await page.getByTestId(`day-add-${ids.big}`).textContent())).toBe(call + 30);
+  const free = await page.getByTestId('day-spare').locator('b').textContent();
+  await page.getByTestId(`day-add-${ids.big}`).click();
+  await expect(stops(page)).toHaveText(['Call with Lena', 'Write the chapter']);
+  await expect(titles(page)).toHaveText(['Call the plumber', 'Order samples']);
+  await expect(block(page, 'Write the chapter')).toBeVisible();
+  await expect(page.getByTestId('day-spare').locator('b')).not.toHaveText(free!);
   await synced(page);
   await page.reload();
-  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 4', { timeout: 30_000 });
-  await expect(page.getByTestId(`day-when-${ids.later}`)).not.toHaveText('');
+  await expect(stops(page)).toHaveText(['Call with Lena', 'Write the chapter'], { timeout: 30_000 });
 
-  // Tomorrow takes it off again, and it is not offered straight back
-  await row(page, ids.later).hover();
-  await page.getByTestId(`day-tomorrow-${ids.later}`).click();
-  await expect(row(page, ids.later)).toHaveCount(0);
+  // its card: five minutes later, longer, then off the day, where it waits for today again
+  const was = call + 30;
+  await expect.poll(() => timeOf(stop(page, 'Write the chapter'))).toBe(was); // (the account's timezone is in)
+  await stop(page, 'Write the chapter').getByRole('button', { name: 'Write the chapter' }).click();
+  await page.getByTestId('day-card-from-more').click();
+  await expect.poll(() => timeOf(stop(page, 'Write the chapter'))).toBe(was + 5);
+  await page.getByTestId('day-card-len-more').click();
+  await expect(stop(page, 'Write the chapter')).toContainText('1h 35m');
+  await page.getByTestId('day-card-off').click();
+  await expect(stops(page)).toHaveText(['Call with Lena']);
+  await expect(row(page, ids.big)).toBeVisible();
   await page.getByTestId('day-undo').click();
-  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 4');
+  await expect(stops(page)).toHaveText(['Call with Lena', 'Write the chapter']);
 
-  // the rarer lists
+  // Tomorrow takes one away, and Undo brings it back
+  await openRow(page, ids.due);
+  await page.getByTestId(`day-tomorrow-${ids.due}`).click();
+  await expect(row(page, ids.due)).toHaveCount(0);
+  await page.getByTestId('day-undo').click();
+  await expect(row(page, ids.due)).toBeVisible();
+
+  // the other lists; the one picked last is remembered
   await pickList(page, 'bottlenecks');
   await expect(titles(page)).toHaveText(['Call the plumber']);
-  await expect(page.getByTestId(`day-tag-${ids.late}`)).toHaveText('holds up 1 task');
+  await expect(page.getByTestId(`day-sub-${ids.late}`)).toContainText('holds up 1 task');
   await pickList(page, 'blocked');
-  await expect(page.getByTestId(`day-tag-${ids.next}`)).toHaveText('waits on Call the plumber');
+  await expect(page.getByTestId(`day-sub-${ids.next}`)).toHaveText('waits on Call the plumber');
   await expect(page.getByTestId(`check-${ids.next}`)).toBeDisabled();
   await page.reload();
-  await expect(titles(page)).toHaveText(['Publish it'], { timeout: 30_000 }); // the list picked last
-
-  // what is done today, to look at and to bring back
+  await expect(titles(page)).toHaveText(['Publish it'], { timeout: 30_000 });
   await pickList(page, 'done');
   await expect(titles(page)).toHaveText(['Finished already']);
   await page.getByTestId(`reopen-${ids.done}`).click();
   await expect(titles(page)).toHaveCount(0);
-  await page.getByTestId('day-tab-today').click();
+  await pickList(page, 'today');
   await expect(row(page, ids.done)).toBeVisible();
 });
 
-test('Started lists tasks with time logged or a step done, last clocked into first', async ({ page }) => {
-  await register(page, 'started');
-  const [e1, e2, s1, s2] = Array.from({ length: 4 }, () => randomUUID());
-  await seed(page, { untouched: ['Untouched'], early: ['Clocked earlier'], late: ['Clocked later'], steps: ['Steps only'], stepOpen: ['Step not done'] }, (id) => [
-    cmd('timer.clock_in', { entry_id: e1, task_id: id.early, started_at: ago(180) }),
-    cmd('timer.clock_out', { entry_id: e1, ended_at: ago(150) }),
-    cmd('timer.clock_in', { entry_id: e2, task_id: id.late, started_at: ago(60) }),
-    cmd('timer.clock_out', { entry_id: e2, ended_at: ago(30) }),
-    cmd('step.add', { id: s1, task_id: id.steps, title: 'Did this', sort_order: 'a0' }),
-    cmd('step.toggle', { id: s1, done: true }),
-    cmd('step.add', { id: s2, task_id: id.stepOpen, title: 'Not yet', sort_order: 'a0' }),
+test('a free stretch, filled, lists what fits in it; a time that went by is given another', async ({ page }) => {
+  await register(page, 'fill');
+  const ids = await seed(page, { short: ['Order samples', 15], long: ['Write the chapter', 90, 0], gone: ['Book a room', 20, 0] }, (id) => [
+    cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', starts_at: inMin(30), ends_at: inMin(60) }),
+    cmd('block.create', { id: randomUUID(), task_id: id.gone, starts_at: inMin(-70), ends_at: inMin(-50) }),
   ]);
-  await pickList(page, 'started');
-  await expect(titles(page)).toHaveText(['Clocked later', 'Clocked earlier', 'Steps only'], { timeout: 30_000 });
+  const late = stop(page, 'Book a room');
+  await expect(late).toContainText('missed', { timeout: 30_000 });
+  await expect(titles(page)).toHaveText(['Write the chapter']);
+
+  await page.locator('[data-testid^="day-gap-"]').first().click();
+  await expect(page.getByTestId('day-filling')).toContainText('Fits');
+  await expect(titles(page)).toHaveText(['Order samples']); // whatever list it is in
+  await page.getByTestId(`day-add-${ids.short}`).click();
+  await expect(stops(page)).toHaveText(['Book a room', 'Order samples', 'Call with Lena']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('day-filling')).toHaveCount(0);
+  await expect(titles(page)).toHaveText(['Write the chapter']);
+
+  await late.getByRole('button', { name: /^Move to/ }).click();
+  await expect(stops(page)).toHaveText(['Order samples', 'Call with Lena', 'Book a room']);
+  await expect(page.getByTestId('day-toast')).toContainText('moved to');
+
+  // stopping sooner leaves less free, and is kept for the day
+  const free = await page.getByTestId('day-spare').locator('b').textContent();
+  await page.getByTestId('day-stop').click();
+  await page.locator('.px-dy-times button:not(:disabled)').nth(10).click();
+  await expect(page.getByTestId('day-spare').locator('b')).not.toHaveText(free!);
+  const until = await page.getByTestId('day-stop').textContent();
+  await page.reload();
+  await expect(page.getByTestId('day-stop')).toHaveText(until!, { timeout: 30_000 });
+  await expect(page.getByTestId('day-stop-line')).toHaveText(`Stop ${until}`);
 });
 
-test('the hours: a task is dragged onto them, moved, and taken off; what fits is listed; the stop can change', async ({ page }) => {
+test('the hours: a task is carried onto them, moved, made longer, and taken off; a locked one stays', async ({ page }) => {
   await register(page, 'hours');
-  const event = randomUUID();
-  const ids = await seed(page, { a: ['Order samples', 15, 0], b: ['Write the chapter', 90, 0], c: ['Read a paper', 45] }, () => [cmd('block.create', { id: event, block_kind: 'timeblock', title: 'Call with Lena', starts_at: inMin(60), ends_at: inMin(90) })]);
-  await expect(page.getByTestId(`hour-${event}`)).toBeVisible({ timeout: 30_000 });
+  const ids = await seed(page, { a: ['Order samples', 30, 0], b: ['Write the chapter', 90, 0] }, () => [cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', anchor_type: 'both', starts_at: inMin(60), ends_at: inMin(90) })]);
+  await expect(block(page, 'Call with Lena')).toBeVisible({ timeout: 30_000 });
+  await settled(page);
+
+  // ── over the folded agenda it opens to take it ──
+  await page.getByTestId('day-agenda-fold').click();
+  await expect(page.getByTestId('day-agenda-fold')).toBeHidden();
+  await settled(page);
+  const strip = (await page.getByTestId('day-agenda').boundingBox())!;
+  await carry(page, page.getByTestId(`title-${ids.a}`), { x: strip.x + 20, y: strip.y + 300 }, { hold: true });
+  await expect(page.getByTestId('day-agenda-fold')).toBeVisible();
+  await page.waitForTimeout(450); // it slides open under the pointer
   const hours = (await page.getByTestId('day-hours').boundingBox())!;
-  const spare = page.getByTestId('day-spare');
-  await expect(spare).toContainText('to spare until');
-  await settled(page);
-
-  // ── from its row onto the hours ──
-  const title = (await page.getByTestId(`title-${ids.a}`).boundingBox())!;
-  await page.mouse.move(title.x + 20, title.y + 8);
-  await page.mouse.down();
-  await page.mouse.move(hours.x + 140, hours.y + hours.height * 0.7, { steps: 12 });
-  await expect(page.locator('.px-dy-slot')).toContainText('Order samples');
+  await page.mouse.move(hours.x + 160, hours.y + hours.height * 0.6, { steps: 6 });
+  await expect(page.getByTestId('day-slot')).toContainText('Order samples');
   await page.mouse.up();
-  const when = page.getByTestId(`day-when-${ids.a}`);
-  await expect(when).toHaveText(/^\d{1,2}:\d[05]/);
+  await expect(page.getByTestId('day-toast')).toContainText('is at');
+  const mine = block(page, 'Order samples');
+  await expect(mine).toHaveCount(1);
   await expect(page.getByTestId(`task-open-${ids.a}`)).toHaveCount(0); // letting go is not a press
-  const first = await when.textContent();
-  await synced(page);
+  await expect(row(page, ids.a)).toHaveCount(0);
+  const first = await timeOf(stop(page, 'Order samples'));
+  expect(first % 5).toBe(0);
 
-  // it is on the Agenda like any other block, and its block and row light up together
-  const block = page.locator(`.px-dy-hb[data-day-task="${ids.a}"]`);
-  await row(page, ids.a).hover();
-  await expect(block).toHaveAttribute('data-lit', '');
+  // pointed at, its block, its stop and its mark light up together
+  await stop(page, 'Order samples').hover();
+  await expect(mine).toHaveAttribute('data-lit', '');
 
-  // ── to another time, then off the hours: any time today ──
-  let at = (await block.boundingBox())!;
-  await page.mouse.move(at.x + 60, at.y + 6);
-  await page.mouse.down();
-  await page.mouse.move(at.x + 60, at.y - 90, { steps: 10 });
-  await page.mouse.up();
-  await expect(when).not.toHaveText(first!);
+  // ── an hour later, then half an hour longer by its foot ──
+  let at = (await mine.boundingBox())!;
+  await carry(page, mine, { x: at.x + 24, y: at.y + 8 + 70 });
+  await expect.poll(() => timeOf(stop(page, 'Order samples'))).toBe(first + 60);
   await settled(page);
-  at = (await block.boundingBox())!;
-  await page.mouse.move(at.x + 60, at.y + 6);
-  await page.mouse.down();
-  await page.mouse.move(900, 600, { steps: 10 });
+  at = (await mine.boundingBox())!;
+  await carry(page, mine, { x: at.x + 60, y: at.y + at.height - 2 + 35 }, { grip: { x: 60, y: at.height - 2 } });
+  await expect(stop(page, 'Order samples')).toContainText('1h');
+  await synced(page);
+  await page.reload();
+  await expect(stop(page, 'Order samples')).toContainText('1h', { timeout: 30_000 });
+  expect(await timeOf(stop(page, 'Order samples'))).toBe(first + 60);
+
+  // ── Escape puts back what is carried; let go off the hours, it is off the day ──
+  await settled(page);
+  const sheet = (await page.getByTestId('day-next').boundingBox())!;
+  await carry(page, mine, { x: sheet.x + 300, y: sheet.y + 500 }, { hold: true });
+  await expect(page.locator('.px-dy-ghost')).toHaveText('Take it off the day');
+  await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect(page.getByTestId('day-toast')).toContainText('can happen any time today');
-  await expect(block).toHaveCount(0);
+  await expect(mine).toHaveCount(1);
+  await carry(page, mine, { x: sheet.x + 300, y: sheet.y + 500 });
+  await expect(page.getByTestId('day-toast')).toContainText('is off the day');
+  await expect(mine).toHaveCount(0);
   await expect(row(page, ids.a)).toBeVisible();
   await page.getByTestId('day-undo').click();
-  await expect(block).toHaveCount(1);
+  await expect(mine).toHaveCount(1);
 
-  // ── a free stretch, pressed, lists what fits in it ──
-  await page.locator('[data-testid^="day-gap-"]').first().click();
-  await expect(page.getByTestId('day-have')).toContainText('Fits in');
-  await expect(row(page, ids.b)).toHaveCount(0); // an hour and a half does not
-  await page.getByTestId('day-have').click();
-  await page.getByTestId('day-tab-today').click();
+  // ── what is locked on the Agenda does not move ──
+  const call = await timeOf(stop(page, 'Call with Lena'));
+  at = (await block(page, 'Call with Lena').boundingBox())!;
+  await carry(page, block(page, 'Call with Lena'), { x: at.x + 24, y: at.y + 150 });
+  await expect(page.getByTestId('day-toast')).toContainText('is locked on the Agenda');
+  expect(await timeOf(stop(page, 'Call with Lena'))).toBe(call);
 
-  // ── stopping in half an hour is too soon: one press makes it fit better, and the hour is kept ──
-  await page.getByTestId('day-stop').click();
-  await page.locator('.px-dy-times button:not(:disabled)').nth(1).click();
-  await expect(spare).toContainText('too much until');
-  await page.reload();
-  await expect(spare).toContainText('too much until', { timeout: 30_000 });
-  await page.getByTestId('day-push-out').click();
-  await expect(row(page, ids.b)).toHaveCount(0);
+  // ── onto Next: the first gap with room ──
+  await carry(page, page.getByTestId(`title-${ids.b}`), { x: sheet.x + 300, y: sheet.y + 500 }, { hold: true });
+  await expect(page.getByTestId('day-next')).toHaveAttribute('data-drop', 'true');
+  await page.mouse.up();
+  await expect(stop(page, 'Write the chapter')).toBeVisible();
 });
 
-test('focus time: its tasks are today’s, worked through from the hours, and leave it for tomorrow or an hour of their own', async ({ page }) => {
-  await register(page, 'focus');
-  const block = randomUUID();
-  const ids = await seed(
-    page,
-    { outline: ['Write the outline', 30], figures: ['Fix the figures', 45], refs: ['Check the references', 15], other: ['Something else', 600] },
-    (id) => [cmd('block.create', { id: block, block_kind: 'timeblock', title: 'Focus time', focus_tasks: [id.refs, id.outline, id.figures], starts_at: inMin(60), ends_at: inMin(180) })],
-  );
-  const hour = page.getByTestId(`hour-${block}`);
-  await expect(hour).toContainText('3 tasks', { timeout: 30_000 });
+test('the free hours: a press makes something new there, a drag says how long; a press with a card open only closes it', async ({ page }) => {
+  await register(page, 'make');
+  const ids = await seed(page, { a: ['Order samples', 45, 0], b: ['Write the chapter', 90, 0] });
+  await expect(row(page, ids.a)).toBeVisible({ timeout: 30_000 });
+  await settled(page);
+  const hours = (await page.getByTestId('day-hours').boundingBox())!;
+  const x = hours.x + 160;
+  const y = hours.y + hours.height * 0.5;
 
-  // in the day as they were pooled, at the session's hour; its time is work to do, counted once
-  await expect(page.getByTestId('day-tab-today')).toHaveText('Today 3');
-  await expect(titles(page)).toHaveText(['Check the references', 'Write the outline', 'Fix the figures']);
-  await expect(page.getByTestId('day-next')).toContainText('Check the references');
-  await expect(page.getByTestId('day-spare').locator('b')).toHaveAttribute('title', /^2h to do/);
+  // a press: half an hour, and a task there is takes its own time
+  await page.mouse.click(x, y);
+  await expect(page.getByTestId('day-make')).toBeVisible();
+  await expect(page.getByTestId('day-make-find')).toBeFocused();
+  await page.getByTestId(`day-make-pick-${ids.a}`).click();
+  await expect(page.getByTestId('day-make')).toHaveCount(0);
+  await expect(stop(page, 'Order samples')).toContainText('45m');
 
-  // Tomorrow takes one out; Undo puts it back where it was
-  await row(page, ids.outline).hover();
-  await page.getByTestId(`day-tomorrow-${ids.outline}`).click();
-  await expect(hour).toContainText('2 tasks');
-  await expect(row(page, ids.outline)).toHaveCount(0);
-  await page.getByTestId('day-undo').click();
-  await expect(hour).toContainText('3 tasks');
-  await expect(titles(page)).toHaveText(['Check the references', 'Write the outline', 'Fix the figures']);
+  // with the card open, a press on the hours closes it and makes nothing
+  await page.mouse.click(x, y + 130);
+  await expect(page.getByTestId('day-make')).toBeVisible();
+  await page.mouse.click(x, y + 200);
+  await expect(page.getByTestId('day-make')).toHaveCount(0);
+  await expect(page.getByTestId('day-draft')).toHaveCount(0);
 
-  // pressed on the hours, it opens; what is checked there is done
-  await hour.click();
-  const pop = page.getByTestId('day-session');
-  await expect(pop).toBeVisible();
-  await pop.getByTestId(`focus-check-${ids.refs}`).click();
-  await expect(hour).toContainText('1 of 3 done');
-  await expect(row(page, ids.refs)).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(pop).toHaveCount(0);
-
-  // dragged to another hour, a task gets a block of its own and leaves the session
-  const box = (await page.getByTestId('day-hours').boundingBox())!;
-  // (hover waits for it to stand still: the rows are still closing up over the one just checked)
-  await page.getByTestId(`title-${ids.figures}`).hover();
-  const from = (await page.getByTestId(`title-${ids.figures}`).boundingBox())!;
-  await page.mouse.move(from.x + 20, from.y + 8);
+  // drawn over an hour, a new task is that long: no project yet, due today
+  await page.mouse.move(x, y + 100);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7, { steps: 8 });
+  await page.mouse.move(x, y + 170, { steps: 8 });
   await page.mouse.up();
-  await expect(hour).toContainText('1 of 2 done');
-  await expect(page.locator(`.px-dy-hb--task[data-day-task="${ids.figures}"]`)).toHaveCount(1);
+  await expect(page.getByTestId('day-make')).toContainText('1h');
+  await page.keyboard.type('Ring the bank');
+  await page.keyboard.press('Enter');
+  await expect(stop(page, 'Ring the bank')).toContainText('1h');
+  await expect(stop(page, 'Ring the bank')).toContainText('No project');
+  await synced(page);
+  await goto(page, 'byproject');
+  await expect(page.getByTestId('inbox')).toContainText('Ring the bank');
+});
 
-  // the last one done, its time is free again; and all of it is still so after a reload
-  await page.getByTestId(`check-${ids.outline}`).click();
-  await expect(hour).toHaveCount(0);
+test('focus time: made from the header, filled by carrying a task into it, and worked through from Next', async ({ page }) => {
+  await register(page, 'focus');
+  const ids = await seed(page, { outline: ['Write the outline', 30, 0], figures: ['Fix the figures', 45, 0], refs: ['Check the references', 15, 0] });
+  await expect(row(page, ids.refs)).toBeVisible({ timeout: 30_000 });
+  await settled(page);
+  await page.getByTestId('day-focus-time').click();
+  await page.getByTestId(`day-make-pool-${ids.refs}`).click();
+  await page.getByTestId(`day-make-pool-${ids.outline}`).click();
+  await expect(page.getByTestId('day-make')).toContainText('2 of 5, 45m of work');
+  await page.getByTestId('day-make-go').click();
+  const focus = stop(page, 'Focus time');
+  await expect(focus).toContainText('2 of 2 to do');
+  await expect(titles(page)).toHaveText(['Fix the figures']); // those in it are on the day
+
+  // carried into it, a third joins
+  const at = (await block(page, 'Focus time').boundingBox())!;
+  await carry(page, page.getByTestId(`title-${ids.figures}`), { x: at.x + 60, y: at.y + 30 }, { hold: true });
+  await expect(page.locator('.px-dy-ghost')).toContainText('3 of 5');
+  await page.mouse.up();
+  await expect(focus).toContainText('3 of 3 to do');
+  await expect(titles(page)).toHaveCount(0);
+
+  // checked there it is done; taken out on its card it waits again; and all of it holds after a reload
+  await focus.getByTestId(`focus-check-${ids.refs}`).click();
+  await expect(focus).toContainText('2 of 3 to do');
+  await focus.getByRole('button', { name: 'Focus time' }).click();
+  await page.getByTestId(`focus-remove-${ids.figures}`).click();
+  await expect(row(page, ids.figures)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('day-card')).toHaveCount(0);
   await synced(page);
   await page.reload();
-  await expect(titles(page)).toHaveText(['Fix the figures'], { timeout: 30_000 });
-  await expect(hour).toHaveCount(0);
+  await expect(stop(page, 'Focus time')).toContainText('1 of 2 to do', { timeout: 30_000 });
+
+  // the last one done, its time is free again
+  await stop(page, 'Focus time').getByTestId(`focus-check-${ids.outline}`).click();
+  await expect(stop(page, 'Focus time')).toHaveCount(0);
+  await expect(block(page, 'Focus time')).toHaveCount(0);
 });
 
-test('to decide: a suggested time is kept, a late task moved, a capture given a project, one at a time', async ({ page }) => {
+test('the weather: when rain and strong wind are due, and an event’s own where it is', async ({ page }) => {
+  const sql = postgres(DB_URL, { max: 1 });
+  const HOME = { lat: 45.68, lon: -111.04, label: 'Bozeman' };
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const asked: { lat: number; lon: number }[] = [];
+  await page.route('**/api/weather', async (route) => {
+    const { places } = route.request().postDataJSON() as { places: { lat: number; lon: number }[] };
+    asked.push(...places);
+    // at home it rains from two hours on, for three; by the coast it is dry, and it blows
+    const of = (coast: boolean) => ({ hours: Array.from({ length: 30 }, (_, i) => ({ at: hour + (i - 4) * 3_600_000, temp_c: coast ? 11 : 7, rain: !coast && i >= 6 && i < 9 ? 80 : 10, wind_kph: 20, gust_kph: coast ? 75 : 30, code: !coast && i >= 6 && i < 9 ? 61 : 0 })), days: [{ date: dayIn(ZONE, 1), high_c: 9, low_c: 2, rain: 70, gust_kph: 40, code: 61 }] });
+    await route.fulfill({ json: { places: places.map((p) => of(p.lat > 50)) } });
+  });
+  await page.route('**/api/places', async (route) => {
+    const { q } = route.request().postDataJSON() as { q: string };
+    await route.fulfill({ json: { places: q.startsWith('Har') ? [{ lat: 53.4, lon: -2.9, label: 'Harbour Road', where: 'Cheshire, United Kingdom' }] : [{ ...HOME, where: 'Montana, United States' }] } });
+  });
+  try {
+    await register(page, 'weather');
+    await seed(page, { a: ['Order samples', 30, 0] });
+
+    // no place yet: one press away
+    const head = page.getByTestId('day-forecast');
+    await expect(head).toHaveText('Add your place for the weather', { timeout: 30_000 });
+    await head.click();
+    await page.getByTestId('day-home').click();
+    await page.getByTestId('day-home-find').fill('Bozeman');
+    await page.getByTestId('day-home-opt-0').click();
+    await expect(head).toContainText('Rain');
+    await expect(head).not.toContainText('Strong wind');
+    const pop = page.getByTestId('day-forecast-pop');
+    await expect(pop.locator('tbody tr')).toHaveCount(11);
+    await expect(pop).toContainText('Next days');
+    // what counts as strong is each device's to say
+    for (let i = 0; i < 6; i += 1) await page.getByTestId('day-windy-less').click();
+    await expect(head).toContainText('Strong wind');
+    for (let i = 0; i < 6; i += 1) await page.getByTestId('day-windy-more').click();
+    await expect(head).not.toContainText('Strong wind');
+    await page.keyboard.press('Escape');
+
+    // blocked time somewhere else shows that place's weather, not home's
+    await page.getByTestId('day-block-time').click();
+    await page.getByTestId('day-make-find').fill('Look at worktops');
+    await page.getByTestId('day-make-place').click();
+    await page.getByTestId('day-make-place-find').fill('Harbour');
+    await expect(page.getByTestId('day-make-place-pop')).toContainText('Cheshire, United Kingdom');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('day-make-place')).toContainText('Harbour Road');
+    await page.getByTestId('day-make-go').click();
+    const there = stop(page, 'Look at worktops');
+    await expect(there).toContainText('Harbour Road');
+    await expect(there).toContainText('Gusts');
+    expect(asked.some((p) => p.lat === 53.4)).toBe(true);
+    // (only a spot is asked about: nothing says whose it is, or what it is called)
+    expect(asked.every((p) => Object.keys(p).sort().join() === 'lat,lon')).toBe(true);
+
+    // it is kept with the event, and the home with the account
+    await synced(page);
+    await page.reload();
+    await expect(stop(page, 'Look at worktops')).toContainText('Gusts', { timeout: 30_000 });
+    await expect(head).toContainText('Rain');
+    const userId = await page.evaluate(() => (JSON.parse(localStorage.getItem('prisms.user')!) as { id: string }).id);
+    await expect.poll(async () => (await sql`SELECT place FROM schedule_blocks WHERE user_id = ${userId} AND deleted_at IS NULL`).map((r) => r['place'])).toEqual([{ lat: 53.4, lon: -2.9, label: 'Harbour Road' }]);
+    expect((await sql`SELECT weather_location AS home FROM user_settings WHERE user_id = ${userId}`)[0]!['home']).toEqual(HOME);
+
+    // and taken off again
+    await stop(page, 'Look at worktops').getByRole('button', { name: 'Look at worktops' }).click();
+    await page.getByTestId('day-card-place').click();
+    await page.getByTestId('day-card-place-none').click();
+    await expect(stop(page, 'Look at worktops')).not.toContainText('Harbour Road');
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+});
+
+test('to decide: a time the scheduler suggests is an outline on the hours until it is kept', async ({ page }) => {
   await register(page, 'ask');
   const sql = postgres(DB_URL, { max: 1 });
   try {
-    const ids = await seed(page, { sugg: ['Finish problem set', 40, 5], late: ['Cancel the contract', 15, -4] }, () => [cmd('node.create', { id: randomUUID(), node_type: 'activity', title: 'Ask Noor', sort_order: 'a0', due_date: dayIn(ZONE) })]);
-    await expect(row(page, ids.late)).toBeVisible({ timeout: 30_000 });
+    const ids = await seed(page, { sugg: ['Finish problem set', 40, 5], other: ['Something else', 15, 0] });
+    await expect(row(page, ids.other)).toBeVisible({ timeout: 30_000 });
     const userId = await page.evaluate(() => (JSON.parse(localStorage.getItem('prisms.user')!) as { id: string }).id);
     // only the scheduler suggests: its row is written straight into the database, as in m9
     const suggested = randomUUID();
@@ -269,23 +435,12 @@ test('to decide: a suggested time is kept, a late task moved, a capture given a 
       VALUES (${suggested}, ${userId}, ${ids.sugg}, ${inMin(120)}, ${inMin(160)}, 'none', 'suggested', 'nightly_optimization', 'scheduler', now())`;
     const ask = page.getByTestId('day-ask');
     await expect(ask).toContainText('Finish problem set', { timeout: 30_000 });
-    await expect(ask).toContainText('1 of 3');
-    await expect(page.getByTestId(`hour-${suggested}`)).toHaveClass(/px-dy-hb--suggested/);
+    await expect(page.getByTestId(`hour-${suggested}`)).toHaveClass(/px-dy-bk--suggested/);
+    await expect(stop(page, 'Finish problem set')).toHaveCount(0);
     await page.getByTestId('day-ask-keep').click();
-    await expect(page.getByTestId(`hour-${suggested}`)).toHaveClass(/px-dy-hb--task/);
-    await expect(row(page, ids.sugg)).toBeVisible();
-
-    await expect(ask).toContainText('4 days late');
-    await page.getByTestId('day-ask-next').click(); // leave it for now
-    await expect(ask).toContainText('no project yet');
-    await page.getByTestId('day-ask-project').click();
-    await page.getByTestId(`day-ask-project-opt-${ids.project}`).click();
-    await expect(ask).toHaveAttribute('data-kind', 'late');
-    await page.getByTestId('day-ask-tomorrow').click();
+    await expect(page.getByTestId(`hour-${suggested}`)).toHaveClass(/px-dy-bk--task/);
+    await expect(stop(page, 'Finish problem set')).toBeVisible();
     await expect(ask).toHaveCount(0);
-    await expect(row(page, ids.late)).toHaveCount(0);
-    await synced(page);
-    await expect.poll(async () => (await sql`SELECT due_date::text AS d FROM nodes WHERE id = ${ids.late}`)[0]!['d']).toBe(dayIn(ZONE, 1));
   } finally {
     await sql.end({ timeout: 5 });
   }
@@ -293,7 +448,7 @@ test('to decide: a suggested time is kept, a late task moved, a capture given a 
 
 test('capture: due today, with its duration; Add and start needs a project; one without waits for one', async ({ page }) => {
   await register(page, 'capture');
-  const ids = await seed(page, { other: ['Something else', 20] });
+  const ids = await seed(page, { other: ['Something else', 20, 0] });
   const input = page.getByTestId('myday-capture-title');
   await input.fill('Return the ladder');
   await expect(page.getByTestId('myday-capture-start')).toBeDisabled();
@@ -301,8 +456,9 @@ test('capture: due today, with its duration; Add and start needs a project; one 
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
   const loose = page.getByTestId('worklist').locator('li', { hasText: 'Return the ladder' });
-  await expect(loose).toContainText('No project');
-  const looseId = (await loose.getAttribute('data-day-task'))!;
+  await expect(loose).toContainText('Due today');
+  const looseId = (await loose.getAttribute('data-flip-id'))!;
+  await openRow(page, looseId);
   await expect(page.getByTestId(`clock-in-${looseId}`)).toBeDisabled();
 
   // the same capture waits on Tasks, under Unassigned
@@ -319,7 +475,7 @@ test('capture: due today, with its duration; Add and start needs a project; one 
   await page.keyboard.press('Enter');
   const tiles = page.getByTestId('worklist').locator('li', { hasText: 'Order the tiles' });
   await expect(tiles).toContainText('Launch');
-  await expect(tiles.locator('.px-dy-left')).toHaveText('25m');
+  await expect(tiles.locator('[data-testid^="day-left-"]')).toHaveText('25m');
 
   // the project stays picked: the next one can be started at once
   await input.fill('Call the bank');
@@ -334,7 +490,7 @@ test('capture: due today, with its duration; Add and start needs a project; one 
   await expect(page.getByTestId(`myday-done-${looseId}`)).toContainText('Return the ladder');
 });
 
-test('a task opens under its own line: note, steps, date, time and duration', async ({ page }) => {
+test('a task opens under its own line: note, steps, date and duration', async ({ page }) => {
   await register(page, 'open');
   const step = randomUUID();
   const ids = await seed(page, { a: ['Fix the redirect', 60, 0], b: ['Another one', 30, 0] }, (id) => [cmd('step.add', { id: step, task_id: id.a, title: 'Reproduce it', sort_order: 'a0' })]);
@@ -350,12 +506,15 @@ test('a task opens under its own line: note, steps, date, time and duration', as
   await page.getByTestId(`day-takes-${ids.a}`).click();
   await page.getByTestId('task-duration-pop').getByRole('button', { name: '45m', exact: true }).click();
   await expect(page.getByTestId(`day-takes-${ids.a}`)).toHaveText('Takes 45m');
-  await page.getByTestId(`day-time-${ids.a}`).click();
-  await page.locator('.px-dy-times button:not(:disabled)').nth(4).click();
-  await expect(page.getByTestId(`day-when-${ids.a}`)).toHaveText(/^\d{1,2}:\d\d/);
-  await expect(page.locator(`.px-dy-hb[data-day-task="${ids.a}"]`)).toContainText('45m');
+  await expect(page.getByTestId(`day-left-${ids.a}`)).toHaveText('45m');
+  await page.getByTestId(`day-due-${ids.a}`).click();
+  await page.getByTestId('task-day-pop').getByRole('button', { name: 'Tomorrow' }).click();
+  await expect(row(page, ids.a)).toHaveCount(0); // no longer for today
+  await pickList(page, 'available');
+  await expect(page.getByTestId(`day-sub-${ids.a}`)).toContainText('Due tomorrow');
 
   // one at a time, and Escape shuts it
+  await openRow(page, ids.a);
   await page.getByTestId(`title-${ids.b}`).click();
   await expect(open).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -377,65 +536,67 @@ test('an opened task folds from its empty space, not from its buttons, their edg
   const open = page.getByTestId(`task-open-${ids.a}`);
   const box = async (testId: string) => (await page.getByTestId(testId).boundingBox())!;
   const openIt = async () => {
-    await page.getByTestId(`title-${ids.a}`).click();
-    await expect(open).toBeVisible();
+    await openRow(page, ids.a);
     await settled(page);
   };
   const folded = () => expect(open).toHaveCount(0);
 
   await openIt();
-  const takes = await box(`day-takes-${ids.a}`);
-  // just past a button, and between two of them
-  await page.mouse.click(takes.x + takes.width + 5, takes.y + takes.height / 2);
-  await page.mouse.click(takes.x - 2, takes.y + takes.height / 2);
+  const due = await box(`day-due-${ids.a}`);
+  const middle = due.y + due.height / 2;
+  const clear = (await row(page, ids.a).boundingBox())!.x + 8; // left of everything in it
+  // just past a button
+  await page.mouse.click(due.x + due.width + 4, middle);
+  await expect(open).toBeVisible();
   // a menu that is open is all a press closes
   await page.getByTestId(`day-takes-${ids.a}`).click();
   await expect(page.getByTestId('task-duration-pop')).toBeVisible();
-  await page.mouse.click(takes.x + takes.width + 120, takes.y + takes.height / 2);
+  await page.mouse.click(clear, middle);
   await expect(page.getByTestId('task-duration-pop')).toHaveCount(0);
   // a field is written in
   await page.getByTestId(`day-note-${ids.a}`).click();
   await page.keyboard.type('Only on iOS 17');
   await expect(open).toBeVisible();
 
-  // the room between the buttons; what was being written is kept
-  await page.mouse.click(takes.x + takes.width + 120, takes.y + takes.height / 2);
+  // the room beside the buttons; what was being written is kept
+  await page.mouse.click(clear, middle);
   await folded();
   await openIt();
   await expect(page.getByTestId(`day-note-${ids.a}`)).toHaveValue('Only on iOS 17');
-  // beside the words of the note, and of the step to add: the field is no wider than they are
-  for (const field of [`day-note-${ids.a}`, `step-add-${ids.a}`]) {
-    const f = await box(field);
-    await page.mouse.click(f.x + f.width + 60, f.y + f.height / 2);
-    await folded();
-    await openIt();
-  }
-  // the step's words still take the press
-  const step = await box(`step-add-${ids.a}`);
-  await page.mouse.click(step.x + 60, step.y + step.height / 2);
-  await expect(page.getByTestId(`step-add-${ids.a}`)).toBeFocused();
-  await expect(open).toBeVisible();
-  if (process.env['SHOT_DIR']) await page.screenshot({ path: `${process.env['SHOT_DIR']}/myday-fold.png` });
+  // beside the words of the note: the field is no wider than they are
+  const note = await box(`day-note-${ids.a}`);
+  await page.mouse.click(note.x + note.width + 30, note.y + note.height / 2);
+  await folded();
 });
 
-test('now: the running task, its next step, Break and Done, and what is next', async ({ page }) => {
+test('the door: every step of the running task, its time, Break and Done, and what is next', async ({ page }) => {
   await register(page, 'now');
   const [s1, s2] = [randomUUID(), randomUUID()];
-  const ids = await seed(page, { a: ['Draft the email', 45, 0], b: ['Order samples', 15, 0] }, (id) => [
+  const ids = await seed(page, { a: ['Draft the email', null, 0], b: ['Order samples', 15, 0] }, (id) => [
     cmd('step.add', { id: s1, task_id: id.a, title: 'Open with the link', sort_order: 'a0' }),
     cmd('step.add', { id: s2, task_id: id.a, title: 'Say what changes', sort_order: 'a1' }),
+    cmd('block.create', { id: randomUUID(), task_id: id.b, starts_at: inMin(60), ends_at: inMin(75) }),
+    cmd('block.create', { id: randomUUID(), block_kind: 'timeblock', title: 'Call with Lena', starts_at: inMin(120), ends_at: inMin(150) }),
   ]);
   await expect(row(page, ids.a)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('day-idle')).toHaveText('Nothing running');
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await expect(page.getByTestId('day-idle')).toContainText('Up next: Order samples');
+  await startTask(page, ids.a);
   const now = page.getByTestId('run-banner');
   await expect(now).toContainText('Draft the email');
-  await expect(now).toContainText('45m left of 45m');
+  await expect(now).toContainText(/Call with Lena in (1h 5\dm|2h)/);
   await expect(row(page, ids.a)).toHaveCount(0); // it has its own place
   await expect(page.getByTestId('running-timer')).toHaveCount(0); // and the top bar does not repeat it
-  await expect(page.getByTestId('day-next')).toContainText('Order samples');
+  // no time set: one press gives it some from now
+  await expect(page.getByTestId(`run-left-${ids.a}`)).toHaveText('No time set');
+  await page.getByTestId('run-estimate-30').click();
+  await expect(page.getByTestId(`run-left-${ids.a}`)).toHaveText(/(30|35)m left of (30|35)m/);
+  await expect(page.locator('.px-dy-bk--run')).toHaveCSS('background-color', 'rgb(36, 89, 230)');
+  // steps are checked on it, and back again
   await page.getByTestId(`run-step-${s1}`).click();
-  await expect(page.getByTestId(`run-step-${s2}`)).toBeVisible();
+  await expect(page.getByTestId(`run-step-${s1}`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId(`run-step-${s2}`)).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId(`run-step-${s1}`).click();
+  await expect(page.getByTestId(`run-step-${s1}`)).toHaveAttribute('aria-pressed', 'false');
 
   // its title opens its details
   await page.getByTestId(`run-open-${ids.a}`).click();
@@ -461,34 +622,42 @@ test('now: the running task, its next step, Break and Done, and what is next', a
   await expect(now).toContainText('Draft the email'); // pressed by mistake: running again
   await page.getByTestId(`run-done-${ids.a}`).click();
   await expect(now).toHaveCount(0);
+
+  // what is next is started from the door
+  await page.getByTestId('day-next-start').click();
+  await expect(now).toContainText('Order samples');
+  await page.getByTestId(`run-done-${ids.b}`).click();
+  await expect(now).toHaveCount(0);
   await goto(page, 'review');
   await expect(page.getByTestId('review-empty')).toBeVisible({ timeout: 30_000 });
 });
 
-test('split focus: run two timers together, keep the ticked ones, clock out of one, then switch', async ({ page }) => {
+test('split focus: run two timers together, bring one to the front, keep the ticked ones, then switch', async ({ page }) => {
   await register(page, 'split');
   const ids = await seed(page, { a: ['Alpha Task', 30, 0], b: ['Beta Task', 30, 0], c: ['Gamma Task', 30, 0] });
-  await expect(row(page, ids.c)).toBeVisible({ timeout: 30_000 });
   const banners = page.getByTestId('run-banner');
 
   // the first timer asks nothing; the second offers to switch or split
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await startTask(page, ids.a);
   await expect(banners).toHaveCount(1);
-  await page.getByTestId(`clock-in-${ids.b}`).click();
+  await startTask(page, ids.b);
   await expect(page.getByTestId(`clockin-keep-${ids.a}`)).toBeChecked(); // ticked = stays clocked in
   await page.getByTestId('clockin-split').click();
   await expect(banners).toHaveCount(2);
-  await expect(banners.first()).toContainText('Beta Task'); // the one started last is in front
+  await expect(banners.first()).toContainText('Beta Task'); // the one started last has the door
   await expect(banners.first()).toContainText('logging 1/2');
+  await page.getByTestId(`run-front-${ids.a}`).click();
+  await expect(banners.first()).toContainText('Alpha Task');
 
   // untick Alpha: the split keeps Beta only, and Alpha gets its review
-  await page.getByTestId(`clock-in-${ids.c}`).click();
+  await startTask(page, ids.c);
   await expect(page.getByTestId('clockin-split')).toHaveText('Split 3 ways');
   await page.getByTestId(`clockin-keep-${ids.a}`).uncheck();
   await expect(page.getByTestId('clockin-split')).toHaveText('Split 2 ways');
   await page.getByTestId('clockin-split').click();
   await page.getByTestId('review-save').click();
   await expect(banners).toHaveCount(2);
+  await expect(banners.first()).toContainText('Gamma Task'); // newly started, it takes the door
   await expect(banners.filter({ hasText: 'Alpha Task' })).toHaveCount(0);
 
   // each has its own Stop, with its own review
@@ -498,7 +667,7 @@ test('split focus: run two timers together, keep the ticked ones, clock out of o
   await expect(banners).toContainText('Gamma Task');
 
   // nothing ticked: only the switch is left; it stops Gamma and starts Alpha
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await startTask(page, ids.a);
   await page.getByTestId(`clockin-keep-${ids.c}`).uncheck();
   await expect(page.getByTestId('clockin-split')).toBeDisabled();
   await page.getByTestId('clockin-switch').click();
@@ -511,10 +680,9 @@ test('split focus: run two timers together, keep the ticked ones, clock out of o
 test('the top bar’s timer menu lists every running timer, on top of the page, and opens a task', async ({ page }) => {
   await register(page, 'menu');
   const ids = await seed(page, { a: ['Alpha Task', 30, 0], b: ['Beta Task', 30, 0] });
-  await expect(row(page, ids.b)).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`clock-in-${ids.a}`).click();
+  await startTask(page, ids.a);
   await expect(page.getByTestId('run-banner')).toHaveCount(1);
-  await page.getByTestId(`clock-in-${ids.b}`).click();
+  await startTask(page, ids.b);
   await page.getByTestId('clockin-split').click();
   await expect(page.getByTestId('run-banner')).toHaveCount(2);
 
@@ -545,7 +713,7 @@ test('the keyboard: arrows pick, letters act, and a field keeps its letters', as
   const ids = await seed(page, { a: ['Alpha Task', 30, -1], b: ['Beta Task', 20, 0] });
   await expect(row(page, ids.b)).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('ArrowDown');
-  await expect(row(page, ids.a)).toHaveClass(/px-dy-row--picked/);
+  await expect(row(page, ids.a)).toHaveClass(/px-dy-cd--picked/);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('d');
   await expect(row(page, ids.b)).toHaveCount(0);
@@ -555,32 +723,17 @@ test('the keyboard: arrows pick, letters act, and a field keeps its letters', as
   await expect(row(page, ids.a)).toBeVisible();
   await page.getByTestId('myday-capture-title').fill('');
   await page.keyboard.press('Escape');
-  await page.getByTestId('day-keys').click();
-  await page.getByTestId('day-key-down').click();
-  await expect(row(page, ids.a)).toHaveClass(/px-dy-row--picked/);
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('day-make-focus')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('b');
+  await expect(page.getByTestId('day-make-event')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('a block wears its vision’s colour; the running one is blue', async ({ page }) => {
+test('a block wears its vision’s colour', async ({ page }) => {
   await register(page, 'colour');
-  const block = randomUUID();
-  const ids = await seed(page, { a: ['Write the note', 30, 0], b: ['Order mulch', 30, 0] }, (id) => [cmd('block.create', { id: block, task_id: id.a, starts_at: inMin(60), ends_at: inMin(90) })]);
-  await expect(page.getByTestId(`hour-${block}`)).toBeVisible({ timeout: 30_000 });
-  expect(await page.getByTestId(`hour-${block}`).evaluate((el) => getComputedStyle(el).boxShadow)).toContain('rgb(220, 38, 38)');
-  await page.getByTestId(`clock-in-${ids.b}`).click();
-  await expect(page.locator('.px-dy-hb--run')).toHaveCSS('background-color', 'rgb(47, 107, 255)');
-});
-
-test('narrow, the hours go under the tasks and nothing runs off the side', async ({ page }) => {
-  await openOnAllAvailable(page);
-  await register(page, 'narrow');
-  const ids = await seed(page, { a: ['A task with quite a long title that has to be cut short', 30, -3] });
-  await expect(row(page, ids.a)).toBeVisible({ timeout: 30_000 });
-  for (const width of [1100, 860, 390]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect.poll(() => page.locator('.px-dy').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    const list = (await page.getByTestId('worklist').boundingBox())!;
-    const hours = (await page.getByTestId('day-hours').boundingBox())!;
-    if (width === 1100) expect(hours.x + hours.width).toBeLessThan(list.x);
-    else await expect.poll(async () => (await page.getByTestId('day-hours').boundingBox())!.y).toBeGreaterThan(list.y);
-  }
+  const id = randomUUID();
+  await seed(page, { a: ['Write the note', 30, 0] }, (ids) => [cmd('block.create', { id, task_id: ids.a, starts_at: inMin(60), ends_at: inMin(90) })]);
+  await expect(page.getByTestId(`hour-${id}`)).toBeVisible({ timeout: 30_000 });
+  expect(await page.getByTestId(`hour-${id}`).evaluate((el) => getComputedStyle(el).boxShadow)).toContain('rgb(220, 38, 38)');
 });

@@ -20,6 +20,7 @@ const NAMED = new Set([
   'prisms.myday.pins',
   'prisms.myday.stop',
   'prisms.phone.problems',
+  'prisms.weather', // the forecast of the places they go to
 ]);
 /** Of the device, though they look like it: who it is, and whose state this is. (The remembered user is session-boot's.) */
 const KEPT = new Set(['prisms.device_id', 'prisms.user', 'prisms.account']);

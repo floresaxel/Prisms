@@ -102,6 +102,7 @@ import {
   type LongSessionDetail,
   type Node,
   type OverlayEffect,
+  type Place,
   type PracticeValue,
   type BlockKind,
   type ProgressValue,
@@ -989,6 +990,8 @@ export interface AgendaBlock {
   color?: string | null;
   /** Focus time: the tasks it holds, in order (a deleted one is left out). Null or absent: not focus time. */
   focusTasks?: readonly FocusTask[] | null;
+  /** Where an event is. A task's place is the task's own (taskPlaceOf). */
+  place?: Place | null;
   startsAt: Instant;
   endsAt: Instant;
   status: 'committed' | 'suggested';
@@ -1110,6 +1113,7 @@ const agendaBlocksOf = sharedMemo((tree: TreeIndex, scheduleBlocks: readonly Sch
               return t ? [{ id, title: t.title, done: t.completed_at !== null }] : [];
             })
           : null,
+      place: b.place,
       startsAt: isoToEpochMillis(b.starts_at),
       endsAt: isoToEpochMillis(b.ends_at),
       status: b.status,
@@ -2342,7 +2346,8 @@ export interface UserSettingsView {
   hasRow: boolean;
   dayResetHour: number;
   timezone: string;
-  weatherLocation: unknown;
+  /** Where the forecast is for, or null before one is picked. */
+  weatherLocation: Place | null;
   /** Annex L built-in automation. Opt-OUT: no row (or no column) still means ON. */
   journalDayLog: boolean;
   /** "Use this device's timezone": the account's zone follows the device's. Opt-OUT. */

@@ -75,7 +75,7 @@ test('inbox → promote → clock in/out → review, offline then synced; double
   const promoted = page.getByTestId('worklist').locator('li', { hasText: 'Promoted Task' });
   await expect(promoted).toBeVisible();
   // available → it can be started
-  await promoted.hover();
+  await promoted.locator('[data-testid^="title-"]').click();
   await expect(promoted.getByRole('button', { name: 'Start' })).toBeEnabled();
 
   // start it → it goes to the top of My Day as what is running now
@@ -85,6 +85,7 @@ test('inbox → promote → clock in/out → review, offline then synced; double
   // split focus: another task's Start ASKS (switch, or run together) — never a
   // silent second timer. Cancelling leaves the one timer running.
   const existing = page.getByTestId('worklist').locator('li', { hasText: 'Existing Task' });
+  await existing.locator('[data-testid^="title-"]').click();
   await existing.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByTestId('clockin-dialog')).toBeVisible();
   await expect(page.getByTestId('clockin-split')).toContainText('Split 2 ways');

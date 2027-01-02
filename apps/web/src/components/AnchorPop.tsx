@@ -1,8 +1,9 @@
 /**
  * A small card that hangs under the control that opened it (a picker, a "more"
  * menu, a calendar under a date). Portalled to <body> so no scroller clips it,
- * placed under its anchor or over it when the window has no room below, and it
- * follows the anchor as the page scrolls or the window resizes.
+ * placed under its anchor or over it when the window has no room below (side:
+ * beside it, where that fits), and it follows the anchor as the page scrolls or the
+ * window resizes.
  *
  * It closes on Escape (the dialog under it stays open), on a press anywhere
  * outside it and its anchor, and when the anchor leaves the window. The first
@@ -19,6 +20,7 @@ export function AnchorPop({
   label,
   testId,
   noFocus,
+  side,
   hex,
   children,
 }: {
@@ -31,6 +33,8 @@ export function AnchorPop({
   label: string;
   testId?: string;
   noFocus?: boolean;
+  /** Beside the anchor, at its right or its left: what it is about stays in view. */
+  side?: boolean;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -51,7 +55,15 @@ export function AnchorPop({
     const h = box.current?.offsetHeight ?? 0;
     let top = r.bottom + 6;
     if (top + h > window.innerHeight - 10) top = r.top - h - 6 > 10 ? r.top - h - 6 : Math.max(10, window.innerHeight - h - 10);
-    const left = Math.round(Math.min(Math.max(8, r.width > w ? r.left : r.left - 8), window.innerWidth - w - 8));
+    let x = r.width > w ? r.left : r.left - 8;
+    if (side) {
+      const right = r.right + 10 + w <= window.innerWidth - 8;
+      if (right || r.left - w - 10 >= 8) {
+        x = right ? r.right + 10 : r.left - w - 10;
+        top = Math.max(8, Math.min(r.top - 8, window.innerHeight - h - 8));
+      }
+    }
+    const left = Math.round(Math.min(Math.max(8, x), window.innerWidth - w - 8));
     setPos((p) => (p && p.left === left && p.top === Math.round(top) ? p : { left, top: Math.round(top) }));
     return true;
   };

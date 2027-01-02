@@ -17,7 +17,8 @@ export type IconName =
   | 'order' | 'mindmap' | 'outline' | 'flow' | 'freeflow' | 'notebook' | 'coffee' | 'web'
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
   | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap'
-  | 'filter' | 'ladder' | 'wand' | 'trend' | 'decision' | 'expand';
+  | 'filter' | 'ladder' | 'wand' | 'trend' | 'decision' | 'expand'
+  | 'partly' | 'cloud' | 'rain' | 'snow' | 'wind' | 'place' | 'minus' | 'foldl' | 'foldr' | 'out';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -25,6 +26,18 @@ export function IconSprite() {
     <svg xmlns="http://www.w3.org/2000/svg" style={{ display: 'none' }} aria-hidden="true">
       <symbol id="i-prism" viewBox="0 0 24 24"><path d="M12 3 3 20h18Z" /><path d="M12 3v17" /></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></symbol>
+      {/* the weather on My Day; `sun` above is its clear sky */}
+      <symbol id="i-partly" viewBox="0 0 24 24"><path d="M12 3v1.5M5.6 5.6l1.1 1.1M3 12h1.5M18.4 5.6l-1.1 1.1" /><path d="M8.2 11.6a4 4 0 1 1 7.3-2.3" /><path d="M9 20.5h8a3.8 3.8 0 0 0 .5-7.55A5.4 5.4 0 0 0 7.2 14.3 3.15 3.15 0 0 0 9 20.5Z" /></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 19h9.6a4.4 4.4 0 0 0 .7-8.75A6.3 6.3 0 0 0 5.7 11.9 3.65 3.65 0 0 0 7.5 19Z" /></symbol>
+      <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7.5 15h9.6a4.1 4.1 0 0 0 .7-8.15A6.1 6.1 0 0 0 6 8.4 3.4 3.4 0 0 0 7.5 15Z" /><path d="m8.5 18-1 3M12.7 18l-1 3M16.9 18l-1 3" /></symbol>
+      <symbol id="i-snow" viewBox="0 0 24 24"><path d="M7.5 15h9.6a4.1 4.1 0 0 0 .7-8.15A6.1 6.1 0 0 0 6 8.4 3.4 3.4 0 0 0 7.5 15Z" /><path d="M8 18.5h.01M12 18.5h.01M16 18.5h.01M10 21.5h.01M14 21.5h.01" /></symbol>
+      <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 9h11a2.8 2.8 0 1 0-2.7-3.6" /><path d="M3 13h15.4a2.7 2.7 0 1 1-2.6 3.5" /><path d="M3 17h7.5a2.2 2.2 0 1 1-2.1 2.9" /></symbol>
+      <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 21.5s7-6.1 7-11.6a7 7 0 1 0-14 0c0 5.5 7 11.6 7 11.6Z" /><circle cx="12" cy="9.8" r="2.5" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      {/* a side of the page folding away, and out to a page of its own */}
+      <symbol id="i-foldl" viewBox="0 0 24 24"><path d="m12 6-6 6 6 6M19 6l-6 6 6 6" /></symbol>
+      <symbol id="i-foldr" viewBox="0 0 24 24"><path d="m12 6 6 6-6 6M5 6l6 6-6 6" /></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 6h10v10M18 6 6.5 17.5" /></symbol>
       <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></symbol>
       <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></symbol>
       <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z" /><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z" /></symbol>

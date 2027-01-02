@@ -14,7 +14,7 @@
  *
  * Requires the live stack (see playwright.config.ts).
  */
-import { openOnAllAvailable } from './util/myday';
+import { openOnAllAvailable, startTask } from './util/myday';
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -136,7 +136,7 @@ test('another account signed in meanwhile: the app switches to it and never offe
     await route.abort();
   });
 
-  await page.getByTestId(`clock-in-${taskId}`).click();
+  await startTask(page, taskId);
   await expect(page.getByTestId('run-banner')).toBeVisible();
   const queued = await page.evaluate(async () => {
     const db = (window as unknown as { __db: { getAll<T>(sql: string): Promise<T[]> } }).__db;

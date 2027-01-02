@@ -117,6 +117,7 @@ export function makeBlock(
     all_day: false,
     color: null,
     focus_tasks: null,
+    place: null,
     rrule: null,
     status: 'committed',
     suggestion_reason: null,

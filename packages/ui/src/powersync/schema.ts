@@ -72,6 +72,8 @@ const schedule_blocks = new Table({
   color: column.text,
   // focus time: the pooled tasks' ids, JSON (0042)
   focus_tasks: column.text,
+  // where an event is: {lat, lon, label}, JSON (0045)
+  place: column.text,
   rrule: column.text,
   status: column.text,
   suggestion_reason: column.text,

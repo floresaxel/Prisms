@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
-import { openOnAllAvailable } from './util/myday';
+import { openOnAllAvailable, startTask } from './util/myday';
 import { goto } from './util/nav';
 import { registerFast } from './util/auth';
 
@@ -155,8 +155,7 @@ test('a session closed with "Review later" shows up as a review item, and cleari
   const seed = await page.request.post('/sync/upload', { data: { device_id: 'e2e-seed', commands: world.commands } });
   expect(seed.ok()).toBeTruthy();
 
-  await expect(page.getByTestId(`clock-in-${world.tasks[0]}`)).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId(`clock-in-${world.tasks[0]}`).click();
+  await startTask(page, world.tasks[0]!);
   await expect(page.getByTestId('run-banner')).toContainText('Later Task');
   await page.getByTestId(`run-clock-out-${world.tasks[0]}`).click();
   await page.getByTestId('review-later').click();

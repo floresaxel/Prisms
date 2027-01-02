@@ -5,6 +5,8 @@
  * - GET  /api/powersync/token    short-lived JWT for PowerSync
  * - GET  /.well-known/jwks.json  the public key PowerSync checks them with (EdDSA only)
  * - POST /sync/upload            command dispatcher (settings.update, s10)
+ * - POST /api/weather            the forecast of some places, hour by hour
+ * - POST /api/places             places by that name
  * - *    /api/mcp                Model Context Protocol, for AI assistants (bearer token)
  * - *    /api/mcp/tokens         the user's MCP tokens (session)
  *
@@ -36,6 +38,7 @@ import { createTokenSigner } from './powersync-token';
 import { createRateLimiter } from './rate-limit';
 import { requestLog } from './request-log';
 import { errorSummary, isUnstorable } from './storable';
+import { createWeather, placeSearchSchema, weatherRequestSchema, type WeatherService } from './weather';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -57,6 +60,8 @@ export interface AppOptions {
   minPasswordLength?: number;
   /** Fire automation.backstop on completions/creations (§9.4); wired to pg-boss in main.ts. */
   enqueueBackstop?: (job: BackstopJob) => void;
+  /** Where the forecast comes from; the tests give their own, so that they never go online. */
+  weather?: WeatherService;
   /** Disable request logging (tests). */
   quiet?: boolean;
 }
@@ -147,6 +152,8 @@ export function createApp(options: AppOptions): PrismsServer {
   // (not /api/mcp itself: it reads no cookie, only a token in a header no page can make a browser send)
   app.use('/api/mcp/tokens', csrf);
   app.use('/api/mcp/tokens/*', csrf);
+  app.use('/api/weather', csrf);
+  app.use('/api/places', csrf);
 
   app.get('/health', (c) => c.json({ status: 'ok', service: 'prisms-api' }));
 
@@ -268,6 +275,30 @@ export function createApp(options: AppOptions): PrismsServer {
       });
     }
     return c.json(result, result.ok ? 200 : 400);
+  });
+
+  // --- The weather on My Day (weather.ts) ----------------------------------------------
+  // POST, so that where someone is going stays out of addresses and request logs.
+  const weather = options.weather ?? createWeather({ onError: (error) => console.error(JSON.stringify({ msg: 'forecast not fetched', error: errorSummary(error) })) });
+  const smallBody = bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: 'E_TOO_LARGE', message: 'request body exceeds 4 KB' }, 413) });
+  app.post('/api/weather', requireSession, smallBody, async (c) => {
+    const limited = rateGate(c, `${c.get('userId')}:weather`);
+    if (limited) return limited;
+    const parsed = weatherRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
+    return c.json({ places: await weather.forecast(parsed.data.places) });
+  });
+  app.post('/api/places', requireSession, smallBody, async (c) => {
+    const limited = rateGate(c, `${c.get('userId')}:places`);
+    if (limited) return limited;
+    const parsed = placeSearchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'E_PARSE', issues: parsed.error.issues }, 400);
+    try {
+      return c.json({ places: await weather.search(parsed.data.q) });
+    } catch (error) {
+      console.error(JSON.stringify({ msg: 'place search failed', error: errorSummary(error) }));
+      return c.json({ error: 'E_UNAVAILABLE', message: 'places could not be looked up right now' }, 502);
+    }
   });
 
   // --- MCP: Prisms for AI assistants (src/mcp) ----------------------------------------

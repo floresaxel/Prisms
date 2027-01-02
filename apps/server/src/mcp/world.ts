@@ -526,6 +526,7 @@ export class World {
       blocks_time: b.blocks_others || null,
       note: b.note,
       color: b.color,
+      place: b.place?.label ?? null,
       suggested: b.status === 'suggested' || null,
       why_suggested: b.suggestion_reason,
       left_over: this.isLeftOver(b) ? 'its task is done, so this time is free again: take it off with delete_record' : null,

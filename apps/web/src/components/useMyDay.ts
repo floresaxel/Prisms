@@ -1,18 +1,17 @@
 /**
  * Everything My Day shows, worked out once a minute from the local data: each open task
- * and capture with what the page needs of it (myday-page.ts `DayTask`), the day's blocks,
- * its lists, and whether the work left fits before you stop.
+ * and capture with what the page needs of it (myday-page.ts `DayTask`), the day's blocks
+ * and its stops (myday-door.ts), its lists, and the time that is still free.
  */
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { asEpochMillis, type Instant, type IsoDate, type Node, type TaskStep } from '@prisms/core';
+import { asEpochMillis, isoToEpochMillis, type Instant, type IsoDate, type Node, type TaskStep } from '@prisms/core';
 import {
   useActivityInbox,
   useAgenda,
   useBlockedTasks,
   useDoneToday,
   useFactContext,
-  useLoggedTimeByDay,
   useMyDayAvailable,
   useRunningTimers,
   useTaskLoggedMinutes,
@@ -22,16 +21,10 @@ import {
 
 import { breakEndsAt, type ActiveBreak } from '../break';
 import {
-  byTheDay,
-  clockText,
   dayClock,
-  dayFit,
   focusOf,
   isPinnedToday,
   isTodays,
-  needsOf,
-  runningNeeds,
-  sessionNeeds,
   slotOf,
   spanNow,
   todayBlocks,
@@ -39,10 +32,13 @@ import {
   type DaySpan,
   type DayTask,
 } from '../myday-page';
+import { agendaHexOf, blockHexOf } from '../agenda-color';
+import { aheadOf, missedOf, runSpan, SLATE, stopsOf } from '../myday-door';
 import { buildMyDayLists } from '../myday-lists';
 import { useLastClockInByTask } from '../recent-projects';
 import { daysLate, nodeSnapshots, waitsOn } from '../tasks-page';
 import { tr } from '../terms';
+import { projectVisionHex } from './ProjectDot';
 
 const NO_SPANS: DaySpan[] = [];
 const NO_STEPS: ReadonlyMap<string, TaskStep[]> = new Map();
@@ -166,22 +162,38 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
   );
   const holds = useMemo(() => new Map(lists.rows('bottlenecks').map((r) => [r.task.id, r.holdsUp ?? 0])), [lists]);
 
-  const today = useMemo(() => [...all.values()].filter((t) => t.today).sort(byTheDay), [all]);
-  const taken = useMemo(
-    () => (activeBreak ? [...blocks.taken, { id: activeBreak.id, title: 'Break', from: clock.of(activeBreak.startedAt), to: clock.of(breakEndsAt(activeBreak)), rest: true }] : blocks.taken),
-    [blocks, activeBreak, clock],
+  const hexOf = useCallback((t: { task: Node; projectId: string | null }) => agendaHexOf(t.task) ?? (t.projectId ? projectVisionHex(tree, t.projectId) : null), [tree]);
+  const stops = useMemo(
+    () => stopsOf({ all, blocks, events: blocks.taken, running: runningIds, hexOf, hexOfBlock: blockHexOf }),
+    [all, blocks, runningIds, hexOf],
   );
-  const fit = useMemo(() => {
-    const todo = today.reduce((sum, t) => sum + needsOf(t, at), 0) + running.reduce((sum, t) => sum + runningNeeds(t, at), 0) + blocks.focus.reduce((sum, s) => sum + sessionNeeds(s, running, at), 0);
-    return dayFit(todo, taken, at, stop);
-  }, [today, running, blocks.focus, taken, at, stop]);
+  /** What is happening: each timer's task to when its time is up, or the break. */
+  const runs = useMemo(() => {
+    if (activeBreak) return [{ id: activeBreak.id, task: null, from: clock.of(activeBreak.startedAt), to: Math.max(at + 1, clock.of(breakEndsAt(activeBreak))) }];
+    return timers.flatMap((timer) => {
+      const task = running.find((t) => t.id === timer.entry.task_id);
+      const from = clock.of(isoToEpochMillis(timer.entry.started_at));
+      // (one that is not in the day's lists, a habit's say, is running all the same)
+      return [{ id: timer.entry.id, task: task ?? null, from, to: task ? runSpan(task, from, at).to : at + 3 }];
+    });
+  }, [activeBreak, timers, running, clock, at]);
+  const ahead = useMemo(() => aheadOf(stops, at), [stops, at]);
+  const missed = useMemo(() => missedOf(stops, at), [stops, at]);
+  /** The time there is no more of: what runs, and what is still to come. */
+  const taken = useMemo(() => [...runs, ...ahead], [runs, ahead]);
 
-  const { days } = useLoggedTimeByDay(now);
-  const logged = days.find((d) => d.date === date)?.totalMinutes ?? 0;
-  /** This day's finished sessions, for the hours gone by. */
+  /** This day's finished sessions, and its breaks, for the hours gone by. */
   const sessions = useMemo(
-    () => agenda.entries.filter((e) => facts.today(asEpochMillis(e.startsAt)) === date).map((e) => ({ id: e.id, taskId: e.taskId, title: e.title, from: clock.of(e.startsAt), to: clock.of(e.endsAt) })),
-    [agenda.entries, facts, date, clock],
+    () => [
+      ...agenda.entries
+        .filter((e) => facts.today(asEpochMillis(e.startsAt)) === date)
+        .map((e) => {
+          const task = tree.byId.get(e.taskId);
+          return { id: e.id, taskId: e.taskId as string | null, title: e.title, from: clock.of(e.startsAt), to: clock.of(e.endsAt), hex: (task && hexOf({ task, projectId: projectAbove(task, tree.byId)?.id ?? null })) ?? SLATE };
+        }),
+      ...blocks.taken.filter((b) => b.rest && b.to <= at).map((b) => ({ id: b.id, taskId: null, title: b.title, from: b.from, to: b.to, hex: null })),
+    ],
+    [agenda.entries, blocks.taken, at, facts, date, clock, tree, hexOf],
   );
 
   return {
@@ -196,7 +208,6 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
     running,
     timers,
     splitWays,
-    today,
     done,
     lists,
     holds,
@@ -206,9 +217,12 @@ export function useMyDay(now: Instant, activeBreak: ActiveBreak | null) {
     focus: blocks.focus,
     /** Every task still to do: what a focus session can take in. */
     open: agenda.allTasks,
+    /** Everything with a time today, in order, and the parts of it: still to come, and gone by undone. */
+    stops,
+    ahead,
+    missed,
+    runs,
     taken,
-    fit,
-    logged,
     sessions,
   };
 }
@@ -222,5 +236,3 @@ function projectAbove(task: Node, byId: ReadonlyMap<string, Node>): Node | null 
   }
   return null;
 }
-
-export { clockText };

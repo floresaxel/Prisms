@@ -48,6 +48,7 @@ import type {
   JsonValue,
   NodeType,
   NotePeriod,
+  Place,
   PlanSlot,
   ReviewItemType,
   ReviewSeverity,
@@ -210,6 +211,8 @@ export const schedule_blocks = pgTable(
     color: text('color'),
     // focus time: the tasks pooled in this timeblock, in order (null: an ordinary block) (0042)
     focus_tasks: jsonb('focus_tasks').$type<string[]>(),
+    // where an event is, for its own weather (0045)
+    place: jsonb('place').$type<Place>(),
     // recurrence (habit-generated blocks)
     rrule: text('rrule'),
     status: text('status').$type<BlockStatus>().notNull().default('committed'),
@@ -231,6 +234,7 @@ export const schedule_blocks = pgTable(
     ),
     check('blocks_status_check', sql`${t.status} IN ('committed','suggested')`),
     check('blocks_kind_check', sql`${t.block_kind} IN ('task','timeblock','break')`),
+    check('blocks_place_check', sql`${t.place} IS NULL OR jsonb_typeof(${t.place}) = 'object'`),
     check(
       'blocks_kind_task_check',
       sql`(${t.block_kind} = 'task' AND ${t.task_id} IS NOT NULL) OR (${t.block_kind} <> 'task' AND ${t.task_id} IS NULL)`,

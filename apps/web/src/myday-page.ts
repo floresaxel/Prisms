@@ -1,7 +1,7 @@
 /**
- * The rules of My Day that need no browser: which tasks are today's, what each still
- * needs, whether that fits before the hour you stop at, what waits for an answer, what
- * comes next, and how the hours are laid out. Pure, so they are unit-tested on their own.
+ * The rules of My Day that need no browser: its clock, which tasks are today's, the day's
+ * blocks sorted out, the lists, and when the day stops. Pure, so they are unit-tested on
+ * their own. What the itinerary makes of them is in myday-door.ts.
  *
  * Times are MINUTES SINCE THE DAY'S MIDNIGHT (`DayClock`), in the account's timezone. The
  * day runs from its reset hour to the next one, so half past midnight is 1470, not 30.
@@ -23,28 +23,9 @@ import type { AgendaBlock, FocusTask, MyDayItem } from '@prisms/ui';
 import { formatClock, type ClockFormat } from './clock-format';
 import { isUniversallyPinned, newestFirst, pinnedLists, PINS_ATTR, UNIVERSAL_PIN_ATTR, withPin, type MyDayListKey, type MyDayLists } from './myday-lists';
 
-// ── the room there is ──
-
-/** Narrower than this (the screen's own width, px) and the hours take less of it. */
-export const TIGHT_W = 1030;
-/** Narrower than this and the hours go under the tasks. */
-export const STACK_W = 810;
-
-export interface MyDayLayout {
-  stacked: boolean;
-  className: string;
-}
-
-/** `width` 0 = not measured yet: the roomy layout, so the common case never flashes the narrow one. */
-export function myDayLayout(width: number): MyDayLayout {
-  const stacked = width > 0 && width < STACK_W;
-  return { stacked, className: stacked ? ' px-dy--stack' : width > 0 && width < TIGHT_W ? ' px-dy--tight' : '' };
-}
-
 // ── the day's clock ──
 
 const MS = 60_000;
-const DAY_MIN = 1440;
 
 export interface DayClock {
   date: IsoDate;
@@ -169,7 +150,7 @@ export interface TodayBlocks {
   /** What a scheduler put forward for today and is still to come. */
   suggested: { taskId: string; span: DaySpan }[];
   /** Taken time that is no task: events, and breaks (`done`: already over). */
-  taken: { id: string; title: string; from: number; to: number; rest: boolean; color?: string | null }[];
+  taken: { id: string; title: string; from: number; to: number; rest: boolean; span: DaySpan }[];
   /** Focus time: work, not taken time. By start, all-day ones last. */
   focus: DaySession[];
 }
@@ -190,7 +171,7 @@ export function todayBlocks(blocks: readonly AgendaBlock[], clock: DayClock, day
     if (b.taskId === null) {
       if (b.status !== 'committed') continue;
       if (b.focusTasks) out.focus.push({ block: b, span, tasks: b.focusTasks });
-      else out.taken.push({ id: b.id, title: b.title, from: span.from, to: span.to, rest: b.blockKind === 'break', color: b.color });
+      else out.taken.push({ id: b.id, title: b.title, from: span.from, to: span.to, rest: b.blockKind === 'break', span });
     } else if (b.status === 'suggested') {
       if (span.to > now) out.suggested.push({ taskId: b.taskId, span });
     } else {
@@ -223,19 +204,6 @@ export function slotOf(spans: readonly DaySpan[], focus: DayTask['focus'], now: 
   return spanNow(pooled ? [...spans, pooled].sort((a, b) => a.from - b.from) : spans, now);
 }
 
-/** Its time is a focus session's, not one of its own. */
-export const isPooled = (t: Pick<DayTask, 'slot' | 'focus' | 'allDay'>): boolean => t.focus !== null && (t.slot === null ? t.allDay === null : t.slot === t.focus.session.span);
-
-/** What is left of a session's stretch for the tasks still to do in it, but for what those running take. Nothing once all are done: the time is free again. */
-export function sessionNeeds(s: DaySession, running: readonly DayTask[], now: number): number {
-  if (!s.span || !isOpenSession(s, running)) return 0;
-  const on = running.filter((t) => s.tasks.some((x) => x.id === t.id)).reduce((sum, t) => sum + runningNeeds(t, now), 0);
-  return Math.max(0, s.span.to - Math.max(s.span.from, now) - on);
-}
-
-/** Whether a session still has its time: nothing pooled yet, or a task left that is not running (what runs is drawn, and counted, by itself). */
-export const isOpenSession = (s: DaySession, running: readonly DayTask[]): boolean => s.tasks.length === 0 || s.tasks.some((t) => !t.done && !running.some((r) => r.id === t.id));
-
 /** Pinned first, blocked last; between them what is due soonest, then the newest. */
 export function byUrgency(a: DayTask, b: DayTask): number {
   if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -246,24 +214,12 @@ export function byUrgency(a: DayTask, b: DayTask): number {
   return newestFirst(a.task, b.task);
 }
 
-/** The order of the day: what has a time, by it (a focus session's tasks together, as they were pooled), then the rest by urgency. */
-export function byTheDay(a: DayTask, b: DayTask): number {
-  const from = (a.slot?.from ?? Infinity) - (b.slot?.from ?? Infinity);
-  if (from) return from; // (NaN, between two with no time, is no difference)
-  if (a.slot && b.slot && (isPooled(a) || isPooled(b))) {
-    if (isPooled(a) !== isPooled(b)) return isPooled(a) ? 1 : -1;
-    if (a.slot.id !== b.slot.id) return a.slot.id < b.slot.id ? -1 : 1;
-    return a.focus!.at - b.focus!.at;
-  }
-  return byUrgency(a, b);
-}
-
 // ── the lists ──
 
 export type DayListKey = 'today' | MyDayListKey | 'done';
 
 export const DAY_LIST_LABEL: Record<DayListKey, string> = {
-  today: 'Today',
+  today: 'For today',
   available: 'All available',
   priority: 'By priority',
   started: 'Started',
@@ -272,9 +228,6 @@ export const DAY_LIST_LABEL: Record<DayListKey, string> = {
   blocked: 'Blocked',
   done: 'Done today',
 };
-
-/** Behind More: the lists looked at now and then. */
-export const MORE_LISTS: readonly DayListKey[] = ['priority', 'started', 'overdue', 'bottlenecks', 'blocked', 'done'];
 
 export const isDayListKey = (v: unknown): v is DayListKey => typeof v === 'string' && Object.hasOwn(DAY_LIST_LABEL, v);
 
@@ -287,7 +240,7 @@ export function rowsOf(key: DayListKey, all: ReadonlyMap<string, DayTask>, lists
   const open = [...all.values()];
   switch (key) {
     case 'today':
-      return open.filter((t) => t.today).sort(byTheDay);
+      return open.filter((t) => t.today).sort(byUrgency);
     case 'available':
       return open.filter((t) => !t.blocked).sort(byUrgency);
     case 'overdue':
@@ -303,83 +256,18 @@ export function rowsOf(key: DayListKey, all: ReadonlyMap<string, DayTask>, lists
   }
 }
 
-/** Whether what is left of a task fits in `minutes` (a task with no duration can't be said to). */
-export const fitsIn = (t: DayTask, minutes: number): boolean => t.left !== null && t.left > 0 && t.left <= minutes + 0.5;
-
-// ── does it fit ──
+// ── how long it takes ──
 
 export interface Span {
   from: number;
   to: number;
 }
 
-/** Minutes of `spans` between `from` and `to`, overlaps counted once. */
-export function minutesTaken(spans: readonly Span[], from: number, to: number): number {
-  let sum = 0;
-  let reached = from;
-  for (const s of [...spans].sort((a, b) => a.from - b.from)) {
-    const a = Math.max(s.from, reached);
-    const b = Math.min(s.to, to);
-    if (b > a) sum += b - a;
-    reached = Math.max(reached, Math.min(s.to, to));
-  }
-  return sum;
-}
-
-/**
- * How much of the day a task still takes: the rest of its blocks where it has a time, else what is
- * left of its estimate. In a focus session still to come it takes that session's time (`sessionNeeds`),
- * none of its own.
- */
-export function needsOf(t: DayTask, now: number): number {
-  const ahead = t.spans.reduce((sum, s) => sum + Math.max(0, s.to - Math.max(s.from, now)), 0);
-  if (ahead > 0) return ahead;
-  if (t.focus?.session.span && t.focus.session.span.to > now) return 0;
-  return t.left ?? (t.span ? t.span.to - t.span.from : 0);
-}
-
-/** The same for a task running now: what is left of its estimate, else the rest of the block it is in. */
+/** What a running task still takes: what is left of its estimate, else the rest of the block it is in. */
 export function runningNeeds(t: DayTask, now: number): number {
   if (t.left !== null) return t.left;
   const on = [...t.spans, ...(t.focus?.session.span ? [t.focus.session.span] : [])].find((s) => s.from <= now && s.to > now);
   return on ? on.to - now : 0;
-}
-
-export interface DayFit {
-  /** Minutes of work left today, and minutes free for it before the day stops. */
-  todo: number;
-  free: number;
-  /** The difference: over 0 there is time to spare, under it there is too much. */
-  spare: number;
-}
-
-export function dayFit(todo: number, taken: readonly Span[], now: number, stop: number): DayFit {
-  const free = stop > now ? stop - now - minutesTaken(taken, now, stop) : 0;
-  return { todo, free, spare: free - todo };
-}
-
-/** What to push to tomorrow when the day is `over` minutes too full: due the latest, and just big enough. */
-export function pushOut(rows: readonly DayTask[], over: number, now: number): DayTask | null {
-  const can = rows
-    .filter((t) => t.late === 0 && t.task.habit_id === null && !t.spans.some((s) => s.anchored) && needsOf(t, now) > 0)
-    .sort((a, b) => (b.task.due_date ?? '9').localeCompare(a.task.due_date ?? '9') || needsOf(b, now) - needsOf(a, now));
-  return can.find((t) => needsOf(t, now) >= over) ?? can.sort((a, b) => needsOf(b, now) - needsOf(a, now))[0] ?? null;
-}
-
-/** What to do next: the next thing with a time, else the first of the day's list. */
-export function nextUp(rows: readonly DayTask[], now: number): DayTask | null {
-  const can = rows.filter((t) => !t.blocked && !t.capture);
-  return can.find((t) => t.slot !== null && t.slot.to > now) ?? can[0] ?? null;
-}
-
-/** How many tasks "These would still fit today" offers, and the least time worth offering for. */
-const SPARE_ROWS = 4;
-const SPARE_MIN = 5;
-
-/** Tasks that are not today's and fit the time to spare. One put off to another day ("Tomorrow") is left alone. */
-export function wouldFit(all: ReadonlyMap<string, DayTask>, spare: number): DayTask[] {
-  if (spare < SPARE_MIN) return [];
-  return [...all.values()].filter((t) => !t.today && !t.blocked && pickedDayOf(t.task.attributes) === null && fitsIn(t, spare)).sort(byUrgency).slice(0, SPARE_ROWS);
 }
 
 // ── when the day stops ──
@@ -393,85 +281,6 @@ export function quarterRows(from: number, to: number): number[][] {
   for (let h = Math.floor(from / 60) * 60; h <= to; h += 60) rows.push([0, 15, 30, 45].map((q) => h + q));
   return rows;
 }
-
-// ── the hours ──
-
-export type HourKind = 'event' | 'rest' | 'task' | 'past' | 'suggested' | 'run' | 'focus';
-
-export interface HourItem extends Span {
-  key: string;
-  kind: HourKind;
-  title: string;
-  taskId?: string;
-  span?: DaySpan;
-  /** Focus time: what it holds. */
-  session?: DaySession;
-  hex?: string | null;
-  /** How long it still takes, for its label. */
-  minutes: number;
-}
-
-export type LaidItem = HourItem & { lane: number; lanes: number };
-
-/**
- * The hours shown: from the hour it is (or this morning's first, `early`) to a little past the
- * stop, and on to hold what is planned later: as far as midnight, or a night's sleep on the
- * Agenda would squeeze the day into half its height.
- */
-export function hoursRange(p: { now: number; stop: number; clock: DayClock; items: readonly Span[]; runFrom?: number | null; early?: number | null }): Span {
-  const { now, stop, clock, items, runFrom, early } = p;
-  const since = early ?? (runFrom == null ? now : Math.max(runFrom, now - 60));
-  const last = clock.end - 120;
-  const from = Math.max(clock.start, Math.min(Math.floor(Math.min(since, now) / 60) * 60, last));
-  const least = Math.max(stop + 30, from + 120);
-  const most = Math.max(least, clock.wall(24));
-  const to = Math.min(clock.end, Math.max(least, ...items.map((i) => Math.min(i.to, most))));
-  return { from, to };
-}
-
-/** Items side by side where they overlap: each run of overlapping ones shares as many lanes as it needs. */
-export function layLanes(items: readonly HourItem[]): LaidItem[] {
-  const sorted = [...items].sort((a, b) => a.from - b.from || b.to - a.to);
-  const out: LaidItem[] = [];
-  let group: LaidItem[] = [];
-  let ends: number[] = [];
-  const close = () => {
-    for (const g of group) g.lanes = ends.length;
-    group = [];
-    ends = [];
-  };
-  for (const item of sorted) {
-    if (group.length > 0 && ends.every((e) => e <= item.from + 0.5)) close();
-    let lane = ends.findIndex((e) => e <= item.from + 0.5);
-    if (lane < 0) lane = ends.length;
-    ends[lane] = item.to;
-    const laid: LaidItem = { ...item, lane, lanes: 1 };
-    group.push(laid);
-    out.push(laid);
-  }
-  close();
-  return out;
-}
-
-/** The least gap worth naming. */
-const GAP_MIN = 10;
-
-/** The free stretches between now and the end of the day. */
-export function gapsOf(items: readonly Span[], now: number, stop: number): Span[] {
-  const out: Span[] = [];
-  let at = now;
-  for (const i of [...items].sort((a, b) => a.from - b.from)) {
-    if (i.to <= now) continue;
-    const to = Math.min(i.from, stop);
-    if (to - at >= GAP_MIN) out.push({ from: at, to });
-    at = Math.max(at, i.to);
-  }
-  if (stop - at >= GAP_MIN) out.push({ from: at, to: stop });
-  return out;
-}
-
-/** Where a drop at `minute` lands: on five minutes, not before now, and inside the hours shown. */
-export const snapDrop = (minute: number, now: number, range: Span): number => Math.max(Math.ceil(now / 5) * 5, Math.min(range.to - 10, Math.round(minute / 5) * 5));
 
 // ── the capture bar ──
 
@@ -496,5 +305,3 @@ export function sessionDay(startMs: number, clock: DayClock, dayResetHour: numbe
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: clock.timezone, hour: '2-digit', hourCycle: 'h23' }).format(startMs));
   return `${day} ${hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night'}`;
 }
-
-export { DAY_MIN };

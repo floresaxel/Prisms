@@ -117,6 +117,7 @@ import { planSize, planSlide, useCalMotion } from '../agenda-motion';
 import { monthStrip, paintDays, paintMonth, usePagePan } from '../agenda-pan';
 import { formatAgendaRange, useRangeFormatPref } from '../agenda-range';
 import { fmtGridClock, pointerMinutes, snapMinutes, useSnapPref } from '../agenda-snap';
+import { AGENDA_VIEW_KEY } from '../agenda-view-key';
 import { useClockFormatPref, type ClockFormat } from '../clock-format';
 import { formatWeekRange, useWeekFormatPref } from '../week-format';
 import { breakTakenText } from '../break';
@@ -167,7 +168,7 @@ const BODY_MINUTES = (GRID_END_HOUR - GRID_START_HOUR) * 60;
 const DAY_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Day · Week · Month, remembered on this device. */
-const VIEW_KEY = 'prisms.agenda.view';
+const VIEW_KEY = AGENDA_VIEW_KEY;
 /** What the page offered before: 1, 3, 5, 7 or 14 days (read once, to pick the view). */
 const LEGACY_SPAN_KEY = 'prisms.agenda.span';
 

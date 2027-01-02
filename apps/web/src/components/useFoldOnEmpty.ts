@@ -1,5 +1,5 @@
 /**
- * Folds an opened task when its own empty space is clicked: My Day (DayLine) and Tasks
+ * Folds an opened task when its own empty space is clicked: My Day (DayCould) and Tasks
  * (TaskLine). Empty is what is left once every control in the card, and a little room
  * around each, is taken out, so a press that just misses a button does nothing.
  */

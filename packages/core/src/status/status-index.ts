@@ -27,7 +27,7 @@
  * M11/M12); fact effects drive `apply`.
  */
 import type { BlockerRule, Edge, ExternalFact, Node, ScheduleBlock, Sprint, SprintMembership, TimeEntry } from '../domain/entities';
-import { blockTaskIds, readFocusTasks, SYNC_ROW_DEFAULTS } from '../domain/entities';
+import { blockTaskIds, readFocusTasks, readPlace, SYNC_ROW_DEFAULTS } from '../domain/entities';
 import type { Uuid } from '../domain/primitives';
 import { compareSiblings, descendantsOf, findAncestor, type TreeIndex } from '../graph/tree';
 import { outgoingEdges, type EdgeIndex } from '../graph/dag';
@@ -841,6 +841,7 @@ export class StatusIndex {
     const block = { id: effect.row_id, ...(existing ?? {}), ...effect.fields } as unknown as ScheduleBlock;
     // a local effect carries the pool as the store keeps it, JSON text
     if ('focus_tasks' in effect.fields) block.focus_tasks = readFocusTasks(effect.fields['focus_tasks']);
+    if ('place' in effect.fields) block.place = readPlace(effect.fields['place']);
     this.addBlock(block);
     for (const taskId of new Set([...(existing ? blockTaskIds(existing) : []), ...blockTaskIds(block)])) markTask(taskId);
   }

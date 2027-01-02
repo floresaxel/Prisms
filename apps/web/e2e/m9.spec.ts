@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 
-import { openOnAllAvailable, pickList } from './util/myday';
+import { openOnAllAvailable, pickList, startTask } from './util/myday';
 import { dateIn, openToSchedule, weekCol } from './util/agenda';
 import { registerFast } from './util/auth';
 import { goto } from './util/nav';
@@ -192,14 +192,14 @@ test('force clock-in: a blocked task overrides the blocker and shows ongoing (§
 
   // the blocked task is kept out of All available and listed under Blocked, with Start anyway
   await pickList(page, 'blocked');
-  await expect(page.getByTestId(`force-clock-in-${ids.t}`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId(`myday-row-${ids.t}`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('run-banner')).toHaveCount(0);
 
   // --- DoD: force clock-in opens a timer → the task becomes `ongoing` (wins precedence) ---
-  await page.getByTestId(`force-clock-in-${ids.t}`).click();
+  await startTask(page, ids.t, { force: true });
   const timer = page.getByTestId('run-banner');
   await expect(timer).toBeVisible({ timeout: 30_000 });
   await expect(timer).toContainText('Blocked Task');
   // it left the Blocked list (ongoing, not blocked).
-  await expect(page.getByTestId(`force-clock-in-${ids.t}`)).toHaveCount(0);
+  await expect(page.getByTestId(`myday-row-${ids.t}`)).toHaveCount(0);
 });

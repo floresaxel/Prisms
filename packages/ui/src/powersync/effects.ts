@@ -176,6 +176,7 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
           ...(p['all_day'] !== undefined ? { all_day: b(p['all_day']) } : {}),
           ...(p['color'] !== undefined ? { color: p['color'] } : {}),
           ...(p['focus_tasks'] != null ? { focus_tasks: j(p['focus_tasks']) } : {}),
+          ...(p['place'] != null && kind !== 'task' ? { place: j(p['place']) } : {}),
           status: 'committed',
         }),
       ];
@@ -207,6 +208,9 @@ export function buildOptimisticEffects(name: CommandName, payload: unknown, ctx:
       if ('focus_tasks' in p) fields['focus_tasks'] = p['focus_tasks'] == null ? null : j(p['focus_tasks']);
       // a task's own block (or a break) pools nothing
       else if (p['task_id'] != null || (p['block_kind'] !== undefined && p['block_kind'] !== 'timeblock')) fields['focus_tasks'] = null;
+      // a task keeps its place itself
+      if (p['task_id'] != null || p['block_kind'] === 'task') fields['place'] = null;
+      else if ('place' in p) fields['place'] = p['place'] == null ? null : j(p['place']);
       return Object.keys(fields).length > 0 ? [upd('schedule_blocks', id, fields)] : [];
     }
     case 'block.set_anchor':
