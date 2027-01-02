@@ -613,8 +613,24 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     columnRef.current?.querySelector('.px-jn-d--sel, .px-jn-week--sel')?.scrollIntoView?.({ block: 'nearest' });
   }, [openKey]);
 
-  // each note starts at the top of its sheet
   const sheetHost = useRef<HTMLDivElement>(null);
+  // Which day it is hangs on the account's settings (its timezone, the hour a day begins),
+  // and on a reload this screen is there before they are read: it opens on a guess. When
+  // today turns out to be another day the open note goes along, unless a different one was
+  // opened by then or this one is being written in.
+  const guess = useRef(today);
+  useLayoutEffect(() => {
+    const was = guess.current;
+    guess.current = today;
+    if (was === today || selectedDay !== was || sheetHost.current?.contains(document.activeElement)) return;
+    const [from, to] = [was.slice(0, 7), today.slice(0, 7)];
+    setSelectedDay(today);
+    if (from === to) return;
+    setCalMonth((m) => (m === from ? to : m));
+    setExpanded((prev) => new Set([...prev].map((m) => (m === from ? to : m))));
+  }, [today, selectedDay]);
+
+  // each note starts at the top of its sheet
   const sheetRef = useScrollFade<HTMLDivElement>(FADE_PX, sheetHost);
   useLayoutEffect(() => {
     if (sheetRef.current) sheetRef.current.scrollTop = 0;

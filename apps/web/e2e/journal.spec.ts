@@ -414,6 +414,29 @@ test('Journal: a pinned Today row opens an empty today and brings you back from 
   await title.press('Enter');
   await expect(row).toContainText('Shipping day', { timeout: 30_000 });
 });
+test('a reload opens the day it is where you are, not the day it is in New York', async ({ browser }, testInfo) => {
+  // A new account is in New York until its own settings are read. One of these two is on
+  // another day than New York at any hour: the furthest ahead, or the furthest behind.
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(Date.now() - DAY_RESET * 3_600_000));
+  const zone = hour < 5 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
+  const there = bucketDate(asEpochMillis(Date.now()), DAY_RESET, zone);
+  expect(there).not.toBe(journalToday);
+
+  const { baseURL } = testInfo.project.use;
+  const context = await browser.newContext({ baseURL, timezoneId: zone });
+  const page = await context.newPage();
+  await register(page, 'journal-far-zone');
+  await goto(page, 'journal');
+  // the account follows the device, and by then everything is read
+  await expect(page.getByTestId(`journal-${there}`)).toBeVisible({ timeout: 30_000 });
+  for (let i = 0; i < 2; i++) {
+    await page.reload();
+    await expect(page.getByTestId(`journal-${there}`)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('journal-today')).toHaveAttribute('aria-current', 'true');
+  }
+  await context.close();
+});
+
 test('J7 WYSIWYG: toolbar task list + an interactive checkbox round-trip to markdown', async ({ page }) => {
   await register(page, 'journal-wysiwyg');
   await goto(page, 'agenda');
