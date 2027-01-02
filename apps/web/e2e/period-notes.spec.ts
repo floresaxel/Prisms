@@ -57,7 +57,8 @@ const stored = async (page: Page): Promise<Record<string, string>> => {
 };
 
 test('a week, a month and a quarter each have a note, with what was completed and nothing clocked', async ({ page, browser }) => {
-  const { email, password } = await registerFast(page, 'period-notes', { commands: plan(), route: '/journal' });
+  const [email, password] = [`e2e-period-notes-${randomUUID()}@prisms.test`, 'e2e-password-123'];
+  await registerFast(page, 'period-notes', { email, password, commands: plan(), route: '/journal' });
   await goto(page, 'journal');
   await expect(sheet(page, today)).toBeVisible({ timeout: 30_000 });
 
