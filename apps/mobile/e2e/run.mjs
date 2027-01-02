@@ -199,6 +199,26 @@ const steps = {
     await fill('#note-text', 'The wind was kind today.');
     await back();
     await web.has('the note', (t) => t.journal_entries.find((e) => e.entry_date === day(0) && e.content.includes('The wind was kind today.')));
+
+    // the week has a note of its own, and under it what was finished in it
+    await tap('#note-scale-week');
+    await see('#period-log');
+    await fill('#note-text', 'A good week on the water.');
+    await back();
+    const week = await web.has("the week's note", (t) => t.period_notes.find((n) => n.period === 'week' && n.content.includes('A good week on the water.')));
+    same('its Monday', new Date(`${week.starts_on}T00:00:00Z`).getUTCDay(), 1);
+    if (!(week.starts_on <= day(0))) throw new Error(`the week starts after today: ${week.starts_on}`);
+    // the quarter before opens as a page, and Back leads here again
+    await tap('#note-scale-quarter');
+    await tap('#note-prev');
+    await see('#day-page');
+    await back();
+    // and the week stands in the list of days
+    await tap('#page-days');
+    await see(`#journal-week-${week.starts_on}`);
+    await tap(`#journal-week-${week.starts_on}`);
+    await see('A good week on the water.');
+    await back();
   },
 
   async offline() {
@@ -312,7 +332,7 @@ const steps = {
 };
 
 /** What a step needs to have happened before it. */
-const NEEDS = { finish: ['fromTheWeb'], timer: ['capture'], agenda: ['capture'], twoStep: ['signOut'] };
+const NEEDS = { finish: ['fromTheWeb'], journal: ['fromTheWeb', 'finish'], timer: ['capture'], agenda: ['capture'], twoStep: ['signOut'] };
 const SAYS = {
   signIn: 'finds the computer, shows its code, and signs in',
   fromTheWeb: 'shows what was made on the web',

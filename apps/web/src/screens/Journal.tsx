@@ -41,7 +41,7 @@ import {
   usePeriodNotes,
   type CommandContext,
 } from '@prisms/ui';
-import { periodName, weekFirstDay } from '@prisms/ui/model/journal-periods';
+import { periodName, periodNotesFitting, weekFirstDay, weeksToList } from '@prisms/ui/model/journal-periods';
 import { PageActions, PageHead } from '../components/PageHead';
 
 import { prefersReducedMotion } from '../agenda-motion';
@@ -221,24 +221,8 @@ function MonthSection({
   onToggle: () => void;
   onOpen: (scale: NoteScale, date: string) => void;
 }) {
-  // the month's weeks, newest first, each with its days. One with a note is there with no
-  // day of its own too, and one that runs over two months is in both, as on the calendar.
-  const weeks = useMemo(() => {
-    const byStart = new Map<string, JournalItem[]>();
-    const firstDay = weekFirstDay(weekFormat);
-    for (const d of days) {
-      if (d.date === pinned) continue;
-      const start = notePeriodStart('week', d.date, firstDay);
-      const list = byStart.get(start);
-      if (list) list.push(d);
-      else byStart.set(start, [d]);
-    }
-    for (const start of weekNotes.keys()) {
-      const { from, to } = periodSpan('week', start, firstDay);
-      if ((from.slice(0, 7) === month || to.slice(0, 7) === month) && !byStart.has(start)) byStart.set(start, []);
-    }
-    return [...byStart].sort(([a], [b]) => (a < b ? 1 : -1));
-  }, [days, pinned, weekNotes, month, weekFormat]);
+  // the month's weeks, newest first, each with its days (today has its own row)
+  const weeks = useMemo(() => weeksToList(month, days.filter((d) => d.date !== pinned), weekNotes.keys(), weekFormat), [days, pinned, weekNotes, month, weekFormat]);
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const daysRef = useRef<HTMLDivElement | null>(null);
   const animRef = useRef<Animation | null>(null);
@@ -527,17 +511,9 @@ export function Journal({ ctx }: { ctx: CommandContext }) {
     [notes, filter.tag, dayFilterOn, dayLogs, project_id, vision_id],
   );
 
-  // A longer note fits a project or vision when one of its days does.
   const visiblePeriods = useMemo(
-    () =>
-      periodNotes.filter((p) => {
-        if (filter.tag !== null && !p.tags.includes(filter.tag)) return false;
-        if (!dayFilterOn) return true;
-        const { from, to } = periodSpan(p.period, p.starts_on, firstDay);
-        for (const [date, log] of dayLogs) if (date >= from && date <= to && filterDayLog(log, { project_id, vision_id }) !== null) return true;
-        return false;
-      }),
-    [periodNotes, filter.tag, dayFilterOn, dayLogs, project_id, vision_id, firstDay],
+    () => periodNotesFitting(periodNotes, { tag: filter.tag, project_id, vision_id }, dayLogs, weekFormat),
+    [periodNotes, filter.tag, project_id, vision_id, dayLogs, weekFormat],
   );
   const periodsBy = useMemo(() => {
     const by = { week: new Map<string, PeriodNote>(), month: new Map<string, PeriodNote>(), quarter: new Map<string, PeriodNote>() };
