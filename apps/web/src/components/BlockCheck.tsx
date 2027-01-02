@@ -1,8 +1,9 @@
 /**
  * The check a scheduled task wears on the Agenda: in the corner of its block, or
- * before the title of its all-day bar. Always in sight, so what is done and what is
- * not reads at a glance; one click completes the task where it stands, another
- * reopens it.
+ * before the title of its all-day bar. An empty one shows only while the pointer is on
+ * the block or close to it (near-block.ts), or the keyboard is on the check; a done one
+ * stays, so what is done reads at a glance. One click completes the task where it
+ * stands, another reopens it.
  *
  * The block stays on the calendar, so there is no leaving row to celebrate
  * (row-exit.ts): the circle fills, draws its tick and turns into the green pentagon

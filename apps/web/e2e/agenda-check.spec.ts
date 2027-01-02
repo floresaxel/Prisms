@@ -82,9 +82,14 @@ test('agenda: a task is completed and reopened from the check on its block', asy
   const check = page.getByTestId(`block-check-${t.notes.block}`);
   const card = page.getByTestId('timeblock-card');
 
-  // 1. in the block's top right corner, in sight without pointing at it
-  await expect(check).toBeVisible();
-  const [b, c] = [(await block.boundingBox())!, (await check.boundingBox())!];
+  // 1. nowhere to be seen until the pointer comes close to the block, then in its top right corner
+  await expect(check).toHaveCSS('opacity', '0');
+  const b = (await block.boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + b.height + 40);
+  await expect(check).toHaveCSS('opacity', '0');
+  await page.mouse.move(b.x + 20, b.y + b.height + 8);
+  await expect(check).toHaveCSS('opacity', '1');
+  const c = (await check.boundingBox())!;
   expect(b.x + b.width - (c.x + c.width)).toBeLessThan(8);
   expect(c.y - b.y).toBeLessThan(8);
   await expect(page.getByTestId('rail-now-card')).toContainText('Release notes');
@@ -108,13 +113,19 @@ test('agenda: a task is completed and reopened from the check on its block', asy
   await expect(check).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('rail-now-card')).toContainText('Release notes');
 
-  // 4. a short block has one too, and the rest of a block still opens its card
+  // 4. a short block has one too, which stays once its task is done; the rest of a block still opens its card
+  await page.getByTestId(`block-${t.call.block}`).hover();
+  await expect(check).toHaveCSS('opacity', '0');
   await page.getByTestId(`block-check-${t.call.block}`).click();
   await expect(page.getByTestId(`block-check-${t.call.block}`)).toHaveAttribute('aria-pressed', 'true');
   await block.click({ position: { x: 20, y: 24 } });
   await expect(card).toBeVisible();
+  await card.hover();
+  await expect(check).toHaveCSS('opacity', '0');
+  await expect(page.getByTestId(`block-check-${t.call.block}`)).toHaveCSS('opacity', '1');
 
   // 5. a capture with no project is asked about first
+  await page.getByTestId(`block-${captured}`).hover();
   await page.getByTestId(`block-check-${captured}`).click();
   await expect(page.getByTestId('inbox-complete-dialog')).toBeVisible();
   await page.getByTestId('inbox-complete-unfocused').click();
@@ -150,6 +161,7 @@ test('agenda plans: the rest of a session that did not finish gets its own, shor
 
   // finishing the task from either block finishes it on both
   const made = both.and(page.locator(`:not([data-bid="${t.sets.block}"])`));
+  await made.hover();
   await made.locator('.px-cal-check').click();
   await expect(page.getByTestId(`block-check-${t.sets.block}`)).toHaveAttribute('aria-pressed', 'true');
   await expect(made.locator('.px-cal-check')).toHaveAttribute('aria-pressed', 'true');

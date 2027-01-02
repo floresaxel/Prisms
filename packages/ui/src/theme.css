@@ -1742,17 +1742,13 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
   .px-tb-card, .px-tb-card--out { animation: none; }
 }
 /* the card's own sizes: `.px-btn`/`.px-input` are page-sized */
-.px-tb-card .px-tb-badge { white-space: nowrap; }
 .px-tb-card .px-why-btn { padding: 1px 8px; font-size: 11px; line-height: 16px; box-shadow: none; }
 /* the explanation drops under the head, the card's width — beside the button
    it would run out of the card and scroll it sideways */
 .px-tb-card .px-why { position: static; }
 .px-tb-card .px-why-pop { top: 42px; left: 12px; right: 12px; width: auto; }
-.px-tb-card .px-tb-toggles { gap: 4px; }
-.px-tb-card .px-tb-toggle { padding: 3px 8px; }
 .px-tb-card .px-input { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; font-size: 12.5px; }
 .px-tb-card .px-tb-select { padding: 6px 8px; }
-.px-tb-card .px-tb-times { gap: 6px; }
 .px-tb-card .px-tb-actions .px-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12px; }
 .px-tb-card .px-tb-actions .px-btn .px-ic { width: 13px; height: 13px; }
 /* the footer sits on the card's bottom edge however tall the card is */
@@ -1760,26 +1756,32 @@ body.px-allday-sizing, body.px-allday-sizing * { cursor: ew-resize !important; u
 .px-tb-card .px-tb-open-task { padding: 5px 6px 5px 10px; }
 .px-tb-card .px-tb-open-task:hover { color: var(--px-blue-deep); }
 /* the block's tags (Agenda's BlockTagsPanel), a section of the card */
-.px-block-tags { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--px-border); }
-.px-block-tags-none { margin: 0; font-size: 11.5px; color: var(--px-text-dim); }
-.px-block-tag { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.px-block-tag-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-block-tag .px-btn { padding: 2px 8px; font-size: 11px; box-shadow: none; }
-.px-block-tags-new { display: flex; gap: 6px; }
+.px-block-tags { display: flex; flex-direction: column; }
+.px-block-tag { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; padding: 0 6px; }
+.px-block-tag > .px-ic { flex: none; width: 14px; height: 14px; margin-right: 7px; color: var(--px-faint); }
+.px-block-tag-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.px-block-tag-a, .px-block-tag-x { flex: none; padding: 3px 8px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--px-text-dim); cursor: pointer; }
+.px-block-tag-a:hover, .px-block-tag-x:hover { background: var(--px-surface-2); color: var(--px-text); }
+.px-block-tag-a[aria-pressed='true'] { font-weight: 600; }
+.px-block-tag-a[data-answer='yes'][aria-pressed='true'] { background: var(--px-green-bg); color: var(--px-green); }
+.px-block-tag-a[data-answer='no'][aria-pressed='true'] { background: var(--px-red-bg); color: var(--px-danger); }
+.px-block-tag-x { padding: 5px; line-height: 0; }
+.px-block-tag-x .px-ic { width: 11px; height: 11px; }
+.px-block-tags-new { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px 27px; }
+.px-block-tags-new .px-tb-chips { flex: 1 0 100%; }
+.px-block-tags-new .px-input { flex: 1 1 0; }
 .px-block-tags-new .px-btn { flex: none; padding: 5px 10px; font-size: 12px; }
 .px-tb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .px-tb-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* what kind of block it is: a quiet word over its title */
 .px-tb-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--px-blue-bg);
-  color: var(--px-blue-deep);
-  border: 1px solid var(--px-blue-brd);
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--px-text-dim);
 }
 .px-tb-badge .px-ic { width: 11px; height: 11px; }
 /* the tasks pooled in focus time (FocusPool), on both of its cards */
@@ -1796,41 +1798,59 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 .px-fp-x:hover { background: var(--px-surface); color: var(--px-text); }
 .px-fp-x .px-ic { width: 11px; height: 11px; }
 .px-fp .px-spick-pop { max-height: 172px; }
-.px-tb-badge[data-kind='blocked'] { background: var(--px-surface-2); color: var(--px-slate); border-color: var(--px-border-2); }
-.px-tb-badge[data-kind='timeblock'] { background: var(--px-surface); color: var(--px-text-dim); border-color: var(--px-border-2); }
-.px-tb-badge[data-kind='break'] { background: var(--px-amber-bg); color: var(--px-amber); border-color: var(--px-amber-brd); }
+.px-tb-badge[data-kind='break'] { color: var(--px-amber); }
 .px-tb-close { padding: 3px; line-height: 0; }
 .px-tb-title-input { width: 100%; font-weight: 550; }
-.px-tb-task-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--px-text); overflow-wrap: anywhere; }
+.px-tb-task-title { margin: -4px 0 0; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--px-text); overflow-wrap: anywhere; }
 .px-tb-open-task { flex: none; font-size: 11.5px; padding: 3px 8px; }
-.px-tb-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+/* its options on one line: words until they are on, then tinted */
+.px-tb-toggles { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -2px; }
 .px-tb-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 550;
-  border: 1px solid var(--px-border-2);
-  background: var(--px-surface);
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
   color: var(--px-text-dim);
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 120ms ease, color 120ms ease;
 }
-.px-tb-toggle .px-ic { width: 12px; height: 12px; }
-.px-tb-toggle--on {
-  background: var(--px-blue-bg);
-  border-color: var(--px-accent);
-  color: var(--px-blue-deep);
-}
-.px-tb-toggle--block.px-tb-toggle--on {
-  background: var(--px-amber-bg);
-  border-color: var(--px-amber-brd);
-  color: var(--px-amber);
-}
+.px-tb-toggle .px-ic { width: 13px; height: 13px; }
+.px-tb-toggle:hover:not(:disabled) { background: var(--px-surface-2); color: var(--px-text); }
+.px-tb-toggle:disabled { opacity: 0.45; cursor: default; }
+.px-tb-toggle--on, .px-tb-toggle--on:hover:not(:disabled) { background: var(--px-blue-bg); color: var(--px-blue-deep); }
 .px-tb-hint { font-size: 11.5px; color: var(--px-text-dim); line-height: 1.35; }
-.px-tb-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* start – end, and how long that is, in one field */
+.px-tb-times { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 10px 0 6px; border-radius: 8px; background: var(--px-surface-2); color: var(--px-text-dim); }
+.px-tb-times:focus-within { box-shadow: 0 0 0 1.5px var(--px-blue); }
+.px-tb-times input { flex: none; min-width: 0; padding: 4px; border: 0; border-radius: 6px; outline: none; background: none; font: inherit; font-size: 13px; font-weight: 550; color: var(--px-text); }
+.px-tb-times input:disabled { color: var(--px-text-dim); }
+.px-tb-times input:first-child { margin-right: -7px; } .px-tb-times span + input { margin-left: 8px; } /* the dash halfway, whatever room the clock button keeps */
+/* the browser's clock button: there when the field is pointed at */
+.px-tb-times input::-webkit-calendar-picker-indicator { width: 12px; height: 12px; margin-left: 3px; padding: 0; opacity: 0; transition: opacity 120ms ease; }
+.px-tb-times input:is(:hover, :focus):not(:disabled)::-webkit-calendar-picker-indicator { opacity: 0.55; }
+@media (hover: none) { .px-tb-times input:not(:disabled)::-webkit-calendar-picker-indicator { opacity: 0.55; } }
+.px-tb-times em { margin-left: auto; font-style: normal; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* one line of the card, icon first: its note, its colour, its tags */
+.px-tb-extras { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; padding-top: 6px; border-top: 1px solid var(--px-border); }
+.px-tb-row { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; box-sizing: border-box; padding: 0 6px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 12.5px; color: var(--px-text-dim); text-align: left; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
+.px-tb-row:is(:hover, :focus-within, [aria-expanded='true']) { color: var(--px-text); }
+.px-tb-row:hover { background: var(--px-surface-2); }
+.px-tb-row > .px-ic { flex: none; width: 14px; height: 14px; color: var(--px-faint); }
+.px-tb-row > .px-ic:last-child { width: 12px; height: 12px; margin-left: auto; transition: transform 194ms cubic-bezier(0.4, 0, 0.2, 1); }
+.px-tb-row > em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--px-text-dim); }
+.px-tb-row > em + .px-ic:last-child { margin-left: -3px; }
+.px-tb-row[aria-expanded='true'] > .px-ic:last-child { transform: rotate(180deg); }
+.px-tb-dot { flex: none; width: 12px; height: 12px; margin: 0 1px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.1); }
+.px-tb-row--note { align-items: flex-start; cursor: text; }
+.px-tb-row--note > .px-ic { margin-top: 8px; }
+.px-tb-row--note:focus-within { background: var(--px-surface-2); }
 /* an all-day item's days: From and Until in one field, its calendar opening under them inside the same frame */
 .px-tb-range { flex: none; border: 1px solid var(--px-border-2); border-radius: 10px; background: var(--px-surface); overflow: hidden; }
 .px-tb-range--open { border-color: var(--px-blue); }
@@ -1847,34 +1867,36 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 .px-tb-range-cal .px-pjf-day { height: 28px; font-size: 12.5px; }
 .px-tb-range-cal .px-pjf-day:disabled { background: none; color: var(--px-text-dim); opacity: 0.45; cursor: default; }
 .px-tb-range-cal .px-pjf-day--a, .px-tb-range-cal .px-pjf-day--a:hover { background: var(--px-blue); color: #fff; font-weight: 600; }
-.px-tb-time-field, .px-tb-field { display: flex; flex-direction: column; gap: 4px; }
+.px-tb-field { display: flex; flex-direction: column; gap: 4px; }
 .px-tb-lbl { font-size: 11px; font-weight: 550; color: var(--px-text-dim); }
 /* a task's Agenda colour: Auto (its vision's) + the palette, small chips that wrap to the card's width */
-.px-swatches.px-tb-swatches { display: flex; flex-wrap: wrap; gap: 5px; max-width: none; }
-.px-tb-swatches .px-swatch { flex: none; width: 22px; height: 22px; border-radius: 6px; }
+.px-swatches.px-tb-swatches { display: grid; grid-template-columns: repeat(11, 1fr); gap: 5px; max-width: none; padding: 4px 6px 8px; }
+.px-tb-swatches .px-swatch { border-radius: 6px; }
 .px-tb-swatch--auto { display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; }
 .px-tb-swatch--auto.px-swatch--on::after { display: none; }
 .px-tb-color-name { font-weight: 400; }
 .px-tb-select { width: 100%; font-size: 12px; }
-.px-tb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.px-tb-chips { display: flex; flex-wrap: wrap; gap: 2px; }
 .px-tb-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  border: 1px solid var(--px-border);
-  background: var(--px-surface-2);
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
   color: var(--px-text-dim);
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
-.px-tb-chip--on {
-  background: var(--px-blue-bg);
-  border-color: var(--px-blue-brd);
-  color: var(--px-blue-deep);
-  font-weight: 600;
-}
-.px-tb-note { resize: vertical; min-height: 46px; font-size: 12px; font-family: inherit; }
+.px-tb-chip:hover { background: var(--px-surface-2); color: var(--px-text); }
+.px-tb-chip--on, .px-tb-chip--on:hover { background: var(--px-blue-bg); color: var(--px-blue-deep); font-weight: 600; }
+.px-tb-note { flex: 1; min-width: 0; field-sizing: content; max-height: 160px; padding: 6px 0; border: 0; outline: none; resize: none; background: none; font: inherit; font-size: 12.5px; line-height: 18px; color: var(--px-text); scrollbar-width: none; }
+.px-tb-note::placeholder { color: var(--px-text-dim); opacity: 1; }
 .px-tb-actions { display: flex; align-items: center; gap: 6px; }
 .px-tb-actions--footer { padding-top: 6px; border-top: 1px solid var(--px-border); }
+/* taking it off the calendar is quiet until it is pointed at */
+.px-tb-actions--footer .px-btn--danger { margin-left: -8px; border-color: transparent; background: none; box-shadow: none; color: var(--px-text-dim); }
+.px-tb-actions--footer .px-btn--danger:is(:hover, :focus-visible) { background: var(--px-red-bg); color: var(--px-danger); }
 .px-daylog-dot {
   width: 8px;
   height: 8px;
@@ -1895,7 +1917,7 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
   border: 1px solid var(--px-border-2);
 }
 @media (prefers-reduced-motion: reduce) {
-  .px-tb-toggle { transition: none; }
+  .px-tb-toggle, .px-tb-chip, .px-tb-row, .px-tb-row > .px-ic:last-child, .px-tb-times input::-webkit-calendar-picker-indicator { transition: none; }
 }
 .px-cal-block-stale { font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--px-amber); }
 /* A placement is never refused now, so a block can legitimately overlap or sit
@@ -2713,12 +2735,13 @@ button.px-fp-name:hover { color: var(--px-blue-deep); }
 .px-ckb--done:hover .px-ckb-face { fill: var(--px-surface); stroke: var(--px-blue); stroke-width: 1.6px; }
 
 /* A scheduled task's check on the Agenda (apps/web/src/components/BlockCheck.tsx): in the
-   corner of its block, always in sight; under the pointer it shows the tick it would draw.
+   corner of its block. An empty one is hidden until the pointer is on the block or close to
+   it (near-block.ts sets data-near); under the pointer it shows the tick it would draw.
    The block stays when its task is done, so the check turns in place: the row's 75 ms fill
    and draw and its 150 ms turn into the pentagon (above), as transitions. */
 .px-cal-block .px-cal-check { position: absolute; top: 3px; right: 3px; z-index: 2; background: var(--px-surface); }
 .px-cal-block .px-cal-check:not(.px-ckb--done) { border-color: color-mix(in srgb, var(--px-text-dim) 52%, var(--px-surface)); }
-.px-cal-check { transition: border-color 120ms ease, background-color 75ms ease, color 120ms ease; }
+.px-cal-check { transition: border-color 120ms ease, background-color 75ms ease, color 120ms ease, opacity 120ms ease; }
 .px-cal-check::after { content: ''; position: absolute; inset: -5px; } /* easier to hit than it is big */
 .px-cal-check .px-ckb-face { transition: opacity 75ms cubic-bezier(0.2, 0, 0, 1); }
 .px-cal-check .px-ckb-face path { transition: d 150ms cubic-bezier(0.3, 0, 0.2, 1) 50ms; }
@@ -2761,6 +2784,17 @@ span.px-cal-check { pointer-events: none; }
 .px-cal-check--bar.px-ckb--done, .px-cal-check--bar.px-ckb--done:hover { border-color: transparent; color: var(--px-vc, var(--px-green)); }
 .px-cal-check--bar.px-ckb--done:hover .px-ckb-face { fill: #fff; stroke: none; }
 .px-cal-allday-item--done { opacity: 0.6; }
+/* nobody near: an empty check is hidden, a press there is the block's, and its room is the title's.
+   (Where nothing hovers, every check shows.) */
+@media (hover: hover) {
+  .px-cal-check { transition: border-color 120ms ease, background-color 75ms ease, color 120ms ease, opacity 120ms ease, width 120ms ease, margin 120ms ease; }
+  .px-cal-block:not([data-near]) > .px-cal-check:not(.px-ckb--done, :focus-visible),
+  .px-cal-allday-item:not([data-near]) > .px-cal-check:not(.px-ckb--done, :focus-visible) { opacity: 0; pointer-events: none; }
+  .px-cal-block--check:not([data-near], .px-cal-block--done, :has(> .px-cal-check:focus-visible)) > .px-cal-block-title { margin-right: 0; }
+  .px-cal-block--check:not([data-near], .px-cal-block--done, :has(> .px-cal-check:focus-visible)) > .px-cal-warn { right: 3px; }
+  .px-cal-block--compact:not([data-near]) > .px-cal-check:not(.px-ckb--done, :focus-visible) { position: absolute; right: 3px; margin-right: 0; }
+  .px-cal-allday-item:not([data-near]) > .px-cal-check--bar:not(.px-ckb--done, :focus-visible) { width: 0; margin-right: 0; border-width: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .px-cal-check, .px-cal-check .px-ckb-face, .px-cal-check .px-ckb-face path, .px-cal-check .px-ic,
   .px-agenda .px-cal-block--check, .px-cal-block-title, .px-cal-block-time { transition: none; }

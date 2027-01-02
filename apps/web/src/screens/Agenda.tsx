@@ -31,8 +31,9 @@
  * ancestry reaches no vision render dark grey (§12.2); past time_entries are a
  * faint history layer, and each running timer is a blue entry growing down to
  * the now line, led by the pulsing live dot — as is today's block of its task.
- * A task's block wears its check in the corner (components/BlockCheck.tsx): one
- * click completes it where it stands, faded and with its pentagon green.
+ * A task's block wears its check in the corner (components/BlockCheck.tsx), shown as
+ * the pointer comes near (near-block.ts): one click completes it where it stands,
+ * faded and with its pentagon green.
  *
  * Drag is pointer-based (mousedown→mouseup) rather than HTML5 DnD so the live
  * window-hint state is observable mid-drag and it drives reliably in tests.
@@ -143,11 +144,13 @@ import { useOptionalTimers } from '../components/Timers';
 import { TimeblockCreateCard, TimeblockEditCard, type CreateDraftFields } from '../components/TimeblockCard';
 import { GlassToast, type GlassToastAction } from '../components/GlassToast';
 import { useNewProject } from '../components/useNewProject';
+import { Unfold } from '../components/Unfold';
 import { useScrollFade } from '../components/useScrollFade';
 import { usePersistedText } from '../drafts';
 import { attachGlassEdges } from '../glass-edges';
 import { useProjectPickGroups } from '../project-pick-groups';
 import { useMeasuredLayout } from '../use-measured-width';
+import { trackNear } from '../near-block';
 import { tr } from '../terms';
 
 // The whole day: the grid scrolls (CalScroll) rather than leaving hours out.
@@ -551,23 +554,24 @@ function fmtHour(h: number, format: ClockFormat): string {
   return `${h12}${ampm}`;
 }
 
-const ANSWER_COLOR: Record<BlockTagView['answer'], string> = {
-  yes: 'var(--px-ok, #2e7d32)',
-  no: 'var(--px-danger, #c62828)',
-  pending: 'var(--px-dim, #888)',
-};
-
 /**
  * Confirmable tags on a selected scheduled task (§ tags): each placed tag shows a
- * Yes/No/pending tri-state; tags come from a reusable catalog (add an existing
- * one or create a new one inline). Pending is a real state — it persists even
- * after the task is completed.
+ * Yes and No, neither pressed while it is pending; tags come from a reusable catalog
+ * (add an existing one or create a new one, under the "Add a tag" line). Pending is a
+ * real state — it persists even after the task is completed.
  */
 function BlockTagsPanel({ blockId, ctx }: { blockId: string; ctx: CommandContext }) {
   const tags = useBlockTags(blockId);
   const catalog = useTagCatalog();
   const commands = useCommands(ctx);
   const [newLabel, setNewLabel] = usePersistedText(`agenda.new-tag.${blockId}`);
+  /** Opened or shut by hand; until then, open when a tag was left half typed. */
+  const [asked, setOpen] = useState<boolean | null>(null);
+  const open = asked ?? newLabel.trim() !== '';
+  const field = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (asked) field.current?.focus({ preventScroll: true });
+  }, [asked]);
 
   const placed = new Set(tags.map((t) => t.tag.id));
   const available = catalog.filter((t) => !placed.has(t.id));
@@ -591,62 +595,62 @@ function BlockTagsPanel({ blockId, ctx }: { blockId: string; ctx: CommandContext
 
   return (
     <div className="px-block-tags" data-testid={`block-tags-${blockId}`}>
-      <span className="px-tb-lbl">Tags</span>
-      {tags.length === 0 && <p className="px-block-tags-none">None yet</p>}
       {tags.map((t) => (
         <div key={t.placementId} className="px-block-tag" data-testid={`tag-${blockId}-${t.tag.id}`}>
+          <Ic name="tag" />
           <span className="px-block-tag-label">{t.tag.label}</span>
-          <span data-testid={`tag-state-${t.placementId}`} style={{ color: ANSWER_COLOR[t.answer], fontSize: 12 }}>
-            {t.answer}
-          </span>
-          <button
-            className="px-btn"
-            data-testid={`tag-yes-${t.placementId}`}
-            aria-pressed={t.answer === 'yes'}
-            style={t.answer === 'yes' ? { borderColor: ANSWER_COLOR.yes } : undefined}
-            onClick={() => void setAnswer(t, 'yes')}
-          >
-            Yes
-          </button>
-          <button
-            className="px-btn"
-            data-testid={`tag-no-${t.placementId}`}
-            aria-pressed={t.answer === 'no'}
-            style={t.answer === 'no' ? { borderColor: ANSWER_COLOR.no } : undefined}
-            onClick={() => void setAnswer(t, 'no')}
-          >
-            No
-          </button>
-          <button className="px-btn px-btn--danger" aria-label="remove tag" onClick={() => void commands.unplaceTag(t.placementId)}>×</button>
-        </div>
-      ))}
-
-      {available.length > 0 && (
-        <div className="px-tb-chips">
-          {available.map((t) => (
-            <button key={t.id} type="button" className="px-tb-chip" data-testid={`place-tag-${t.id}`} onClick={() => void commands.placeTag({ blockId, tagId: t.id })}>
-              + {t.label}
+          {(['yes', 'no'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="px-block-tag-a"
+              data-testid={`tag-${value}-${t.placementId}`}
+              data-answer={value}
+              aria-pressed={t.answer === value}
+              onClick={() => void setAnswer(t, value)}
+            >
+              {value === 'yes' ? 'Yes' : 'No'}
             </button>
           ))}
+          <button type="button" className="px-block-tag-x" aria-label="remove tag" title="Remove tag" onClick={() => void commands.unplaceTag(t.placementId)}><Ic name="x" /></button>
         </div>
-      )}
-      <div className="px-block-tags-new">
-        <input
-          className="px-input"
-          placeholder="New tag (e.g. on time?)"
-          aria-label="New tag"
-          data-testid="new-tag-label"
-          value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void createAndPlace();
-            }
-          }}
-        />
-        <button type="button" className="px-btn px-btn--primary" data-testid="create-tag" disabled={!newLabel.trim()} onClick={() => void createAndPlace()}>Add</button>
-      </div>
+      ))}
+      <button type="button" className="px-tb-row" data-testid="tags-open" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Ic name={tags.length > 0 ? 'plus' : 'tag'} />
+        <span>{tags.length > 0 ? 'Add another tag' : 'Add a tag'}</span>
+        <Ic name="chevd" />
+      </button>
+      <Unfold open={open}>
+        <div className="px-block-tags-new">
+          {available.length > 0 && (
+            <div className="px-tb-chips">
+              {available.map((t) => (
+                <button key={t.id} type="button" className="px-tb-chip" data-testid={`place-tag-${t.id}`} onClick={() => void commands.placeTag({ blockId, tagId: t.id })}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <input
+            ref={field}
+            className="px-input"
+            placeholder="New tag, like “on time?”"
+            aria-label="New tag"
+            data-testid="new-tag-label"
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void createAndPlace();
+              }
+            }}
+          />
+          {newLabel.trim() !== '' && (
+            <button type="button" className="px-btn px-btn--primary" data-testid="create-tag" onClick={() => void createAndPlace()}>Add</button>
+          )}
+        </div>
+      </Unfold>
     </div>
   );
 }
@@ -1245,6 +1249,8 @@ export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: 
   // (agenda-motion.ts). The range label drifts in from the side paged towards.
   const calRef = useRef<HTMLDivElement | null>(null);
   const [motion, startMotion] = useCalMotion(calRef);
+  // the check on a task shows as the pointer comes up to it
+  useEffect(() => (calRef.current ? trackNear(calRef.current) : undefined), []);
   const [rangeDir, setRangeDir] = useState<'next' | 'prev' | null>(null);
   /** The month's last page turn by a button: its rows slide in (one scrolled to is already there). */
   const [monthTurn, setMonthTurn] = useState<{ n: number; dir: 'next' | 'prev' | null }>({ n: 0, dir: null });
@@ -3386,15 +3392,16 @@ export function Agenda({ ctx, onNavigate }: { ctx: CommandContext; onNavigate?: 
             >
               {selectedTask && (
                 <AgendaTaskColor
+                  key={`color-${selectedBlock.id}`}
                   task={selectedTask}
                   autoHex={(selectedBlock.justified ? projectVisionHex(tree, selectedTask.id) : null) ?? NO_VISION_HEX}
                   commands={commands}
                 />
               )}
               {selectedBlock.blockKind === 'timeblock' && (
-                <AgendaEventColor picked={blockColorOf(selectedBlock)} onPick={(color) => void commands.updateBlock({ id: selectedBlock.id, color })} />
+                <AgendaEventColor key={`color-${selectedBlock.id}`} picked={blockColorOf(selectedBlock)} onPick={(color) => void commands.updateBlock({ id: selectedBlock.id, color })} />
               )}
-              <BlockTagsPanel blockId={selectedBlock.id} ctx={ctx} />
+              <BlockTagsPanel key={`tags-${selectedBlock.id}`} blockId={selectedBlock.id} ctx={ctx} />
             </TimeblockEditCard>
           )}
         </div>

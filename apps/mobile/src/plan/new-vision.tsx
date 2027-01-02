@@ -131,7 +131,7 @@ function Body({ label, editing, onCreated }: VisionSpec & { label: string }) {
         </View>
         {!personal && (
           <View style={s.group}>
-            <Txt v="section">Colour</Txt>
+            <Txt v="section">Color</Txt>
             <Swatches value={color} taken={taken} onPick={(c) => c && setColor(c)} testID="vision-color" />
           </View>
         )}

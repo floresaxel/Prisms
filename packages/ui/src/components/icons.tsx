@@ -18,7 +18,7 @@ export type IconName =
   | 'grid' | 'scatter' | 'link' | 'ext' | 'flag' | 'tag'
   | 'zin' | 'zout' | 'fit' | 'minimap' | 'panel' | 'target' | 'chain' | 'unfold' | 'archive' | 'swap'
   | 'filter' | 'ladder' | 'wand' | 'trend' | 'decision' | 'expand'
-  | 'partly' | 'cloud' | 'rain' | 'snow' | 'wind' | 'place' | 'minus' | 'foldl' | 'foldr' | 'out';
+  | 'partly' | 'cloud' | 'rain' | 'snow' | 'wind' | 'place' | 'minus' | 'foldl' | 'foldr' | 'out' | 'ban';
 
 /** Mount once, high in the tree (the app shell). Renders no visible output. */
 export function IconSprite() {
@@ -34,6 +34,7 @@ export function IconSprite() {
       <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 9h11a2.8 2.8 0 1 0-2.7-3.6" /><path d="M3 13h15.4a2.7 2.7 0 1 1-2.6 3.5" /><path d="M3 17h7.5a2.2 2.2 0 1 1-2.1 2.9" /></symbol>
       <symbol id="i-place" viewBox="0 0 24 24"><path d="M12 21.5s7-6.1 7-11.6a7 7 0 1 0-14 0c0 5.5 7 11.6 7 11.6Z" /><circle cx="12" cy="9.8" r="2.5" /></symbol>
       <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m5.7 5.7 12.6 12.6" /></symbol>
       {/* a side of the page folding away, and out to a page of its own */}
       <symbol id="i-foldl" viewBox="0 0 24 24"><path d="m12 6-6 6 6 6M19 6l-6 6 6 6" /></symbol>
       <symbol id="i-foldr" viewBox="0 0 24 24"><path d="m12 6 6 6-6 6M5 6l6 6-6 6" /></symbol>

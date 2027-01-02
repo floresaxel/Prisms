@@ -213,7 +213,7 @@ function Body({ id }: { id: string }) {
             </Fact>
           )}
           {isTask && (
-            <Fact label="Colour" onPress={() => setColours((v) => !v)} testID="block-colour">
+            <Fact label="Color" onPress={() => setColours((v) => !v)} testID="block-colour">
               <View style={[s.dot, { backgroundColor: blockHex(tree, b) ?? NO_VISION }]} />
               <Value text={agendaColorOf(task) ? 'Its own' : tr("Its vision's")} />
             </Fact>
